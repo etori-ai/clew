@@ -353,7 +353,12 @@ export const PERSON_TOOL = 'clew.findPerson';
  * called so, and the open work about the one person: titles, last days and buttons. `found` hears each person found, so
  * the turn can draw their work.
  */
-export function personTool(turn: PeopleInTurn, now: string, found: (person: ManagedPerson) => void): ClewTool {
+export function personTool(
+  turn: PeopleInTurn,
+  now: string,
+  found: (person: ManagedPerson) => void,
+  several: (people: ManagedPerson[]) => void = () => undefined,
+): ClewTool {
   return {
     name: PERSON_TOOL,
     description:
@@ -382,12 +387,14 @@ export function personTool(turn: PeopleInTurn, now: string, found: (person: Mana
           found: 'none',
           note: 'Ingen av medarbetarna som personen är chef för och har nämnt i samtalet heter så. Säg det.',
         };
-      if (match.match === 'several')
+      if (match.match === 'several') {
+        several(match.people);
         return {
           found: 'several',
           names: match.people.map(p => p.name),
           note: 'Flera medarbetare heter så. Räkna upp namnen och fråga vem personen menar.',
         };
+      }
       found(match.person);
       return {
         found: 'one',

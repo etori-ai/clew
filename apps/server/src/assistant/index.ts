@@ -25,7 +25,18 @@ import type {
   ViewRef,
   WrittenTurn,
 } from '@clew/contracts';
-import { matchesWrittenTurn, OPEN_THING_INPUT_MAX, turnPageHash, turnRequestKey, viewRows } from '@clew/contracts';
+import {
+  ABOUT_SUBJECTS_MAX,
+  matchesWrittenTurn,
+  OPEN_THING_INPUT_MAX,
+  PROTOCOL_PERSON_RELATIONS,
+  turnPageHash,
+  turnRequestKey,
+  UNIT_RELATIONS,
+  viewRows,
+  type AboutSubject,
+} from '@clew/contracts';
+import { namedSubjects } from '../threads/domain';
 import { citationsOf, parseAnswer, visibleSoFar } from './answer';
 import {
   audiencedActorOf,
@@ -90,7 +101,7 @@ import {
 } from './people';
 import { WireError, type AssistantDeps, type ResolvedModel } from './ports';
 import { draftSelection, parseVerb, verbsFor } from './verbs';
-import { threadAccess } from '../threads/access';
+import { sentAsRead, threadAccess } from '../threads/access';
 import { HandoverHeld, HandoverOffered, TurnStopped } from './domain';
 import { assistantLine, HANDOVER_TOOL, handoverPath, handoverTool, ROUTABLE_MAX } from './handover';
 
@@ -124,11 +135,19 @@ type Produced = {
   cards?: string[];
   /** What the answer's text was written from besides its reads (`MessageMeta.basis`). */
   basis?: Basis;
+  /**
+   * Whom the earlier answers the model was handed were about (D150): an answer written from them is about the same
+   * people, though this turn read about nobody and its words name nobody. `aboutMore` where one of them was about more
+   * people than it held.
+   */
+  about?: AboutSubject[];
+  aboutMore?: true;
 };
 /** `MessageMeta.basis`: the work items whose text, and the connectors whose data, an answer was written from. */
 type Basis = NonNullable<MessageMeta['basis']>;
 const basisOf = (items: Iterable<string>, connectors: Iterable<string>, capabilities: Iterable<string> = []): Basis => {
-  const list = (values: Iterable<string>) => [...new Set(values)].slice(-100);
+  // Each value once, where it was named last: one pointed at again is among the newest, and the list keeps those.
+  const list = (values: Iterable<string>) => [...new Set([...values].reverse())].reverse().slice(-100);
   const [i, c, r] = [list(items), list(connectors), list(capabilities)];
   return {
     ...(i.length ? { items: i } : {}),
@@ -200,6 +219,30 @@ interface Turn {
    */
   run: <O = unknown>(name: string, input: unknown, by?: { model: string }) => Promise<O>;
   reads: TurnRead[];
+  /**
+   * Whom the turn was about (D150): every person and unit a read of the turn named that the asker may ask about, as
+   * the registry resolved them, nested reads included, and the people the turn itself brought in (a name the question
+   * wrote, a person the model looked up, the person whose page stood open). Kept with the answer the turn saves, which
+   * is shown again only while the asker stands to each of them as they did.
+   */
+  about: AboutSubject[];
+  /**
+   * The work items and conversations whose title or text the turn was given (D150), as they were read for it: what the
+   * person pointed at, a card the question named, the asker's work about the people it named or looked up. Whom they
+   * are about is read from these, never from a later read of the same items, so the answer is about what was in hand.
+   */
+  items: Thread[];
+  /**
+   * The work items the turn was given the title, the state and the last day of and nothing more (D150): the asker's
+   * work about the people it named or looked up, and the rows a read of their work answered. Whom such an item names
+   * is kept; what was replied in it never reached the turn, and adds nobody.
+   */
+  titled: Thread[];
+  /**
+   * Whom the earlier answers the model was handed were about (D150), set when the history is heard: the turn's answer is
+   * about them whatever the call came to, a work item it started before it failed or was stopped included.
+   */
+  heard?: { about: AboutSubject[]; more: boolean };
   /** The work item a propose called in this turn became, and what the propose was given (`begin`). */
   started?: { threadId: string; capability: string; input: Record<string, unknown> };
   /**
@@ -235,6 +278,14 @@ function rowConnectors(view: View | undefined, output: unknown): string[] {
     const merged = Array.isArray(row.sources) ? row.sources : [];
     return [row, ...merged].flatMap(r => (isRecord(r) && typeof r.connector === 'string' ? [r.connector] : []));
   });
+}
+/** The work items a read's rows are (`ref: 'thread:<id>'`, as the person's own list of work answers them), by id. */
+function workRefs(view: View | undefined, output: unknown): Set<string> {
+  const rows = view ? viewRows(view, output) : isRecord(output) ? output.rows : undefined;
+  const ids = (Array.isArray(rows) ? rows : []).flatMap(row =>
+    isRecord(row) && typeof row.ref === 'string' && row.ref.startsWith('thread:') ? [row.ref.slice(7)] : [],
+  );
+  return new Set(ids);
 }
 /**
  * An earlier turn as Clew's model hears it (D125): a question the person sent to another system's assistant, and what
@@ -300,11 +351,101 @@ interface StandingOpen {
  * conversation is a question thread that keeps its memory; every turn and its audit row commit together. Execute
  * capabilities and the decision endpoint are never reached from here.
  */
+/**
+ * One of the asker's people as a subject of a turn (D150). The turn's own people are found among those the asker
+ * manages and nobody else (D115), so that is the relation the answer about them was made under.
+ */
+const aboutManaged = (person: ManagedPerson): AboutSubject => ({
+  entity: 'person',
+  id: person.key,
+  admits: ['managed'],
+});
+/**
+ * Whom an answer is about as it is saved (D150): each person or unit once for the relations it was read under, and
+ * `aboutMore` where there are more of them than an answer holds, which keeps the answer from being shown to anybody
+ * again: Clew cannot say whom it would have to ask about.
+ */
+export function aboutOf(subjects: readonly AboutSubject[], more = false): { about?: AboutSubject[]; aboutMore?: true } {
+  // The asker has to stand to a subject in a relation every read of them was made under, so the reads of one person
+  // are one entry with the relations all of them admitted, and the limit counts people and units, not reads. Reads
+  // that share no relation leave none: no relation can then hold, which is what they said together.
+  const once = new Map<string, AboutSubject>();
+  for (const subject of subjects) {
+    const key = subject.entity + '\u0000' + subject.id,
+      admits = [...new Set(subject.admits)].sort(),
+      held = once.get(key);
+    once.set(key, held ? { ...held, admits: held.admits.filter(r => admits.includes(r)) } : { ...subject, admits });
+  }
+  const about = [...once.values()],
+    over = more || about.length > ABOUT_SUBJECTS_MAX;
+  return {
+    ...(about.length ? { about: about.slice(0, ABOUT_SUBJECTS_MAX) } : {}),
+    ...(over ? { aboutMore: true as const } : {}),
+  };
+}
 export function assistantUsecases(deps: AssistantDeps) {
   const { store, registry, calendar, models, clock, ids } = deps;
   const access = threadAccess(store, registry);
   const todayDate = () => displayDate(clock().toISOString());
   const thread = async (persona: AuthenticatedContext, id: string) => (await access.read(persona, id))!;
+  /**
+   * Whom the work items an answer was written from, or started, are about (D150). An answer written from an item's own
+   * text read no source about anybody, and is about the item's people all the same. Each is kept under the relation the
+   * asker stands in to them as the answer is written, the narrowest first, so that the answer goes when that relation
+   * does. One the asker stands in no relation to is not kept: the item is theirs to read under their own authority, and
+   * the answer says no more than the item does.
+   */
+  async function aboutItems(
+    persona: AuthenticatedContext,
+    inHand: readonly Thread[],
+    titled: readonly Thread[],
+    ids: readonly string[],
+  ): Promise<{ about: AboutSubject[]; more: boolean }> {
+    // The items the turn was given are read as it was given them, every copy of one that was: a card and one of its
+    // rows may have been read a moment apart. One the turn made itself, a started item, is read now.
+    const whole = [...inHand];
+    const have = new Set([...inHand, ...titled].map(item => item.id));
+    for (const id of new Set(ids)) {
+      if (have.has(id)) continue;
+      const item = await access.read(persona, id);
+      if (item) whole.push(item);
+    }
+    const named = new Map<string, { entity: AboutSubject['entity']; id: string }>(),
+      about: AboutSubject[] = [];
+    let more = false;
+    for (const item of [...whole, ...titled])
+      for (const s of namedSubjects(item)) named.set(`${s.entity}\u0000${s.key}`, { entity: s.entity, id: s.key });
+    // An answer an item holds, a card made from one, a conversation or a reply written in an item, is about whom it was
+    // saved as about, and so is an answer written with the item's text in hand. An item the turn only had the title of
+    // gave it none of what was replied in it.
+    for (const item of whole)
+      for (const message of item.messages) {
+        const kept = message.role === 'assistant' ? message.meta?.access : undefined;
+        about.push(...((kept?.about ?? []) as AboutSubject[]));
+        if (kept?.aboutMore) more = true;
+      }
+    if (!named.size) return { about, more };
+    const asked = [...named.values()].flatMap(s =>
+      (s.entity === 'unit' ? UNIT_RELATIONS : PROTOCOL_PERSON_RELATIONS).map((relation): AboutSubject => ({
+        ...s,
+        admits: [relation],
+      })),
+    );
+    // Asked with the asker themselves first. Everyone the directory holds stands to themselves, so a no to that is a
+    // registry without the rule, or an asker it does not hold: nothing can then be said of where they stand to the
+    // others, and the answer is kept as one about more than Clew can tell, shown to nobody again.
+    const [known, ...holds] = await registry.stands(persona, [
+      { entity: 'person', id: persona.id, admits: ['self'] },
+      ...asked,
+    ]);
+    if (!known) return { about, more: true };
+    const out = new Map<string, AboutSubject>();
+    asked.forEach((subject, index) => {
+      const key = `${subject.entity}\u0000${subject.id}`;
+      if (holds[index] && !out.has(key)) out.set(key, subject);
+    });
+    return { about: [...about, ...out.values()], more };
+  }
   const handOver = handoverPath(deps, written);
   /** Clew's own tools of a turn (D112 item 8, D115, D125 item 11): never a read of the registry, never switched off. */
   const OWN_TOOLS = new Set([PERSON_TOOL, DRAFT_TOOL, HANDOVER_TOOL, ...PREPARE_TOOLS]);
@@ -317,6 +458,20 @@ export function assistantUsecases(deps: AssistantDeps) {
     const found = registry.find(capability);
     return !!found && registry.forModel(found.connector.id, capability);
   };
+  /** The reads an answer made or was written from, by capability, Clew's own tools left out. */
+  const readsOf = (meta: MessageMeta | undefined) =>
+    [
+      ...(meta?.reads ?? []).map(r => r.capability),
+      ...(meta?.toolCalls ?? []).map(c => c.capability),
+      ...(meta?.view ? [meta.view.capability] : []),
+      ...(meta?.basis?.capabilities ?? []),
+    ].filter(c => !OWN_TOOLS.has(c));
+  /**
+   * Whether an answer read, or was written from, a connector or a read the administrator has closed to the assistant
+   * since (D122 item 4): it is then not the model's to have again, in the history or in an item that holds a copy.
+   */
+  const answerClosed = (meta: MessageMeta | undefined) =>
+    readsOf(meta).some(c => !readOpen(c)) || (meta?.basis?.connectors ?? []).some(c => !registry.forModel(c));
   /** The connector a thing the person pointed at belongs to, the read it is when it is one, and its system's name. */
   function originOf(o: ResolvedObject): { connector: string; capability?: string; source: string } {
     switch (o.kind) {
@@ -339,7 +494,10 @@ export function assistantUsecases(deps: AssistantDeps) {
    */
   const objectOpen = (o: ResolvedObject) => {
     const at = originOf(o);
-    return registry.forModel(at.connector, at.capability);
+    if (!registry.forModel(at.connector, at.capability)) return false;
+    // An item that holds an answer, a card made from one above all, is Clew's own and repeats what the answer read:
+    // closed to the model when the answer would be in the conversation it was written in.
+    return !('thread' in o && o.thread.messages.some(m => m.role === 'assistant' && answerClosed(m.meta)));
   };
   /** What the model is told of a thing the person pointed at that it may not have: that it is there, and whose. */
   const closedLine = (o: ResolvedObject) =>
@@ -361,20 +519,23 @@ export function assistantUsecases(deps: AssistantDeps) {
       return items.get(id);
     };
     const heard: Array<{ role: 'user' | 'assistant'; body: string }> = [];
-    const inherited = { items: [] as string[], connectors: [] as string[], capabilities: [] as string[] };
+    const inherited = {
+      items: [] as string[],
+      connectors: [] as string[],
+      capabilities: [] as string[],
+      about: [] as AboutSubject[],
+      aboutMore: false,
+    };
     for (const m of messages) {
       if (m.role !== 'assistant') {
         heard.push({ role: m.role, body: heardBody(m) });
         continue;
       }
       const meta = m.meta;
-      const reads = [
-        ...(meta?.reads ?? []).map(r => r.capability),
-        ...(meta?.toolCalls ?? []).map(c => c.capability),
-        ...(meta?.view ? [meta.view.capability] : []),
-        ...(meta?.basis?.capabilities ?? []),
-      ].filter(c => !OWN_TOOLS.has(c));
-      let withheld = reads.some(c => !readOpen(c)) || (meta?.basis?.connectors ?? []).some(c => !registry.forModel(c));
+      const reads = readsOf(meta);
+      // D150: an answer about somebody the asker may no longer be asked about arrives with nothing in it. The model is
+      // told that an answer stood there, as for any answer it may not have.
+      let withheld = meta?.withheld === 'about' || answerClosed(meta);
       if (!withheld && people.mentioned.length)
         for (const id of meta?.basis?.items ?? []) {
           const item = await itemOf(id);
@@ -391,6 +552,9 @@ export function assistantUsecases(deps: AssistantDeps) {
       inherited.items.push(...(meta?.basis?.items ?? []));
       inherited.connectors.push(...(meta?.basis?.connectors ?? []));
       inherited.capabilities.push(...reads);
+      // D150: whom a heard answer is about, the next answer is about too.
+      inherited.about.push(...((meta?.access?.about ?? []) as AboutSubject[]));
+      if (meta?.access?.aboutMore) inherited.aboutMore = true;
     }
     return { heard, inherited };
   }
@@ -433,7 +597,9 @@ export function assistantUsecases(deps: AssistantDeps) {
     };
     let n = 0;
     let known: ReturnType<typeof registry.tools> | undefined;
-    const reads: TurnRead[] = [];
+    const reads: TurnRead[] = [],
+      about: AboutSubject[] = [],
+      titled: Thread[] = [];
     const run = async <O = unknown>(name: string, input: unknown, by?: { model: string }): Promise<O> => {
       known ??= registry.tools(audiencedActorOf(persona));
       const info = known.find(t => t.name === name);
@@ -456,12 +622,23 @@ export function assistantUsecases(deps: AssistantDeps) {
         // reads `Registry.tools` offers.
         const output = proposed
           ? ((await begin(name, input, by)) as O)
-          : await deps.run<O>(persona, name, input, { caller: 'assistant', forModel: true });
+          : await deps.run<O>(persona, name, input, {
+              caller: 'assistant',
+              forModel: true,
+              // Told before the source is asked (D150), so what a read answered is never kept without whom it is about.
+              subjects: named => about.push(...named),
+            });
         emit({ type: 'step', step: { ...step, status: 'complete', ms: took() } });
         // A propose that became a work item is not a read: the item has its own audit row.
         if (proposed) return output;
-        const rows = rowCount(registry.find(name)?.capability.view, output);
+        const view = registry.find(name)?.capability.view;
+        const rows = rowCount(view, output);
         reads.push({ capability: name, ...(rows !== undefined ? { rows } : {}) });
+        // D150: rows that are the person's own work items (`clew.work`) are items the turn was given the title of. Clew
+        // holds each of them and whom it names, so an answer that lists them is about those people.
+        const listed = workRefs(view, output);
+        if (listed.size)
+          titled.push(...(await access.list(persona, clock().toISOString())).filter(t => listed.has(t.id)));
         return output;
       } catch (e) {
         emit({ type: 'step', step: { ...step, status: 'error', ms: took() } });
@@ -483,7 +660,7 @@ export function assistantUsecases(deps: AssistantDeps) {
       turn.started = { threadId, capability: name, input: { ...before, ...given } };
       return { started: true, note: STARTED_NOTE };
     };
-    const turn: Turn = { emit, signal: observer.signal, run, reads };
+    const turn: Turn = { emit, signal: observer.signal, run, reads, about, items: [], titled };
     return turn;
   }
   /**
@@ -650,25 +827,39 @@ export function assistantUsecases(deps: AssistantDeps) {
     started: NonNullable<Turn['started']>,
     now: string,
     history: Thread['messages'] = [],
-  ): Promise<Pick<Produced, 'draft' | 'forslag'>> {
+  ): Promise<Pick<Produced, 'draft' | 'forslag' | 'about' | 'aboutMore'>> {
     const thread = await access.read(persona, started.threadId);
     if (!thread) return {};
     const action = draftableActions(registry, persona, thread)[0];
-    const earlier = history
-      .map(m => m.meta?.draft)
-      .filter(d => d?.kind === 'action' && d.threadId === thread.id && d.actionId === action?.id)
-      .at(-1)?.values;
+    const before = history
+      .filter(m => {
+        const d = m.meta?.draft;
+        return d?.kind === 'action' && d.threadId === thread.id && d.actionId === action?.id;
+      })
+      .at(-1);
+    const earlier = before?.meta?.draft?.values;
     const told: Record<string, unknown> = { ...earlier, ...started.input };
     const values: AskValues = {};
+    let stands = false;
     if (action)
       for (const ask of action.asks) {
         const value = told[ask.property];
         if (typeof value !== 'string' || !value.trim()) continue;
         const one = answersOf([ask], { [ask.property]: value }, now, action.input);
-        if (!('problem' in one)) Object.assign(values, one.answers);
+        if ('problem' in one) continue;
+        Object.assign(values, one.answers);
+        // Said before and not said again in this turn: the value is the earlier draft's.
+        if (!(ask.property in started.input)) stands = true;
       }
+    // D150: a draft that stands on a value of an earlier answer's draft is about whom that answer was about. One whose
+    // every value was said anew stands on none of it.
+    const kept = stands ? before?.meta?.access : undefined;
+    const inherit = {
+      ...(kept?.about?.length ? { about: kept.about as AboutSubject[] } : {}),
+      ...(kept?.aboutMore ? { aboutMore: true as const } : {}),
+    };
     return action && Object.keys(values).length
-      ? { draft: { kind: 'action', threadId: thread.id, actionId: action.id, values, thread } }
+      ? { draft: { kind: 'action', threadId: thread.id, actionId: action.id, values, thread }, ...inherit }
       : { forslag: { threadId: thread.id } };
   }
 
@@ -1005,7 +1196,22 @@ export function assistantUsecases(deps: AssistantDeps) {
             prepareCancelTool({ event: meeting, prepared: hear }),
           ]
         : []),
-      ...(lookup ? [personTool(told, now.toISOString(), p => lookedUp.set(p.key, p))] : []),
+      ...(lookup
+        ? [
+            personTool(
+              told,
+              now.toISOString(),
+              p => {
+                lookedUp.set(p.key, p);
+                // D150: the model was told of the person and of the asker's work about them.
+                turn.about.push(aboutManaged(p));
+                turn.titled.push(...told.work(p));
+              },
+              // D150: a name that may be several people tells the model each of their names.
+              several => turn.about.push(...several.map(aboutManaged)),
+            ),
+          ]
+        : []),
       ...(model.tools && routable.length
         ? [
             handoverTool(routable, a => {
@@ -1019,6 +1225,8 @@ export function assistantUsecases(deps: AssistantDeps) {
     // read held: a question about facts reads again.
     const recent = history.slice(-20);
     const { heard, inherited } = await heardHistory(persona, recent, people);
+    // D150: kept on the turn before the model is called, so an answer written without the model's own is about them too.
+    turn.heard = { about: inherited.about, more: inherited.aboutMore };
     const earlier = earlierReads(recent, now.toISOString());
     const lines = (objects: ResolvedObject[]) =>
       objects.flatMap(o => (objectOpen(o) ? serialiseContext([o], now.toISOString(), told.guards) : [closedLine(o)]));
@@ -1097,7 +1305,9 @@ export function assistantUsecases(deps: AssistantDeps) {
           !PREPARE_TOOLS.includes(c.capability) &&
           c.capability !== turn.started?.capability,
       );
-      const begun = turn.started ? await startedDraft(persona, turn.started, now.toISOString(), history) : {};
+      const begun: Awaited<ReturnType<typeof startedDraft>> = turn.started
+        ? await startedDraft(persona, turn.started, now.toISOString(), history)
+        : {};
       // The sources are the systems the turn read and that answered, by the registry's names for them; a lookup of a
       // person is Clew's own (D115) and names none. A turn that read nothing names none: the answer is the assistant's.
       const answered: ReadRecord[] = answer.reads.length
@@ -1192,9 +1402,10 @@ export function assistantUsecases(deps: AssistantDeps) {
       // composite's hits and rows, the person's work items), and what the earlier answers it heard were written from.
       const pointedAt = chips.objects.filter(objectOpen);
       const basis = basisOf(
+        // What this turn pointed at comes last: the list keeps its newest hundred.
         [
-          ...pointedAt.flatMap(o => ('thread' in o && !people.guards(o.thread) ? [o.thread.id] : [])),
           ...inherited.items,
+          ...pointedAt.flatMap(o => ('thread' in o && !people.guards(o.thread) ? [o.thread.id] : [])),
         ],
         [
           ...pointedAt.map(o => originOf(o).connector),
@@ -1241,6 +1452,10 @@ export function assistantUsecases(deps: AssistantDeps) {
         model: { id: model.id, title: model.title },
         ...(found.length ? { cards: found } : {}),
         basis,
+        ...(inherited.about.length || begun.about?.length
+          ? { about: [...(begun.about ?? []), ...inherited.about] }
+          : {}),
+        ...(inherited.aboutMore || begun.aboutMore ? { aboutMore: true as const } : {}),
       };
     } catch (e) {
       if (!turn.called) called(e instanceof ModelUnavailable ? e.usage : undefined);
@@ -1480,6 +1695,10 @@ export function assistantUsecases(deps: AssistantDeps) {
           input.text,
           (await access.list(persona, clock().toISOString())).filter(t => t.state === 'open' && t.kind === 'pushed'),
         );
+    // D150: every item the turn is given, as it stands now. Whole: what the person pointed at and the cards the
+    // question named. By its title: the asker's work about the people it named or whose page stands open.
+    turn.items.push(...resolved.threads.values(), ...named);
+    turn.titled.push(...namedWork(people), ...(people.open ? people.work(people.open) : []));
     const shown = new Set(history.flatMap(m => m.meta?.cards ?? []));
     // The model reads a named card as if the person had pointed at it, when it may have the card's system (D122 item 4):
     // the person named it in words and did not point, so one it may not have is left out, not said to be there.
@@ -1576,6 +1795,18 @@ export function assistantUsecases(deps: AssistantDeps) {
     const at = clock().toISOString();
     const conversationId = existing?.id ?? ids();
     const refs = chips.map(c => c.ref);
+    // D150: whom the items of the turn are about: those it was given, and those it drafted on or started.
+    const fromItems = await aboutItems(
+      persona,
+      // The item an action was drafted on is the copy the draft was made from.
+      [...turn.items, ...(produced.draft?.thread ? [produced.draft.thread] : [])],
+      turn.titled,
+      [
+        ...(produced.draft ? [produced.draft.threadId] : []),
+        ...(produced.forslag ? [produced.forslag.threadId] : []),
+        ...(turn.started ? [turn.started.threadId] : []),
+      ],
+    );
     const assistantMeta: MessageMeta = {
       shape: produced.shape,
       assistant: produced.assistant,
@@ -1588,6 +1819,21 @@ export function assistantUsecases(deps: AssistantDeps) {
           .map(c => c.id),
         capabilities: registry.capabilitiesFor(persona).map(c => c.capability.name),
         authorizationVersion: persona.authorizationVersion,
+        // D150: whom the answer is about, from the reads of the turn, the answers it heard, the people the turn
+        // brought in and the work items it was written from, drafted on or started.
+        ...aboutOf(
+          [
+            ...turn.about,
+            ...(turn.heard?.about ?? []),
+            ...(produced.about ?? []),
+            ...people.named
+              .flatMap(n => (n.found.match === 'one' ? [n.found.person] : n.found.people))
+              .map(aboutManaged),
+            ...(people.open ? [aboutManaged(people.open)] : []),
+            ...fromItems.about,
+          ],
+          !!produced.aboutMore || !!turn.heard?.more || fromItems.more,
+        ),
       },
       ...(produced.view ? { view: produced.view } : {}),
       ...(produced.viewRows ? { viewRows: produced.viewRows } : {}),
@@ -1749,7 +1995,11 @@ export function assistantUsecases(deps: AssistantDeps) {
       answer: { body: produced.body, source: produced.source, at },
       ...(produced.view ? { view: produced.view } : {}),
       ...(produced.forslag ? { forslag: produced.forslag } : {}),
-      ...(produced.draft ? { draft: produced.draft } : {}),
+      // The item a draft is drawn on was read before the answer was written. It is sent as it is read now: a reply in
+      // it about somebody the asker may no longer be asked about does not ride along (D150).
+      ...(produced.draft
+        ? { draft: { ...produced.draft, thread: await sentAsRead(registry, persona, produced.draft.thread) } }
+        : {}),
       ...(produced.recordDraft ? { recordDraft: produced.recordDraft } : {}),
       ...(produced.prepared ? { prepared: produced.prepared } : {}),
       clewActions: produced.clewActions,
@@ -1773,6 +2023,21 @@ export function assistantUsecases(deps: AssistantDeps) {
       chips: [{ ref: 'thread:' + threadId, kind: 'thread', label: current.title }],
     });
     const at = clock().toISOString();
+    // The item's copy of an answer about somebody is about them too (D150): it carries the record the conversation's
+    // answer was saved with, read as stored, so the copy is withheld when the answer is. The record is that of the very
+    // answer copied, found by when it was saved and what it said: another answer may have been written in the
+    // conversation since. Where it cannot be found, the copy is kept as about more than Clew can tell.
+    const saved = ((await store.readThread(persona.id, chipped.conversationId))?.messages ?? []).find(
+      m => m.role === 'assistant' && m.createdAt === chipped.answer.at && m.body === chipped.answer.body,
+    );
+    const answered = saved
+      ? saved.meta?.access
+      : {
+          connectors: [],
+          capabilities: [],
+          authorizationVersion: persona.authorizationVersion,
+          aboutMore: true as const,
+        };
     await store.transaction(async tx => {
       await tx.addMessage(threadId, { role: 'user', body, at });
       await tx.addMessage(threadId, {
@@ -1784,6 +2049,7 @@ export function assistantUsecases(deps: AssistantDeps) {
           assistant: chipped.assistant,
           source: chipped.answer.source,
           ...(chipped.model ? { model: chipped.model } : {}),
+          ...(answered?.about?.length || answered?.aboutMore ? { access: answered } : {}),
         },
       });
       await tx.writeAudit({

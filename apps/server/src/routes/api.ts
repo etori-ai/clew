@@ -253,12 +253,9 @@ api.use('/threads/:id/*', async (c, next) => {
 api.get('/threads', async c => {
   const persona = c.get('session').context;
   await ensureThreads(persona);
-  const [threads, sources, deliveries] = await Promise.all([
-    listThreadsFor(persona),
-    refresh.statuses(persona),
-    attention.pending(persona),
-  ]);
-  return c.json({ threads, sources, deliveries });
+  const [threads, sources] = await Promise.all([listThreadsFor(persona), refresh.statuses(persona)]);
+  // The deliveries are those of the items just read: the list is not read, and the directory not asked, a second time.
+  return c.json({ threads, sources, deliveries: await attention.pending(persona, threads) });
 });
 /** Alla samtal (WD-L1): one page of the person's conversations, the latest activity first; `after` is the last page's `next`. */
 api.get('/conversations', async c =>

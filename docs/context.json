@@ -1740,6 +1740,15 @@
       "status": "provisional (Max Eriksson, product owner, 2026-11-27, with the four answers under \"Decided\"; accepted once a provisioner has pushed a real directory and the people it makes managers have used Personal and a unit's page)",
       "date": "2026-11-27",
       "area": "identity, integrations"
+    },
+    {
+      "key": "D150-a-saved-answer-is-shown-while-the-reader-may-still-be-asked-about-whom-it-is-about",
+      "number": 150,
+      "path": "docs/decisions/D150-a-saved-answer-is-shown-while-the-reader-may-still-be-asked-about-whom-it-is-about.md",
+      "title": "D150 · A saved answer is shown while the reader may still be asked about whom it is about",
+      "status": "provisional (Max Eriksson, product owner, 2026-11-27: a saved answer about a person is to stop being shown when the person is no longer the reader's to ask about, answer by answer and not by ending the reader's authority; accepted once an installation with real people has had a report change manager with answers about them saved)",
+      "date": "2026-11-27",
+      "area": "identity, assistant"
     }
   ],
   "documents": [
@@ -2708,6 +2717,12 @@
       "headings": []
     },
     {
+      "path": "docs/decisions/D150-a-saved-answer-is-shown-while-the-reader-may-still-be-asked-about-whom-it-is-about.md",
+      "title": "D150 · A saved answer is shown while the reader may still be asked about whom it is about",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
       "path": "docs/decisions/D16-node-is-the-server-runtime.md",
       "title": "D16 · Node is the server runtime; Bun stays the toolchain",
       "category": "decision-history",
@@ -3609,6 +3624,7 @@
       "headings": [
         "Waiting for the product owner",
         "Who reports to whom (D147)",
+        "A saved answer and whom it is about (D150)",
         "After the redesign on one pattern (D126)",
         "Handing a conversation to another system's assistant (D125)",
         "Records whose status needs a look",
@@ -3844,7 +3860,8 @@
         "The opened person and the unit page",
         "Subjects on cards and their erasure",
         "Actions about a person",
-        "The assistant asked about a person"
+        "The assistant asked about a person",
+        "A saved answer about a person"
       ]
     },
     {

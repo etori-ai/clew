@@ -19,6 +19,7 @@ import { localInstant } from '../../packages/calendar/src/dates';
 import { memoryThreadStore } from '../../apps/server/src/threads/adapters/memory';
 import { draft } from '../store-contract';
 import { threadUsecases } from '../../apps/server/src/threads/usecases/cards';
+import { answeredAsRead, withholding } from '../../apps/server/src/threads/access';
 import { reminderUsecases } from '../../apps/server/src/threads/usecases/reminders';
 import { startedCards } from '../../apps/server/src/threads/usecases/started';
 import { memoryObligations, memoryProposalStore } from '../../apps/server/src/modules/calendar/adapters/memory';
@@ -97,7 +98,23 @@ const directory: ManagedPerson[] = [
   ['lena', 'Lena Öhman'],
 ].map(([key, name]) => ({ key: key!, userName: key!, name: name!, unit: 'Skönsmons skola' }));
 function world(options: { generate?: ModelGenerate; extra?: Connector[] } = {}) {
-  const registry = new Registry();
+  // Whom an asker still stands to (D150), as this world's `people` lists them: a manager to the people of the
+  // directory, until a test says one of them has another manager (`moved`), anybody to themselves, and anybody to
+  // their own unit as a member.
+  const moved = new Set<string>();
+  const registry = new Registry({
+    stands: async (actor, subjects) =>
+      subjects.map(subject =>
+        subject.entity === 'unit'
+          ? subject.admits.includes('member') && subject.id === actor.unitId
+          : subject.id === actor.id
+            ? subject.admits.includes('self')
+            : actor.role === 'manager' &&
+              subject.admits.includes('managed') &&
+              !moved.has(subject.id) &&
+              directory.some(person => person.key === subject.id),
+      ),
+  });
   registry.register({ id: 'calendar', kind: 'core', source: 'Kalendern', areas: [], capabilities: [] });
   const fixtures = fixtureConnectors({ only: ['hr', 'finance'], clock: () => new Date(T0) }).connectors;
   for (const m of [...fixtures, ...(options.extra ?? [])]) registry.register(m);
@@ -155,7 +172,12 @@ function world(options: { generate?: ModelGenerate; extra?: Connector[] } = {}) 
       userName: async (id: string) => (directory.some(d => d.key === id) ? id : null),
     },
   });
-  const reminders = reminderUsecases({ store, clock });
+  // As composition binds it: what a reminder's request answers with is the thread as it is read anywhere (D150).
+  const reminders = reminderUsecases({
+    store,
+    clock,
+    shown: async (p, thread) => (await withholding(registry, p, [thread]))[0]!,
+  });
   // A work item a propose becomes when the assistant is asked for it: the same use case as one the person starts.
   const started = startedCards({
     store,
@@ -238,6 +260,8 @@ function world(options: { generate?: ModelGenerate; extra?: Connector[] } = {}) 
     status,
     logged,
     deps,
+    /** A person who has another manager from now on: nobody stands to them as their manager (D150). */
+    moved,
     // The person's own run and start, apart from the assistant's ports.
     run,
     started,
@@ -2144,6 +2168,220 @@ describe('a question about a person the asker manages (D115)', () => {
   });
 });
 
+/**
+ * D150 beside the reads of a turn: the people the turn itself brought in and the work items its answer was written
+ * from are whom the answer is about too, and an answer that is withheld is withheld wherever its thread is answered.
+ */
+describe('whom an answer is about beside its reads, and where it is withheld (D150)', () => {
+  type Callable = { execute: (input: unknown, options: unknown) => Promise<unknown> };
+  const managed = (id: string) => ({ entity: 'person' as const, id, admits: ['managed' as const] });
+  const WITHHELD = { body: '', meta: { withheld: 'about' as const } };
+  async function rehab(w: ReturnType<typeof world>) {
+    await w.scan(hillevi);
+    return (await w.threads.listThreadsFor(hillevi)).find(t => t.topic.startsWith('hr:rehab:hr:emp:1001:'))!;
+  }
+  const about = (turn: { thread: Thread }) => turn.thread.messages.at(-1)!.meta?.access?.about;
+
+  test('a person the question names, one the model looks up and the one whose page stands open are each kept as one of the asker’s people', async () => {
+    const quiet: ModelGenerate = async () => ({ text: 'Svar.', toolCalls: [] });
+    // Named in the question.
+    const named = await world({ generate: quiet }).assistant.converse(hillevi, {
+      text: 'Vad gäller när Erik har varit borta i två veckor?',
+    });
+    expect(about(named)).toEqual([managed('erik')]);
+    // Looked up by the model: a name without its capital is not read as one, so the question itself names nobody.
+    const looking: ModelGenerate = async ({ tools }) => {
+      const input = { name: 'Per' };
+      const output = await (tools['clew__findPerson'] as Callable).execute(input, {});
+      return { text: 'Svar.', toolCalls: [{ capability: 'clew.findPerson', input, output }] };
+    };
+    const lookedUp = await world({ generate: looking }).assistant.converse(hillevi, {
+      text: 'hur var det med per nu igen?',
+    });
+    expect(about(lookedUp)).toEqual([managed('per')]);
+    // A name that may be two of the asker's people: the model is told both names, so the answer is about both.
+    const either: ModelGenerate = async ({ tools }) => {
+      const input = { name: 'Maria' };
+      const output = await (tools['clew__findPerson'] as Callable).execute(input, {});
+      expect(output).toMatchObject({ found: 'several', names: ['Maria Källström', 'Maria Eriksson'] });
+      return { text: 'Vilken Maria menar du?', toolCalls: [{ capability: 'clew.findPerson', input, output }] };
+    };
+    const ambiguous = await world({ generate: either }).assistant.converse(hillevi, {
+      text: 'hur var det med maria nu igen?',
+    });
+    expect(about(ambiguous)).toHaveLength(2);
+    expect(about(ambiguous)).toEqual(expect.arrayContaining([managed('maria'), managed('maria.eriksson')]));
+    // The person whose page stood open.
+    const open = await world({ generate: quiet }).assistant.converse(hillevi, {
+      text: 'Vad ska jag tänka på?',
+      page: { subject: 'person:lena', label: 'Lena Öhman' },
+      thing: { kind: 'person', id: 'lena' },
+    });
+    expect(about(open)).toEqual([managed('lena')]);
+    // An employee has no such people: an answer of theirs that names somebody is about nobody Clew resolved.
+    const none = await world({ generate: quiet }).assistant.converse(hassan, { text: 'Vad gäller för Erik?' });
+    expect(about(none)).toBeUndefined();
+  });
+
+  test('an answer written from a work item about a report is withheld when she has another manager, in the conversation and wherever a request answers with the conversation', async () => {
+    const quiet: ModelGenerate = async () => ({ text: 'Det gäller korta perioder sedan i somras.', toolCalls: [] });
+    const w = world({ generate: quiet });
+    const card = await rehab(w);
+    const chip = { ref: 'thread:' + card.id, kind: 'thread' as const, label: card.title };
+    // The question names nobody and no source is read: the answer is the item's own text, and the item is about Anna.
+    const turn = await w.assistant.converse(hillevi, { text: 'Vad står det här?', chips: [chip] });
+    expect(turn.thread.messages.at(-1)!.meta?.basis).toMatchObject({ items: [card.id] });
+    expect(about(turn)).toEqual([managed('anna')]);
+    const id = turn.conversationId;
+    expect((await w.threads.threadFor(hillevi, id))!.messages.at(-1)!.body).toBe(
+      'Det gäller korta perioder sedan i somras.',
+    );
+
+    w.moved.add('anna');
+    const answer = (thread: Thread) => thread.messages.find(m => m.role === 'assistant');
+    const read = (await w.threads.threadFor(hillevi, id))!;
+    expect(answer(read)).toMatchObject(WITHHELD);
+    expect(read.summary).toBe('');
+    // A change of the conversation answers with it: set aside, reminded of and put back, it is the same thread.
+    const aside = await w.threads.snoozeThread(hillevi, id, {});
+    const reminded = await w.reminders.remind(hillevi, id, 60);
+    const undone = await w.reminders.cancelReminder(hillevi, id, reminded.id);
+    for (const sent of [aside, reminded.thread, undone]) {
+      expect(answer(sent)).toMatchObject(WITHHELD);
+      expect(sent.summary).toBe('');
+      expect(JSON.stringify(sent)).not.toContain('korta perioder');
+    }
+    expect(JSON.stringify(read)).not.toContain('korta perioder');
+  });
+
+  test('an answer that only names an item by its title, to dismiss it or set it aside, is about whom the item is about', async () => {
+    const w = world({ generate: async () => ({ text: 'Svar.', toolCalls: [] }) });
+    const card = await rehab(w);
+    const chip = { ref: 'thread:' + card.id, kind: 'thread' as const, label: card.title };
+    for (const text of ['Avfärda det', 'Inte nu']) {
+      const turn = await w.assistant.converse(hillevi, { text, chips: [chip] });
+      // Clew's own words, written without a model and without the item among what the answer rests on.
+      expect(turn).toMatchObject({ assistant: 'router', answer: { body: expect.stringContaining(card.title) } });
+      expect(turn.thread.messages.at(-1)!.meta?.basis?.items).toBeUndefined();
+      expect(about(turn)).toEqual([managed('anna')]);
+      w.moved.add('anna');
+      expect((await w.threads.threadFor(hillevi, turn.conversationId))!.messages.at(-1)).toMatchObject(WITHHELD);
+      w.moved.delete('anna');
+    }
+  });
+
+  test('a request of another module that answers with a thread answers with it as the person may read it now', async () => {
+    const quiet: ModelGenerate = async () => ({ text: 'Svaret som bara Annas chef får läsa.', toolCalls: [] });
+    const w = world({ generate: quiet });
+    const card = await rehab(w);
+    await w.assistant.reply(hillevi, card.id, 'Vad står det här?');
+    // A use case with a store of its own, as the calendar's are, answers with the item as stored.
+    const stored = async (persona: typeof hillevi, id: string) => (await w.store.readThread(persona.id, id))!;
+    const bound = answeredAsRead(w.registry)(stored);
+    expect((await bound(hillevi, card.id)).messages.at(-1)!.body).toBe('Svaret som bara Annas chef får läsa.');
+    w.moved.add('anna');
+    expect(JSON.stringify(await stored(hillevi, card.id))).toContain('bara Annas chef');
+    const sent = await bound(hillevi, card.id);
+    expect(sent.messages.at(-1)).toMatchObject(WITHHELD);
+    expect(JSON.stringify(sent)).not.toContain('bara Annas chef');
+    // A use case that answers with nothing answers with nothing.
+    expect(await answeredAsRead(w.registry)(async () => undefined)(hillevi)).toBeUndefined();
+    // An answer made under another authority, or from a system the person no longer has, is not sent either: a read
+    // would not send the item at all, and the change the request made stands.
+    w.moved.delete('anna');
+    expect((await bound(hillevi, card.id)).messages.at(-1)!.body).toBe('Svaret som bara Annas chef får läsa.');
+    const since = await bound({ ...hillevi, authorizationVersion: 'another-authority' }, card.id);
+    expect(since.messages.at(-1)).toMatchObject(WITHHELD);
+    expect(JSON.stringify(since)).not.toContain('bara Annas chef');
+    w.registry.govern('hr', { ...openGovernance(), state: 'disabled' });
+    expect(JSON.stringify(await bound(hillevi, card.id))).not.toContain('bara Annas chef');
+  });
+
+  test('work the turn is told only the title of adds nobody from what was replied in it; pointed at, the item is in hand whole', async () => {
+    const w = world({ generate: async () => ({ text: 'Svar.', toolCalls: [] }) });
+    const card = await rehab(w);
+    // Anna's item holds a reply that was about Erik.
+    await w.store.transaction(tx =>
+      tx.addMessage(card.id, {
+        role: 'assistant',
+        body: 'Om Erik.',
+        at: card.createdAt,
+        meta: {
+          access: {
+            connectors: [],
+            capabilities: [],
+            authorizationVersion: hillevi.authorizationVersion,
+            about: [managed('erik')],
+          },
+        },
+      }),
+    );
+    const named = await w.assistant.converse(hillevi, { text: 'Vad gäller för Anna?' });
+    expect(about(named)).toEqual([managed('anna')]);
+    const pointed = await w.assistant.converse(hillevi, {
+      text: 'Vad står det här?',
+      chips: [{ ref: 'thread:' + card.id, kind: 'thread' as const, label: card.title }],
+    });
+    expect(about(pointed)).toHaveLength(2);
+    expect(about(pointed)).toEqual(expect.arrayContaining([managed('anna'), managed('erik')]));
+  });
+
+  test('the item a draft is drawn on is sent as it is read when the turn ends, not as it was read before the answer was written', async () => {
+    let w!: ReturnType<typeof world>;
+    const generate: ModelGenerate = async ({ tools }) => {
+      const draft = tools['clew__draftAction'] as Callable | undefined;
+      if (!draft) return { text: 'Svaret som bara Annas chef får läsa.', toolCalls: [] };
+      const input = { action: 'book', values: { when: '2026-11-12T13:15:00.000Z', place: 'Rum 12', message: 'Hej!' } };
+      const output = await draft.execute(input, {});
+      // While the answer is written, Erik gets another manager.
+      w.moved.add('erik');
+      return { text: 'Jag har fyllt i bokningen.', toolCalls: [{ capability: 'clew.draftAction', input, output }] };
+    };
+    w = world({ generate });
+    const card = await rehab(w);
+    await w.store.transaction(tx =>
+      tx.addMessage(card.id, {
+        role: 'assistant',
+        body: 'Ett äldre svar om Erik.',
+        at: card.createdAt,
+        meta: {
+          access: {
+            connectors: [],
+            capabilities: [],
+            authorizationVersion: hillevi.authorizationVersion,
+            about: [managed('erik')],
+          },
+        },
+      }),
+    );
+    const turn = await w.assistant.converse(hillevi, {
+      text: 'Boka samtalet på torsdag eftermiddag',
+      chips: [{ ref: 'thread:' + card.id, kind: 'thread', label: card.title }],
+    });
+    expect(turn.draft).toMatchObject({ kind: 'action', threadId: card.id, actionId: 'book' });
+    expect(turn.draft!.thread.messages.at(-1)).toMatchObject(WITHHELD);
+    expect(JSON.stringify(turn.draft)).not.toContain('äldre svar om Erik');
+  });
+
+  test('a reply in a work item is the conversation’s answer copied into the item, and the copy is withheld with it', async () => {
+    const quiet: ModelGenerate = async () => ({ text: 'Det gäller korta perioder sedan i somras.', toolCalls: [] });
+    const w = world({ generate: quiet });
+    const card = await rehab(w);
+    const replied = await w.assistant.reply(hillevi, card.id, 'Vad står det här?');
+    expect(replied.messages.at(-1)).toMatchObject({
+      role: 'assistant',
+      body: 'Det gäller korta perioder sedan i somras.',
+      meta: { access: { about: [managed('anna')] } },
+    });
+    w.moved.add('anna');
+    const after = (await w.threads.threadFor(hillevi, card.id))!;
+    expect(after.messages.at(-1)).toMatchObject(WITHHELD);
+    // The item is the source's own and keeps what the source wrote on it; only the assistant's answer is taken out.
+    expect(after.summary).toBe(card.summary);
+    expect(after.messages.at(-2)).toMatchObject({ role: 'user', body: 'Vad står det här?' });
+  });
+});
+
 describe('the assistant switch keeps a connector from the model, not only its tools (D122 item 4)', () => {
   type Callable = { execute: (input: unknown, options: unknown) => Promise<unknown> };
   /** A model that reads the invoices when it may and answers with what it was given; everything it is told is kept. */
@@ -2423,7 +2661,7 @@ describe('the assistant starts a work item from a propose, the person sends it',
   type Callable = { execute: (input: unknown, options: unknown) => Promise<unknown> };
   const said = { problem: 'Skärmen är svart sedan i morse.', place: 'Sal 12' };
   /** A service desk as a connector: a propose the model may call, and the execute behind the work item's one button. */
-  function desk(sent: unknown[], options: { refuse?: boolean } = {}): Connector {
+  function desk(sent: unknown[], options: { refuse?: boolean; subjects?: Thread['subjects'] } = {}): Connector {
     const text = { type: 'string', maxLength: 4000 };
     return {
       id: 'desk',
@@ -2453,6 +2691,7 @@ describe('the assistant starts a work item from a propose, the person sends it',
               summary: 'Ett utkast till en felanmälan. Inget är skickat.',
               reason: 'Källans egen anledning',
               items: [],
+              ...(options.subjects ? { subjects: options.subjects } : {}),
               actions: [
                 {
                   id: 'send',
@@ -2511,6 +2750,20 @@ describe('the assistant starts a work item from a propose, the person sends it',
     };
   const deskCards = async (w: ReturnType<typeof world>) =>
     (await w.threads.listThreadsFor(hassan)).filter(t => t.connector === 'desk');
+
+  test('the answer that started a work item is about whom the item is about (D150)', async () => {
+    const w = world({
+      generate: calling(said),
+      extra: [desk([], { subjects: [{ entity: 'unit', key: 'unit-skola' }] })],
+    });
+    const turn = await w.assistant.converse(hassan, { text: 'Min dator startar inte, kan du felanmäla den?' });
+    const [card] = await deskCards(w);
+    expect(card!.subjects).toEqual([{ entity: 'unit', key: 'unit-skola' }]);
+    // The propose is no read, and the answer says what the item is: it is kept under how the asker stands to the unit.
+    expect(turn.thread.messages.at(-1)!.meta?.access?.about).toEqual([
+      { entity: 'unit', id: 'unit-skola', admits: ['member'] },
+    ]);
+  });
 
   test('a propose the model calls becomes a work item, with what the model was told as its draft; nothing is sent', async () => {
     const sent: unknown[] = [];
@@ -2819,6 +3072,36 @@ describe('the assistant starts a work item from a propose, the person sends it',
         modelCall: { providerId: 'llm' },
       },
     });
+  });
+
+  test('a turn that fails after it started an item is about whom the answers it was handed were about (D150)', async () => {
+    let calls = 0;
+    const generate: ModelGenerate = async ({ tools }) => {
+      if (calls++ === 0) return { text: 'Anna har två korta perioder.', toolCalls: [] };
+      // The second turn has the answer about Anna in hand when it fills in the fault report, and then fails.
+      await (tools['desk__reportFault'] as Callable).execute(said, {});
+      throw new Error('timeout');
+    };
+    const w = world({ generate, extra: [desk([])] });
+    const anna = { entity: 'person' as const, id: 'anna', admits: ['managed' as const] };
+    const first = await w.assistant.converse(hillevi, { text: 'Vad gäller för Anna?' });
+    expect(first.thread.messages.at(-1)!.meta?.access?.about).toEqual([anna]);
+    const second = await w.assistant.converse(hillevi, {
+      text: 'Felanmäl dator: skärmen i sal 12 är svart',
+      conversationId: first.conversationId,
+    });
+    expect(second).toMatchObject({ shape: 'forslag', assistant: 'unavailable', draft: { values: said } });
+    // The item is the answer, written by Clew itself: it keeps the draft the model filled in, and whom the model had
+    // been told of when it did.
+    expect(second.thread.messages.at(-1)!.meta?.access?.about).toContainEqual(anna);
+    w.moved.add('anna');
+    const read = (await w.threads.threadFor(hillevi, first.conversationId))!;
+    expect(
+      read.messages.filter(m => m.role === 'assistant').map(m => [m.body, m.meta?.withheld, m.meta?.draft]),
+    ).toEqual([
+      ['', 'about', undefined],
+      ['', 'about', undefined],
+    ]);
   });
 
   test('a propose the source refuses starts nothing, and the model is told so in Clew\u2019s words, never the source\u2019s', async () => {
