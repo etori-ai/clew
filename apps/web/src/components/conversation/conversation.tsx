@@ -70,7 +70,7 @@ import { sameDraft } from '../../record-actions';
 import { DraftCard, Drafted, REPLACED, RecordDraftCard, type DraftState } from './drafted';
 import { executionStatus } from '../../execution-status';
 import { answerCard, figureBelongs, rowsSummary, type AnswerCard, type ViewRows } from '../../answer-card';
-import { isSide, sentWords, sideCount, suggestedWords } from '../../conversation-about';
+import { isSide, sentWords, shownLatest, sideCount, suggestedWords } from '../../conversation-about';
 import { DOT } from '../../dot';
 import { itemPageHref, openItemId, rowFacts, rowLine } from '../../work-items';
 import { isWebAddress } from '../../web-address';
@@ -1101,11 +1101,9 @@ export function AfterTheTurns({
 }) {
   const talk = useConversation();
   const { done, busy, pending } = talk;
-  // D150: what the latest answer drew goes with the answer. Once the server no longer sends it, the conversation as it
-  // is read now holds a line in its place, and the week and the draft the answer came with are not drawn from the
-  // response the page still has.
-  const newest = [...(talk.conversation?.messages ?? [])].reverse().find(m => m.role === 'assistant');
-  const latest = newest?.meta?.withheld === 'about' ? null : talk.latest;
+  // D150: what the latest answer drew goes with the answer (`shownLatest`): the week and the draft it came with are
+  // not drawn from the response the page still has once the server no longer sends that answer.
+  const latest = shownLatest(talk.latest, talk.conversation);
   // A proposal answer names its thread; the draft carries it. Either way the week is drawn under the answer. The named thread comes from the cache the answer wrote it into.
   const forslagId = latest?.forslag?.threadId ?? null;
   const forslag = useQuery({ ...threadQuery(forslagId ?? ''), enabled: !!forslagId });

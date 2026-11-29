@@ -38,6 +38,7 @@ import type { Figure, ProtocolErrorCode } from './protocol';
 import { menuEligible, menuRowOf } from './views';
 import { viewOutputProblem } from './views';
 import {
+  CLEW_CONNECTOR,
   DocumentBundleSchema,
   ENTITY_KEY_MAX,
   ENTITY_KEYS_MAX,
@@ -413,7 +414,7 @@ export type CapabilityAbout =
 export const isSearchSource = (c: Pick<Capability, 'name' | 'kind'>, connectorId: string) =>
   c.kind === 'read' && c.name === connectorId + '.search' && connectorId !== SEARCH_CONNECTOR;
 /** The core connector that owns the composite search and the question area. */
-export const SEARCH_CONNECTOR = 'clew';
+export const SEARCH_CONNECTOR = CLEW_CONNECTOR;
 /**
  * The source Clew names its own answers, capabilities and work items with: the product, as its own data is named on the
  * staff and unit pages, never an installation's name (D98), since a source is stored with what it labels and an

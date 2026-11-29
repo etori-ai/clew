@@ -1,5 +1,11 @@
-import type { Actor, Registry } from '@clew/connectors';
-import type { AboutSubject, AuthenticatedContext, Thread, ThreadMessage } from '@clew/contracts';
+import { CLEW_SOURCE, type Actor, type Registry } from '@clew/connectors';
+import {
+  isAnswerCard,
+  type AboutSubject,
+  type AuthenticatedContext,
+  type Thread,
+  type ThreadMessage,
+} from '@clew/contracts';
 import type { ConversationCursor, ThreadStore } from './model';
 
 type AuthorityRegistry = Pick<Registry, 'visible' | 'allowed' | 'connector'>;
@@ -18,24 +24,29 @@ export function visibleThread(
       if (thread.sourceAuthorization !== actor.authorizationVersion) return false;
     } else if (registry.connector(thread.connector)?.kind !== 'core') return false;
   }
-  for (const message of thread.messages) {
-    if (message.role !== 'assistant') continue;
-    const access = message.meta?.access;
-    // Old generated prose has no complete provenance. Keep it in storage, but never reuse it as authorized context.
-    if (thread.kind === 'question' && !access) return false;
-    if (
-      access &&
-      (access.authorizationVersion !== actor.authorizationVersion ||
-        access.connectors.some(id => !registry.visible(actor, id)) ||
-        access.capabilities.some(name => !registry.allowed(actor, name)))
-    )
-      return false;
-  }
-  return true;
+  return thread.messages.every(message => answerAuthorized(registry, actor, thread, message));
 }
-
-/** The topic of a card made from an answer (`cardFromAnswer`): its summary is that answer's text. */
-export const ANSWER_CARD = 'answer:';
+/**
+ * Whether one message of a thread is the actor's to read under their authority today: an answer made under another
+ * unit, role or set of capabilities, or from a connector or a read they no longer have, is not.
+ */
+function answerAuthorized(
+  registry: AuthorityRegistry,
+  actor: Actor & Partial<Pick<AuthenticatedContext, 'authorizationVersion'>>,
+  thread: Pick<Thread, 'kind'>,
+  message: ThreadMessage,
+) {
+  if (message.role !== 'assistant') return true;
+  const access = message.meta?.access;
+  // Old generated prose has no complete provenance. Keep it in storage, but never reuse it as authorized context.
+  if (thread.kind === 'question' && !access) return false;
+  return (
+    !access ||
+    (access.authorizationVersion === actor.authorizationVersion &&
+      access.connectors.every(id => registry.visible(actor, id)) &&
+      access.capabilities.every(name => !!registry.allowed(actor, name)))
+  );
+}
 /** One subject as it is asked once, however many answers name it: the same person or unit read under the same relations. */
 const subjectKey = (subject: AboutSubject) =>
   [subject.entity, subject.id, [...subject.admits].sort().join(',')].join('\u0000');
@@ -93,7 +104,7 @@ export async function withholding<T extends Thread>(
       return withheld(message);
     });
     if (!changed) return thread;
-    const card = thread.topic.startsWith(ANSWER_CARD);
+    const card = isAnswerCard(thread);
     // A work item a source pushed keeps its own summary and rows: they are the source's, not an answer's.
     if (thread.kind !== 'question' && !card) return { ...thread, messages };
     // A conversation's summary is the text of one of its answers, and a card made from an answer keeps that answer's.
@@ -104,8 +115,49 @@ export async function withholding<T extends Thread>(
     // A card made from an answer draws the answer's sources as its rows and the first of them as its button: with the
     // answer withheld it keeps its place under the question it was made from, and nothing of what the answer cited.
     const answer = messages.find(message => message.role === 'assistant');
-    return { ...thread, messages, summary, ...(card && answer?.meta?.withheld ? { items: [], actions: [] } : {}) };
+    if (!answer?.meta?.withheld) return { ...thread, messages, summary };
+    // The first answer is the one the thread was made from. A card keeps its sources as rows; a conversation keeps the
+    // systems that answered as its source. Neither is sent without it.
+    return card
+      ? { ...thread, messages, summary, items: [], actions: [] }
+      : { ...thread, messages, summary, trigger: { ...thread.trigger, source: CLEW_SOURCE } };
   });
+}
+/**
+ * A thread as a request that changed it answers with it (D150): what a read of it sends, for a thread the use case has
+ * in hand. Each answer is asked about as on a read. An answer that is not the person's to read under their authority
+ * today, made from a connector or a read they no longer have, is withheld the same way: a read would not send the
+ * thread at all, and the change the request made stands.
+ */
+export async function sentAsRead<T extends Thread>(
+  registry: AccessRegistry,
+  actor: Actor & Partial<Pick<AuthenticatedContext, 'authorizationVersion'>>,
+  thread: T,
+): Promise<T> {
+  const closed = new Set(thread.messages.filter(m => !answerAuthorized(registry, actor, thread, m)).map(m => m.id));
+  if (!closed.size) return (await withholding(registry, actor, [thread]))[0]!;
+  // Told as about more than can be asked: `withholding` then blanks it, with the summary or the rows that repeat it.
+  const marked = {
+    ...thread,
+    messages: thread.messages.map(message =>
+      closed.has(message.id)
+        ? {
+            ...message,
+            meta: {
+              ...message.meta,
+              access: {
+                connectors: [],
+                capabilities: [],
+                authorizationVersion: actor.authorizationVersion ?? '',
+                ...message.meta?.access,
+                aboutMore: true as const,
+              },
+            },
+          }
+        : message,
+    ),
+  };
+  return (await withholding(registry, actor, [marked]))[0]!;
 }
 
 /**
@@ -114,11 +166,11 @@ export async function withholding<T extends Thread>(
  * hold a reply about somebody.
  */
 export const answeredAsRead =
-  (registry: Pick<Registry, 'stands'>) =>
+  (registry: AccessRegistry) =>
   <A extends unknown[], T extends Thread | undefined>(use: (persona: AuthenticatedContext, ...rest: A) => Promise<T>) =>
   async (persona: AuthenticatedContext, ...rest: A): Promise<T> => {
     const thread = await use(persona, ...rest);
-    return thread ? ((await withholding(registry, persona, [thread]))[0] as T) : thread;
+    return thread ? ((await sentAsRead(registry, persona, thread)) as T) : thread;
   };
 
 /** Shared read boundary for stream, chips, objects, suggestions, history and model context. */

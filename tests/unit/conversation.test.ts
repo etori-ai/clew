@@ -2286,6 +2286,81 @@ describe('whom an answer is about beside its reads, and where it is withheld (D1
     expect(JSON.stringify(sent)).not.toContain('bara Annas chef');
     // A use case that answers with nothing answers with nothing.
     expect(await answeredAsRead(w.registry)(async () => undefined)(hillevi)).toBeUndefined();
+    // An answer made under another authority, or from a system the person no longer has, is not sent either: a read
+    // would not send the item at all, and the change the request made stands.
+    w.moved.delete('anna');
+    expect((await bound(hillevi, card.id)).messages.at(-1)!.body).toBe('Svaret som bara Annas chef får läsa.');
+    const since = await bound({ ...hillevi, authorizationVersion: 'another-authority' }, card.id);
+    expect(since.messages.at(-1)).toMatchObject(WITHHELD);
+    expect(JSON.stringify(since)).not.toContain('bara Annas chef');
+    w.registry.govern('hr', { ...openGovernance(), state: 'disabled' });
+    expect(JSON.stringify(await bound(hillevi, card.id))).not.toContain('bara Annas chef');
+  });
+
+  test('work the turn is told only the title of adds nobody from what was replied in it; pointed at, the item is in hand whole', async () => {
+    const w = world({ generate: async () => ({ text: 'Svar.', toolCalls: [] }) });
+    const card = await rehab(w);
+    // Anna's item holds a reply that was about Erik.
+    await w.store.transaction(tx =>
+      tx.addMessage(card.id, {
+        role: 'assistant',
+        body: 'Om Erik.',
+        at: card.createdAt,
+        meta: {
+          access: {
+            connectors: [],
+            capabilities: [],
+            authorizationVersion: hillevi.authorizationVersion,
+            about: [managed('erik')],
+          },
+        },
+      }),
+    );
+    const named = await w.assistant.converse(hillevi, { text: 'Vad gäller för Anna?' });
+    expect(about(named)).toEqual([managed('anna')]);
+    const pointed = await w.assistant.converse(hillevi, {
+      text: 'Vad står det här?',
+      chips: [{ ref: 'thread:' + card.id, kind: 'thread' as const, label: card.title }],
+    });
+    expect(about(pointed)).toHaveLength(2);
+    expect(about(pointed)).toEqual(expect.arrayContaining([managed('anna'), managed('erik')]));
+  });
+
+  test('the item a draft is drawn on is sent as it is read when the turn ends, not as it was read before the answer was written', async () => {
+    let w!: ReturnType<typeof world>;
+    const generate: ModelGenerate = async ({ tools }) => {
+      const draft = tools['clew__draftAction'] as Callable | undefined;
+      if (!draft) return { text: 'Svaret som bara Annas chef får läsa.', toolCalls: [] };
+      const input = { action: 'book', values: { when: '2026-11-12T13:15:00.000Z', place: 'Rum 12', message: 'Hej!' } };
+      const output = await draft.execute(input, {});
+      // While the answer is written, Erik gets another manager.
+      w.moved.add('erik');
+      return { text: 'Jag har fyllt i bokningen.', toolCalls: [{ capability: 'clew.draftAction', input, output }] };
+    };
+    w = world({ generate });
+    const card = await rehab(w);
+    await w.store.transaction(tx =>
+      tx.addMessage(card.id, {
+        role: 'assistant',
+        body: 'Ett äldre svar om Erik.',
+        at: card.createdAt,
+        meta: {
+          access: {
+            connectors: [],
+            capabilities: [],
+            authorizationVersion: hillevi.authorizationVersion,
+            about: [managed('erik')],
+          },
+        },
+      }),
+    );
+    const turn = await w.assistant.converse(hillevi, {
+      text: 'Boka samtalet på torsdag eftermiddag',
+      chips: [{ ref: 'thread:' + card.id, kind: 'thread', label: card.title }],
+    });
+    expect(turn.draft).toMatchObject({ kind: 'action', threadId: card.id, actionId: 'book' });
+    expect(turn.draft!.thread.messages.at(-1)).toMatchObject(WITHHELD);
+    expect(JSON.stringify(turn.draft)).not.toContain('äldre svar om Erik');
   });
 
   test('a reply in a work item is the conversation’s answer copied into the item, and the copy is withheld with it', async () => {

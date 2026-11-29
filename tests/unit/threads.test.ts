@@ -743,7 +743,7 @@ describe('a cited answer becomes a card (D26)', () => {
       reviewedAt: '2024-11-02T00:00:00.000Z',
     },
   ];
-  async function conversation(w: ReturnType<typeof world>, withSources = true) {
+  async function conversation(w: ReturnType<typeof world>, withSources = true, read: object = {}) {
     const at = w.clock().toISOString();
     await w.store.transaction(async tx => {
       await tx.insertThread({
@@ -774,6 +774,7 @@ describe('a cited answer becomes a card (D26)', () => {
           shape: 'steg',
           access: { connectors: [], capabilities: [], authorizationVersion: hassan.authorizationVersion },
           ...(withSources ? { sources } : {}),
+          ...read,
         },
       });
       await tx.writeAudit({ actor: 'person:hassan', action: 'conversation.asked', subject: 'thread:q1', at });
@@ -832,6 +833,28 @@ describe('a cited answer becomes a card (D26)', () => {
     expect(JSON.stringify(w.store.audit)).not.toContain('Lyft inte själv');
     expect(await w.threads.cardFromAnswer(hassan, { conversationId: 'q1', messageId: answerId })).toEqual({ threadId });
     expect((await w.threads.listThreadsFor(hassan)).filter(t => t.topic === 'answer:' + answerId)).toHaveLength(1);
+  });
+  test('the card’s copy of the answer keeps what the answer read and was written from, so it is closed to a model when the answer would be (D122 item 4)', async () => {
+    const w = world();
+    const q = await conversation(w, true, {
+      reads: [{ capability: 'docs.search', rows: 2 }],
+      toolCalls: [
+        { capability: 'clew.search', input: {} },
+        { capability: 'docs.search', input: {} },
+      ],
+      view: { capability: 'hr.leave', title: 'Ledigheter', kind: 'table', input: {} },
+      basis: { items: ['t-1'], connectors: ['docs', 'eneo'], capabilities: ['finance.invoices'] },
+    });
+    const { threadId } = await w.threads.cardFromAnswer(hassan, { conversationId: 'q1', messageId: q.messages[1]!.id });
+    const copy = (await w.store.readThread('hassan', threadId))!.messages[0]!;
+    expect(copy.meta).toEqual({
+      access: q.messages[1]!.meta!.access,
+      basis: {
+        items: ['t-1'],
+        connectors: ['docs', 'eneo'],
+        capabilities: ['docs.search', 'clew.search', 'hr.leave', 'finance.invoices'],
+      },
+    });
   });
   test("refuses a conversation that is not the person's, a message without sources, and a card for a pushed thread", async () => {
     const w = world();

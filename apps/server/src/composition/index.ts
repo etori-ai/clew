@@ -72,7 +72,7 @@ import { askUsecases } from '../threads/usecases/asks';
 import { createHash } from 'node:crypto';
 import { executions } from './executions';
 import { reviewDocuments } from './documents';
-import { answeredAsRead, threadAccess, visibleThread, withholding } from '../threads/access';
+import { answeredAsRead, sentAsRead, threadAccess, visibleThread } from '../threads/access';
 import { refresh } from './refresh';
 import { personKeys } from './person-keys';
 import { postgresAttention } from '../threads/adapters/attention-postgres';
@@ -102,7 +102,7 @@ export const calendar = {
   undo: asRead(calendarCore.undo),
   remindInvitees: async (...[id, actor, only]: Parameters<typeof calendarCore.remindInvitees>) => {
     const thread = await calendarCore.remindInvitees(id, actor, only);
-    return thread && actor !== 'assistant:obligation' ? (await withholding(registry, actor, [thread]))[0]! : thread;
+    return thread && actor !== 'assistant:obligation' ? sentAsRead(registry, actor, thread) : thread;
   },
 };
 export const events = {
@@ -213,7 +213,7 @@ export const reminders = reminderUsecases({
   store,
   clock,
   // D150: the thread a reminder's request answers with, as the person may read it now.
-  shown: async (persona, thread) => (await withholding(registry, persona, [thread]))[0]!,
+  shown: (persona, thread) => sentAsRead(registry, persona, thread),
   authorized: async timer => {
     const persona = await systemContext(timer.personId, 'system:reminder');
     if (!persona || persona.unitId !== timer.unitId || persona.authorizationVersion !== timer.authorizationVersion)

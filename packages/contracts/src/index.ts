@@ -4139,6 +4139,16 @@ export const ThreadSchema = object({
   snoozedUntil: Type.Union([instant, Type.Null()]),
 });
 export type Thread = Static<typeof ThreadSchema>;
+/** The id of Clew's own connector: the composite search, the question area, and the cards Clew makes itself. */
+export const CLEW_CONNECTOR = 'clew';
+/** The topic of a card a person made from an answer (D26), before the answer's message id. */
+export const ANSWER_CARD_TOPIC = 'answer:';
+/**
+ * Whether a work item is a card made from an answer (D26, D150): Clew's own, under that topic. Its summary, its rows
+ * and its button repeat the answer. A card a source pushed is never one, whatever its topic says.
+ */
+export const isAnswerCard = (thread: Pick<Thread, 'kind' | 'connector' | 'topic'>): boolean =>
+  thread.kind === 'pushed' && thread.connector === CLEW_CONNECTOR && thread.topic.startsWith(ANSWER_CARD_TOPIC);
 /** The timestamp and the content revision of the card on which the person decided. */
 export const cardDecisionVersion = (thread: Pick<Thread, 'updatedAt' | 'decisionRevision'>): string =>
   thread.decisionRevision ? `${thread.updatedAt}/${thread.decisionRevision}` : thread.updatedAt;

@@ -116,31 +116,32 @@ export function relationUsecases(deps: RelationDeps) {
     const reader = await deps.reader(actor);
     if (!reader || reader.id !== actor.id) return subjects.map(() => false);
     const reach = await deps.directory.reach(reader);
-    const active = new Map<string, boolean>();
-    const out: boolean[] = [];
+    const relationTo = (id: string) =>
+      id === reader.id ? 'self' : reportById(reach, id) ? 'managed' : ('colleague' as const);
+    // A colleague is asked about by their user name and nothing else (`relate`), so one stands as a colleague only
+    // while a read by that name would find them: active, with a user name a source can be asked by, which nobody else
+    // holds. An erased row made active again without a name, and two rows that hold one name, are nobody a read could
+    // name, so no saved answer is shown for them either. Looked up once for all the colleagues asked about.
+    const names = new Map<string, string>();
     for (const subject of subjects) {
+      if (subject.entity !== 'person' || names.has(subject.id)) continue;
+      if (relationTo(subject.id) !== 'colleague' || !subject.admits.includes('colleague')) continue;
+      const person = await deps.directory.person(reader, subject.id, false);
+      const key = person && personKey(person);
+      if (key) names.set(subject.id, key);
+    }
+    const held = names.size ? await deps.holders(reader.id, [...new Set(names.values())]) : new Map<string, string>();
+    return subjects.map(subject => {
       if (subject.entity === 'unit') {
         const relation = isKey('unit', subject.id) ? unitRelation(reach, subject.id) : undefined;
-        out.push(!!relation && subject.admits.includes(relation));
-        continue;
+        return !!relation && subject.admits.includes(relation);
       }
       // By Clew's key a report is one whether or not they have a user name, as `relate` reads one named by id.
-      const relation =
-        subject.id === reader.id ? 'self' : reportById(reach, subject.id) ? 'managed' : ('colleague' as const);
-      if (relation !== 'colleague' || !subject.admits.includes('colleague')) {
-        out.push(relation !== 'colleague' && subject.admits.includes(relation));
-        continue;
-      }
-      // A colleague is asked about by their user name and nothing else (`relate`). One a source could not be asked
-      // about, such as an erased row made active again without a user name, is nobody a read could name, so no saved
-      // answer is shown for them either.
-      if (!active.has(subject.id)) {
-        const person = await deps.directory.person(reader, subject.id, false);
-        active.set(subject.id, !!person && !!personKey(person));
-      }
-      out.push(active.get(subject.id)!);
-    }
-    return out;
+      const relation = relationTo(subject.id);
+      if (relation !== 'colleague') return subject.admits.includes(relation);
+      const name = names.get(subject.id);
+      return subject.admits.includes('colleague') && name !== undefined && held.get(name) === subject.id;
+    });
   }
   return { relate, stands };
 }

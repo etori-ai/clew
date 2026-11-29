@@ -1902,9 +1902,15 @@ describe('whom a call was about, and whether the reader still stands to them (D1
     // active again, is nobody a read could name, so no saved answer is shown for them either.
     const karin = { entity: 'person' as const, id: 'karin', admits: ['colleague'] as Array<'colleague'> };
     expect(await people.relations.stands(hillevi, [karin])).toEqual([true]);
-    people.state.users.set('karin', { ...people.state.users.get('karin')!, userName: null });
+    const row = people.state.users.get('karin')!;
+    people.state.users.set('karin', { ...row, userName: null });
     expect(await people.relations.relate(hillevi, 'person', ['karin'], ['colleague'], { ids: true })).toEqual([]);
     expect(await people.relations.stands(hillevi, [karin])).toEqual([false]);
+    // A user name two rows hold names neither of them to a read, so neither is anybody's colleague to be shown for.
+    people.state.users.set('karin', row);
+    people.state.users.set('karin-again', { ...row, id: 'karin-again' });
+    expect(await people.relations.relate(hillevi, 'person', ['karin'], ['colleague'])).toEqual([]);
+    expect(await people.relations.stands(hillevi, [karin, { ...karin, id: 'karin-again' }])).toEqual([false, false]);
   });
   test('a registry without the rule stands to nobody, and a directory that cannot be read is an error, never an answer', async () => {
     const subject = { entity: 'person' as const, id: 'anna', admits: ['managed'] as Array<'managed'> };
