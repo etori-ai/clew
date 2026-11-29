@@ -379,6 +379,44 @@ test.describe('an answer that is no longer shown (D150)', () => {
       await expectNoAxeViolations(page);
       expect(await reflowProblems(page)).toEqual([]);
     });
+  /**
+   * A reply written in a work item that the server no longer sends. A planning card is the item that draws what was
+   * said in it ("Historik"): the reply is the same line there as in a conversation, never an empty bubble.
+   */
+  for (const viewport of [desktop, narrow])
+    test(`in a planning card’s history a reply that is no longer shown is the same line, at ${viewport.width}px`, async ({
+      page,
+      api,
+    }) => {
+      await page.setViewportSize(viewport);
+      api.threads = api.threads.map(t =>
+        t.id === 'samtal'
+          ? {
+              ...t,
+              messages: [
+                ...t.messages,
+                { id: 'i2', role: 'user' as const, body: 'Vad gäller för Anna?', createdAt: NOW },
+                {
+                  id: 'i3',
+                  role: 'assistant' as const,
+                  body: '',
+                  createdAt: NOW,
+                  meta: { withheld: 'about' as const },
+                },
+              ],
+            }
+          : t,
+      );
+      await open(page, '/todo?item=samtal');
+      // The history is folded until it is asked for, and opens from the keyboard.
+      const history = page.getByRole('button', { name: /Historik/ });
+      await history.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByText(LINE)).toBeVisible();
+      await expect(page.getByText('Vad gäller för Anna?')).toBeVisible();
+      await expectNoAxeViolations(page);
+      expect(await reflowProblems(page)).toEqual([]);
+    });
 });
 
 test.describe('a conversation about a thing', () => {
