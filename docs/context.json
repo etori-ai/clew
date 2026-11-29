@@ -3430,9 +3430,12 @@
       "title": "SCIM objects and delivery order",
       "category": "integrator-guide",
       "headings": [
+        "What you send for what your source knows",
         "1. Send units from root to leaf",
-        "2. Send people",
-        "3. Send placements, managers and permissions",
+        "2. Send people with their employments",
+        "3. Say who leads each unit",
+        "4. Say who each person reports to",
+        "5. Send other placements, positions and permissions",
         "The directory team: a provisioner",
         "Test the delivery"
       ]

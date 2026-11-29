@@ -32,6 +32,12 @@ import {
  * where, everybody added before anybody is removed, so a person who moves between two units is never on neither; the
  * groups that left the source; and last the people who return.
  *
+ * Of the people the newcomers are written first (D147). An employment names its manager by the id Clew gave that
+ * person, so somebody Clew holds is sent once their new manager exists, and a newcomer whose manager was created after
+ * them has their employments sent again when everybody is written. A manager the source names who is the person
+ * themselves is left out, and so is one who is none of the people it lists, which the log says: Clew refuses the whole
+ * request for either.
+ *
  * One row the source has wrong is that row's alone. A person, a unit or a group Clew refuses; a unit whose parent the
  * export does not list or that stands in a cycle; a unit or a group an active person names that the export does not
  * list, with the managers' group of such a unit; and a group that only people's rows give (a manager's group, a
@@ -176,7 +182,7 @@ function identifiersOf(unit: DirectoryUnit): DirectoryIdentifier[] {
         Array.from(text).length > length
       )
         throw new Error(
-          `The unit '${unit.id}' has an identifier whose ${part} is not text, is empty, is not in composed form (NFC), has space around it, holds a control character or is longer than ${length} characters, which Clew refuses (D148). Nothing was written.`,
+          `The unit '${unit.id}' has an identifier whose ${part} is not text, is empty, is not in composed form (NFC), has space around it, holds a control character or is longer than ${length} characters, which Clew refuses (D148).`,
         );
     const row = { type: sent.type, value: sent.value };
     const key = JSON.stringify([row.type, row.value]);
@@ -186,7 +192,7 @@ function identifiersOf(unit: DirectoryUnit): DirectoryIdentifier[] {
   }
   if (out.length > IDENTIFIER_LIMIT)
     throw new Error(
-      `The unit '${unit.id}' has ${out.length} identifiers, and Clew takes at most ${IDENTIFIER_LIMIT} (D148). Nothing was written.`,
+      `The unit '${unit.id}' has ${out.length} identifiers, and Clew takes at most ${IDENTIFIER_LIMIT} (D148).`,
     );
   return out;
 }
@@ -210,7 +216,7 @@ export function planOrganisation(directory: Directory): PlannedGroup[] {
   for (const { code } of directory.positions ?? [])
     if (!code || code !== code.trim())
       throw new Error(
-        `The position code '${code}' is empty or has space around it, which Clew refuses after '${POSITION_KEY}' (D96). Nothing was written.`,
+        `The position code '${code}' is empty or has space around it, which Clew refuses after '${POSITION_KEY}' (D96).`,
       );
   for (const { id } of directory.groups) {
     if (reservedScimGroupKey(id))
@@ -797,6 +803,9 @@ async function reconcile(
    * D147: what a person is sent, with each employment's manager as the `id` Clew gave them. A manager Clew does not
    * hold yet (somebody this run creates further on, or refuses) is left out for now; `namedManagers` remembers how
    * many were named, so the pass after the people sends the employments again once more of them can be.
+   *
+   * A person the source names as their own manager is sent without one. Some sources say it of whoever heads the
+   * organisation, Clew refuses the whole request for it, and the person would then never be written.
    */
   const namedManagers = new Map<string, number>();
   const bodyOf = (user: PlannedUser): PlannedUser['body'] => {
@@ -805,7 +814,7 @@ async function reconcile(
     let named = 0;
     const employments = sent.map((job, n) => {
       const source = user.managers[n],
-        managerId = source === undefined ? undefined : ids.get(source);
+        managerId = source === undefined || source === user.externalId ? undefined : ids.get(source);
       if (!managerId) return job;
       named++;
       return { ...job, managerId };
@@ -873,11 +882,27 @@ async function reconcile(
       refusePerson(user, error.message);
     }
   };
-  for (const user of users) {
+  // The newcomers first (D147). An employment names its manager by the id Clew gave them, and a full replacement sets
+  // the whole list: sent before their new manager exists, somebody Clew already holds would stand without a manager
+  // until the pass below, and the manager they had could cease to be one in between.
+  const newcomers = users.filter(u => !ids.has(u.externalId));
+  for (const user of [...newcomers, ...users.filter(u => !newcomers.includes(u))]) {
     const id = ids.get(user.externalId);
     if (id && disabled.has(id) && user.body.active) rehires.push({ id, user });
     else await sendPerson(user, id);
   }
+  // A manager the source names who is none of the people it lists is the source's to put right: the person is sent
+  // without that manager, and the run says so, once for each such id.
+  const listedPeople = new Set(users.map(u => u.externalId)),
+    strangers = new Map<string, string[]>();
+  for (const user of users)
+    for (const source of user.managers)
+      if (source !== undefined && source !== user.externalId && !listedPeople.has(source))
+        strangers.set(source, [...(strangers.get(source) ?? []), user.body.userName]);
+  for (const [source, who] of strangers)
+    options.log?.(
+      `no manager sent for ${some(who)}: the source names '${source}', who is not among the people it lists`,
+    );
   // The managers the step above could not name (D147): somebody this run created after the people who report to them.
   // Now that everybody is written, those people's employments are sent again with the manager's id. A manager Clew
   // still does not hold was refused above and is named there; the person stays without one until a later run.

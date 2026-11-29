@@ -2781,6 +2781,58 @@ describe('the synthetic provisioner', () => {
       text: '250 of 255 active users on a unit report to a manager their employment names. 5 report to nobody, with no manager named, only a deactivated one, or one who names them back: yusuf.lundgren, adrift, stranded, one, other.',
     });
   });
+  test("the check counts a unit's people by their employments, for a directory that sends no unit membership (D149)", async () => {
+    const { client, app, grantOf } = stack();
+    const anonymous = (input: string, init?: RequestInit) => app.request(input, init);
+    const unitExtension = 'urn:clew:params:scim:schemas:extension:unit:2.0:Group';
+    const unit = (id: string, parent?: string, code?: string) =>
+      client.request('POST', '/Groups', {
+        externalId: 'unit:' + id,
+        displayName: id,
+        ...(parent || code
+          ? {
+              [unitExtension]: {
+                ...(parent ? { parent: 'unit:' + parent } : {}),
+                ...(code ? { identifiers: [{ type: 'ansvar', value: code }] } : {}),
+              },
+            }
+          : {}),
+      });
+    await unit('kommun', undefined, '1000');
+    await unit('skola', 'kommun', '1100');
+    await unit('omsorg', 'kommun');
+    await unit('tom', 'kommun', '1300');
+    // Everybody is placed by an employment alone: no `unit:` group has a member.
+    const person = async (userName: string, unitId: string, managerId?: string) =>
+      (
+        await client.request('POST', '/Users', {
+          externalId: 'dev:' + userName,
+          userName,
+          displayName: userName,
+          emails: [{ value: userName + '@clew.test', type: 'work' }],
+          [SCIM_EMPLOYMENT_SCHEMA]: { employments: [{ unitId, ...(managerId ? { managerId } : {}) }] },
+        })
+      ).body.id as string;
+    const head = await person('head', 'kommun');
+    await person('teacher', 'skola', head);
+    await person('carer', 'omsorg', head);
+    for (const id of ['kommun', 'skola', 'omsorg'])
+      await client.request('POST', '/Groups', {
+        externalId: 'unit-manager:' + id,
+        displayName: 'Chefer',
+        members: [{ value: head }],
+      });
+    expect(grantOf('teacher')).toMatchObject({ unitId: 'skola', role: 'employee' });
+    const found = await checkProvisioning('http://clew.local', client, anonymous);
+    expect(found.filter(f => f.level === 'fail')).toEqual([]);
+    expect(found.map(f => f.text)).toContain('Every active user is in a unit.');
+    expect(found.filter(f => f.level === 'warn').map(f => f.text)).toEqual([
+      // The units with people are those somebody is employed on, so the one without the code is named,
+      "1 unit with people carries no 'ansvar' identifier, so a system that reads it answers nothing for it: omsorg.",
+      // and only the unit nobody is employed on is empty.
+      '1 unit or unit-manager group has no members: unit:tom.',
+    ]);
+  });
   test('the check fails on a refused token and on an address that is not a SCIM server, and reads nothing further', async () => {
     const { app } = stack();
     const anonymous = (input: string, init?: RequestInit) => app.request(input, init);
@@ -2804,6 +2856,141 @@ describe('the synthetic provisioner', () => {
       elsewhere,
     );
     expect(wrong[0]).toMatchObject({ level: 'fail', text: expect.stringContaining('answered 200 (text/html)') });
+  });
+});
+
+/**
+ * Whom an employment reports to, as the example sends it (D147). A manager is named by the id Clew gave them, so the
+ * order of a run decides what a person can be sent, and a manager the source has wrong is the example's to leave out:
+ * Clew refuses the whole request for one.
+ */
+describe('the managers the example names, and what a stop at the organisation says', () => {
+  const scope = { userPrefix: 'e-', groupPrefixes: ['unit:', 'unit-manager:', 'position:'], groupKeys: [] };
+  const job = { unitId: 'a', title: 'Handläggare' };
+  const someone = (externalId: string, userName: string, manager?: string): DirectoryPerson => ({
+    active: true,
+    externalId,
+    userName,
+    givenName: userName,
+    familyName: 'X',
+    email: userName + '@clew.test',
+    department: 'a',
+    manager: false,
+    capabilities: [],
+    employments: [{ ...job, ...(manager ? { manager } : {}) }],
+  });
+  const source = (...people: DirectoryPerson[]): Directory => ({
+    complete: true,
+    units: [{ id: 'a', label: 'Enhet A' }],
+    groups: [],
+    people,
+  });
+  const jobsOf = (store: ReturnType<typeof stack>['store'], externalId: string) =>
+    store.state.users.get(ekonomiId(store, externalId))!.employments;
+
+  test('a person the source names as their own manager is sent without one and is not refused, on a first run and on a later one', async () => {
+    const { store, client } = stack();
+    // Some sources say it of whoever heads the organisation. Clew refuses a request that does (D147).
+    const directory = source(someone('e-1', 'head', 'e-1'), someone('e-2', 'anna', 'e-1'));
+    for (const run of ['the first run', 'a later run']) {
+      expect([run, await reconcile(client, directory, scope)]).toMatchObject([run, { refused: [], groupsRefused: [] }]);
+      expect(jobsOf(store, 'e-1')).toEqual([job]);
+      expect(jobsOf(store, 'e-2')).toEqual([{ ...job, managerId: ekonomiId(store, 'e-1') }]);
+    }
+  });
+
+  test('somebody Clew holds whose employment now names a newcomer listed after them is sent with that manager, and never stands without one', async () => {
+    const { store, client, grantOf } = stack();
+    await reconcile(client, source(someone('e-1', 'anna', 'e-2'), someone('e-2', 'bo')), scope);
+    const anna = ekonomiId(store, 'e-1'),
+      bo = ekonomiId(store, 'e-2');
+    expect(jobsOf(store, 'e-1')).toEqual([{ ...job, managerId: bo }]);
+    // Anna now reports to Cia, whom the source lists after her and Clew does not hold yet.
+    const sent: unknown[] = [],
+      between: Array<string | undefined> = [];
+    const watching: ScimClient = {
+      request: async (method, path, body) => {
+        if (path === '/Users/' + anna && method !== 'GET') sent.push(body);
+        const answer = await client.request(method, path, body);
+        between.push(store.state.users.get(anna)?.employments[0]?.managerId);
+        return answer;
+      },
+    };
+    const summary = await reconcile(
+      watching,
+      source(someone('e-1', 'anna', 'e-3'), someone('e-2', 'bo'), someone('e-3', 'cia')),
+      scope,
+    );
+    expect(summary).toMatchObject({ created: 1, replaced: 2, refused: [], groupsRefused: [] });
+    const cia = ekonomiId(store, 'e-3');
+    // One request for Anna, her own full replacement, and it names Cia: nothing is sent again afterwards.
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ [SCIM_EMPLOYMENT_SCHEMA]: { employments: [{ ...job, managerId: cia }] } });
+    // After every request of the run she reports to somebody: to Bo until her own request, to Cia from then on.
+    expect([...new Set(between)]).toEqual([bo, cia]);
+    expect(grantOf('cia')?.role).toBe('manager');
+    expect(grantOf('bo')?.role).toBe('employee');
+  });
+
+  test('a manager the source names who is none of the people it lists is said once for that id, and the people are sent without one', async () => {
+    const { store, client } = stack();
+    const lines: string[] = [];
+    const directory = source(someone('e-1', 'anna', 'e-9'), someone('e-2', 'bo', 'e-9'), someone('e-3', 'cia', 'e-1'));
+    for (const run of ['the first run', 'a later run']) {
+      lines.length = 0;
+      expect([run, await reconcile(client, directory, scope, { log: line => lines.push(line) })]).toMatchObject([
+        run,
+        { refused: [], groupsRefused: [] },
+      ]);
+      expect(lines.filter(line => line.includes("'e-9'"))).toEqual([
+        "no manager sent for anna, bo: the source names 'e-9', who is not among the people it lists",
+      ]);
+      expect(jobsOf(store, 'e-1')).toEqual([job]);
+      expect(jobsOf(store, 'e-2')).toEqual([job]);
+      // A manager the source lists is named as before.
+      expect(jobsOf(store, 'e-3')).toEqual([{ ...job, managerId: ekonomiId(store, 'e-1') }]);
+    }
+  });
+
+  test('a stop at the organisation says once what was written: that who has left was deactivated, or that nothing was', async () => {
+    const leaver = 'The person who has left was deactivated; nothing else was written.';
+    const wrong: Array<[Partial<Directory>, string]> = [
+      [
+        { units: [{ id: 'a', label: 'Enhet A', identifiers: [{ type: ' ansvar', value: '1' }] }] },
+        "The unit 'a' has an identifier whose type is not text, is empty, is not in composed form (NFC), has space around it, holds a control character or is longer than 64 characters, which Clew refuses (D148).",
+      ],
+      [
+        {
+          units: [
+            {
+              id: 'a',
+              label: 'Enhet A',
+              identifiers: Array.from({ length: 51 }, (_, i) => ({ type: 'ansvar', value: String(i) })),
+            },
+          ],
+        },
+        "The unit 'a' has 51 identifiers, and Clew takes at most 50 (D148).",
+      ],
+      [
+        { positions: [{ code: ' usk', label: 'Undersköterska' }] },
+        "The position code ' usk' is empty or has space around it, which Clew refuses after 'position:' (D96).",
+      ],
+    ];
+    for (const [fault, message] of wrong) {
+      const { store, client } = stack();
+      const three = source(someone('e-1', 'anna'), someone('e-2', 'bo'), someone('e-3', 'cia'));
+      await reconcile(client, three, scope);
+      const failure = (directory: Directory) =>
+        reconcile(client, directory, scope).then(
+          () => undefined,
+          (error: Error) => error.message,
+        );
+      // Nobody has left: nothing was written, said once.
+      expect(await failure({ ...three, ...fault })).toBe(`${message} Nothing was written.`);
+      // Cia has left, and is deactivated before the organisation is read: the message says that and nothing else.
+      expect(await failure({ ...source(...three.people.slice(0, 2)), ...fault })).toBe(`${message} ${leaver}`);
+      expect(store.state.users.get(ekonomiId(store, 'e-3'))?.enabled).toBe(false);
+    }
   });
 });
 
@@ -2985,14 +3172,16 @@ test('the profile guide changes one of two work numbers and one of two employmen
   ]);
 });
 
-test('the published SCIM object examples place an employee, assign the manager of the unit and say whom the employee reports to', async () => {
+test('the published SCIM object examples place two people by their employments, say who leads the unit and whom the employee reports to', async () => {
   const { client, grantOf, store } = stack();
   const guide = await Bun.file(new URL('../../docs/guides/provisioning-for-operations.md', import.meta.url)).text();
   const examples = [...guide.matchAll(/```json\n([\s\S]*?)\n```/g)].map(match => match[1]!);
-  expect(examples).toHaveLength(6);
-  const [root, child, person, placement, managerGroup, reportsTo] = examples;
+  expect(examples).toHaveLength(7);
+  const [root, child, person, managerGroup, reportsTo, administrators, membership] = examples;
   await client.request('POST', '/Groups', JSON.parse(root!));
   const unit = await client.request('POST', '/Groups', JSON.parse(child!));
+  // D148: the unit carries what another system knows it by.
+  expect(store.state.groups.get(unit.body.id)?.unitIdentifiers).toEqual([{ type: 'ansvar', value: '11000000' }]);
   const anna = await client.request('POST', '/Users', JSON.parse(person!));
   const employee = await client.request('POST', '/Users', {
     ...JSON.parse(person!),
@@ -3000,20 +3189,35 @@ test('the published SCIM object examples place an employee, assign the manager o
     userName: 'lena.holm',
     displayName: 'Lena Holm',
     emails: [{ type: 'work', value: 'lena.holm@example.org' }],
+    [SCIM_EMPLOYMENT_SCHEMA]: { employments: [{ unitId: '110', title: 'Lärare' }] },
   });
-  const membership = placement!.replace("<Lena's Clew user ID>", employee.body.id);
-  await client.request('PATCH', '/Groups/' + unit.body.id, JSON.parse(membership));
+  // D149: the employment places each of them on the unit, with no membership of its group, and makes nobody a manager.
+  expect(store.state.members.size).toBe(0);
+  expect(grantOf('lena.holm')).toMatchObject({ unitId: '110', role: 'employee' });
+  expect(grantOf('anna.berg')).toMatchObject({ unitId: '110', role: 'employee' });
   const managers = managerGroup!.replace("<Anna's Clew user ID>", anna.body.id);
   await client.request('POST', '/Groups', JSON.parse(managers));
-  expect(grantOf('lena.holm')).toMatchObject({ unitId: '110', role: 'employee' });
   expect(grantOf('anna.berg')).toMatchObject({ unitId: '110', role: 'manager' });
-  // D147: leading the unit names nobody's manager. The last example says it on Lena's employment.
-  expect(store.state.users.get(employee.body.id)?.employments).toEqual([]);
+  // D147: leading the unit names nobody's manager. The next example says it on Lena's employment.
+  expect(store.state.users.get(employee.body.id)?.employments).toEqual([{ unitId: '110', title: 'Lärare' }]);
   const named = reportsTo!.replace("<Anna's Clew user ID>", anna.body.id);
   await client.request('PATCH', '/Users/' + employee.body.id, JSON.parse(named));
   expect(store.state.users.get(employee.body.id)?.employments).toEqual([
     { unitId: '110', title: 'Lärare', managerId: anna.body.id },
   ]);
+  const admins = await client.request(
+    'POST',
+    '/Groups',
+    JSON.parse(administrators!.replace("<Anna's Clew user ID>", anna.body.id)),
+  );
+  expect(grantOf('anna.berg')?.capabilities).toEqual(['admin.users']);
+  expect(grantOf('lena.holm')?.capabilities).toEqual([]);
+  await client.request(
+    'PATCH',
+    '/Groups/' + admins.body.id,
+    JSON.parse(membership!.replace("<Lena's Clew user ID>", employee.body.id)),
+  );
+  expect(grantOf('lena.holm')).toMatchObject({ unitId: '110', role: 'employee', capabilities: ['admin.users'] });
 });
 
 test('the published school walkthrough produces the printed output and the promised organisation', async () => {
@@ -3065,6 +3269,10 @@ test('the published school walkthrough produces the printed output and the promi
       'unit:112': '110',
     });
     expect(grantOf('anna.berg')).toMatchObject({ role: 'manager', capabilities: ['admin.users'] });
+    // D149: every placement is an employment's. No `unit:` group has a member, and each person acts as their unit.
+    const unitGroups = new Set(units.map(g => g.id));
+    expect([...store.state.members].filter(key => unitGroups.has(key.split('\u0000')[0]!))).toEqual([]);
+    expect(['anna.berg', 'omar.ali', 'lena.holm'].map(name => grantOf(name)?.unitId)).toEqual(['110', '111', '111']);
     // D114: the example sends each person's employment and a number, as the table above it says.
     const sent = (sourceId: string) => store.state.users.get(ekonomiId(store, sourceId))!;
     expect(['e-1001', 'e-1002', 'e-1003'].map(id => [sent(id).employments, sent(id).phoneNumbers])).toEqual([

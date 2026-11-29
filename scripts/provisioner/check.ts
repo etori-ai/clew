@@ -156,7 +156,12 @@ export async function checkProvisioning(
         ...(u.groups ?? []).flatMap(g => unitOfGroup.get(g.value) ?? []),
       ]),
     leading = new Set(managers.map(g => g.id)),
-    unassigned = active.filter(u => !belongsTo(u).size && !(u.groups ?? []).some(g => leading.has(g.value)));
+    unassigned = active.filter(u => !belongsTo(u).size && !(u.groups ?? []).some(g => leading.has(g.value))),
+    // The units somebody active belongs to, by unit id: by an employment as much as by the `unit:` group (D149). A
+    // directory that sends employments need send no unit membership, so a unit's people are never counted by its
+    // members alone.
+    peopled = new Set(active.flatMap(u => [...belongsTo(u)])),
+    unitIdOf = (g: GroupRow) => g.externalId!.slice(UNIT_KEY.length);
   if (unassigned.length)
     say(
       'warn',
@@ -307,7 +312,7 @@ export async function checkProvisioning(
     for (const { type } of g[UNIT_EXTENSION]?.identifiers ?? [])
       typed.set(type, (typed.get(type) ?? new Set()).add(g.id));
   if (typed.size) {
-    const staffed = units.filter(g => activeIn.get(g.id));
+    const staffed = units.filter(g => peopled.has(unitIdOf(g)));
     say(
       'ok',
       `Units carry identifiers for other systems: ${[...typed]
@@ -325,12 +330,18 @@ export async function checkProvisioning(
         );
     }
   }
-  // A unit with units below it may be a heading nobody is placed on; one without is a unit somebody should be in. A
-  // group whose members have all been deactivated is as empty: it names whom it held, not whom it has.
-  const empty = [...units.filter(g => !hasBelow.has(g.externalId!.slice(UNIT_KEY.length))), ...managers].filter(
-      g => !activeIn.get(g.id),
-    ),
-    heldByLeavers = new Set(deactivated.flatMap(u => (u.groups ?? []).map(g => g.value)));
+  // A unit with units below it may be a heading nobody is placed on; one without is a unit somebody should be in: by an
+  // employment on it or by its group. A manager group is empty when it has no member. One whose people have all been
+  // deactivated is as empty: it names whom it held, not whom it has.
+  const empty = [
+      ...units.filter(g => !hasBelow.has(unitIdOf(g)) && !peopled.has(unitIdOf(g))),
+      ...managers.filter(g => !activeIn.get(g.id)),
+    ],
+    leftOn = new Set(deactivated.flatMap(u => [...belongsTo(u)])),
+    heldByLeavers = new Set([
+      ...deactivated.flatMap(u => (u.groups ?? []).map(g => g.value)),
+      ...units.filter(g => leftOn.has(unitIdOf(g))).map(g => g.id),
+    ]);
   if (empty.length)
     say(
       'warn',
@@ -341,7 +352,6 @@ export async function checkProvisioning(
   // follow up, as Administration › Organisation marks it. Whom its people report to is said on their employments and
   // counted above.
   const led = new Set(managers.filter(g => activeIn.get(g.id)).map(g => g.externalId!.slice(MANAGER_KEY.length)));
-  const peopled = new Set(active.flatMap(u => [...belongsTo(u)]));
   const leaderless = units.filter(g => {
     const unit = g.externalId!.slice(UNIT_KEY.length);
     return peopled.has(unit) && !led.has(unit);
