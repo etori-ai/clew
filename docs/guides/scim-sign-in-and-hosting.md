@@ -96,7 +96,7 @@ A person who is refused comes back to Clew's sign-in page with one line. "Kontot
 |---|---|---|---|
 | A first sign-in, and the claim names one active person | `identity-bound` on `person:<id>` | `identity.bound`, with the issuer and the claim's name | Nothing: the person is bound |
 | At a first sign-in, the claim names nobody, or a person who has left | `identity-unmatched`, with the actor `claim:<value>`; then `login-denied`, which names the person who has left when the claim named one | Nothing | Check that the provisioner sent the person as active, and that the claim and the `userName` hold the same value |
-| The person is bound, but has left or has no `unit:` or `unit-manager:` membership | `login-denied` naming the person, at every sign-in | Nothing | Nothing for a person who has left; otherwise the provisioner places the person |
+| The person is bound, but has left or has no unit: no employment on a unit Clew holds and no `unit:` or `unit-manager:` membership | `login-denied` naming the person, at every sign-in | Nothing | Nothing for a person who has left; otherwise the provisioner places the person |
 | The account has a new subject: it was deleted and made again, or Clew has a new app registration | `identity-conflict` on the person, then `login-denied` naming them | `identity.conflict` on the person, with the claim's value, the refused `subject` and no `holder` | [Move the sign-in](#moving-a-sign-in-to-another-account) |
 | The subject is bound to one person, and the claim names another | `identity-conflict` on the person the claim names, then `login-denied` naming the person who holds the subject | `identity.conflict` on the person the claim names, with the claim's value, the refused `subject` and the `holder` | [Move the sign-in](#moving-a-sign-in-to-another-account), once the account names agree |
 | The ID token carries no claim at a first sign-in | `login-denied` with no person | Nothing | Have the identity provider put the claim in the ID token |
@@ -139,7 +139,7 @@ Never change account names to make a refusal go away. While T's subject is bound
 
 ### Done when
 
-- An active person with a placement opens a page that needs sign-in and retains access after the first access token expires and the session is refreshed.
+- An active person with a unit opens a page that needs sign-in and retains access after the first access token expires and the session is refreshed.
 - A person who is already signed in at the identity provider comes into Clew without a new prompt, unless the provider's policy asks for one.
 - A person who has an account at the identity provider and has not been sent is refused.
 - Signing out at the identity provider ends the session in Clew, as a `backchannel-logout` row in `auth_audit` with Keycloak and a `frontchannel-logout` row with Microsoft Entra ID.
