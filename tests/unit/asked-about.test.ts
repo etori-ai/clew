@@ -1898,6 +1898,13 @@ describe('whom a call was about, and whether the reader still stands to them (D1
     // And back under Hillevi, she is hers again.
     people.state.users.set('anna', before);
     expect(await people.relations.stands(hillevi, [anna])).toEqual([true]);
+    // A colleague is asked about by their user name alone. One who has none, as an erased row that a client made
+    // active again, is nobody a read could name, so no saved answer is shown for them either.
+    const karin = { entity: 'person' as const, id: 'karin', admits: ['colleague'] as Array<'colleague'> };
+    expect(await people.relations.stands(hillevi, [karin])).toEqual([true]);
+    people.state.users.set('karin', { ...people.state.users.get('karin')!, userName: null });
+    expect(await people.relations.relate(hillevi, 'person', ['karin'], ['colleague'], { ids: true })).toEqual([]);
+    expect(await people.relations.stands(hillevi, [karin])).toEqual([false]);
   });
   test('a registry without the rule stands to nobody, and a directory that cannot be read is an error, never an answer', async () => {
     const subject = { entity: 'person' as const, id: 'anna', admits: ['managed'] as Array<'managed'> };

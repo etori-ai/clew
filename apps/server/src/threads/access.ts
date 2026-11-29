@@ -93,13 +93,33 @@ export async function withholding<T extends Thread>(
       return withheld(message);
     });
     if (!changed) return thread;
-    // A conversation's summary is its newest answer's text, and a card made from an answer keeps that answer's: where
-    // the answer it repeats is withheld, the summary is too. A work item a source pushed keeps its own.
-    const newest = [...messages].reverse().find(message => message.role === 'assistant');
-    const repeats = thread.kind === 'question' || thread.topic.startsWith(ANSWER_CARD);
-    return { ...thread, messages, ...(repeats && newest?.meta?.withheld ? { summary: '' } : {}) };
+    const card = thread.topic.startsWith(ANSWER_CARD);
+    // A work item a source pushed keeps its own summary and rows: they are the source's, not an answer's.
+    if (thread.kind !== 'question' && !card) return { ...thread, messages };
+    // A conversation's summary is the text of one of its answers, and a card made from an answer keeps that answer's.
+    // It is sent only as the text of an answer that is still shown: a later message at the side, or a reminder on the
+    // card, is the newest message without being the one the summary repeats.
+    const shown = new Set(messages.filter(m => m.role === 'assistant' && !m.meta?.withheld).map(m => m.body));
+    const summary = shown.has(thread.summary) ? thread.summary : '';
+    // A card made from an answer draws the answer's sources as its rows and the first of them as its button: with the
+    // answer withheld it keeps its place under the question it was made from, and nothing of what the answer cited.
+    const answer = messages.find(message => message.role === 'assistant');
+    return { ...thread, messages, summary, ...(card && answer?.meta?.withheld ? { items: [], actions: [] } : {}) };
   });
 }
+
+/**
+ * A use case that answers with a thread it read from a store of its own, bound to the boundary (D150): the thread is
+ * sent as the person may read it now. The calendar's requests answer with the planning card as stored, and a card may
+ * hold a reply about somebody.
+ */
+export const answeredAsRead =
+  (registry: Pick<Registry, 'stands'>) =>
+  <A extends unknown[], T extends Thread | undefined>(use: (persona: AuthenticatedContext, ...rest: A) => Promise<T>) =>
+  async (persona: AuthenticatedContext, ...rest: A): Promise<T> => {
+    const thread = await use(persona, ...rest);
+    return thread ? ((await withholding(registry, persona, [thread]))[0] as T) : thread;
+  };
 
 /** Shared read boundary for stream, chips, objects, suggestions, history and model context. */
 export function threadAccess(store: ThreadStore, registry: AccessRegistry) {

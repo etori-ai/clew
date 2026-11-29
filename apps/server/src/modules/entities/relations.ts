@@ -107,8 +107,8 @@ export function relationUsecases(deps: RelationDeps) {
    * Whether the actor stands today to each of these people and units as one of the relations it was read under (D150):
    * what decides whether a saved answer about them is shown again. Asked by Clew's own key, the person's id (D122), so a
    * user name that has passed to somebody else means nothing here. `self` and `managed` are read from where the actor
-   * stands, once for them all; a `colleague` is anyone active of the actor's organisation, looked up only where the
-   * read admitted one. A relation held by grant is never among `admits`: the assistant's reads resolve none (D122
+   * stands, once for them all; a `colleague` is anyone active of the actor's organisation whom a source could be asked
+   * about, looked up only where the read admitted one. A relation held by grant is never among `admits`: the assistant's reads resolve none (D122
    * item 5). An actor the directory does not hold stands to nobody. A directory that cannot be read throws.
    */
   async function stands(actor: Actor, subjects: readonly AboutSubject[]): Promise<boolean[]> {
@@ -131,7 +131,13 @@ export function relationUsecases(deps: RelationDeps) {
         out.push(relation !== 'colleague' && subject.admits.includes(relation));
         continue;
       }
-      if (!active.has(subject.id)) active.set(subject.id, !!(await deps.directory.person(reader, subject.id, false)));
+      // A colleague is asked about by their user name and nothing else (`relate`). One a source could not be asked
+      // about, such as an erased row made active again without a user name, is nobody a read could name, so no saved
+      // answer is shown for them either.
+      if (!active.has(subject.id)) {
+        const person = await deps.directory.person(reader, subject.id, false);
+        active.set(subject.id, !!person && !!personKey(person));
+      }
       out.push(active.get(subject.id)!);
     }
     return out;

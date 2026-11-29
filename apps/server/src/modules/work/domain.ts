@@ -47,11 +47,16 @@ export function pileOf(threads: Thread[], pile: Pile, now: string): Thread[] {
   return open.filter(t => (pile === 'waiting' ? !!t.waitingOn : !t.waitingOn)).sort(byDeadline);
 }
 /**
- * Whether an item is about a person or a unit: the source said so for the item or for one of its rows (D97). What a
+ * Whether an item is about a person or a unit: the source said so for the item or for one of its rows (D97), or the
+ * item holds an answer of Clew's own that is about somebody (D150). What a
  * source writes about a person never reaches the model (D97 item 7, D115), so such an item is listed by its title, its
  * system, its state and its last day alone.
  */
-export const aboutSomeone = (t: Thread): boolean => !!t.subjects?.length || t.items.some(i => !!i.subject);
+export const aboutSomeone = (t: Thread): boolean =>
+  !!t.subjects?.length ||
+  t.items.some(i => !!i.subject) ||
+  // D150: a card made from an answer about somebody repeats that answer in its summary.
+  t.messages.some(m => !!m.meta?.access?.about?.length || !!m.meta?.access?.aboutMore);
 /** One item as a row: `today` is the Stockholm date an overdue last day is told against. */
 export function workRow(t: Thread, pile: Pile, today: string): WorkRow {
   const day = t.deadline && /^\d{4}-\d{2}-\d{2}/.test(t.deadline) ? t.deadline.slice(0, 10) : undefined;

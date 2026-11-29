@@ -19,7 +19,7 @@ import { localInstant } from '../../packages/calendar/src/dates';
 import { memoryThreadStore } from '../../apps/server/src/threads/adapters/memory';
 import { draft } from '../store-contract';
 import { threadUsecases } from '../../apps/server/src/threads/usecases/cards';
-import { withholding } from '../../apps/server/src/threads/access';
+import { answeredAsRead, withholding } from '../../apps/server/src/threads/access';
 import { reminderUsecases } from '../../apps/server/src/threads/usecases/reminders';
 import { startedCards } from '../../apps/server/src/threads/usecases/started';
 import { memoryObligations, memoryProposalStore } from '../../apps/server/src/modules/calendar/adapters/memory';
@@ -99,17 +99,20 @@ const directory: ManagedPerson[] = [
 ].map(([key, name]) => ({ key: key!, userName: key!, name: name!, unit: 'Skönsmons skola' }));
 function world(options: { generate?: ModelGenerate; extra?: Connector[] } = {}) {
   // Whom an asker still stands to (D150), as this world's `people` lists them: a manager to the people of the
-  // directory, until a test says one of them has another manager (`moved`), and anybody to their own unit as a member.
+  // directory, until a test says one of them has another manager (`moved`), anybody to themselves, and anybody to
+  // their own unit as a member.
   const moved = new Set<string>();
   const registry = new Registry({
     stands: async (actor, subjects) =>
       subjects.map(subject =>
         subject.entity === 'unit'
           ? subject.admits.includes('member') && subject.id === actor.unitId
-          : actor.role === 'manager' &&
-            subject.admits.includes('managed') &&
-            !moved.has(subject.id) &&
-            directory.some(person => person.key === subject.id),
+          : subject.id === actor.id
+            ? subject.admits.includes('self')
+            : actor.role === 'manager' &&
+              subject.admits.includes('managed') &&
+              !moved.has(subject.id) &&
+              directory.some(person => person.key === subject.id),
       ),
   });
   registry.register({ id: 'calendar', kind: 'core', source: 'Kalendern', areas: [], capabilities: [] });
@@ -2196,6 +2199,18 @@ describe('whom an answer is about beside its reads, and where it is withheld (D1
       text: 'hur var det med per nu igen?',
     });
     expect(about(lookedUp)).toEqual([managed('per')]);
+    // A name that may be two of the asker's people: the model is told both names, so the answer is about both.
+    const either: ModelGenerate = async ({ tools }) => {
+      const input = { name: 'Maria' };
+      const output = await (tools['clew__findPerson'] as Callable).execute(input, {});
+      expect(output).toMatchObject({ found: 'several', names: ['Maria Källström', 'Maria Eriksson'] });
+      return { text: 'Vilken Maria menar du?', toolCalls: [{ capability: 'clew.findPerson', input, output }] };
+    };
+    const ambiguous = await world({ generate: either }).assistant.converse(hillevi, {
+      text: 'hur var det med maria nu igen?',
+    });
+    expect(about(ambiguous)).toHaveLength(2);
+    expect(about(ambiguous)).toEqual(expect.arrayContaining([managed('maria'), managed('maria.eriksson')]));
     // The person whose page stood open.
     const open = await world({ generate: quiet }).assistant.converse(hillevi, {
       text: 'Vad ska jag tänka på?',
@@ -2237,6 +2252,40 @@ describe('whom an answer is about beside its reads, and where it is withheld (D1
       expect(JSON.stringify(sent)).not.toContain('korta perioder');
     }
     expect(JSON.stringify(read)).not.toContain('korta perioder');
+  });
+
+  test('an answer that only names an item by its title, to dismiss it or set it aside, is about whom the item is about', async () => {
+    const w = world({ generate: async () => ({ text: 'Svar.', toolCalls: [] }) });
+    const card = await rehab(w);
+    const chip = { ref: 'thread:' + card.id, kind: 'thread' as const, label: card.title };
+    for (const text of ['Avfärda det', 'Inte nu']) {
+      const turn = await w.assistant.converse(hillevi, { text, chips: [chip] });
+      // Clew's own words, written without a model and without the item among what the answer rests on.
+      expect(turn).toMatchObject({ assistant: 'router', answer: { body: expect.stringContaining(card.title) } });
+      expect(turn.thread.messages.at(-1)!.meta?.basis?.items).toBeUndefined();
+      expect(about(turn)).toEqual([managed('anna')]);
+      w.moved.add('anna');
+      expect((await w.threads.threadFor(hillevi, turn.conversationId))!.messages.at(-1)).toMatchObject(WITHHELD);
+      w.moved.delete('anna');
+    }
+  });
+
+  test('a request of another module that answers with a thread answers with it as the person may read it now', async () => {
+    const quiet: ModelGenerate = async () => ({ text: 'Svaret som bara Annas chef får läsa.', toolCalls: [] });
+    const w = world({ generate: quiet });
+    const card = await rehab(w);
+    await w.assistant.reply(hillevi, card.id, 'Vad står det här?');
+    // A use case with a store of its own, as the calendar's are, answers with the item as stored.
+    const stored = async (persona: typeof hillevi, id: string) => (await w.store.readThread(persona.id, id))!;
+    const bound = answeredAsRead(w.registry)(stored);
+    expect((await bound(hillevi, card.id)).messages.at(-1)!.body).toBe('Svaret som bara Annas chef får läsa.');
+    w.moved.add('anna');
+    expect(JSON.stringify(await stored(hillevi, card.id))).toContain('bara Annas chef');
+    const sent = await bound(hillevi, card.id);
+    expect(sent.messages.at(-1)).toMatchObject(WITHHELD);
+    expect(JSON.stringify(sent)).not.toContain('bara Annas chef');
+    // A use case that answers with nothing answers with nothing.
+    expect(await answeredAsRead(w.registry)(async () => undefined)(hillevi)).toBeUndefined();
   });
 
   test('a reply in a work item is the conversation’s answer copied into the item, and the copy is withheld with it', async () => {
@@ -2948,6 +2997,36 @@ describe('the assistant starts a work item from a propose, the person sends it',
         modelCall: { providerId: 'llm' },
       },
     });
+  });
+
+  test('a turn that fails after it started an item is about whom the answers it was handed were about (D150)', async () => {
+    let calls = 0;
+    const generate: ModelGenerate = async ({ tools }) => {
+      if (calls++ === 0) return { text: 'Anna har två korta perioder.', toolCalls: [] };
+      // The second turn has the answer about Anna in hand when it fills in the fault report, and then fails.
+      await (tools['desk__reportFault'] as Callable).execute(said, {});
+      throw new Error('timeout');
+    };
+    const w = world({ generate, extra: [desk([])] });
+    const anna = { entity: 'person' as const, id: 'anna', admits: ['managed' as const] };
+    const first = await w.assistant.converse(hillevi, { text: 'Vad gäller för Anna?' });
+    expect(first.thread.messages.at(-1)!.meta?.access?.about).toEqual([anna]);
+    const second = await w.assistant.converse(hillevi, {
+      text: 'Felanmäl dator: skärmen i sal 12 är svart',
+      conversationId: first.conversationId,
+    });
+    expect(second).toMatchObject({ shape: 'forslag', assistant: 'unavailable', draft: { values: said } });
+    // The item is the answer, written by Clew itself: it keeps the draft the model filled in, and whom the model had
+    // been told of when it did.
+    expect(second.thread.messages.at(-1)!.meta?.access?.about).toContainEqual(anna);
+    w.moved.add('anna');
+    const read = (await w.threads.threadFor(hillevi, first.conversationId))!;
+    expect(
+      read.messages.filter(m => m.role === 'assistant').map(m => [m.body, m.meta?.withheld, m.meta?.draft]),
+    ).toEqual([
+      ['', 'about', undefined],
+      ['', 'about', undefined],
+    ]);
   });
 
   test('a propose the source refuses starts nothing, and the model is told so in Clew\u2019s words, never the source\u2019s', async () => {

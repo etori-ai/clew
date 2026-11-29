@@ -75,6 +75,13 @@ The reporting line is read from the manager each employment names. These stand o
 |---|---|---|
 | When the directory names one person as manager on an employment and another as responsible for the unit, which does the provisioner trust for which? In the test environment the two named different people for a quarter of the units with staff. Clew keeps them as two facts and merges neither ([D149](../decisions/D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md)): the manager on the employment is whom the person reports to, and the `unit-manager:` group is who answers for the unit. The product owner decided on 2026-11-27 that who answers for a unit is to come from the directory's own record of it once its meaning there is confirmed; until then a mapping that derives it from who has reports on the unit says something else than the directory does. Waits for the owner of the directory. | 2026-11-27 | [D147](../decisions/D147-an-employment-is-a-row-of-its-own-and-names-the-person-it-reports-to.md), the reading of Sundsvall's test directory |
 
+## A saved answer and whom it is about (D150)
+
+| Question | Last stated | Where it comes from |
+|---|---|---|
+| Should a call a connected system makes back through Clew say which turn it belongs to, so that what another system's assistant read about a person is counted among the turn's reads? The call back is checked as the person's and carries the chain of connectors, and nothing that names the turn. It is a change of the connector protocol. Until then an answer another system's assistant wrote keeps nobody. | 2026-11-29 | The review of pull request 157, [D150](../decisions/D150-a-saved-answer-is-shown-while-the-reader-may-still-be-asked-about-whom-it-is-about.md) |
+| Should a planning card's rows say whom they are about, as a source's rows do ([D97](../decisions/D97-a-source-says-what-its-rows-are-about-and-clew-places-them.md))? The planner knows each person's id and writes the row by name. Marked, the card would be listed among the work about each of those people and guarded from a model as such work is, which is more than this question asks. Until then an answer about a proposed time keeps nobody. | 2026-11-29 | Same |
+
 ## After the redesign on one pattern (D126)
 
 Each of these waits for the product owner.

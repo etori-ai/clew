@@ -1100,7 +1100,12 @@ export function AfterTheTurns({
   wholeHref?: string | undefined;
 }) {
   const talk = useConversation();
-  const { latest, done, busy, pending } = talk;
+  const { done, busy, pending } = talk;
+  // D150: what the latest answer drew goes with the answer. Once the server no longer sends it, the conversation as it
+  // is read now holds a line in its place, and the week and the draft the answer came with are not drawn from the
+  // response the page still has.
+  const newest = [...(talk.conversation?.messages ?? [])].reverse().find(m => m.role === 'assistant');
+  const latest = newest?.meta?.withheld === 'about' ? null : talk.latest;
   // A proposal answer names its thread; the draft carries it. Either way the week is drawn under the answer. The named thread comes from the cache the answer wrote it into.
   const forslagId = latest?.forslag?.threadId ?? null;
   const forslag = useQuery({ ...threadQuery(forslagId ?? ''), enabled: !!forslagId });

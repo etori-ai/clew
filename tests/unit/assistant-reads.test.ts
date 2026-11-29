@@ -35,6 +35,7 @@ import {
 import { competenceUsecases } from '../../apps/server/src/modules/competence/usecases';
 import { calendarConnector } from '../../apps/server/src/modules/calendar/connector';
 import { workCapabilities } from '../../apps/server/src/modules/work/capabilities';
+import { aboutSomeone, workRow } from '../../apps/server/src/modules/work/domain';
 import { memoryThreadStore } from '../../apps/server/src/threads/adapters/memory';
 import { aboutOf, assistantUsecases, type AssistantDeps, type TurnObserver } from '../../apps/server/src/assistant';
 import { threadAccess, withholding } from '../../apps/server/src/threads/access';
@@ -1325,6 +1326,8 @@ describe('a saved answer is shown while the asker may still be asked about whom 
   const WITHHELD = { body: '', meta: { withheld: 'about' as const } };
   test('an answer about a report is withheld when the report gets another manager, with the answers the model wrote after hearing it: the questions and what was answered before stand, a later turn’s model is handed neither, and they are shown again when she is the asker’s report again', async () => {
     const w = await world([['competence__holdings', { person: 'Erik.S' }]]);
+    // Each answer says something of its own, so that what is sent and what a model is handed can be told apart.
+    w.model.turn.text = 'Svaret om Erik.';
     const first = await w.ask('hillevi', 'Vad har Erik för kompetenser?');
     const id = first.turn.thread.id;
     // The answer keeps whom it is about: Erik, by Clew's own key, for the relations the read admitted and as one of
@@ -1334,24 +1337,26 @@ describe('a saved answer is shown while the asker may still be asked about whom 
     expect(about(first.meta)).toEqual(new Set(['person:erik']));
     // The model is handed the answer about Erik when it writes the one about Anna, so that one is about both.
     w.model.turn.script = [['competence__holdings', { person: 'anna' }]];
+    w.model.turn.text = 'Svaret om Anna.';
     const second = await w.ask('hillevi', 'Och Anna?', id);
     expect(about(second.meta)).toEqual(new Set(['person:erik', 'person:anna']));
     // A follow-up that reads nothing and names nobody is written from the answers before it, and is about whom they
     // were about.
     w.model.turn.script = [];
+    w.model.turn.text = 'Sammanfattningen av båda.';
     const third = await w.ask('hillevi', 'Sammanfatta det i en mening.', id);
     expect(third.meta.reads).toBeUndefined();
     expect(about(third.meta)).toEqual(new Set(['person:erik', 'person:anna']));
     const shown = (await reread(w, 'hillevi', id))!;
     expect(shown.messages.map(m => [m.role, m.body])).toEqual([
       ['user', 'Vad har Erik för kompetenser?'],
-      ['assistant', 'Svar.'],
+      ['assistant', 'Svaret om Erik.'],
       ['user', 'Och Anna?'],
-      ['assistant', 'Svar.'],
+      ['assistant', 'Svaret om Anna.'],
       ['user', 'Sammanfatta det i en mening.'],
-      ['assistant', 'Svar.'],
+      ['assistant', 'Sammanfattningen av båda.'],
     ]);
-    expect(shown.summary).toBe('Svar.');
+    expect(shown.summary).toBe('Sammanfattningen av båda.');
 
     // Anna's employment names another manager. Hillevi is a manager still, with the same unit, role and capabilities:
     // her authorization fingerprint has not moved, and Anna is no longer hers to be asked about.
@@ -1360,7 +1365,7 @@ describe('a saved answer is shown while the asker may still be asked about whom 
     const after = (await reread(w, 'hillevi', id))!;
     expect(after.messages.map(m => [m.role, m.body])).toEqual([
       ['user', 'Vad har Erik för kompetenser?'],
-      ['assistant', 'Svar.'],
+      ['assistant', 'Svaret om Erik.'],
       ['user', 'Och Anna?'],
       ['assistant', ''],
       ['user', 'Sammanfatta det i en mening.'],
@@ -1386,12 +1391,25 @@ describe('a saved answer is shown while the asker may still be asked about whom 
     // A later turn: the model is told that an answer stood there, never what it said, and hears the one about Erik.
     // What it writes is about Erik and nobody else, and is the conversation's summary from then on.
     w.model.turn.script = [['competence__holdings', { person: 'Erik.S' }]];
+    w.model.turn.text = 'Erik en gång till.';
     const later = await w.ask('hillevi', 'Och Erik igen?', id);
+    // Every message the model was sent, in order: the answer about Erik as it was written, and in the place of each of
+    // the two others the same line, with nothing of what either said.
+    const heard = w.model.told
+      .at(-1)!
+      .filter(m => m.role === 'assistant')
+      .map(m => m.content);
+    expect(heard).toEqual([
+      'Svaret om Erik.',
+      expect.stringContaining('Ett tidigare svar som inte lämnas till dig'),
+      expect.stringContaining('Ett tidigare svar som inte lämnas till dig'),
+    ]);
     const told = JSON.stringify(w.model.told.at(-1));
-    expect(told).toContain('Ett tidigare svar som inte lämnas till dig');
     expect(told).toContain('Vad har Erik för kompetenser?');
+    expect(told).not.toContain('Svaret om Anna.');
+    expect(told).not.toContain('Sammanfattningen av båda.');
     expect(about(later.meta)).toEqual(new Set(['person:erik']));
-    expect((await reread(w, 'hillevi', id))!.summary).toBe('Svar.');
+    expect((await reread(w, 'hillevi', id))!.summary).toBe('Erik en gång till.');
 
     // Anna reports to Hillevi again: the answers are shown as they were saved.
     w.d.state.users.set('anna', anna);
@@ -1470,42 +1488,173 @@ describe('a saved answer is shown while the asker may still be asked about whom 
     w.d.state.users.set('anna', { ...anna, employments: [{ unitId: 'unit-skola', managerId: 'cohead' }] });
     expect((await reread(w, 'hillevi', turn.thread.id))!.messages.at(-1)).toMatchObject(WITHHELD);
   });
-  test('a card made from an answer repeats the answer in its summary, withheld with it; a work item a source pushed keeps its own summary', async () => {
+  test('a card made from an answer repeats the answer in its summary and cites its sources in its rows, all withheld with it, also under a later message; a work item a source pushed keeps its own', async () => {
     const w = await world();
     const anna = { entity: 'person' as const, id: 'anna', admits: ['managed' as const] };
-    const card = (topic: string) =>
+    const kept = { access: { connectors: [], capabilities: [], authorizationVersion: 'v1', about: [anna] } };
+    const said = (id: string, body: string, meta?: object) => ({
+      id,
+      role: 'assistant' as const,
+      body,
+      createdAt: T,
+      ...(meta ? { meta } : {}),
+    });
+    // As `cardFromAnswer` makes one: the answer's sources as rows, the first of them as the button.
+    const rows = [
+      { ref: 'document:rehab-anna', label: '[1] Rehabplan · Anna', detail: 'HR', selectable: false, selected: false },
+    ];
+    const open = [{ id: 'open', label: 'Öppna källan', capability: 'clew.openSource', kind: 'read', role: 'primary' }];
+    const thread = (over: object) =>
       ({
-        id: 't-' + topic,
+        id: 't',
         kind: 'pushed',
-        topic,
+        topic: 'answer:m0',
         title: 'Följ upp',
         state: 'open',
         connector: 'clew',
         area: 'fragor',
         summary: 'Anna saknar HLR.',
-        items: [],
-        actions: [],
+        items: rows,
+        actions: open,
         proposals: [],
-        messages: [
-          {
-            id: 'm1',
-            role: 'assistant',
-            body: 'Anna saknar HLR.',
-            createdAt: T,
-            meta: { access: { connectors: [], capabilities: [], authorizationVersion: 'v1', about: [anna] } },
-          },
-        ],
+        messages: [said('m1', 'Anna saknar HLR.', kept)],
         createdAt: T,
         updatedAt: T,
+        ...over,
       }) as unknown as Thread;
     const hillevi = w.d.persona('hillevi');
-    // While Anna is hers, both are sent as they are.
-    expect((await withholding(w.registry, hillevi, [card('answer:m0')]))[0]!.summary).toBe('Anna saknar HLR.');
+    // While Anna is hers, everything is sent as it is.
+    expect((await withholding(w.registry, hillevi, [thread({})]))[0]).toMatchObject({
+      summary: 'Anna saknar HLR.',
+      items: rows,
+      actions: open,
+    });
     const before = w.d.state.users.get('anna')!;
     w.d.state.users.set('anna', { ...before, employments: [{ unitId: 'unit-skola', managerId: 'cohead' }] });
-    const [fromAnswer, pushed] = await withholding(w.registry, hillevi, [card('answer:m0'), card('hr:rehab:1')]);
-    expect(fromAnswer).toMatchObject({ summary: '', messages: [WITHHELD] });
-    expect(pushed).toMatchObject({ summary: 'Anna saknar HLR.', messages: [WITHHELD] });
+    const [fromAnswer, reminded, pushed, aside, onward] = await withholding(w.registry, hillevi, [
+      thread({}),
+      // A reminder that fired on the card is its newest message, and says nothing of Anna.
+      thread({ messages: [said('m1', 'Anna saknar HLR.', kept), said('m2', 'Du bad mig påminna dig.')] }),
+      thread({ topic: 'hr:rehab:1' }),
+      // A conversation whose newest message was said at the side: the summary is still the answer about Anna.
+      thread({
+        kind: 'question',
+        topic: 'question',
+        items: [],
+        actions: [],
+        messages: [said('m1', 'Anna saknar HLR.', kept), said('m2', 'Vid sidan av.')],
+      }),
+      // A conversation that has gone on: its summary is the newer answer, which is shown.
+      thread({
+        kind: 'question',
+        topic: 'question',
+        items: [],
+        actions: [],
+        summary: 'Något annat.',
+        messages: [said('m1', 'Anna saknar HLR.', kept), said('m2', 'Något annat.')],
+      }),
+    ]);
+    expect(fromAnswer).toMatchObject({ summary: '', items: [], actions: [], messages: [WITHHELD] });
+    expect(reminded).toMatchObject({ summary: '', items: [], actions: [] });
+    expect(reminded!.messages.map(m => m.body)).toEqual(['', 'Du bad mig påminna dig.']);
+    // What a source pushed is the source's: its summary, its rows and its buttons stand.
+    expect(pushed).toMatchObject({ summary: 'Anna saknar HLR.', items: rows, actions: open, messages: [WITHHELD] });
+    expect(aside).toMatchObject({ summary: '' });
+    expect(onward).toMatchObject({ summary: 'Något annat.' });
+    for (const sent of [fromAnswer, reminded, aside, onward]) {
+      expect(JSON.stringify(sent)).not.toContain('saknar HLR');
+      expect(JSON.stringify(sent)).not.toContain('Rehabplan');
+    }
+  });
+  test('an answer written with a card made from an answer in hand is about whom that answer was about, and the list of work hands no such text to a model', async () => {
+    const w = await world();
+    const hillevi = w.d.persona('hillevi');
+    const anna = { entity: 'person' as const, id: 'anna', admits: ['managed' as const] };
+    await w.threads.transaction(async tx => {
+      await tx.insertThread({
+        id: 't-card',
+        personId: 'hillevi',
+        // A card of Clew's own in the product; here under a connector this world has, so the boundary sends it.
+        sourceAuthorization: hillevi.authorizationVersion,
+        kind: 'pushed',
+        topic: 'answer:m0',
+        title: 'Följ upp: vad saknas?',
+        state: 'open',
+        week: null,
+        connector: 'hr',
+        area: 'fragor',
+        summary: 'Anna saknar HLR.',
+        items: [],
+        actions: [],
+        waitingOn: null,
+        deadline: null,
+        trigger: { reason: 'Du gjorde svaret till ett ärende', source: 'Clew', at: T },
+        createdAt: T,
+        updatedAt: T,
+      });
+      await tx.addMessage('t-card', {
+        role: 'assistant',
+        body: 'Anna saknar HLR.',
+        at: T,
+        meta: {
+          access: {
+            connectors: [],
+            capabilities: [],
+            authorizationVersion: hillevi.authorizationVersion,
+            about: [anna],
+          },
+        },
+      });
+    });
+    // The card names nobody in its rows: whom it is about is on the answer it holds.
+    const card = (await reread(w, 'hillevi', 't-card'))!;
+    expect(card.summary).toBe('Anna saknar HLR.');
+    expect(aboutSomeone(card)).toBe(true);
+    expect(workRow(card, 'needs-you', '2026-11-12')).not.toHaveProperty('fact');
+    const chip: Chip = { ref: 'thread:t-card', kind: 'thread', label: card.title };
+    const { meta, turn } = await w.ask('hillevi', 'Sammanfatta det här.', undefined, [chip]);
+    expect(meta.reads).toBeUndefined();
+    expect(meta.access!.about).toEqual([anna]);
+    w.d.state.users.set('anna', {
+      ...w.d.state.users.get('anna')!,
+      employments: [{ unitId: 'unit-skola', managerId: 'cohead' }],
+    });
+    expect((await reread(w, 'hillevi', turn.thread.id))!.messages.at(-1)).toMatchObject(WITHHELD);
+  });
+  test('where the registry cannot say how the asker stands to anybody, an answer written from an item about somebody is shown to nobody again', async () => {
+    const w = await world();
+    await w.threads.transaction(tx =>
+      tx.insertThread({
+        id: 't-one',
+        personId: 'hillevi',
+        sourceAuthorization: 'v1',
+        kind: 'pushed',
+        topic: 'hr:plan:2',
+        title: 'Planera',
+        state: 'open',
+        week: null,
+        connector: 'hr',
+        area: 'personal',
+        summary: 'En person berörs.',
+        items: [],
+        subjects: [{ entity: 'person', key: 'anna' }],
+        actions: [],
+        waitingOn: null,
+        deadline: null,
+        trigger: { reason: 'Kom', source: 'Personalsystemet', at: T },
+        createdAt: T,
+        updatedAt: T,
+      }),
+    );
+    // A registry without the rule answers no to everything, the asker's standing to themselves included.
+    w.registry.stands = async (_actor, subjects) => subjects.map(() => false);
+    const chip: Chip = { ref: 'thread:t-one', kind: 'thread', label: 'Planera' };
+    const { turn } = await w.ask('hillevi', 'Vad står det här?', undefined, [chip]);
+    // As it is stored: about more than Clew can tell. As it is read, by anybody and from the first read on: withheld.
+    const stored = (await w.threads.readThread('hillevi', turn.thread.id))!.messages.at(-1)!;
+    expect(stored.meta?.access).toMatchObject({ aboutMore: true });
+    expect(stored.meta?.access).not.toHaveProperty('about');
+    expect(turn.thread.messages.at(-1)).toMatchObject(WITHHELD);
   });
   test('an answer about nobody is never asked about, one about more people than an answer holds is shown to nobody again, and a registry without the rule shows no answer about anybody', async () => {
     const w = await world();
@@ -1540,6 +1689,18 @@ describe('a saved answer is shown while the asker may still be asked about whom 
       aboutMore: true,
     });
     expect(aboutOf([anna, { ...anna }, { ...anna, admits: ['managed', 'managed'] }])).toEqual({ about: [anna] });
+    // Two reads of one person are one entry, under the relations both admitted: the asker has to stand to her in a
+    // relation each of them was made under. Reads that share no relation stay apart, and can never both hold.
+    expect(aboutOf([anna, { ...anna, admits: ['self', 'managed'] }])).toEqual({ about: [anna] });
+    expect(aboutOf([{ ...anna, admits: ['self', 'managed'] }, anna])).toEqual({ about: [anna] });
+    expect(aboutOf([anna, { ...anna, admits: ['colleague'] }])).toEqual({
+      about: [anna, { ...anna, admits: ['colleague'] }],
+    });
+    // The limit counts people and units, not reads: 251 people read twice are 251.
+    const many = Array.from({ length: 251 }, (_, n) => ({ ...anna, id: 'p' + n }));
+    const twice = aboutOf([...many, ...many.map(one => ({ ...one, admits: ['self' as const, 'managed' as const] }))]);
+    expect(twice).not.toHaveProperty('aboutMore');
+    expect(twice.about).toHaveLength(251);
     expect(aboutOf([])).toEqual({});
     // An answer written from one that was about more people than it held is about more than it holds too.
     expect(aboutOf([], true)).toEqual({ aboutMore: true });

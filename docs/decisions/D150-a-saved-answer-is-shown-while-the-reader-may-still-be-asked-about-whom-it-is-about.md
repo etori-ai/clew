@@ -26,40 +26,58 @@ What an answer keeps:
 2. **The people the turn itself brought in.** A name the question wrote, a person the model looked up and the person
    whose page stood open are among the asker's reports and nobody else
    ([D115](D115-the-assistant-resolves-a-person-the-asker-names-and-hands-the-model-the-work-about-them-not-health-rows.md)), so each is kept as read under
-   `managed`.
+   `managed`. A name the model looks up that may be several of them is told as each of their names, and each is kept.
 3. **Whom the answers it was written with were about.** The model is handed the conversation's earlier answers, and
-   what it writes may repeat any of them. So an answer the model wrote is about whom every answer it was handed was
-   about, whether or not it read anything itself. An answer that is already withheld is not handed, and adds nobody.
-4. **Whom the work items it was written from are about.** A work item the person pointed at or named, one the answer
-   drafted an action on and one the turn started: each person and unit the item names, under the relation the asker
-   stands in to them as the answer is written, the narrowest that holds (themselves, their manager, a colleague; a
-   unit they lead, belong to, follow up). Such an answer reads no source about anybody, and says what the item says.
+   what it writes may repeat any of them. So the answer of a turn that called the model is about whom every answer it
+   was handed was about, whether or not it read anything itself, and also when the call failed or was stopped after it
+   had started a work item: the item's draft is the model's. An answer that is already withheld is not handed, and
+   adds nobody. A draft that stands on the values of an earlier draft in the conversation is about whom that answer
+   was about.
+4. **Whom the items it was given are about.** A work item or a conversation the person pointed at, an open item the
+   question named, the asker's work about the people the turn named or looked up, an item the answer drafted an action
+   on and one the turn started. Each person and unit such an item names is kept under the relation the asker stands in
+   to them as the answer is written, the narrowest that holds (themselves, their manager, a colleague; a unit they
+   lead, belong to, follow up). An answer the item holds, a card made from one, a conversation or a reply written in
+   an item, adds whom it was saved as about. The items are read as the turn was given them, never again when the
+   answer is saved, and whether or not the answer says more of an item than its title.
 5. **Nothing of what was answered.** The record is who, never what: `access.about` on the saved message, beside the
-   connectors, the capabilities and the authorization fingerprint it already kept.
+   connectors, the capabilities and the authorization fingerprint it already kept. A person or a unit is one entry,
+   under the relations every read of them admitted, so the five hundred an answer holds are people and units, not
+   reads.
 
 When it is shown:
 
 6. **Asked on every read.** A thread is read through one boundary (`threadAccess`), for the list of work, a
    conversation, the list of conversations and what a later turn's model is handed, and a request that changes a
-   thread (set aside, reminded of, put back) answers with the thread as that boundary sends it. There each answer's
+   thread (set aside, reminded of, put back, a planning card's times drawn again, confirmed, undone or dismissed)
+   answers with the thread as that boundary sends it. There each answer's
    people and units are asked of the directory, once for all the threads of the read: the reader stands to a person as
    themselves, as their manager or as a colleague, and to a unit as one they lead, belong to or follow up, and the
-   answer is sent only if that is one of the relations it was read under, for every one of them.
+   answer is sent only if that is one of the relations it was read under, for every one of them. A colleague is
+   somebody active a source could be asked about: a person without a user name is nobody a read could name.
 7. **Withheld by itself.** An answer that fails is sent as its place in the conversation and nothing else: no text, no
    rows, no sources, no card and no record of what it read. The conversation, its questions and every answer that is
    not about the person stand. The page draws a line in the answer's place: "Svaret visas inte längre. Det handlar om
    en person eller en enhet som du inte längre får fråga om."
-8. **With every copy of it.** A conversation's summary is its newest answer's text, and is withheld with that answer.
-   A card made from an answer carries the answer's record, and its summary, which is the answer's text, is withheld
-   with it. A reply written in a work item is the conversation's answer copied into the item, and the copy carries the
-   record where the answer is about somebody.
+8. **With every copy of it.** A conversation's summary is the text of one of its answers, and is sent only as the
+   text of an answer that is still shown, whatever message is the newest. A card made from an answer carries the
+   answer's record: its summary, which is the answer's text, and its rows and button, which are the answer's sources,
+   are withheld with it, and the list of a person's work hands a model no summary of such a card. A reply written in a
+   work item is the conversation's answer copied into the item, and the copy carries the record where the answer is
+   about somebody.
 9. **Not handed to the model.** A later turn's model is told that an answer stood there, as it is of any answer it may
    not have, and never what it said.
 10. **Shown again when the relation is back.** Nothing is deleted. When the person reports to the reader again, the
     answer is sent as it was saved.
-11. **Closed where Clew cannot tell.** A registry without the rule stands to nobody. An answer about more people than
-    it can hold (500) is shown to nobody again, and so is one written with such an answer in hand. A directory that
-    cannot be read fails the read; it is never taken as "show it".
+11. **Closed where Clew cannot tell.** A registry without the rule stands to nobody, and an answer written from an
+    item that names somebody while the registry cannot say how the asker stands to anybody is kept as one about more
+    than Clew can tell. An answer about more people than it can hold (500) is shown to nobody again, and so is one
+    written with such an answer in hand. A directory that cannot be read fails the read; it is never taken as "show
+    it".
+12. **The turn's own answer is sent once.** What a turn answers with is what its reads allowed when they were made
+    ([D117](D117-the-core-decides-who-a-source-may-be-asked-about-on-every-call-and-signs-the-relation.md)). This
+    decision is about showing it again, so an answer about more than Clew can tell is read once, as the turn ends, and
+    comes back withheld from the first read on.
 
 The reader's own authority is still checked first, as before: a thread made under another unit, role or set of
 capabilities is not shown at all. This decision adds the question that check cannot answer, since a report who gets
@@ -82,8 +100,13 @@ another manager changes nothing of the manager's own authority.
 - A withheld answer carries none of its state. Where it held the newest draft of an action, an earlier draft of the
   same action in the conversation is drawn as the current one, and a card it drew may be drawn again under a later
   answer. Nothing of the person is shown by either.
-- An answer another system's assistant wrote keeps nobody: Clew does not know whom it read about.
-- The question the person wrote stays as written, also when it names the person.
+- An answer another system's assistant wrote keeps nobody: Clew does not know whom it read about. A read a connected
+  system makes back through Clew while it answers is checked as the person's, and is not counted among the reads of
+  the turn that asked it: the call back does not say which turn it belongs to.
+- A planning card's rows name a person by name and address and do not say whom they are about, so an answer that
+  speaks of a proposed time, or of why somebody could not be given one, keeps nobody.
+- What a question was asked with stays as asked, also when it names the person: its words, the labels of what it
+  pointed at and of the page it was asked beside. They name a thing the asker had open and say nothing an answer said.
 - A name in the question ties the answer to that person whatever the answer said. It is withheld with them, which errs
   on the side of showing less.
 - An answer saved before this decision keeps nobody and is shown as before. The product is not launched, so there are
@@ -123,12 +146,17 @@ records that names a person by id. The open question the review of pull request 
 
 **Evidence.** `tests/unit/assistant-reads.test.ts` (an answer about a report is withheld when she gets another
 manager, with the answer written after it and the conversation's summary, while the answer before it stands; a later
-turn's model is handed neither and writes about nobody they were about; they are shown again when she is back; an
-answer written from a work item keeps the item's people under the relation that holds; a card made from an answer; an
-answer about nobody is never asked about; more people than an answer holds; a registry without the rule),
+turn's model is handed the one answer and a line in the place of each of the others, and writes about nobody they were
+about; they are shown again when she is back; an answer written from a work item keeps the item's people under the
+relation that holds; a card made from an answer, with its rows and its button, under a later message too, and a
+conversation whose newest message is not the one its summary repeats; an answer written with such a card in hand, and
+what the list of work hands a model of it; a registry that cannot say how the asker stands; an answer about nobody is
+never asked about; more people than an answer holds, and one person read twice; a registry without the rule),
 `tests/unit/asked-about.test.ts` (what a call tells of whom it was about, a read made inside another, a context that
 carries something else in its place, how a reader stands to a person and to a unit by Clew's key, a report without a
-user name, a report who gets another manager or leaves, a directory that cannot be read),
-`tests/unit/conversation.test.ts` (a person the question names, one the model looks up and the one whose page stands
-open; the answer that started a work item; a withheld answer in what a set-aside and a reminder answer with; a reply
-in a work item), and `tests/a11y/answer.spec.ts` (the line in the answer's place at a wide and a narrow window).
+user name, a report who gets another manager or leaves, a colleague without a user name, a directory that cannot be
+read), `tests/unit/conversation.test.ts` (a person the question names, one the model looks up, every person a
+looked-up name could be and the one whose page stands open; the answer that started a work item, and one written by
+Clew after the model failed; an answer that only names an item by its title; a withheld answer in what a set-aside and
+a reminder answer with, and in what a use case with a store of its own answers with; a reply in a work item), and
+`tests/a11y/answer.spec.ts` (the line in the answer's place at a wide and a narrow window).

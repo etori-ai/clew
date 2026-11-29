@@ -225,6 +225,17 @@ interface Turn {
    * is shown again only while the asker stands to each of them as they did.
    */
   about: AboutSubject[];
+  /**
+   * The work items and conversations whose title or text the turn was given (D150), as they were read for it: what the
+   * person pointed at, a card the question named, the asker's work about the people it named or looked up. Whom they
+   * are about is read from these, never from a later read of the same items, so the answer is about what was in hand.
+   */
+  items: Thread[];
+  /**
+   * Whom the earlier answers the model was handed were about (D150), set when the history is heard: the turn's answer is
+   * about them whatever the call came to, a work item it started before it failed or was stopped included.
+   */
+  heard?: { about: AboutSubject[]; more: boolean };
   /** The work item a propose called in this turn became, and what the propose was given (`begin`). */
   started?: { threadId: string; capability: string; input: Record<string, unknown> };
   /**
@@ -340,12 +351,20 @@ const aboutManaged = (person: ManagedPerson): AboutSubject => ({
  * again: Clew cannot say whom it would have to ask about.
  */
 export function aboutOf(subjects: readonly AboutSubject[], more = false): { about?: AboutSubject[]; aboutMore?: true } {
-  const once = new Map<string, AboutSubject>();
+  // The asker has to stand to a subject in a relation every read of them was made under, so two reads of one person
+  // are one entry with the relations both admitted, and the limit counts people and units, not reads. Reads that share
+  // no relation stay apart: they can never both hold, which is what they said.
+  const once = new Map<string, AboutSubject[]>();
   for (const subject of subjects) {
-    const admits = [...new Set(subject.admits)].sort();
-    once.set([subject.entity, subject.id, admits.join(',')].join('\u0000'), { ...subject, admits });
+    const key = subject.entity + '\u0000' + subject.id,
+      admits = [...new Set(subject.admits)].sort(),
+      held = once.get(key) ?? [],
+      shared = held.findIndex(entry => entry.admits.some(relation => admits.includes(relation)));
+    if (shared === -1) held.push({ ...subject, admits });
+    else held[shared] = { ...held[shared]!, admits: held[shared]!.admits.filter(r => admits.includes(r)) };
+    once.set(key, held);
   }
-  const about = [...once.values()],
+  const about = [...once.values()].flat(),
     over = more || about.length > ABOUT_SUBJECTS_MAX;
   return {
     ...(about.length ? { about: about.slice(0, ABOUT_SUBJECTS_MAX) } : {}),
@@ -364,27 +383,53 @@ export function assistantUsecases(deps: AssistantDeps) {
    * does. One the asker stands in no relation to is not kept: the item is theirs to read under their own authority, and
    * the answer says no more than the item does.
    */
-  async function aboutItems(persona: AuthenticatedContext, ids: readonly string[]): Promise<AboutSubject[]> {
-    const named = new Map<string, { entity: AboutSubject['entity']; id: string }>();
+  async function aboutItems(
+    persona: AuthenticatedContext,
+    inHand: readonly Thread[],
+    ids: readonly string[],
+  ): Promise<{ about: AboutSubject[]; more: boolean }> {
+    // The items the turn was given are read as it was given them; one it made itself, a draft's or a started item, is
+    // read now.
+    const items = new Map(inHand.map(item => [item.id, item]));
     for (const id of new Set(ids)) {
+      if (items.has(id)) continue;
       const item = await access.read(persona, id);
-      for (const s of item ? namedSubjects(item) : [])
-        named.set(`${s.entity}\u0000${s.key}`, { entity: s.entity, id: s.key });
+      if (item) items.set(id, item);
     }
-    if (!named.size) return [];
+    const named = new Map<string, { entity: AboutSubject['entity']; id: string }>(),
+      about: AboutSubject[] = [];
+    let more = false;
+    for (const item of items.values()) {
+      for (const s of namedSubjects(item)) named.set(`${s.entity}\u0000${s.key}`, { entity: s.entity, id: s.key });
+      // An answer the item holds, a card made from one, a conversation or a reply written in an item, is about whom it
+      // was saved as about, and so is an answer written with it in hand.
+      for (const message of item.messages) {
+        const kept = message.role === 'assistant' ? message.meta?.access : undefined;
+        about.push(...((kept?.about ?? []) as AboutSubject[]));
+        if (kept?.aboutMore) more = true;
+      }
+    }
+    if (!named.size) return { about, more };
     const asked = [...named.values()].flatMap(s =>
       (s.entity === 'unit' ? UNIT_RELATIONS : PROTOCOL_PERSON_RELATIONS).map((relation): AboutSubject => ({
         ...s,
         admits: [relation],
       })),
     );
-    const holds = await registry.stands(persona, asked);
+    // Asked with the asker themselves first. Everyone the directory holds stands to themselves, so a no to that is a
+    // registry without the rule, or an asker it does not hold: nothing can then be said of where they stand to the
+    // others, and the answer is kept as one about more than Clew can tell, shown to nobody again.
+    const [known, ...holds] = await registry.stands(persona, [
+      { entity: 'person', id: persona.id, admits: ['self'] },
+      ...asked,
+    ]);
+    if (!known) return { about, more: true };
     const out = new Map<string, AboutSubject>();
     asked.forEach((subject, index) => {
       const key = `${subject.entity}\u0000${subject.id}`;
       if (holds[index] && !out.has(key)) out.set(key, subject);
     });
-    return [...out.values()];
+    return { about: [...about, ...out.values()], more };
   }
   const handOver = handoverPath(deps, written);
   /** Clew's own tools of a turn (D112 item 8, D115, D125 item 11): never a read of the registry, never switched off. */
@@ -584,7 +629,7 @@ export function assistantUsecases(deps: AssistantDeps) {
       turn.started = { threadId, capability: name, input: { ...before, ...given } };
       return { started: true, note: STARTED_NOTE };
     };
-    const turn: Turn = { emit, signal: observer.signal, run, reads, about };
+    const turn: Turn = { emit, signal: observer.signal, run, reads, about, items: [] };
     return turn;
   }
   /**
@@ -751,14 +796,23 @@ export function assistantUsecases(deps: AssistantDeps) {
     started: NonNullable<Turn['started']>,
     now: string,
     history: Thread['messages'] = [],
-  ): Promise<Pick<Produced, 'draft' | 'forslag'>> {
+  ): Promise<Pick<Produced, 'draft' | 'forslag' | 'about' | 'aboutMore'>> {
     const thread = await access.read(persona, started.threadId);
     if (!thread) return {};
     const action = draftableActions(registry, persona, thread)[0];
-    const earlier = history
-      .map(m => m.meta?.draft)
-      .filter(d => d?.kind === 'action' && d.threadId === thread.id && d.actionId === action?.id)
-      .at(-1)?.values;
+    const before = history
+      .filter(m => {
+        const d = m.meta?.draft;
+        return d?.kind === 'action' && d.threadId === thread.id && d.actionId === action?.id;
+      })
+      .at(-1);
+    const earlier = before?.meta?.draft?.values;
+    // D150: a draft that stands on an earlier answer's values is about whom that answer was about.
+    const kept = before?.meta?.access;
+    const inherit = {
+      ...(kept?.about?.length ? { about: kept.about as AboutSubject[] } : {}),
+      ...(kept?.aboutMore ? { aboutMore: true as const } : {}),
+    };
     const told: Record<string, unknown> = { ...earlier, ...started.input };
     const values: AskValues = {};
     if (action)
@@ -769,7 +823,7 @@ export function assistantUsecases(deps: AssistantDeps) {
         if (!('problem' in one)) Object.assign(values, one.answers);
       }
     return action && Object.keys(values).length
-      ? { draft: { kind: 'action', threadId: thread.id, actionId: action.id, values, thread } }
+      ? { draft: { kind: 'action', threadId: thread.id, actionId: action.id, values, thread }, ...inherit }
       : { forslag: { threadId: thread.id } };
   }
 
@@ -1108,11 +1162,18 @@ export function assistantUsecases(deps: AssistantDeps) {
         : []),
       ...(lookup
         ? [
-            personTool(told, now.toISOString(), p => {
-              lookedUp.set(p.key, p);
-              // D150: the model was told of the person and of the asker's work about them.
-              turn.about.push(aboutManaged(p));
-            }),
+            personTool(
+              told,
+              now.toISOString(),
+              p => {
+                lookedUp.set(p.key, p);
+                // D150: the model was told of the person and of the asker's work about them.
+                turn.about.push(aboutManaged(p));
+                turn.items.push(...told.work(p));
+              },
+              // D150: a name that may be several people tells the model each of their names.
+              several => turn.about.push(...several.map(aboutManaged)),
+            ),
           ]
         : []),
       ...(model.tools && routable.length
@@ -1128,6 +1189,8 @@ export function assistantUsecases(deps: AssistantDeps) {
     // read held: a question about facts reads again.
     const recent = history.slice(-20);
     const { heard, inherited } = await heardHistory(persona, recent, people);
+    // D150: kept on the turn before the model is called, so an answer written without the model's own is about them too.
+    turn.heard = { about: inherited.about, more: inherited.aboutMore };
     const earlier = earlierReads(recent, now.toISOString());
     const lines = (objects: ResolvedObject[]) =>
       objects.flatMap(o => (objectOpen(o) ? serialiseContext([o], now.toISOString(), told.guards) : [closedLine(o)]));
@@ -1206,7 +1269,9 @@ export function assistantUsecases(deps: AssistantDeps) {
           !PREPARE_TOOLS.includes(c.capability) &&
           c.capability !== turn.started?.capability,
       );
-      const begun = turn.started ? await startedDraft(persona, turn.started, now.toISOString(), history) : {};
+      const begun: Awaited<ReturnType<typeof startedDraft>> = turn.started
+        ? await startedDraft(persona, turn.started, now.toISOString(), history)
+        : {};
       // The sources are the systems the turn read and that answered, by the registry's names for them; a lookup of a
       // person is Clew's own (D115) and names none. A turn that read nothing names none: the answer is the assistant's.
       const answered: ReadRecord[] = answer.reads.length
@@ -1301,9 +1366,10 @@ export function assistantUsecases(deps: AssistantDeps) {
       // composite's hits and rows, the person's work items), and what the earlier answers it heard were written from.
       const pointedAt = chips.objects.filter(objectOpen);
       const basis = basisOf(
+        // What this turn pointed at comes last: the list keeps its newest hundred.
         [
-          ...pointedAt.flatMap(o => ('thread' in o && !people.guards(o.thread) ? [o.thread.id] : [])),
           ...inherited.items,
+          ...pointedAt.flatMap(o => ('thread' in o && !people.guards(o.thread) ? [o.thread.id] : [])),
         ],
         [
           ...pointedAt.map(o => originOf(o).connector),
@@ -1350,8 +1416,10 @@ export function assistantUsecases(deps: AssistantDeps) {
         model: { id: model.id, title: model.title },
         ...(found.length ? { cards: found } : {}),
         basis,
-        ...(inherited.about.length ? { about: inherited.about } : {}),
-        ...(inherited.aboutMore ? { aboutMore: true as const } : {}),
+        ...(inherited.about.length || begun.about?.length
+          ? { about: [...(begun.about ?? []), ...inherited.about] }
+          : {}),
+        ...(inherited.aboutMore || begun.aboutMore ? { aboutMore: true as const } : {}),
       };
     } catch (e) {
       if (!turn.called) called(e instanceof ModelUnavailable ? e.usage : undefined);
@@ -1591,6 +1659,14 @@ export function assistantUsecases(deps: AssistantDeps) {
           input.text,
           (await access.list(persona, clock().toISOString())).filter(t => t.state === 'open' && t.kind === 'pushed'),
         );
+    // D150: every item the turn is given the title or the text of, as it stands now: what the person pointed at, the
+    // cards the question named, and the asker's work about the people it named or whose page stands open.
+    turn.items.push(
+      ...resolved.threads.values(),
+      ...named,
+      ...namedWork(people),
+      ...(people.open ? people.work(people.open) : []),
+    );
     const shown = new Set(history.flatMap(m => m.meta?.cards ?? []));
     // The model reads a named card as if the person had pointed at it, when it may have the card's system (D122 item 4):
     // the person named it in words and did not point, so one it may not have is left out, not said to be there.
@@ -1687,6 +1763,12 @@ export function assistantUsecases(deps: AssistantDeps) {
     const at = clock().toISOString();
     const conversationId = existing?.id ?? ids();
     const refs = chips.map(c => c.ref);
+    // D150: whom the items of the turn are about: those it was given, and those it drafted on or started.
+    const fromItems = await aboutItems(persona, turn.items, [
+      ...(produced.draft ? [produced.draft.threadId] : []),
+      ...(produced.forslag ? [produced.forslag.threadId] : []),
+      ...(turn.started ? [turn.started.threadId] : []),
+    ]);
     const assistantMeta: MessageMeta = {
       shape: produced.shape,
       assistant: produced.assistant,
@@ -1704,18 +1786,15 @@ export function assistantUsecases(deps: AssistantDeps) {
         ...aboutOf(
           [
             ...turn.about,
+            ...(turn.heard?.about ?? []),
             ...(produced.about ?? []),
             ...people.named
               .flatMap(n => (n.found.match === 'one' ? [n.found.person] : n.found.people))
               .map(aboutManaged),
             ...(people.open ? [aboutManaged(people.open)] : []),
-            ...(await aboutItems(persona, [
-              ...(produced.basis?.items ?? []),
-              ...(produced.draft ? [produced.draft.threadId] : []),
-              ...(turn.started ? [turn.started.threadId] : []),
-            ])),
+            ...fromItems.about,
           ],
-          produced.aboutMore,
+          !!produced.aboutMore || !!turn.heard?.more || fromItems.more,
         ),
       },
       ...(produced.view ? { view: produced.view } : {}),

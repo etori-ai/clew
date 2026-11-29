@@ -15,6 +15,7 @@ import {
   ChatMessageBubble,
   ChatMessageList,
   ChatMessageMetadata,
+  ChatSystemMessage,
   CheckboxList,
   CheckboxListItem,
   Collapsible,
@@ -37,6 +38,7 @@ import {
   inviteeName,
 } from '@clew/ui';
 import { useConversation } from '../conversation/conversation-context';
+import { WITHHELD_ANSWER } from '../conversation/conversation';
 import { TimePicker, useLeaveWithUndo, useSnoozeRows } from './card';
 import { addDays, shortDayLabel, timeRange, weekNumber } from '@clew/calendar/dates';
 import { api } from '../../api';
@@ -90,22 +92,27 @@ function Conversation({ messages }: { messages: Thread['messages'] }) {
     recent = messages.slice(-RECENT);
   const list = (items: Thread['messages']) => (
     <ChatMessageList density="compact" align="top">
-      {items.map(m => (
-        <ChatMessage
-          key={m.id}
-          sender={m.role}
-          name={<VisuallyHidden>{m.role === 'user' ? 'Du' : 'Assistenten'}</VisuallyHidden>}
-        >
-          <ChatMessageBubble
-            variant={m.role === 'assistant' ? 'ghost' : 'filled'}
-            metadata={
-              <ChatMessageMetadata timestamp={<Timestamp value={m.createdAt} format="time" hasTooltip={false} />} />
-            }
+      {items.map(m =>
+        // D150: a reply the server no longer sends is a line in its place, as in a conversation.
+        m.meta?.withheld === 'about' ? (
+          <ChatSystemMessage key={m.id}>{WITHHELD_ANSWER}</ChatSystemMessage>
+        ) : (
+          <ChatMessage
+            key={m.id}
+            sender={m.role}
+            name={<VisuallyHidden>{m.role === 'user' ? 'Du' : 'Assistenten'}</VisuallyHidden>}
           >
-            {m.body}
-          </ChatMessageBubble>
-        </ChatMessage>
-      ))}
+            <ChatMessageBubble
+              variant={m.role === 'assistant' ? 'ghost' : 'filled'}
+              metadata={
+                <ChatMessageMetadata timestamp={<Timestamp value={m.createdAt} format="time" hasTooltip={false} />} />
+              }
+            >
+              {m.body}
+            </ChatMessageBubble>
+          </ChatMessage>
+        ),
+      )}
     </ChatMessageList>
   );
   return (
