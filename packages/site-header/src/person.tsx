@@ -18,7 +18,6 @@ import {
   ComputerDesktopIcon,
   MoonIcon,
   SunIcon,
-  UserCircleIcon,
   UserIcon,
 } from '@heroicons/react/24/outline';
 import type { ColorMode } from '@clew/ui/appearance-preference';
@@ -83,7 +82,7 @@ export function SiteHeaderPerson({
   if (!onSignOut && !appearance && !pageHref)
     return (
       <HStack gap={2} vAlign="center">
-        <PersonAvatar person={person} size="sm" decorative={!compact} />
+        <PersonAvatar person={person} size={compact ? 'xsm' : 'sm'} decorative={!compact} />
         {compact ? null : <Text>{name}</Text>}
       </HStack>
     );
@@ -191,14 +190,11 @@ function PersonButton({
 }) {
   const { name } = person;
   if (compact)
-    // Below the header's breakpoint, the account glyph alone, the size of the band's other marks. Not the avatar: its
-    // initials would be visible text that the accessible name does not contain (axe's label-content-name-mismatch),
-    // so the picture is a glyph, and the name is the label.
     return (
       <Button
         label={`${name}, inställningar`}
         variant="ghost"
-        icon={<Icon icon={UserCircleIcon} color="inherit" />}
+        icon={<PersonAvatar person={person} size="xsm" />}
         isIconOnly
         aria-haspopup="dialog"
         onClick={onClick}

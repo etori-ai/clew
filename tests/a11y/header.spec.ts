@@ -240,8 +240,9 @@ test.describe('the shared header on every page', () => {
     const banner = page.getByRole('banner');
     await expect(banner.getByRole('link', { name: /Intranätet/ })).toBeVisible();
     await expect(banner.getByRole('button', { name: 'Påminnelser: 0', exact: true })).toBeVisible();
-    // On a phone the person is a glyph alone, so the name says no more than the person and what the button opens.
-    await expect(banner.getByRole('button', { name: 'Testa Testsson, inställningar', exact: true })).toBeVisible();
+    const account = banner.getByRole('button', { name: 'Testa Testsson, inställningar', exact: true });
+    await expect(account.locator('.astryx-avatar-fallback')).toHaveCSS('content', /"TT"/, { pseudo: 'before' });
+    await expectNoAxeViolations(page);
     await expect(banner.getByRole('link', { name: 'Organisation' })).toHaveCount(0);
     const nav = await openNav(page);
     // Clew's own pages first, Start not among them: it is the first of the places.

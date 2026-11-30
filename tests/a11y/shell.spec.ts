@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import {
   SITE,
@@ -105,7 +106,7 @@ for (const viewport of [desktop, narrow])
     await page.setViewportSize(viewport);
     await open(page, '/');
     const person = personButton(page);
-    // A wide window shows the name over the unit, so both are in the name (2.5.3); a phone shows a glyph alone.
+    // A wide window shows the name over the unit, so both are in the name (2.5.3); a phone shows just the avatar.
     await expect(person).toHaveAccessibleName(
       viewport === narrow ? 'Testa Testsson, inställningar' : 'Testa Testsson, Skönsmons skola, inställningar',
     );
@@ -419,9 +420,18 @@ test.describe('on a touch phone', () => {
     expect(await reflowProblems(page)).toEqual([]);
   });
 
-  test('the account sheet puts its close beside the name and ends with sign-out', async ({ page, api: _ }) => {
+  test('the account sheet puts its close beside the name and ends with sign-out', async ({ page, api }) => {
+    api.hasPhoto = true;
+    await page.route('**/api/people/testperson/photo', route =>
+      route.fulfill({ path: resolve(import.meta.dirname, '../fixtures/portrait.png') }),
+    );
     await open(page, '/calendar');
-    const settings = await openSettings(page);
+    const account = personButton(page);
+    const portrait = account.locator('img[src="/api/people/testperson/photo"]');
+    await expect(portrait).toBeVisible();
+    await expect(portrait).toHaveCSS('width', '20px');
+    await account.tap();
+    const settings = page.getByRole('dialog', { name: 'Testa Testsson', exact: true });
     const close = settings.getByRole('button', { name: 'Stäng kontomenyn', exact: true });
     await expect(settings.and(page.locator('dialog'))).toBeVisible();
     await expect(settings.getByRole('radiogroup', { name: 'Utseende' })).toBeVisible();
