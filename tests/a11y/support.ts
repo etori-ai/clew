@@ -406,7 +406,7 @@ export class MockApi {
   /** The session's authorization version (`policyVersion`): a spec moves it as a change of the person's access does. */
   policyVersion = 'test';
   /** The development sign-in (D6): the personas the sign-in page lists, or undefined for the server's 404 when it is off. */
-  devAccounts: { userName: string; name: string }[] | undefined = undefined;
+  devAccounts: { userName: string; name: string; administrator?: boolean }[] | undefined = undefined;
   /** The session says the person may administer connectors (D23). Off by default so the other suites see the ordinary page. */
   admin = false;
   /**
