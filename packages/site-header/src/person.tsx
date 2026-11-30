@@ -61,7 +61,7 @@ type PersonProps = {
  * - `PersonButton`: the control on the band, one button for the whole of the person.
  * - `AppearanceChoice` and the two ways on (`pageHref`, `onSignOut`): what the settings hold.
  * - The surface they open in. In the web app a `Flyout` (`@clew/ui`): directly under the person with a pointer, a low
- *   sheet with a visible "Stäng" on a touch phone. Inside the intranet's shadow root an Astryx `Dialog`
+ *   sheet with a close button beside the name on a touch phone. Inside the intranet's shadow root an Astryx `Dialog`
  *   (`surface="dialog"`): Astryx's popover and its `DropdownMenu` find the focus through `document.activeElement`,
  *   which in a shadow root is the `<site-header>` element, so a popover there opens with the focus on its surface,
  *   does not keep Tab inside and leaves the focus on the page's body when Esc closes it (2.4.3). A native `<dialog>`
@@ -144,25 +144,27 @@ export function SiteHeaderPerson({
   return (
     <Flyout
       label={name}
-      closeLabel="Stäng"
+      closeLabel="Stäng kontomenyn"
       isOpen={isOpen}
       onOpenChange={setIsOpen}
       alignment="end"
       width={320}
+      heading={
+        <HStack gap={3} vAlign="center">
+          <Avatar name={name} size="md" tooltip={false} aria-hidden />
+          <VStack gap={0}>
+            <Heading level={3} accessibilityLevel={2}>
+              {name}
+            </Heading>
+            {line ? <Text type="supporting">{line}</Text> : null}
+          </VStack>
+        </HStack>
+      }
       content={
-        <VStack>
-          <HStack padding={3} gap={3} vAlign="center">
-            <Avatar name={name} size="md" tooltip={false} aria-hidden />
-            <VStack gap={0}>
-              <Heading level={3} accessibilityLevel={2}>
-                {name}
-              </Heading>
-              {line ? <Text type="supporting">{line}</Text> : null}
-            </VStack>
-          </HStack>
+        <>
           {pageHref || appearance ? <Divider /> : null}
           {accountRows}
-        </VStack>
+        </>
       }
       trigger={press => <PersonButton name={name} description={description} compact={compact} onClick={press} />}
     />
