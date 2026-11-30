@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react';
+import { useRef, type ReactNode, type Ref } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   Heading,
@@ -136,6 +136,7 @@ export interface AdminThing {
 export function AdminFrame({
   section,
   title,
+  titleRef,
   meta,
   action,
   thing,
@@ -145,6 +146,7 @@ export function AdminFrame({
   section: AdminSection;
   /** The page's level-1 heading; null while a thing is being read or is gone, when the content holds the heading. */
   title: string | null;
+  titleRef?: Ref<HTMLHeadingElement> | undefined;
   /** A section's facts line under its title. */
   meta?: ReactNode;
   /** A section's own controls: its one primary action, and the ways to its sub-pages where it has them. */
@@ -163,6 +165,7 @@ export function AdminFrame({
       : null;
   return (
     <PageFrame
+      titleRef={titleRef}
       ask={{ none: 'administration' }}
       back={back}
       trail={

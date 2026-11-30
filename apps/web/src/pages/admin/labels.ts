@@ -12,6 +12,8 @@ import type {
 
 /** Swedish words for what the administration page shows (D23). Colour never stands alone: every variant has its word. */
 export const roleLabel: Record<Role, string> = { manager: 'Chefer', employee: 'Medarbetare' };
+export const peopleCountLabel = (count: number) =>
+  `${count.toLocaleString('sv-SE')} ${count === 1 ? 'person' : 'personer'}`;
 /** A person's role in one unit, singular. */
 export const roleOfOne: Record<Role, string> = { manager: 'Chef', employee: 'Medarbetare' };
 const instant = new Intl.DateTimeFormat('sv-SE', {

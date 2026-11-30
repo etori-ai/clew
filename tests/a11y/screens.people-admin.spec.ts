@@ -1,41 +1,55 @@
+import { resolve } from 'node:path';
 import { open, test } from './support';
 
 /**
- * Not a test: screenshots of Administration › Organisation and Administration › Användare for the comparison with their
- * canvas (D124; boards Main, OrgCare, OrgNoManager, OrgNobodyPlaced, OrgPhoneTree, OrgPhoneSheet, UsersAll, PhoneUsers),
- * on the suite's routed data. Run on demand with `CLEW_SCREENS=1`; the images land in test-results/screens/.
+ * On-demand captures of Administration › Organisation and Användare on the suite's routed data.
+ * Set CLEW_SCREENS=1 to write the images to test-results/screens/.
  */
 const out = (name: string) => `test-results/screens/${name}.png`;
 const settled = (page: import('@playwright/test').Page) =>
   page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished.catch(() => undefined))));
 test.describe('screens', () => {
   test.skip(!process.env.CLEW_SCREENS, 'screenshots are taken on demand: CLEW_SCREENS=1');
-  test('organisation: the tree, and a unit in the drawer', async ({ page, api }) => {
+  test('organisation: its separate roots, unit leaders, reports and team', async ({ page, api }) => {
     api.admin = true;
+    // The two team cards show a published portrait and initials side by side at desktop width.
+    api.organisationPeople['unit-skola'] = api.organisationPeople['unit-skola']!.map(person =>
+      person.id === 'anna' ? { ...person, hasPhoto: true } : person,
+    );
+    await page.route('**/api/people/anna/photo', route =>
+      route.fulfill({ path: resolve(import.meta.dirname, '../fixtures/portrait.png') }),
+    );
     await page.setViewportSize({ width: 1440, height: 900 });
     await open(page, '/admin/organisation');
-    await page.screenshot({ path: out('organisation-tree-1440'), fullPage: true });
-    for (const [unit, name] of [
-      ['unit-skola', 'organisation-unit-1440'],
-      ['unit-omsorg', 'organisation-unit-steps-1440'],
-      ['unit-kultur', 'organisation-unit-no-manager-1440'],
-      ['unit-hemtjanst', 'organisation-unit-nobody-1440'],
+    await page.getByRole('region', { name: 'Organisationsschema' }).waitFor();
+    await page.screenshot({ path: out('organisation-overview-1440'), fullPage: true });
+    for (const [unit, label, name] of [
+      ['unit-skola', 'Bergsåkers skola', 'organisation-unit-1440'],
+      ['unit-omsorg', 'Vård och omsorg', 'organisation-unit-steps-1440'],
+      ['unit-kultur', 'Kultur och fritid', 'organisation-unit-no-manager-1440'],
+      ['unit-hemtjanst', 'Hemtjänst', 'organisation-unit-nobody-1440'],
     ] as const) {
       await open(page, `/admin/organisation?unit=${unit}`);
-      await page.getByRole('dialog').getByRole('heading', { level: 2 }).waitFor();
+      await page.getByRole('heading', { level: 1, name: label }).waitFor();
+      if (unit === 'unit-skola') {
+        const team = page.getByRole('list', { name: 'Medarbetare · Bergsåkers skola' });
+        await team.locator('img[src="/api/people/anna/photo"]').waitFor();
+        await team.getByRole('listitem').filter({ hasText: 'Vera Öst' }).locator('.astryx-avatar-fallback').waitFor();
+      }
       await settled(page);
-      await page.screenshot({ path: out(name) });
+      await page.screenshot({ path: out(name), fullPage: true });
     }
   });
-  test('organisation on a phone: the tree, and a unit in the sheet', async ({ page, api }) => {
+  test('organisation on a phone: the overview and a unit with reports', async ({ page, api }) => {
     api.admin = true;
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, '/admin/organisation');
-    await page.screenshot({ path: out('organisation-tree-390'), fullPage: true });
+    await page.getByRole('region', { name: 'Organisationsschema' }).waitFor();
+    await page.screenshot({ path: out('organisation-overview-390'), fullPage: true });
     await open(page, '/admin/organisation?unit=unit-grundskola');
-    await page.getByRole('dialog').getByRole('heading', { level: 2 }).waitFor();
+    await page.getByRole('list', { name: 'Rapporterar till Mattias Eriksson · Grundskola' }).waitFor();
     await settled(page);
-    await page.screenshot({ path: out('organisation-unit-390') });
+    await page.screenshot({ path: out('organisation-unit-390'), fullPage: true });
   });
   test('users: the whole page, the add form with a field left empty, and a phone', async ({ page, api }) => {
     api.admin = true;
