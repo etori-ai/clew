@@ -109,7 +109,10 @@ const clewBaseTheme = defineTheme({
       // title and its controls (the calendar's week, Förslag and Ny bokning) no longer shared a line.
       {
         when: { width: { below: 'md' } },
-        value: { tokens: { '--text-heading-1-size': '1.5rem', '--text-heading-1-leading': '1.3333' } },
+        value: {
+          tokens: { '--text-heading-1-size': '1.5rem', '--text-heading-1-leading': '1.3333' },
+          components: { 'chat-message-bubble': { base: { fontSize: 'var(--font-size-base)' } } },
+        },
       },
       {
         when: { pointer: 'coarse' },

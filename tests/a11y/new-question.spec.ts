@@ -175,6 +175,44 @@ test.describe('what stands under the box', () => {
 test.describe('Ny fråga at 320 px', () => {
   test.use({ viewport: narrow });
 
+  test('on a short landing the signature reaches the bottom, and a long conversation keeps the composer within reach', async ({
+    page,
+    api,
+  }) => {
+    const question = api.threads.find(t => t.id === 'fraga')!;
+    api.threads = [];
+    api.handoverAssistants = [];
+    await open(page, '/conversations/new');
+    const title = page.getByRole('heading', { level: 1, name: greeting });
+    await expect(title).toHaveCSS('font-size', '24px');
+    const footer = page.getByRole('main').getByText(SITE, { exact: true }).last();
+    await expect(footer).toBeInViewport({ ratio: 1 });
+    const foot = (await footer.boundingBox())!;
+    expect(narrow.height - foot.y - foot.height).toBeGreaterThanOrEqual(0);
+    expect(narrow.height - foot.y - foot.height).toBeLessThanOrEqual(32);
+
+    const turns = Array.from({ length: 10 }, (_, i) =>
+      question.messages.map(m => ({
+        ...m,
+        id: m.id + '-' + i,
+        body:
+          m.role === 'assistant'
+            ? `Svar ${i + 1}. Uppgifterna kommer från personallistan.`
+            : `Fråga ${i + 1}. Vilka är på plats i dag?`,
+      })),
+    ).flat();
+    api.threads = [{ ...question, messages: turns }];
+    await open(page, '/conversations/fraga');
+    const last = page.getByText('Svar 10. Uppgifterna kommer från personallistan.', { exact: true });
+    await expect(last).toBeVisible();
+    await expect(last).toHaveCSS('font-size', '14px');
+    await expect(composer(page)).toBeInViewport({ ratio: 1 });
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport();
+    expect(await reflowProblems(page)).toEqual([]);
+    await page.screenshot({ path: 'test-results/mobile-conversation-transcript.png' });
+  });
+
   test('reflows without sideways scrolling, both blocks under the box', async ({ page, api }) => {
     api.handoverAssistants = [hrAssistant];
     await open(page, '/conversations/new');

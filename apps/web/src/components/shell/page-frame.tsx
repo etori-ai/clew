@@ -191,7 +191,7 @@ function Closing({ ruled }: { ruled: boolean }) {
     </HStack>
   );
   return ruled ? (
-    <VStack gap={4} paddingBlockEnd={6}>
+    <VStack gap={4}>
       <Divider />
       {line}
     </VStack>
@@ -852,17 +852,18 @@ function FrameBody({
     ) : (
       children
     );
-  // The closing line ends the column where the column is the page (a board, a phone); under a card it stands on the
-  // ground, in the layout's footer. A transcript's page has none: its box is the last thing on it.
-  const closes = !bare && (board || mobile);
-  const closed = closes ? (
-    <VStack gap={10}>
-      {column}
-      <Closing ruled />
-    </VStack>
-  ) : (
-    column
-  );
+  // A scrolling page ends with its signature after all content. A short page uses the remaining height
+  // above the signature. Pinned work surfaces keep their scroll and decision controls inside the layout.
+  const flowFooter = !pin && !bare && !bleed && !footer;
+  const closed =
+    !flowFooter && !bare && (board || mobile) ? (
+      <VStack gap={10} minHeight="100%" justify="between">
+        {column}
+        <Closing ruled />
+      </VStack>
+    ) : (
+      column
+    );
   // A bare column keeps the frame's inset where the window is wide, so the transcript stands under the title; on a phone
   // the transcript's own inset is the page's (ChatLayout pads its messages and its box), so nothing is cut at 320 px.
   const content = bleed ? (
@@ -937,7 +938,7 @@ function FrameBody({
         </LayoutContent>
       }
       footer={
-        bare ? undefined : (
+        bare || flowFooter ? undefined : (
           <LayoutFooter padding={0} hasDivider={false}>
             <VStack paddingBlockStart={3}>
               <Closing ruled={false} />
@@ -969,13 +970,32 @@ function FrameBody({
   // (`plain`) is a board: its greeting and its cards stand on the ground itself. A page with a pane of its own (Att
   // göra's reading pane, the thing beside a conversation) stays in the same column, so its title does not move when the
   // pane opens, and so does a page with the assistant's pane beside it (D138 item 4).
-  if (mobile) return inColumn;
+  const signature = flowFooter && (
+    <VStack paddingInline={ground ? 0 : gutter} paddingBlockEnd={mobile ? gutter : 3}>
+      <Closing ruled={!ground} />
+    </VStack>
+  );
+  if (mobile)
+    return flowFooter ? (
+      <VStack minHeight="100%" justify="between" hAlign="stretch" gap={4}>
+        {inColumn}
+        {signature}
+      </VStack>
+    ) : (
+      inColumn
+    );
   return (
-    <HStack justify="center" height={pin ? '100%' : undefined}>
+    <HStack
+      justify="center"
+      vAlign="stretch"
+      minHeight={flowFooter ? '100%' : undefined}
+      height={pin ? '100%' : undefined}
+    >
       <VStack
         hAlign="stretch"
         width="100%"
         maxWidth={SHELL_WIDTH}
+        justify={flowFooter ? 'between' : undefined}
         height={pin ? '100%' : undefined}
         padding={board ? 0 : 3}
         paddingBlockStart={board ? 0 : 6}
@@ -1012,6 +1032,7 @@ function FrameBody({
         ) : (
           inColumn
         )}
+        {signature}
       </VStack>
     </HStack>
   );
