@@ -502,7 +502,7 @@ export function connectorProblems(
 }
 /**
  * How a manifest says its connector acts as the person: by token exchange at the identity provider (`delegation`, D26)
- * or with an account the person linked at the system (`linkedAccount`, D151). One way, never both, and the linked
+ * or with an account the person linked at the system (`linkedAccount`, D153). One way, never both, and the linked
  * system's address is one Clew can look for an authorization server from. Whether the address must be HTTPS is the
  * installation's to say, not the manifest's: a local stack reaches its systems over plain http.
  */
@@ -510,7 +510,7 @@ export function actsAsProblems(manifest: { delegation?: unknown; linkedAccount?:
   const problems: string[] = [];
   if (manifest.delegation && manifest.linkedAccount)
     problems.push(
-      'The manifest declares both delegation and linkedAccount: a connector acts as the person one way (D151).',
+      'The manifest declares both delegation and linkedAccount: a connector acts as the person one way (D153).',
     );
   if (manifest.linkedAccount) {
     let address: URL | undefined;
@@ -528,7 +528,7 @@ export function actsAsProblems(manifest: { delegation?: unknown; linkedAccount?:
       address.hash
     )
       problems.push(
-        'linkedAccount.resource must be an http or https address without credentials, a query or a fragment (D151).',
+        'linkedAccount.resource must be an http or https address without credentials, a query or a fragment (D153).',
       );
   }
   return problems;

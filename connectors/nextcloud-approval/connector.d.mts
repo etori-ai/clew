@@ -14,7 +14,7 @@ export declare function createConnector(options?: {
   secret?: string;
   source?: ApprovalSource;
   audience?: string;
-  /** The person links an account at Nextcloud's own OAuth 2 server (D151), instead of a token from the identity provider. */
+  /** The person links an account at Nextcloud's own OAuth 2 server (D153), instead of a token from the identity provider. */
   linkedAccount?: { resource: string; scopes?: string[] };
   sourceLabel?: string;
   publicUrl?: string;

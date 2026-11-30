@@ -1,6 +1,6 @@
 # D89 · An errand connector acts as the person, and the case system decides access
 
-**Status:** accepted (product owner, 2026-11-09); the `sm` connector's two reads built on a fixture, and the list profile and `clew.errands` built the same day; the scan, a card on demand, errand search, writes and every change outside this repository not built · **Date:** 2026-11-09 · **Area:** integrations
+**Status:** accepted (product owner, 2026-11-09); the `sm` connector's two reads built on a fixture, and the list profile and `clew.errands` built the same day; the scan, a card on demand, errand search, writes and every change outside this repository not built; items 1 and 2 amended by [D151](D151-the-it-service-desk-is-one-connector-and-pob-is-its-first-adapter.md) (2026-11-25, provisional) for a source that takes one account: the connector validates the person's token itself and is the trust boundary · **Date:** 2026-11-09 · **Area:** integrations
 
 **Decision.** Errands reach Clew as [D35](D35-errands-are-a-connector-profile-and-a-card-is-one-systems.md) describes (one connector per case system, a shared shape for the reads, each system's own executes), with the identity and the row settled as follows.
 

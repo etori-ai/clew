@@ -15,7 +15,7 @@ import type {
   RotateSecretInput,
   View,
 } from '@clew/contracts';
-import { ENTITY_COLUMNS_MAX, aboutEntity, type EntityAbout, type RecordAbout } from '@clew/contracts';
+import { ENTITY_COLUMNS_MAX, ROW_TOOLS_MAX, aboutEntity, type EntityAbout, type RecordAbout } from '@clew/contracts';
 import {
   deniedGovernance,
   menuRowOf,
@@ -74,7 +74,7 @@ export interface AdminDeps {
   groups: Groups;
   clock: () => Date;
   /**
-   * What is approved together with a manifest (D144; D151 item 4): the server the system's people link their account
+   * What is approved together with a manifest (D144; D153 item 4): the server the system's people link their account
    * at, when the manifest names another system for that than the one approved before. Called once the manifest is
    * approved and live; one approval for the administrator, and a failure here leaves the manifest approved.
    */
@@ -195,6 +195,20 @@ export function connectorUsecases(deps: AdminDeps) {
     const field = about?.fields.find(f => f.key === key);
     return about && field ? { entity: about.entity, field } : undefined;
   };
+  /**
+   * How many views stand in the row under the header across `rows` (D152), with this row's capabilities as given: a
+   * view counts while it is in the menu, moved to the row and still able to be a tool.
+   */
+  const rowCount = (rows: ConnectorRecord[], id: string, capabilities: ConnectorRecord['capabilities']) => {
+    let count = 0;
+    for (const r of rows) {
+      const own = r.id === id ? capabilities : r.capabilities,
+        m = manifestOf(r);
+      for (const [name, chosen] of Object.entries(own))
+        if (chosen.menu === true && chosen.row === true && menuRow(r, name, m)) count += 1;
+    }
+    return count;
+  };
   /** How many columns each entity kind has on "Alla" across `rows`, with this row's capabilities as given. */
   const columnCounts = (rows: ConnectorRecord[], id: string, capabilities: ConnectorRecord['capabilities']) => {
     const counts = new Map<EntityKind, number>();
@@ -269,7 +283,14 @@ export function connectorUsecases(deps: AdminDeps) {
           row.toolsEnabled &&
           row.capabilities[c.name]?.model !== false &&
           row.capabilities[c.name]?.enabled !== false,
-        menu: (r => (r ? { ...r, on: row.capabilities[c.name]?.menu === true } : null))(menuRow(row, c.name, m)),
+        menu: (r =>
+          r
+            ? {
+                ...r,
+                on: row.capabilities[c.name]?.menu === true,
+                row: row.capabilities[c.name]?.menu === true && row.capabilities[c.name]?.row === true,
+              }
+            : null)(menuRow(row, c.name, m)),
         // The entity it is about (D97); an action about a record (D137) is placed on the record's page, not here.
         ...(aboutEntity(c.about) ? { about: aboutEntity(c.about)!.entity } : {}),
         ...(about =>
@@ -377,6 +398,13 @@ export function connectorUsecases(deps: AdminDeps) {
             'Förmågan kan inte ligga i menyn: det kan bara en läsning med en vy som öppnas utan indata.',
           );
       }
+    if (patch.row)
+      for (const [name, on] of Object.entries(patch.row)) {
+        if (!m?.capabilities.some(c => c.name === name)) throw new InputError('Okänd förmåga: ' + name);
+        // The row holds only a view that is in the menu, as it will be once this patch's own `menu` is applied.
+        if (on && !(patch.menu?.[name] ?? row.capabilities[name]?.menu === true))
+          throw new InputError('Vyn ligger inte i menyn. Lägg den under Verktyg först.');
+      }
     if (patch.capabilities)
       for (const name of Object.keys(patch.capabilities))
         if (!m?.capabilities.some(c => c.name === name)) throw new InputError('Okänd förmåga: ' + name);
@@ -441,14 +469,15 @@ export function connectorUsecases(deps: AdminDeps) {
     }
     if (patch.capabilities !== undefined) {
       const merged = { ...row.capabilities };
-      // The two switches are replaced as sent; whether the view is in the menu, offered as a lens or shown as a column
-      // (D40, D97) are their own questions (below) and stay.
+      // The two switches are replaced as sent; whether the view is in the menu, in the row under the header, offered as
+      // a lens or shown as a column (D40, D152, D97) are their own questions (below) and stay.
       for (const [name, override] of Object.entries(patch.capabilities)) {
         const kept = row.capabilities[name];
         const clean = {
           ...(override.enabled === false ? { enabled: false as const } : {}),
           ...(override.model === false ? { model: false as const } : {}),
           ...(kept?.menu ? { menu: true as const } : {}),
+          ...(kept?.menu && kept.row ? { row: true as const } : {}),
           ...(kept?.lens ? { lens: true as const } : {}),
           ...(kept?.column ? { column: kept.column } : {}),
         };
@@ -465,18 +494,37 @@ export function connectorUsecases(deps: AdminDeps) {
       const merged = { ...(next.capabilities ?? row.capabilities) };
       for (const [name, on] of Object.entries(patch.menu)) {
         if ((merged[name]?.menu === true) === on) continue;
-        const { menu: _menu, ...rest } = merged[name] ?? {};
+        // A view taken out of the menu leaves the row under the header with it (D152), said in a row of its own.
+        const inRow = merged[name]?.row === true;
+        const { menu: _menu, row: _row, ...rest } = merged[name] ?? {};
         const clean = { ...rest, ...(on ? { menu: true as const } : {}) };
         if (Object.keys(clean).length) merged[name] = clean;
         else delete merged[name];
-        changes.push({
-          action: 'connector.menu',
-          details: {
-            capability: name,
-            to: on,
-            ...(menuRow(row, name, m) ? { label: menuRow(row, name, m)!.label } : {}),
-          },
-        });
+        const label = menuRow(row, name, m)?.label;
+        changes.push({ action: 'connector.menu', details: { capability: name, to: on, ...(label ? { label } : {}) } });
+        if (inRow)
+          changes.push({
+            action: 'connector.row',
+            details: { capability: name, to: false, ...(label ? { label } : {}) },
+          });
+      }
+      if (JSON.stringify(merged) !== JSON.stringify(next.capabilities ?? row.capabilities)) next.capabilities = merged;
+    }
+    // A view of the menu moved to the row under the header or back under Verktyg (D152): one audit row per view that
+    // changed. At most ROW_TOOLS_MAX across every connector, counted as the columns are: in the transaction, over the
+    // rows read under the store's lock, with this one as it will be.
+    let gainedRow = false;
+    if (patch.row !== undefined) {
+      const merged = { ...(next.capabilities ?? row.capabilities) };
+      for (const [name, on] of Object.entries(patch.row)) {
+        const chosen = merged[name];
+        // One that is not in the menu has no place to move from: `false` for it changes nothing.
+        if (chosen?.menu !== true || (chosen.row === true) === on) continue;
+        const { row: _row, ...rest } = chosen;
+        merged[name] = { ...rest, ...(on ? { row: true as const } : {}) };
+        gainedRow ||= on;
+        const label = menuRow(row, name, m)?.label;
+        changes.push({ action: 'connector.row', details: { capability: name, to: on, ...(label ? { label } : {}) } });
       }
       if (JSON.stringify(merged) !== JSON.stringify(next.capabilities ?? row.capabilities)) next.capabilities = merged;
     }
@@ -549,8 +597,12 @@ export function connectorUsecases(deps: AdminDeps) {
     const takesHeader = next.header === true;
     const released = await store.transaction(async tx => {
       let holders: string[] = [];
-      if (takesHeader || gained.size) {
+      if (takesHeader || gained.size || gainedRow) {
         const rows = await tx.lockedRows();
+        if (gainedRow && rowCount(rows, id, next.capabilities ?? row.capabilities) > ROW_TOOLS_MAX)
+          throw new InputError(
+            `Högst ${ROW_TOOLS_MAX} vyer kan stå som egna flikar under sidhuvudet, från alla anslutningar tillsammans. Flytta tillbaka en annan först.`,
+          );
         if (gained.size) {
           const counts = columnCounts(rows, id, next.capabilities ?? row.capabilities);
           for (const kind of gained)

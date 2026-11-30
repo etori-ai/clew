@@ -128,6 +128,49 @@ test.describe('Verktyg in the menu', () => {
     await expect(nav.getByRole('button', { name: 'Verktyg', exact: true })).toBeVisible();
   });
 
+  test('a view the administrator moved to the row is a page of the row: a link after Samtal, marked while it is open, and not in the menu (D152)', async ({
+    page,
+    api,
+  }) => {
+    api.menu = menuRows.map(r => (r.capability === 'phonebook.directory' ? { ...r, row: true as const } : r));
+    await open(page, '/');
+    const nav = pagesNav(page);
+    const link = nav.getByRole('link', { name: 'Telefonbok', exact: true });
+    await expect(link).toHaveAttribute('href', '/tools/phonebook.directory');
+    expect((await link.boundingBox())!.x).toBeGreaterThan(
+      (await nav.getByRole('link', { name: 'Samtal', exact: true }).boundingBox())!.x,
+    );
+    // The menu keeps the tools that were not moved.
+    const menu = await openTools(page);
+    await expect(menu.getByRole('menuitem')).toHaveText(['Mitt team', 'Alla verktyg']);
+    await page.keyboard.press('Escape');
+    await link.focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/tools\/phonebook\.directory$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Telefonbok' })).toBeVisible();
+    // The row marks it, as it marks one of Clew's own pages, and the menu's button keeps its own name.
+    await expect(nav.locator('a[aria-current="page"]')).toHaveText('Telefonbok');
+    await expect(nav.getByRole('button', { name: 'Verktyg', exact: true })).toBeVisible();
+    // The row right above says where the person is, so the page opens with no trail (D130 item 17).
+    await expect(page.getByRole('navigation', { name: 'Du är här' })).toHaveCount(0);
+    await expectNoAxeViolations(page);
+  });
+  test('on a phone a view of the row is a row of "Meny" among the pages, with no sideways scrolling', async ({
+    page,
+    api,
+  }) => {
+    api.menu = menuRows.map(r => (r.capability === 'phonebook.directory' ? { ...r, row: true as const } : r));
+    await page.setViewportSize(narrow);
+    await open(page, '/');
+    const drawer = await openNav(page);
+    await expect(drawer.getByRole('link', { name: 'Telefonbok', exact: true })).toHaveAttribute(
+      'href',
+      '/tools/phonebook.directory',
+    );
+    await expect(drawer.getByRole('link', { name: 'Mitt team', exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await expectNoAxeViolations(page);
+  });
   test("from the calendar the menu leads to the tool's page too", async ({ page, api }) => {
     api.menu = [menuRow];
     await open(page, '/calendar');
@@ -467,6 +510,36 @@ test.describe('the administrator chooses which views are in the menu', () => {
     await expect.poll(() => api.menuOn).toEqual(['hello.openItems', 'hello.overview']);
     await page.getByRole('tab', { name: 'Översikt' }).click();
     await expect(page.getByText('Hello, Saker att göra')).toBeVisible();
+  });
+  test('a view in the menu has a choice of place: under Verktyg or as a page of the row under the header, said aloud (D152)', async ({
+    page,
+    api,
+  }) => {
+    api.admin = true;
+    api.menuOn = ['hello.overview'];
+    await open(page, '/admin/connectors/hello');
+    await page.getByRole('tab', { name: 'Områden' }).click();
+    const tools = page.getByRole('list', { name: 'Verktyg i menyn' });
+    // Only a view that is in the menu has a place to choose.
+    await expect(tools.getByRole('combobox')).toHaveCount(1);
+    const place = tools.getByRole('combobox', { name: 'Plats för Hello' });
+    await expect(place).toContainText('Under Verktyg');
+    await place.focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('option', { name: 'Egen flik under sidhuvudet' }).click();
+    await expect(
+      page.getByRole('region', { name: 'Aviseringar' }).getByText('Hello står som egen flik under sidhuvudet.'),
+    ).toBeVisible();
+    await expect.poll(() => api.rowOn).toEqual(['hello.overview']);
+    await expect(place).toContainText('Egen flik under sidhuvudet');
+    await expectNoAxeViolations(page);
+    await page.getByRole('tab', { name: 'Översikt' }).click();
+    await expect(page.getByText('Hello (egen flik)')).toBeVisible();
+    // Taken out of the menu, it has no place left to choose.
+    await page.getByRole('tab', { name: 'Områden' }).click();
+    await tools.getByRole('switch', { name: 'Visa Hello i menyn' }).click();
+    await expect.poll(() => api.rowOn).toEqual([]);
+    await expect(tools.getByRole('combobox')).toHaveCount(0);
   });
   test('the list of views is the same on a phone, with no sideways scrolling', async ({ page, api }) => {
     api.admin = true;

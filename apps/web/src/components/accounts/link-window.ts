@@ -1,7 +1,7 @@
 import { LINK_WINDOW, linkWindowFeatures } from '../../linked-accounts';
 
 /**
- * The window a person signs in to a system in (D151 item 6): one at a time for the whole page, whichever button
+ * The window a person signs in to a system in (D153 item 6): one at a time for the whole page, whichever button
  * opened it. The window is opened by the press itself, before anything is awaited, because a browser lets only that
  * through; what it then shows is set once the server has answered where the system's sign-in is.
  *

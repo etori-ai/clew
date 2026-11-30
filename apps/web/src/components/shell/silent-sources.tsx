@@ -40,7 +40,7 @@ export function useSilentSources() {
   const threads = useQuery(threadsQuery).data;
   const areas = useQuery(areasQuery);
   const marks = useMarks();
-  // A system that needs the account the person links there (D151) answers; it is said by its own line, with the button
+  // A system that needs the account the person links there (D153) answers; it is said by its own line, with the button
   // that links the account, never as a system that does not answer. The list waits for that read too, or its failure:
   // before it such a system would be announced as silent, and what is said aloud cannot be taken back.
   const linked = useQuery(linkedAccountsQuery);
@@ -65,7 +65,7 @@ export function useSilentSources() {
   }, [named, sources, marks, threads?.threads, accounts]);
   const of = useCallback((connector: string) => list.find(s => s.connector === connector), [list]);
   // What a row of an open item asks: whether what it shows may be old. That holds for a system that does not answer,
-  // and for one that has no account of the person's it accepts (D151): a scan that cannot read closes no card, so the
+  // and for one that has no account of the person's it accepts (D153): a scan that cannot read closes no card, so the
   // cards Clew kept are as they were when the account last worked. The accounts' own read says which systems those
   // are; the cards' read says it too where no session stands behind the scan, and there it is not taken up again.
   const without = useMemo(

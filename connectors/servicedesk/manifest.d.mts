@@ -15,3 +15,10 @@ export declare const manifest: {
   source: string;
   capabilities: ReadonlyArray<{ name: string; kind: string; title: string; view?: Record<string, unknown> }>;
 };
+export declare const DEFAULT_AUDIENCE: string;
+/** The manifest of a connector over a desk that supports only some capabilities, checks the person's token, or invoices. */
+export declare function manifestFor(options?: {
+  supports?: readonly string[];
+  audience?: string;
+  prices?: boolean;
+}): typeof manifest & { scan: boolean; delegation?: { audience: string } };

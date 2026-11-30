@@ -5,7 +5,7 @@ import { Registry } from './registry';
 import { assertionFor, testJwks } from './connector-authority';
 
 /**
- * The hello connector over the protocol, declaring a linked account (D151), in front of a system that takes only the
+ * The hello connector over the protocol, declaring a linked account (D153), in front of a system that takes only the
  * tokens `accepted` holds and says `authorization-required` for any other. The transport's `linked` is what composition
  * binds to the linked-accounts module; here it is a map of who has linked, and `refused` takes a person's link away as
  * the module does. `calls` records each request's route and token.

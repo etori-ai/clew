@@ -1063,7 +1063,16 @@ export const MenuHintSchema = Type.Object(
   },
 );
 export type MenuHint = Static<typeof MenuHintSchema>;
-/** A menu row as the browser gets it: a view an administrator put in the menu, only for a person who may call its read. */
+/**
+ * How many views an installation may place in the row under the header (D152), across every connector: the row is one
+ * line beside Clew's own pages on a wide window, so the place is scarce and the server refuses the next one.
+ */
+export const ROW_TOOLS_MAX = 3;
+/**
+ * A menu row as the browser gets it: a view an administrator put in the menu, only for a person who may call its read.
+ * `row` is set when the administrator placed it in the row under the header, among Clew's own pages, in place of the
+ * "Verktyg" menu (D152).
+ */
 export const MenuEntrySchema = object({
   connector: Type.String(),
   source: Type.String(),
@@ -1071,6 +1080,7 @@ export const MenuEntrySchema = object({
   title: Type.String(),
   label: Type.String(),
   icon: MenuIconSchema,
+  row: Type.Optional(Type.Literal(true)),
 });
 export type MenuEntry = Static<typeof MenuEntrySchema>;
 /**
@@ -4847,13 +4857,16 @@ export const CapabilitySwitchSchema = object({
 /**
  * What is stored per capability: the two narrowing switches, and `menu: true` when the administrator put the capability's
  * view in the menu (D40). The menu is a place, not access, so it is the one value that is switched on, and only for a
- * view that can be a tool. A read about an entity has two more places an administrator chooses (D97): `lens: true`
- * offers it under Visa on the entity's list, and `column` names the one field of its view shown on "Alla".
+ * view that can be a tool. `row: true` moves a view that is in the menu to the row under the header, among Clew's own
+ * pages (D152); it is stored only beside `menu: true`. A read about an entity has two more places an administrator
+ * chooses (D97): `lens: true` offers it under Visa on the entity's list, and `column` names the one field of its view
+ * shown on "Alla".
  */
 export const CapabilityOverrideSchema = object({
   enabled: Type.Optional(Type.Literal(false)),
   model: Type.Optional(Type.Literal(false)),
   menu: Type.Optional(Type.Literal(true)),
+  row: Type.Optional(Type.Literal(true)),
   lens: Type.Optional(Type.Literal(true)),
   column: Type.Optional({ ...viewKey, description: 'The key of the field of the view shown as a column on "Alla".' }),
 });
@@ -4885,6 +4898,11 @@ export const ConnectorPatchInput = object({
   url: Type.Optional(connectorUrl),
   /** Views in the menu (D40), by capability name: true puts the view under Verktyg, false takes it out. */
   menu: Type.Optional(Type.Record(Type.String({ maxLength: 80 }), Type.Boolean())),
+  /**
+   * Views in the row under the header (D152), by capability name: true moves a view that is in the menu to the row,
+   * false moves it back under Verktyg. At most `ROW_TOOLS_MAX` across the installation.
+   */
+  row: Type.Optional(Type.Record(Type.String({ maxLength: 80 }), Type.Boolean())),
   /** Lenses on an entity's list (D97), by capability name: true offers the read under Visa, false takes it out. */
   lens: Type.Optional(Type.Record(Type.String({ maxLength: 80 }), Type.Boolean())),
   /** Columns on "Alla" (D97), by capability name: the key of the view field shown, null takes the column out. */
@@ -4943,8 +4961,12 @@ export interface ConnectorCapabilityView {
   roles: Role[] | null;
   enabled: boolean;
   tool: boolean;
-  /** The row this capability's view would be in the menu (D40) and whether it is there; null when it cannot be a tool (not a read with a view that opens without input). */
-  menu: { label: string; icon: MenuIcon; on: boolean } | null;
+  /**
+   * The row this capability's view would be in the menu (D40) and whether it is there; null when it cannot be a tool (not
+   * a read with a view that opens without input). `row` says whether a view that is in the menu stands in the row under
+   * the header (D152).
+   */
+  menu: { label: string; icon: MenuIcon; on: boolean; row: boolean } | null;
   /** The entity kind its rows concern (D97); absent when it declares no `about`. */
   about?: EntityKind;
   /** A read about an entity offered under Visa on the entity's list (D97 item 3) and whether it is; absent when it cannot be a lens. */
@@ -5009,7 +5031,7 @@ export interface ConnectorDetail extends ConnectorSummary {
   /** The audience whose token the connector is handed (`delegation`), or null when it is handed none. */
   delegation: string | null;
   /**
-   * Whether the connector's people link an account of their own at its system (`linkedAccount`, D151), by the approved
+   * Whether the connector's people link an account of their own at its system (`linkedAccount`, D153), by the approved
    * manifest or by one that waits. What is approved for it is a read of its own (`LinkedAccountAdminView`).
    */
   linkedAccount: boolean;
@@ -5048,7 +5070,7 @@ export interface ManifestDiff {
   /** The audience whose token the connector is handed (`delegation`), before and after; absent when unchanged. */
   delegation?: { from: string | null; to: string | null };
   /**
-   * The system the connector's people link an account of their own at (`linkedAccount`, D151) and what Clew asks for
+   * The system the connector's people link an account of their own at (`linkedAccount`, D153) and what Clew asks for
    * there, before and after; absent when unchanged.
    */
   linkedAccount?: {
@@ -5785,7 +5807,7 @@ export interface SiteHeaderView {
 }
 
 /**
- * One system a person can link an account at (D151), as `GET /api/linked-accounts` lists it for them: never a token,
+ * One system a person can link an account at (D153), as `GET /api/linked-accounts` lists it for them: never a token,
  * an issuer or a scope. `not-linked` is a system the person has never linked or has taken their link away from;
  * `needs-link` one whose link the system stopped accepting, with when Clew found out.
  */
@@ -5810,7 +5832,7 @@ export interface LinkedAccountServerFound {
   revocable: boolean;
 }
 /**
- * A connector's linked account as an administrator sees it on Administration › Anslutna system (D151 items 3 and 4):
+ * A connector's linked account as an administrator sees it on Administration › Anslutna system (D153 items 3 and 4):
  * where the system's people are sent, as approved and as the system names it now, how Clew is known there, and how
  * many people have linked. Numbers only: never a person, a token or a client's secret.
  */

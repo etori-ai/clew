@@ -4,7 +4,7 @@
 
 Which decisions bind work today, one line each. This page is drawn from the first word of every record's status; the [full index](README.md) lists every record with its complete status, and each record holds the reasoning.
 
-**153 in force**: 99 accepted and 54 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 6 no longer in force.
+**155 in force**: 99 accepted and 56 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 6 no longer in force.
 
 In force does not mean built: [implementation status](../reference/status.md) says what works. "Read with" names the later decisions that a record's status says refine, amend or replace part of it.
 
@@ -53,12 +53,12 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D52 · The mocks are generic systems; nothing in the repository names a vendor](D52-the-mocks-are-generic-systems-without-vendor-names.md) | 2026-11-05 | accepted |  |
 | [D54 · Figures come from connectors, and Läget draws them](D54-figures-come-from-connectors-and-laget-draws-them.md) | 2026-11-06 | accepted | [D71](D71-three-type-levels-and-an-area-mark-whose-colour-is-the-system.md) |
 | [D60 · The instance serves its connector protocol, and a protocol break keeps the number before it](D60-the-instance-serves-its-connector-protocol.md) | 2026-11-06 | accepted | [D129](D129-the-connector-protocol-is-1-and-changes-in-place-until-the-first-release.md) |
-| [D61 · Fixture sources are independent connectors in the development stack; Clew bundles only its core](D61-fixture-sources-are-independent-connectors.md) | 2026-11-06 | accepted |  |
+| [D61 · Fixture sources are independent connectors in the development stack; Clew bundles only its core](D61-fixture-sources-are-independent-connectors.md) | 2026-11-06 | accepted | [D151](D151-the-it-service-desk-is-one-connector-and-pob-is-its-first-adapter.md) |
 | [D69 · A local fake of Microsoft Graph tests the Microsoft 365 adapter](D69-a-local-fake-of-microsoft-graph-tests-the-microsoft-365-adapter.md) | 2026-11-06 | accepted |  |
 | [D77 · Job approvals preserve watch intent, binding identity and receipt authority](D77-job-approvals-preserve-intent-bindings-and-receipt-authority.md) | 2026-11-07 | accepted |  |
 | [D79 · Semantic views and versioned document review](D79-semantic-views-and-versioned-document-review.md) | 2026-11-08 | accepted |  |
 | [D80 · Recover rejected rows without replaying confirmed writes](D80-recover-rejected-rows-without-replaying-confirmed-writes.md) | 2026-11-08 | accepted |  |
-| [D89 · An errand connector acts as the person, and the case system decides access](D89-an-errand-connector-acts-as-the-person-and-the-case-system-decides-access.md) | 2026-11-09 | accepted |  |
+| [D89 · An errand connector acts as the person, and the case system decides access](D89-an-errand-connector-acts-as-the-person-and-the-case-system-decides-access.md) | 2026-11-09 | accepted | [D151](D151-the-it-service-desk-is-one-connector-and-pob-is-its-first-adapter.md) |
 | [D97 · A source says what its rows are about, and Clew places them](D97-a-source-says-what-its-rows-are-about-and-clew-places-them.md) | 2026-11-10 | accepted | [D99](README.md), [D110](D110-a-persons-title-is-pushed-as-scims-title-and-kept-apart-from-the-role.md), [D111](D111-where-something-opens-is-decided-by-what-it-is.md), [D112](D112-the-interface-is-rebuilt-on-astryx-templates-a-queue-one-detail-shape-one-panel.md), [D114](D114-person-profiles-show-employments-and-categorised-phone-numbers.md), [D115](D115-the-assistant-resolves-a-person-the-asker-names-and-hands-the-model-the-work-about-them-not-health-rows.md), [D117](README.md), [D122](README.md), [D135](D135-a-person-with-several-assignments-sees-the-work-of-all-of-them.md) |
 | [D117 · The core decides who a source may be asked about, on every call, and signs the relation](D117-the-core-decides-who-a-source-may-be-asked-about-on-every-call-and-signs-the-relation.md) | 2026-11-12 | provisional | [D129](D129-the-connector-protocol-is-1-and-changes-in-place-until-the-first-release.md) |
 | [D119 · The installation reads as itself, through a read no person can reach](D119-the-installation-reads-as-itself-through-a-read-no-person-can-reach.md) | 2026-11-12 | provisional | [D129](D129-the-connector-protocol-is-1-and-changes-in-place-until-the-first-release.md) |
@@ -67,6 +67,7 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D129 · The connector protocol is 1, and changes in place until the first release](D129-the-connector-protocol-is-1-and-changes-in-place-until-the-first-release.md) | 2026-11-18 | accepted |  |
 | [D137 · An action says which record it is about, and the assistant fills in the actions of what stands open](D137-an-action-says-which-record-it-is-about-and-the-assistant-fills-in-the-actions-of-what-stands-open.md) | 2026-11-19 | provisional | [D138](D138-the-corners-fraga-ai-opens-the-assistants-pane-a-card-in-the-shells-column.md) |
 | [D144 · A connector's manifest goes live only when an administrator approves it](D144-a-connectors-manifest-goes-live-only-when-an-administrator-approves-it.md) | 2026-11-23 | provisional |  |
+| [D151 · The IT service desk is one connector and POB is its first adapter; the connector checks the person itself when its source takes one account](D151-the-it-service-desk-is-one-connector-and-pob-is-its-first-adapter.md) | 2026-11-25 | provisional |  |
 
 ## Identity
 
@@ -98,7 +99,7 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D148 · A unit carries the identifiers other systems know it by](D148-a-unit-carries-the-identifiers-other-systems-know-it-by.md) | 2026-11-27 | provisional |  |
 | [D149 · A manager is who leads a unit or is reported to](D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md) | 2026-11-27 | provisional |  |
 | [D150 · A saved answer is shown while the reader may still be asked about whom it is about](D150-a-saved-answer-is-shown-while-the-reader-may-still-be-asked-about-whom-it-is-about.md) | 2026-11-27 | provisional |  |
-| [D151 · A person links an account once where a system issues its own credential, and Clew holds the token](D151-a-person-links-an-account-once-where-a-system-issues-its-own-credential.md) | 2026-11-25 | provisional |  |
+| [D153 · A person links an account once where a system issues its own credential, and Clew holds the token](D153-a-person-links-an-account-once-where-a-system-issues-its-own-credential.md) | 2026-11-25 | provisional |  |
 
 ## Platform
 
@@ -142,7 +143,7 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D38 · A view is declared by the connector and drawn by Clew](D38-views-are-declared-by-connectors-and-drawn-by-clew.md) | 2026-11-05 | accepted | [D40](D40-views-can-be-tools-in-the-menu-and-an-administrator-chooses-which.md), [D42](D42-a-tool-opens-as-a-page.md) |
 | [D39 · A compact header owns profile, appearance and the reminder entry point](D39-compact-header-profile-and-reminders.md) | 2026-11-05 | accepted |  |
 | [D39 · The landing's box rests on the column's centre line when what is above it fits](D39-the-landings-box-rests-on-the-columns-centre-line.md) | 2026-11-05 | accepted | [D53](D53-hem-is-the-start-page-the-days-work-under-the-box-and-the-day-beside-it.md) |
-| [D40 · A connector's views can be tools in the menu, and an administrator chooses which](D40-views-can-be-tools-in-the-menu-and-an-administrator-chooses-which.md) | 2026-11-05 | accepted | [D41](D41-the-landing-is-the-ai-chat-landing-template-with-the-persons-areas-under-the-box.md), [D42](D42-a-tool-opens-as-a-page.md) |
+| [D40 · A connector's views can be tools in the menu, and an administrator chooses which](D40-views-can-be-tools-in-the-menu-and-an-administrator-chooses-which.md) | 2026-11-05 | accepted | [D41](D41-the-landing-is-the-ai-chat-landing-template-with-the-persons-areas-under-the-box.md), [D42](D42-a-tool-opens-as-a-page.md), [D152](D152-an-administrator-may-move-a-view-of-the-menu-to-the-row-under-the-header.md) |
 | [D41 · The landing is Astryx's `ai-chat-landing` template, with the person's areas under the box](D41-the-landing-is-the-ai-chat-landing-template-with-the-persons-areas-under-the-box.md) | 2026-11-05 | accepted | [D53](D53-hem-is-the-start-page-the-days-work-under-the-box-and-the-day-beside-it.md), [D63](D63-hem-is-drawn-as-the-canvas-draws-it.md) |
 | [D42 · A tool opens as a page](D42-a-tool-opens-as-a-page.md) | 2026-11-05 | accepted | [D50](D50-the-conversation-is-the-column-and-the-panel-holds-what-it-is-about.md) |
 | [D43 · Addresses are English](D43-addresses-are-english.md) | 2026-11-05 | accepted | [D50](D50-the-conversation-is-the-column-and-the-panel-holds-what-it-is-about.md) |
@@ -172,7 +173,7 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D111 · Where something opens is decided by what it is, never by the page it was clicked on](D111-where-something-opens-is-decided-by-what-it-is.md) | 2026-11-11 | provisional | [D112](D112-the-interface-is-rebuilt-on-astryx-templates-a-queue-one-detail-shape-one-panel.md), [D116](README.md) |
 | [D112 · The interface is rebuilt on Astryx's templates: a queue, one detail shape, and one panel with the assistant in it](D112-the-interface-is-rebuilt-on-astryx-templates-a-queue-one-detail-shape-one-panel.md) | 2026-11-11 | provisional | [D116](README.md), [D124](README.md), [D126](D126-one-page-per-thing-one-astryx-template-per-page-type.md) |
 | [D116 · A panel is a peek at one thing; a list is a page, and every view has an address](D116-a-panel-is-a-peek-at-one-thing-a-list-is-a-page-and-every-view-has-an-address.md) | 2026-11-12 | provisional | [D124](README.md), [D126](D126-one-page-per-thing-one-astryx-template-per-page-type.md) |
-| [D116 · Start and the row under it are Clew's; the intranet keeps the other places](D116-start-and-the-row-under-it-are-clews.md) | 2026-11-13 | provisional |  |
+| [D116 · Start and the row under it are Clew's; the intranet keeps the other places](D116-start-and-the-row-under-it-are-clews.md) | 2026-11-13 | provisional | [D152](D152-an-administrator-may-move-a-view-of-the-menu-to-the-row-under-the-header.md) |
 | [D124 · A unit is walked one step up and one step down, and Organisation, Användare and the person card follow their canvas](D124-a-unit-is-walked-one-step-up-and-one-step-down-and-the-people-pages-follow-their-canvas.md) | 2026-11-13 | provisional |  |
 | [D126 · One page per thing, and one Astryx template per page type](D126-one-page-per-thing-one-astryx-template-per-page-type.md) | 2026-11-14 | provisional | [D140](D140-the-assistant-is-asked-in-place-where-its-answer-is-drawn-on-the-page.md), [D141](D141-the-assistant-is-asked-beside-every-page-through-one-button-and-one-pane-of-the-page-frame.md) |
 | [D128 · Another system's assistant is talked to beside the conversation, and the box only ever goes to Clew](D128-another-systems-assistant-is-talked-to-beside-the-conversation-and-the-box-only-goes-to-clew.md) | 2026-11-16 | provisional |  |
@@ -182,6 +183,7 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D140 · The assistant is asked in place where its answer is drawn on the page, and an answer can carry a decision it has filled in](D140-the-assistant-is-asked-in-place-where-its-answer-is-drawn-on-the-page.md) | 2026-11-18 | provisional |  |
 | [D141 · The assistant is asked beside every page, through one button and one pane that the page frame provides](D141-the-assistant-is-asked-beside-every-page-through-one-button-and-one-pane-of-the-page-frame.md) | 2026-11-18 | provisional |  |
 | [D142 · An item reviewed row by row has one page, which is its review, and a row's button names the next press](D142-an-item-reviewed-row-by-row-has-one-page-and-a-rows-button-names-the-next-press.md) | 2026-11-21 | provisional |  |
+| [D152 · An administrator may move a view of the menu to the row under the header](D152-an-administrator-may-move-a-view-of-the-menu-to-the-row-under-the-header.md) | 2026-11-30 | provisional |  |
 
 ## Assistant
 

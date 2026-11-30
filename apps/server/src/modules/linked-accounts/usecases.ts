@@ -43,7 +43,7 @@ import {
 } from './ports';
 
 /**
- * Linked accounts (D151): a person links their account once at a system that issues its own credential, Clew keeps
+ * Linked accounts (D153): a person links their account once at a system that issues its own credential, Clew keeps
  * the tokens, and a call to that system's connector carries a fresh access token whether or not the person is signed
  * in.
  *
@@ -251,7 +251,7 @@ export function linkedAccountUsecases(deps: LinkedAccountDeps) {
 
   /**
    * The authorization server people are sent to: the one an administrator approved. Where it was discovered it is
-   * discovered again, and a system that now names another issuer sends nobody anywhere (D151 item 4).
+   * discovered again, and a system that now names another issuer sends nobody anywhere (D153 item 4).
    */
   async function approvedServer(setting: LinkSetting): Promise<AuthorizationServer> {
     if (setting.origin === 'entered') return setting.server;
@@ -275,7 +275,7 @@ export function linkedAccountUsecases(deps: LinkedAccountDeps) {
     });
   }
 
-  /** The client to link with, registering one where the server offers it and Clew has none (D151 item 3). */
+  /** The client to link with, registering one where the server offers it and Clew has none (D153 item 3). */
   async function clientFor(actor: string, setting: LinkSetting, server: AuthorizationServer): Promise<OAuthClient> {
     const choice = await deps.store.transaction(tx => knownClient(tx, setting, server));
     if ('refused' in choice) throw new LinkRefusedError(choice.refused);
@@ -430,7 +430,7 @@ export function linkedAccountUsecases(deps: LinkedAccountDeps) {
 
   return {
     /**
-     * An administrator approves where a connector's people are sent (D151 item 4): the authorization server the
+     * An administrator approves where a connector's people are sent (D153 item 4): the authorization server the
      * system names, discovered from the address in its approved manifest, or the addresses the administrator enters
      * for a system that publishes none, and the client they registered there. It replaces an earlier approval, and
      * links to another issuer than the new one are not used from then on.
@@ -455,7 +455,7 @@ export function linkedAccountUsecases(deps: LinkedAccountDeps) {
     },
 
     /**
-     * A connector's linked account as its administrator's page shows it (D151 items 3 and 4): what is approved for
+     * A connector's linked account as its administrator's page shows it (D153 items 3 and 4): what is approved for
      * the address the manifest names, what the system names now, how Clew is known there and how many people have
      * linked. The system is asked each time, so a server it has changed to is seen here before anybody approves it.
      * Null for a connector whose manifests, the approved one and one that waits, declare no linked account.
@@ -623,7 +623,7 @@ export function linkedAccountUsecases(deps: LinkedAccountDeps) {
     },
 
     /**
-     * The access token a call to this connector carries for this person (D151 items 7 and 8). No session is asked
+     * The access token a call to this connector carries for this person (D153 items 7 and 8). No session is asked
      * for: the caller has already checked that the person is enabled and reaches the connector. Throws
      * `LinkRequiredError` when there is no link the system accepts (nothing is sent) and `LinkUnavailableError` when
      * the authorization server could not be asked (the link is kept).
@@ -767,7 +767,7 @@ export function linkedAccountUsecases(deps: LinkedAccountDeps) {
       return ended ? { unlinked: true, revocation: ended.revocation } : { unlinked: false, revocation: 'not-offered' };
     },
 
-    /** A person who is disabled or removed keeps no link (D151 item 10). `actor` is who or what removed them. */
+    /** A person who is disabled or removed keeps no link (D153 item 10). `actor` is who or what removed them. */
     async forgetPerson(personId: string, actor: string): Promise<number> {
       return (
         await end(
@@ -805,7 +805,7 @@ export function linkedAccountUsecases(deps: LinkedAccountDeps) {
 export type LinkedAccounts = ReturnType<typeof linkedAccountUsecases>;
 
 /**
- * What a change of a person's `active` means to linked accounts (D151 item 10), in the shape the people module's
+ * What a change of a person's `active` means to linked accounts (D153 item 10), in the shape the people module's
  * leavers port tells every domain: a person who is deactivated keeps no link. It runs on the transaction that
  * deactivates them, so the links go and their audit rows are written if and only if the deactivation commits. Nothing
  * is asked of a system here: a transaction that holds the person's row waits for no network. The tokens are deleted,

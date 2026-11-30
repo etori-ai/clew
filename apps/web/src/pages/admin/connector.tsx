@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import { ENTITY_COLUMNS_MAX } from '@clew/contracts';
+import { ENTITY_COLUMNS_MAX, ROW_TOOLS_MAX } from '@clew/contracts';
 import type {
   CheckReport,
   ConnectorAudience,
@@ -103,6 +103,9 @@ interface CapRow extends Record<string, unknown> {
 }
 /** The choice "Ingen kolumn" in the column selector: never a field's key, which a view keeps to letters and digits. */
 const NO_COLUMN = '-';
+/** Where a view of the menu stands (D152): under "Verktyg", or as a page of the row under the header. */
+const PLACE_TOOLS = 'tools';
+const PLACE_ROW = 'row';
 
 type CapabilityView = ConnectorDetail['capabilities'][number];
 /** The "Assistent" switch of one capability, disabled with its reason when the manifest, the kind or the connector says no. */
@@ -168,7 +171,7 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
   const [secretOpen, setSecretOpen] = useState(false);
   const [secret, setSecret] = useState('');
   const [removeOpen, setRemoveOpen] = useState(false);
-  // Where the connector's people link their own account (D151): read only for a connector whose manifest names one.
+  // Where the connector's people link their own account (D153): read only for a connector whose manifest names one.
   const accountRead = useQuery({ ...adminQueries.connectorAccount(id), enabled: !!c?.linkedAccount });
   const account = c?.linkedAccount ? accountRead.data : null;
   const [accountDialog, setAccountDialog] = useState<AccountDialog>(null);
@@ -439,7 +442,7 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
           }
         />
       )}
-      {/* Nobody can link yet, or the system names another server than the approved one (D151 item 4). */}
+      {/* Nobody can link yet, or the system names another server than the approved one (D153 item 4). */}
       <AccountNotice source={c.source} account={account} onOpen={setAccountDialog} />
       {error && !accountDialog && (
         <Text as="p" role="alert" color="accent">
@@ -480,7 +483,7 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
                     {tools.some(t => t.menu.on)
                       ? tools
                           .filter(t => t.menu.on)
-                          .map(t => t.menu.label)
+                          .map(t => (t.menu.row ? `${t.menu.label} (egen flik)` : t.menu.label))
                           .join(', ')
                       : tools.length
                         ? 'Ingen vy vald'
@@ -492,7 +495,7 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
                   <MetadataListItem label="Får personens inloggning">
                     {c.delegation ? `Ja, för ${c.delegation}` : 'Nej'}
                   </MetadataListItem>
-                  {/* The other way a system knows the person (D151): an account of their own, linked once. */}
+                  {/* The other way a system knows the person (D153): an account of their own, linked once. */}
                   <MetadataListItem label={ACCOUNT_FACT_LABEL}>
                     {accountRead.isError && c.linkedAccount ? 'Kunde inte läsas' : accountFact(account)}
                   </MetadataListItem>
@@ -654,7 +657,9 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
                     })
                   }
                 />
-                {/* Verktyg i menyn (D40): every view that can be a tool, with its own switch. The same list on a phone. */}
+                {/* Verktyg i menyn (D40): every view that can be a tool, with its own switch, and for one that is in the
+                    menu where it stands: under Verktyg or as a page of the row under the header (D152). The same list
+                    on a phone. */}
                 {tools.length === 0 ? (
                   <Text type="supporting">
                     Ingen av anslutningens vyer kan ligga i menyn. Det kan en läsning med en vy som öppnas utan indata.
@@ -667,7 +672,8 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
                         <Text weight="semibold">Verktyg i menyn</Text>
                         <Text type="supporting">
                           Välj vilka av anslutningens vyer som ligger under Verktyg i menyn, för alla som ser
-                          anslutningen.
+                          anslutningen. En vy i menyn kan i stället stå som egen flik under sidhuvudet. Högst{' '}
+                          {ROW_TOOLS_MAX} flikar, från alla anslutningar tillsammans.
                         </Text>
                       </VStack>
                     }
@@ -675,12 +681,39 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
                     {tools.map(t => (
                       <ListItem
                         key={t.name}
+                        align="start"
                         label={<Text>{t.menu.label}</Text>}
                         description={
-                          <Text type="supporting">
-                            Öppnar {t.title}
-                            {t.enabled ? '' : '\u00a0· funktionen är avstängd'}
-                          </Text>
+                          <VStack gap={2}>
+                            <Text type="supporting">
+                              Öppnar {t.title}
+                              {t.enabled ? '' : '\u00a0· funktionen är avstängd'}
+                            </Text>
+                            {t.menu.on && (
+                              <HStack>
+                                <Selector
+                                  size="sm"
+                                  label={`Plats för ${t.menu.label}`}
+                                  value={t.menu.row ? PLACE_ROW : PLACE_TOOLS}
+                                  isDisabled={busy || !t.enabled}
+                                  disabledMessage="Funktionen är avstängd under Funktioner."
+                                  options={[
+                                    { value: PLACE_TOOLS, label: 'Under Verktyg' },
+                                    { value: PLACE_ROW, label: 'Egen flik under sidhuvudet' },
+                                  ]}
+                                  onChange={value =>
+                                    void run(async () => {
+                                      const row = value === PLACE_ROW;
+                                      await save({ row: { [t.name]: row } });
+                                      return row
+                                        ? `${t.menu.label} står som egen flik under sidhuvudet.`
+                                        : `${t.menu.label} ligger under Verktyg.`;
+                                    })
+                                  }
+                                />
+                              </HStack>
+                            )}
+                          </VStack>
                         }
                         endContent={
                           <Switch
@@ -1061,7 +1094,7 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
                   }
                 />
               )}
-              {/* Where the system's people link an account of their own (D151 item 4): approved with the system. */}
+              {/* Where the system's people link an account of their own (D153 item 4): approved with the system. */}
               {review.diff.linkedAccount && (
                 <ReviewRows rows={[manifestAccountRow(review.diff.linkedAccount, account?.offered)]} />
               )}

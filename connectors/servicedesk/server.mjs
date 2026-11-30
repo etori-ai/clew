@@ -1,12 +1,31 @@
-// Serves connector.mjs over HTTP with the SQLite store. Environment: PORT (4054), CLEW_CONNECTOR_SECRET, CLEW_URL,
-// FIXTURE_DB (the SQLite file), FIXTURE_TODAY (a fixed day, YYYY-MM-DD), FIXTURE_RESEED, FIXTURE_FAULT, FIXTURE_KEY (the
-// key of the fixture's own route that moves a request forward), nothing else.
+// Serves connector.mjs over HTTP. Environment: PORT (4054), CLEW_CONNECTOR_SECRET, CLEW_URL, and the source
+// (config.mjs, README.md): the fixture with its SQLite store by default (FIXTURE_DB, FIXTURE_TODAY, FIXTURE_RESEED,
+// FIXTURE_FAULT, FIXTURE_KEY), or POB with SERVICEDESK_SOURCE=pob.
 import { createServer } from 'node:http';
+import { readConfig } from './config.mjs';
 import { createConnector } from './connector.mjs';
-import { sqliteState } from './state.mjs';
+import { pobDesk } from './desk.mjs';
+import { createPobServices } from './pob.mjs';
+import { memoryState, sqliteState } from './state.mjs';
 
 const env = process.env;
-const state = await sqliteState(env.FIXTURE_DB ?? './servicedesk.sqlite');
+const { source, identity, audience, accountClaim, pob, unitAccounts } = readConfig(env);
+let desk;
+if (pob) {
+  const api = createPobServices({
+    ...pob,
+    log: message => console.warn(`${new Date().toISOString()} servicedesk connector: ${message}`),
+  });
+  // POB is asked once before anyone opens a page: a wrong address or a refused key is found here.
+  try {
+    await api.check();
+  } catch {
+    console.warn('servicedesk connector: POB did not answer the start check, or refused the credential.');
+  }
+  desk = pobDesk({ api, unitAccounts });
+}
+// The fixture keeps its records in SQLite; a real desk keeps its own, and nothing of it is stored here.
+const state = pob ? memoryState() : await sqliteState(env.FIXTURE_DB ?? './servicedesk.sqlite');
 const connector = createConnector({
   secret: env.CLEW_CONNECTOR_SECRET,
   clewUrl: env.CLEW_URL,
@@ -15,6 +34,11 @@ const connector = createConnector({
   fault: env.FIXTURE_FAULT ?? '',
   fixtureKey: env.FIXTURE_KEY ?? '',
   fresh: env.FIXTURE_RESEED === 'true',
+  ...(desk ? { desk } : {}),
+  ...(identity ? { identity, audience, accountClaim } : {}),
+  // With a real desk behind it, the connector says what it was asked and how it went: the desk's own log shows only
+  // the one account.
+  ...(pob ? { log: line => console.log(JSON.stringify(line)) } : {}),
 });
 const server = createServer(async (req, res) => {
   try {
@@ -39,13 +63,13 @@ const server = createServer(async (req, res) => {
     res.writeHead(response.status, Object.fromEntries(response.headers));
     res.end(Buffer.from(await response.arrayBuffer()));
   } catch (error) {
-    console.error('servicedesk fixture failure:', error.message);
+    console.error('servicedesk connector failure:', error?.name);
     res.destroy();
   }
 });
 server.listen(Number(env.PORT ?? 4054), '0.0.0.0', () =>
   console.log(
-    `servicedesk connector listening on :${server.address().port}${env.FIXTURE_FAULT ? ` (fault: ${env.FIXTURE_FAULT})` : ''}`,
+    `servicedesk connector listening on :${server.address().port} (${source} source${identity ? ", the person's token checked" : ''})${env.FIXTURE_FAULT ? ` (fault: ${env.FIXTURE_FAULT})` : ''}`,
   ),
 );
 process.on('SIGTERM', () =>

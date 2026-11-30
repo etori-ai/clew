@@ -1,7 +1,7 @@
 import type { LinkedAccountAdminView, LinkedAccountApprovalInput } from '@clew/contracts';
 
 /**
- * A connector's linked account (D151 items 3 and 4) in an administrator's words, on Administration › Anslutna system:
+ * A connector's linked account (D153 items 3 and 4) in an administrator's words, on Administration › Anslutna system:
  * the fact under Översikt, the block "Personernas konton", the notice when nobody can link or the system names another
  * server, the rows of the two reviews and what the dialog asks for. Pure: `pages/admin/connector-account.tsx` draws
  * them. Numbers only about people; an address is shown as the system or the administrator gave it.

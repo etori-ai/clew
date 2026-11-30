@@ -221,7 +221,7 @@ api.get('/changes', c =>
 );
 /** Human approval is deliberately separate from capabilities and model tools. */
 api.route('/executions', executionRoutes({ registry, executions }));
-/** A person's account at a system that issues its own credential (D151): linked once, by the person, never by a tool. */
+/** A person's account at a system that issues its own credential (D153): linked once, by the person, never by a tool. */
 api.route('/linked-accounts', linkedAccountRoutes(linkedAccounts));
 /** A job across systems (D55): assemble the proposal for one fact as the person (nothing is written), approve it once (the human decision endpoint, never a tool), read it back. */
 api.post('/jobs/assemble', async c => {

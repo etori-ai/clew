@@ -411,7 +411,7 @@ services:
       FIXTURE_KEY: ${CLEW_DEV_SERVICEDESK_KEY:-clew-dev-only-servicedesk-key}
     ports:
       - "127.0.0.1:4054:4054"
-  # The purchasing system (D151): the fixture of a linked account. It takes only tokens its own authorization server
+  # The purchasing system (D153): the fixture of a linked account. It takes only tokens its own authorization server
   # issued, which here is the realm `vendor` of the stack's Keycloak (`bun scripts/vendor-realm.ts`), so a person links
   # their account once. In a profile of its own and not registered by `dev:connectors`: connectors/purchasing/README.md
   # has the three commands. 4057: 4055 and 4056 are taken.

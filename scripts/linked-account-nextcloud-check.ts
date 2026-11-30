@@ -1,5 +1,5 @@
 /**
- * The outside test of linked accounts (D151 items 14 and 15): the Approval connector of D101 acting with an account a
+ * The outside test of linked accounts (D153 items 14 and 15): the Approval connector of D101 acting with an account a
  * person links at Nextcloud's own OAuth 2 server, against the development stack's real Nextcloud, without a browser.
  * The same loop the connector runs with the identity provider's token, so the two ways are compared on one product
  * that was not written for Clew. Runs inside the app container, against the database DATABASE_URL names, which must
@@ -354,7 +354,7 @@ async function main() {
     const lingers = (await acceptedBy(hassansToken)) === hassan.id;
     note(
       lingers
-        ? 'the unlinked token is still taken by Nextcloud until it expires there: the open item of D151'
+        ? 'the unlinked token is still taken by Nextcloud until it expires there: the open item of D153'
         : 'the unlinked token is no longer taken by Nextcloud',
     );
     if (lingers) {

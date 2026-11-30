@@ -1241,13 +1241,15 @@ export const connectors = (): ConnectorSummary[] => [
 ];
 /**
  * Hello has two views that can be tools in the menu (D40), one it names itself and one under the capability's title; the
- * others have none, so both states of the list are on the page. `menuOn` is what the administrator has chosen, and
- * `figuresOff` the areas whose figure an administrator switched off on Hem (D54).
+ * others have none, so both states of the list are on the page. `menuOn` is what the administrator has chosen,
+ * `figuresOff` the areas whose figure an administrator switched off on Hem (D54), and `rowOn` the chosen views that
+ * stand in the row under the header (D152).
  */
 export const connectorDetail = (
   c: ConnectorSummary,
   menuOn: string[] = [],
   figuresOff: string[] = [],
+  rowOn: string[] = [],
 ): ConnectorDetail => ({
   ...c,
   registrationId: '00000000-0000-4000-8000-000000000001',
@@ -1272,7 +1274,15 @@ export const connectorDetail = (
       roles: null,
       enabled: true,
       tool: c.toolsEnabled,
-      menu: c.id === 'hello' ? { label: 'Hello', icon: 'book', on: menuOn.includes('hello.overview') } : null,
+      menu:
+        c.id === 'hello'
+          ? {
+              label: 'Hello',
+              icon: 'book',
+              on: menuOn.includes('hello.overview'),
+              row: menuOn.includes('hello.overview') && rowOn.includes('hello.overview'),
+            }
+          : null,
     },
     {
       name: `${c.id}.approve`,
@@ -1307,7 +1317,12 @@ export const connectorDetail = (
             roles: null,
             enabled: true,
             tool: false,
-            menu: { label: 'Saker att göra', icon: 'document' as const, on: menuOn.includes('hello.openItems') },
+            menu: {
+              label: 'Saker att göra',
+              icon: 'document' as const,
+              on: menuOn.includes('hello.openItems'),
+              row: menuOn.includes('hello.openItems') && rowOn.includes('hello.openItems'),
+            },
           },
         ]
       : []),

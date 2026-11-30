@@ -37,7 +37,7 @@ type PersonProps = {
    */
   pageHref?: string;
   /**
-   * Further pages of the person's own in the host, after "Min sida": the web app's "Kopplade konton" (D151), when the
+   * Further pages of the person's own in the host, after "Min sida": the web app's "Kopplade konton" (D153), when the
    * person has a system to link. Each is a way on through the host's router, as `pageHref` is.
    */
   ways?: ReadonlyArray<{ label: string; href: string }> | undefined;

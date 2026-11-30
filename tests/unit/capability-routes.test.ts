@@ -192,7 +192,7 @@ describe('the capability routes', () => {
     expect(asked).toEqual([]);
   });
 
-  test('a system that needs the account the person links there says so with a code, and no other refusal has one (D151)', async () => {
+  test('a system that needs the account the person links there says so with a code, and no other refusal has one (D153)', async () => {
     const { read } = stack();
     const link = await read('/talks.talks', { link: true });
     expect(link.status).toBe(400);

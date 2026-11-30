@@ -1,5 +1,5 @@
 /**
- * The linked accounts of D151, live, without a browser: the real OAuth client and the Postgres store against the
+ * The linked accounts of D153, live, without a browser: the real OAuth client and the Postgres store against the
  * development stack's real Keycloak (the realm `vendor`, a system's own authorization server) and the purchasing
  * fixture connector (the system). Runs inside the app container, against the database DATABASE_URL names, which must
  * have the linked-account tables:

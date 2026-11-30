@@ -1,7 +1,7 @@
 // The service desk behind a port, and the one place its records become what Clew is shown (D123). The port speaks the
 // desk's own records, the envelopes a typical service-desk API answers with (`{ Type, Data, Memo }`, fixture.mjs); a
 // real desk is a second implementation of the same functions, and nothing in connector.mjs changes. The in-memory
-// fixture below is the only implementation in this repository.
+// fixture below implements all of it; `pobDesk` at the end answers what a person holds from POB (D151).
 //
 //   listRequests({ requester } | { contact })  the cases a person made, or the cases made for them: every open one, and
 //                                               those closed in the last CLOSED_DAYS (how long is the desk's choice)
@@ -19,12 +19,23 @@
 //                                               `reference` the desk has a comment under answers that case and adds
 //                                               nothing, as an order sent twice does, with the `digest` kept beside it
 //   findCommentByReference(reference)           the case and the comment added under a reference, or null
-//   listEquipment(person)                       the configuration items registered to a person
+//   listEquipment(person)                       what is registered to a person, `{ items, complete }`: configuration items,
+//                                               and with a desk that invoices, the services the person holds with
+//                                               their price. `complete` is false when the desk may have cut the list
 //   catalogueItem(item)                         the desk's entry for an orderable value: category, group, lead days
+//   listUnitServices(unit)                      what a unit pays for, `{ accounts, items, complete }`: the services on
+//                                               the unit's cost centres, each with its price and whether a person is
+//                                               registered on it; null for a unit the desk has no cost centre for.
+//                                               Only a desk that invoices answers it
+//
+// A desk need not answer all of it: `supports` names the capabilities a desk stands behind (every one, when it is
+// left out), and the connector declares no more than that. `pobDesk` below answers what a person holds and nothing
+// else yet (D151).
 //
 // Every function answers a promise, as a desk over HTTP would. Who may see what is not the port's: the connector checks
 // that a case is the caller's own and that Clew vouched for the person an order or a read names (D117).
 import { CATALOGUE, addDays, caseNumber, dateIn, seed } from './fixture.mjs';
+import { Ambiguous } from './pob.mjs';
 
 /** How long a closed case stays in the person's list. */
 export const CLOSED_DAYS = 30;
@@ -96,14 +107,32 @@ export function requestDetail(serviceCase) {
     ...(comment ? { text: clip(comment, 1000) } : {}),
   };
 }
-/** One configuration item as a row of a person's equipment: what it is, the model, the inventory number and since when. */
+/**
+ * One configuration item or service as a row of what a person holds: what it is, the model or the service, the
+ * inventory number where there is one, since when, and where the desk invoices it, its price and what the price is for.
+ */
 export const equipmentRow = item => ({
-  ref: `equipment:${ID}:${item.Data.InventoryNumber}`,
+  ref: `equipment:${ID}:${item.Data.Id ?? item.Data.InventoryNumber}`,
   kind: item.Data.Kind,
   model: item.Data.Model,
-  inventoryNumber: item.Data.InventoryNumber,
+  ...(item.Data.InventoryNumber ? { inventoryNumber: item.Data.InventoryNumber } : {}),
   since: item.Data.AssignedOn,
+  ...(item.Data.Hardware ? { hardware: item.Data.Hardware } : {}),
+  ...(item.Data.Article ? { article: item.Data.Article } : {}),
+  ...(item.Data.SerialNumber && item.Data.Hardware ? { serial: item.Data.SerialNumber } : {}),
+  ...(item.Data.Designation ? { designation: item.Data.Designation } : {}),
+  ...(typeof item.Data.Shared === 'boolean' ? { shared: item.Data.Shared ? 'Gemensam' : 'Personlig' } : {}),
+  ...(typeof item.Data.Price === 'number' ? { price: item.Data.Price } : {}),
+  ...(item.Data.PricePeriod ? { period: `per ${item.Data.PricePeriod}` } : {}),
 });
+/**
+ * What a list of such records costs for a year, or undefined when that cannot be said: the list was cut, or a record
+ * has no price or a price for something other than a year. A sum over part of a list is never answered (D151 item 9).
+ */
+export const yearlyCost = ({ items, complete }) =>
+  complete && items.length && items.every(i => typeof i.Data.Price === 'number' && i.Data.PricePeriod === 'år')
+    ? Math.round(items.reduce((sum, i) => sum + i.Data.Price, 0) * 100) / 100
+    : undefined;
 
 // ---- The fixture: the desk's records in the connector's own store, seeded from today. ----
 
@@ -199,7 +228,10 @@ export function fixtureDesk({ state, clock = () => new Date() }) {
       return null;
     },
     async listEquipment(person) {
-      return records().items.filter(i => typeof person === 'string' && fold(i.Data.AssignedTo) === fold(person));
+      return {
+        items: records().items.filter(i => typeof person === 'string' && fold(i.Data.AssignedTo) === fold(person)),
+        complete: true,
+      };
     },
     async catalogueItem(item) {
       const entry = CATALOGUE[item];
@@ -231,6 +263,244 @@ export function fixtureDesk({ state, clock = () => new Date() }) {
         state.set('records', all);
         return found;
       });
+    },
+  };
+}
+
+// ---- POB: what a person holds, read from POB's service agreements (pob.mjs). ----
+
+/** How long a person's record in POB is kept: its id, nothing of what they hold. */
+const PERSON_TTL = 300_000;
+const PERSON_LIMIT = 2000;
+/** How many people or customer records one question to POB names: a filter is a condition for each. */
+const GROUP = 50;
+/**
+ * How long what a person holds is kept. One page of Clew asks for the summary and the list at the same moment, and a
+ * page that stands open asks again whenever anything changes for the person, so without it one reader is a stream of
+ * reads of POB. What a person holds changes by the day. Nothing is kept beyond it.
+ */
+const HELD_TTL = 300_000;
+/** How long a cost centre's services are kept: what a unit pays for changes by the day, and the read is a slow one. */
+const UNIT_TTL = 300_000;
+
+/**
+ * The desk over POB's API (`createPobServices`, pob.mjs): a person is the one customer record that carries their
+ * account, and what they hold is the service agreements on that record, each with the service, its type, the item it is
+ * for, its price and what the price is for. It answers `listEquipment` and nothing else yet, and says so in `supports`.
+ * Two records for one account throw pob.mjs's `Ambiguous`; a POB that does not answer throws its `SourceUnavailable`.
+ */
+export function pobDesk({ api, unitAccounts = {}, now = () => Date.now() }) {
+  /** What is kept under a key until it is too old: a promise, so everyone who asks meanwhile shares the one read. */
+  const kept = (map, key) => {
+    const entry = map.get(key);
+    if (entry && entry.until <= now()) map.delete(key);
+    return map.get(key)?.answer;
+  };
+  /** Keeps a read's answer under a key for `ttl`. An outage is not kept: the next question asks again. */
+  const keep = (map, key, answer, ttl, limit = Infinity) => {
+    map.set(key, { answer, until: now() + ttl });
+    answer.catch(() => map.get(key)?.answer === answer && map.delete(key));
+    if (map.size > limit) map.delete(map.keys().next().value);
+    return answer;
+  };
+  const people = new Map();
+  const held = new Map();
+  const units = new Map();
+  const things = new Map();
+  const owners = new Map();
+  /** An account that can be asked for at all: anything else is nobody the desk knows. */
+  const askable = account => /^[A-Za-z0-9._@-]{1,128}$/.test(account);
+  const chunks = (list, size) =>
+    Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+
+  /**
+   * The customer record of each account, in lower case: those not asked about lately are found in one call to POB for
+   * every GROUP of them. An account two records carry is not kept, so it is asked about again next time.
+   */
+  async function records(accounts) {
+    const unknown = accounts.filter(account => !kept(people, account));
+    for (const group of chunks(unknown, GROUP)) {
+      const answer = api.people(group);
+      for (const account of group) {
+        const one = keep(
+          people,
+          account,
+          answer.then(all => all.get(account) ?? { status: 'none' }),
+          PERSON_TTL,
+          PERSON_LIMIT,
+        );
+        one
+          .then(found => found.status === 'ambiguous' && people.get(account)?.answer === one && people.delete(account))
+          .catch(() => {});
+      }
+    }
+    return new Map(await Promise.all(accounts.map(async account => [account, await people.get(account).answer])));
+  }
+  /** What each customer record holds: those not read lately in one call to POB for every GROUP of them. */
+  async function services(ids) {
+    const fresh = ids.filter(id => !kept(held, id));
+    for (const group of chunks(fresh, GROUP)) {
+      const answer = api.servicesOf(group);
+      for (const id of group)
+        keep(
+          held,
+          id,
+          answer.then(all => all.get(id)),
+          HELD_TTL,
+        );
+    }
+    return new Map(await Promise.all(ids.map(async id => [id, await held.get(id).answer])));
+  }
+  /** What each item is, by its id: those not read lately in one call to POB for every GROUP of them. */
+  async function details(ids) {
+    const asked = [...new Set(ids.filter(askable))];
+    const fresh = asked.filter(id => !kept(things, id));
+    for (const group of chunks(fresh, GROUP)) {
+      const answer = api.items(group);
+      for (const id of group)
+        keep(
+          things,
+          id,
+          answer.then(all => all.get(id)),
+          HELD_TTL,
+        );
+    }
+    return new Map(await Promise.all(asked.map(async id => [id, await things.get(id).answer])));
+  }
+  /** Whose account each customer record is, by its id, kept as long as a cost centre's services are. */
+  async function holders(ids) {
+    const asked = [...new Set(ids.filter(askable))];
+    const fresh = asked.filter(id => !kept(owners, id));
+    for (const group of chunks(fresh, GROUP)) {
+      const answer = api.customers(group);
+      for (const id of group)
+        keep(
+          owners,
+          id,
+          answer.then(all => all.get(id)),
+          UNIT_TTL,
+        );
+    }
+    return new Map(await Promise.all(asked.map(async id => [id, await owners.get(id).answer])));
+  }
+  /** One cost centre's services, read once for everyone who asks within UNIT_TTL. */
+  const costCentre = account => kept(units, account) ?? keep(units, account, api.unitServices(account), UNIT_TTL);
+
+  const serviceOf = (a, person) => ({
+    Type: 'Service Agreement',
+    Data: {
+      Id: a.id,
+      Kind: a.type ?? 'Tjänst',
+      Model: a.service,
+      ...(a.item ? { InventoryNumber: a.item } : {}),
+      ...(person ? { AssignedTo: person } : {}),
+      AssignedOn: a.since,
+      Price: a.price,
+      ...(a.period ? { PricePeriod: a.period } : {}),
+    },
+    Memo: '',
+  });
+  /**
+   * What each of several people holds: a map from each person as asked to `{ items, complete }`, or to
+   * `{ ambiguous: true }` for an account two records carry. A page that asks about a whole group is two calls to POB
+   * for the group, not two a person.
+   */
+  async function listEquipmentFor(persons) {
+    const accounts = [...new Set(persons.filter(p => typeof p === 'string' && askable(p)).map(fold))];
+    const found = await records(accounts);
+    const ids = [...new Set([...found.values()].filter(f => f.status === 'one').map(f => f.id))];
+    const all = await services(ids);
+    return new Map(
+      persons.map(person => {
+        const record = typeof person === 'string' ? found.get(fold(person)) : undefined;
+        if (record?.status === 'ambiguous') return [person, { ambiguous: true }];
+        if (record?.status !== 'one') return [person, { items: [], complete: true }];
+        const { agreements, complete } = all.get(record.id);
+        return [person, { items: agreements.map(a => serviceOf(a, person)), complete }];
+      }),
+    );
+  }
+  return {
+    supports: [
+      'servicedesk.person',
+      'servicedesk.equipment',
+      'servicedesk.mine',
+      'servicedesk.costs',
+      'servicedesk.costsByUnit',
+      'servicedesk.costsByPerson',
+    ],
+    /** POB invoices what a person holds, so the reads word it as services with a price. */
+    prices: true,
+    listEquipmentFor,
+    /** One person's services, each with what the item it is for is: the list a person opens, not a count. */
+    async listEquipment(person) {
+      const answer = (await listEquipmentFor([person])).get(person);
+      if (answer.ambiguous) throw new Ambiguous();
+      const what = await details(answer.items.map(i => i.Data.InventoryNumber).filter(Boolean));
+      for (const { Data: data } of answer.items) {
+        const item = data.InventoryNumber && what.get(data.InventoryNumber);
+        if (!item) continue;
+        if (item.kind) data.Hardware = item.kind;
+        if (item.article) data.Article = item.article;
+        if (item.serial) data.SerialNumber = item.serial;
+        if (item.designation) data.Designation = item.designation;
+        if (item.shared !== undefined) data.Shared = item.shared;
+      }
+      return answer;
+    },
+    /**
+     * What a unit pays for: the services on the cost centres the installation names for the unit (`unitAccounts`, the
+     * unit's id to its responsibility numbers), one read a cost centre, one at a time. `Registered` says whether POB
+     * has a person on the agreement; who it is, is not answered. Null for a unit without a cost centre.
+     */
+    async listUnitServices(unit) {
+      const accounts = Object.hasOwn(unitAccounts, unit) ? unitAccounts[unit] : undefined;
+      if (!accounts?.length) return null;
+      const items = [];
+      let complete = true;
+      for (const account of accounts) {
+        const answer = await costCentre(account);
+        complete &&= answer.complete;
+        for (const a of answer.agreements) {
+          const item = serviceOf(a);
+          // The type as POB has it, or none: a made-up word would split one service into two rows.
+          item.Data.Kind = a.type;
+          item.Data.Account = account;
+          item.Data.Registered = !!a.customer;
+          if (a.customer) item.Data.Customer = a.customer;
+          if (a.holder) item.Data.Holder = a.holder;
+          items.push(item);
+        }
+      }
+      return { accounts, items, complete };
+    },
+    /**
+     * The same, with whose account each registered person's record is (`HolderAccount`) and whether POB marks the
+     * record as no longer in use (`HolderInactive`): one more call to POB for every GROUP of records. An account two
+     * of the records carry is nobody's here.
+     */
+    async listUnitHolders(unit) {
+      const held = await this.listUnitServices(unit);
+      if (!held) return null;
+      const who = await holders(held.items.map(i => i.Data.Customer).filter(Boolean));
+      const carried = new Map();
+      for (const found of who.values())
+        if (found?.account) carried.set(fold(found.account), (carried.get(fold(found.account)) ?? 0) + 1);
+      return {
+        ...held,
+        items: held.items.map(item => {
+          const found = item.Data.Customer ? who.get(item.Data.Customer) : undefined;
+          const account = found?.account && carried.get(fold(found.account)) === 1 ? found.account : undefined;
+          return {
+            ...item,
+            Data: {
+              ...item.Data,
+              ...(account ? { HolderAccount: account } : {}),
+              ...(found?.inactive ? { HolderInactive: true } : {}),
+            },
+          };
+        }),
+      };
     },
   };
 }

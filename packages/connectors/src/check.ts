@@ -709,7 +709,7 @@ export async function checkConnector(options: CheckOptions): Promise<
           error instanceof CapabilityError &&
           (error.code === 'denied' || error.code === 'authorization-required')
         ) {
-          // The same for a connector whose person links an account (D151): the check has none to send a token for.
+          // The same for a connector whose person links an account (D153): the check has none to send a token for.
           ok(`${c.name} as ${actor.role}: refused without a linked account, as such a connector should (${m})`);
           row.note('ok', 'Nekas utan personens kopplade konto, som väntat.');
         } else if (UNAVAILABLE.test(m)) {
@@ -918,7 +918,7 @@ export async function checkConnector(options: CheckOptions): Promise<
             );
           }
       } catch (error) {
-        // A connector whose person links an account (D151) is scanned with that account's token. The check has none,
+        // A connector whose person links an account (D153) is scanned with that account's token. The check has none,
         // so the refusal the protocol asks for is the expected answer, and the scan itself is not proven here.
         if (manifest.linkedAccount && error instanceof CapabilityError && error.code === 'authorization-required') {
           warn(
@@ -950,7 +950,7 @@ export async function checkConnector(options: CheckOptions): Promise<
         'Ärenden',
         `Genomgången föreslår ${counts.join(' och ')}. ${same ? 'Två genomgångar gav samma ärenden.' : 'Två genomgångar gav olika ärenden.'}`,
       );
-    // A connector whose person links an account (D151) is scanned with that account's token. The check has none, so
+    // A connector whose person links an account (D153) is scanned with that account's token. The check has none, so
     // the refusal the protocol asks for is the expected answer to the two scans below as to the ones above, and what
     // they would have shown is not proven here.
     const withoutAccount = (error: unknown, who: string, sv: string) => {

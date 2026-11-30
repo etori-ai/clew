@@ -93,8 +93,8 @@ cards, the buttons and the receipts.
   a connector (D88); it authors and hosts none of that content.
 - Not a page builder. There is no operator-composed layout; the page is the stream, the areas and the
   composer. A connector says what its data is from a closed catalogue of view kinds and Clew draws it; an
-  administrator chooses which declared reads appear in Clew's fixed places (a menu row, a figure, a lens, a
-  column), never a block or a layout. The catalogue is closed (D100): a read without a declared view is to
+  administrator chooses which declared reads appear in Clew's fixed places (a menu row or a page of the row
+  under the header, a figure, a lens, a column), never a block or a layout. The catalogue is closed (D100): a read without a declared view is to
   be drawn from its output schema, and a new view kind or presentation field needs two sources that were
   not written for Clew to need it, and a numbered decision.
 - Not a search index over other systems' content. Clew is the place you search from; the index stays in

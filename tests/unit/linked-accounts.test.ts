@@ -28,7 +28,7 @@ import {
 } from '../authorization-server';
 
 /**
- * Linked accounts (D151), end to end below the routes: the use cases over the memory store and the real OAuth adapter,
+ * Linked accounts (D153), end to end below the routes: the use cases over the memory store and the real OAuth adapter,
  * which runs openid-client against an authorization server in memory (`tests/authorization-server.ts`). Each scenario
  * asserts the audit rows it leaves, and that no row carries a token.
  */
@@ -936,7 +936,7 @@ describe('a system with an older authorization server', () => {
     const token = await w.links.tokenFor('anna', 'hr');
     expect(await w.links.unlink(anna, 'hr')).toEqual({ unlinked: true, revocation: 'not-offered' });
     expect(await w.links.list(anna)).toEqual([]);
-    // No revocation endpoint: the token is accepted at the system until it expires there (an open item of D151).
+    // No revocation endpoint: the token is accepted at the system until it expires there (an open item of D153).
     expect(w.vendor.accepts(token)).toBe('account-anna');
   });
 });
@@ -1010,10 +1010,10 @@ describe('the adapter and the rules', () => {
       'https://hr.vendor.test/#top',
     ])
       expect(declaring({ resource })).toEqual([
-        'linkedAccount.resource must be an http or https address without credentials, a query or a fragment (D151).',
+        'linkedAccount.resource must be an http or https address without credentials, a query or a fragment (D153).',
       ]);
     expect(declaring({ resource: 'https://hr.vendor.test' }, { delegation: { audience: 'hr' } })).toEqual([
-      'The manifest declares both delegation and linkedAccount: a connector acts as the person one way (D151).',
+      'The manifest declares both delegation and linkedAccount: a connector acts as the person one way (D153).',
     ]);
     // The schema refuses what is not a linked account at all.
     expect(declaring({}).length).toBeGreaterThan(0);

@@ -7,7 +7,7 @@ import { linkedAccountAdminRoutes, linkedAccountRoutes } from '../../apps/server
 import { authorizationServer } from '../authorization-server';
 
 /**
- * The linked-account routes (D151) over the memory store and an authorization server in memory: what a signed-in
+ * The linked-account routes (D153) over the memory store and an authorization server in memory: what a signed-in
  * person's browser is answered, either side of the system's page.
  */
 const REDIRECT = 'http://clew.local/callback';
@@ -108,7 +108,7 @@ describe('linked-account routes', () => {
     expect([stray.status, stray.headers.get('location')]).toEqual([303, '/?account=failed']);
 
     // A link that is the person's own and fails at the system is said where it was started, by the system: the
-    // window's return page when the link was started in a window (D151 item 6).
+    // window's return page when the link was started in a window (D153 item 6).
     const again = (await (
       await s.call('POST', '/hr/link', { returnTo: '/accounts/return?link=0a1b2c3d4e5f' })
     ).json()) as { url: string };

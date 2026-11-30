@@ -39,7 +39,7 @@ import {
 } from '../../admin-account';
 
 /**
- * A connector's linked account on its administrator's page (D151 items 3 and 4), drawn as the canvas of 2026-11-25
+ * A connector's linked account on its administrator's page (D153 items 3 and 4), drawn as the canvas of 2026-11-25
  * chose (A): the facts under Översikt, a notice of the page's own kind while nobody can link or while the system names
  * another server, and two dialogs: the one that asks for a client and, for a system that names no server, its
  * addresses; and the review of the server a system names. The words and the rules are `admin-account.ts`.

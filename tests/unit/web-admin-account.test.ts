@@ -15,7 +15,7 @@ import {
 } from '../../apps/web/src/admin-account';
 
 /**
- * A connector's linked account in an administrator's words (D151 items 3 and 4): the fact under Översikt, the notice,
+ * A connector's linked account in an administrator's words (D153 items 3 and 4): the fact under Översikt, the notice,
  * the two reviews and what the dialog asks for and sends.
  */
 const ISSUER = 'https://id.inkop.example';

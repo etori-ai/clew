@@ -1,7 +1,7 @@
 import { Registry } from '../registry';
 import { describe, expect, test } from 'bun:test';
 import { assertionFor, testJwks } from '../connector-authority';
-import type { AuthenticatedContext } from '../../packages/contracts/src/index';
+import { ROW_TOOLS_MAX, type AuthenticatedContext } from '../../packages/contracts/src/index';
 import {
   audiencedActorOf,
   menuEligible,
@@ -154,6 +154,10 @@ function world() {
 }
 const menuAudit = (store: ReturnType<typeof memoryConnectorStore>) =>
   store.audit.filter(a => a.action === 'connector.menu');
+const rowAudit = (store: ReturnType<typeof memoryConnectorStore>) =>
+  store.audit.filter(a => a.action === 'connector.row').map(a => a.details);
+/** The phone book's manifest as another connector's, so an installation has four views that can be tools. */
+const asConnector = (id: string) => JSON.parse(JSON.stringify(base).replaceAll('phonebook', id)) as ConnectorManifest;
 const labels = (registry: Registry, who: AuthenticatedContext) =>
   registry.menu(audiencedActorOf(who)).map(e => e.label);
 
@@ -271,7 +275,7 @@ describe('who gets a row', () => {
       }),
     );
   const governed = (
-    capabilities: Record<string, { enabled?: false; model?: false; menu?: true }>,
+    capabilities: Record<string, { enabled?: false; model?: false; menu?: true; row?: true }>,
     over: object = {},
   ) => ({
     state: 'enabled' as const,
@@ -309,6 +313,17 @@ describe('who gets a row', () => {
     // The contact card needs a reference: a stored choice for it is never a row.
     r.govern('phonebook', governed({ 'phonebook.person': { menu: true } }));
     expect(labels(r, mikael)).toEqual([]);
+  });
+  test('a view moved to the row under the header says so, and only while it is in the menu (D152)', () => {
+    const r = registry();
+    r.govern(
+      'phonebook',
+      governed({ 'phonebook.directory': { menu: true, row: true }, 'phonebook.team': { menu: true } }),
+    );
+    expect(r.menu(audiencedActorOf(hassan))).toEqual([team, { ...search, row: true }] as never[]);
+    // A stored `row` with no `menu` beside it places nothing.
+    r.govern('phonebook', governed({ 'phonebook.directory': { row: true } }));
+    expect(r.menu(audiencedActorOf(hassan))).toEqual([]);
   });
   test('an audience of one provisioned group gives its members the row and nobody else (D68)', () => {
     const r = registry();
@@ -435,8 +450,8 @@ describe('the administrator chooses, view by view', () => {
       'Telefonbok, Mitt team kan väljas till menyn av en administratör.',
     );
     expect(connector.capabilities.map(c => [c.name, c.menu])).toEqual([
-      ['phonebook.directory', { label: 'Telefonbok', icon: 'phone', on: false }],
-      ['phonebook.team', { label: 'Mitt team', icon: 'people', on: false }],
+      ['phonebook.directory', { label: 'Telefonbok', icon: 'phone', on: false, row: false }],
+      ['phonebook.team', { label: 'Mitt team', icon: 'people', on: false, row: false }],
       ['phonebook.person', null],
       ['phonebook.search', null],
       ['phonebook.fetch', null],
@@ -524,6 +539,7 @@ describe('the administrator chooses, view by view', () => {
       label: 'Mitt teams kontaktlista',
       icon: 'document',
       on: false,
+      row: false,
     });
     await admin.update(mikael, 'phonebook', { state: 'enabled', menu: { 'phonebook.team': true } });
     expect(registry.menu(audiencedActorOf(hassan))).toEqual([
@@ -562,5 +578,133 @@ describe('the administrator chooses, view by view', () => {
     const restarted = new Registry();
     await applyRow(reconcile(restarted), (await store.read('phonebook'))!);
     expect(restarted.menu(audiencedActorOf(hassan))).toEqual([team as never]);
+  });
+});
+
+describe('a view of the menu as a page of the row under the header (D152)', () => {
+  const placed = async () => {
+    const w = world();
+    await w.admin.add(mikael, { id: 'phonebook', url: 'http://phonebook', secret: SECRET });
+    await w.admin.update(mikael, 'phonebook', {
+      state: 'enabled',
+      menu: { 'phonebook.directory': true, 'phonebook.team': true },
+    });
+    return w;
+  };
+  test('moving it is one audit row, it is in the row for the audience at once, and moving it back is another', async () => {
+    const { admin, store, registry } = await placed();
+    const moved = await admin.update(mikael, 'phonebook', { row: { 'phonebook.directory': true } });
+    expect(moved.capabilities.find(c => c.name === 'phonebook.directory')!.menu).toEqual({
+      label: 'Telefonbok',
+      icon: 'phone',
+      on: true,
+      row: true,
+    });
+    expect((await store.read('phonebook'))!.capabilities).toEqual({
+      'phonebook.directory': { menu: true, row: true },
+      'phonebook.team': { menu: true },
+    });
+    expect(registry.menu(audiencedActorOf(hassan))).toEqual([team, { ...search, row: true }] as never[]);
+    expect(store.audit.filter(a => a.action === 'connector.row')).toEqual([
+      {
+        actor: 'person:mikael',
+        action: 'connector.row',
+        subject: 'connector:phonebook',
+        at: T0,
+        details: { capability: 'phonebook.directory', to: true, label: 'Telefonbok' },
+      },
+    ]);
+    // The same choice again changes nothing and writes nothing.
+    await admin.update(mikael, 'phonebook', { row: { 'phonebook.directory': true } });
+    expect(rowAudit(store)).toHaveLength(1);
+    await admin.update(mikael, 'phonebook', { row: { 'phonebook.directory': false } });
+    expect(registry.menu(audiencedActorOf(hassan))).toEqual([team, search] as never[]);
+    expect((await store.read('phonebook'))!.capabilities['phonebook.directory']).toEqual({ menu: true });
+    expect(rowAudit(store)).toEqual([
+      { capability: 'phonebook.directory', to: true, label: 'Telefonbok' },
+      { capability: 'phonebook.directory', to: false, label: 'Telefonbok' },
+    ]);
+  });
+  test('only a view that is in the menu can be moved, in the same change or an earlier one', async () => {
+    const { admin, store } = world();
+    await admin.add(mikael, { id: 'phonebook', url: 'http://phonebook', secret: SECRET });
+    await admin.update(mikael, 'phonebook', { state: 'enabled' });
+    await expect(admin.update(mikael, 'phonebook', { row: { 'phonebook.directory': true } })).rejects.toThrow(
+      'Vyn ligger inte i menyn',
+    );
+    await expect(admin.update(mikael, 'phonebook', { row: { 'phonebook.nothing': true } })).rejects.toThrow(
+      'Okänd förmåga',
+    );
+    await expect(
+      admin.update(mikael, 'phonebook', {
+        menu: { 'phonebook.directory': false },
+        row: { 'phonebook.directory': true },
+      }),
+    ).rejects.toThrow('Vyn ligger inte i menyn');
+    await expect(admin.update(hassan, 'phonebook', { row: { 'phonebook.directory': true } })).rejects.toThrow(
+      /behörighet/,
+    );
+    expect(rowAudit(store)).toEqual([]);
+    expect((await store.read('phonebook'))!.capabilities).toEqual({});
+    // Placed in the menu and moved to the row in one change: one audit row each.
+    await admin.update(mikael, 'phonebook', {
+      menu: { 'phonebook.directory': true },
+      row: { 'phonebook.directory': true },
+    });
+    expect((await store.read('phonebook'))!.capabilities).toEqual({
+      'phonebook.directory': { menu: true, row: true },
+    });
+    expect(menuAudit(store)).toHaveLength(1);
+    expect(rowAudit(store)).toHaveLength(1);
+  });
+  test('a view taken out of the menu leaves the row with it, and the switches of the capability leave it there', async () => {
+    const { admin, store, registry } = await placed();
+    await admin.update(mikael, 'phonebook', { row: { 'phonebook.directory': true } });
+    await admin.update(mikael, 'phonebook', { capabilities: { 'phonebook.directory': { model: false } } });
+    expect((await store.read('phonebook'))!.capabilities['phonebook.directory']).toEqual({
+      model: false,
+      menu: true,
+      row: true,
+    });
+    await admin.update(mikael, 'phonebook', { menu: { 'phonebook.directory': false } });
+    expect((await store.read('phonebook'))!.capabilities['phonebook.directory']).toEqual({ model: false });
+    expect(rowAudit(store)).toEqual([
+      { capability: 'phonebook.directory', to: true, label: 'Telefonbok' },
+      { capability: 'phonebook.directory', to: false, label: 'Telefonbok' },
+    ]);
+    // Chosen for the menu again, it is under Verktyg: the row is chosen anew.
+    await admin.update(mikael, 'phonebook', { menu: { 'phonebook.directory': true } });
+    expect(registry.menu(audiencedActorOf(hassan))).toEqual([team, search] as never[]);
+  });
+  test(`at most ${ROW_TOOLS_MAX} across every connector: the next one is refused in Swedish with nothing written`, async () => {
+    const { admin, store, served } = await placed();
+    served.manifest = asConnector('other');
+    await admin.add(mikael, { id: 'other', url: 'http://other', secret: SECRET });
+    served.manifest = base;
+    await admin.update(mikael, 'other', {
+      state: 'enabled',
+      menu: { 'other.directory': true, 'other.team': true },
+    });
+    await admin.update(mikael, 'phonebook', { row: { 'phonebook.directory': true, 'phonebook.team': true } });
+    await admin.update(mikael, 'other', { row: { 'other.directory': true } });
+    await expect(admin.update(mikael, 'other', { row: { 'other.team': true } })).rejects.toThrow(
+      `Högst ${ROW_TOOLS_MAX} vyer kan stå som egna flikar`,
+    );
+    expect((await store.read('other'))!.capabilities).toEqual({
+      'other.directory': { menu: true, row: true },
+      'other.team': { menu: true },
+    });
+    expect(rowAudit(store)).toHaveLength(3);
+    // One moved back makes room.
+    await admin.update(mikael, 'phonebook', { row: { 'phonebook.team': false } });
+    await admin.update(mikael, 'other', { row: { 'other.team': true } });
+    expect((await store.read('other'))!.capabilities['other.team']).toEqual({ menu: true, row: true });
+  });
+  test('the place is in the row, so a server that starts again draws the same row', async () => {
+    const { admin, store, reconcile } = await placed();
+    await admin.update(mikael, 'phonebook', { row: { 'phonebook.team': true } });
+    const restarted = new Registry();
+    await applyRow(reconcile(restarted), (await store.read('phonebook'))!);
+    expect(restarted.menu(audiencedActorOf(hassan))).toEqual([{ ...team, row: true }, search] as never[]);
   });
 });

@@ -162,6 +162,7 @@ export const actionLabel: Record<string, string> = {
   'connector.tools': 'Assistentens verktyg ändrade',
   'connector.header': 'Sidhuvudet ändrat',
   'connector.menu': 'Verktyg i menyn ändrat',
+  'connector.row': 'Flik under sidhuvudet ändrad',
   'connector.capability': 'Funktioner ändrade',
   'connector.url': 'Adress ändrad',
   'connector.secret': 'Nyckel bytt',

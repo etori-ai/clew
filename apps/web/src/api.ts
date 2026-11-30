@@ -682,7 +682,7 @@ export const api = {
   // Administration (D23). Every call is checked again on the server; no secret ever comes back.
   /** The shared header (D88): what the person's header connector lists for them, else Clew's default. */
   header: () => call<SiteHeaderView>('/api/header'),
-  /** The systems the person can link an account at (D151), with what each link is. */
+  /** The systems the person can link an account at (D153), with what each link is. */
   linkedAccounts: () => call<LinkedAccountsView>('/api/linked-accounts'),
   /** Starts linking: the address of the system's own sign-in, which the page opens in a window of its own. */
   linkAccount: (connector: string, returnTo: string) =>
@@ -755,7 +755,7 @@ export const api = {
       post<ConnectorDetail>(`/api/admin/connectors/${id}/secret`, { secret }),
     test: (id: string) =>
       post<CheckReport & { health: ConnectorHealth; offered: boolean }>(`/api/admin/connectors/${id}/test`),
-    // Where the connector's people link their own account (D151): what is approved, what the system names, how many.
+    // Where the connector's people link their own account (D153): what is approved, what the system names, how many.
     account: (id: string) =>
       call<{ account: LinkedAccountAdminView | null }>(`/api/admin/connectors/${id}/linked-account`),
     approveAccount: (id: string, input: LinkedAccountApprovalInput) =>

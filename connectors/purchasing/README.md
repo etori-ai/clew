@@ -5,7 +5,7 @@ wait for an approver, approved or rejected from Clew. A kind of system, not a pr
 An independent Node service behind the connector protocol that imports nothing from the rest of the repository (D21);
 the shape is [incidents](../incidents/README.md)'s, with the same store and switches.
 
-It is the fixture of a **linked account** ([D151](../../docs/decisions/D151-a-person-links-an-account-once-where-a-system-issues-its-own-credential.md)):
+It is the fixture of a **linked account** ([D153](../../docs/decisions/D153-a-person-links-an-account-once-where-a-system-issues-its-own-credential.md)):
 the system does not take the identity provider's token. Its own authorization server issues the tokens it accepts, so
 its manifest declares `linkedAccount` and a person links their account once.
 

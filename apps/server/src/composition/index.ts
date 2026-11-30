@@ -421,7 +421,7 @@ export const connectorAdmin = connectorUsecases({
   units: postgresUnits(),
   groups: postgresGroups(),
   clock,
-  // One approval (D151 item 4): a manifest that names a system for its people's own accounts is approved together
+  // One approval (D153 item 4): a manifest that names a system for its people's own accounts is approved together
   // with the server that system names. A system that names none, or does not answer, leaves the manifest approved
   // and the account waiting, which the connector's page says with the way on.
   approvedWith: async (persona, connectorId, diff) => {

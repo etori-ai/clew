@@ -80,7 +80,7 @@ const source: ExecutionSource = {
       ...('resolution' in found ? { resolution: found.resolution } : {}),
     };
   },
-  // The link's token is refreshed here when it is due, and the call that follows sends the one it left (D151 item 7).
+  // The link's token is refreshed here when it is due, and the call that follows sends the one it left (D153 item 7).
   async linked(persona, e) {
     try {
       await linkedAccounts.tokenFor(persona.id, e.connector);

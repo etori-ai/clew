@@ -58,7 +58,7 @@ export interface RemoteTransport {
    */
   installation?: (binding: AssertionBinding) => Promise<string>;
   /**
-   * For a manifest that declares `linkedAccount` (D151): `token` is the access token of the account this actor linked
+   * For a manifest that declares `linkedAccount` (D153): `token` is the access token of the account this actor linked
    * at the connector's system, fresh, sent as the delegated token on every call a delegating connector gets one on,
    * with or without a session. It throws a `CapabilityError`: `authorization-required` when the person has no link
    * the system accepts (nothing is sent), `unavailable` when the system's authorization server cannot be asked.
@@ -242,7 +242,7 @@ function unavailable(source: string) {
 }
 /**
  * The person's own token for the connector's system, beside the assertion that proves Clew. With `delegation` (D26)
- * only when a session is behind the call; with `linkedAccount` (D151) the token of the account the actor linked.
+ * only when a session is behind the call; with `linkedAccount` (D153) the token of the account the actor linked.
  */
 export const DELEGATED_TOKEN_HEADER = 'x-clew-delegated-token';
 async function delegated(
@@ -262,7 +262,7 @@ async function delegated(
 }
 /**
  * A connector that declares `linkedAccount` answers `authorization-required` with a 403 when its system would not take
- * the token Clew sent: Clew is told, so the link is lost and the person is asked to link again (D151 item 7).
+ * the token Clew sent: Clew is told, so the link is lost and the person is asked to link again (D153 item 7).
  */
 async function tokenRefused(
   manifest: ConnectorManifest,

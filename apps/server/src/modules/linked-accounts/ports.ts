@@ -2,7 +2,7 @@ import type { AuthenticatedContext } from '@clew/contracts';
 import type { LinkedAccount, PendingLink } from './contracts';
 
 /**
- * The ports of linked accounts (D25, D151): where links are kept, what the connectors' side knows, and the OAuth
+ * The ports of linked accounts (D25, D153): where links are kept, what the connectors' side knows, and the OAuth
  * protocol toward a system's authorization server. Composition pairs them with live adapters; the unit suite runs on
  * the memory store and the real OAuth adapter over an authorization server in memory.
  */
@@ -31,7 +31,7 @@ export interface OAuthClient {
 }
 
 /**
- * What an administrator approved for one connector that declares `linkedAccount` (D144, D151 item 4), as it is kept:
+ * What an administrator approved for one connector that declares `linkedAccount` (D144, D153 item 4), as it is kept:
  * the authorization server people are sent to and Clew's client there, for the address the manifest named then.
  */
 export interface Approval {
