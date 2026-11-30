@@ -838,6 +838,46 @@ describe('Administration › Organisation (D99, D147)', () => {
     await h.employ('ida', 'it', 'david');
     return { ...h, organisation: organisationUsecases({ store: h.store }) };
   }
+  test('the tree and the unit show employment titles in source order, with the core title as a fallback', async () => {
+    const h = await organisation();
+    await h.scim.patchUser(
+      h.p,
+      h.id('david'),
+      {
+        schemas: [SCIM.patch],
+        Operations: [
+          { op: 'replace', path: 'title', value: 'Katalogtitel' },
+          {
+            op: 'replace',
+            path: SCIM.employment + ':employments',
+            value: [
+              { unitId: 'it', title: 'Enhetschef', managerId: h.id('karin') },
+              { unitId: 'it', title: 'Gruppchef', managerId: h.id('karin') },
+              { unitId: 'it', title: 'Enhetschef', managerId: h.id('karin') },
+            ],
+          },
+        ],
+      },
+      BASE,
+    );
+    await h.scim.patchUser(
+      h.p,
+      h.id('ida'),
+      { schemas: [SCIM.patch], Operations: [{ op: 'replace', path: 'title', value: 'Systemutvecklare' }] },
+      BASE,
+    );
+    const admin = h.persona('ida', ['admin.users']);
+    const { units } = await h.organisation.overview(admin);
+    expect(units.find(unit => unit.unitId === 'it')?.managers).toEqual([
+      { id: h.id('david'), name: 'David', title: 'Enhetschef, Gruppchef' },
+    ]);
+    const { people } = await h.organisation.unit(admin, 'it');
+    expect(people.map(({ name, title }) => [name, title])).toEqual([
+      ['David', 'Enhetschef, Gruppchef'],
+      ['Gone', undefined],
+      ['Ida', 'Systemutvecklare'],
+    ]);
+  });
   test('the tree with who leads each unit, how many are placed on it and below it, how many on it report to nobody, and what a push left wrong', async () => {
     const h = await organisation();
     const view = await h.organisation.overview(h.persona('karin', ['admin.users']));

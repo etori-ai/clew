@@ -10,6 +10,7 @@ import {
   Heading,
   HStack,
   PersonAvatar,
+  StackItem,
   Text,
   VStack,
 } from '@clew/ui';
@@ -81,14 +82,16 @@ function UnitCard({
             {unit.managers.map(manager => (
               <HStack key={manager.id} gap={2} vAlign="center">
                 <PersonAvatar person={manager} size="md" />
-                <VStack gap={0}>
-                  <Text weight="semibold" wordBreak="break-word">
-                    {manager.name}
-                  </Text>
-                  <Text type="supporting" color="secondary">
-                    Chef
-                  </Text>
-                </VStack>
+                <StackItem size="fill">
+                  <VStack gap={0}>
+                    <Text weight="semibold" wordBreak="break-word">
+                      {manager.name}
+                    </Text>
+                    <Text type="supporting" wordBreak="break-word">
+                      {manager.title ?? 'Chef'}
+                    </Text>
+                  </VStack>
+                </StackItem>
               </HStack>
             ))}
           </VStack>
@@ -177,9 +180,18 @@ function UnitLeadership({
                   <Card padding={3} variant="muted">
                     <HStack gap={3} vAlign="center">
                       <PersonAvatar person={manager} size="lg" />
-                      <Text weight="semibold" wordBreak="break-word">
-                        {manager.name}
-                      </Text>
+                      <StackItem size="fill">
+                        <VStack gap={1}>
+                          <Text weight="semibold" wordBreak="break-word">
+                            {manager.name}
+                          </Text>
+                          {manager.title && (
+                            <Text type="supporting" wordBreak="break-word">
+                              {manager.title}
+                            </Text>
+                          )}
+                        </VStack>
+                      </StackItem>
                     </HStack>
                   </Card>
                 </VStack>

@@ -44,6 +44,11 @@ export function OrganisationPersonCard({ person, highlighted }: { person: Organi
           <Text weight="semibold" wordBreak="break-word">
             {person.name}
           </Text>
+          {person.title && (
+            <Text type="supporting" wordBreak="break-word">
+              {person.title}
+            </Text>
+          )}
           {!person.enabled && <Badge variant="neutral" label="Avstängd" />}
           {person.enabled && person.gap && <Badge variant="warning" label="Utan chef" />}
           {person.elsewhere && <Text type="supporting">Anställd på en annan enhet</Text>}
@@ -64,7 +69,12 @@ export function OrganisationPersonCard({ person, highlighted }: { person: Organi
   return (
     <VStack role="listitem">
       {href ? (
-        <ClickableCard label={person.name} href={href} padding={3} variant={variant}>
+        <ClickableCard
+          label={person.title ? person.name + DOT + person.title : person.name}
+          href={href}
+          padding={3}
+          variant={variant}
+        >
           {content}
         </ClickableCard>
       ) : (

@@ -4,6 +4,7 @@ import {
   photoPresence,
   bySwedish,
   ERASED,
+  titleLabelOf,
   unitGroupOf,
   type Grant,
   type GroupCapabilityRule,
@@ -577,6 +578,7 @@ function transactionOver(state: MemoryProvisionState, options: MemoryProvisionOp
       for (const personId of people) {
         const u = state.users.get(personId);
         if (!u || (organisationId !== undefined && u.organisationId !== organisationId)) continue;
+        const title = titleLabelOf(u);
         const person = {
           id: u.id,
           name: u.name,
@@ -584,6 +586,7 @@ function transactionOver(state: MemoryProvisionState, options: MemoryProvisionOp
           email: u.email,
           enabled: u.enabled,
           ...photoPresence(u),
+          ...(title && { title }),
         };
         for (const a of heldBy(personId))
           if (unitIds.includes(a.unitId))
@@ -622,9 +625,10 @@ function transactionOver(state: MemoryProvisionState, options: MemoryProvisionOp
         .sort((a, b) => a.id.localeCompare(b.id))
         .flatMap((u): Placement[] => {
           const person = { personId: u.id, name: u.name, enabled: u.enabled, ...photoPresence(u) },
-            held = heldBy(u.id);
+            held = heldBy(u.id),
+            title = u.enabled && held.some(a => a.role === 'manager') ? titleLabelOf(u) : null;
           return held.length
-            ? held.map(a => ({ ...person, ...a }))
+            ? held.map(a => ({ ...person, ...a, ...(a.role === 'manager' && title ? { title } : {}) }))
             : [{ ...person, unitId: null, role: null, belongs: false }];
         });
     },

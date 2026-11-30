@@ -27,6 +27,37 @@ test.describe('organisation', () => {
     api.admin = true;
   });
 
+  test('the chart shows employment titles on unit and person cards', async ({ page, api }) => {
+    const title = 'Gruppchef/Styrkeledare Förordn, Samordnare för räddningsverksamhet och olycksförebyggande arbete';
+    const school = api.organisation.units.find(unit => unit.unitId === 'unit-skola')!;
+    school.managers = school.managers.map(manager =>
+      manager.name === 'Hillevi Berg' ? { ...manager, title } : manager,
+    );
+    api.organisationPeople['unit-skola'] = api.organisationPeople['unit-skola']!.map(person => {
+      if (person.id === 'hillevi') return { ...person, title };
+      if (person.id === 'anna') return { ...person, title: 'Lärare' };
+      return person;
+    });
+
+    await page.setViewportSize(narrow);
+    await open(page, unitUrl('unit-grundskola'));
+    const branches = region(page, 'Enheter under Grundskola');
+    await expect(branches.getByText(title, { exact: true })).toBeVisible();
+    expect(await reflowProblems(page)).toEqual([]);
+    await branches.getByRole('link', { name: 'Bergsåkers skola', exact: true }).press('Enter');
+
+    const leaders = region(page, 'Chefer för Bergsåkers skola');
+    const manager = leaders.getByRole('link', { name: `Hillevi Berg · ${title}`, exact: true });
+    await expect(manager).toBeVisible();
+    await expect(leaders.getByText(title, { exact: true })).toBeVisible();
+    await expect(leaders.getByRole('link', { name: 'Karin Åberg', exact: true })).toBeVisible();
+    await expect(members(page, 'Bergsåkers skola').getByText('Lärare', { exact: true })).toBeVisible();
+    expect(await reflowProblems(page)).toEqual([]);
+    await expectNoAxeViolations(page);
+    await manager.press('Enter');
+    await expect(page).toHaveURL(/\/people\/hillevi\?/);
+  });
+
   test('the directory’s separate roots, their leaders and immediate units are visible together', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await open(page, overview);
