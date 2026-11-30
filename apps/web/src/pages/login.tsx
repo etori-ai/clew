@@ -11,11 +11,19 @@ import {
   LayoutContent,
   List,
   ListItem,
+  ScrollableArea,
   Text,
   VStack,
   signInHref,
   signInTarget,
 } from '@clew/ui';
+/**
+ * How many development accounts the page lists at full length. Past it the list scrolls inside the card, so the page
+ * keeps its height however many accounts an installation's development directory has.
+ */
+const ACCOUNTS_SHOWN = 5;
+/** The height of the list once it scrolls: five rows and the start of the sixth, which says that more follow. */
+const ACCOUNTS_HEIGHT = 320;
 /** Why the sign-in came back here, in the installation's name (D98) where the sentence names it. */
 const reasons: Record<string, (site: string) => string> = {
   expired: () => 'Din inloggning har gått ut.',
@@ -53,6 +61,32 @@ export function LoginPage({ returnTo }: { returnTo: string }) {
   const site = useBranding().name;
   // The tab is named for this page, never for the page a session that has ended was on (2.4.2).
   usePageTitle('Logga in', false);
+  const list = (
+    <List
+      edge="outset"
+      hasDividers
+      header={
+        <VStack gap={1}>
+          <Heading level={2}>Logga in som</Heading>
+          <Text as="p" color="secondary">
+            Bara i utvecklingsmiljön.
+          </Text>
+        </VStack>
+      }
+    >
+      {accounts.map(account => (
+        <ListItem
+          key={account.userName}
+          label={account.name}
+          description={account.userName}
+          startContent={<Avatar name={account.name} tooltip={false} aria-hidden />}
+          href={
+            '/api/auth/dev/login?as=' + encodeURIComponent(account.userName) + '&returnTo=' + encodeURIComponent(target)
+          }
+        />
+      ))}
+    </List>
+  );
   return (
     <Layout
       height="fill"
@@ -73,33 +107,13 @@ export function LoginPage({ returnTo }: { returnTo: string }) {
                 {accounts.length > 0 && (
                   <>
                     <Divider />
-                    <List
-                      edge="outset"
-                      hasDividers
-                      header={
-                        <VStack gap={1}>
-                          <Heading level={2}>Logga in som</Heading>
-                          <Text as="p" color="secondary">
-                            Bara i utvecklingsmiljön.
-                          </Text>
-                        </VStack>
-                      }
-                    >
-                      {accounts.map(account => (
-                        <ListItem
-                          key={account.userName}
-                          label={account.name}
-                          description={account.userName}
-                          startContent={<Avatar name={account.name} tooltip={false} aria-hidden />}
-                          href={
-                            '/api/auth/dev/login?as=' +
-                            encodeURIComponent(account.userName) +
-                            '&returnTo=' +
-                            encodeURIComponent(target)
-                          }
-                        />
-                      ))}
-                    </List>
+                    {accounts.length > ACCOUNTS_SHOWN ? (
+                      <ScrollableArea label="Konton i utvecklingsmiljön" height={ACCOUNTS_HEIGHT}>
+                        {list}
+                      </ScrollableArea>
+                    ) : (
+                      list
+                    )}
                   </>
                 )}
               </VStack>
