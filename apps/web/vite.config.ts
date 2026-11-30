@@ -1,7 +1,51 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
+import type { IncomingMessage } from 'node:http';
+import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { siteHeaderDemo } from '../../packages/site-header/demo/plugin';
 import { thirdPartyNotices } from '@clew/notices';
+
+/** Redirect only HTML navigation from the other spelling of this development installation's loopback address. */
+export function localNavigationRedirect(publicUrl: string | undefined, listed?: string) {
+  if (!publicUrl) return null;
+  const canonical = new URL(publicUrl);
+  if (canonical.protocol !== 'http:' || !['localhost', '127.0.0.1'].includes(canonical.hostname)) return null;
+  const alias = new URL(canonical.origin);
+  alias.hostname = canonical.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
+  if (listed?.split(',').some(origin => origin.trim() === alias.origin)) return null;
+
+  return (request: Pick<IncomingMessage, 'method' | 'url' | 'headers'>) => {
+    if (
+      request.method !== 'GET' ||
+      request.headers.host !== alias.host ||
+      !request.headers.accept?.includes('text/html')
+    )
+      return null;
+    // The path stays on the configured origin even when it begins with two slashes.
+    return canonical.origin + (request.url ?? '/');
+  };
+}
+
+function localDevelopmentAddress(): Plugin {
+  return {
+    name: 'clew-local-development-address',
+    apply: 'serve',
+    configureServer(server) {
+      const settings = loadEnv(server.config.mode, fileURLToPath(new URL('../server', import.meta.url)), [
+        'PUBLIC_URL',
+        'FRONTEND_ORIGINS',
+      ]);
+      const redirect = localNavigationRedirect(settings.PUBLIC_URL, settings.FRONTEND_ORIGINS);
+      if (!redirect) return;
+      server.middlewares.use((request, response, next) => {
+        const target = redirect(request);
+        if (!target) return next();
+        response.writeHead(307, { Location: target, 'Cache-Control': 'no-store' });
+        response.end();
+      });
+    },
+  };
+}
 
 // Shared by the application and its isolated browser-test build. The intranet stand-in (`/intranat/…`, D87) is served
 // by the dev server only (`apply: 'serve'`); nothing of it is in a build.
@@ -9,7 +53,7 @@ export function webConfig() {
   // The notices of everything the build passes on, the workbook worker's bundle included (D146 item 3).
   const notices = thirdPartyNotices();
   return {
-    plugins: [react(), siteHeaderDemo({ startHref: '/' }), notices.plugin],
+    plugins: [localDevelopmentAddress(), react(), siteHeaderDemo({ startHref: '/' }), notices.plugin],
     worker: { plugins: () => [notices.worker] },
     server: {
       host: '0.0.0.0',

@@ -174,7 +174,10 @@ export function useNav({
   const areasData = useQuery(areasQuery).data;
   const areas = areasData?.areas ?? EMPTY_AREAS;
   // Every tool the person may open: the views an administrator placed (D40) and Clew's own lists the person has.
-  const menu = useMemo(() => toolsOf(areasData?.menu ?? EMPTY_MENU, areas), [areasData?.menu, areas]);
+  const menu = useMemo(
+    () => toolsOf(areasData?.menu ?? EMPTY_MENU, areas, areasData?.views),
+    [areasData?.menu, areasData?.views, areas],
+  );
   // The views an administrator moved to the row (D152) are pages of it; the rest are under "Verktyg".
   const rowTools = useMemo(() => menu.filter(e => e.row), [menu]);
   const menuTools = useMemo(() => menu.filter(e => !e.row), [menu]);

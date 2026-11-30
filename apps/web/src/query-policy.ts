@@ -27,6 +27,8 @@ const REFUSALS = new Set([
  */
 export function refused(error: unknown): boolean {
   if (!(error instanceof ApiError)) return false;
+  // A session or origin check failed before the capability was consulted.
+  if (error.status === 403 && error.code === 'invalid') return false;
   if (error.status === 403 || error.status === 404) return true;
   return error.status === 400 && REFUSALS.has(error.message);
 }
@@ -49,5 +51,9 @@ export const unlessRefused = <T>(read: Promise<T>): Promise<T | null> =>
   });
 
 /** The message a person reads: the server's Swedish one when there is one, the caller's fallback otherwise. */
-export const errorMessage = (error: unknown, fallback: string) =>
-  error instanceof ApiError ? error.message : fallback;
+export function errorMessage(error: unknown, fallback: string): string {
+  if (!(error instanceof ApiError)) return fallback;
+  if (error.status === 403 && error.code === 'invalid')
+    return 'Begäran kunde inte verifieras. Ladda om Clew från installationens ordinarie adress och försök igen.';
+  return error.message;
+}

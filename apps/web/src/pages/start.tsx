@@ -33,7 +33,7 @@ import { areasQuery, assistantQuery, threadsQuery, todayQuery } from '../queries
 import { groupThreads } from '../stream';
 import { useReceiptArrivals } from '../linger';
 import { NeedRow } from '../components/work/need-row';
-import { declaredPage, viewPageHref, type ViewTarget } from '../view-address';
+import { declaredPage, figureHref, viewPageHref, type ViewTarget } from '../view-address';
 import { itemPageHref, needsYouOf, rowFacts, sourcesNotice, todoHref } from '../work-items';
 import { DOT } from '../dot';
 import { useConversation, type AskFrom } from '../components/conversation/conversation-context';
@@ -51,7 +51,7 @@ function Entering({ children }: { children: (entry: EntryStyle) => ReactNode }) 
   const entry = useEntryAnimation('fadeIn');
   return <>{children(entry ?? undefined)}</>;
 }
-import { toolHref, useNav, type NavCurrent } from '../components/shell/nav';
+import { useNav, type NavCurrent } from '../components/shell/nav';
 import { Shell, mobileQuery, shortQuery } from '../components/shell/shell';
 import { ReceiptNotice, receiptMessage } from '../components/work/receipt-notice';
 import { MyCommitments } from '../components/work/my-commitments';
@@ -377,13 +377,7 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
       // The unit the manager leads, which need not be the one they are employed on (D149).
       unitLabel={lageUnit(user).unitLabel}
       unitId={lageUnit(user).unitId || undefined}
-      // A tile leads where every other way to a tool leads, the tool's page (D42), when the view is a tool in the
-      // person's menu; any other view to its own page with Hem as the way back (D126 rule 1).
-      tileHref={(capability, title) =>
-        areasQ.data?.menu?.some(e => e.capability === capability)
-          ? toolHref(capability)
-          : pageHref({ capability, title })
-      }
+      tileHref={area => figureHref(area.figure, areasQ.data, HEM)}
     />
   ) : null;
   /**

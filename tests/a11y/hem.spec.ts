@@ -722,6 +722,15 @@ test.describe('Läget on Hem', () => {
     await expect(heading(page, 1, ENTITY_UNIT.label)).toBeVisible();
   });
 
+  test('a figure stays visible without a link when its detail view is unavailable', async ({ page, api }) => {
+    api.views = api.views.filter(view => view.capability !== 'incidents.deviations');
+    api.menu = api.menu.filter(entry => entry.capability !== 'incidents.deviations');
+    await open(page, '/');
+    const block = lage(page);
+    await expect(block.getByRole('group', { name: /Öppna tillbud 3.*Ingen tillgänglig detaljvy/ })).toBeVisible();
+    await expect(block.getByRole('link', { name: /Öppna tillbud/ })).toHaveCount(0);
+  });
+
   test('all figures shown: the link reads Enhetens sida', async ({ page, api }) => {
     api.areas = api.areas.filter(a => a.id !== 'viktigt-nu');
     await open(page, '/');

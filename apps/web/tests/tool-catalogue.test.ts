@@ -48,6 +48,10 @@ describe('toolsOf', () => {
     });
   });
 
+  test('an area cannot advertise a built-in list missing from the current view catalogue', () => {
+    expect(toolsOf([phonebook], [requests], [])).toEqual([phonebook]);
+  });
+
   test('a list an administrator placed is listed once, as the menu has it', () => {
     const placed = entry('clew.errands', 'Mina ärenden', 'clew', 'Clew');
     expect(toolsOf([placed], [errands]).filter(t => t.capability === 'clew.errands')).toEqual([placed]);
