@@ -331,6 +331,7 @@ export interface HeldUnit {
 /** One person on one unit, as `HeldUnit` says it, or a person on none (`unitId` and `role` null, `belongs` false). */
 export interface Placement {
   hasPhoto?: boolean;
+  title?: string;
   personId: string;
   name: string;
   enabled: boolean;
@@ -438,7 +439,7 @@ export function organisationOf(
     if (leadsUnit(p))
       managers.set(p.unitId, [
         ...(managers.get(p.unitId) ?? []),
-        { id: p.personId, name: p.name, ...(p.hasPhoto && { hasPhoto: true }) },
+        { id: p.personId, name: p.name, ...(p.hasPhoto && { hasPhoto: true }), ...(p.title && { title: p.title }) },
       ]);
   }
   // Each placement counts on its unit and on every unit above it, a person once however many units of the branch they
@@ -994,14 +995,18 @@ function extensionEmployments(value: unknown): unknown {
 const isBareEmployments = (name: string) => /^employments(?:[.[]|$)/.test(name.trim().toLowerCase());
 const bareEmployments = () =>
   beside(new ScimError(400, `Use '${EMPLOYMENTS}' for a person's employments.`, 'invalidPath'));
+type PersonTitleSource = { title: string | null; employments: readonly Pick<Employment, 'title'>[] };
+
 /**
  * What a person is called at work, as the product shows and searches it: the titles of the employments, each once in
  * the directory's order; the core `title` where no employment carries one (D110, D114).
  */
-export function titlesOf(person: { title: string | null; employments: readonly Employment[] }): string[] {
+export function titlesOf(person: PersonTitleSource): string[] {
   const titles = [...new Set(person.employments.flatMap(job => (job.title ? [job.title] : [])))];
   return titles.length ? titles : person.title ? [person.title] : [];
 }
+
+export const titleLabelOf = (person: PersonTitleSource): string | null => titlesOf(person).join(', ') || null;
 const EMPLOYMENT_LABEL_LENGTH = 512;
 /**
  * D110: a title is kept as sent, less the space around it and whatever is past 512 characters (counted as characters,

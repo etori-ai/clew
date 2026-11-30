@@ -73,7 +73,7 @@ import {
   unitGroupOf,
   unitOfKey,
   saysInactive,
-  titlesOf,
+  titleLabelOf,
   userFields,
   userFilter,
   userResource,
@@ -1259,7 +1259,7 @@ export function usersAdminUsecases(deps: {
       externalId: u.externalId,
       ...photoPresence(u),
       email: u.email,
-      title: titlesOf(u).join(', ') || null,
+      title: titleLabelOf(u),
       positions: await tx.positionsOf(u.id),
       enabled: u.enabled,
       bound: await tx.bound(u.id),
@@ -1668,14 +1668,6 @@ export function directoryPhotoUsecase(deps: {
     return source ? deps.readImage(source, origin, signal) : undefined;
   };
 }
-/**
- * A person's title as their page shows it: the titles their employments carry, each once, or the core title where none
- * does (D110, D124 item 6); null for someone without one.
- */
-const titleOf = (person: Pick<UserRecord, 'employments' | 'title'>): string | null => {
-  const own = [...new Set(person.employments.flatMap(row => (row.title ? [row.title] : [])))];
-  return own.length ? own.join(', ') : person.title;
-};
 export function staffUsecases(deps: { store: ProvisionStore }) {
   /**
    * The reader's reports (D147): the people whose current employments name the reader as manager, under the unit of
@@ -1820,7 +1812,7 @@ export function staffUsecases(deps: { store: ProvisionStore }) {
         for (const id of new Set(ids)) {
           const found = await tx.readUser(persona.organisationId, id);
           if (!found || !found.enabled) continue;
-          const title = titleOf(found);
+          const title = titleLabelOf(found);
           if (title) titles.set(id, title);
         }
         return titles;
@@ -1850,7 +1842,7 @@ export function staffUsecases(deps: { store: ProvisionStore }) {
           const held = read.get(personId);
           if (held !== undefined) return held;
           const user = await tx.readUser(organisationId, personId);
-          const title = user?.enabled ? titleOf(user) : null;
+          const title = user?.enabled ? titleLabelOf(user) : null;
           const step = user?.enabled
             ? {
                 id: user.id,
