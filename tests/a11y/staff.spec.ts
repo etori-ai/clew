@@ -150,6 +150,7 @@ test.describe('Personal', () => {
       page,
       api,
     }) => {
+      api.views.push({ capability: PRESENCE_LENS, title: 'Frånvaro', kind: 'list' });
       api.areas.push({
         id: 'presence',
         title: 'Frånvaro',
@@ -250,6 +251,54 @@ test.describe('Personal', () => {
       await expect(
         page.getByRole('link', { name: /Uppföljningar, 1 med varningsmarkering, Uppgifter för \d av 5/ }),
       ).toHaveAttribute('href', '/staff?show=followup.meetings');
+    });
+
+    test('the unit filter scopes the register, figures and lens tabs and combines with name search', async ({
+      page,
+      api,
+    }) => {
+      const [school] = api.entityList.groups;
+      const anna = school!.entities.find(person => person.key === 'anna')!;
+      api.entityList.groups.push({ id: 'unit-fritids', label: 'Fritids', entities: [anna] });
+      await open(page, '/staff');
+      const unit = page.getByRole('combobox', { name: 'Enhet' });
+      const schoolCard = page.getByRole('region', { name: 'Bergsåkers skola', exact: true });
+      const fritids = page.getByRole('region', { name: 'Fritids', exact: true });
+
+      await expect(unit).toContainText('Alla enheter');
+      await expect(schoolCard).toBeVisible();
+      await expect(fritids.getByText('1 medarbetare', { exact: true })).toBeVisible();
+      await unit.press('Enter');
+      await expect(page.getByRole('option', { name: 'Fritids', exact: true })).toBeVisible();
+      await page.keyboard.press('End');
+      await page.keyboard.press('Enter');
+      await expect(unit).toBeFocused();
+      await expect(page).toHaveURL('/staff?unit=unit-fritids');
+      await expect(schoolCard).toHaveCount(0);
+      await expect(fritids.getByRole('link', { name: anna.name, exact: true })).toBeVisible();
+      await expect(page.getByRole('group', { name: 'Medarbetare 1', exact: true })).toBeVisible();
+      await expectNoAxeViolations(page);
+
+      await page.getByRole('searchbox', { name: 'Sök medarbetare' }).fill('karin');
+      await expect(page.getByRole('heading', { name: 'Ingen medarbetare heter så' })).toBeVisible();
+      await page.getByRole('button', { name: 'Rensa sökning' }).click();
+      await expect(fritids).toBeVisible();
+      await tabs(page)
+        .getByRole('link', { name: /^Utvecklingssamtal/ })
+        .click();
+      await expect(page).toHaveURL(`${LENS}&unit=unit-fritids`);
+      await expect(schoolCard).toHaveCount(0);
+      await expect(fritids).toBeVisible();
+      await page.reload();
+      await expect(unit).toContainText('Fritids');
+      await tabs(page).getByRole('link', { name: 'Medarbetare', exact: true }).click();
+
+      await unit.click();
+      await page.getByRole('option', { name: 'Alla enheter', exact: true }).click();
+      await expect(page).toHaveURL('/staff');
+      await expect(unit).toContainText('Alla enheter');
+      await expect(schoolCard).toBeVisible();
+      await expect(fritids).toBeVisible();
     });
 
     test("the row's menu is named for the person and grouped by source, and its talk leads to the person's talk tab", async ({

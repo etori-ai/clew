@@ -9,6 +9,7 @@ import {
   HStack,
   KeyFigure,
   SECTION_GAP,
+  Selector,
   Text,
   TextInput,
   useAnimatedLayout,
@@ -43,6 +44,7 @@ import {
   PersonalFrame,
   SHOW,
   SilentSources,
+  STAFF_UNIT,
   type Context,
   type Openers,
   lensHref,
@@ -98,11 +100,13 @@ export function PeopleReadRoute({ user, children }: { user: SessionUser; childre
   return href ? <Navigate replace to={href} /> : <>{children}</>;
 }
 
+const ALL_UNITS = '*';
+
 /** The people of a group whose name holds every word of the search, in the directory's order. */
-function matching(list: EntityList, words: string): EntityList['groups'] {
+function matching(groups: EntityList['groups'], words: string, keepEmptyCard: boolean): EntityList['groups'] {
   const terms = words.toLocaleLowerCase('sv-SE').split(/\s+/).filter(Boolean);
-  if (!terms.length) return list.groups;
-  const groups = list.groups.map(g => ({
+  if (!terms.length) return groups;
+  const matches = groups.map(g => ({
     ...g,
     entities: g.entities.filter(e => {
       const name = e.name.toLocaleLowerCase('sv-SE');
@@ -110,7 +114,7 @@ function matching(list: EntityList, words: string): EntityList['groups'] {
     }),
   }));
   // A single unit keeps the card that owns the search field and its empty state.
-  return groups.length === 1 ? groups : groups.filter(g => g.entities.length > 0);
+  return keepEmptyCard ? matches : matches.filter(g => g.entities.length > 0);
 }
 
 /**
@@ -130,20 +134,30 @@ function matching(list: EntityList, words: string): EntityList['groups'] {
  */
 function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
   const mobile = useMediaQuery(mobileQuery);
-  const [search] = useSearchParams();
+  const [search, setSearch] = useSearchParams();
   const listQ = useQuery(entityListQuery('person'));
   const list = listQ.data;
+  const directoryGroups = list?.groups;
+  const multiUnit = (directoryGroups?.length ?? 0) > 1;
+  const single = directoryGroups?.length === 1;
+  const unitId = search.get(STAFF_UNIT);
+  const selectedUnit = multiUnit ? directoryGroups?.find(group => group.id === unitId) : undefined;
+  const selectedGroups = useMemo(
+    () => (selectedUnit ? [selectedUnit] : (directoryGroups ?? [])),
+    [directoryGroups, selectedUnit],
+  );
   const read = useMemo(() => (list ? sourcesRead(list) : []), [list]);
   const rowsQs = useQueries({ queries: read.map(c => entityRowsQuery('person', c)) });
   const answers = new Map<string, Answer>(read.map((c, i) => [c, answerOf(rowsQs[i]?.data, !!rowsQs[i]?.isError)]));
   const lens = list?.lenses.find(l => l.capability === search.get(SHOW));
+  const inCard = !lens && single;
   // The people are rows on a phone; wider, the table, which scrolls sideways within its card where its columns do not
   // fit (a data table's exception in 1.4.10), as it did before the panel left the page.
   const narrow = mobile;
   const [words, type] = useState('');
-  const groups = useMemo(() => (list ? matching(list, words) : []), [list, words]);
+  const groups = useMemo(() => matching(selectedGroups, words, inCard), [selectedGroups, words, inCard]);
   const found = groups.some(g => g.entities.length > 0);
-  const total = list ? peopleCount(list.groups) : 0;
+  const total = peopleCount(selectedGroups);
   const action = useEntityAction();
   usePageTitle(lens ? `${lens.title} · Personal` : 'Personal');
 
@@ -174,7 +188,7 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
   const lensSilent = !!lens && lensAnswer?.status !== 'ok' && lensAnswer?.status !== 'pending';
   const silentLine = <SilentSources silent={silent} retrying={retrying} onRetry={retry} />;
   const summaries = new Map(
-    list?.lenses.map(l => [l.capability, lensSummary(l, answers.get(l.capability), list.groups)]),
+    list?.lenses.map(l => [l.capability, lensSummary(l, answers.get(l.capability), selectedGroups)]),
   );
   const badges = new Map(
     (list?.lenses ?? []).map(l => [
@@ -182,7 +196,6 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
       <LensBadge key={l.capability} summary={summaries.get(l.capability)} />,
     ]),
   );
-  const single = list?.groups.length === 1;
   const searching = !!words.trim();
   // A lens's own line (artboard B): its heading, its note, its counts and its source, before its table.
   const lensLine =
@@ -217,10 +230,9 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
         })
       : null;
   // One unit's register has its search inside its card (D130 item 16); several units share one in the page's header.
-  const inCard = !lens && single;
   const searchRef = useRef<HTMLInputElement>(null);
   const searchField =
-    total > 0 ? (
+    list && (total > 0 || multiUnit) ? (
       <TextInput
         ref={searchRef}
         type="search"
@@ -235,6 +247,28 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
         width={mobile ? '100%' : inCard ? 480 : 260}
       />
     ) : undefined;
+  const filters = multiUnit && directoryGroups && (
+    <HStack gap={2} vAlign="center" wrap="wrap">
+      <Selector
+        label="Enhet"
+        isLabelHidden
+        value={selectedUnit?.id ?? ALL_UNITS}
+        options={[
+          { value: ALL_UNITS, label: 'Alla enheter' },
+          ...directoryGroups.map(g => ({ value: g.id, label: g.label })),
+        ]}
+        onChange={value => {
+          const next = new URLSearchParams(search);
+          if (value === ALL_UNITS) next.delete(STAFF_UNIT);
+          else next.set(STAFF_UNIT, value);
+          setSearch(next, { preventScrollReset: true });
+        }}
+        presentation="adaptive"
+        width={mobile ? '100%' : 224}
+      />
+      {searchField}
+    </HStack>
+  );
   const noMatches = (
     <EmptyState
       headingLevel={2}
@@ -242,7 +276,7 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
       description="Sök på en del av förnamnet eller efternamnet."
       actions={
         <Button
-          label="Visa alla"
+          label={selectedUnit ? 'Rensa sökning' : 'Visa alla'}
           onClick={() => {
             type('');
             searchRef.current?.focus();
@@ -261,7 +295,7 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
           value={String(total)}
           name={`Medarbetare ${total}`}
           // Where they are: the unit, or how many units. The page's line under its title says the rest.
-          foot={list.groups.length === 1 ? list.groups[0]!.label : `${list.groups.length} enheter`}
+          foot={selectedGroups.length === 1 ? selectedGroups[0]!.label : `${selectedGroups.length} enheter`}
         />
         {list.lenses.map(l => {
           const summary = summaries.get(l.capability);
@@ -277,7 +311,7 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
               tone={summary.tone === 'alert' ? 'error' : summary.tone === 'warn' ? 'warning' : undefined}
               line={measure}
               foot={`${coverage} · ${l.own ? 'Clew' : l.source}`}
-              href={lensHref(l.capability)}
+              href={lensHref(l.capability, selectedUnit?.id)}
               name={[l.title, covered && `${summary.marked} med varningsmarkering`, coverage]
                 .filter(Boolean)
                 .join(', ')}
@@ -293,8 +327,9 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
       admin={admin}
       tab={lens?.capability ?? ALL_TAB}
       subject={subject}
-      end={inCard ? null : searchField}
+      end={inCard ? null : filters || searchField}
       badges={badges}
+      selectedUnit={selectedUnit}
       label={lens ? lens.title : 'Medarbetare'}
     >
       <VStack gap={SECTION_GAP} ref={root}>
@@ -324,14 +359,14 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
             )}
             {action.dialog}
             {found && figures}
-            {ctx && total === 0 ? (
+            {ctx && total === 0 && !selectedUnit ? (
               <EmptyState
                 headingLevel={2}
                 title="Inga medarbetare att visa"
                 description="Här ser den som är chef sina medarbetare. Katalogen avgör vem som rapporterar till vem; be systemförvaltaren om det inte stämmer."
                 actions={<Button label="Till startsidan" href="/" />}
               />
-            ) : ctx && !found && !inCard ? (
+            ) : ctx && !found && !inCard && searching ? (
               noMatches
             ) : ctx && lens ? (
               // A lens whose source did not answer has nothing to list: the sentence above takes the table's place.
@@ -358,7 +393,7 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
                   narrow={narrow}
                   animatedLayout={animatedLayout}
                   tools={inCard ? searchField : undefined}
-                  empty={found ? undefined : noMatches}
+                  empty={searching && !found ? noMatches : undefined}
                 />
               ))
             ) : null}

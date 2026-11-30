@@ -27,8 +27,10 @@ function Arrived({ children }: { children: ReactNode }) {
 export function BoardCard({
   id,
   title,
+  headingIcon,
   count,
   countLabel,
+  showCountLabel = false,
   action,
   list = false,
   flush = false,
@@ -43,10 +45,14 @@ export function BoardCard({
   /** The heading's id: what the region is named by, and where a script may send the focus. */
   id: string;
   title: string;
+  /** A decorative icon beside the title. */
+  headingIcon?: ReactNode;
   /** How many the card is about, after the heading. */
   count?: number | undefined;
-  /** What the number counts, for a screen reader: "behöver dig". */
+  /** What the number counts: "medarbetare". */
   countLabel?: string | undefined;
+  /** Show the count with its label in place of a compact number. */
+  showCountLabel?: boolean;
   /** At the end of the heading's line: the way to all of them. */
   action?: ReactNode;
   list?: boolean;
@@ -73,17 +79,31 @@ export function BoardCard({
   // Whether the card has waited for its content: only then does the content arrive.
   const waited = useRef(pending);
   if (pending) waited.current = true;
+  const titleHeading = (
+    <Heading id={id} tabIndex={-1} level={level}>
+      {title}
+    </Heading>
+  );
   const heading = (
-    <HStack gap={2} vAlign="center">
-      <Heading id={id} tabIndex={-1} level={level}>
-        {title}
-      </Heading>
-      {count !== undefined && count > 0 && (
-        <Text type="supporting" weight="bold" color="secondary">
-          {`· ${count}`}
-          {countLabel ? <VisuallyHidden>{` ${countLabel}`}</VisuallyHidden> : null}
-        </Text>
+    <HStack gap={2} vAlign="center" wrap={showCountLabel ? 'wrap' : undefined}>
+      {headingIcon ? (
+        <HStack gap={2} vAlign="center">
+          {headingIcon}
+          {titleHeading}
+        </HStack>
+      ) : (
+        titleHeading
       )}
+      {count !== undefined &&
+        count > 0 &&
+        (showCountLabel ? (
+          <Text type="supporting" color="secondary">{`${count}${countLabel ? `\u00a0${countLabel}` : ''}`}</Text>
+        ) : (
+          <Text type="supporting" weight="bold" color="secondary">
+            {`· ${count}`}
+            {countLabel ? <VisuallyHidden>{` ${countLabel}`}</VisuallyHidden> : null}
+          </Text>
+        ))}
     </HStack>
   );
   // With no heading drawn, what comes first in a card of its own takes the heading's distance to the card's top.
