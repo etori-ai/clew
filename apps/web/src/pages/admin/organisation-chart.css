@@ -1,0 +1,40 @@
+/* The lines connect a parent to the next level. The level and its units are named in the document as well. */
+.organisation-chart-parent::after {
+  content: '';
+  align-self: center;
+  height: var(--spacing-5);
+  border-inline-start: var(--border-width) solid var(--color-border-emphasized);
+}
+
+.organisation-chart-branch {
+  position: relative;
+  padding-block-start: var(--spacing-8);
+}
+
+.organisation-chart-branch::before,
+.organisation-chart-branch::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+}
+
+.organisation-chart-branch::before {
+  inset-block-start: 0;
+  inset-inline-start: 50%;
+  height: var(--spacing-5);
+  border-inline-start: var(--border-width) solid var(--color-border-emphasized);
+}
+
+.organisation-chart-branch::after {
+  inset-block-start: var(--spacing-5);
+  inset-inline: 0;
+  height: var(--spacing-2);
+  border: var(--border-width) solid var(--color-border-emphasized);
+  border-block-end: 0;
+  border-start-start-radius: var(--radius-container);
+  border-start-end-radius: var(--radius-container);
+}
+
+.organisation-chart-branch[data-only-child]::after {
+  display: none;
+}
