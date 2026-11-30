@@ -173,6 +173,12 @@ its close is hidden until a keyboard reaches it. Choosing the surface by a query
 `DropdownMenuBottomSheet` block; `COMPACT_TOUCH_QUERY` is Clew's one line for it, the same line Astryx's adaptive
 presentations draw. In a sheet the settings' ways on, "Min sida" and "Logga ut", are rows as wide as the sheet.
 
+**Account menu, amended 2026-11-30.** Under the person's identity, “Min sida” is a full-width link with the person
+icon, label and chevron on one line. “Utseende” shows the current choice beside three icons for system, light and dark.
+“Logga ut” has its own row below a divider. On a touch phone the close is a cross beside the person’s name, with a
+44 px touch target named “Stäng kontomenyn”. The sheet ends with the account actions. The embedded dialog uses Astryx's native radio inputs for those icons so
+arrow keys work in the shadow root. A browser that refuses to save the preference shows the storage message by the control.
+
 *The colours.* Astryx draws a popover and a sheet inside the theme of their trigger, which on the band is the band's.
 `createHeaderBandTheme` sets every token the band changes back on those two surfaces to what the page resolves it to,
 in both appearances and with or without a saved theme, so their ground, text and focus ring are the page's. Before,

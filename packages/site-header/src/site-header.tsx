@@ -107,8 +107,7 @@ export type SiteHeaderProps = Readonly<{
   pagesLabel?: string;
   /**
    * The width the rows' content is bounded to and centred in, gutters included, so the header stands on the same lines
-   * as the page under it (D130: the reference bounds both to 1280 px). The band and the row under it still
-   * paint the whole width.
+   * as the page under it (D130). The band and the row under it still paint the whole width.
    */
   contentWidth?: number;
 }>;
