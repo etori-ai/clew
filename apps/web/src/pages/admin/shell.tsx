@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { Navigate } from 'react-router';
 import type { SessionUser } from '@clew/contracts';
 import { Button, EmptyState, Layout, LayoutContent, useMediaQuery } from '@clew/ui';
@@ -30,6 +30,7 @@ export function AdminShell({
   user,
   section,
   title,
+  titleRef,
   meta,
   action,
   thing,
@@ -41,6 +42,7 @@ export function AdminShell({
   section: AdminSection;
   /** The page's level-1 heading; null while a thing is being read or is gone, when the content holds the heading. */
   title: string | null;
+  titleRef?: Ref<HTMLHeadingElement> | undefined;
   meta?: ReactNode;
   action?: ReactNode;
   /** A thing's page in the section: where it stands, its mark and state, its actions; the way back is its section's. */
@@ -60,6 +62,7 @@ export function AdminShell({
     <Shell user={user} nav={nav}>
       <AdminFrame
         section={section}
+        titleRef={titleRef}
         title={thing ? title : (title ?? own.label)}
         meta={meta}
         action={action}

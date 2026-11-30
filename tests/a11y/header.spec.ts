@@ -1,16 +1,21 @@
 import {
   SITE,
+  bell,
   desktop,
   expect,
   expectNoAxeViolations,
   hemLine,
+  narrow,
   open,
   openNav,
   pagesNav,
+  personButton,
   phone,
   reflowProblems,
+  searchButton,
   test,
 } from './support';
+import { NOW } from './data';
 import type { InstallationTheme, SiteHeaderView } from '@clew/contracts';
 import { contrastRatio, parseThemeFile, themeFileOf } from '../../packages/contracts/src/theme-file';
 
@@ -240,8 +245,9 @@ test.describe('the shared header on every page', () => {
     const banner = page.getByRole('banner');
     await expect(banner.getByRole('link', { name: /Intranätet/ })).toBeVisible();
     await expect(banner.getByRole('button', { name: 'Påminnelser: 0', exact: true })).toBeVisible();
-    // On a phone the person is a glyph alone, so the name says no more than the person and what the button opens.
-    await expect(banner.getByRole('button', { name: 'Testa Testsson, inställningar', exact: true })).toBeVisible();
+    const account = banner.getByRole('button', { name: 'Testa Testsson, inställningar', exact: true });
+    await expect(account.locator('.astryx-avatar-fallback')).toHaveCSS('content', /"TT"/, { pseudo: 'before' });
+    await expectNoAxeViolations(page);
     await expect(banner.getByRole('link', { name: 'Organisation' })).toHaveCount(0);
     const nav = await openNav(page);
     // Clew's own pages first, Start not among them: it is the first of the places.
@@ -258,6 +264,46 @@ test.describe('the shared header on every page', () => {
     expect(await reflowProblems(page, nav)).toEqual([]);
     await expectNoAxeViolations(page);
   });
+  test.describe('on a touch screen', () => {
+    test.use({ hasTouch: true, isMobile: true, viewport: narrow });
+    test('a long site name and wordmark share one row with all four touch targets', async ({ page, api }) => {
+      const siteName = 'Samhällsbyggnadsförvaltningens medarbetarwebb';
+      api.header = fromConnector();
+      api.header.menu.site.name = siteName;
+      api.threads = api.threads.map(t => (t.id === 'ledighet' ? { ...t, remindedAt: NOW } : t));
+      await open(page, '/calendar');
+      const nav = page.getByRole('navigation', { name: 'Huvudmeny', exact: true });
+      const home = nav.getByRole('link', { name: `Exempelkommunen ${siteName}`, exact: true });
+      const title = home.getByText(siteName, { exact: true });
+      const menu = nav.getByRole('button', { name: 'Meny', exact: true });
+      await expect(home.getByRole('img', { name: 'Exempelkommunen' })).toBeVisible();
+      await expect(bell(page)).toHaveAccessibleName('Påminnelser: 1');
+      for (const width of [narrow.width, phone.width, 767]) {
+        await page.setViewportSize({ ...narrow, width });
+        const targets = [home, searchButton(page), bell(page), personButton(page), menu];
+        let right = 0;
+        const row = (await home.boundingBox())!;
+        for (const target of targets) {
+          const box = (await target.boundingBox())!;
+          expect(box.width).toBeGreaterThanOrEqual(44);
+          expect(box.height).toBeGreaterThanOrEqual(44);
+          expect(box.y + box.height / 2).toBeCloseTo(row.y + row.height / 2, 0);
+          expect(box.x).toBeGreaterThanOrEqual(right);
+          right = box.x + box.width;
+        }
+        // The menu stays against the far edge, including when the whole site name fits.
+        expect(width - right).toBeCloseTo(row.x, 0);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      }
+      await page.setViewportSize(narrow);
+      expect(await title.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+      await menu.tap();
+      const drawer = page.getByRole('dialog', { name: siteName, exact: true });
+      await expect(drawer.getByText(siteName, { exact: true })).toBeVisible();
+      expect(await reflowProblems(page, drawer)).toEqual([]);
+    });
+  });
+
   test('eight long places wrap onto more rows instead of scrolling sideways at 1024 px', async ({ page, api }) => {
     const header = fromConnector();
     header.menu.items = [

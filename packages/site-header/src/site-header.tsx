@@ -1,11 +1,13 @@
 import { use, useEffect, useMemo, useState, type AnchorHTMLAttributes, type ReactNode, type Ref } from 'react';
 import { TopNav, TopNavHeading, TopNavItem } from '@astryxdesign/core/TopNav';
-import { MobileNav } from '@astryxdesign/core/MobileNav';
+import { MobileNav, MobileNavToggle } from '@astryxdesign/core/MobileNav';
 import { SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav';
 import { Section } from '@astryxdesign/core/Section';
 import { useAppShellMobile } from '@astryxdesign/core/AppShell';
 import { Button } from '@astryxdesign/core/Button';
-import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { Link } from '@astryxdesign/core/Link';
+import { Text } from '@astryxdesign/core/Text';
+import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Badge } from '@astryxdesign/core/Badge';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
@@ -175,7 +177,7 @@ function linksOf(
  * The header Clew's web app and the intranet share (D87, D88), as the reference draws it: a band with the logo and the
  * site's name at the start and the host's controls at the end, the places as a row under them, and under the band a
  * row with the current place's own pages, or the host's own pages there when it gives any (D130: the web app's tools
- * under Start). Every row is Astryx's `TopNav`; the band is a nested `Theme`. Inside an
+ * under Start). The wide rows use Astryx's `TopNav`; the band is a nested `Theme`. Inside an
  * `AppShell` with mobile navigation the shell turns the bar into its compact phone bar below the breakpoint, so only
  * the heading row is drawn there and the host puts the places in the shell's drawer. Standing alone (the intranet's
  * page, where there is no shell), the header does the same with Astryx's `MobileNav` below the same breakpoint, as the
@@ -200,6 +202,7 @@ export function SiteHeader({
   const ownLabel = pagesLabel ?? menu.site.name;
   const shell = useAppShellMobile();
   const narrow = useCompactSiteHeader();
+  const compact = shell.isMobileNavEnabled ? shell.isMobile : narrow;
   const [isOpen, setIsOpen] = useState(false);
   useEffect(() => setIsOpen(false), [hostNavigation?.locationKey]);
   const home = hostNavigation && location ? new URL(hostNavigation.homeHref, location) : undefined;
@@ -210,71 +213,80 @@ export function SiteHeader({
   const forcedColors = useMediaQuery('(forced-colors: active)');
   const logoSrc = logo && darkBand ? (logo.darkSrc ?? logo.src) : logo?.src;
   const darkLogoGround = logo?.ground === 'dark' || (darkBand && !!logo?.darkSrc);
-  const heading = (
-    <TopNavHeading
-      heading={menu.site.name}
-      headingHref={siteLink.href}
-      as={siteLink.as}
-      subheading={subheading}
-      logo={
-        logo && logoSrc && logoSrc !== failedLogo ? (
-          // The installation's logo as a native image, as D37/D38 allow in a navigation heading: an asset, not an icon.
-          // Its height is the row's measure; its width follows the mark, a square dragon or a wide logotype alike.
-          <img
-            src={logoSrc}
-            alt={logo.alt}
-            height={28}
-            style={{
-              height: 28,
-              width: 'auto',
-              maxWidth: 160,
-              objectFit: 'contain',
-              // Keep the mark's own ground when the band differs or the system chooses the colours (D39, D88).
-              backgroundColor: logoPlate(darkLogoGround, darkBand, forcedColors),
-              forcedColorAdjust: 'none',
-            }}
-            onError={() => setFailedLogo(logoSrc)}
-          />
-        ) : undefined
-      }
-    />
-  );
+  const mark =
+    logo && logoSrc && logoSrc !== failedLogo ? (
+      // The installation's logo as a native image, as D37/D38 allow in a navigation heading: an asset, not an icon.
+      // In the compact row even a wide wordmark shares the available width with the site name and touch controls.
+      <img
+        src={logoSrc}
+        alt={logo.alt}
+        height={28}
+        style={{
+          height: 28,
+          width: 'auto',
+          maxWidth: compact ? 28 : 160,
+          objectFit: 'contain',
+          // Keep the mark's own ground when the band differs or the system chooses the colours (D39, D88).
+          backgroundColor: logoPlate(darkLogoGround, darkBand, forcedColors),
+          forcedColorAdjust: 'none',
+        }}
+        onError={() => setFailedLogo(logoSrc)}
+      />
+    ) : undefined;
   const { place, links, current, own } = linksOf(menu, selected, location, pages, currentPage);
-  const headingRow = (
-    <Bounded width={contentWidth}>
-      <TopNav label={menu.site.name} heading={heading} endContent={end} />
-    </Bounded>
-  );
-
-  // The shell's phone bar: the heading row alone, in the band; the host lists the places in the shell's drawer.
-  if (shell.isMobileNavEnabled && shell.isMobile) return <Band theme={band}>{headingRow}</Band>;
-
-  if (narrow && !shell.isMobileNavEnabled) {
+  if (compact) {
+    const bar = (
+      <Band theme={band}>
+        <HStack as="nav" aria-label={label} paddingInline={2} paddingBlock={1} vAlign="center">
+          <StackItem size="fill">
+            <Link {...siteLink} display="block" color="primary">
+              <HStack as="span" gap={1} vAlign="center" minHeight={44}>
+                {mark}
+                <StackItem as="span" size="fill">
+                  <Text type="label" size="sm" weight="bold" maxLines={1} hasTruncateTooltip={false}>
+                    {menu.site.name}
+                  </Text>
+                  {subheading && (
+                    <Text type="supporting" maxLines={1} hasTruncateTooltip={false}>
+                      {subheading}
+                    </Text>
+                  )}
+                </StackItem>
+              </HStack>
+            </Link>
+          </StackItem>
+          {end}
+          {shell.isMobileNavEnabled ? (
+            shell.hasAutoToggle && <MobileNavToggle label="Meny" />
+          ) : (
+            <Button
+              label="Meny"
+              icon={<Icon icon="menu" color="inherit" />}
+              isIconOnly
+              variant="ghost"
+              aria-expanded={isOpen}
+              onClick={() => setIsOpen(true)}
+            />
+          )}
+        </HStack>
+      </Band>
+    );
+    if (shell.isMobileNavEnabled) return bar;
     return (
       <>
-        <Band theme={band}>
-          <TopNav
-            label={label}
-            heading={heading}
-            endContent={
-              // One row down to 320 px (1.4.10): the host's controls and "Meny" are marks alone, each a 44 px target
-              // on a touch screen, and stand edge to edge, so the name and four of them fit where a labelled "Meny"
-              // and gaps pushed the controls to a second row under 375 px (review 2026-11-23).
-              <HStack gap={0} vAlign="center">
-                {end}
-                <Button
-                  label="Meny"
-                  icon={<Icon icon="menu" color="inherit" />}
-                  isIconOnly
-                  variant="ghost"
-                  aria-expanded={isOpen}
-                  onClick={() => setIsOpen(true)}
-                />
-              </HStack>
-            }
-          />
-        </Band>
-        <MobileNav isOpen={isOpen} onOpenChange={setIsOpen} header={menu.site.name}>
+        {bar}
+        <MobileNav
+          isOpen={isOpen}
+          onOpenChange={setIsOpen}
+          label={menu.site.name}
+          header={
+            <StackItem size="fill">
+              <Text as="h2" type="large" weight="bold" wordBreak="break-word" display="block">
+                {menu.site.name}
+              </Text>
+            </StackItem>
+          }
+        >
           {/* The host's own pages first, every one of them (the wide row keeps some under a menu), then the places. */}
           {own && links.length ? (
             <SideNavSection title={ownLabel}>
@@ -311,7 +323,21 @@ export function SiteHeader({
   return (
     <>
       <Band theme={band}>
-        {headingRow}
+        <Bounded width={contentWidth}>
+          <TopNav
+            label={menu.site.name}
+            heading={
+              <TopNavHeading
+                heading={menu.site.name}
+                headingHref={siteLink.href}
+                as={siteLink.as}
+                subheading={subheading}
+                logo={mark}
+              />
+            }
+            endContent={end}
+          />
+        </Bounded>
         {/* A menu with no places has no row for them: the band is the heading row alone, and the host's own pages
             stand under it (D130: a host with no header connector lists its Start among its own pages). */}
         {menu.items.length > 0 ? (

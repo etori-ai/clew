@@ -1,6 +1,6 @@
 # D147 · An employment is a row of its own and names the person it reports to
 
-**Status:** provisional (Max Eriksson, 2026-11-25: build the storage first, then the line that reads it; accepted once a provisioner has pushed managers from a real directory and the people it names have used Personal); items 1 to 8 are built; item 9 was decided on 2026-11-27 and is built as [D149](D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md) · **Date:** 2026-11-25 · **Area:** identity
+**Status:** provisional (Max Eriksson, 2026-11-25: build the storage first, then the line that reads it; accepted once a provisioner has pushed managers from a real directory and the people it names have used Personal); items 1 to 8 are built; item 9 was decided on 2026-11-27 and is built as [D149](D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md); item 5 amended by [D155](D155-a-persons-page-shows-whom-they-report-to-all-the-way-up.md) (2026-11-30, provisional: a person's page shows the reporting line to whoever may open it) · **Date:** 2026-11-25 · **Area:** identity
 
 **Decision.** Who a person reports to is a fact of the employment, sent by the directory. Clew stores it where the
 directory holds it and reads the reporting line from it, and from nothing else.
@@ -29,7 +29,8 @@ The storage:
    writes can close one between them, so whatever reads the line stops at a person it has passed (item 7).
 5. **Who can read the manager.** A SCIM User read or list returns the manager to any provisioner of the person's
    organisation. A person's profile does not show it (`PersonProfile`), and an employment still gives no access to a
-   unit or a capability.
+   unit or a capability. Since [D155](D155-a-persons-page-shows-whom-they-report-to-all-the-way-up.md) the person's
+   page shows whom they report to, read as the reporting line of item 7 and not from the profile.
 
 The line:
 

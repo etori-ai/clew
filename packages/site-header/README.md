@@ -56,7 +56,7 @@ import { SITE_HEADER_BREAKPOINT, SiteHeader, SiteHeaderPerson } from '@clew/site
 />;
 ```
 
-Give `AppShell` `mobileNav={{ breakpoint: SITE_HEADER_BREAKPOINT }}` so both sites turn compact at the same width.
+Below `SITE_HEADER_BREAKPOINT` the header keeps the site link and controls on one row. Long names shorten visually and remain available in full in the standalone menu. The web app uses `mobileNav={false}` so `SiteHeader` owns that menu. A host that provides its own AppShell drawer can use `mobileNav={{ breakpoint: SITE_HEADER_BREAKPOINT }}` and put its navigation in the shell. The compact bar then uses the shell’s menu toggle.
 
 ## Sources: Sitevision, WordPress, or your own
 
