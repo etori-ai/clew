@@ -48,6 +48,8 @@ describe('the button on a row names the next press (D142)', () => {
   test('one press with nothing to read runs from the row; anything asked, said beforehand or chosen is opened', () => {
     expect(rowStep(thread({ actions: [approve] }), true, EMPTY_DRAFT)).toEqual({ kind: 'press', action: approve });
     expect(rowStep(thread({ actions: [approve] }), false, EMPTY_DRAFT)).toEqual({ kind: 'open' });
+    const receipt = { ...approve, acknowledgement: { publishedAt: '2026-11-30T07:00:00Z' } };
+    expect(rowStep(thread({ actions: [receipt] }), true, EMPTY_DRAFT)).toEqual({ kind: 'open' });
     const asks = { ...approve, path: { asks: [], effect: 'Ledigheten beviljas.' } };
     expect(rowStep(thread({ actions: [asks] }), true, EMPTY_DRAFT)).toEqual({ kind: 'open' });
     expect(rowStep(thread({ actions: [{ ...approve, usesItems: true }] }), true, EMPTY_DRAFT)).toEqual({

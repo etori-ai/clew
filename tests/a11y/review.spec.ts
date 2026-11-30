@@ -278,6 +278,8 @@ test.describe('the item’s page is the review of its rows, one address before a
     reviewed(api);
     await open(page, '/todo');
     await page.locator('#work-fakturor').getByRole('link').click();
+    await expect(pane(page).getByText('0 av 3 granskade', { exact: true })).toBeVisible();
+    await expect(pane(page).getByRole('checkbox')).toHaveCount(0);
     await pane(page).getByRole('link', { name: 'Granska 3' }).click();
     await page.getByRole('button', { name: 'Lämna kvar' }).click();
     await verb(page).click();
@@ -286,16 +288,16 @@ test.describe('the item’s page is the review of its rows, one address before a
     await expect(rowHeading(page, ROWS[2]!)).toBeVisible();
     await expect(rows(page).getByRole('listitem').nth(0)).toContainText('Lämnas kvar');
     await expect(rows(page).getByRole('listitem').nth(1)).toContainText('Vald för godkännande');
-    // Back to the item in Att göra: "Fortsätt granska", to the first row not judged; the decisions as its ticks.
+    // Back to the item: its count is the two decisions and the link resumes at the first undecided row.
     await page.goBack();
     await expect(page).toHaveURL('/todo?item=fakturor');
     const going = pane(page).getByRole('link', { name: 'Fortsätt granska' });
     await expect(going).toHaveAttribute('href', `${FROM_TODO}&step=3`);
     await expect(pane(page).getByRole('link', { name: 'Granska 3' })).toHaveCount(0);
-    const boxes = pane(page).getByRole('checkbox');
-    await expect(boxes.nth(0)).not.toBeChecked();
-    await expect(boxes.nth(1)).toBeChecked();
-    await expect(boxes.nth(2)).not.toBeChecked();
+    await expect(pane(page).getByRole('checkbox')).toHaveCount(0);
+    await expect(pane(page).getByText('2 av 3 granskade', { exact: true })).toBeVisible();
+    await expect(pane(page).getByRole('listitem').filter({ hasText: ROWS[0]! })).toContainText('Lämnas kvar');
+    await expect(pane(page).getByRole('listitem').filter({ hasText: ROWS[1]! })).toContainText('Vald för godkännande');
     // Forward is the item's page where it was.
     await page.goForward();
     await expect(rowHeading(page, ROWS[2]!)).toBeVisible();

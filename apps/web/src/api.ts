@@ -180,8 +180,12 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(response.status, 'Tjänsten svarade oväntat.');
   }
   if (!response.ok) {
-    const { error, code } = data as { error?: string; code?: unknown };
-    throw new ApiError(response.status, error ?? 'Något gick fel.', typeof code === 'string' ? code : undefined);
+    const failure = data as { error?: string; code?: unknown } | null;
+    throw new ApiError(
+      response.status,
+      failure?.error ?? 'Något gick fel.',
+      typeof failure?.code === 'string' ? failure.code : undefined,
+    );
   }
   return data as T;
 }

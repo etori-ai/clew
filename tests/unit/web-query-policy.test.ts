@@ -18,6 +18,7 @@ describe('the browser cache policy (D33)', () => {
   });
   test("a capability read that is not the person's is refused: a hidden or unknown one is a 404 (D23), the scope a 400 with its sentence", () => {
     expect(refused(new ApiError(404, 'Okänd förmåga.'))).toBe(true);
+    expect(refused(new ApiError(403, 'Du saknar behörighet för åtgärden.', 'invalid'))).toBe(false);
     expect(refused(new ApiError(403, 'Du saknar behörighet för åtgärden.'))).toBe(true);
     expect(refused(new ApiError(400, 'Du saknar behörighet för åtgärden.'))).toBe(true);
     expect(refused(new ApiError(400, 'Inget system för utvecklingssamtal är anslutet just nu.'))).toBe(true);

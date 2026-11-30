@@ -107,6 +107,7 @@ export function ConversationsPage({ user, admin }: { user: SessionUser; admin: b
   const page = waiting ? asked : loaded ? Math.min(asked, loaded) : 1;
   const known = loaded > 0 && !hasNextPage;
   const total = known ? pages!.reduce((n, p) => n + p.conversations.length, 0) : null;
+  const hasConversations = pages?.some(p => p.conversations.length > 0) ?? false;
   const shown = waiting ? EMPTY : (pages?.[page - 1]?.conversations ?? EMPTY);
   const rows = useMemo<Row[]>(
     () =>
@@ -280,12 +281,16 @@ export function ConversationsPage({ user, admin }: { user: SessionUser; admin: b
   return (
     <Shell user={user} nav={nav} height={short ? 'auto' : 'fill'}>
       <PageFrame
-        ask={{ subject }}
+        ask={{ subject: hasConversations ? subject : null, alongsideNewQuestion: 'Fråga om listan' }}
         cards
         title="Samtal"
         meta={total === null ? undefined : total === 1 ? '1 samtal' : `${total} samtal`}
         titleRef={head}
-        actions={<Button label="Ny fråga" variant="primary" href="/conversations/new" />}
+        actions={
+          total === 0 || read.isPending ? undefined : (
+            <Button label="Ny fråga" variant="primary" href="/conversations/new" />
+          )
+        }
         label="Samtal"
       >
         <AsyncContent

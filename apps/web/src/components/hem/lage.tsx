@@ -24,13 +24,13 @@ type Props = {
   /** The session's unit: the way to its page (D97, artboard M), where every figure is. Without it there is no such link. */
   unitId?: string | undefined;
   /** The page a figure's view is (D126 rule 1): its own page, or the tool's when it is one. */
-  tileHref: (capability: string, title: string) => string;
+  tileHref: (area: Area) => string | null;
 };
 
 /**
  * One figure as Hem's tile (D130 item 9): the shared key figure, with its status (Lugnt, Bevaka or Behöver dig, D54) as
- * its colour and its word, what it is compared with, and the area it is from. It leads to the figure's page: the view it
- * opens, else the unit's page, where every figure is. Named by the label, the value and the status.
+ * its colour and its word, what it is compared with, and the area it is from. A figure with an available detail view links to it;
+ * otherwise the value stands on its own. Named by the label, the value and the status.
  */
 function Tile({ area, href }: { area: Area; href: string | null }) {
   const figure = area.figure!;
@@ -41,9 +41,11 @@ function Tile({ area, href }: { area: Area; href: string | null }) {
       value={figure.value ?? ''}
       tone={tone?.variant}
       line={[tone?.word, figure.comparison].filter(Boolean).join(DOT)}
-      foot={area.title}
+      foot={href ? area.title : `${area.title}${DOT}Ingen tillgänglig detaljvy`}
       href={href}
-      name={[`${figure.label} ${figure.value ?? ''}`.trim(), tone?.word].filter(Boolean).join(', ')}
+      name={[`${figure.label} ${figure.value ?? ''}`.trim(), tone?.word, !href && 'Ingen tillgänglig detaljvy']
+        .filter(Boolean)
+        .join(', ')}
     />
   );
 }
@@ -80,13 +82,7 @@ export function Lage({ areas, loading, unitLabel, unitId, tileHref }: Props) {
         <FigureRow>
           {loading
             ? Array.from({ length: LAGE_ON_HEM }, (_, i) => <FigureTileSkeleton key={i} index={i} />)
-            : shown.map(a => (
-                <Tile
-                  key={a.connector + ':' + a.id}
-                  area={a}
-                  href={a.figure!.opens ? tileHref(a.figure!.opens.capability, a.figure!.opens.title) : unitHref}
-                />
-              ))}
+            : shown.map(a => <Tile key={a.connector + ':' + a.id} area={a} href={tileHref(a)} />)}
         </FigureRow>
       )}
     </VStack>

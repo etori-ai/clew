@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { View, ViewEntry } from '@clew/contracts';
 import {
   declaredPage,
+  figureHref,
   lensesOpening,
   openedAsPage,
   opensAsPage,
@@ -27,6 +28,13 @@ const views: ViewEntry[] = [
 ];
 
 describe('every view has an address: its own page (D116)', () => {
+  test('a figure opens an offered view and keeps the number without a link when the view is absent', () => {
+    const opens = { capability: 'incidents.deviations', title: 'Avvikelser och tillbud' };
+    const figure = { label: 'Öppna tillbud', value: '4', tone: 'warn' as const, opens };
+    expect(figureHref(figure, { views }, '/')).toBe(viewPageHref(opens, '/'));
+    expect(figureHref(figure, { views: [] }, '/')).toBeNull();
+    expect(figureHref({ label: figure.label, tone: figure.tone }, { views }, '/')).toBeNull();
+  });
   test('the page carries the input, the name it was opened under and the way back', () => {
     expect(viewPageHref({ capability: 'talks.talks' })).toBe('/tools/talks.talks');
     expect(

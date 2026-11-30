@@ -58,16 +58,7 @@ import { whenWord } from '../../when-word';
 import { QUEUED_LINE, silentLine, useSilentSources } from '../shell/silent-sources';
 import type { Marks } from '../../marks';
 import { reviewHref } from '../../review-address';
-import {
-  approvedOf,
-  begun,
-  leftOf,
-  nextStep,
-  reviewLeftFor,
-  reviewRows,
-  selectionAfterReview,
-  useReviewDraft,
-} from '../../review-session';
+import { begun, nextStep, reviewLeftFor, reviewRows, useReviewDraft } from '../../review-session';
 import { entityHref } from '../../person-address';
 import { isWebAddress } from '../../web-address';
 
@@ -620,30 +611,18 @@ export function useThreadActions({ thread, onChange }: ActionProps) {
     lastStatus.current = status;
     announce(said ?? thread.receipt?.headline ?? 'Åtgärden är kontrollerad.');
   }, [status, settling, announce, thread.receipt?.headline]);
-  // The card starts from the rows the connector marked, with a review begun on its page laid over them
-  // (`review-session.ts`): a row chosen for approval is ticked, a row left behind is not, and a row the review has not
-  // judged keeps the tick it had, so a review opened and left again changes nothing (the product owner, 2026-11-11). A
-  // change to the thread starts it over. Back from the review, the item gives the focus to the control that led there
-  // (`reviewLeftFor`, read as the item is drawn).
-  const [draft] = useReviewDraft(reviewedAction(thread) ? thread : undefined);
-  const withDraft = () => {
-    const eligible = reviewRows(thread);
-    return selectionAfterReview(
-      thread.items.filter(i => i.selected).map(i => i.ref),
-      {
-        approved: approvedOf(draft, eligible),
-        left: leftOf(draft, eligible),
-      },
-    );
-  };
-  const [selected, setSelected] = useState<string[]>(withDraft);
+  // The source may suggest rows for a bulk action. An individual review keeps its own decisions.
+  const reviewed = reviewedAction(thread);
+  const [draft] = useReviewDraft(reviewed ? thread : undefined);
+  const sourceSelection = () => thread.items.filter(i => i.selected).map(i => i.ref);
+  const [selected, setSelected] = useState<string[]>(sourceSelection);
   const [returned] = useState(() => reviewLeftFor(thread.id));
   const version = cardDecisionVersion(thread);
   const seededAt = useRef(version);
   useEffect(() => {
     if (seededAt.current === version) return;
     seededAt.current = version;
-    setSelected(withDraft());
+    setSelected(sourceSelection());
   }, [version]);
   const client = useQueryClient();
   const leave = useLeaveWithUndo(apply);
@@ -670,7 +649,6 @@ export function useThreadActions({ thread, onChange }: ActionProps) {
     });
   }, [request]);
   // A card whose next step is a review (D70): "Granska N" leads to the review's page, which sends once with the approved refs (D73).
-  const reviewed = reviewedAction(thread);
   // The card leaves at once (D64); the toast with Ångra confirms when the server has it.
   const dismiss = () =>
     run(

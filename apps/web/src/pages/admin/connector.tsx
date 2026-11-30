@@ -244,7 +244,7 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
       </AdminShell>
     );
   const s = statusOf(c);
-  const unhealthy = c.state === 'enabled' && !c.bundled && c.health.status !== 'ok';
+  const unhealthy = c.state === 'enabled' && !c.bundled && c.health.status !== 'ok' && c.health.status !== 'untested';
   const panel = (t: TabId) => `panel-${t}`;
   const capRows: CapRow[] = c.capabilities.map(x => ({ name: x.name, c: x }));
   // The views that can be tools in the menu (D40), each with the row it would be.
@@ -521,8 +521,12 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
                     </MetadataListItem>
                     <MetadataListItem label="Hälsa">
                       {healthLabel[c.health.status]}
-                      {c.bundled ? '' : '\u00a0· '}
-                      {!c.bundled && <Timestamp value={c.health.at} format="auto" />}
+                      {!c.bundled && c.health.status !== 'untested' && (
+                        <>
+                          {' '}
+                          · <Timestamp value={c.health.at} format="auto" />
+                        </>
+                      )}
                     </MetadataListItem>
                     <MetadataListItem label="Protokoll">{c.protocol ? `Version ${c.protocol}` : '–'}</MetadataListItem>
                     {c.manifestAt && (

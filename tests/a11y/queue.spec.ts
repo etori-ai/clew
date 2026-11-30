@@ -86,6 +86,12 @@ test.describe('Att göra: the piles', () => {
     await open(page, '/todo');
     await expect(page.getByRole('link', { name: 'Behöver dig: 3 ärenden', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: /^Försenade: 1\b/ })).toBeVisible();
+    for (const viewport of [wide, narrow]) {
+      await page.setViewportSize(viewport);
+      const late = page.locator('#work-2026-11-03');
+      await expect(late.getByText('Försenad', { exact: true })).toBeVisible();
+      await expect(page.locator('#work-2026-11-04').getByText('Försenad', { exact: true })).toHaveCount(0);
+    }
   });
 
   test('a failed first read cannot report zero work', async ({ page, api: _ }) => {
@@ -656,7 +662,7 @@ test.describe('Att göra on a phone: the queue is a list', () => {
 test.describe('Att göra: a notice in the reading pane', () => {
   test.use({ viewport: wide });
 
-  test('the notice leads with its text and its link out; the receipt stays among the buttons and is reached from the text; no row repeats the title', async ({
+  test('the notice leads with its text and its link out; the receipt follows the supporting document; no row repeats the title', async ({
     page,
     api,
   }) => {
@@ -671,8 +677,7 @@ test.describe('Att göra: a notice in the reading pane', () => {
     // Drawn once, after the text, not among the buttons too.
     await expect(whole).toHaveCount(1);
     const y = async (l: import('@playwright/test').Locator) => (await l.boundingBox())!.y;
-    const first = item.getByText(NOTICE_TEXT[0]!, { exact: true });
-    expect(await y(first)).toBeGreaterThan(await y(ack));
+    expect(await y(ack)).toBeGreaterThan(await y(whole));
     expect(await y(whole)).toBeGreaterThan(await y(item.getByText(NOTICE_TEXT.at(-1)!, { exact: true })));
     expect(await y(why)).toBeGreaterThan(await y(whole));
     await why.getByRole('button', { name: 'Varför ser jag detta?' }).click();
@@ -680,16 +685,12 @@ test.describe('Att göra: a notice in the reading pane', () => {
     await expect(why).not.toContainText(NOTICE_TEXT[1]!);
     await expect(item.getByRole('heading', { name: 'Rader' })).toHaveCount(0);
     await expectNoAxeViolations(page);
-    // The keyboard goes from the receipt to the link out after the text, and from there back to the receipt.
-    await ack.focus();
-    let steps = 0;
-    while (steps < 10 && !(await whole.evaluate(el => el === document.activeElement))) {
-      await page.keyboard.press('Tab');
-      steps++;
-    }
-    await expect(whole).toBeFocused();
-    for (let i = 0; i < steps; i++) await page.keyboard.press('Shift+Tab');
+    // The source document and its receipt are consecutive in reading and keyboard order.
+    await whole.focus();
+    await page.keyboard.press('Tab');
     await expect(ack).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(whole).toBeFocused();
     // An item that is not a notice says its own words under Varför ser jag detta?, where no sentence of it stands without
     // a heading (D126 item 13), and keeps its rows above it; its link out to the source is under ⋯, marked as leaving Clew.
     await open(page, '/todo?item=fakturor');

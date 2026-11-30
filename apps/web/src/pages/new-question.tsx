@@ -13,6 +13,7 @@ import {
   List,
   ListItem,
   Text,
+  useMediaQuery,
   VStack,
 } from '@clew/ui';
 import type { Thread } from '@clew/contracts';
@@ -24,6 +25,7 @@ import { whenWord } from '../when-word';
 import { assistantHref } from '../conversation-about';
 import { Composer } from '../components/conversation/composer';
 import { titled, useConversation } from '../components/conversation/conversation-context';
+import { mobileQuery } from '../media';
 import { InstallationLogo } from '../components/shell/shell';
 import { PageFrame, type EntryStyle } from '../components/shell/page-frame';
 
@@ -43,6 +45,7 @@ const EMPTY_THREADS: Thread[] = [];
 export function NewQuestionPage({ greeting, entry }: { greeting: string; entry: EntryStyle }) {
   const talk = useConversation();
   const logo = useBranding().logo;
+  const mobile = useMediaQuery(mobileQuery);
   usePageTitle('Ny fråga');
   // The page is for asking: the box has the focus when it opens.
   useEffect(() => {
@@ -55,10 +58,16 @@ export function NewQuestionPage({ greeting, entry }: { greeting: string; entry: 
         <VStack gap={10} width="100%" maxWidth={720} hAlign="stretch" paddingBlock={6}>
           <VStack gap={3} hAlign="center">
             {logo && <InstallationLogo logo={logo} height={44} decorative />}
-            <Heading level={1} type="display-2" tabIndex={-1} id="ny-fraga">
+            <Heading
+              level={1}
+              {...(mobile ? {} : { type: 'display-2' as const })}
+              justify="center"
+              tabIndex={-1}
+              id="ny-fraga"
+            >
               {greeting}
             </Heading>
-            <Text type="large" color="secondary">
+            <Text type={mobile ? 'body' : 'large'} color="secondary">
               Vad vill du ha hjälp med?
             </Text>
           </VStack>

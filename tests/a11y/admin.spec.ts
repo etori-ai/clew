@@ -46,6 +46,19 @@ const routes = [
 ] as const;
 
 test.describe('administration', () => {
+  test('an untested connector has no check time alongside a connector with measured health', async ({ page, api }) => {
+    api.admin = true;
+    const draft = api.connectors.find(c => c.id === 'hello')!;
+    draft.state = 'draft';
+    draft.health = { status: 'untested', at: new Date(0).toISOString() };
+    await open(page, '/admin/connectors');
+    const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: draft.source, exact: true }) });
+    await expect(row).toContainText('Inte kontrollerad');
+    await expect(row).not.toContainText('1970');
+    const checked = page.getByRole('row').filter({ hasText: 'Ekonomisystemet' });
+    await expect(checked.locator('time')).toHaveCount(1);
+  });
+
   for (const [layout, viewport] of [
     ['desktop', desktop],
     ['phone', phone],

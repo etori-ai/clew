@@ -12,7 +12,7 @@ import { connectorOf } from '../linked-accounts';
 import { NeedsAccountNotice, useAccounts } from '../components/accounts/account-lines';
 import { usePageTitle } from '../page-title';
 import { insideClew, originOf, toolOf } from '../person-address';
-import { opensAsPage, viewOpenHref } from '../view-address';
+import { offersView, opensAsPage, viewOpenHref } from '../view-address';
 import { calendarEntryHref } from '../panel-address';
 import { useShownForTheWayBack } from '../way-back';
 import { Shell, shortQuery } from '../components/shell/shell';
@@ -118,7 +118,7 @@ export function ToolPage({ user, admin = false }: { user: SessionUser; admin?: b
   // that is neither is not theirs, or does not exist, and the two are the same page.
   const entry = menu?.find(e => e.capability === capability) ?? null;
   const known = views?.find(v => v.capability === capability) ?? null;
-  const unlisted = areasQ.data !== undefined && !entry && !known && views !== undefined;
+  const unlisted = areasQ.data !== undefined && !entry && !offersView(views, capability);
   // What the view is read with: the address's input, and what is typed into its search field, which no address holds.
   const viewInput = useViewInput(capability);
   const inputJson = viewInput.inputJson;
@@ -326,7 +326,9 @@ export function ToolPage({ user, admin = false }: { user: SessionUser; admin?: b
               headingLevel={1}
               title="Verktyget finns inte"
               description="Det är inte påslaget för dig, eller så har adressen ändrats."
-              actions={<Button label="Till startsidan" href="/" />}
+              actions={
+                back ? <Button label={back.label} href={back.href} /> : <Button label="Till startsidan" href="/" />
+              }
             />
           ) : (
             <>
