@@ -2,8 +2,8 @@
 
 The measures Clew's pages are held to, and the one place each of them is set. Clew's look and layout follow the
 startsidan prototype ([D130](../decisions/D130-clews-look-and-layout-are-the-startsidan-prototypes-built-with-astryx.md));
-the numbers below were read in the running prototype (`startsidan-prototype/apps/portal`, 1440 px wide) on 2026-11-18
-and are what a new or changed page is compared with. Exact pixels are not the aim. Nothing on a page should catch the
+the initial measures were read in the running prototype (`startsidan-prototype/apps/portal`, 1440 px wide) on 2026-11-18
+and the table includes later changes to those measures. Exact pixels are not the aim. Nothing on a page should catch the
 eye: an edge that does not line up with the heading over it, a row tighter than its neighbours, a title with no air.
 
 ## Where a measure lives
@@ -26,7 +26,7 @@ Spacing is written in Astryx's steps (`gap={6}` is 24 px).
 
 | What | Measure | Set in |
 |---|---|---|
-| The shell's column | 1280 px at most, centred, 32 px at each side; the header's rows stand on the same lines | `SHELL_WIDTH` in `shell.tsx`, `PageFrame` |
+| The shell's column | 1600 px at most, centred, with 32 px gutters. The header rows align with the page content | `SHELL_WIDTH` in `shell.tsx`, `PageFrame` |
 | Over a title: the trail or the way back | 12 px to the title. A page of the row "Mina sidor" itself has neither: the row marks it (D130 item 17 as amended 2026-11-21) | `PageFrame`, `RowPage` in `shell.tsx` |
 | Tabs on a title's line | Att göra's piles, 24 px after the title, from 1025 px of window; under the title below that and on a phone (D130 item 19 as amended 2026-11-21) | `PageFrame` (`tabsOnLine`) |
 | Page title | 32 px, 800; 24 px below `md` | `theme.ts` |

@@ -71,8 +71,7 @@ import { lageUnit, unitsLine, workUnit } from '../user-units';
 
 /** How many work items Hem shows under "Behöver dig" (board Hem): the most urgent; every one is in Att göra. */
 const ON_HEM = 4;
-/** The board's narrow column (D130), as wide as the reference's, and the window width under which the board is one column. */
-const SIDE_COLUMN = 360;
+/** At this width and below, the board's two columns stack (D130). */
 const stackedBoardQuery = '(max-width: 1180px)';
 /** Hem's address, the way back from every page Hem leads to (D116). */
 const HEM = '/';
@@ -425,7 +424,7 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
               <MyCommitments />
             </VStack>
           </StackItem>
-          <VStack gap={CARD_GAP} width={SIDE_COLUMN}>
+          <VStack gap={CARD_GAP} width="clamp(360px, 28%, 400px)">
             {dayBlock}
             <NewsBlock hrefFor={pageHref} />
           </VStack>
