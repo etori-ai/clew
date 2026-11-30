@@ -27,7 +27,7 @@ export type Row = Record<string, unknown>;
 export type CountedKind = Exclude<EntityCard['kind'], 'fyi'>;
 /** How one source answered for the page: its rows by key, or why there are none. `pending` is still on its way. */
 export type Answer =
-  | { status: 'ok'; rows: Map<string, Row>; heading?: string; note?: string; all: Row[] }
+  | { status: 'ok'; rows: Map<string, Row>; heading?: string; note?: string }
   | { status: 'unavailable' | 'timeout' | 'failed' | 'pending' };
 /** A source that did not answer, by the name the person knows it by. */
 export interface Silent {
@@ -54,7 +54,6 @@ export function answerOf(rows: EntityRows | undefined, failed: boolean): Answer 
   return {
     status: 'ok',
     rows: new Map(rows.rows.map(row => [keyOf(row.key), row])),
-    all: rows.rows,
     ...(rows.heading ? { heading: rows.heading } : {}),
     ...(rows.note ? { note: rows.note } : {}),
   };
@@ -116,24 +115,25 @@ export function byNeed(entities: EntityRef[], lens: EntitySource, answer: Answer
     .map(x => x.e);
 }
 
-/**
- * What a lens holds that needs the reader, for its row in the Visa menu: how many rows have a field the lens draws toned
- * `warn` or `alert`, and the strongest tone among them. Null when none does or the lens has not answered.
- */
-export function lensNeed(
-  lens: EntitySource,
-  answer: Answer | undefined,
-): { count: number; tone: 'warn' | 'alert' } | null {
+/** Source rows for distinct people in this register and how many carry a warning or alert. */
+export function lensSummary(lens: EntitySource, answer: Answer | undefined, groups: EntityList['groups']) {
   if (answer?.status !== 'ok') return null;
   const fields = lensMarks(lens.view);
-  let count = 0,
-    alert = false;
-  for (const row of answer.all) {
+  const people = new Map(groups.flatMap(g => g.entities.map(person => [person.key, person] as const)));
+  const rows: Row[] = [];
+  let marked = 0;
+  let tone: 'warn' | 'alert' | null = null;
+  for (const person of people.values()) {
+    const row = rowOf(answer, person.sourceKey);
+    if (!row) continue;
+    rows.push(row);
     const need = needOf(fields, row);
-    if (need) count++;
-    if (need === 'alert') alert = true;
+    if (need) {
+      marked++;
+      if (tone !== 'alert') tone = need;
+    }
   }
-  return count ? { count, tone: alert ? 'alert' : 'warn' } : null;
+  return { rows, marked, tone };
 }
 
 /** A status word as it reads inside a sentence: "Hållet" becomes "hållet". */

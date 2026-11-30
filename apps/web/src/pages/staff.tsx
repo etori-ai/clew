@@ -27,7 +27,7 @@ import { fromCardsBeside, fromPersonBeside, insideClew, overlayRedirect, sourceT
 import { peopleReadHref } from '../view-address';
 import {
   answerOf,
-  lensNeed,
+  lensSummary,
   peopleCount,
   silentOf,
   sourcesRead,
@@ -102,13 +102,15 @@ export function PeopleReadRoute({ user, children }: { user: SessionUser; childre
 function matching(list: EntityList, words: string): EntityList['groups'] {
   const terms = words.toLocaleLowerCase('sv-SE').split(/\s+/).filter(Boolean);
   if (!terms.length) return list.groups;
-  return list.groups.map(g => ({
+  const groups = list.groups.map(g => ({
     ...g,
     entities: g.entities.filter(e => {
       const name = e.name.toLocaleLowerCase('sv-SE');
       return terms.every(t => name.includes(t));
     }),
   }));
+  // A single unit keeps the card that owns the search field and its empty state.
+  return groups.length === 1 ? groups : groups.filter(g => g.entities.length > 0);
 }
 
 /**
@@ -171,25 +173,30 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
   const lensAnswer = lens ? answers.get(lens.capability) : undefined;
   const lensSilent = !!lens && lensAnswer?.status !== 'ok' && lensAnswer?.status !== 'pending';
   const silentLine = <SilentSources silent={silent} retrying={retrying} onRetry={retry} />;
+  const summaries = new Map(
+    list?.lenses.map(l => [l.capability, lensSummary(l, answers.get(l.capability), list.groups)]),
+  );
   const badges = new Map(
     (list?.lenses ?? []).map(l => [
       l.capability,
-      <LensBadge key={l.capability} lens={l} answer={answers.get(l.capability)} />,
+      <LensBadge key={l.capability} summary={summaries.get(l.capability)} />,
     ]),
   );
-  const single = groups.length === 1;
+  const single = list?.groups.length === 1;
+  const searching = !!words.trim();
   // A lens's own line (artboard B): its heading, its note, its counts and its source, before its table.
-  const lensLine = lens
-    ? [
-        lensAnswer?.status === 'ok' ? lensAnswer.heading : undefined,
-        lensAnswer?.status === 'ok' ? lensAnswer.note : undefined,
-        lensAnswer?.status === 'ok' ? valueCounts(lens.view, lensAnswer.all) : undefined,
-        // Clew's own domain is named as Clew (artboard B), any other source by its name.
-        lens.own ? 'Clew' : lens.source,
-      ]
-        .filter(Boolean)
-        .join(' · ')
-    : '';
+  const lensLine =
+    lens && !searching
+      ? [
+          lensAnswer?.status === 'ok' ? lensAnswer.heading : undefined,
+          lensAnswer?.status === 'ok' ? lensAnswer.note : undefined,
+          lensAnswer?.status === 'ok' ? valueCounts(lens.view, summaries.get(lens.capability)?.rows ?? []) : undefined,
+          // Clew's own domain is named as Clew (artboard B), any other source by its name.
+          lens.own ? 'Clew' : lens.source,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : '';
   // What the assistant beside the tab is about (D141 rule 4): under a lens its source, read through its overviews, with
   // the lens beside the conversation it opens as (`?lens=`); on Medarbetare the people and the columns' sources.
   const views = useQuery(areasQuery).data?.views;
@@ -245,9 +252,9 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
     />
   );
   // The unit's key figures over the register (D130 item 16), as the reference opens Personal: how many people it
-  // lists, and for each lens how many of them need the reader, in that need's colour, leading to the lens.
+  // lists, and the source coverage and marked people for each lens.
   const figures =
-    list && !lens && total > 0 ? (
+    list && !lens && !searching && total > 0 ? (
       <FigureRow>
         <KeyFigure
           label="Medarbetare"
@@ -257,20 +264,23 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
           foot={list.groups.length === 1 ? list.groups[0]!.label : `${list.groups.length} enheter`}
         />
         {list.lenses.map(l => {
-          const answer = answers.get(l.capability);
-          if (answer?.status !== 'ok') return null;
-          const need = lensNeed(l, answer);
-          const n = need?.count ?? 0;
+          const summary = summaries.get(l.capability);
+          if (!summary) return null;
+          const covered = summary.rows.length;
+          const coverage = `Uppgifter för ${covered} av ${total}`;
+          const measure = 'Med varningsmarkering';
           return (
             <KeyFigure
               key={l.capability}
               label={l.title}
-              value={String(n)}
-              tone={need ? (need.tone === 'alert' ? 'error' : 'warning') : undefined}
-              line={n ? 'behöver dig' : 'Ingen behöver dig'}
-              foot={l.own ? 'Clew' : l.source}
+              value={covered ? String(summary.marked) : '–'}
+              tone={summary.tone === 'alert' ? 'error' : summary.tone === 'warn' ? 'warning' : undefined}
+              line={measure}
+              foot={`${coverage} · ${l.own ? 'Clew' : l.source}`}
               href={lensHref(l.capability)}
-              name={`${l.title}: ${n} medarbetare behöver dig`}
+              name={[l.title, covered && `${summary.marked} med varningsmarkering`, coverage]
+                .filter(Boolean)
+                .join(', ')}
             />
           );
         })}

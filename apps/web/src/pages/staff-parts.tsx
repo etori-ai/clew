@@ -47,7 +47,7 @@ import {
   byNeed,
   cardLinkTexts,
   columnValue,
-  lensNeed,
+  type lensSummary,
   marksFor,
   peopleLine,
   rowOf,
@@ -583,13 +583,12 @@ export function SilentSources({
 }
 
 /** What a lens's tab carries (the Visa menu's count before D126): how many of its rows need the reader, in their tone. */
-export function LensBadge({ lens, answer }: { lens: EntitySource; answer: Answer | undefined }) {
-  const need = lensNeed(lens, answer);
-  if (!need) return null;
+export function LensBadge({ summary }: { summary: ReturnType<typeof lensSummary> | undefined }) {
+  if (!summary?.tone) return null;
   return (
     <HStack gap={0} vAlign="center">
-      <Badge variant={badgeVariant(need.tone)} label={need.count} />
-      <VisuallyHidden> medarbetare behöver dig</VisuallyHidden>
+      <Badge variant={badgeVariant(summary.tone)} label={summary.marked} />
+      <VisuallyHidden> med varningsmarkering</VisuallyHidden>
     </HStack>
   );
 }
@@ -646,7 +645,7 @@ export function PersonalFrame({
   subject: PageSubject | null;
   /** The page's own controls at the end of the title's line. */
   end?: ReactNode;
-  /** What a lens's tab carries beside its name: how many need the reader (`lensNeed`), where the page knows it. */
+  /** What a lens's tab carries beside its name: how many have a warning or alert, where the page knows it. */
   badges?: ReadonlyMap<string, ReactNode>;
   /** What the content is named while it scrolls. */
   label: string;
