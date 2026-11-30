@@ -179,6 +179,8 @@ test.describe('Personal', () => {
       await open(page, '/staff');
       const search = page.getByRole('searchbox', { name: 'Sök medarbetare' });
       await search.fill('karin');
+      await expect(page.getByText('Ingen medarbetare på enheten', { exact: true })).toHaveCount(0);
+      await expect(search).toBeFocused();
       // The words are a person's name: they stay with the page, never in its address, which access logs and the
       // browser's history keep, nor in the way back the person's page is given (D100 item 5; WD-M4).
       await expect(page.getByRole('row')).toHaveCount(2);
@@ -221,10 +223,9 @@ test.describe('Personal', () => {
       await open(page, '/staff');
       await expect(page.getByText('2 enheter · 5 medarbetare', { exact: true })).toBeVisible();
       await expect(page.getByRole('group', { name: 'Medarbetare 5', exact: true })).toBeVisible();
-      await expect(page.getByRole('link', { name: 'Uppföljningar: 1 medarbetare behöver dig' })).toHaveAttribute(
-        'href',
-        '/staff?show=followup.meetings',
-      );
+      await expect(
+        page.getByRole('link', { name: /Uppföljningar, 1 med varningsmarkering, Uppgifter för \d av 5/ }),
+      ).toHaveAttribute('href', '/staff?show=followup.meetings');
     });
 
     test("the row's menu is named for the person and grouped by source, and its talk leads to the person's talk tab", async ({

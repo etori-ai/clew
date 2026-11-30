@@ -1,4 +1,12 @@
-import { answersWithRows, type Thread, type ThreadAction, type View, type ViewEntry } from '@clew/contracts';
+import {
+  answersWithRows,
+  type Area,
+  type MenuEntry,
+  type Thread,
+  type ThreadAction,
+  type View,
+  type ViewEntry,
+} from '@clew/contracts';
 import { withView, withoutView } from './panel-address';
 import { personPageHref, wayBack } from './person-address';
 
@@ -42,6 +50,27 @@ export function viewPageHref(view: ViewTarget, from?: string | null): string {
   if (back) q.set('from', back);
   return address(`/tools/${encodeURIComponent(view.capability)}`, q);
 }
+/** A view advertised by the person's catalogue, as checked on its destination page.
+ * Older area responses without a views list defer the decision to the protected read.
+ */
+export function offersView(views: readonly ViewEntry[] | undefined, capability: string) {
+  return views === undefined || views.some(view => view.capability === capability);
+}
+
+/** The drill-down for a figure, using the same catalogue and address from both Start and the unit page. */
+export function figureHref(
+  figure: Area['figure'],
+  catalogue: { menu?: MenuEntry[]; views?: ViewEntry[] } | undefined,
+  from: string,
+) {
+  const opens = figure?.opens;
+  if (!opens || !catalogue) return null;
+  if (catalogue.menu?.some(entry => entry.capability === opens.capability))
+    return viewPageHref({ capability: opens.capability });
+  if (!offersView(catalogue.views, opens.capability)) return null;
+  return declaredPage(catalogue.views, opens.capability) ?? viewPageHref(opens, from);
+}
+
 /**
  * The view's page read with another input (its own search field or choice): the name and the way back stay, and what
  * the panel held beside it lets go, as a new search shows other rows.

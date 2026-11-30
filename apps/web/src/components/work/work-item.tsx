@@ -36,6 +36,7 @@ import { executionStatus } from '../../execution-status';
 import { useMarks } from '../../marks';
 import { shortQuery } from '../../media';
 import { readOf, withoutRead } from '../../panel-address';
+import { decisionWord, reviewRows } from '../../review-session';
 import { documentHref, reviewHref } from '../../review-address';
 import { entityHref } from '../../person-address';
 import { useSubjectNames } from '../../subject-names';
@@ -158,7 +159,9 @@ function Why({ thread, item }: { thread: Thread; item: ItemState }) {
   // The summary of an item with nothing to decide is its notice under the title, and is not said again here.
   const noticed = item.actions.status.noDecision && !!item.actions.status.notice;
   const summary =
-    !item.notice && !noticed && thread.summary && thread.summary !== thread.trigger.reason ? thread.summary : null;
+    !item.actions.reviewed && !item.notice && !noticed && thread.summary && thread.summary !== thread.trigger.reason
+      ? thread.summary
+      : null;
   return (
     <VStack gap={3}>
       <Text as="p">
@@ -183,6 +186,12 @@ function NoticeText({ item }: { item: ItemState }) {
           {p}
         </Text>
       ))}
+      {!notice.paragraphs.length && <Text as="p">Källan har inte skickat någon meddelandetext.</Text>}
+      {!out && (
+        <Text as="p" type="supporting">
+          Källan har inte skickat någon länk till ytterligare underlag.
+        </Text>
+      )}
       {out && (
         <HStack>
           <Button
@@ -235,10 +244,8 @@ function RowName({
 }
 
 /**
- * The rows as the item has them before a decision (board Ärende's list in a card): Astryx's checkbox list where the rows
- * are chosen for the item's action (`selectable`, `selected`, `usesItems`), with how many are chosen, a review begun on
- * its page laid over the ticks; a plain list where they are not. A row that names a person or a unit links to them (D97
- * item 6); a row with a document leads to it.
+ * Individual review rows open the document and report the decisions kept in the draft. Only bulk actions have
+ * selectable rows; the source's matching information is shown as the source wrote it.
  */
 function Rows({ thread, item }: { thread: Thread; item: ItemState }) {
   const conversation = useConversation();
@@ -250,11 +257,14 @@ function Rows({ thread, item }: { thread: Thread; item: ItemState }) {
     ) : (
       <Text type="supporting">{detail}</Text>
     );
-  const choosable = thread.items.filter(i => i.selectable).length;
-  return selectable ? (
+  const eligible = reviewRows(thread);
+  const { reviewed, draft } = item.actions;
+  const bulk =
+    selectable && (!reviewed || thread.actions.some(a => a !== reviewed && a.kind === 'execute' && a.usesItems));
+  const rows = bulk ? (
     <VStack gap={2}>
       <Text type="supporting" color="secondary" hasTabularNumbers>
-        {`${selected.length} av ${choosable} valda`}
+        {`${selected.length} av ${eligible.length} valda`}
       </Text>
       <Card padding={0}>
         <CheckboxList
@@ -286,6 +296,11 @@ function Rows({ thread, item }: { thread: Thread; item: ItemState }) {
           <ListItem
             key={i.ref}
             isSelected={conversation.chipped.includes(i.ref)}
+            endContent={
+              reviewed && open && draft.decisions[i.ref] ? (
+                <Text type="supporting">{decisionWord[draft.decisions[i.ref]!]}</Text>
+              ) : undefined
+            }
             {...(item.documents ? { startContent: <Icon icon={DocumentTextIcon} color="secondary" /> } : {})}
             label={<RowName thread={thread} item={item} row={i} />}
             description={describe(i.ref, i.detail)}
@@ -293,6 +308,19 @@ function Rows({ thread, item }: { thread: Thread; item: ItemState }) {
         ))}
       </List>
     </Card>
+  );
+  if (!reviewed) return rows;
+  const judged = eligible.filter(row => draft.decisions[row.ref]).length;
+  return (
+    <VStack gap={2}>
+      {thread.summary && <Text as="p">{thread.summary}</Text>}
+      {open && (
+        <Text type="supporting" color="secondary" hasTabularNumbers>
+          {judged} av {eligible.length} granskade
+        </Text>
+      )}
+      {rows}
+    </VStack>
   );
 }
 
@@ -534,6 +562,7 @@ function Read({
   level,
   idBase,
   facts,
+  noticeActions,
   gap = 6,
   named,
 }: {
@@ -544,6 +573,7 @@ function Read({
   idBase: string;
   /** The facts, where they stand in the read's flow (the pane, a narrow page): the first section. */
   facts?: ReactNode;
+  noticeActions?: ReactNode;
   /** The space between the sections: the pane's step (board StatusPanel), or the page's wider one (board Ärende). */
   gap?: 6 | 8;
   /**
@@ -573,12 +603,13 @@ function Read({
         </ItemSection>
       ),
     });
-  if (item.notice && (item.notice.paragraphs.length || item.notice.out))
+  if (item.notice)
     sections.push({
       key: 'notice',
       draw: d => (
         <ItemSection divided={d} of={of} id={id('notice')} title="Meddelandet" level={level}>
           <NoticeText item={item} />
+          {noticeActions}
         </ItemSection>
       ),
     });
@@ -720,6 +751,18 @@ export function WorkItem({
   const item = useWorkItem(thread, onChange);
   const pinnedHead = place === 'pane' && !short;
   const inset = place === 'pane' ? 6 : 0;
+  const actions = (
+    <ActionRow
+      thread={thread}
+      actions={item.actions}
+      readHref={item.readHref}
+      omit={item.omit}
+      ask={ask}
+      titleRef={item.title}
+      reviewShown={item.rowsShown}
+      beside={place === 'pane'}
+    />
+  );
   const head = (
     <VStack gap={4}>
       <HStack gap={3} vAlign="start">
@@ -756,16 +799,7 @@ export function WorkItem({
           </HStack>
         )}
       </HStack>
-      <ActionRow
-        thread={thread}
-        actions={item.actions}
-        readHref={item.readHref}
-        omit={item.omit}
-        ask={ask}
-        titleRef={item.title}
-        reviewShown={item.rowsShown}
-        beside={place === 'pane'}
-      />
+      {!item.notice && actions}
       <Notes thread={thread} item={item} status={item.actions.status} />
     </VStack>
   );
@@ -775,6 +809,7 @@ export function WorkItem({
       item={item}
       level={headingLevel + 1}
       idBase={idBase}
+      noticeActions={actions}
       named={place === 'answer'}
       facts={<Facts thread={thread} item={item} columns={2} />}
     />
@@ -843,6 +878,16 @@ export function WorkItemPage({
     const frame = requestAnimationFrame(() => item.title.current?.focus());
     return () => cancelAnimationFrame(frame);
   }, [thread.id]);
+  const actions = (
+    <ActionRow
+      thread={thread}
+      actions={item.actions}
+      readHref={item.readHref}
+      omit={item.omit}
+      titleRef={item.title}
+      reviewShown={item.rowsShown}
+    />
+  );
   const day = today();
   // The one page frame (D126): the way back with the source beside it, the title with when it is due, the buttons or
   // the notice directly under it, the read in the column and the facts in the end panel; at 1024 px and below, and while
@@ -861,14 +906,7 @@ export function WorkItemPage({
       status={dueBadge(thread, day, item.actions.status)}
       below={
         <VStack gap={4}>
-          <ActionRow
-            thread={thread}
-            actions={item.actions}
-            readHref={item.readHref}
-            omit={item.omit}
-            titleRef={item.title}
-            reviewShown={item.rowsShown}
-          />
+          {!item.notice && actions}
           <Notes thread={thread} item={item} status={item.actions.status} />
         </VStack>
       }
@@ -893,6 +931,7 @@ export function WorkItemPage({
             level={2}
             gap={8}
             idBase="item"
+            noticeActions={actions}
             facts={inColumn ? <Facts thread={thread} item={item} columns="multi" /> : undefined}
           />
         )}

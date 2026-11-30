@@ -3,7 +3,6 @@ import { Button, Card, Heading, HStack, Text, VStack } from '@clew/ui';
 import { DOT } from '../../dot';
 import { executionStatus } from '../../execution-status';
 import { receiptAction } from '../../work-items';
-import { useCardAction } from '../work/card';
 import { publishedDay } from './news';
 
 /**
@@ -12,36 +11,13 @@ import { publishedDay } from './news';
  */
 export const focusOf = (needsYou: readonly Thread[]): Thread | undefined => needsYou.find(t => !!receiptAction(t));
 
-/**
- * Fokusnyhet (D112, amended 2026-11-11, board Hem10): one callout between the box and the blocks, the open work item
- * that asks for the person's read receipt. It says what was published, by whom (the source), when, and that a receipt is
- * required, with "Läs", which leads to the item's page as every row on Hem does (`href`, D126 rule 1), and the item's
- * own receipt action as its button, through the one action path (a dialog only when the
- * action asks something, else one press). It stays until the receipt is given; the receipt's arrival is said by Hem's
- * receipt notice, and for the moment the item keeps its place the callout says the source's answer instead of its
- * buttons. Drawn as the reference draws its focus news (D130 item 13): a card in the theme's blue tint.
- */
-export function FocusNews({
-  thread,
-  href,
-  onChange,
-}: {
-  thread: Thread;
-  /** Where "Läs" leads: the item's own page, with the page the callout is on as the way back. */
-  href: string;
-  onChange: (thread: Thread) => void;
-}) {
-  const { perform, settling, pressed, error, confirmation, dialog } = useCardAction({ thread, onChange });
+/** Read a focus notice on its item page, where its text, supporting link and receipt are kept together. */
+export function FocusNews({ thread, href }: { thread: Thread; href: string }) {
   const action = receiptAction(thread);
   if (!action?.acknowledgement) return null;
-  const waiting = executionStatus(thread.execution);
-  const answered = thread.receipt?.headline;
   const published = publishedDay(action.acknowledgement.publishedAt);
-  const waits = waiting && !(settling && pressed === action.id);
-  // Under the headline: the source's answer once the receipt is given, what the action waits on while it does, else who
-  // published it and that a receipt is asked for.
-  const line = answered ?? (waits ? waiting : `${thread.trigger.source}${DOT}läskvitto krävs`);
-  const open = thread.state === 'open' && !answered && !waits;
+  const line =
+    thread.receipt?.headline ?? executionStatus(thread.execution) ?? `${thread.trigger.source}${DOT}läskvitto krävs`;
   return (
     <VStack gap={2} as="section" aria-labelledby="fokusnyhet">
       {/* The reference's focus news (D130 item 13): a wide card in the assistant's pale blue, a line in small capitals
@@ -57,33 +33,10 @@ export function FocusNews({
             <Text>{line}</Text>
           </VStack>
           <HStack gap={2} vAlign="center" wrap="wrap">
-            {open ? (
-              <>
-                <Button variant="secondary" label="Läs" href={href} />
-                <Button
-                  variant="primary"
-                  label={action.label}
-                  isLoading={settling && pressed === action.id}
-                  clickAction={async () => {
-                    await perform(action);
-                  }}
-                  data-action={action.id}
-                  data-thread={thread.id}
-                />
-              </>
-            ) : (
-              <Button variant="secondary" label="Läs" href={href} />
-            )}
+            <Button variant="primary" label="Läs" href={href} />
           </HStack>
         </VStack>
       </Card>
-      {error && (
-        <Text as="p" role="alert">
-          {error}
-        </Text>
-      )}
-      {confirmation}
-      {dialog}
     </VStack>
   );
 }

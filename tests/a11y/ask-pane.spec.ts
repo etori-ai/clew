@@ -37,7 +37,7 @@ const ASKED = 'om-capability-phonebook-directory';
  * The door to the pane: the corner's floating "Fråga AI", or the same button at the start of a footer the page pins
  * (the review's decision), where the corner gives way.
  */
-const door = (page: Page) => page.getByRole('button', { name: 'Fråga AI', exact: true });
+const door = (page: Page) => page.getByRole('button', { name: /^(Fråga AI|Fråga om listan)$/ });
 /** A way to ask drawn by the page itself: none stands after D138 (item 1). */
 const ownButton = (page: Page) => page.getByRole('button', { name: /^Fråga (assistenten|Clew)/ });
 const pane = (page: Page) => page.getByRole('complementary', { name: 'Fråga AI', exact: true });

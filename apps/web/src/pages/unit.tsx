@@ -32,8 +32,8 @@ import { usePageTitle } from '../page-title';
 import { NEEDS_YOU, insideClew, originOf, overlayRedirect, sourceTab, toolOf, unitPageHref } from '../person-address';
 import { TALK_PARAM } from '../talk-address';
 import { DIALOGUE_PARAM } from '../dialogue-address';
-import { declaredPage, viewPageHref } from '../view-address';
-import { toolHref, useNav, type NavCurrent } from '../components/shell/nav';
+import { figureHref } from '../view-address';
+import { useNav, type NavCurrent } from '../components/shell/nav';
 import { Shell, mobileQuery, shortQuery } from '../components/shell/shell';
 import { ContentSkeleton } from '../components/shell/loading';
 import { DialogueTab } from '../components/people/dialogue-overlay';
@@ -189,15 +189,7 @@ const OVERVIEW = 'overview';
 /** Where a figure leads (D126 rule 1): the tool's page when its view is a tool in the person's menu, else its own page. */
 function useFigureHref(from: string) {
   const areas = useQuery(areasQuery).data;
-  return (area: Area): string | null => {
-    const opens = area.figure?.opens;
-    if (!opens) return null;
-    if (areas?.menu?.some(e => e.capability === opens.capability)) return toolHref(opens.capability);
-    return (
-      declaredPage(areas?.views, opens.capability) ??
-      viewPageHref({ capability: opens.capability, title: opens.title }, from)
-    );
-  };
+  return (area: Area) => figureHref(area.figure, areas, from);
 }
 
 /** A figure's status in Clew's words (D54): Lugnt, Bevaka or Behöver dig; a source that did not answer says so. */

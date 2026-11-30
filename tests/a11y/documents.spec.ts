@@ -326,9 +326,9 @@ test.describe('the shared document and semantic catalogue', () => {
     await expect(approve).toBeEnabled();
     await page.screenshot({ path: 'test-results/document-review-desktop.png' });
     await review.getByRole('button', { name: 'Nästa sida', exact: true }).click();
-    const textMode = review.getByRole('button', { name: 'Visa sidans text', exact: true });
+    const textMode = review.getByRole('button', { name: 'Läs som text', exact: true });
     await textMode.click();
-    const reading = review.getByRole('button', { name: 'Visa sidan', exact: true });
+    const reading = review.getByRole('button', { name: 'Visa originalet', exact: true });
     await reading.focus();
     const emit = async (revision: number) => {
       const refreshed = page.waitForResponse(
@@ -377,7 +377,7 @@ test.describe('the shared document and semantic catalogue', () => {
     await open(page, viewHref('finance.record', 'finance:inv:55120'));
     const panel = page.getByRole('main');
     await expect(panel.getByRole('status', { name: 'Sida 1 av 2', exact: true })).toBeVisible();
-    await panel.getByRole('button', { name: 'Visa sidans text' }).click();
+    await panel.getByRole('button', { name: 'Läs som text' }).click();
     await expect(panel.getByText(/Faktura 55120\s+Skolgrossisten/)).toBeVisible();
     await panel.getByRole('button', { name: 'Nästa sida' }).click();
     await expect(panel.getByText(/Betalningsunderlag\s+Kostnadsstalle/)).toBeVisible();
@@ -415,7 +415,7 @@ test.describe('the shared document and semantic catalogue', () => {
     await attachments.click();
     await page.getByRole('option', { name: 'Faktura · krävs för beslut', exact: true }).click();
     await expect(panel.getByRole('status', { name: 'Sida 2 av 2', exact: true })).toBeVisible();
-    await expect(panel.getByRole('button', { name: 'Visa sidan', exact: true })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Visa originalet', exact: true })).toBeVisible();
   });
   test('an invoice opened over a page from before is its own page, the thing’s page with its facts beside the read, and Back returns (D126)', async ({
     page,
@@ -478,7 +478,7 @@ test.describe('the shared document and semantic catalogue', () => {
     const panel = page.getByRole('main');
     await expect(panel.getByRole('heading', { level: 1 })).toHaveCount(1);
     await expect(panel.getByRole('status', { name: 'Sida 1 av 2', exact: true })).toBeVisible();
-    await panel.getByRole('button', { name: 'Visa sidans text' }).click();
+    await panel.getByRole('button', { name: 'Läs som text' }).click();
     await expect(panel.getByText(/Faktura 55120\s+Skolgrossisten/)).toBeVisible();
     await expectNoAxeViolations(page);
   });

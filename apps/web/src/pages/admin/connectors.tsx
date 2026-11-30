@@ -31,7 +31,7 @@ import { keys } from '../../query-keys';
 import { errorMessage } from '../../query-policy';
 import { usePageTitle } from '../../page-title';
 import { AddConnectorDialog } from './add';
-import { audienceLabel, inLine, kindLabel, statusOf } from './labels';
+import { audienceLabel, healthLabel, inLine, kindLabel, statusOf } from './labels';
 import { AdminShell } from './shell';
 import { mobileQuery } from '../../media';
 import { DOT } from '../../dot';
@@ -169,7 +169,15 @@ export function AdminConnectorsPage({ user }: { user: SessionUser }) {
       header: 'Kontrollerad',
       width: pixel(140),
       renderCell: (r: Row) => (
-        <Text color="secondary">{r.c.bundled ? 'I processen' : <Timestamp value={r.c.health.at} format="auto" />}</Text>
+        <Text color="secondary">
+          {r.c.bundled ? (
+            'I processen'
+          ) : r.c.health.status === 'untested' ? (
+            healthLabel.untested
+          ) : (
+            <Timestamp value={r.c.health.at} format="auto" />
+          )}
+        </Text>
       ),
     },
     { key: 'on', header: 'Påslagen', width: pixel(100), align: 'end' as const, renderCell: (r: Row) => toggle(r.c) },

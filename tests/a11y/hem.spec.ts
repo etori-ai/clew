@@ -294,10 +294,7 @@ test.describe('Hem', () => {
     await expectNoAxeViolations(page);
   });
 
-  test('Fokusnyhet: the item that asks for a read receipt, with Läs to its page and its own Jag har läst, announced and then gone', async ({
-    page,
-    api,
-  }) => {
+  test('Fokusnyhet leads to the notice, where the person can read before giving a receipt', async ({ page, api }) => {
     everything(api);
     await open(page, '/');
     const lifted = callout(page);
@@ -314,21 +311,31 @@ test.describe('Hem', () => {
     // The lifted item is not a row under the blocks too.
     await expect(needs(page).locator('#work-rutin')).toHaveCount(0);
     await expectNoAxeViolations(page);
-    // The item's own action, one press: nothing to fill in, nothing asked.
-    const ack = lifted.getByRole('button', { name: 'Jag har läst' });
+    await expect(lifted.getByRole('button', { name: 'Jag har läst' })).toHaveCount(0);
+    await lifted.getByRole('link', { name: 'Läs', exact: true }).click();
+    const message = page.getByRole('region', { name: 'Meddelandet', exact: true });
+    await expect(message.getByRole('button', { name: /^Läs hela nyheten/ })).toBeVisible();
+    const ack = message.getByRole('button', { name: 'Jag har läst' });
     await ack.focus();
     await page.keyboard.press('Enter');
     await expect.poll(() => api.acted.map(a => [a.threadId, a.body.actionId])).toEqual([['rutin', 'ack']]);
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-    // The receipt is said, and the focus is not left on nothing.
-    await expect(toasts(page).getByText(/^Läskvittot är registrerat\. Ärendet ligger under Klart\./)).toBeVisible();
-    await expect
-      .poll(() => announcements(page))
-      .toContainEqual(expect.stringContaining('Läskvittot är registrerat. Ärendet ligger under Klart.'));
-    await expect(hemLine(page)).toBeFocused();
-    // Once the receipt has had its moment the callout is gone, and nothing takes its place.
+    await expect(ack).toHaveCount(0);
+    await page.goBack();
     await expect(callout(page)).toHaveCount(0, { timeout: 10_000 });
     await expect(needs(page).locator('#work-rutin')).toHaveCount(0);
+  });
+
+  test('a notice without its referenced document says so beside the receipt', async ({ page, api }) => {
+    everything(api);
+    const notice = api.threads.find(t => t.id === 'rutin')!;
+    notice.summary = 'Läs rutinen och bekräfta att du har tagit del av den.';
+    notice.actions = notice.actions.filter(action => action.target !== 'link');
+    await open(page, '/items/rutin?from=%2F');
+    const message = page.getByRole('region', { name: 'Meddelandet', exact: true });
+    await expect(message).toContainText(notice.summary);
+    await expect(message.getByText('Källan har inte skickat någon länk till ytterligare underlag.')).toBeVisible();
+    await expect(message.getByRole('button', { name: 'Jag har läst' })).toBeVisible();
+    expect(api.acted).toEqual([]);
   });
 
   test('Läs leads to the notice’s page, and Back returns to Hem', async ({ page, api }) => {
@@ -366,7 +373,7 @@ test.describe('Hem', () => {
     await expect(callout(page)).not.toContainText('Ny rutin för läkemedelshantering');
     await expect(needs(page).locator('#work-rutin')).toBeVisible();
     await expect(needs(page).locator('#work-brandrutin')).toHaveCount(0);
-    await expect(callout(page).getByRole('button', { name: 'Jag har läst' })).toHaveCount(1);
+    await expect(callout(page).getByRole('link', { name: 'Läs', exact: true })).toBeVisible();
 
     // The same items without the mark are ordinary work items: no callout.
     api.threads = api.threads.map(t => ({ ...t, actions: t.actions.map(({ acknowledgement: _a, ...a }) => a) }));
@@ -643,8 +650,10 @@ test.describe('the answer under Hem’s line', () => {
     const card = answerCard(page, 'Vem är på plats?');
     await expect(card.getByRole('log')).toContainText('Tio personer är på plats i dag.');
     const corner = page.getByRole('button', { name: 'Fråga AI: gå till frågefältet', exact: true });
-    await expect(corner).toHaveCount(1);
-    await card.getByRole('button', { name: 'Stäng' }).focus();
+    await hemLine(page).scrollIntoViewIfNeeded();
+    await expect(corner).toHaveCount(0);
+    await needs(page).scrollIntoViewIfNeeded();
+    await expect(corner).toBeVisible();
     await corner.focus();
     await page.keyboard.press('Enter');
     await expect(hemLine(page)).toBeFocused();
@@ -720,6 +729,15 @@ test.describe('Läget on Hem', () => {
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(new RegExp(`/units/${user.unitId}\\?from=%2F$`));
     await expect(heading(page, 1, ENTITY_UNIT.label)).toBeVisible();
+  });
+
+  test('a figure stays visible without a link when its detail view is unavailable', async ({ page, api }) => {
+    api.views = api.views.filter(view => view.capability !== 'incidents.deviations');
+    api.menu = api.menu.filter(entry => entry.capability !== 'incidents.deviations');
+    await open(page, '/');
+    const block = lage(page);
+    await expect(block.getByRole('group', { name: /Öppna tillbud 3.*Ingen tillgänglig detaljvy/ })).toBeVisible();
+    await expect(block.getByRole('link', { name: /Öppna tillbud/ })).toHaveCount(0);
   });
 
   test('all figures shown: the link reads Enhetens sida', async ({ page, api }) => {
@@ -912,10 +930,8 @@ test.describe('Hem on a phone', () => {
     expect(d.y).toBeGreaterThan(n.y + n.height);
     expect(Math.abs(w.x - n.x)).toBeLessThan(2);
     expect(w.y).toBeGreaterThan(d.y + d.height);
-    for (const name of ['Läs', 'Jag har läst']) {
-      const target = callout(page).getByRole(name === 'Läs' ? 'link' : 'button', { name, exact: true });
-      expect((await target.boundingBox())!.height, name).toBeGreaterThanOrEqual(44);
-    }
+    const read = callout(page).getByRole('link', { name: 'Läs', exact: true });
+    expect((await read.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     const row = news(page).getByRole('listitem').first();
     expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

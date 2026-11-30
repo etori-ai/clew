@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { unresolvedExecution, type Area, type SessionUser, type Thread } from '@clew/contracts';
@@ -33,7 +33,7 @@ import { areasQuery, assistantQuery, threadsQuery, todayQuery } from '../queries
 import { groupThreads } from '../stream';
 import { useReceiptArrivals } from '../linger';
 import { NeedRow } from '../components/work/need-row';
-import { declaredPage, viewPageHref, type ViewTarget } from '../view-address';
+import { declaredPage, figureHref, viewPageHref, type ViewTarget } from '../view-address';
 import { itemPageHref, needsYouOf, rowFacts, sourcesNotice, todoHref } from '../work-items';
 import { DOT } from '../dot';
 import { useConversation, type AskFrom } from '../components/conversation/conversation-context';
@@ -51,12 +51,12 @@ function Entering({ children }: { children: (entry: EntryStyle) => ReactNode }) 
   const entry = useEntryAnimation('fadeIn');
   return <>{children(entry ?? undefined)}</>;
 }
-import { toolHref, useNav, type NavCurrent } from '../components/shell/nav';
+import { useNav, type NavCurrent } from '../components/shell/nav';
 import { Shell, mobileQuery, shortQuery } from '../components/shell/shell';
 import { ReceiptNotice, receiptMessage } from '../components/work/receipt-notice';
 import { MyCommitments } from '../components/work/my-commitments';
 import { NoCalendar, TodayCard } from '../components/hem/today';
-import { hemLine } from '../components/shell/assistant-corner';
+import { hemLine, useClearCorner } from '../components/shell/assistant-corner';
 import { silentLine, staleWhy, useSaySilent, useSilentSources } from '../components/shell/silent-sources';
 import { Lage } from '../components/hem/lage';
 import { NewsBlock } from '../components/hem/news';
@@ -377,13 +377,7 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
       // The unit the manager leads, which need not be the one they are employed on (D149).
       unitLabel={lageUnit(user).unitLabel}
       unitId={lageUnit(user).unitId || undefined}
-      // A tile leads where every other way to a tool leads, the tool's page (D42), when the view is a tool in the
-      // person's menu; any other view to its own page with Hem as the way back (D126 rule 1).
-      tileHref={(capability, title) =>
-        areasQ.data?.menu?.some(e => e.capability === capability)
-          ? toolHref(capability)
-          : pageHref({ capability, title })
-      }
+      tileHref={area => figureHref(area.figure, areasQ.data, HEM)}
     />
   ) : null;
   /**
@@ -400,7 +394,7 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
         </Text>
       )}
       {/* Fokusnyhet (board Hem10): one callout above the blocks, while an item asks for the person's read receipt. */}
-      {focus && <FocusNews thread={focus} href={itemHref(focus.id)} onChange={replace} />}
+      {focus && <FocusNews thread={focus} href={itemHref(focus.id)} />}
       {/* Läget (D54, D117) before the work, as the reference's board has its key figures (D130): a manager's unit, each
           tile leading to the page of what it counts. On a phone the work comes first: Läget's tiles stand one under
           the other there, a screen of them, and what needs the person is what Hem is for. */}
@@ -525,6 +519,15 @@ function HemQuestion({ field, stacked }: { field: RefObject<HTMLInputElement | n
   const { mode } = useAppearance();
   const branding = useBranding();
   const askTheme = useMemo(() => createAskFieldTheme(branding), [branding]);
+  const [fieldVisible, setFieldVisible] = useState(true);
+  useClearCorner(fieldVisible);
+  useEffect(() => {
+    const input = field.current;
+    if (!input) return;
+    const observer = new IntersectionObserver(([entry]) => setFieldVisible(!!entry?.isIntersecting));
+    observer.observe(input);
+    return () => observer.disconnect();
+  }, [field]);
   const written = talk.value.trim() !== '';
   const ask = () => {
     if (written && !talk.busy) void talk.submit(talk.value, FROM_HEM);

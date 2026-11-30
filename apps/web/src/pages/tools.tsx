@@ -82,7 +82,10 @@ export function ToolsPage({ user, admin = false }: { user: SessionUser; admin?: 
   const typed = search.get(FILTER) ?? '';
   const read = useQuery(areasQuery);
   const header = useQuery(headerQuery).data;
-  const all = useMemo(() => toolsOf(read.data?.menu ?? EMPTY_MENU, read.data?.areas ?? []), [read.data]);
+  const all = useMemo(
+    () => toolsOf(read.data?.menu ?? EMPTY_MENU, read.data?.areas ?? [], read.data?.views),
+    [read.data],
+  );
   const shown = useMemo(() => narrowTools(all, typed), [all, typed]);
   const groups = useMemo(() => toolGroups(shown, read.data?.systems), [shown, read.data?.systems]);
   const more = toolboxPage(header);

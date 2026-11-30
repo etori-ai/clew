@@ -47,7 +47,6 @@ const {
   sameVersions,
   saveDraft,
   seenOf,
-  selectionAfterReview,
   withDecision,
   withoutDecision,
 } = await import('../src/review-session');
@@ -148,12 +147,6 @@ describe('a review in progress is the person’s draft, per work item (the revie
         documents: [...evidence('a').documents, { id: 'appendix', revision: '1' }],
       }),
     ).toBe(false);
-  });
-  test('the item’s selection takes the review over the source’s marks, and a row not judged keeps its tick', () => {
-    const marked = ['a', 'b'];
-    expect(selectionAfterReview(marked, { approved: [], left: [] })).toEqual(marked);
-    expect(selectionAfterReview(marked, { approved: ['c'], left: ['a'] })).toEqual(['b', 'c']);
-    expect(selectionAfterReview(marked, { approved: ['b'], left: [] })).toEqual(['a', 'b']);
   });
 });
 

@@ -29,7 +29,8 @@ test.describe('an empty page says so in its place', () => {
     api.threads = [];
     await open(page, '/conversations');
     await expect(main(page).getByRole('heading', { level: 2, name: 'Inga samtal än' })).toBeVisible();
-    await expect(main(page).getByRole('link', { name: 'Ny fråga' }).first()).toBeVisible();
+    await expect(main(page).getByRole('link', { name: 'Ny fråga', exact: true })).toHaveCount(1);
+    await expect(main(page).getByRole('button', { name: /Fråga AI|Fråga om listan/ })).toHaveCount(0);
     await expect(h1(page)).toHaveCount(1);
     await expectNoAxeViolations(page);
   });

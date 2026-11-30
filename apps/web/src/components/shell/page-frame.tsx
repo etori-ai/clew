@@ -84,6 +84,8 @@ export type PageAsk = AskAbout | { none: 'administration' | 'assistant' | 'no-pa
 /** A page with the assistant's pane (D141 rules 2 to 4, D138 items 3 and 4). */
 export interface AskAbout {
   subject: PageSubject | null;
+  /** A contextual alternative to the page's own new question. Only offered with a subject and a configured model. */
+  alongsideNewQuestion?: string;
   /** Hears each finished turn in the pane: the page makes ready what an answer prepared (Kalender, D140). */
   onAnswer?: ((response: ConversationResponse) => void) | undefined;
   /** What the page draws under an answer that prepared one of its decisions (Kalender's "Använd tiden"). */
@@ -189,7 +191,7 @@ function Closing({ ruled }: { ruled: boolean }) {
     </HStack>
   );
   return ruled ? (
-    <VStack gap={4} paddingBlockEnd={6}>
+    <VStack gap={4}>
       <Divider />
       {line}
     </VStack>
@@ -318,7 +320,7 @@ export function PageFrame(props: PageFrameProps) {
  * name and its tooltip: the words beside the mark took a row of their own under the title on every page (Kalender's
  * head grew from three rows to four), and the mark fits the title's own line at 320 px.
  */
-const doorShape = (mobile: boolean) => (mobile ? { isIconOnly: true, tooltip: 'Fråga AI' } : {});
+const doorShape = (mobile: boolean, label = 'Fråga AI') => (mobile ? { isIconOnly: true, tooltip: label } : {});
 
 /** A page with no subject (D141 rule 1): "Fråga AI" on its title's line starts a new question there. */
 function PageWithoutSubject(frame: Omit<PageFrameProps, 'ask'>) {
@@ -377,7 +379,7 @@ function AskingFrame({ about, ...frame }: Omit<PageFrameProps, 'ask'> & { about:
   const returnFocus = useReturnFocusToCorner();
   const { subject } = about;
   const talk = usePageConversation(subject, { onAnswer: response => about.onAnswer?.(response) });
-  const open = model && !mobile && asksBeside(search) && !frame.end;
+  const open = model && (!about.alongsideNewQuestion || !!subject) && !mobile && asksBeside(search) && !frame.end;
   // Who changed the pane last: the person's press (the box takes the focus), ✕ or Esc (the focus goes back to the
   // corner's button), or nobody here (the address: nothing moves).
   const by = useRef<'press' | 'close' | null>(null);
@@ -395,16 +397,22 @@ function AskingFrame({ about, ...frame }: Omit<PageFrameProps, 'ask'> & { about:
   };
   // "Fråga AI" at the end of the title's line (the product owner, 2026-11-20): drawn only where no box stands on the
   // page. The shell's corner draws none on a page with a frame; Hem (`plain`) has its own line and keeps the corner's.
-  const door: CornerDoor = !model ? 'question' : open || frame.end || !subject ? 'hidden' : 'pane';
+  const door: CornerDoor = !model
+    ? about.alongsideNewQuestion
+      ? 'hidden'
+      : 'question'
+    : open || frame.end || !subject
+      ? 'hidden'
+      : 'pane';
   useCornerDoor(frame.plain ? door : 'hidden', press);
   const lineDoor = useRef<HTMLButtonElement>(null);
   const onLine = frame.plain ? undefined : door === 'pane' ? (
     <Button
       ref={lineDoor}
       variant="ai"
-      label="Fråga AI"
+      label={about.alongsideNewQuestion ?? 'Fråga AI'}
       icon={<Icon icon={SparklesIcon} color="inherit" />}
-      {...doorShape(mobile)}
+      {...doorShape(mobile, about.alongsideNewQuestion)}
       onClick={press}
     />
   ) : door === 'question' ? (
@@ -844,17 +852,18 @@ function FrameBody({
     ) : (
       children
     );
-  // The closing line ends the column where the column is the page (a board, a phone); under a card it stands on the
-  // ground, in the layout's footer. A transcript's page has none: its box is the last thing on it.
-  const closes = !bare && (board || mobile);
-  const closed = closes ? (
-    <VStack gap={10}>
-      {column}
-      <Closing ruled />
-    </VStack>
-  ) : (
-    column
-  );
+  // A scrolling page ends with its signature after all content. A short page uses the remaining height
+  // above the signature. Pinned work surfaces keep their scroll and decision controls inside the layout.
+  const flowFooter = !pin && !bare && !bleed && !footer;
+  const closed =
+    !flowFooter && !bare && (board || mobile) ? (
+      <VStack gap={10} minHeight="100%" justify="between">
+        {column}
+        <Closing ruled />
+      </VStack>
+    ) : (
+      column
+    );
   // A bare column keeps the frame's inset where the window is wide, so the transcript stands under the title; on a phone
   // the transcript's own inset is the page's (ChatLayout pads its messages and its box), so nothing is cut at 320 px.
   const content = bleed ? (
@@ -929,7 +938,7 @@ function FrameBody({
         </LayoutContent>
       }
       footer={
-        bare ? undefined : (
+        bare || flowFooter ? undefined : (
           <LayoutFooter padding={0} hasDivider={false}>
             <VStack paddingBlockStart={3}>
               <Closing ruled={false} />
@@ -961,13 +970,32 @@ function FrameBody({
   // (`plain`) is a board: its greeting and its cards stand on the ground itself. A page with a pane of its own (Att
   // göra's reading pane, the thing beside a conversation) stays in the same column, so its title does not move when the
   // pane opens, and so does a page with the assistant's pane beside it (D138 item 4).
-  if (mobile) return inColumn;
+  const signature = flowFooter && (
+    <VStack paddingInline={ground ? 0 : gutter} paddingBlockEnd={mobile ? gutter : 3}>
+      <Closing ruled={!ground} />
+    </VStack>
+  );
+  if (mobile)
+    return flowFooter ? (
+      <VStack minHeight="100%" justify="between" hAlign="stretch" gap={4}>
+        {inColumn}
+        {signature}
+      </VStack>
+    ) : (
+      inColumn
+    );
   return (
-    <HStack justify="center" height={pin ? '100%' : undefined}>
+    <HStack
+      justify="center"
+      vAlign="stretch"
+      minHeight={flowFooter ? '100%' : undefined}
+      height={pin ? '100%' : undefined}
+    >
       <VStack
         hAlign="stretch"
         width="100%"
         maxWidth={SHELL_WIDTH}
+        justify={flowFooter ? 'between' : undefined}
         height={pin ? '100%' : undefined}
         padding={board ? 0 : 3}
         paddingBlockStart={board ? 0 : 6}
@@ -1004,6 +1032,7 @@ function FrameBody({
         ) : (
           inColumn
         )}
+        {signature}
       </VStack>
     </HStack>
   );

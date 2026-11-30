@@ -20,6 +20,7 @@ import type { ReviewEvidence, Thread } from '@clew/contracts';
  * and every draft goes when the session ends.
  */
 export type Decision = 'approve' | 'leave';
+export const decisionWord: Record<Decision, string> = { approve: 'Vald för godkännande', leave: 'Lämnas kvar' };
 /** The versions an approval on a versioned document was taken on: the evidence without its proof and its expiry. */
 export interface Seen {
   revision: string;
@@ -122,16 +123,6 @@ export const nextStep = (draft: ReviewDraft, rows: ReadonlyArray<{ ref: string }
 /** Whether a fresh read of a row's documents is the version an approval was taken on (D79: a change never renews it). */
 export const sameVersions = (seen: Seen, evidence: ReviewEvidence): boolean =>
   JSON.stringify(seenOf(evidence)) === JSON.stringify({ revision: seen.revision, documents: seen.documents });
-
-/**
- * The work item's selection after a review (D73, amended 2026-11-11): a row chosen for approval is ticked, a row left
- * behind is not, and a row the review never judged keeps the tick it had. So a review that is opened and left again
- * leaves the item as it was, with the rows the source marked still ticked.
- */
-export const selectionAfterReview = (selected: string[], review: { approved: string[]; left: string[] }) => [
-  ...selected.filter(ref => !review.approved.includes(ref) && !review.left.includes(ref)),
-  ...review.approved,
-];
 
 // The keeping. A copy in memory first (null: known to hold nothing), session storage behind it for a reload; both guarded.
 const memory = new Map<string, string | null>();

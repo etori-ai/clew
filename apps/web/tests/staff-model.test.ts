@@ -4,7 +4,7 @@ import {
   answerOf,
   byNeed,
   cardLinkTexts,
-  lensNeed,
+  lensSummary,
   markText,
   marksFor,
   peopleLine,
@@ -133,12 +133,16 @@ describe('Personal (D97)', () => {
     };
     expect(byNeed(people.slice(0, 2), lens, answerOf(onlyNext, false)).map(p => p.sourceKey)).toEqual(['anna', 'erik']);
   });
-  test('the Visa menu counts the rows that need the reader, in the strongest tone, and nothing when none do', () => {
-    expect(lensNeed(lens, answerOf(rows, false))).toEqual({ count: 3, tone: 'alert' });
+  test('a lens counts only people it covers, once across units, keeping unknown distinct from no warnings', () => {
+    const groups = [...list.groups, { ...list.groups[0]!, entities: [people[1]!] }];
+    const data = { ...rows, rows: [...rows.rows, { key: 'outside', risk: 'Hög' }] };
+    const summary = lensSummary(lens, answerOf(data, false), groups);
+    expect(summary?.rows).toEqual(rows.rows);
+    expect(summary).toMatchObject({ marked: 3, tone: 'alert' });
     const calm = { ...rows, rows: rows.rows.filter(r => r.key === 'maria') };
-    expect(lensNeed(lens, answerOf(calm, false))).toBeNull();
-    expect(lensNeed(lens, answerOf({ ...rows, status: 'unavailable', rows: [] }, false))).toBeNull();
-    expect(lensNeed(lens, undefined)).toBeNull();
+    expect(lensSummary(lens, answerOf(calm, false), groups)).toEqual({ rows: calm.rows, marked: 0, tone: null });
+    expect(lensSummary(lens, answerOf({ ...rows, rows: [] }, false), groups)?.rows).toEqual([]);
+    expect(lensSummary(lens, answerOf({ ...rows, status: 'unavailable', rows: [] }, false), groups)).toBeNull();
   });
   test('the counts per state put what is done first, then the plain, then what needs the reader, and leave out what no row has', () => {
     expect(valueCounts(view, rows.rows)).toBe('1 hållet, 3 bokat, 1 saknas');

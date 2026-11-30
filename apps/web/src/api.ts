@@ -176,7 +176,10 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new ApiError(response.status, 'Tjänsten svarade oväntat.');
   }
-  if (!response.ok) throw new ApiError(response.status, (data as { error?: string }).error ?? 'Något gick fel.');
+  if (!response.ok) {
+    const failure = data as { error?: string; code?: string } | null;
+    throw new ApiError(response.status, failure?.error ?? 'Något gick fel.', failure?.code);
+  }
   return data as T;
 }
 /**

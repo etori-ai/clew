@@ -592,21 +592,12 @@ export function TodoPage({ user, admin = false }: { user: SessionUser; admin?: b
         return source ? <Token size="sm" label={source} /> : null;
       },
     },
-    // Where it stands (board StatusPanel's queue): the state's mark and what it concerns ("Obekräftat · 1 av 3",
-    // "Behöver dig · försenad", "Klart · i dag 08.13"), the same word the item's notice says in the pane. Under the tab
-    // Behöver dig that word is the tab's name, so a row that needs the person shows only what it concerns ("försenad")
-    // beside the dot, or the dot alone, whose name still says it in full.
+    // Use the same deadline and state on the table and the phone list.
     {
       key: 'status',
       header: <Text type="eyebrow">Status</Text>,
       width: pixel(180),
-      renderCell: r => (
-        <StatusMark
-          kind={r.status.kind}
-          detail={r.status.detail}
-          isWordHidden={tab === 'needs-you' && r.status.kind === 'needs-you'}
-        />
-      ),
+      renderCell: r => stateOf(r) ?? <StatusMark kind={r.status.kind} isWordHidden={tab === 'needs-you'} />,
     },
   ];
   // Beside the pane, or where a row leads to its page, the system's column gives way (the template drops its tags while

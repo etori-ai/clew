@@ -1,4 +1,5 @@
-import type { Area, MenuEntry, MenuIcon, SiteHeaderView, SiteMenuLink, SystemMark } from '@clew/contracts';
+import type { Area, MenuEntry, MenuIcon, SiteHeaderView, SiteMenuLink, SystemMark, ViewEntry } from '@clew/contracts';
+import { offersView } from './view-address';
 
 /**
  * Clew's own lists that stood on Hem for everyone with a source of them, Mina ärenden (D90) and what the person ordered
@@ -20,9 +21,9 @@ const byLabel = (a: MenuEntry, b: MenuEntry) => a.label.localeCompare(b.label, '
  * for a person who may call them, and Clew's own lists the person has. In Swedish alphabetical order, as the server
  * orders the menu, so no connector and no operator places a row.
  */
-export function toolsOf(menu: readonly MenuEntry[], areas: readonly Area[]): MenuEntry[] {
+export function toolsOf(menu: readonly MenuEntry[], areas: readonly Area[], views?: readonly ViewEntry[]): MenuEntry[] {
   const own = OWN_LISTS.flatMap((list): MenuEntry[] => {
-    if (menu.some(e => e.capability === list.capability)) return [];
+    if (!offersView(views, list.capability) || menu.some(e => e.capability === list.capability)) return [];
     for (const area of areas) {
       const standing = area.standing.find(s => s.capability === list.capability && s.kind === 'read');
       if (standing)

@@ -198,7 +198,7 @@ test.describe('the work item as a page', () => {
     await expectNoAxeViolations(page);
   });
 
-  test('a notice as a page: its text first in the column, the way to the whole of it after the text and in the rail, its receipt in the header, and the text still there after it', async ({
+  test('a notice as a page: its text first in the column, the way to the whole of it after the text and in the rail, its receipt beside the message, and the text still there after it', async ({
     page,
     api,
   }) => {
@@ -208,11 +208,11 @@ test.describe('the work item as a page', () => {
     const main = page.getByRole('main');
     const ack = main.getByRole('button', { name: 'Jag har läst' });
     await expect(ack).toBeVisible();
-    // The text first in the column, under no heading of its own; then Varför ser jag detta? as the provenance line.
+    // The complete text comes before the receipt, with provenance in the following section.
     const y = async (l: Locator) => (await l.boundingBox())!.y;
     const first = main.getByText(NOTICE_TEXT[0]!, { exact: true });
     const why = main.getByRole('region', { name: 'Varför ser jag detta?' });
-    expect(await y(first)).toBeGreaterThan(await y(ack));
+    expect(await y(ack)).toBeGreaterThan(await y(main.getByText(NOTICE_TEXT.at(-1)!, { exact: true })));
     expect(await y(why)).toBeGreaterThan(await y(main.getByText(NOTICE_TEXT.at(-1)!, { exact: true })));
     await why.getByRole('button', { name: 'Varför ser jag detta?' }).click();
     await expect(why).toContainText(NOTICE_REASON);
