@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import {
   SITE,
   announcements,
@@ -18,6 +18,27 @@ import {
   FAILED,
 } from './support';
 import { NOW, user } from './data';
+
+async function expectProfileRow(settings: Locator) {
+  const link = settings.getByRole('link', { name: 'Min sida', exact: true });
+  await expect(link.locator('svg')).toHaveCount(2);
+  // Read all three positions in the same frame while the touch sheet is sliding into view.
+  const { picture, label, chevron } = await link.getByText('Min sida', { exact: true }).evaluate(text => {
+    const icons = text.closest('a')!.querySelectorAll('svg');
+    const rect = (element: Element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return { x, y, width, height };
+    };
+    return { picture: rect(icons[0]!), label: rect(text), chevron: rect(icons[1]!) };
+  });
+  expect(picture.x + picture.width).toBeLessThanOrEqual(label.x);
+  expect(label.x + label.width).toBeLessThanOrEqual(chevron.x);
+  const middle = label.y + label.height / 2;
+  for (const icon of [picture, chevron]) {
+    expect(icon.y).toBeLessThan(middle);
+    expect(icon.y + icon.height).toBeGreaterThan(middle);
+  }
+}
 
 /**
  * The shell (D130): no rail. The shared header is the top bar on every page: the band with the installation's name,
@@ -99,6 +120,7 @@ for (const viewport of [desktop, narrow])
       'href',
       '/people/testperson',
     );
+    await expectProfileRow(settings);
     await expectNoAxeViolations(page);
     await page.keyboard.press('Escape');
     await expect(settings).toBeHidden();
@@ -151,11 +173,35 @@ for (const viewport of [desktop, narrow])
       return (Math.max(ring, ground) + 0.05) / (Math.min(ring, ground) + 0.05);
     });
     expect(ringOnGround).toBeGreaterThanOrEqual(3);
-    await page.getByRole('radio', { name: 'Mörkt', exact: true }).check();
+    const profile = settings.getByRole('link', { name: 'Min sida', exact: true });
+    const modes = settings.getByRole('radiogroup', { name: 'Utseende' });
+    const system = modes.getByRole('radio', { name: 'Samma som datorn' });
+    const light = modes.getByRole('radio', { name: 'Ljust', exact: true });
+    const dark = modes.getByRole('radio', { name: 'Mörkt', exact: true });
+    const box = async (control: Locator) => (await control.boundingBox())!;
+    const [profileBox, systemBox, lightBox, darkBox, signOutBox] = await Promise.all([
+      box(profile),
+      box(system),
+      box(light),
+      box(dark),
+      box(signOut),
+    ]);
+    expect(profileBox.y + profileBox.height).toBeLessThanOrEqual(systemBox.y);
+    expect(systemBox.y).toBeCloseTo(lightBox.y, 0);
+    expect(lightBox.y).toBeCloseTo(darkBox.y, 0);
+    expect(darkBox.y + darkBox.height).toBeLessThanOrEqual(signOutBox.y);
+    await system.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(light).toBeChecked();
+    await page.keyboard.press('ArrowRight');
+    await expect(dark).toBeChecked();
     // Choosing does not close them, and the ways on are still there.
     await expect(signOut).toBeVisible();
     expect((await reflowProblems(page)).filter(problem => !problem.startsWith('clipped: '))).toEqual([]);
     await expectNoAxeViolations(page);
+    // The radio group is one Tab stop. The next stop is the separate account action.
+    await page.keyboard.press('Tab');
+    await expect(signOut).toBeFocused();
     // They are not part of the address: Esc closes them where the person is, and the focus is back on the person.
     await page.keyboard.press('Escape');
     await expect(settings).not.toBeVisible();
@@ -381,6 +427,7 @@ test.describe('on a touch phone', () => {
     const settings = await openSettings(page);
     await expect(settings.and(page.locator('dialog'))).toBeVisible();
     await expect(settings.getByRole('radiogroup', { name: 'Utseende' })).toBeVisible();
+    await expectProfileRow(settings);
     // The ways on and the close are rows as wide as the sheet, one under the other, each a 44 px target.
     const rows = await Promise.all(
       ['Min sida', 'Logga ut', 'Stäng'].map(

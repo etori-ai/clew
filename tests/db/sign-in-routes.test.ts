@@ -882,7 +882,7 @@ describe('a development sign-in opens its session as login-dev, under bare cooki
 
   test('the sign-in page lists the persona; one click signs in by the password grant, writes login-dev and sets clew-session without Secure', async () => {
     expect(await (await authRoutes.request('/dev')).json()).toEqual({
-      accounts: [{ userName: olofName, name: 'Olof Dev' }],
+      accounts: [{ userName: olofName, name: 'Olof Dev', administrator: false }],
     });
     const before = await mark();
     const response = await devSignIn(

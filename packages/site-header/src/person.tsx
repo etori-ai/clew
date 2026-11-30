@@ -5,12 +5,25 @@ import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { Divider } from '@astryxdesign/core/Divider';
 import { Heading } from '@astryxdesign/core/Heading';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { Item } from '@astryxdesign/core/Item';
+import { useLinkComponent } from '@astryxdesign/core/Link';
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
 import { Text } from '@astryxdesign/core/Text';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { Icon } from '@astryxdesign/core/Icon';
-import { ChevronDownIcon, UserCircleIcon } from '@heroicons/react/24/outline';
+import {
+  ArrowRightStartOnRectangleIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ComputerDesktopIcon,
+  MoonIcon,
+  SunIcon,
+  UserCircleIcon,
+  UserIcon,
+} from '@heroicons/react/24/outline';
 import type { ColorMode } from '@clew/ui/appearance-preference';
-import { Flyout, useCompactTouch } from '@clew/ui/flyout';
+import { Flyout } from '@clew/ui/flyout';
 import { useCompactSiteHeader } from './site-header';
 
 export type SiteHeaderAppearance = Readonly<{
@@ -54,7 +67,7 @@ type PersonProps = {
  *   does not keep Tab inside and leaves the focus on the page's body when Esc closes it (2.4.3). A native `<dialog>`
  *   and native radios work by keyboard in both places.
  *
- * With neither a colour choice nor a way to sign out, the person is shown, not offered.
+ * A person with no available settings or actions has a static identity on the band.
  */
 export function SiteHeaderPerson({
   name,
@@ -66,7 +79,7 @@ export function SiteHeaderPerson({
   surface = 'popover',
 }: PersonProps) {
   const compact = useCompactSiteHeader();
-  const stacked = useCompactTouch();
+  const PageLink = useLinkComponent();
   const [isOpen, setIsOpen] = useState(false);
   if (!onSignOut && !appearance && !pageHref)
     return (
@@ -77,20 +90,34 @@ export function SiteHeaderPerson({
     );
   const line = detail ?? description;
   const close = () => setIsOpen(false);
-  // The ways on from the settings. In a sheet each is a row of its own, as wide as the sheet, for a thumb.
-  const ways = (width?: '100%') => (
+  const accountRows = (
     <>
-      {pageHref ? <Button label="Min sida" variant="secondary" href={pageHref} width={width} onClick={close} /> : null}
-      {onSignOut ? (
-        <Button
-          label="Logga ut"
-          variant="secondary"
-          width={width}
-          onClick={() => {
-            close();
-            onSignOut();
-          }}
+      {pageHref ? (
+        <Item
+          as={PageLink}
+          role="link"
+          href={pageHref}
+          onClick={close}
+          label={<Text weight="bold">Min sida</Text>}
+          startContent={<Icon icon={UserIcon} />}
+          endContent={<Icon icon={ChevronRightIcon} size="sm" />}
         />
+      ) : null}
+      {appearance ? <AppearanceChoice appearance={appearance} embedded={surface === 'dialog'} /> : null}
+      {onSignOut ? (
+        <>
+          <Divider />
+          <Item
+            as="button"
+            role="button"
+            label="Logga ut"
+            startContent={<Icon icon={ArrowRightStartOnRectangleIcon} />}
+            onClick={() => {
+              close();
+              onSignOut();
+            }}
+          />
+        </>
       ) : null}
     </>
   );
@@ -100,13 +127,16 @@ export function SiteHeaderPerson({
         <PersonButton name={name} description={description} compact={compact} onClick={() => setIsOpen(true)} />
         <Dialog isOpen={isOpen} onOpenChange={setIsOpen}>
           <DialogHeader title={name} onOpenChange={setIsOpen} />
-          <VStack gap={4} padding={3}>
-            {line ? <Text type="supporting">{line}</Text> : null}
-            {appearance ? <AppearanceChoice appearance={appearance} /> : null}
-            <HStack gap={2} hAlign="end" wrap="wrap">
-              {ways()}
-              <Button label="Stäng" variant="primary" onClick={close} />
-            </HStack>
+          <VStack>
+            {line ? (
+              <VStack paddingInline={3} paddingBlock={2}>
+                <Text type="supporting">{line}</Text>
+              </VStack>
+            ) : null}
+            {accountRows}
+            <VStack padding={3}>
+              <Button label="Stäng" variant="secondary" onClick={close} />
+            </VStack>
           </VStack>
         </Dialog>
       </>
@@ -121,34 +151,17 @@ export function SiteHeaderPerson({
       width={320}
       content={
         <VStack>
-          <VStack padding={3} gap={1}>
-            <Heading level={3} accessibilityLevel={2}>
-              {name}
-            </Heading>
-            {line ? <Text type="supporting">{line}</Text> : null}
-          </VStack>
-          {appearance ? (
-            <>
-              <Divider />
-              <VStack padding={3}>
-                <AppearanceChoice appearance={appearance} />
-              </VStack>
-            </>
-          ) : null}
-          {pageHref || onSignOut ? (
-            <>
-              <Divider />
-              {stacked ? (
-                <VStack padding={3} gap={2}>
-                  {ways('100%')}
-                </VStack>
-              ) : (
-                <HStack padding={3} gap={2} hAlign="end" wrap="wrap">
-                  {ways()}
-                </HStack>
-              )}
-            </>
-          ) : null}
+          <HStack padding={3} gap={3} vAlign="center">
+            <Avatar name={name} size="md" tooltip={false} aria-hidden />
+            <VStack gap={0}>
+              <Heading level={3} accessibilityLevel={2}>
+                {name}
+              </Heading>
+              {line ? <Text type="supporting">{line}</Text> : null}
+            </VStack>
+          </HStack>
+          {pageHref || appearance ? <Divider /> : null}
+          {accountRows}
         </VStack>
       }
       trigger={press => <PersonButton name={name} description={description} compact={compact} onClick={press} />}
@@ -214,24 +227,56 @@ function PersonButton({
   );
 }
 
-/** The colour choice (D39, D48): Samma som datorn, Ljust, Mörkt, shared by every surface on the domain. */
-function AppearanceChoice({ appearance }: { appearance: SiteHeaderAppearance }) {
+const modes = {
+  system: { label: 'Samma som datorn', icon: ComputerDesktopIcon },
+  light: { label: 'Ljust', icon: SunIcon },
+  dark: { label: 'Mörkt', icon: MoonIcon },
+} satisfies Record<ColorMode, { label: string; icon: typeof SunIcon }>;
+
+function isColorMode(value: string): value is ColorMode {
+  return Object.hasOwn(modes, value);
+}
+
+/** The embed keeps native radio navigation: Astryx's segmented control finds focus through document.activeElement,
+ * which addresses the host when focus is inside its shadow root. Both controls use the same choices and preference. */
+function AppearanceChoice({ appearance, embedded }: { appearance: SiteHeaderAppearance; embedded: boolean }) {
+  const change = (value: string) => {
+    if (isColorMode(value)) appearance.onChange(value);
+  };
+  const choices = Object.entries(modes).map(([value, { label, icon }]) => {
+    const mark = <Icon icon={icon} size="sm" />;
+    return (
+      <Tooltip key={value} content={label} focusTrigger="never" touchTrigger="none">
+        {embedded ? (
+          <RadioListItem value={value} aria-label={label} label={mark} />
+        ) : (
+          <SegmentedControlItem value={value} label={label} isLabelHidden icon={mark} />
+        )}
+      </Tooltip>
+    );
+  });
   return (
-    <RadioList
-      label="Utseende"
-      value={appearance.mode}
-      onChange={value => {
-        if (value === 'system' || value === 'light' || value === 'dark') appearance.onChange(value);
-      }}
-      description={
-        appearance.isPersistent === false
-          ? 'Webbläsaren tillåter inte att valet sparas. Det gäller tills du laddar om sidan.'
-          : 'Valet gäller startsidan och intranätet i den här webbläsaren.'
-      }
-    >
-      <RadioListItem value="system" label="Samma som datorn" />
-      <RadioListItem value="light" label="Ljust" />
-      <RadioListItem value="dark" label="Mörkt" />
-    </RadioList>
+    <VStack paddingInline={3} paddingBlock={2} gap={1}>
+      <HStack justify="between" vAlign="center" wrap="wrap" gap={2}>
+        <VStack gap={0}>
+          <Text>Utseende</Text>
+          <Text type="supporting">{modes[appearance.mode].label}</Text>
+        </VStack>
+        {embedded ? (
+          <RadioList label="Utseende" isLabelHidden orientation="horizontal" value={appearance.mode} onChange={change}>
+            {choices}
+          </RadioList>
+        ) : (
+          <SegmentedControl label="Utseende" value={appearance.mode} onChange={change}>
+            {choices}
+          </SegmentedControl>
+        )}
+      </HStack>
+      {appearance.isPersistent === false ? (
+        <Text type="supporting" role="status">
+          Webbläsaren tillåter inte att valet sparas. Det gäller tills du laddar om sidan.
+        </Text>
+      ) : null}
+    </VStack>
   );
 }
