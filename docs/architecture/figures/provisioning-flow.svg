@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="666" viewBox="0 0 760 666" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="14">
   <title>How directory changes become access in Clew</title>
-  <desc>The directory writer sends users, groups and memberships over SCIM. An administrator can map group keys to capabilities in Clew. Memberships and mappings determine the grant. Sign-in requires an active person with an employee or manager placement.</desc>
+  <desc>The directory writer sends users with their employments, groups and memberships over SCIM. An administrator can map group keys to capabilities in Clew. Employments, memberships and mappings determine the grant. Sign-in requires an active person with a unit they belong to or lead.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
       <path d="M 0 0 L 10 5 L 0 10 z" fill="#4b5563"/>
@@ -17,7 +17,7 @@
   <rect x="36" y="62" width="250" height="84" rx="10" fill="#ffffff" stroke="#9ca3af"/>
   <text x="161" y="90" text-anchor="middle" font-weight="600" fill="#111827">The source</text>
   <text x="161" y="112" text-anchor="middle" fill="#374151">a directory or an HR system</text>
-  <text x="161" y="132" text-anchor="middle" font-size="13" fill="#4b5563">people, units, managers</text>
+  <text x="161" y="132" text-anchor="middle" font-size="13" fill="#4b5563">people, employments, units, managers</text>
   <line x1="161" y1="146" x2="161" y2="178" stroke="#4b5563" stroke-width="2" marker-end="url(#arrow)"/>
   <text x="174" y="167" font-size="13" fill="#4b5563">source records</text>
 
@@ -43,8 +43,8 @@
 
   <rect x="414" y="310" width="310" height="84" rx="10" fill="#ffffff" stroke="#1d4ed8"/>
   <text x="569" y="338" text-anchor="middle" font-weight="600" fill="#1e3a8a">Provisioned records</text>
-  <text x="569" y="360" text-anchor="middle" fill="#374151">People, groups and memberships</text>
-  <text x="569" y="380" text-anchor="middle" font-size="13" fill="#4b5563">Unit groups also describe the tree</text>
+  <text x="569" y="360" text-anchor="middle" fill="#374151">People and their employments</text>
+  <text x="569" y="380" text-anchor="middle" font-size="13" fill="#4b5563">groups and memberships · unit groups are the tree</text>
   <line x1="569" y1="394" x2="569" y2="420" stroke="#4b5563" stroke-width="2" marker-end="url(#arrow)"/>
 
   <rect x="414" y="422" width="310" height="84" rx="10" fill="#ffffff" stroke="#1d4ed8"/>
@@ -55,12 +55,12 @@
   <line x1="286" y1="464" x2="412" y2="464" stroke="#4b5563" stroke-width="2" marker-end="url(#arrow)"/>
   <text x="350" y="452" text-anchor="middle" font-size="13" fill="#4b5563">mappings</text>
   <text x="569" y="450" text-anchor="middle" font-weight="600" fill="#1e3a8a">Derive access</text>
-  <text x="569" y="472" text-anchor="middle" fill="#374151">Apply memberships and mappings</text>
+  <text x="569" y="472" text-anchor="middle" fill="#374151">Employments, memberships and mappings</text>
   <text x="569" y="492" text-anchor="middle" font-size="13" fill="#4b5563">in the transaction that changes them</text>
   <line x1="569" y1="506" x2="569" y2="532" stroke="#4b5563" stroke-width="2" marker-end="url(#arrow)"/>
 
   <rect x="414" y="534" width="310" height="96" rx="10" fill="#ecfdf5" stroke="#059669"/>
   <text x="569" y="562" text-anchor="middle" font-weight="600" fill="#065f46">The person's grant</text>
   <text x="569" y="584" text-anchor="middle" fill="#374151">unit and role · capabilities</text>
-  <text x="569" y="606" text-anchor="middle" font-size="13" fill="#4b5563">requires an employee or manager placement</text>
+  <text x="569" y="606" text-anchor="middle" font-size="13" fill="#4b5563">needs a unit the person belongs to or leads</text>
 </svg>

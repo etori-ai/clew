@@ -13,13 +13,15 @@ A school administration with three units under the municipality and three people
 | `111` | Centralskolan | `110` |
 | `112` | Skolbiblioteket | `110` |
 
-| Person id | Account name | Name | Works in | Leads |
-|---|---|---|---|---|
-| `e-1001` | `anna.berg` | Anna Berg | `110` Utbildning | `110` Utbildning |
-| `e-1002` | `omar.ali` | Omar Ali | `111` Centralskolan | `111` Centralskolan |
-| `e-1003` | `lena.holm` | Lena Holm | `111` Centralskolan | nobody |
+| Person id | Account name | Name | Employed on | Leads | Reports to |
+|---|---|---|---|---|---|
+| `e-1001` | `anna.berg` | Anna Berg | `110` Utbildning | `110` Utbildning | nobody |
+| `e-1002` | `omar.ali` | Omar Ali | `111` Centralskolan | `111` Centralskolan | Anna |
+| `e-1003` | `lena.holm` | Lena Holm | `111` Centralskolan | nobody | Omar |
 
 Anna is also the one who administers Clew.
+
+The three columns are three facts, and each is sent in its own place: the unit of a person's employment says where they belong, a membership of the unit's manager group says that they lead it, and the manager an employment names says whom they report to.
 
 ## Try it by hand first
 
@@ -50,7 +52,7 @@ id_of() {
 scim "$CLEW/ServiceProviderConfig" >/dev/null
 ```
 
-**Create all four units, three people and their memberships.** A child's `parent` holds its parent's **external group key**. Membership values are **Clew user IDs**. Membership requests target a **Clew group ID**. Each person is sent with an employment, which names its unit by the **unit id** and places nobody: the membership does that.
+**Create all four units, three people, and who leads what.** A child's `parent` holds its parent's **external group key**. Each person is sent with an employment, which names its unit by the **unit id** and places the person there: no unit group gets a member. The employment names its manager by the **Clew user ID** of a person created before. Membership values are **Clew user IDs** too.
 
 ```bash
 bun - <<'TS'
@@ -59,7 +61,6 @@ const client = scimClient(process.env.CLEW, process.env.CLEW_PROVISIONER_TOKEN);
 const core = 'urn:ietf:params:scim:schemas:core:2.0:';
 const unit = 'urn:clew:params:scim:schemas:extension:unit:2.0:Group';
 const employment = 'urn:clew:params:scim:schemas:extension:employment:2.0:User';
-const patchSchema = 'urn:ietf:params:scim:api:messages:2.0:PatchOp';
 
 async function create(path, data) {
   const { status, body } = await client.request('POST', path, data);
@@ -73,26 +74,20 @@ function group(key, label, members = [], parent) {
     ...(parent && { [unit]: { parent } }),
   });
 }
-function person(externalId, userName, displayName, unitId, title, phone) {
+function person(externalId, userName, displayName, unitId, title, phone, managerId) {
   return create('/Users', { schemas: [core + 'User', employment], externalId, userName, displayName,
     emails: [{ type: 'work', value: userName + '@example.org' }],
     phoneNumbers: [{ type: 'work', value: phone }],
-    [employment]: { employments: [{ unitId, title }] }, active: true });
-}
-function place(groupId, ...users) {
-  return client.request('PATCH', '/Groups/' + groupId, { schemas: [patchSchema],
-    Operations: [{ op: 'add', path: 'members', value: users.map(value => ({ value })) }] });
+    [employment]: { employments: [{ unitId, title, ...(managerId && { managerId }) }] }, active: true });
 }
 
 await group('unit:100', 'Kommunen');
-const education = await group('unit:110', 'Utbildning', [], 'unit:100');
-const school = await group('unit:111', 'Centralskolan', [], 'unit:110');
+await group('unit:110', 'Utbildning', [], 'unit:100');
+await group('unit:111', 'Centralskolan', [], 'unit:110');
 await group('unit:112', 'Skolbiblioteket', [], 'unit:110');
 const anna = await person('e-1001', 'anna.berg', 'Anna Berg', '110', 'Skolchef', '070-174 06 01');
-const omar = await person('e-1002', 'omar.ali', 'Omar Ali', '111', 'Rektor', '070-174 06 02');
-const lena = await person('e-1003', 'lena.holm', 'Lena Holm', '111', 'Lärare', '070-174 06 03');
-await place(education, anna);
-await place(school, omar, lena);
+const omar = await person('e-1002', 'omar.ali', 'Omar Ali', '111', 'Rektor', '070-174 06 02', anna);
+await person('e-1003', 'lena.holm', 'Lena Holm', '111', 'Lärare', '070-174 06 03', omar);
 await group('unit-manager:110', 'Chefer Utbildning', [anna]);
 await group('unit-manager:111', 'Chefer Centralskolan', [omar]);
 await group('capability:admin.users', 'Clew-administratörer', [anna]);
@@ -113,44 +108,50 @@ bun scripts/provisioner-check.ts "$CLEW" --roots 1 | sed '1d'
   ok   Every active user is in a unit.
   ok   3 of 3 active users have a title.
   ok   Phone numbers on 3 of 3 active users, employments on 3.
+  ok   2 of 3 active users on a unit report to a manager their employment names. One reports to nobody, with no manager named, only a deactivated one, or one who names them back: anna.berg.
+  ok   2 managers: 2 lead a unit.
   ok   The units form a tree: 1 root, 3 levels deep.
   warn 1 unit or unit-manager group has no members: unit:112.
 
 No failures, 1 warning(s).
 ```
 
-The library is deliberately empty. In Personal, the page in Clew where a manager sees their staff, Anna sees Omar and Omar sees Lena. A level without an active manager passes the reporting line upward. Managers on the same unit share its staff. An acting manager joins the incumbent unless the source also removes the incumbent's membership. Verify the three parent links and those staff lists against the source. The checker can count a tree whose people report to the wrong managers.
+The library is deliberately empty. In Personal, the page in Clew where a manager sees their staff, Anna sees Omar and Omar sees Lena, because each employment names its manager: `managerId` is the `id` Clew returned when the manager was created, so a manager is created before the people who report to them. Clew reads none of this from the tree. An employment that names no manager gives the person none, and two managers of one unit each see only the people whose employments name them. When a manager leaves or somebody acts for them, send the employments of the people concerned again with the new manager. Verify the three parent links and those staff lists against the source. The checker can count a tree whose people report to the wrong managers.
 
 ## Move an employee and deactivate a leaver
 
-In the same Bash session, move Lena to the library, then move the library under Centralskolan. Each membership change targets the group; her employment is an attribute of her own and is sent to her. A unit move changes only the fully qualified parent path. Read the unit back to verify its parent and members. A full group `PUT` replaces its members, and a unit `PUT` without its extension makes it a root.
+In the same Bash session, move Lena to the library, then move the library under Centralskolan. Her employment is what places her, so one request on her own user moves her: her employment sent with the library's unit id. It still names Omar as her manager. Before Omar is deactivated her employment is sent once more with Anna as her manager: Clew does not pass the reporting line on by itself. A unit move changes only the fully qualified parent path. Read the unit and Lena back to verify the parent and where she is employed. A full group `PUT` replaces its members, and a unit `PUT` without its extension makes it a root and clears its identifiers.
 
 ```bash
 library=$(id_of Groups unit:112)
-school=$(id_of Groups unit:111)
 lena=$(id_of Users e-1003)
 omar=$(id_of Users e-1002)
+anna=$(id_of Users e-1001)
 extension=urn:clew:params:scim:schemas:extension:unit:2.0:Group
 employment=urn:clew:params:scim:schemas:extension:employment:2.0:User
 patch() {
   scim -X PATCH "$CLEW/$1" --data "{\"schemas\":[\"urn:ietf:params:scim:api:messages:2.0:PatchOp\"],\"Operations\":[$2]}" >/dev/null
 }
-patch "Groups/$library" "{\"op\":\"add\",\"path\":\"members\",\"value\":[{\"value\":\"$lena\"}]}"
-patch "Groups/$school" "{\"op\":\"remove\",\"path\":\"members[value eq \\\"$lena\\\"]\"}"
-patch "Users/$lena" "{\"op\":\"replace\",\"path\":\"$employment:employments\",\"value\":[{\"unitId\":\"112\",\"title\":\"Bibliotekarie\"}]}"
+patch "Users/$lena" "{\"op\":\"replace\",\"path\":\"$employment:employments\",\"value\":[{\"unitId\":\"112\",\"title\":\"Bibliotekarie\",\"managerId\":\"$omar\"}]}"
 patch "Groups/$library" "{\"op\":\"replace\",\"path\":\"$extension:parent\",\"value\":\"unit:111\"}"
 scim "$CLEW/Groups/$library" | python3 -c '
 import json, sys
-group = json.load(sys.stdin)
-assert group[sys.argv[1]]["parent"] == "unit:111"
-assert [m["value"] for m in group["members"]] == [sys.argv[2]]
-print("Library moved with Lena still assigned.")
-' "$extension" "$lena"
+assert json.load(sys.stdin)[sys.argv[1]]["parent"] == "unit:111"
+print("Library moved under Centralskolan.")
+' "$extension"
+scim "$CLEW/Users/$lena" | python3 -c '
+import json, sys
+[job] = json.load(sys.stdin)[sys.argv[1]]["employments"]
+assert job["unitId"] == "112"
+print("Lena is employed on the library.")
+' "$employment"
+patch "Users/$lena" "{\"op\":\"replace\",\"path\":\"$employment:employments\",\"value\":[{\"unitId\":\"112\",\"title\":\"Bibliotekarie\",\"managerId\":\"$anna\"}]}"
 patch "Users/$omar" '{"op":"replace","path":"active","value":false}'
 scim "$CLEW/Users/$omar" | python3 -c 'import json,sys; assert json.load(sys.stdin)["active"] is False; print("Omar deactivated.")'
 ```
 
 ```text
-Library moved with Lena still assigned.
+Library moved under Centralskolan.
+Lena is employed on the library.
 Omar deactivated.
 ```

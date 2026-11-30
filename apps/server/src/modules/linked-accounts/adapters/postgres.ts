@@ -5,7 +5,7 @@ import type { LinkedAccount, PendingLink } from '../contracts';
 import type { Approval, LinkStore, LinkTx, OAuthClient } from '../ports';
 
 /**
- * The link store the server runs (D25, D147), over Drizzle, held to the memory adapter by
+ * The link store the server runs (D25, D151), over Drizzle, held to the memory adapter by
  * `tests/linked-account-store-contract.ts`. Every secret is sealed before it is written and opened when it is read: a
  * link's two tokens as one envelope bound to the person and the connector, a pending authorization's PKCE verifier, and
  * a client's secret. `tx.link` takes the row's lock, so the transaction that refreshes a link holds it until it has

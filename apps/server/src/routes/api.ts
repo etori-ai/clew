@@ -221,7 +221,7 @@ api.get('/changes', c =>
 );
 /** Human approval is deliberately separate from capabilities and model tools. */
 api.route('/executions', executionRoutes({ registry, executions }));
-/** A person's account at a system that issues its own credential (D147): linked once, by the person, never by a tool. */
+/** A person's account at a system that issues its own credential (D151): linked once, by the person, never by a tool. */
 api.route('/linked-accounts', linkedAccountRoutes(linkedAccounts));
 /** A job across systems (D55): assemble the proposal for one fact as the person (nothing is written), approve it once (the human decision endpoint, never a tool), read it back. */
 api.post('/jobs/assemble', async c => {
@@ -257,12 +257,9 @@ api.use('/threads/:id/*', async (c, next) => {
 api.get('/threads', async c => {
   const persona = c.get('session').context;
   await ensureThreads(persona);
-  const [threads, sources, deliveries] = await Promise.all([
-    listThreadsFor(persona),
-    refresh.statuses(persona),
-    attention.pending(persona),
-  ]);
-  return c.json({ threads, sources, deliveries });
+  const [threads, sources] = await Promise.all([listThreadsFor(persona), refresh.statuses(persona)]);
+  // The deliveries are those of the items just read: the list is not read, and the directory not asked, a second time.
+  return c.json({ threads, sources, deliveries: await attention.pending(persona, threads) });
 });
 /** Alla samtal (WD-L1): one page of the person's conversations, the latest activity first; `after` is the last page's `next`. */
 api.get('/conversations', async c =>

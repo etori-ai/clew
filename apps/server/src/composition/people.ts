@@ -57,7 +57,7 @@ export const leavers = combineLeavers<Transaction>(
           postgresBoardingDirectory(tx),
         ),
     },
-    // A deactivated person keeps no linked account (D147 item 10): the links go in this transaction.
+    // A deactivated person keeps no linked account (D151 item 10): the links go in this transaction.
     {
       module: 'linked-accounts',
       port: tx => linkedAccountLeavers(linkTx(tx, { seal: sealSecret, open: openSecret })),

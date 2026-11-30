@@ -24,7 +24,7 @@ import {
 import { linkWindow, type LinkOrigin } from './link-window';
 
 /**
- * A system that needs the person's account (D147), said where its content is missing and nowhere else (the pattern of
+ * A system that needs the person's account (D151), said where its content is missing and nowhere else (the pattern of
  * D116): under the rows of "Behöver dig" on Hem and in the system's own list, never as a banner over a page. The words
  * and the rules for one system, several, a first link and a lost one are `linked-accounts.ts`; this file draws them and
  * runs the three presses: signing in at the system, "Inte nu", and the way to the page that lists every account.
@@ -59,7 +59,7 @@ export function useFollowAccounts() {
 }
 
 /**
- * Signing in at a system, in a window of its own (D147 item 6): the page stays as it is, and the shell says what
+ * Signing in at a system, in a window of its own (D151 item 6): the page stays as it is, and the shell says what
  * happened when the window is gone (`useAccountReturn`). The button that was pressed shows that the link is under way
  * for as long as the window stands; pressed again, or another system's, it brings that window forward. `focus` names
  * what takes the focus if the pressed button is gone once the account is linked, as a line on Hem is.

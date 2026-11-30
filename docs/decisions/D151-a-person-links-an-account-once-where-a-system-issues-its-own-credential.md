@@ -1,6 +1,6 @@
-# D147 · A person links an account once where a system issues its own credential, and Clew holds the token
+# D151 · A person links an account once where a system issues its own credential, and Clew holds the token
 
-**Status:** provisional (drafted 2026-11-24 with four choices left to the product owner, who took them on 2026-11-25: "as drafted, and include a service we can test this with, either a custom one via orbstack or some widely available service". Nothing is built. Accepted when item 15 holds. The number is the next unused one on 2026-11-25 and is taken again from the generated index when the change lands on `main`.) · **Date:** 2026-11-25 · **Area:** identity, integrations
+**Status:** provisional (drafted 2026-11-24 with four choices left to the product owner, who took them on 2026-11-25: "as drafted, and include a service we can test this with, either a custom one via orbstack or some widely available service". Nothing is built. Accepted when item 15 holds. The record was written as D147 on its branch, and the branch's commits name it so; `main` took D147 to D150 meanwhile, and it was renumbered D151 on 2026-11-29 when `main` was merged into the branch.) · **Date:** 2026-11-25 · **Area:** identity, integrations
 
 **Context.** Clew has one way to act as a person against a system: a connector declares `delegation`, and Clew
 trades the person's signed-in session for a short-lived token at the identity provider (D26, D89,
@@ -225,7 +225,7 @@ connected?" without settling the rest of that question. D45, D47, D75, D86, D121
 
 Four slices on the branch `linked-accounts`, 2026-11-25: everything but the administrator's review, with the
 development stack's test run against the real Keycloak. The fourth slice is the pages, drawn first and chosen by the
-product owner the same day (canvas "Clew · linking an account (D147)",
+product owner the same day (canvas "Clew · linking an account (D151)",
 `https://claude.ai/artifact/MCGMtaNHsp2ShnkR4Fg49u`): a person links, puts off and ends a link from the web app.
 
 - **The protocol.** `LinkedAccountSchema` and the manifest's `linkedAccount` in

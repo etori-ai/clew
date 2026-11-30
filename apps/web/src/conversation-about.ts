@@ -181,3 +181,19 @@ export function listedAbout(thread: Pick<Thread, 'askedBeside' | 'messages'>): s
   const beside = thread.askedBeside?.label.replace(/^om\s+/i, '').trim();
   return beside || storedAbout(thread).join(', ') || null;
 }
+
+/**
+ * The latest response the page holds, while its answer is still shown (D150). A response belongs to one answer: the
+ * last of the thread it came with. Once the conversation as it is read now holds a line in that answer's place, what
+ * the response drew, a week, a draft and Clew's own actions to confirm, is not drawn from it, whatever has been said
+ * in the conversation since.
+ */
+export function shownLatest<R extends { thread: Pick<Thread, 'messages'> }>(
+  latest: R | null,
+  conversation: Pick<Thread, 'messages'> | null,
+): R | null {
+  if (!latest) return null;
+  const answered = [...latest.thread.messages].reverse().find(m => m.role === 'assistant')?.id;
+  const now = conversation?.messages.find(m => m.id === answered);
+  return now?.meta?.withheld === 'about' ? null : latest;
+}

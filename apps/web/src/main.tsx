@@ -355,14 +355,14 @@ function App() {
     <Protected>{shell => (shell.admin ? page(shell) : <NotAdmin />)}</Protected>
   );
   // A return the server could not place (a link that ran out) lands on a page of Clew inside the window the person
-  // signed in in (D147 item 6): the window's return page takes it, so that Clew is not drawn in the small window.
+  // signed in in (D151 item 6): the window's return page takes it, so that Clew is not drawn in the small window.
   const location = useLocation();
   if (window.name === LINK_WINDOW && location.pathname !== LINK_RETURN_PATH && accountReturn(location.search))
     return <Navigate to={LINK_RETURN_PATH + location.search} replace />;
   return (
     <Routes>
       <Route path="/login" element={<LoginPage returnTo="/" />} />
-      {/* Where a system returns the window a person signed in in (D147 item 6): it tells the page that opened it, and closes. */}
+      {/* Where a system returns the window a person signed in in (D151 item 6): it tells the page that opened it, and closes. */}
       <Route path={LINK_RETURN_PATH} element={<AccountReturnPage />} />
       {/* Integrator documentation, public like the login (D60): the manifest field by field, drawn from the instance's own schema. */}
       <Route path="/protocol/manifest" element={<ManifestReferencePage />} />
@@ -372,7 +372,7 @@ function App() {
         path="/calendar"
         element={<Protected>{shell => <CalendarPage user={shell.user} admin={shell.admin} />}</Protected>}
       />
-      {/* "Kopplade konton" (D147): the person's linked accounts, from the person's menu. */}
+      {/* "Kopplade konton" (D151): the person's linked accounts, from the person's menu. */}
       <Route
         path={ACCOUNTS_PATH}
         element={<Protected>{shell => <AccountsPage user={shell.user} admin={shell.admin} />}</Protected>}

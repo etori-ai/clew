@@ -69,7 +69,7 @@ import { useMarks } from '../marks';
 import { PageFrame, type EntryStyle } from '../components/shell/page-frame';
 import { createAskFieldTheme } from '@clew/ui/theme';
 import { useBranding } from '../branding';
-import { unitsLine, workUnit } from '../user-units';
+import { lageUnit, unitsLine, workUnit } from '../user-units';
 
 /** How many work items Hem shows under "Behöver dig" (board Hem): the most urgent; every one is in Att göra. */
 const ON_HEM = 4;
@@ -289,7 +289,7 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
    * heading and the way to all of them in Att göra. While the cards load the card keeps its shape; with nothing to draw
    * it says so in the card.
    */
-  // A system that needs the person's account (D147): said under the rows, where its work would have been, and not
+  // A system that needs the person's account (D151): said under the rows, where its work would have been, and not
   // counted among them. It is why one system's work is missing, never a work item itself.
   const accountLines = useAccountLines();
   const needsBlock = (
@@ -388,8 +388,9 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
     <Lage
       areas={areas}
       loading={loadingAreas}
-      unitLabel={user.unitLabel}
-      unitId={user.unitId || undefined}
+      // The unit the manager leads, which need not be the one they are employed on (D149).
+      unitLabel={lageUnit(user).unitLabel}
+      unitId={lageUnit(user).unitId || undefined}
       // A tile leads where every other way to a tool leads, the tool's page (D42), when the view is a tool in the
       // person's menu; any other view to its own page with Hem as the way back (D126 rule 1).
       tileHref={(capability, title) =>

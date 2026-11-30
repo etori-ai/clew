@@ -7,6 +7,13 @@ CREATE TABLE "linked_account_client" (
 	CONSTRAINT "linked_account_client_connector_id_issuer_pk" PRIMARY KEY("connector_id","issuer")
 );
 --> statement-breakpoint
+CREATE TABLE "linked_account_later" (
+	"person_id" text NOT NULL,
+	"connector_id" text NOT NULL,
+	"at" timestamp with time zone NOT NULL,
+	CONSTRAINT "linked_account_later_person_id_connector_id_pk" PRIMARY KEY("person_id","connector_id")
+);
+--> statement-breakpoint
 CREATE TABLE "linked_account_pending" (
 	"state" text PRIMARY KEY NOT NULL,
 	"verifier" text NOT NULL,
@@ -47,6 +54,7 @@ CREATE TABLE "linked_account" (
 	"tokens" text,
 	"expires_at" timestamp with time zone,
 	"last_error" text,
+	"lost_at" timestamp with time zone,
 	"linked_at" timestamp with time zone NOT NULL,
 	CONSTRAINT "linked_account_person_id_connector_id_pk" PRIMARY KEY("person_id","connector_id"),
 	CONSTRAINT "linked_account_state" CHECK ("linked_account"."state" IN ('linked', 'needs-link')),
@@ -54,6 +62,7 @@ CREATE TABLE "linked_account" (
 );
 --> statement-breakpoint
 ALTER TABLE "linked_account_client" ADD CONSTRAINT "linked_account_client_connector_id_connector_id_fk" FOREIGN KEY ("connector_id") REFERENCES "public"."connector"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "linked_account_later" ADD CONSTRAINT "linked_account_later_connector_id_connector_id_fk" FOREIGN KEY ("connector_id") REFERENCES "public"."connector"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "linked_account_pending" ADD CONSTRAINT "linked_account_pending_connector_id_connector_id_fk" FOREIGN KEY ("connector_id") REFERENCES "public"."connector"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "linked_account_server" ADD CONSTRAINT "linked_account_server_connector_id_connector_id_fk" FOREIGN KEY ("connector_id") REFERENCES "public"."connector"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "linked_account" ADD CONSTRAINT "linked_account_connector_id_connector_id_fk" FOREIGN KEY ("connector_id") REFERENCES "public"."connector"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint

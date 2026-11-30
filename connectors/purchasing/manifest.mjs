@@ -1,4 +1,4 @@
-// The purchasing fixture's contract (D21, D38, D147): purchase requests that wait for the person's approval, in a
+// The purchasing fixture's contract (D21, D38, D151): purchase requests that wait for the person's approval, in a
 // system that takes only tokens its own authorization server issued, so the person links their account once
 // (`linkedAccount`). The system it stands for is a municipal purchasing system; no vendor is named (D52). The address
 // in `linkedAccount.resource` is the installation's, so the manifest is made from it. connector.mjs holds the handlers.

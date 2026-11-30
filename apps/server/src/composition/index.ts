@@ -50,7 +50,14 @@ import { organisationInAudiences, readAudienceFacts } from '@clew/db/auth';
 import { reminderUsecases } from '../threads/usecases/reminders';
 import { threadUsecases } from '../threads/usecases/cards';
 import { clock, ids } from './ambient';
-import { calendar, events, notifier, calendarAuthority, followups, planningRound } from './calendar';
+import {
+  calendar as calendarCore,
+  events as eventsCore,
+  notifier,
+  calendarAuthority,
+  followups,
+  planningRound,
+} from './calendar';
 import { talksRound } from '../modules/calendar/adapters/talks-round';
 import { talks } from './talks';
 import { boarding, boardingSwitch } from './boarding';
@@ -65,7 +72,7 @@ import { askUsecases } from '../threads/usecases/asks';
 import { createHash } from 'node:crypto';
 import { executions } from './executions';
 import { reviewDocuments } from './documents';
-import { threadAccess, visibleThread } from '../threads/access';
+import { answeredAsRead, sentAsRead, threadAccess, visibleThread } from '../threads/access';
 import { refresh } from './refresh';
 import { personKeys } from './person-keys';
 import { postgresAttention } from '../threads/adapters/attention-postgres';
@@ -83,7 +90,30 @@ export { refresh } from './refresh';
  */
 // The store starts every timer's workflow inside its own transaction and cancels an ended wait after the commit (D86).
 const store = postgresThreadStore({ durable: ledger, cancel: cancelDurable });
-export { calendar, events };
+/**
+ * The calendar's use cases as the routes and the assistant reach them (D150). Each request that answers with a thread
+ * answers with it as the person may read it now: the calendar reads the planning card from its own store, where a
+ * reply about somebody is kept as it was written.
+ */
+const asRead = answeredAsRead(registry);
+export const calendar = {
+  ...calendarCore,
+  replan: asRead(calendarCore.replan),
+  dismiss: asRead(calendarCore.dismiss),
+  confirm: asRead(calendarCore.confirm),
+  undo: asRead(calendarCore.undo),
+  remindInvitees: async (...[id, actor, only]: Parameters<typeof calendarCore.remindInvitees>) => {
+    const thread = await calendarCore.remindInvitees(id, actor, only);
+    return thread && actor !== 'assistant:obligation' ? sentAsRead(registry, actor, thread) : thread;
+  },
+};
+export const events = {
+  ...eventsCore,
+  moveProposal: asRead(eventsCore.moveProposal),
+  createEvent: asRead(eventsCore.createEvent),
+  rescheduleEvent: asRead(eventsCore.rescheduleEvent),
+  cancelEvent: asRead(eventsCore.cancelEvent),
+};
 const threadCore = threadUsecases({
   doneOnCards: executions.doneOnCards,
   store,
@@ -162,8 +192,12 @@ export const asks = askUsecases({
   },
 });
 export const attention = {
-  pending: async (p: Parameters<typeof threadCore.threadFor>[0]) => {
-    const visible = (await threads.listThreadsFor(p))
+  /** `read` is the person's list when the request has it already, so it is read once (D150: a read asks the directory). */
+  pending: async (
+    p: Parameters<typeof threadCore.threadFor>[0],
+    read?: Awaited<ReturnType<typeof threadCore.listThreadsFor>>,
+  ) => {
+    const visible = (read ?? (await threads.listThreadsFor(p)))
       .filter(t => t.state === 'open' && !t.waitingOn && !t.snoozedUntil)
       .map(t => t.id);
     return (await attentionStore.pending(p.id, clock().toISOString())).filter(d => visible.includes(d.threadId));
@@ -180,6 +214,8 @@ export const attention = {
 export const reminders = reminderUsecases({
   store,
   clock,
+  // D150: the thread a reminder's request answers with, as the person may read it now.
+  shown: (persona, thread) => sentAsRead(registry, persona, thread),
   authorized: async timer => {
     const persona = await systemContext(timer.personId, 'system:reminder');
     if (!persona || persona.unitId !== timer.unitId || persona.authorizationVersion !== timer.authorizationVersion)
@@ -385,7 +421,7 @@ export const connectorAdmin = connectorUsecases({
   units: postgresUnits(),
   groups: postgresGroups(),
   clock,
-  // One approval (D147 item 4): a manifest that names a system for its people's own accounts is approved together
+  // One approval (D151 item 4): a manifest that names a system for its people's own accounts is approved together
   // with the server that system names. A system that names none, or does not answer, leaves the manifest approved
   // and the account waiting, which the connector's page says with the way on.
   approvedWith: async (persona, connectorId, diff) => {

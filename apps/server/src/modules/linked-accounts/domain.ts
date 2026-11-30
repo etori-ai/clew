@@ -4,11 +4,11 @@ import type { LinkedAccount, LinkRefusal, LinkView } from './contracts';
 import type { Approval, AuthorizationServer, LinkCount, OAuthClient, TokenSet } from './ports';
 
 /**
- * The rules of a linked account (D147), as pure functions: when a stored token is still sent as it is, what a link is
+ * The rules of a linked account (D151), as pure functions: when a stored token is still sent as it is, what a link is
  * after an answer or a refusal, and which client Clew is at an authorization server.
  */
 
-/** A stored access token is sent as it is until this long before its expiry (D147 item 7). */
+/** A stored access token is sent as it is until this long before its expiry (D151 item 7). */
 export const FRESH_MS = 60_000;
 /** How long a person has to return from the system's authorization page. */
 export const PENDING_MS = 10 * 60_000;
@@ -84,7 +84,7 @@ export const viewOf = (link: LinkedAccount): LinkView => ({
 });
 
 /**
- * Which client Clew is at an authorization server (D147 item 3), in this order: the one an administrator entered; a
+ * Which client Clew is at an authorization server (D151 item 3), in this order: the one an administrator entered; a
  * metadata document Clew serves, where the server reads those; the one Clew registered there before; a new dynamic
  * registration. A client without a secret is used only where the server says it checks PKCE.
  */
@@ -120,7 +120,7 @@ export const foundOf = (server: AuthorizationServer): LinkedAccountServerFound =
 });
 
 /**
- * Whether a connector's people can link (D147 item 4), from what is approved for the address its manifest names and
+ * Whether a connector's people can link (D151 item 4), from what is approved for the address its manifest names and
  * what the system names now. An entered server is asked nothing, so it is never `changed`. A system that did not
  * answer changes nothing that is approved: what it would have named is not known. An approved server where Clew is no
  * client, and cannot register itself, lets nobody link either.

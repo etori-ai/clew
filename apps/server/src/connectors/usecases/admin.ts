@@ -74,7 +74,7 @@ export interface AdminDeps {
   groups: Groups;
   clock: () => Date;
   /**
-   * What is approved together with a manifest (D144; D147 item 4): the server the system's people link their account
+   * What is approved together with a manifest (D144; D151 item 4): the server the system's people link their account
    * at, when the manifest names another system for that than the one approved before. Called once the manifest is
    * approved and live; one approval for the administrator, and a failure here leaves the manifest approved.
    */

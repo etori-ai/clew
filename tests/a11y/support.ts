@@ -307,14 +307,14 @@ export class MockApi {
   deliveryClaims: string[] = [];
   sources: Array<{ connector: string; state: string; lastSuccess: string | null; error: string | null }> = [];
   /**
-   * The systems the person can link an account at (D147): none unless a test adds its own. Linking is answered as the
+   * The systems the person can link an account at (D151): none unless a test adds its own. Linking is answered as the
    * system's page would end it (`linkOutcome`): the page leaves, and comes back to where it was with the outcome in
    * the address, the account linked when the person consented there.
    */
   accounts: LinkedAccountEntry[] = [];
   linkOutcome: 'linked' | 'declined' | 'failed' | 'closed' = 'linked';
   /**
-   * A connector's linked account as its administrator's page reads it (D147 items 3 and 4), by connector id: none
+   * A connector's linked account as its administrator's page reads it (D151 items 3 and 4), by connector id: none
    * unless a test gives one (and serves the connector with `linkedAccount: true`). An approval is answered as the
    * server would change it: the server the system names or the one entered is approved, by Mikael Lund, now.
    */
@@ -999,7 +999,7 @@ export class MockApi {
       return this.staffForbidden || this.employee
         ? route.fulfill({
             status: 403,
-            json: { error: 'Sidan Personal är för den som är chef för en enhet.', code: 'denied' },
+            json: { error: 'Sidan Personal är för den som är chef.', code: 'denied' },
           })
         : json(this.staff);
     if (path.startsWith('/admin/')) {

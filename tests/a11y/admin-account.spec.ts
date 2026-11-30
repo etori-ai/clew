@@ -14,7 +14,7 @@ import {
 } from './support';
 
 /**
- * A connector's linked account on its administrator's page (D147 items 3 and 4), as the canvas of 2026-11-25 chose
+ * A connector's linked account on its administrator's page (D151 items 3 and 4), as the canvas of 2026-11-25 chose
  * (A): the fact and the block "Personernas konton" under Översikt, the notice while nobody can link, the dialog that
  * asks for a client and a system's addresses, the review of another server, and the row the review of a changed system
  * says the account in. The mocked API answers the account as the server would after an approval.

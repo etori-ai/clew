@@ -8,7 +8,7 @@ import { linkingHello } from '../linking-hello';
 import { fromGrant, sessionDesk, signedIn } from '../session-desk';
 
 /*
- * A write on a connector whose person links an account (D147 items 8 and 9) needs no session: it is carried out with
+ * A write on a connector whose person links an account (D151 items 8 and 9) needs no session: it is carried out with
  * the link's token whether or not the person is signed in, and it waits with `needs-link`, unsent, when the link is
  * gone. The ledger over the real registry, wired the way `composition/executions.ts` wires it; `linkingHello` stands in
  * for the linked-accounts module behind the transport.

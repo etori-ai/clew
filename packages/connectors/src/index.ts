@@ -20,10 +20,12 @@ import type {
   Receipt,
   Relation,
   UnitAccess,
+  UnitIdentifier,
   ReceiptRow,
   SearchKind,
   SessionUser,
   UserAssignment,
+  AboutSubject,
   SystemMark,
   PanelViewSpec,
   ThreadAction,
@@ -36,6 +38,7 @@ import type { Figure, ProtocolErrorCode } from './protocol';
 import { menuEligible, menuRowOf } from './views';
 import { viewOutputProblem } from './views';
 import {
+  CLEW_CONNECTOR,
   DocumentBundleSchema,
   ENTITY_KEY_MAX,
   ENTITY_KEYS_MAX,
@@ -60,6 +63,7 @@ import {
   type SiteHeaderOutput,
   aboutEntity,
   aboutRecord,
+  ledUnits,
   type EntityAbout,
   type RecordAbout,
 } from '@clew/contracts';
@@ -115,9 +119,21 @@ export type Actor = Pick<SessionUser, 'id' | 'name' | 'unitId' | 'unitLabel' | '
   userName?: string;
   /** The units the person follows up (D117), when the call has them. */
   units?: Array<{ unitId: string; unitLabel: string }>;
-  /** Every assignment of a person who holds more than one (D135); `unitId` and `role` are the primary one. */
+  /**
+   * The units the person leads (D149), as the published actor says them: set by `actorOf` for every manager,
+   * empty for one people report to who leads no unit. Read through `leadsOf`, never by pairing `role` with `unitId`:
+   * `role` says that the person is a manager, and `unitId` where they are employed.
+   */
+  leads?: Array<{ unitId: string; unitLabel: string }>;
+  /** The person's units with the role on each (D135), when they say more than `unitId` and `role` (`SessionUser`). */
   assignments?: UserAssignment[];
 };
+/**
+ * The units an actor leads (D149): what the published actor says, or, for an authenticated context that has not
+ * been published, what its assignments say (`ledUnits`). The one way a capability asks "which units does this person
+ * answer for".
+ */
+export const leadsOf = (actor: Actor): Array<{ unitId: string; unitLabel: string }> => actor.leads ?? ledUnits(actor);
 /** An actor with the provisioned groups the authenticated context carries (D68); a bare actor has none. */
 export type AudiencedActor = Actor & { groups?: readonly string[] };
 /**
@@ -132,7 +148,13 @@ export const actorOf = (persona: Actor): Actor => ({
   role: persona.role,
   ...(persona.userName ? { userName: persona.userName } : {}),
   ...(persona.units?.length ? { units: persona.units.map(u => ({ unitId: u.unitId, unitLabel: u.unitLabel })) } : {}),
-  ...(persona.assignments && persona.assignments.length > 1
+  // D149: said of every manager, so nothing downstream has to work out what a manager leads; an empty list is
+  // someone people report to who leads no unit. Worked out here, while the assignments are still at hand: a connector
+  // that does not take them (D135) is told what the person leads all the same.
+  ...(persona.role === 'manager' || leadsOf(persona).length
+    ? { leads: leadsOf(persona).map(u => ({ unitId: u.unitId, unitLabel: u.unitLabel })) }
+    : {}),
+  ...(persona.assignments?.length
     ? { assignments: persona.assignments.map(a => ({ unitId: a.unitId, unitLabel: a.unitLabel, role: a.role })) }
     : {}),
 });
@@ -164,13 +186,29 @@ export const inScope = (scope: Scope, actor: Actor) =>
 export interface AboutClaim {
   entity: EntityKind;
   relations: Record<string, Relation>;
+  /**
+   * For a capability about a unit that declares `unit.identifiers` (D148): what other systems know each unit by, of
+   * the types it declared and no other, by the unit's key. A unit the directory sent none of those types for is absent,
+   * and so is the whole map when no unit has any.
+   */
+  identifiers?: Record<string, UnitIdentifier[]>;
 }
-/** How the caller stands to one key the input names (D117): `asked` as the input spelled it, `key` as the directory does. */
+/**
+ * How the caller stands to one key the input names (D117): `asked` as the input spelled it, `key` as the directory does.
+ * `identifiers` is what other systems know a unit by (D148), when the capability reads any.
+ */
 export interface Related {
   asked: string;
   key: string;
   relation: Relation;
+  identifiers?: UnitIdentifier[];
+  /**
+   * Clew's own key for the person (D122), their id, where the resolver knows it: what Clew records of whom a call was
+   * about (`AboutSubject`). Never sent to a connector, which is told `key`. A unit's id is its key.
+   */
+  id?: string;
 }
+export type { AboutSubject };
 /**
  * The core rule of who may be asked about (D97 item 8, D117), as the registry asks it: how `actor` stands to each of
  * these keys of `entity`, for the relations in `admits` only. A key the directory does not know, or that names someone
@@ -184,7 +222,7 @@ export type RelationResolver = (
   entity: EntityKind,
   keys: readonly string[],
   admits: readonly Relation[],
-  options?: { ids?: boolean },
+  options?: { ids?: boolean; identifiers?: readonly string[] },
 ) => Promise<Related[]>;
 /**
  * The directory could not say how the caller stands to someone (D117): a transient failure, never a refusal. A route
@@ -268,12 +306,26 @@ export interface RunContext {
    * person pointed at is resolved without it, since what of it the model may have is decided where it is told.
    */
   forModel?: boolean;
+  /**
+   * Told whom the call was about once that is resolved (D150): each person or unit the input named that the caller may
+   * ask about, by Clew's own key, with the relations the capability admits. A call that names nobody tells nothing.
+   * Carried into every nested in-process call, so what a composite read in turn is told too; never sent to a remote
+   * connector. The assistant keeps it with the answer it saves. It is told and grants nothing: whom a call may be
+   * about is resolved from the directory, whatever a context carries.
+   */
+  subjects?: (subjects: readonly AboutSubject[]) => void;
 }
 /** Who made a call for the person, when it was not the person themself (D122 item 6). */
 export type RunCaller = 'assistant';
 /** How a composite asks for its sources: `forModel` when what it answers is handed to a model (`Clew.forModel`). */
 export interface SourceOptions {
   forModel?: boolean;
+}
+/** A call as the registry narrowed it (D117): the input the connector gets, what it is told, and whom it was about (D150). */
+interface Narrowed {
+  input: unknown;
+  about?: AboutClaim;
+  subjects?: AboutSubject[];
 }
 /** What `Registry.validate` resolved about whom an input names (D117): opaque, issued and redeemed by one registry. */
 export class Resolution {
@@ -362,7 +414,7 @@ export type CapabilityAbout =
 export const isSearchSource = (c: Pick<Capability, 'name' | 'kind'>, connectorId: string) =>
   c.kind === 'read' && c.name === connectorId + '.search' && connectorId !== SEARCH_CONNECTOR;
 /** The core connector that owns the composite search and the question area. */
-export const SEARCH_CONNECTOR = 'clew';
+export const SEARCH_CONNECTOR = CLEW_CONNECTOR;
 /**
  * The source Clew names its own answers, capabilities and work items with: the product, as its own data is named on the
  * staff and unit pages, never an installation's name (D98), since a source is stored with what it labels and an
@@ -549,7 +601,7 @@ export interface AreaDefinition {
 export interface Connector {
   documents?: (actor: Actor, request: DocumentRequest, clew: Clew) => Promise<DocumentContent>;
   delegation?: { audience: string };
-  /** The connector acts as the person with an account they linked at its system (D147), as its manifest declares. */
+  /** The connector acts as the person with an account they linked at its system (D151), as its manifest declares. */
   linkedAccount?: { resource: string; scopes?: string[] };
   id: string;
   kind: ConnectorKind;
@@ -763,6 +815,12 @@ export interface RegistryOptions {
    * rule fails closed.
    */
   relations?: RelationResolver;
+  /**
+   * Whether a reader still stands to the people and units a saved answer is about (D150), as one of the relations its
+   * read admitted. Without it nobody stands to anybody, so a registry built without the rule shows no such answer
+   * again: it fails closed, as `relations` does.
+   */
+  stands?: (actor: Actor, subjects: readonly AboutSubject[]) => Promise<boolean[]>;
 }
 
 export class Registry implements HoldingsReader {
@@ -782,10 +840,7 @@ export class Registry implements HoldingsReader {
   /** The index from a read to the actions about its records (D137), by name, drawn from the declarations at installation. */
   private records = new Map<string, string[]>();
   /** What `validate` resolved, by the opaque handle it gave out (D117): redeemed once by `run`, for the same call only. */
-  private resolutions = new WeakMap<
-    Resolution,
-    { actor: string; name: string; input: string; narrowed: { input: unknown; about?: AboutClaim } }
-  >();
+  private resolutions = new WeakMap<Resolution, { actor: string; name: string; input: string; narrowed: Narrowed }>();
   constructor(private readonly options: RegistryOptions = {}) {}
   /** The inputs of a capability that name a person or a unit, and what it admits (D117); undefined when none does. */
   namedInputs(name: string): NamedInputs | undefined {
@@ -809,7 +864,7 @@ export class Registry implements HoldingsReader {
     name: string,
     input: unknown,
     options: { granted?: boolean } = {},
-  ): Promise<{ input: unknown; about?: AboutClaim }> {
+  ): Promise<Narrowed> {
     const declared = this.named.get(name);
     if (!declared) return { input };
     const named = options.granted
@@ -831,13 +886,32 @@ export class Registry implements HoldingsReader {
     let related: Related[] = [];
     if (asked.length && this.options.relations)
       try {
-        related = await this.options.relations(actor, named.entity, asked, named.admits, { ids: named.ids });
+        related = await this.options.relations(actor, named.entity, asked, named.admits, {
+          ids: named.ids,
+          ...(named.identifiers.length ? { identifiers: named.identifiers } : {}),
+        });
       } catch (cause) {
         throw new RelationsUnavailableError(cause);
       }
     // The resolver answers for the relations admitted; anything else it says is not trusted.
     const found = new Map(related.filter(r => named.admits.includes(r.relation)).map(r => [r.asked, r]));
-    const relations: Record<string, Relation> = {};
+    // Both are keyed by what a directory calls a person or a unit, which may be any text: a unit whose id is
+    // `__proto__` is a unit. On an ordinary object that key is the prototype's setter, so the entry would not be the
+    // object's own and would be missing from the body the assertion binds, and its leader refused by the source. A
+    // dictionary without a prototype holds every key as its own, and reads a key it lacks as undefined.
+    const relations: Record<string, Relation> = Object.create(null);
+    // D148: what the capability is told of each unit it is sent. The types it declared, whatever the resolver answered.
+    const identifiers: Record<string, UnitIdentifier[]> = Object.create(null);
+    // D150: the same people and units by Clew's own key, for whoever keeps what the call answered.
+    const subjects = new Map<string, AboutSubject>();
+    const tell = (r: Related) => {
+      relations[r.key] = r.relation;
+      const id = r.id ?? r.key;
+      subjects.set(id, { entity: named.entity, id, admits: [...named.admits] });
+      const known =
+        named.entity === 'unit' ? (r.identifiers ?? []).filter(i => named.identifiers.includes(i.type)) : [];
+      if (known.length) identifiers[r.key] = known.map(i => ({ type: i.type, value: i.value }));
+    };
     const out: Record<string, unknown> = { ...given };
     if (named.keys) {
       const seen = new Set<string>();
@@ -846,7 +920,7 @@ export class Registry implements HoldingsReader {
         const folded = r && foldSourceKey(named.entity, r.key);
         if (!r || seen.has(folded!)) return [];
         seen.add(folded!);
-        relations[r.key] = r.relation;
+        tell(r);
         return [r.key];
       });
     }
@@ -854,9 +928,29 @@ export class Registry implements HoldingsReader {
       const r = found.get(given[p] as string);
       if (!r) throw unknownCapability();
       out[p] = r.key;
-      relations[r.key] = r.relation;
+      tell(r);
     }
-    return { input: out, about: { entity: named.entity, relations } };
+    return {
+      input: out,
+      about: { entity: named.entity, relations, ...(Object.keys(identifiers).length ? { identifiers } : {}) },
+      ...(subjects.size ? { subjects: [...subjects.values()] } : {}),
+    };
+  }
+  /**
+   * Whether the actor stands today to each of these people and units as one of the relations a call about them was
+   * made under (D150): what decides whether an answer saved from such a call is shown again. Read from the directory
+   * each time, so a person who has another manager, or has left, counts from the next read on. One answer for each
+   * subject, in their order. A directory that cannot be read throws, as it does for a call: never "nobody".
+   */
+  async stands(actor: Actor, subjects: readonly AboutSubject[]): Promise<boolean[]> {
+    if (!subjects.length) return [];
+    if (!this.options.stands) return subjects.map(() => false);
+    try {
+      const answers = await this.options.stands(actor, subjects);
+      return subjects.map((_, index) => answers[index] === true);
+    } catch (cause) {
+      throw new RelationsUnavailableError(cause);
+    }
   }
   /** What `validate` resolved for exactly this call, once (D117); undefined for anything else, which is resolved again. */
   private redeem(actor: Actor, name: string, input: unknown, resolution: Resolution | undefined) {
@@ -1092,6 +1186,8 @@ export class Registry implements HoldingsReader {
             signal: context.signal,
             ...(context.caller ? { caller: context.caller } : {}),
             ...(context.forModel ? { forModel: true } : {}),
+            // D150: what a composite read in turn is the outer answer's too.
+            ...(context.subjects ? { subjects: context.subjects } : {}),
           },
           true,
         );
@@ -1121,7 +1217,7 @@ export class Registry implements HoldingsReader {
     input: unknown,
     context: RunContext,
     nested: boolean,
-  ): Promise<{ output: O; narrowed: { input: unknown; about?: AboutClaim } }> {
+  ): Promise<{ output: O; narrowed: Narrowed }> {
     await this.refresh();
     if (context.authorize) await context.authorize();
     const found = this.findFor(actor, name);
@@ -1142,6 +1238,9 @@ export class Registry implements HoldingsReader {
     const granted = context.direct === true && context.caller === undefined && found.connector.kind === 'core';
     const narrowed =
       this.redeem(actor, name, input, context.resolution) ?? (await this.narrow(actor, name, input, { granted }));
+    // D150: whoever keeps the answer is told whom it is about before the source is asked, so an answer that arrives is
+    // never kept without them.
+    if (typeof context.subjects === 'function' && narrowed.subjects?.length) context.subjects(narrowed.subjects);
     const { resolution: _resolution, direct: _direct, ...carried } = context;
     const clew = this.clewFor(actor, { ...carried, chain: [...(context.chain ?? []), name] }, found.connector.id);
     const output = await found.capability.run(
@@ -1422,7 +1521,7 @@ export class Registry implements HoldingsReader {
     try {
       value = await m.scan(actor, this.clewFor(actor, context, m.id));
     } catch (error) {
-      // A connector whose person links an account (D147) is scanned with no session: without a link the system
+      // A connector whose person links an account (D151) is scanned with no session: without a link the system
       // accepts there is nothing to send, the scan is blocked and the person's cards are left alone.
       if (m.linkedAccount && error instanceof CapabilityError && error.code === 'authorization-required')
         return unauthorized();

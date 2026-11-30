@@ -65,7 +65,7 @@ export interface LoadOptions {
   authority?: ConnectorAuthority;
 }
 /**
- * Who answers for the account a person linked at a connector's system (D147): the linked-accounts module, bound once by
+ * Who answers for the account a person linked at a connector's system (D151): the linked-accounts module, bound once by
  * composition. A connector registered before that, or in a test that binds none, is called with no token and refuses
  * the person, as it would without a link.
  */

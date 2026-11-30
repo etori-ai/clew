@@ -3,7 +3,7 @@ import { boundedJson } from '@clew/connectors/remote';
 import { GrantRefused, type AuthorizationServer, type OAuth, type OAuthClient, type TokenSet } from '../ports';
 
 /**
- * The OAuth port over openid-client (D147 item 3): Clew as a client of a system's own authorization server. The
+ * The OAuth port over openid-client (D151 item 3): Clew as a client of a system's own authorization server. The
  * library does the grants and their checks (the state, PKCE, the issuer on return); this file reads the two metadata
  * documents, registers a client, and turns every failure into `GrantRefused`, final or passing, with a code and never
  * the server's own words.
@@ -182,7 +182,7 @@ export function oauthAdapter(options: OAuthAdapterOptions): OAuth {
           redirect_uris: [redirectUri],
           grant_types: ['authorization_code', 'refresh_token'],
           response_types: ['code'],
-          // Without a secret where the server checks PKCE; with one everywhere else (D147 item 3).
+          // Without a secret where the server checks PKCE; with one everywhere else (D151 item 3).
           token_endpoint_auth_method: server.pkce ? 'none' : 'client_secret_basic',
         }),
       });

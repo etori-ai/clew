@@ -211,7 +211,7 @@ export function ToolPage({ user, admin = false }: { user: SessionUser; admin?: b
   );
   // The status vocabulary's notice (D126 item 13): the read failed, and its one move, "Försök igen", stands in it,
   // never behind an "Expandera" (errands.spec, requests.spec).
-  // A list whose system needs the account the person links there (D147): the one line and its button where the rows
+  // A list whose system needs the account the person links there (D151): the one line and its button where the rows
   // would have been, in the read's failure's place.
   const banner = account ? (
     <NeedsAccountNotice account={account} focusAfter={TITLE_ID} />

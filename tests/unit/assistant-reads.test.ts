@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   OPEN_THING_INPUT_MAX,
+  isAnswerCard,
   rowMark,
   type AuthenticatedContext,
   type Chip,
@@ -21,6 +22,7 @@ import {
   type Connector,
 } from '../../packages/connectors/src/index';
 import { memoryProvisionStore } from '../../apps/server/src/modules/people/adapters/memory';
+import { nameManagers } from '../named-managers';
 import { staffUsecases } from '../../apps/server/src/modules/people/usecases';
 import { memoryPersonKeys } from '../person-keys';
 import { relationUsecases } from '../../apps/server/src/modules/entities/relations';
@@ -34,12 +36,15 @@ import {
 import { competenceUsecases } from '../../apps/server/src/modules/competence/usecases';
 import { calendarConnector } from '../../apps/server/src/modules/calendar/connector';
 import { workCapabilities } from '../../apps/server/src/modules/work/capabilities';
+import { aboutSomeone, workRow } from '../../apps/server/src/modules/work/domain';
 import { memoryThreadStore } from '../../apps/server/src/threads/adapters/memory';
-import { assistantUsecases, type AssistantDeps, type TurnObserver } from '../../apps/server/src/assistant';
+import { aboutOf, assistantUsecases, type AssistantDeps, type TurnObserver } from '../../apps/server/src/assistant';
+import { threadAccess, withholding } from '../../apps/server/src/threads/access';
 import { TOOL_REFUSED, type ModelGenerate } from '../../apps/server/src/assistant/model';
 import { assistantFunctions } from '../../apps/server/src/assistant/functions';
 import { CARD_MARKS_MAX, cardRows, namedItems } from '../../apps/server/src/assistant/card';
 import { fixtureConnectors } from '../fixture-connectors';
+import { hold } from '../held-units';
 
 /**
  * The assistant reads Clew's own domains as the person who asks, never more (D122). Competence and the calendar are
@@ -55,9 +60,10 @@ const ORG = 'poc';
 type Placement = { unitId: string; role: 'manager' | 'employee' };
 
 /**
- * Bergsåkers skola is led by Hillevi and by Cohead, whose line runs elsewhere, so neither reports to the other. On the
- * school: Anna, Erik (`Erik.S`) and Maria. Olle leads Fritids below it, with Sven. Karin works in Ekonomi, and Regina
- * there holds Kompetenssökning by grant and manages nobody.
+ * Bergsåkers skola is led by Hillevi and by Cohead, and neither's employment names the other, so neither reports to the
+ * other. On the school: Anna, Erik (`Erik.S`) and Maria, whose employments name both. Olle leads Fritids and reports to
+ * both as well; Sven, on Fritids, reports to Olle. Karin works in Ekonomi, and Regina there holds Kompetenssökning by
+ * grant and manages nobody. Who reports to whom is written on the employments (D147) by `nameManagers`.
  */
 function directory() {
   const store = memoryProvisionStore(),
@@ -65,6 +71,7 @@ function directory() {
   const unit = (id: string, label: string, parent: string | null) => {
     s.units.set(id, { organisationId: ORG, label });
     s.groups.set('g-' + id, {
+      unitIdentifiers: [],
       id: 'g-' + id,
       organisationId: ORG,
       externalId: 'unit:' + id,
@@ -89,7 +96,7 @@ function directory() {
       createdAt: T,
       updatedAt: T,
     });
-    s.assignments.set(id, placements);
+    hold(s, id, placements);
     s.grants.set(id, {
       unitId: placements[0]!.unitId,
       unitLabel: s.units.get(placements[0]!.unitId)!.label,
@@ -138,6 +145,8 @@ function directory() {
     reader: async actor => persona(actor.id),
     holders: memoryPersonKeys(s).holders,
   });
+  // D147: who reports to whom is said on the employments, as a directory says it.
+  nameManagers(store.state);
   return { persona, staff, relations, state: s };
 }
 
@@ -187,7 +196,7 @@ const FREE = [
  */
 async function world(script: Script = [], options: { brandskydd?: boolean; work?: Thread[] } = {}) {
   const d = directory();
-  const registry = new Registry({ relations: d.relations.relate });
+  const registry = new Registry({ relations: d.relations.relate, stands: d.relations.stands });
   const store = memoryCompetenceStore({
     persons: [...d.state.users.values()].map(u => ({
       id: u.id,
@@ -300,8 +309,8 @@ async function world(script: Script = [], options: { brandskydd?: boolean; work?
       logged.push(args);
     },
     // `run`, `handover` and `people` as composition binds them (AM-13): the registry as the person, with what the
-    // assistant says about the call, and the people Personal lists for the asker, co-managers included, by Clew's key
-    // and the user name a read takes (D115).
+    // assistant says about the call, and the people Personal lists for the asker, who are their reports (D147), by
+    // Clew's key and the user name a read takes (D115).
     units: async persona => assistantUnits(await d.staff.reach(persona)),
     ...assistantFunctions({ registry, people: { reach: d.staff.reach, userNameOf: personKey } }),
   };
@@ -424,8 +433,8 @@ describe('the assistant reads as the person who asks, never more (D122 item 5)',
       ['competence__holdings', { person: 'anna' }],
     ]);
     const { handed, audit, turn } = await w.ask('hillevi', 'Vilka av mina medarbetare saknar giltig HLR?');
-    // Her reports only (D99): not Sven (Olle's), Karin (another unit) or the co-head; each row as the view draws it, in
-    // words, with the key holdings takes (the row's `subject`) and no ref (`modelReading`).
+    // Her reports only (D147): not Sven (Olle's), Karin (another unit) or the co-head; each row as the view draws it,
+    // in words, with the key holdings takes (the row's `subject`) and no ref (`modelReading`).
     expect(handed[0]).toEqual({
       antal: 2,
       rader: [
@@ -520,7 +529,7 @@ describe('the assistant reads as the person who asks, never more (D122 item 5)',
     });
     expect(w.store.readLog()).toEqual([]);
   });
-  test('a manager is refused a co-manager, a report of a manager below and someone on another unit', async () => {
+  test('a manager is refused a co-manager, a report of one of her reports and someone on another unit', async () => {
     const w = await world([
       ['competence__holdings', { person: 'cohead' }],
       ['competence__holdings', { person: 'sven' }],
@@ -528,13 +537,14 @@ describe('the assistant reads as the person who asks, never more (D122 item 5)',
       ['competence__holdings', { person: 'olle' }],
     ]);
     const { handed, audit } = await w.ask('hillevi', 'Vad har Cecilia, Sven, Karin och Olle för kompetenser?');
-    // The prompt gives the user name of the one she manages (D115) and of nobody else; a key the model has from
-    // elsewhere, or guesses, is resolved by the registry all the same (D117).
-    expect(w.model.systems.at(-1)).toContain('"Olle" är Olle Ek på Bergsåkers skola, användarnamn olle.');
+    // The prompt gives the user name of the one she manages (D115) and of nobody else, on the unit of the employment
+    // that names her (D147): Fritids, not the school she leads. A key the model has from elsewhere, or guesses, is
+    // resolved by the registry all the same (D117).
+    expect(w.model.systems.at(-1)).toContain('"Olle" är Olle Ek på Fritids, användarnamn olle.');
     for (const other of ['cohead', 'sven', 'karin'])
       expect(w.model.systems.at(-1)).not.toContain('användarnamn ' + other);
     expect(handed.slice(0, 3)).toEqual([UNKNOWN, UNKNOWN, UNKNOWN]);
-    // Olle leads the unit below hers and reports to her (D99): his holdings, which are none.
+    // Olle leads Fritids and his employment names her as manager (D147): his holdings, which are none.
     expect(handed[3]).toEqual({ antal: 0, rader: [] });
     expect((audit.details as { reads: unknown[] }).reads).toEqual([
       { capability: 'competence.holdings', failed: true },
@@ -917,6 +927,50 @@ describe('the work items an answer names among the rows it draws', () => {
     // What the turn leaves in the audit row is which read it made, never which rows or items (D91).
     expect(audit.details).toMatchObject({ view: 'clew.work' });
     expect(JSON.stringify(audit)).not.toContain('t-delegering');
+  });
+  test('an answer written from the list is about whom the listed items name, since Clew holds each of them (D150)', async () => {
+    // An item about Anna, as its source said it: the list hands the model its title, its state and its last day.
+    const rehab = {
+      ...workItem('t-rehab', 'Rehabplan att följa upp'),
+      connector: 'hr',
+      subjects: [{ entity: 'person', key: 'anna' }],
+      trigger: { reason: 'Kom', source: 'Personalsystemet', at: T },
+    } as Thread;
+    const w = await world([['clew__work', {}]], { work: [...items, rehab] });
+    // The store holds the item the list answers, as it does in the product.
+    await w.threads.transaction(tx =>
+      tx.insertThread({
+        id: 't-rehab',
+        personId: 'hillevi',
+        sourceAuthorization: 'v1',
+        kind: 'pushed',
+        topic: 't-rehab',
+        title: 'Rehabplan att följa upp',
+        state: 'open',
+        week: null,
+        connector: 'hr',
+        area: 'personal',
+        summary: 'En plan ska följas upp.',
+        items: [],
+        subjects: [{ entity: 'person', key: 'anna' }],
+        actions: [],
+        waitingOn: null,
+        deadline: null,
+        trigger: { reason: 'Kom', source: 'Personalsystemet', at: T },
+        createdAt: T,
+        updatedAt: T,
+      }),
+    );
+    w.model.turn.text = 'Du har fem ärenden, bland annat **Rehabplan att följa upp**.';
+    const { meta, turn } = await w.ask('hillevi', 'Vad har jag att göra?');
+    expect(JSON.stringify(w.model.handed)).toContain('Rehabplan att följa upp');
+    expect(meta.access!.about).toEqual([{ entity: 'person', id: 'anna', admits: ['managed'] }]);
+    w.d.state.users.set('anna', {
+      ...w.d.state.users.get('anna')!,
+      employments: [{ unitId: 'unit-skola', managerId: 'cohead' }],
+    });
+    const after = await threadAccess(w.threads, w.registry).read(w.d.persona('hillevi'), turn.thread.id);
+    expect(after!.messages.at(-1)).toMatchObject({ body: '', meta: { withheld: 'about' } });
   });
   test('an answer that names none of them keeps none', async () => {
     const w = await world([['clew__work', {}]], { work: items });
@@ -1307,5 +1361,433 @@ describe('what stands open on a unit’s or a record’s page (D136)', () => {
     expect(w.threads.dump()).toEqual([]);
     expect(w.model.systems).toEqual([]);
     expect(w.store.readLog()).toEqual([]);
+  });
+});
+
+describe('a saved answer is shown while the asker may still be asked about whom it is about (D150)', () => {
+  /** The conversation as the asker reads it again: through the boundary every read of a thread goes through. */
+  const reread = (w: Awaited<ReturnType<typeof world>>, who: string, id: string) =>
+    threadAccess(w.threads, w.registry).read(w.d.persona(who), id);
+  const WITHHELD = { body: '', meta: { withheld: 'about' as const } };
+  test('an answer about a report is withheld when the report gets another manager, with the answers the model wrote after hearing it: the questions and what was answered before stand, a later turn’s model is handed neither, and they are shown again when she is the asker’s report again', async () => {
+    const w = await world([['competence__holdings', { person: 'Erik.S' }]]);
+    // Each answer says something of its own, so that what is sent and what a model is handed can be told apart.
+    w.model.turn.text = 'Svaret om Erik.';
+    const first = await w.ask('hillevi', 'Vad har Erik för kompetenser?');
+    const id = first.turn.thread.id;
+    // The answer keeps whom it is about: Erik, by Clew's own key, for the relations the read admitted and as one of
+    // the asker's people the question named. Nothing of what the read answered is kept with it.
+    expect(first.meta.access?.about).toContainEqual({ entity: 'person', id: 'erik', admits: ['managed'] });
+    const about = (meta: typeof first.meta) => new Set(meta.access!.about!.map(s => s.entity + ':' + s.id));
+    expect(about(first.meta)).toEqual(new Set(['person:erik']));
+    // The model is handed the answer about Erik when it writes the one about Anna, so that one is about both.
+    w.model.turn.script = [['competence__holdings', { person: 'anna' }]];
+    w.model.turn.text = 'Svaret om Anna.';
+    const second = await w.ask('hillevi', 'Och Anna?', id);
+    expect(about(second.meta)).toEqual(new Set(['person:erik', 'person:anna']));
+    // A follow-up that reads nothing and names nobody is written from the answers before it, and is about whom they
+    // were about.
+    w.model.turn.script = [];
+    w.model.turn.text = 'Sammanfattningen av båda.';
+    const third = await w.ask('hillevi', 'Sammanfatta det i en mening.', id);
+    expect(third.meta.reads).toBeUndefined();
+    expect(about(third.meta)).toEqual(new Set(['person:erik', 'person:anna']));
+    const shown = (await reread(w, 'hillevi', id))!;
+    expect(shown.messages.map(m => [m.role, m.body])).toEqual([
+      ['user', 'Vad har Erik för kompetenser?'],
+      ['assistant', 'Svaret om Erik.'],
+      ['user', 'Och Anna?'],
+      ['assistant', 'Svaret om Anna.'],
+      ['user', 'Sammanfatta det i en mening.'],
+      ['assistant', 'Sammanfattningen av båda.'],
+    ]);
+    expect(shown.summary).toBe('Sammanfattningen av båda.');
+
+    // Anna's employment names another manager. Hillevi is a manager still, with the same unit, role and capabilities:
+    // her authorization fingerprint has not moved, and Anna is no longer hers to be asked about.
+    const anna = w.d.state.users.get('anna')!;
+    w.d.state.users.set('anna', { ...anna, employments: [{ unitId: 'unit-skola', managerId: 'cohead' }] });
+    const after = (await reread(w, 'hillevi', id))!;
+    expect(after.messages.map(m => [m.role, m.body])).toEqual([
+      ['user', 'Vad har Erik för kompetenser?'],
+      ['assistant', 'Svaret om Erik.'],
+      ['user', 'Och Anna?'],
+      ['assistant', ''],
+      ['user', 'Sammanfatta det i en mening.'],
+      ['assistant', ''],
+    ]);
+    // The answer about Anna is sent as its place in the conversation and nothing else: no text, no record of the read,
+    // no view to read again and no card. The one about Erik before it stands as it was saved.
+    expect(after.messages[3]).toEqual({
+      id: shown.messages[3]!.id,
+      role: 'assistant',
+      createdAt: shown.messages[3]!.createdAt,
+      ...WITHHELD,
+    });
+    expect(after.messages[1]).toEqual(shown.messages[1]!);
+    // The conversation's summary is its newest answer's text: withheld with it, in the one read and in the list.
+    expect(after.summary).toBe('');
+    const listed = (await threadAccess(w.threads, w.registry).conversations(w.d.persona('hillevi'), undefined, 10))
+      .threads[0]!;
+    expect(listed.messages[3]).toMatchObject(WITHHELD);
+    expect(listed.messages[5]).toMatchObject(WITHHELD);
+    expect(listed.summary).toBe('');
+
+    // A later turn: the model is told that an answer stood there, never what it said, and hears the one about Erik.
+    // What it writes is about Erik and nobody else, and is the conversation's summary from then on.
+    w.model.turn.script = [['competence__holdings', { person: 'Erik.S' }]];
+    w.model.turn.text = 'Erik en gång till.';
+    const later = await w.ask('hillevi', 'Och Erik igen?', id);
+    // Every message the model was sent, in order: the answer about Erik as it was written, and in the place of each of
+    // the two others the same line, with nothing of what either said.
+    const NOT_HANDED = '(Ett tidigare svar som inte lämnas till dig. Läs med verktygen det du behöver.)';
+    expect(w.model.told.at(-1)!.map(m => [m.role, m.content])).toEqual([
+      ['user', 'Vad har Erik för kompetenser?'],
+      ['assistant', 'Svaret om Erik.'],
+      ['user', 'Och Anna?'],
+      ['assistant', NOT_HANDED],
+      ['user', 'Sammanfatta det i en mening.'],
+      ['assistant', NOT_HANDED],
+      ['user', expect.stringContaining('Och Erik igen?')],
+    ]);
+    const told = JSON.stringify(w.model.told.at(-1));
+    expect(told).toContain('Vad har Erik för kompetenser?');
+    expect(told).not.toContain('Svaret om Anna.');
+    expect(told).not.toContain('Sammanfattningen av båda.');
+    expect(about(later.meta)).toEqual(new Set(['person:erik']));
+    expect((await reread(w, 'hillevi', id))!.summary).toBe('Erik en gång till.');
+
+    // Anna reports to Hillevi again: the answers are shown as they were saved.
+    w.d.state.users.set('anna', anna);
+    const back = (await reread(w, 'hillevi', id))!;
+    expect(back.messages[3]).toEqual(shown.messages[3]!);
+    expect(back.messages[5]).toEqual(shown.messages[5]!);
+  });
+  test('an answer written from a work item is about whom the item names, each under the relation the asker stands in to them then; one they stand in none to is not kept', async () => {
+    const w = await world();
+    const at = T;
+    await w.threads.transaction(async tx => {
+      await tx.insertThread({
+        id: 't-plan',
+        personId: 'hillevi',
+        sourceAuthorization: 'v1',
+        kind: 'pushed',
+        topic: 'hr:plan:1',
+        title: 'Planera introduktion',
+        state: 'open',
+        week: null,
+        connector: 'hr',
+        area: 'personal',
+        summary: 'Tre personer berörs.',
+        items: [
+          // A report, a colleague in another unit, and a key nobody in the organisation holds.
+          {
+            ref: 'r1',
+            label: 'En',
+            detail: '',
+            selectable: false,
+            selected: false,
+            subject: { entity: 'person', key: 'anna' },
+          },
+          {
+            ref: 'r2',
+            label: 'Två',
+            detail: '',
+            selectable: false,
+            selected: false,
+            subject: { entity: 'person', key: 'karin' },
+          },
+          {
+            ref: 'r3',
+            label: 'Tre',
+            detail: '',
+            selectable: false,
+            selected: false,
+            subject: { entity: 'person', key: 'nobody-here' },
+          },
+        ],
+        // The unit she leads, and one she has nothing to do with.
+        subjects: [
+          { entity: 'unit', key: 'unit-skola' },
+          { entity: 'unit', key: 'unit-ekonomi' },
+        ],
+        actions: [],
+        waitingOn: null,
+        deadline: null,
+        trigger: { reason: 'Kom', source: 'Personalsystemet', at },
+        createdAt: at,
+        updatedAt: at,
+      });
+    });
+    const chip: Chip = { ref: 'thread:t-plan', kind: 'thread', label: 'Planera introduktion' };
+    const { meta, turn } = await w.ask('hillevi', 'Vad står det här?', undefined, [chip]);
+    // No read of a source was made about anybody: the answer was written from the item's own text.
+    expect(meta.reads).toBeUndefined();
+    expect(meta.basis).toMatchObject({ items: ['t-plan'] });
+    expect(meta.access!.about).toEqual([
+      { entity: 'person', id: 'anna', admits: ['managed'] },
+      { entity: 'person', id: 'karin', admits: ['colleague'] },
+      { entity: 'unit', id: 'unit-skola', admits: ['manages'] },
+    ]);
+    // Anna gets another manager: the answer written from the item about her is withheld, as one read about her is.
+    const anna = w.d.state.users.get('anna')!;
+    w.d.state.users.set('anna', { ...anna, employments: [{ unitId: 'unit-skola', managerId: 'cohead' }] });
+    expect((await reread(w, 'hillevi', turn.thread.id))!.messages.at(-1)).toMatchObject(WITHHELD);
+  });
+  test('a card made from an answer repeats the answer in its summary and cites its sources in its rows, all withheld with it, also under a later message; a work item a source pushed keeps its own', async () => {
+    const w = await world();
+    const anna = { entity: 'person' as const, id: 'anna', admits: ['managed' as const] };
+    const kept = { access: { connectors: [], capabilities: [], authorizationVersion: 'v1', about: [anna] } };
+    const said = (id: string, body: string, meta?: object) => ({
+      id,
+      role: 'assistant' as const,
+      body,
+      createdAt: T,
+      ...(meta ? { meta } : {}),
+    });
+    // As `cardFromAnswer` makes one: the answer's sources as rows, the first of them as the button.
+    const rows = [
+      { ref: 'document:rehab-anna', label: '[1] Rehabplan · Anna', detail: 'HR', selectable: false, selected: false },
+    ];
+    const open = [{ id: 'open', label: 'Öppna källan', capability: 'clew.openSource', kind: 'read', role: 'primary' }];
+    const thread = (over: object) =>
+      ({
+        id: 't',
+        kind: 'pushed',
+        topic: 'answer:m0',
+        title: 'Följ upp',
+        state: 'open',
+        connector: 'clew',
+        area: 'fragor',
+        summary: 'Anna saknar HLR.',
+        items: rows,
+        actions: open,
+        proposals: [],
+        trigger: { reason: 'Du frågade', source: 'Kompetens', at: T },
+        messages: [said('m1', 'Anna saknar HLR.', kept)],
+        createdAt: T,
+        updatedAt: T,
+        ...over,
+      }) as unknown as Thread;
+    const hillevi = w.d.persona('hillevi');
+    // While Anna is hers, everything is sent as it is.
+    expect((await withholding(w.registry, hillevi, [thread({})]))[0]).toMatchObject({
+      summary: 'Anna saknar HLR.',
+      items: rows,
+      actions: open,
+    });
+    const before = w.d.state.users.get('anna')!;
+    w.d.state.users.set('anna', { ...before, employments: [{ unitId: 'unit-skola', managerId: 'cohead' }] });
+    const [fromAnswer, reminded, pushed, aside, onward, sourceCard] = await withholding(w.registry, hillevi, [
+      thread({}),
+      // A reminder that fired on the card is its newest message, and says nothing of Anna.
+      thread({ messages: [said('m1', 'Anna saknar HLR.', kept), said('m2', 'Du bad mig påminna dig.')] }),
+      thread({ topic: 'hr:rehab:1' }),
+      // A conversation whose newest message was said at the side: the summary is still the answer about Anna.
+      thread({
+        kind: 'question',
+        topic: 'question',
+        items: [],
+        actions: [],
+        messages: [said('m1', 'Anna saknar HLR.', kept), said('m2', 'Vid sidan av.')],
+      }),
+      // A conversation that has gone on: its summary is the newer answer, which is shown.
+      thread({
+        kind: 'question',
+        topic: 'question',
+        items: [],
+        actions: [],
+        summary: 'Något annat.',
+        messages: [said('m1', 'Anna saknar HLR.', kept), said('m2', 'Något annat.')],
+      }),
+      // A source's own card whose topic happens to read like one: it is the source's, rows and button with it.
+      thread({ connector: 'hr' }),
+    ]);
+    expect(fromAnswer).toMatchObject({ summary: '', items: [], actions: [], messages: [WITHHELD] });
+    expect(reminded).toMatchObject({ summary: '', items: [], actions: [] });
+    expect(reminded!.messages.map(m => m.body)).toEqual(['', 'Du bad mig påminna dig.']);
+    // What a source pushed is the source's: its summary, its rows and its buttons stand.
+    expect(pushed).toMatchObject({ summary: 'Anna saknar HLR.', items: rows, actions: open, messages: [WITHHELD] });
+    expect(aside).toMatchObject({ summary: '' });
+    expect(onward).toMatchObject({ summary: 'Något annat.' });
+    // A conversation names the systems that answered its first question as its source: not without that answer.
+    expect(aside!.trigger.source).toBe('Clew');
+    expect(onward!.trigger.source).toBe('Clew');
+    expect(fromAnswer!.trigger.source).toBe('Kompetens');
+    expect(sourceCard).toMatchObject({ summary: 'Anna saknar HLR.', items: rows, actions: open });
+    expect(isAnswerCard(thread({}))).toBe(true);
+    expect(isAnswerCard(thread({ connector: 'hr' }))).toBe(false);
+    // The list of work keeps a source's own summary, whatever was replied in the card.
+    expect(aboutSomeone(thread({ connector: 'hr' }))).toBe(false);
+    expect(aboutSomeone(thread({}))).toBe(true);
+    for (const sent of [fromAnswer, reminded, aside, onward]) {
+      expect(JSON.stringify(sent)).not.toContain('saknar HLR');
+      expect(JSON.stringify(sent)).not.toContain('Rehabplan');
+    }
+  });
+  test('an answer written with a card made from an answer in hand is about whom that answer was about, and the list of work hands no such text to a model', async () => {
+    const w = await world();
+    // Clew's own connector, which a card made from an answer belongs to.
+    w.registry
+      .register({
+        id: SEARCH_CONNECTOR,
+        kind: 'core',
+        source: 'Clew',
+        areas: [],
+        capabilities: [],
+        uses: [],
+      } as Connector)
+      .govern(SEARCH_CONNECTOR, openGovernance());
+    const hillevi = w.d.persona('hillevi');
+    const anna = { entity: 'person' as const, id: 'anna', admits: ['managed' as const] };
+    await w.threads.transaction(async tx => {
+      await tx.insertThread({
+        id: 't-card',
+        personId: 'hillevi',
+        kind: 'pushed',
+        topic: 'answer:m0',
+        title: 'Följ upp: vad saknas?',
+        state: 'open',
+        week: null,
+        // As `cardFromAnswer` makes one: Clew's own.
+        connector: 'clew',
+        area: 'fragor',
+        summary: 'Anna saknar HLR.',
+        items: [],
+        actions: [],
+        waitingOn: null,
+        deadline: null,
+        trigger: { reason: 'Du gjorde svaret till ett ärende', source: 'Clew', at: T },
+        createdAt: T,
+        updatedAt: T,
+      });
+      await tx.addMessage('t-card', {
+        role: 'assistant',
+        body: 'Anna saknar HLR.',
+        at: T,
+        meta: {
+          access: {
+            connectors: [],
+            capabilities: [],
+            authorizationVersion: hillevi.authorizationVersion,
+            about: [anna],
+          },
+          // What the answer read, as `cardFromAnswer` copies it.
+          basis: { capabilities: ['competence.holdings'] },
+        },
+      });
+    });
+    // The card names nobody in its rows: whom it is about is on the answer it holds.
+    const card = (await reread(w, 'hillevi', 't-card'))!;
+    expect(card.summary).toBe('Anna saknar HLR.');
+    expect(aboutSomeone(card)).toBe(true);
+    expect(workRow(card, 'needs-you', '2026-11-12')).not.toHaveProperty('fact');
+    const chip: Chip = { ref: 'thread:t-card', kind: 'thread', label: card.title };
+    const { meta, turn } = await w.ask('hillevi', 'Sammanfatta det här.', undefined, [chip]);
+    expect(meta.reads).toBeUndefined();
+    expect(meta.access!.about).toEqual([anna]);
+    // What the person pointed at is told to the model in the turn's prompt.
+    const handed = () => w.model.systems.at(-1)! + JSON.stringify(w.model.told.at(-1));
+    expect(handed()).toContain('Anna saknar HLR.');
+    // D122 item 4: once the read the answer made is closed to the assistant, the card that repeats it is too.
+    w.registry.govern('competence', { ...openGovernance(), toolsEnabled: false });
+    await w.ask('hillevi', 'Sammanfatta det igen.', undefined, [chip]);
+    expect(handed()).not.toContain('Anna saknar HLR.');
+    expect(handed()).toContain('som du inte får läsa');
+    w.registry.govern('competence', openGovernance());
+    w.d.state.users.set('anna', {
+      ...w.d.state.users.get('anna')!,
+      employments: [{ unitId: 'unit-skola', managerId: 'cohead' }],
+    });
+    expect((await reread(w, 'hillevi', turn.thread.id))!.messages.at(-1)).toMatchObject(WITHHELD);
+  });
+  test('where the registry cannot say how the asker stands to anybody, an answer written from an item about somebody is shown to nobody again', async () => {
+    const w = await world();
+    await w.threads.transaction(tx =>
+      tx.insertThread({
+        id: 't-one',
+        personId: 'hillevi',
+        sourceAuthorization: 'v1',
+        kind: 'pushed',
+        topic: 'hr:plan:2',
+        title: 'Planera',
+        state: 'open',
+        week: null,
+        connector: 'hr',
+        area: 'personal',
+        summary: 'En person berörs.',
+        items: [],
+        subjects: [{ entity: 'person', key: 'anna' }],
+        actions: [],
+        waitingOn: null,
+        deadline: null,
+        trigger: { reason: 'Kom', source: 'Personalsystemet', at: T },
+        createdAt: T,
+        updatedAt: T,
+      }),
+    );
+    // A registry without the rule answers no to everything, the asker's standing to themselves included.
+    w.registry.stands = async (_actor, subjects) => subjects.map(() => false);
+    const chip: Chip = { ref: 'thread:t-one', kind: 'thread', label: 'Planera' };
+    const { turn } = await w.ask('hillevi', 'Vad står det här?', undefined, [chip]);
+    // As it is stored: about more than Clew can tell. As it is read, by anybody and from the first read on: withheld.
+    const stored = (await w.threads.readThread('hillevi', turn.thread.id))!.messages.at(-1)!;
+    expect(stored.meta?.access).toMatchObject({ aboutMore: true });
+    expect(stored.meta?.access).not.toHaveProperty('about');
+    expect(turn.thread.messages.at(-1)).toMatchObject(WITHHELD);
+  });
+  test('an answer about nobody is never asked about, one about more people than an answer holds is shown to nobody again, and a registry without the rule shows no answer about anybody', async () => {
+    const w = await world();
+    const { turn } = await w.ask('hillevi', 'Hur ser det ut?');
+    expect(turn.thread.messages.at(-1)!.meta?.access).not.toHaveProperty('about');
+    // No subject: the directory is not asked at all, so a registry without the rule shows the answer as it is.
+    const bare = new Registry();
+    expect((await withholding(bare, w.d.persona('hillevi'), [turn.thread]))[0]).toBe(turn.thread);
+    const answer = turn.thread.messages.at(-1)!;
+    const about = (extra: object) => ({
+      ...turn.thread,
+      messages: [
+        ...turn.thread.messages.slice(0, -1),
+        { ...answer, meta: { ...answer.meta, access: { ...answer.meta!.access!, ...extra } } },
+      ],
+    });
+    const anna = { entity: 'person' as const, id: 'anna', admits: ['managed' as const] };
+    // With the rule, Anna is Hillevi's report and the answer stands; without it nobody stands to anybody.
+    expect(
+      (await withholding(w.registry, w.d.persona('hillevi'), [about({ about: [anna] })]))[0]!.messages.at(-1),
+    ).toEqual(about({ about: [anna] }).messages.at(-1)!);
+    expect(
+      (await withholding(bare, w.d.persona('hillevi'), [about({ about: [anna] })]))[0]!.messages.at(-1),
+    ).toMatchObject(WITHHELD);
+    // More people than an answer holds: Clew cannot say whom it would have to ask about.
+    expect(
+      (
+        await withholding(w.registry, w.d.persona('hillevi'), [about({ about: [anna], aboutMore: true })])
+      )[0]!.messages.at(-1),
+    ).toMatchObject(WITHHELD);
+    expect(aboutOf(Array.from({ length: 501 }, (_, n) => ({ ...anna, id: 'p' + n })))).toMatchObject({
+      aboutMore: true,
+    });
+    expect(aboutOf([anna, { ...anna }, { ...anna, admits: ['managed', 'managed'] }])).toEqual({ about: [anna] });
+    // Two reads of one person are one entry, under the relations both admitted: the asker has to stand to her in a
+    // relation each of them was made under. Reads that share no relation stay apart, and can never both hold.
+    expect(aboutOf([anna, { ...anna, admits: ['self', 'managed'] }])).toEqual({ about: [anna] });
+    expect(aboutOf([{ ...anna, admits: ['self', 'managed'] }, anna])).toEqual({ about: [anna] });
+    // Reads that share no relation leave none: the asker cannot stand to her in both, so the answer is never shown.
+    expect(aboutOf([anna, { ...anna, admits: ['colleague'] }])).toEqual({ about: [{ ...anna, admits: [] }] });
+    expect(
+      (
+        await withholding(w.registry, w.d.persona('hillevi'), [about({ about: [{ ...anna, admits: [] }] })])
+      )[0]!.messages.at(-1),
+    ).toMatchObject(WITHHELD);
+    // The limit counts people and units, not reads: 251 people read twice are 251.
+    const many = Array.from({ length: 251 }, (_, n) => ({ ...anna, id: 'p' + n }));
+    const twice = aboutOf([...many, ...many.map(one => ({ ...one, admits: ['self' as const, 'managed' as const] }))]);
+    expect(twice).not.toHaveProperty('aboutMore');
+    expect(twice.about).toHaveLength(251);
+    expect(aboutOf([])).toEqual({});
+    // An answer written from one that was about more people than it held is about more than it holds too.
+    expect(aboutOf([], true)).toEqual({ aboutMore: true });
+    expect(aboutOf([anna], true)).toEqual({ about: [anna], aboutMore: true });
   });
 });

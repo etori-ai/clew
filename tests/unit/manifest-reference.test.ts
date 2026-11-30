@@ -488,7 +488,7 @@ describe('the rules', () => {
       'hello',
     ],
     'id-matches': [hello, 'other'],
-    // One way to act as the person (D147): token exchange or a linked account, and an address Clew can discover from.
+    // One way to act as the person (D151): token exchange or a linked account, and an address Clew can discover from.
     'acts-as-one-way': [
       broken(hello, m => {
         m.delegation = { audience: 'hello' };

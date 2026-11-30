@@ -221,14 +221,14 @@ export interface ExecutionSource {
     safety: WriteSafety;
     needsSession: boolean;
     /**
-     * The connector acts as the person with an account they linked at its system (D147): no session is asked for, and
+     * The connector acts as the person with an account they linked at its system (D151): no session is asked for, and
      * `linked` says before dispatch whether a token of that account can be had.
      */
     needsLink?: boolean;
     resolution?: unknown;
   }>;
   /**
-   * For a connector whose person links an account (D147): whether a token of that account can be had now, asked before
+   * For a connector whose person links an account (D151): whether a token of that account can be had now, asked before
    * dispatch is recorded, as `ExecutionSessions.ready` is asked for a session. False when the person has no link the
    * system accepts, and the write then waits with `needs-link`; a throw when the system's authorization server cannot be
    * asked now. The token stays with the link for the call that follows; it is never returned.

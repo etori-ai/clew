@@ -1,4 +1,5 @@
 import {
+  ANSWER_CARD_TOPIC,
   unresolvedExecution,
   attentionLevel,
   dayRhythm,
@@ -44,7 +45,7 @@ import {
 } from '@clew/connectors';
 import { InputError } from '../../context';
 import type { ThreadStore, ThreadTx } from '../model';
-import { threadAccess } from '../access';
+import { sentAsRead, threadAccess } from '../access';
 
 /**
  * The stream's use cases (D20, D25): one function per user action, the actor first, built over ports. Nothing in here
@@ -55,7 +56,7 @@ export interface ThreadDeps {
   /** Confirmed rows, less successful undos, for the visible cards in this read. */
   doneOnCards(personId: string, ids: readonly string[]): Promise<ReadonlyMap<string, ReadonlySet<string>>>;
   store: ThreadStore;
-  registry: Pick<Registry, 'areas' | 'connector' | 'visible' | 'find' | 'viewFor' | 'allowed'>;
+  registry: Pick<Registry, 'areas' | 'connector' | 'visible' | 'find' | 'viewFor' | 'allowed' | 'stands'>;
   /** Run a capability as the person, with input validation and scope: `runCapability` in the server. */
   run: <O = unknown>(persona: AuthenticatedContext, name: string, input: unknown) => Promise<O>;
   /**
@@ -116,8 +117,10 @@ export function threadUsecases(deps: ThreadDeps) {
     });
   };
   const presentOne = async (personId: string, thread: Thread) => (await present(personId, [thread]))[0]!;
-  const read = async (persona: Pick<AuthenticatedContext, 'id'>, threadId: string) =>
-    presentOne(persona.id, (await store.readThread(persona.id, threadId))!);
+  // What a change of a thread answers with is the thread as it is read anywhere (D150): a conversation's answers about
+  // somebody the person may no longer be asked about are withheld here too, whatever the request was for.
+  const read = async (persona: AuthenticatedContext, threadId: string) =>
+    presentOne(persona.id, await sentAsRead(registry, persona, (await store.readThread(persona.id, threadId))!));
 
   /**
    * Clear a snooze whose time has passed and say so, in the sweep's transaction. The timer, if any, is ended quietly. A
@@ -549,7 +552,7 @@ export function threadUsecases(deps: ThreadDeps) {
     const message = conversation.messages[index];
     const sources = message?.meta?.sources ?? [];
     if (!message || !sources.length) throw new InputError('Svaret har inga källor att göra ett ärende av.');
-    const topic = 'answer:' + input.messageId;
+    const topic = ANSWER_CARD_TOPIC + input.messageId;
     const existing = await store.openThread(persona.id, topic);
     if (existing) return { threadId: existing.id };
     const question =
@@ -602,7 +605,25 @@ export function threadUsecases(deps: ThreadDeps) {
         updatedAt: at,
       });
       if (!ok) return false;
-      await tx.addMessage(id, { role: 'assistant', body: message.body, at, meta: { access: message.meta?.access } });
+      // The card's copy of the answer keeps whom it is about and what it was read from (D150, D122 item 4): the reads,
+      // the systems and the items of the answer, so the copy is closed to a model when the answer would be.
+      const read = [
+        ...(message.meta?.reads ?? []).map(r => r.capability),
+        ...(message.meta?.toolCalls ?? []).map(c => c.capability),
+        ...(message.meta?.view ? [message.meta.view.capability] : []),
+        ...(message.meta?.basis?.capabilities ?? []),
+      ];
+      const basis = {
+        ...(message.meta?.basis?.items?.length ? { items: message.meta.basis.items } : {}),
+        ...(message.meta?.basis?.connectors?.length ? { connectors: message.meta.basis.connectors } : {}),
+        ...(read.length ? { capabilities: [...new Set(read)].slice(-100) } : {}),
+      };
+      await tx.addMessage(id, {
+        role: 'assistant',
+        body: message.body,
+        at,
+        meta: { access: message.meta?.access, ...(Object.keys(basis).length ? { basis } : {}) },
+      });
       await tx.writeAudit({
         actor: 'person:' + persona.id,
         action: 'thread.fromAnswer',

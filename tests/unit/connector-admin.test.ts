@@ -180,7 +180,7 @@ function world(options: { helloUp?: boolean; users?: boolean } = {}) {
       registry.unregister(id);
     },
   };
-  /** What was handed on to be approved together with a manifest (D147 item 4). */
+  /** What was handed on to be approved together with a manifest (D151 item 4). */
   const approvedWith: Array<{ by: string; id: string; to: unknown }> = [];
   const deps: AdminDeps = {
     internal,

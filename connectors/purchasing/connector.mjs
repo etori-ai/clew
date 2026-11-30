@@ -3,7 +3,7 @@
 // nothing from the rest of the repository (D21).
 //
 // The connector and the system it stands for are one service here. What makes it the fixture of a linked account
-// (D147): it serves the protected resource metadata that names its authorization server, and it answers a call only for
+// (D151): it serves the protected resource metadata that names its authorization server, and it answers a call only for
 // the account in a token that server issued. Clew's assertion says who is asking; the token says whose account it is.
 import { createHash } from 'node:crypto';
 import { createVerifier } from './verification.mjs';
@@ -187,7 +187,7 @@ export function createConnector({
       const account = await accountOf(request.headers.get('x-clew-delegated-token'));
       if (!account) return fail('authorization-required', 'Inköpssystemet behöver ditt konto.', 403);
       // The account is somebody's, and Clew says who is asking: where Clew knows the person's user name and it is not
-      // the account's, the person has linked an account that is not theirs, and nothing is answered for it (D147).
+      // the account's, the person has linked an account that is not theirs, and nothing is answered for it (D151).
       if (actor.userName && actor.userName !== account)
         return fail('denied', 'Kontot i inköpssystemet tillhör någon annan.', 403);
       if (url.pathname === '/clew/scan') {

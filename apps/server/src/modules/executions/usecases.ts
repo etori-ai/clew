@@ -652,7 +652,7 @@ export function executionUsecases({
       persona = stood.persona;
       backing = stood.backing;
     }
-    // A connector whose person links an account (D147) needs no session: the link's token is asked for here, before the
+    // A connector whose person links an account (D151) needs no session: the link's token is asked for here, before the
     // dispatch is recorded, so a link that is gone leaves the write unsent and says so, never uncertain. Linking again
     // does not send it (as with `needs-session`): the person checks it from its card.
     if (needsLink) {
@@ -711,7 +711,7 @@ export function executionUsecases({
         action: 'execution.dispatched',
         subject: 'execution:' + id,
         at: time,
-        // Which credential stood behind the call: a session of the person's (D103) or their linked account (D147).
+        // Which credential stood behind the call: a session of the person's (D103) or their linked account (D151).
         details: {
           attempt: e.attempt,
           ...(backing ? { session: backing } : {}),

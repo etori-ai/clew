@@ -168,7 +168,7 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
   const [secretOpen, setSecretOpen] = useState(false);
   const [secret, setSecret] = useState('');
   const [removeOpen, setRemoveOpen] = useState(false);
-  // Where the connector's people link their own account (D147): read only for a connector whose manifest names one.
+  // Where the connector's people link their own account (D151): read only for a connector whose manifest names one.
   const accountRead = useQuery({ ...adminQueries.connectorAccount(id), enabled: !!c?.linkedAccount });
   const account = c?.linkedAccount ? accountRead.data : null;
   const [accountDialog, setAccountDialog] = useState<AccountDialog>(null);
@@ -439,7 +439,7 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
           }
         />
       )}
-      {/* Nobody can link yet, or the system names another server than the approved one (D147 item 4). */}
+      {/* Nobody can link yet, or the system names another server than the approved one (D151 item 4). */}
       <AccountNotice source={c.source} account={account} onOpen={setAccountDialog} />
       {error && !accountDialog && (
         <Text as="p" role="alert" color="accent">
@@ -492,7 +492,7 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
                   <MetadataListItem label="Får personens inloggning">
                     {c.delegation ? `Ja, för ${c.delegation}` : 'Nej'}
                   </MetadataListItem>
-                  {/* The other way a system knows the person (D147): an account of their own, linked once. */}
+                  {/* The other way a system knows the person (D151): an account of their own, linked once. */}
                   <MetadataListItem label={ACCOUNT_FACT_LABEL}>
                     {accountRead.isError && c.linkedAccount ? 'Kunde inte läsas' : accountFact(account)}
                   </MetadataListItem>
@@ -1061,7 +1061,7 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
                   }
                 />
               )}
-              {/* Where the system's people link an account of their own (D147 item 4): approved with the system. */}
+              {/* Where the system's people link an account of their own (D151 item 4): approved with the system. */}
               {review.diff.linkedAccount && (
                 <ReviewRows rows={[manifestAccountRow(review.diff.linkedAccount, account?.offered)]} />
               )}

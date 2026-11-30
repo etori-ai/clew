@@ -571,7 +571,7 @@ export const reviewedAction = (thread: Thread) =>
 export function useItemStatus(thread: Thread): ItemStatus {
   const silent = useSilentSources().of(thread.connector);
   const undoMinutes = useMinutesLeft(thread.receipt?.undoUntil ?? null);
-  // A decision that waits for the account the person links at the item's system (D147): whether it is still missing.
+  // A decision that waits for the account the person links at the item's system (D151): whether it is still missing.
   const { accounts } = useAccounts();
   const linked =
     thread.execution?.reason === 'needs-link' ? accounts.find(a => a.connectorId === thread.connector) : undefined;
@@ -944,7 +944,7 @@ export function ActionRow({
       case 'release':
         return { label: m.label, clickAction: actions.release };
       case 'link':
-        // Signs in at the item's system in a window of its own; this page stays (D147).
+        // Signs in at the item's system in a window of its own; this page stays (D151).
         return {
           label: m.label,
           isLoading: account.linking === thread.connector,

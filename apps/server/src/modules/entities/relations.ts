@@ -1,4 +1,4 @@
-import type { Actor, Related } from '@clew/connectors';
+import type { AboutSubject, Actor, Related } from '@clew/connectors';
 import { foldSourceKey, type EntityKind, type Relation } from '@clew/contracts';
 import {
   isKey,
@@ -33,23 +33,35 @@ export function relationUsecases(deps: RelationDeps) {
    * report, and only where `admits` lets that relation through; never as a colleague or a registrar's. Someone with a
    * user name is answered by it in `key`, the key the capability reads, so Clew's own records may name them by id
    * (D122, a card's action); someone without one is answered by the id.
+   *
+   * For units, `identifiers` names the types of unit identifier the capability reads (D148): each unit the reader may
+   * ask about is answered with what the directory pushed of those types, and of no other; without it nothing is read.
    */
   async function relate(
     actor: Actor,
     entity: EntityKind,
     keys: readonly string[],
     admits: readonly Relation[],
-    options: { ids?: boolean } = {},
+    options: { ids?: boolean; identifiers?: readonly string[] } = {},
   ): Promise<Related[]> {
     if (!keys.length || !admits.length) return [];
     const reader = await deps.reader(actor);
     if (!reader || reader.id !== actor.id) return [];
     const reach = await deps.directory.reach(reader);
-    if (entity === 'unit')
-      return keys.flatMap(asked => {
+    if (entity === 'unit') {
+      const related = keys.flatMap((asked): Related[] => {
         const relation = isKey('unit', asked) ? unitRelation(reach, asked) : undefined;
-        return relation && admits.includes(relation) ? [{ asked, key: asked, relation }] : [];
+        return relation && admits.includes(relation) ? [{ asked, key: asked, relation, id: asked }] : [];
       });
+      const types = options.identifiers ?? [];
+      if (!types.length || !related.length) return related;
+      // Only for the units the reader may ask about, and only the types the capability reads.
+      const known = await deps.directory.unitIdentifiers(reader, [...new Set(related.map(r => r.key))]);
+      return related.map(r => {
+        const identifiers = (known.get(r.key) ?? []).filter(i => types.includes(i.type));
+        return identifiers.length ? { ...r, identifiers } : r;
+      });
+    }
     // Who holds the names that are neither the reader's own nor a report's, read once for every key, and only when a
     // colleague, or a registrar's, may be asked about.
     const own = (asked: string) =>
@@ -76,7 +88,7 @@ export function relationUsecases(deps: RelationDeps) {
       const key = person && personKey(person);
       if (person && key && foldSourceKey('person', key) === foldSourceKey('person', asked)) {
         const relation = personRelation(reader, reach, person, registrar);
-        if (admits.includes(relation)) out.push({ asked, key, relation });
+        if (admits.includes(relation)) out.push({ asked, key, relation, id: person.id });
         continue;
       }
       // Clew's own id, where a core capability takes one (D117): the reader or a report, never anyone else.
@@ -87,10 +99,50 @@ export function relationUsecases(deps: RelationDeps) {
         : reportById(reach, asked);
       const relation: Relation = self ? 'self' : 'managed';
       const named = byId && (byId.userName === null ? asked : personKey(byId));
-      if (named && admits.includes(relation)) out.push({ asked, key: named, relation });
+      if (named && byId && admits.includes(relation)) out.push({ asked, key: named, relation, id: byId.id });
     }
     return out;
   }
-  return { relate };
+  /**
+   * Whether the actor stands today to each of these people and units as one of the relations it was read under (D150):
+   * what decides whether a saved answer about them is shown again. Asked by Clew's own key, the person's id (D122), so a
+   * user name that has passed to somebody else means nothing here. `self` and `managed` are read from where the actor
+   * stands, once for them all; a `colleague` is anyone active of the actor's organisation whom a source could be asked
+   * about, looked up only where the read admitted one. A relation held by grant is never among `admits`: the assistant's reads resolve none (D122
+   * item 5). An actor the directory does not hold stands to nobody. A directory that cannot be read throws.
+   */
+  async function stands(actor: Actor, subjects: readonly AboutSubject[]): Promise<boolean[]> {
+    if (!subjects.length) return [];
+    const reader = await deps.reader(actor);
+    if (!reader || reader.id !== actor.id) return subjects.map(() => false);
+    const reach = await deps.directory.reach(reader);
+    const relationTo = (id: string) =>
+      id === reader.id ? 'self' : reportById(reach, id) ? 'managed' : ('colleague' as const);
+    // A colleague is asked about by their user name and nothing else (`relate`), so one stands as a colleague only
+    // while a read by that name would find them: active, with a user name a source can be asked by, which nobody else
+    // holds. An erased row made active again without a name, and two rows that hold one name, are nobody a read could
+    // name, so no saved answer is shown for them either. Looked up once for all the colleagues asked about.
+    const names = new Map<string, string>();
+    for (const subject of subjects) {
+      if (subject.entity !== 'person' || names.has(subject.id)) continue;
+      if (relationTo(subject.id) !== 'colleague' || !subject.admits.includes('colleague')) continue;
+      const person = await deps.directory.person(reader, subject.id, false);
+      const key = person && personKey(person);
+      if (key) names.set(subject.id, key);
+    }
+    const held = names.size ? await deps.holders(reader.id, [...new Set(names.values())]) : new Map<string, string>();
+    return subjects.map(subject => {
+      if (subject.entity === 'unit') {
+        const relation = isKey('unit', subject.id) ? unitRelation(reach, subject.id) : undefined;
+        return !!relation && subject.admits.includes(relation);
+      }
+      // By Clew's key a report is one whether or not they have a user name, as `relate` reads one named by id.
+      const relation = relationTo(subject.id);
+      if (relation !== 'colleague') return subject.admits.includes(relation);
+      const name = names.get(subject.id);
+      return subject.admits.includes('colleague') && name !== undefined && held.get(name) === subject.id;
+    });
+  }
+  return { relate, stands };
 }
 export type RelationUsecases = ReturnType<typeof relationUsecases>;

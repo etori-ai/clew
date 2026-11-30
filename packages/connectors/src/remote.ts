@@ -58,7 +58,7 @@ export interface RemoteTransport {
    */
   installation?: (binding: AssertionBinding) => Promise<string>;
   /**
-   * For a manifest that declares `linkedAccount` (D147): `token` is the access token of the account this actor linked
+   * For a manifest that declares `linkedAccount` (D151): `token` is the access token of the account this actor linked
    * at the connector's system, fresh, sent as the delegated token on every call a delegating connector gets one on,
    * with or without a session. It throws a `CapabilityError`: `authorization-required` when the person has no link
    * the system accepts (nothing is sent), `unavailable` when the system's authorization server cannot be asked.
@@ -242,7 +242,7 @@ function unavailable(source: string) {
 }
 /**
  * The person's own token for the connector's system, beside the assertion that proves Clew. With `delegation` (D26)
- * only when a session is behind the call; with `linkedAccount` (D147) the token of the account the actor linked.
+ * only when a session is behind the call; with `linkedAccount` (D151) the token of the account the actor linked.
  */
 export const DELEGATED_TOKEN_HEADER = 'x-clew-delegated-token';
 async function delegated(
@@ -262,7 +262,7 @@ async function delegated(
 }
 /**
  * A connector that declares `linkedAccount` answers `authorization-required` with a 403 when its system would not take
- * the token Clew sent: Clew is told, so the link is lost and the person is asked to link again (D147 item 7).
+ * the token Clew sent: Clew is told, so the link is lost and the person is asked to link again (D151 item 7).
  */
 async function tokenRefused(
   manifest: ConnectorManifest,
@@ -465,13 +465,18 @@ function installationRead(
 export function remoteConnector(manifest: ConnectorManifest, given: RemoteTransport): Connector {
   const source = manifest.source;
   const told = (clew: Clew) => (clew.about ? { about: clew.about } : {});
-  // D135: a person's assignments reach only a connector that says it takes them, so one built to refuse a property it
-  // does not know is never sent one. Left out of the body and the assertion alike.
-  const tell = (actor: Actor): Actor => (manifest.assignments ? actor : { ...actor, assignments: undefined });
-  const published = (actor: Actor) => actorOf(tell(actor));
-  const transport: RemoteTransport = manifest.assignments
-    ? given
-    : { ...given, assert: (actor, chain, binding) => given.assert(tell(actor), chain, binding) };
+  // The published actor is cut once, from the actor as the registry holds it, so what the person leads (D149)
+  // is worked out while their assignments are at hand. D135: the assignments themselves reach only a connector that
+  // says it takes them, so one built to refuse a property it does not know is never sent one. Left out of the body
+  // and the assertion alike.
+  const published = (actor: Actor): Actor => {
+    const { assignments, ...told } = actorOf(actor);
+    return manifest.assignments && assignments ? { ...told, assignments } : told;
+  };
+  const transport: RemoteTransport = {
+    ...given,
+    assert: (actor, chain, binding) => given.assert(published(actor), chain, binding),
+  };
   const capabilities: Capability<any, any>[] = manifest.capabilities.map(c => ({
     name: c.name,
     kind: c.kind,

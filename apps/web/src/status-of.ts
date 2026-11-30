@@ -48,7 +48,7 @@ export type StatusMoveKind =
   | 'hand-on'
   | 'hand-back'
   | 'release'
-  /** Leave for the item's system to link the account there again (D147). */
+  /** Leave for the item's system to link the account there again (D151). */
   | 'link';
 export interface StatusMoveWords {
   kind: StatusMoveKind;
@@ -105,7 +105,7 @@ export interface StatusContext {
   /** A dismissed item the server still lets the person reopen. */
   reopenable?: boolean | undefined;
   /**
-   * The item's system needs the account the person links there (D147), as the person's list says now: `needed` while
+   * The item's system needs the account the person links there (D151), as the person's list says now: `needed` while
    * it has none the system accepts, `linked` once it has. Absent where the page does not know.
    */
   account?: 'needed' | 'linked' | undefined;
@@ -116,7 +116,7 @@ const lower = (s: string) => s.toLocaleLowerCase('sv-SE');
 /** A sentence of the source's without its full stop, to stand as a title or before more words. */
 const bare = (s: string) => s.trim().replace(/\.$/, '');
 const CHECK: StatusMoveWords = { kind: 'check', label: 'Kontrollera status', offer: false };
-/** The account the item's system needs is linked there again, from the item (D147). */
+/** The account the item's system needs is linked there again, from the item (D151). */
 const LINK: StatusMoveWords = { kind: 'link', label: 'Koppla ditt konto igen', offer: false };
 const REVIEW: StatusMoveWords = { kind: 'review', label: 'Visa granskning', offer: false };
 const REMIND: StatusMoveWords = { kind: 'remind', label: 'Påminn mig', offer: true };
@@ -259,7 +259,7 @@ function executionNotice(thread: Thread, kind: StatusKind, ctx: StatusContext): 
       [CHECK, release(thread)],
     );
   // The system needs the account the person linked there, and it had none it accepts when the decision was to be sent
-  // (D147). Nothing was sent. While the account is still missing the move is to link it; linking does not send what
+  // (D151). Nothing was sent. While the account is still missing the move is to link it; linking does not send what
   // waited, so once it is linked the move is the check that sends it.
   if (reason === 'needs-link') {
     if (ctx.account === 'needed')

@@ -1,5 +1,5 @@
 /**
- * Linked accounts (D147): what a person's link to one system is, and the ways linking and using it can fail. A system
+ * Linked accounts (D151): what a person's link to one system is, and the ways linking and using it can fail. A system
  * that cannot take the identity provider's token issues its own; the person links their account there once and Clew
  * keeps the tokens.
  */

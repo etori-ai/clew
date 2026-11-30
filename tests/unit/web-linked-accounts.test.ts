@@ -15,7 +15,7 @@ import {
 } from '../../apps/web/src/linked-accounts';
 
 /**
- * What the pages say about a person's linked accounts (D147): the lines under "Behöver dig", a row of "Kopplade
+ * What the pages say about a person's linked accounts (D151): the lines under "Behöver dig", a row of "Kopplade
  * konton", and the return from a system.
  */
 const entry = (
