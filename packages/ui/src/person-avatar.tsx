@@ -18,5 +18,15 @@ export function PersonAvatar({
   tooltip?: boolean;
 }) {
   const src = person?.hasPhoto && person.id ? `/api/people/${encodeURIComponent(person.id)}/photo` : undefined;
-  return <Avatar name={person?.name} src={src} size={size} tooltip={tooltip} aria-hidden={decorative || undefined} />;
+  // Astryx remembers a failed image. Start a fresh attempt when its publication changes, keeping the enclosing control mounted.
+  return (
+    <Avatar
+      key={src}
+      name={person?.name}
+      src={src}
+      size={size}
+      tooltip={tooltip}
+      aria-hidden={decorative || undefined}
+    />
+  );
 }

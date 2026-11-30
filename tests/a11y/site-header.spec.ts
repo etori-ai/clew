@@ -75,10 +75,11 @@ test.describe('shared header on the intranet', () => {
     await page.setViewportSize(desktop);
     await context.addCookies([{ name: 'site-header-demo', value: 'signed-in', url: 'http://localhost:4175' }]);
     const reads: string[] = [];
+    let annaPublished = false;
     await page.route('**/api/people/*/photo', route => {
       const path = new URL(route.request().url()).pathname;
       reads.push(path);
-      return path === '/api/people/kim/photo'
+      return path === '/api/people/kim/photo' || (path === '/api/people/anna/photo' && annaPublished)
         ? route.fulfill({ path: resolve(import.meta.dirname, '../fixtures/portrait.png') })
         : route.fulfill({ status: 404 });
     });
@@ -98,6 +99,20 @@ test.describe('shared header on the intranet', () => {
     const anna = header.getByRole('button', { name: 'Anna Berg, inställningar' });
     await expect.poll(() => reads).toContain('/api/people/anna/photo');
     await expect(anna.locator('.astryx-avatar-fallback')).toHaveCSS('content', /"AB"/, { pseudo: 'before' });
+
+    // The directory withdraws a broken photo and later publishes it again under the same person's address.
+    await anna.focus();
+    await header.evaluate(el => el.removeAttribute('user-photo-id'));
+    await anna.press('Enter');
+    const settings = page.getByRole('dialog', { name: 'Anna Berg' });
+    await expect(settings).toBeVisible();
+    await expect(settings.locator('img')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(anna).toBeFocused();
+    annaPublished = true;
+    await header.evaluate(el => el.setAttribute('user-photo-id', 'anna'));
+    await expect(anna.locator('img[src="/api/people/anna/photo"]')).toBeVisible();
+    await expect(anna).toBeFocused();
 
     await header.evaluate(el => {
       el.setAttribute('user-name', 'Kim Andersson');
