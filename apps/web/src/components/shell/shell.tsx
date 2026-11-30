@@ -50,8 +50,8 @@ export const SiteName = createContext<string>(SITE_NAME_DEFAULT);
 export const RowPage = createContext<{ label: string; own: boolean } | null>(null);
 /** Hem among Clew's own pages, where no header connector lists a Start of its own (D130). */
 export const START_PAGE = { id: START_PAGE_ID, label: 'Start', href: '/' } as const;
-/** The width the header's rows and every page's column are bounded to (D130: the reference bounds both to 1280 px). */
-export const SHELL_WIDTH = 1280;
+/** The shared maximum width of the header rows and the page beneath them (D130). */
+export const SHELL_WIDTH = 1600;
 /** A connector supplies the mark for its dark band (D88), while an installation can supply a variant for each ground (D98). */
 export function headerLogo(shared: SiteHeaderView['logo'] | undefined, own: HeaderLogo | null): SiteHeaderLogo | null {
   return shared ? { ...shared, ground: 'dark' } : own;

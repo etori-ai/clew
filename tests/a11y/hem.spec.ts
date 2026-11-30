@@ -13,6 +13,7 @@ import {
   open,
   openTools,
   pagesNav,
+  personButton,
   phone,
   reflowProblems,
   silentSaidIn,
@@ -87,6 +88,28 @@ const box = async (l: Locator) => (await l.boundingBox())!;
 
 test.describe('Hem', () => {
   test.use({ viewport: desktop });
+
+  test('the header and board share the wider desktop frame and most of the extra room goes to Behöver dig', async ({
+    page,
+    api: _,
+  }) => {
+    await open(page, '/');
+    const laptopMain = await box(needs(page));
+    const laptopDay = await box(today(page));
+
+    await page.setViewportSize({ width: 1920, height: desktop.height });
+    const main = await box(needs(page));
+    const day = await box(today(page));
+    const account = await box(personButton(page));
+    expect(day.width - laptopDay.width).toBeCloseTo(40, 0);
+    expect(main.width - laptopMain.width).toBeGreaterThan(260);
+
+    // A centred 1600 px frame leaves 160 px on each side, plus the page and header's own insets.
+    for (const inset of [main.x, 1920 - (day.x + day.width), 1920 - (account.x + account.width)]) {
+      expect(inset).toBeGreaterThanOrEqual(160);
+      expect(inset).toBeLessThan(210);
+    }
+  });
 
   test('the greeting, the line to ask Clew, the focus card, Läget, then Behöver dig beside I dag with Nyheter under it, in one heading order and nothing else', async ({
     page,

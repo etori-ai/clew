@@ -36,7 +36,7 @@ it, nothing opens over a page. The comparison this rests on is
    the word instead of a filled pill; the secondary button on the card's ground with an edge and the accent's words;
    an `eyebrow` text type, small capitals that wrap, for a key figure's label; and the status colours as `Text`
    colours, so a figure's value is drawn in its tone's colour with its word under it (1.4.1).
-6. **No rail.** The shell is the shared header and a centred column of at most 1280 px, on the header's lines. The
+6. **No rail.** The shell is the shared header and a centred column of at most 1600 px, on the header's lines. The
    band is on every page: the logo and the name, and at its end the search, the reminders and the person; under them
    the places the header connector lists ([D88](D88-the-web-app-draws-the-shared-header-and-an-administrator-owns-its-content.md)),
    where one answers. Where none does (no header connector is switched on) the band is the heading row alone, and
@@ -53,8 +53,8 @@ it, nothing opens over a page. The comparison this rests on is
    so nothing under the header moves when the rest take their places.
 7. **Hem is a board on the ground.** Its greeting, its line to ask and its cards stand on the page's ground, not on a
    sheet. In the prototype's order: the focus news, the unit's key figures, and then the board's two columns, the wide
-   one with what needs the person and a narrow one of 360 px with the day and the news; under 1180 px they stand one
-   under the other.
+   one with what needs the person and a narrower one with the day and the news. The latter grows from 360 to 400 px
+   as space allows. At 1180 px and below the columns stack.
 8. **Every page follows one pattern** (`PageFrame`). Where the window is wide, a page's way back, title, facts line,
    actions and tabs stand on the ground, on the header's lines, and what the page holds is a card under them. A
    register whose content is cards already (Att göra, Personal, Läget, Samtal, Alla verktyg) draws no card around
