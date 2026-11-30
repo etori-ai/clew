@@ -289,7 +289,13 @@ const person = {
       type: 'array',
       maxItems: KEYS_MAX,
       items: object(
-        { key: userName, devices: { type: 'integer', minimum: 0 }, ordered: { type: 'integer', minimum: 1 } },
+        {
+          key: userName,
+          devices: { type: 'integer', minimum: 0 },
+          ordered: { type: 'integer', minimum: 1 },
+          // What the person's services cost for a year at the desk's prices, only when the desk says so for all of them.
+          cost: { type: 'number', minimum: 0 },
+        },
         ['key', 'devices'],
       ),
     },
@@ -327,13 +333,26 @@ const equipment = {
     rows: {
       type: 'array',
       maxItems: 200,
-      items: object({
-        ref: { type: 'string', maxLength: 200 },
-        kind: text(80),
-        model: text(120),
-        inventoryNumber: text(40),
-        since: calendarDay,
-      }),
+      items: object(
+        {
+          ref: { type: 'string', maxLength: 200 },
+          kind: text(80),
+          model: text(120),
+          inventoryNumber: text(40),
+          since: calendarDay,
+          // Where the desk invoices what a person holds: the price, and what it is for ("per år", "per styck").
+          price: { type: 'number', minimum: 0 },
+          period: text(40),
+          // What the item a service is for is, where the desk says: the kind of thing, the article, its serial number,
+          // its short designation and whether it is the person's own or shared.
+          hardware: text(120),
+          article: text(120),
+          serial: text(80),
+          designation: text(40),
+          shared: text(20),
+        },
+        ['ref', 'kind', 'model', 'since'],
+      ),
     },
   }),
   view: {
@@ -370,3 +389,298 @@ export const manifest = {
   ],
   capabilities: [requests, request, comment, commentEffect, order, orderEffect, lookup, person, equipment],
 };
+
+const services = { one: 'tjänst', other: 'tjänster' };
+const money = { format: 'number', unit: { one: 'kr', other: 'kr' } };
+/**
+ * The two reads about what a person holds, as a desk that invoices its services words them (D151): services with a
+ * price where the fixture has devices. The names, the inputs, the outputs and who they admit are the same.
+ */
+const invoiced = {
+  'servicedesk.person': {
+    title: 'IT-tjänster',
+    description:
+      'IT-tjänster som IT-servicedesken har registrerade på personen, och vad de kostar per år enligt servicedeskens priser.',
+    view: {
+      kind: 'list',
+      title: 'devices',
+      empty: 'IT-servicedesken har inga uppgifter om dem.',
+      fields: [
+        { key: 'devices', label: 'Registrerat', format: 'number', unit: services },
+        { key: 'cost', label: 'Pris per år enligt IT-servicedesken', ...money },
+      ],
+      open: { capability: 'servicedesk.equipment', title: 'IT-tjänster', params: { person: 'key' } },
+    },
+  },
+  'servicedesk.equipment': {
+    title: 'IT-tjänster',
+    description:
+      'IT-tjänsterna IT-servicedesken har registrerade på en person: tjänst, typ, utrustningens nummer, pris och sedan när.',
+    view: {
+      kind: 'list',
+      title: 'model',
+      ref: 'ref',
+      noun: services,
+      empty: 'Inga IT-tjänster är registrerade på personen.',
+      fields: [
+        { key: 'model', label: 'Tjänst' },
+        { key: 'kind', label: 'Typ' },
+        { key: 'hardware', label: 'Utrustning' },
+        { key: 'article', label: 'Modell' },
+        { key: 'designation', label: 'Beteckning' },
+        { key: 'serial', label: 'Serienummer' },
+        { key: 'inventoryNumber', label: 'Utrustningens nummer' },
+        { key: 'shared', label: 'Personlig eller gemensam' },
+        { key: 'price', label: 'Pris', ...money },
+        { key: 'period', label: 'Priset gäller' },
+        { key: 'since', label: 'Sedan', format: 'date' },
+      ],
+    },
+  },
+};
+
+/** Key figures and a series as Clew's published view schemas define them; validated at the protocol boundary. */
+const metrics = { type: 'array', maxItems: 12, items: { type: 'object' } };
+const series = { type: 'object' };
+
+// The person's own services, as a page of its own: the tool "Mina IT-tjänster", a record with the key figures first
+// (what they cost for a year, how many there are) and then the rows of `servicedesk.equipment` for the caller, who is
+// never asked for by key.
+const mine = {
+  name: 'servicedesk.mine',
+  kind: 'read',
+  title: 'Mina IT-tjänster',
+  menu: { label: 'Mina IT-tjänster', icon: 'document' },
+  description:
+    'Datorer, mobiler, abonnemang och licenser som IT-servicedesken har registrerade på dig, med servicedeskens pris för var och en.',
+  model: false,
+  scope: {},
+  input: empty,
+  output: object({ title: text(200), note: text(400), metrics, rows: equipment.output.properties.rows }, [
+    'title',
+    'note',
+    'metrics',
+    'rows',
+  ]),
+  view: {
+    kind: 'record',
+    title: 'title',
+    fields: [{ key: 'note', label: 'Om priserna' }],
+    metrics: 'metrics',
+    items: {
+      rows: 'rows',
+      title: 'model',
+      fields: invoiced['servicedesk.equipment'].view.fields,
+    },
+  },
+};
+
+/** One of the units the caller is manager of, by its id; left out, every one of them. */
+const unitInput = object(
+  { unit: { type: 'string', minLength: 1, maxLength: 256, description: 'En av enheterna du är chef för.' } },
+  [],
+);
+
+// What the units the caller is manager of pay for, as one page: the tool "IT-kostnader", a record with the key figures
+// first (the price for a year, how many services, how many with nobody registered, how many people), then the price by
+// type of service as bars, then one row a service. With `unit`, as a row of "IT-kostnader per enhet" opens it, one unit
+// alone; a unit in the input is taken only when Clew signed the caller as its manager (D135, D151 item 4). No person is
+// named. While some of the cost centres asked for are still being read the page shows the units that are read and
+// names the rest (`pending`), and every key figure, the series and the sum say how many of the units they are over
+// (D151 item 9); with none read yet it answers that the desk does not answer.
+const costs = {
+  name: 'servicedesk.costs',
+  kind: 'read',
+  title: 'IT-kostnader',
+  menu: { label: 'IT-kostnader', icon: 'chart' },
+  description:
+    'IT-tjänsterna på kostnadsställena för enheterna du är chef för: pris per år, antal, fördelning per typ av tjänst och en rad per tjänst.',
+  model: false,
+  scope: { roles: ['manager'] },
+  input: unitInput,
+  output: object(
+    {
+      title: text(200),
+      units: text(400),
+      pending: text(400),
+      accounts: text(400),
+      note: text(400),
+      metrics,
+      series,
+      rows: {
+        type: 'array',
+        maxItems: 500,
+        items: object(
+          {
+            ref: { type: 'string', maxLength: 200 },
+            model: text(120),
+            kind: text(80),
+            count: { type: 'integer', minimum: 0 },
+            unassigned: { type: 'integer', minimum: 0 },
+            cost: { type: 'number', minimum: 0 },
+            account: text(40),
+            unitName: text(200),
+          },
+          ['ref', 'model', 'count', 'unassigned'],
+        ),
+      },
+    },
+    ['title', 'units', 'accounts', 'metrics', 'series', 'rows'],
+  ),
+  view: {
+    kind: 'record',
+    title: 'title',
+    fields: [
+      { key: 'units', label: 'Enheter' },
+      { key: 'pending', label: 'Hämtas fortfarande' },
+      { key: 'accounts', label: 'Kostnadsställen' },
+      { key: 'note', label: 'Anmärkning' },
+    ],
+    metrics: 'metrics',
+    series: 'series',
+    items: {
+      rows: 'rows',
+      title: 'model',
+      fields: [
+        { key: 'model', label: 'Tjänst' },
+        { key: 'kind', label: 'Typ' },
+        { key: 'count', label: 'Antal', format: 'number' },
+        { key: 'unassigned', label: 'Utan registrerad person', format: 'number' },
+        { key: 'cost', label: 'Pris per år', ...money },
+        { key: 'account', label: 'Kostnadsställe' },
+        { key: 'unitName', label: 'Enhet' },
+      ],
+    },
+  },
+};
+
+// What each unit the caller is manager of pays for, one row a unit: the tool "IT-kostnader per enhet", so a manager of
+// several sees them beside each other, with a sum when every one of them is read. A unit's name leads to the unit, and
+// its row opens "IT-kostnader" for that unit. A unit whose cost centre is still being read says so and has no
+// figures.
+const costsByUnit = {
+  name: 'servicedesk.costsByUnit',
+  kind: 'read',
+  title: 'IT-kostnader per enhet',
+  menu: { label: 'IT-kostnader per enhet', icon: 'chart' },
+  description:
+    'IT-tjänsterna på kostnadsställena för enheterna du är chef för, en rad per enhet: antal, hur många som saknar registrerad person och servicedeskens pris per år.',
+  model: false,
+  scope: { roles: ['manager'] },
+  input: empty,
+  output: object({
+    rows: {
+      type: 'array',
+      maxItems: 100,
+      items: object(
+        {
+          ref: { type: 'string', maxLength: 200 },
+          unit: { type: 'string', minLength: 1, maxLength: 256 },
+          name: text(200),
+          account: text(200),
+          count: { type: 'integer', minimum: 0 },
+          unassigned: { type: 'integer', minimum: 0 },
+          cost: { type: 'number', minimum: 0 },
+          status: text(200),
+        },
+        ['ref', 'name'],
+      ),
+    },
+  }),
+  view: {
+    kind: 'table',
+    title: 'name',
+    ref: 'ref',
+    subject: { entity: 'unit', key: 'unit' },
+    noun: { one: 'rad', other: 'rader' },
+    empty: 'Du är inte chef för någon enhet med IT-tjänster.',
+    open: { capability: 'servicedesk.costs', title: 'IT-kostnader', params: { unit: 'unit' } },
+    fields: [
+      { key: 'name', label: 'Enhet' },
+      { key: 'account', label: 'Kostnadsställe' },
+      { key: 'count', label: 'Tjänster', format: 'number' },
+      { key: 'unassigned', label: 'Utan registrerad person', format: 'number' },
+      { key: 'cost', label: 'Pris per år', ...money },
+      { key: 'status', label: 'Anmärkning' },
+    ],
+  },
+};
+
+// The same cost centres by who each service is registered to: the tool "IT-kostnader per person". Everyone the desk has
+// a service on the cost centre for is a row, whether or not they are the caller's people today: what the unit pays for
+// someone who has moved or left is what the page is for. The name is the desk's own; where the desk's record carries
+// an account, the name leads to that person in Clew for a reader who may open them. Services with nobody registered
+// are one row, and the sum is last.
+const costsByPerson = {
+  name: 'servicedesk.costsByPerson',
+  kind: 'read',
+  title: 'IT-kostnader per person',
+  menu: { label: 'IT-kostnader per person', icon: 'people' },
+  description:
+    'IT-tjänsterna på kostnadsställena för enheterna du är chef för, per person de är registrerade på: antal och pris per år. Även personer som inte längre hör till enheten.',
+  model: false,
+  scope: { roles: ['manager'] },
+  input: unitInput,
+  output: object({
+    rows: {
+      type: 'array',
+      maxItems: 1000,
+      items: object(
+        {
+          ref: { type: 'string', maxLength: 200 },
+          name: text(200),
+          person: userName,
+          count: { type: 'integer', minimum: 0 },
+          cost: { type: 'number', minimum: 0 },
+          status: text(200),
+          unitName: text(200),
+        },
+        ['ref', 'name'],
+      ),
+    },
+  }),
+  view: {
+    kind: 'table',
+    title: 'name',
+    ref: 'ref',
+    subject: { entity: 'person', key: 'person' },
+    noun: { one: 'rad', other: 'rader' },
+    empty: 'Inga IT-tjänster finns på enhetens kostnadsställe.',
+    fields: [
+      { key: 'name', label: 'Registrerad på' },
+      { key: 'count', label: 'Tjänster', format: 'number' },
+      { key: 'cost', label: 'Pris per år', ...money },
+      { key: 'status', label: 'Anmärkning' },
+      { key: 'unitName', label: 'Enhet' },
+    ],
+  },
+};
+/** What only a desk that invoices its services answers; declared when the desk names them in `supports`. */
+const invoicedOnly = [mine, costs, costsByUnit, costsByPerson];
+
+/**
+ * The manifest of a connector over a given desk. `supports` names the capabilities the desk stands behind (every one,
+ * when it is left out): nothing else is declared, the scan is on only when the desk lists requests, and the area with
+ * its standing read goes with them. `audience` is set when the connector checks the person's own token (D151 item 3):
+ * Clew then trades the person's session for a token bound to it. `prices: true` words what a person holds as services
+ * with a price.
+ */
+export function manifestFor({ supports, audience, prices = false } = {}) {
+  if (!supports && !audience && !prices) return manifest;
+  const declared = [
+    ...manifest.capabilities.filter(c => !supports || supports.includes(c.name)),
+    ...invoicedOnly.filter(c => supports?.includes(c.name)),
+  ].map(c => (prices && invoiced[c.name] ? { ...c, ...invoiced[c.name] } : c));
+  const requestsToo = declared.some(c => c.name === 'servicedesk.requests');
+  return {
+    ...manifest,
+    scan: requestsToo,
+    areas: requestsToo ? manifest.areas : [],
+    ...(audience ? { delegation: { audience } } : {}),
+    // A manager of several units is answered for each of them (D135).
+    ...(declared.some(c => c.name === 'servicedesk.costs') ? { assignments: true } : {}),
+    capabilities: declared,
+  };
+}
+/** The audience the person's token is bound to when nothing else is configured. */
+export const DEFAULT_AUDIENCE = 'servicedesk';

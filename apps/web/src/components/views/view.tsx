@@ -506,6 +506,14 @@ function Controls({
   );
 }
 
+/**
+ * A record's series. One over categories compares them, so it is drawn as bars; one over time is a trend, a line. A
+ * `series` view of its own says which in `chart`; a record's section has no such choice, so the axis decides.
+ */
+function RecordSeries({ series }: { series: Series }) {
+  return <SeriesView series={series} chart={series.axis === 'category' ? 'bar' : 'line'} />;
+}
+
 function Rows({
   view,
   rows,
@@ -935,6 +943,9 @@ export function DeclaredView({
               input={input}
             />
           )}
+          {/* The key figures and the series stand before the rows they sum up, as a reader meets them. */}
+          {view.kind === 'record' && view.metrics && <MetricView metrics={record[view.metrics] as Metric[]} />}
+          {view.kind === 'record' && view.series && <RecordSeries series={record[view.series] as Series} />}
           {view.kind === 'record' && view.items && (
             <Rows
               view={{ ...view, kind: 'table', title: view.items.title, fields: view.items.fields }}
@@ -943,8 +954,6 @@ export function DeclaredView({
               wide={wide}
             />
           )}
-          {view.kind === 'record' && view.metrics && <MetricView metrics={record[view.metrics] as Metric[]} />}
-          {view.kind === 'record' && view.series && <SeriesView series={record[view.series] as Series} />}
           {view.kind === 'record' && view.activity && <ActivityView activity={record[view.activity] as Activity} />}
           {view.external && (
             <Text type="supporting">
@@ -1037,6 +1046,8 @@ export function DeclaredView({
                 compact={!!limit}
               />
             )}
+            {view.metrics && <MetricView metrics={record[view.metrics] as Metric[]} />}
+            {view.series && <RecordSeries series={record[view.series] as Series} />}
             {view.items && (
               <Rows
                 view={{ ...view, kind: 'table', title: view.items.title, fields: view.items.fields }}
@@ -1045,8 +1056,6 @@ export function DeclaredView({
                 wide={wide && !limit}
               />
             )}
-            {view.metrics && <MetricView metrics={record[view.metrics] as Metric[]} />}
-            {view.series && <SeriesView series={record[view.series] as Series} />}
             {view.activity && <ActivityView activity={record[view.activity] as Activity} />}
           </>
         )}

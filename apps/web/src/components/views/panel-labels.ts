@@ -107,6 +107,14 @@ export const fieldLabels: Record<string, string> = {
   ordered: 'Beställt',
   model: 'Modell',
   inventoryNumber: 'Inventarienummer',
+  cost: 'Kostnad',
+  price: 'Pris',
+  period: 'Priset gäller',
+  hardware: 'Utrustning',
+  article: 'Modell',
+  serial: 'Serienummer',
+  designation: 'Beteckning',
+  shared: 'Personlig eller gemensam',
 };
 /** Addresses and references: useful to the code, never to the person reading the panel. */
 /** A follower's step drafts (D55) are Clew's input, drawn as a job, never as panel fields. */

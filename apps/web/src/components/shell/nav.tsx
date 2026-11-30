@@ -151,7 +151,8 @@ type Found = ({ href: string } | { card: string }) & { detail: string; group: st
  * Personal and Läget (D94, D117: the one unit, or the list of them), Samtal, the register of the person's
  * conversations, and Administration for a person who holds any of its sections (`ADMIN_ROWS`). At the row's end
  * "Verktyg", a menu with the views an administrator placed as tools (D40, each a page of its own, D42) and Clew's own
- * lists the person has (`toolsOf`), the first few, and "Alla verktyg", the page that lists every one. Hem is the
+ * lists the person has (`toolsOf`), the first few, and "Alla verktyg", the page that lists every one. A view the
+ * administrator moved to the row (D152) is a page of the row instead, after Samtal, and is marked there. Hem is the
  * header's own Start and the logo. On a phone the header's "Meny" lists every page, the tools among them. Sök stands on
  * the band beside the reminders (`search`) and opens Astryx's `CommandPalette` over the page, which finds
  * conversations, work items, areas and tools. Every place is a link to a route, so the back button and a reload land in
@@ -174,6 +175,9 @@ export function useNav({
   const areas = areasData?.areas ?? EMPTY_AREAS;
   // Every tool the person may open: the views an administrator placed (D40) and Clew's own lists the person has.
   const menu = useMemo(() => toolsOf(areasData?.menu ?? EMPTY_MENU, areas), [areasData?.menu, areas]);
+  // The views an administrator moved to the row (D152) are pages of it; the rest are under "Verktyg".
+  const rowTools = useMemo(() => menu.filter(e => e.row), [menu]);
+  const menuTools = useMemo(() => menu.filter(e => !e.row), [menu]);
   // A place whose system the person cannot see is not drawn (D23); until `/api/areas` answers, the row draws it.
   const systems = areasData?.systems;
   const sees = (connector: string) => !systems || systems.some(s => s.connector === connector);
@@ -225,8 +229,8 @@ export function useNav({
   // The tool whose page is open: the one the page names, else, on a tool's page that does not know it is a tool (one
   // of Clew's own lists opened from the menu or from Alla verktyg), the one whose page the address is.
   const openCapability = current.surface === 'verktyg' ? (current.view ?? toolOf(pathname)) : null;
-  const openTool = menu.find(e => e.capability === openCapability);
-  const shownTools = menu.slice(0, TOOLS_SHOWN);
+  const openMenuTool = menuTools.find(e => e.capability === openCapability);
+  const shownTools = menuTools.slice(0, TOOLS_SHOWN);
   // The search (D126's "Sök"): Astryx's command palette over the page, opened from the band. A pick opens what it
   // found: a work item where a work item opens from the page the person is on, anything else at its address.
   const [searching, setSearching] = useState(false);
@@ -257,9 +261,11 @@ export function useNav({
         ]
       : []),
     { id: 'conversations', label: 'Samtal', href: '/conversations' },
+    // The views an administrator placed in the row (D152), by name, after Clew's own places and before Administration.
+    ...rowTools.map(e => ({ id: toolId(e.capability), label: e.label, href: toolHref(e.capability) })),
     ...(adminRows.length > 0 ? [{ id: 'admin', label: 'Administration', href: '/admin' }] : []),
-    // The tools are a menu at the row's end on a wide window and rows of the phone's menu.
-    ...menu.map(e => ({ id: toolId(e.capability), label: e.label, href: toolHref(e.capability), more: true })),
+    // The other tools are a menu at the row's end on a wide window and rows of the phone's menu.
+    ...menuTools.map(e => ({ id: toolId(e.capability), label: e.label, href: toolHref(e.capability), more: true })),
     ...(menu.length > 0 ? [{ id: 'tools', label: 'Alla verktyg', href: TOOLS_HREF, more: true }] : []),
   ];
   const currentId =
@@ -282,8 +288,9 @@ export function useNav({
       menu.length > 0 ? (
         <DropdownMenu
           button={{
-            // The open tool's own name, so the row still says where the person is.
-            label: openTool?.label ?? (current.surface === 'tools' ? 'Alla verktyg' : 'Verktyg'),
+            // The open tool's own name, so the row still says where the person is; a tool that is a page of the row is
+            // marked there.
+            label: openMenuTool?.label ?? (current.surface === 'tools' ? 'Alla verktyg' : 'Verktyg'),
             size: 'sm',
             variant: 'ghost',
           }}
@@ -291,7 +298,7 @@ export function useNav({
           {shownTools.map(e => (
             <DropdownMenuItem key={e.capability} label={e.label} href={toolHref(e.capability)} />
           ))}
-          <DropdownMenuDivider />
+          {shownTools.length > 0 && <DropdownMenuDivider />}
           <DropdownMenuItem label="Alla verktyg" href={TOOLS_HREF} />
         </DropdownMenu>
       ) : undefined,

@@ -628,9 +628,10 @@ export const connectors = pgTable(
     // The one connector that gives Clew its shared header (D88), chosen by an administrator; at most one row, which the
     // partial unique index below holds as well as the use case.
     headerHolder: boolean('header_holder').notNull().default(false),
-    // Per capability: the narrowing switches, and `menu: true` when its view is in the menu (D40).
+    // Per capability: the narrowing switches, `menu: true` when its view is in the menu (D40) and `row: true` when that
+    // view stands in the row under the header (D152).
     capabilities: jsonb('capabilities')
-      .$type<Record<string, { enabled?: false; model?: false; menu?: true }>>()
+      .$type<Record<string, { enabled?: false; model?: false; menu?: true; row?: true }>>()
       .notNull()
       .default({}),
     // Per area: `figure: false` when the administrator switched the area's figure off on Hem (D54).

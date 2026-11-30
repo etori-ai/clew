@@ -732,7 +732,7 @@ const INSTALLATION_PROFILE_SCHEMAS: Record<string, { input: TSchema; output: TSc
  * tools, and per-capability switches. Missing governance denies access. Narrowing only: an override can switch a
  * capability or its tool off, never on. A view in the menu (D40) is the
  * one thing that is switched on (`menu: true` on the capability): it is a place in the menu, not access, and no connector
- * takes that place by itself.
+ * takes that place by itself. `row: true` beside it moves the view to the row under the header (D152).
  */
 export interface Governance {
   state: ConnectorState;
@@ -2083,12 +2083,14 @@ export class Registry implements HoldingsReader {
   }
   /**
    * The menu rows a person gets (D40): every view an administrator put in the menu, of a capability the person may call
-   * and that can still be a tool. In Swedish alphabetical order, so no connector and no operator places a row.
+   * and that can still be a tool. In Swedish alphabetical order, so no connector and no operator places a row. One the
+   * administrator moved to the row under the header carries `row` (D152).
    */
   menu(actor: Actor): MenuEntry[] {
     const out: MenuEntry[] = [];
     for (const { connector, capability } of this.capabilitiesFor(actor)) {
-      if (this.governance(connector.id).capabilities[capability.name]?.menu !== true) continue;
+      const chosen = this.governance(connector.id).capabilities[capability.name];
+      if (chosen?.menu !== true) continue;
       const row = menuRowOf(capability);
       if (row)
         out.push({
@@ -2098,6 +2100,7 @@ export class Registry implements HoldingsReader {
           title: capability.title,
           label: row.label,
           icon: row.icon,
+          ...(chosen.row === true ? { row: true as const } : {}),
         });
     }
     return out.sort((a, b) => a.label.localeCompare(b.label, 'sv'));

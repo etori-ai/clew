@@ -10,6 +10,8 @@ Connectors declare data; Clew renders it consistently in conversation results, t
 | `activity` | `body` names an output property | `Activity`: at most 100 source events with ids, timestamps, titles and optional detail/actor |
 | `record` | `title`, `fields`, optional `document`, `metrics`, `series`, `activity`, `items` | Facts plus named semantic sections; one flat item table with at most 500 rows |
 
+A record's page draws its facts first, then the document, the key figures, the series and the item table, and the activity last: what sums the rows up stands before them. A record's series has no `chart`: one whose `axis` is `category` is drawn as bars, one over `time` as a line.
+
 The complete types are published in [JSON Schema](../protocol/connector-protocol.schema.json) and [OpenAPI](../protocol/connector-protocol.openapi.json). The [manifest reference](../generated/manifest-reference.md) describes the declarations. Semantic payloads are validated even when a connector's own output schema is permissive. Document, metric, activity and series ids must be unique within their collection. Each series has one value per category; `null` means missing, never zero. A time axis uses strictly increasing parseable timestamps. Charts always have a labelled data table. Activity is source history, not Clew's decision audit or receipt.
 
 ## Original documents

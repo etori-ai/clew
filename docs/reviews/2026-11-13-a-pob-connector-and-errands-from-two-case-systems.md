@@ -14,6 +14,11 @@ It is in phases, each useful alone:
 
 ## Outcome
 
+**2026-11-25: `connectors/pob` is to be folded into `connectors/servicedesk`, with POB as its first adapter**
+([D151](../decisions/D151-the-it-service-desk-is-one-connector-and-pob-is-its-first-adapter.md), provisional; the
+[plan](2026-11-25-it-services-from-pob-through-the-servicedesk-connector.md)). Phase 0's questions, the trust boundary
+and the split between code and configuration below carry over to it; the `pob` id and its folder go.
+
 **2026-11-16, later the same day: moved onto main as it stood then, which changed what the plan says below.** Main had
 taken three decisions while this was built, and the work was fitted to them at Oliver Borgström's request:
 

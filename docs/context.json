@@ -603,7 +603,7 @@
       "number": 40,
       "path": "docs/decisions/D40-views-can-be-tools-in-the-menu-and-an-administrator-chooses-which.md",
       "title": "D40 · A connector's views can be tools in the menu, and an administrator chooses which",
-      "status": "accepted, built 2026-11-05 (first as one row per connector, changed the same day to a choice per view); a tool opens as a page of its own since D42 (item 5 and \"Why the panel and not a page\" below are replaced by it); a row pinned by a person or a manager is not built; the icon list extended and opened to areas by D41",
+      "status": "accepted, built 2026-11-05 (first as one row per connector, changed the same day to a choice per view); a tool opens as a page of its own since D42 (item 5 and \"Why the panel and not a page\" below are replaced by it); a row pinned by a person or a manager is not built; the icon list extended and opened to areas by D41; amended by [D152](D152-an-administrator-may-move-a-view-of-the-menu-to-the-row-under-the-header.md) (2026-11-30, provisional): the administrator may move a view of the menu to the row under the header",
       "date": "2026-11-05",
       "area": "ui"
     },
@@ -819,7 +819,7 @@
       "number": 61,
       "path": "docs/decisions/D61-fixture-sources-are-independent-connectors.md",
       "title": "D61 · Fixture sources are independent connectors in the development stack; Clew bundles only its core",
-      "status": "accepted, built 2026-11-06",
+      "status": "accepted, built 2026-11-06; amended for `servicedesk` by [D151](D151-the-it-service-desk-is-one-connector-and-pob-is-its-first-adapter.md) (2026-11-25, provisional): a product connector with this fixture as its default source",
       "date": "2026-11-06",
       "area": "integrations, platform"
     },
@@ -1080,7 +1080,7 @@
       "number": 89,
       "path": "docs/decisions/D89-an-errand-connector-acts-as-the-person-and-the-case-system-decides-access.md",
       "title": "D89 · An errand connector acts as the person, and the case system decides access",
-      "status": "accepted (product owner, 2026-11-09); the `sm` connector's two reads built on a fixture, and the list profile and `clew.errands` built the same day; the scan, a card on demand, errand search, writes and every change outside this repository not built",
+      "status": "accepted (product owner, 2026-11-09); the `sm` connector's two reads built on a fixture, and the list profile and `clew.errands` built the same day; the scan, a card on demand, errand search, writes and every change outside this repository not built; items 1 and 2 amended by [D151](D151-the-it-service-desk-is-one-connector-and-pob-is-its-first-adapter.md) (2026-11-25, provisional) for a source that takes one account: the connector validates the person's token itself and is the trust boundary",
       "date": "2026-11-09",
       "area": "integrations"
     },
@@ -1368,7 +1368,7 @@
       "number": 116,
       "path": "docs/decisions/D116-start-and-the-row-under-it-are-clews.md",
       "title": "D116 · Start and the row under it are Clew's; the intranet keeps the other places",
-      "status": "provisional (Oliver Borgström, 2026-11-13; built on the branch `start-is-clews`, tested by nothing outside the repository; amended the same day: Start has no row of pages, the rail holds Clew's places once, Dialogstöd joins the rail as an exception to the freeze, D101, at Oliver Borgström's choice)",
+      "status": "provisional (Oliver Borgström, 2026-11-13; built on the branch `start-is-clews`, tested by nothing outside the repository; amended the same day: Start has no row of pages, the rail holds Clew's places once, Dialogstöd joins the rail as an exception to the freeze, D101, at Oliver Borgström's choice; item 4 amended by [D152](D152-an-administrator-may-move-a-view-of-the-menu-to-the-row-under-the-header.md), 2026-11-30, provisional: the row may also hold at most three views an administrator placed there)",
       "date": "2026-11-13",
       "area": "ui, integrations"
     },
@@ -1749,6 +1749,24 @@
       "status": "provisional (Max Eriksson, product owner, 2026-11-27: a saved answer about a person is to stop being shown when the person is no longer the reader's to ask about, answer by answer and not by ending the reader's authority; accepted once an installation with real people has had a report change manager with answers about them saved)",
       "date": "2026-11-27",
       "area": "identity, assistant"
+    },
+    {
+      "key": "D151-the-it-service-desk-is-one-connector-and-pob-is-its-first-adapter",
+      "number": 151,
+      "path": "docs/decisions/D151-the-it-service-desk-is-one-connector-and-pob-is-its-first-adapter.md",
+      "title": "D151 · The IT service desk is one connector and POB is its first adapter; the connector checks the person itself when its source takes one account",
+      "status": "provisional (Oliver Borgström, 2026-11-25; the reads are built, 2026-11-30: a person's services, a manager's people and the cost centres of the units they manage, with tests against a made-up POB and tried by hand against a test environment; ending and moving a service, requests and errands over POB and the fold of `connectors/pob` are not built; item 6 rests on what POB is said to do and is tried first; accepted when the POB adapter has read, ended and moved a service in POB's test environment as a signed-in test manager)",
+      "date": "2026-11-25",
+      "area": "integrations, identity"
+    },
+    {
+      "key": "D152-an-administrator-may-move-a-view-of-the-menu-to-the-row-under-the-header",
+      "number": 152,
+      "path": "docs/decisions/D152-an-administrator-may-move-a-view-of-the-menu-to-the-row-under-the-header.md",
+      "title": "D152 · An administrator may move a view of the menu to the row under the header",
+      "status": "provisional (Oliver Borgström, 2026-11-30; built with unit tests and the menu's browser scenarios; tried by nobody outside the repository and not read with a screen reader; accepted when an installation has placed a real source's page in the row and people have used it)",
+      "date": "2026-11-30",
+      "area": "ui"
     }
   ],
   "documents": [
@@ -1989,6 +2007,7 @@
       "headings": [
         "Capabilities",
         "The source port",
+        "POB as the source",
         "Moving a request forward",
         "Running it",
         "Checks"
@@ -2719,6 +2738,18 @@
     {
       "path": "docs/decisions/D150-a-saved-answer-is-shown-while-the-reader-may-still-be-asked-about-whom-it-is-about.md",
       "title": "D150 · A saved answer is shown while the reader may still be asked about whom it is about",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D151-the-it-service-desk-is-one-connector-and-pob-is-its-first-adapter.md",
+      "title": "D151 · The IT service desk is one connector and POB is its first adapter; the connector checks the person itself when its source takes one account",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D152-an-administrator-may-move-a-view-of-the-menu-to-the-row-under-the-header.md",
+      "title": "D152 · An administrator may move a view of the menu to the row under the header",
       "category": "decision-history",
       "headings": []
     },
@@ -5025,6 +5056,22 @@
         "What was changed, and who owns it now",
         "What was left, and why",
         "Not verified"
+      ]
+    },
+    {
+      "path": "docs/reviews/2026-11-25-it-services-from-pob-through-the-servicedesk-connector.md",
+      "title": "Implementation plan: IT services and their costs from POB, through the servicedesk connector · 2026-11-25",
+      "category": "review-history",
+      "headings": [
+        "What it rests on",
+        "Design",
+        "What is code and what is configuration",
+        "Phase 0 · Verify against POB's test environment",
+        "Phase 1 · POB becomes an adapter of servicedesk",
+        "Phase 2 · What a person and a unit pay for",
+        "Phase 3 · End and move services",
+        "Phase 4 · Reminders",
+        "What this does not settle"
       ]
     },
     {

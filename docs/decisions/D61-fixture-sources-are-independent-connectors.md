@@ -1,6 +1,6 @@
 # D61 · Fixture sources are independent connectors in the development stack; Clew bundles only its core
 
-**Status:** accepted, built 2026-11-06 · **Date:** 2026-11-06 · **Area:** integrations, platform
+**Status:** accepted, built 2026-11-06; amended for `servicedesk` by [D151](D151-the-it-service-desk-is-one-connector-and-pob-is-its-first-adapter.md) (2026-11-25, provisional): a product connector with this fixture as its default source · **Date:** 2026-11-06 · **Area:** integrations, platform
 
 **Decision.** Clew's process bundles only its core connectors: `people`, `calendar` and `search`. Every other system a
 developer or a test meets is a connector of its own behind the connector protocol (D21), registered and governed in the

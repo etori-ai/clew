@@ -658,6 +658,8 @@ export class MockApi {
   views: ViewEntry[] = fixtureViews();
   /** The views an administrator has put in the menu on the admin pages, by capability name. */
   menuOn: string[] = [];
+  /** The chosen views an administrator moved to the row under the header (D152). */
+  rowOn: string[] = [];
   /** The areas whose figure an administrator switched off on the admin pages (D54), by area id. */
   figuresOff: string[] = [];
   /** Modeller (D24): the providers and models the admin pages show, and how many models the person may pick in the box (two shows the menu). */
@@ -1276,6 +1278,7 @@ export class MockApi {
             lens?: unknown;
             column?: unknown;
             menu?: Record<string, boolean>;
+            row?: Record<string, boolean>;
             figures?: Record<string, boolean>;
           };
           // The server takes no change without the version the page showed (`ConnectorPatchInput`), and refuses one
@@ -1288,9 +1291,14 @@ export class MockApi {
               json: { error: 'Anslutningen har ändrats sedan du öppnade den. Se över den och gör ändringen igen.' },
             });
           let menuOn = this.menuOn,
+            rowOn = this.rowOn,
             figuresOff = this.figuresOff;
           for (const [name, on] of Object.entries(patch.menu ?? {}))
             menuOn = on ? [...new Set([...menuOn, name])] : menuOn.filter(n => n !== name);
+          for (const [name, on] of Object.entries(patch.row ?? {}))
+            rowOn = on ? [...new Set([...rowOn, name])] : rowOn.filter(n => n !== name);
+          // A view taken out of the menu leaves the row under the header with it (D152).
+          rowOn = rowOn.filter(n => menuOn.includes(n));
           for (const [area, on] of Object.entries(patch.figures ?? {}))
             figuresOff = on ? figuresOff.filter(a => a !== area) : [...new Set([...figuresOff, area])];
           const differs = (key: 'state' | 'scanEnabled' | 'toolsEnabled' | 'header' | 'url') =>
@@ -1303,8 +1311,9 @@ export class MockApi {
             'lens' in patch ||
             'column' in patch ||
             JSON.stringify([...menuOn].sort()) !== JSON.stringify([...this.menuOn].sort()) ||
+            JSON.stringify([...rowOn].sort()) !== JSON.stringify([...this.rowOn].sort()) ||
             JSON.stringify([...figuresOff].sort()) !== JSON.stringify([...this.figuresOff].sort());
-          if (!changed) return json(connectorDetail(c, this.menuOn, this.figuresOff));
+          if (!changed) return json(connectorDetail(c, this.menuOn, this.figuresOff, this.rowOn));
           const next = {
             ...c,
             ...('state' in patch ? { state: patch.state! } : {}),
@@ -1322,11 +1331,12 @@ export class MockApi {
               x.id === cid || !x.header ? x : { ...x, header: false, version: x.version + 1 },
             );
           this.menuOn = menuOn;
+          this.rowOn = rowOn;
           this.figuresOff = figuresOff;
           this.connectors = this.connectors.map(x => (x.id === cid ? next : x));
-          return json(connectorDetail(next, this.menuOn, this.figuresOff));
+          return json(connectorDetail(next, this.menuOn, this.figuresOff, this.rowOn));
         }
-        return json(connectorDetail(c, this.menuOn, this.figuresOff));
+        return json(connectorDetail(c, this.menuOn, this.figuresOff, this.rowOn));
       }
     }
     if (path === '/threads') {
