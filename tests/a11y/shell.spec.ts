@@ -417,7 +417,7 @@ test.describe('on a touch phone', () => {
     await expect(page).toHaveURL('/items/ledighet?from=%2Fcalendar');
     await expect(sheet).not.toBeVisible();
     await expect(page.getByRole('heading', { level: 1, name: /^Ledighetsansökan från Johan Byström/ })).toBeVisible();
-    expect(await reflowProblems(page)).toEqual([]);
+    expect(await reflowProblems(page, page.getByRole('main'))).toEqual([]);
   });
 
   test('the account sheet puts its close beside the name and ends with sign-out', async ({ page, api }) => {

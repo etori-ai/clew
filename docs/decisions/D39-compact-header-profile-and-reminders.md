@@ -202,3 +202,5 @@ that the person's page has no second way in; and, on a touch phone, that the rem
 no taller than what it holds, with a visible "Stäng". Manual screen-reader validation remains necessary.
 
 **Amended 2026-11-30.** The shared header shows the directory portrait or initials on both sides of its breakpoint. The compact button uses the 20 px avatar and is named `<name>, inställningar`. The wide button uses the 24 px avatar beside the name and unit. The entire button opens the account settings. [Directory portraits](D153-the-directory-publishes-optional-employee-portraits.md)
+
+In the compact bar the site name shares one row with search, reminders, the account and the menu. Touch controls keep at least 44 px each. A long site name uses an ellipsis in the available space. The home link keeps its full accessible name and the drawer shows the full site name.
