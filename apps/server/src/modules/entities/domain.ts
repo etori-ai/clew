@@ -12,12 +12,14 @@ import {
   type EntityList,
   type EntityRef,
   type EntitySource,
+  type LinePerson,
   type PersonRelation,
   type ProtocolPersonRelation,
+  type ReportingLine,
   type UnitRelation,
   type View,
 } from '@clew/contracts';
-import type { DirectoryPerson, DirectoryUnit, NamedCard, Reach, ReachPerson } from './model';
+import type { DirectoryLine, DirectoryPerson, DirectoryUnit, LineStep, NamedCard, Reach, ReachPerson } from './model';
 
 /**
  * The pure part of the entities module (D97): who may be asked about, which keys a source is sent, and what of its
@@ -59,6 +61,31 @@ export const personRef = (person: DirectoryPerson & { userName: string }, unit: 
   ...(unit ? { detail: unit.unitLabel } : {}),
   id: person.id,
 });
+/**
+ * A reporting line as a person's page draws it (D155). Each person of it by Clew's key, with `opens` where they have a
+ * page of their own, which is that a source can be asked about them (`personKey`); each unit the person leads with
+ * `opens` where the reader may open its page, as `opensUnit` says.
+ */
+export function pageLine(line: DirectoryLine, opensUnit: (unitId: string) => boolean): ReportingLine {
+  const person = (step: LineStep): LinePerson => ({
+    key: step.id,
+    name: step.name,
+    ...(step.hasPhoto && { hasPhoto: true }),
+    ...(step.title ? { title: step.title } : {}),
+    ...(personKey({ ...step, enabled: true }) ? { opens: true as const } : {}),
+  });
+  return {
+    above: line.above.map(step => step.map(person)),
+    ...(line.circle?.length ? { circle: line.circle.map(person) } : {}),
+    ...(line.gap ? { gap: line.gap } : {}),
+    leads: line.leads.map(unit => ({
+      id: unit.unitId,
+      label: unit.unitLabel,
+      ...(opensUnit(unit.unitId) ? { opens: true as const } : {}),
+    })),
+    reports: line.reports,
+  };
+}
 export const unitRef = (unit: DirectoryUnit): EntityRef => ({
   kind: 'unit',
   key: unit.unitId,

@@ -4,7 +4,7 @@
 
 Which decisions bind work today, one line each. This page is drawn from the first word of every record's status; the [full index](README.md) lists every record with its complete status, and each record holds the reasoning.
 
-**155 in force**: 99 accepted and 56 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 6 no longer in force.
+**156 in force**: 99 accepted and 57 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 6 no longer in force.
 
 In force does not mean built: [implementation status](../reference/status.md) says what works. "Read with" names the later decisions that a record's status says refine, amend or replace part of it.
 
@@ -95,11 +95,12 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D122 · Clew keys its own records about a person by the person's id](D122-clew-keys-its-own-records-about-a-person-by-the-persons-id.md) | 2026-11-12 | provisional |  |
 | [D123 · Clew empties expired sign-in data itself, and a leaver's retention is the organisation's decision](D123-clew-empties-expired-sign-in-data-itself-and-a-leavers-retention-is-the-organisations-decision.md) | 2026-11-12 | provisional |  |
 | [D135 · A person with several assignments sees the work of all of them, and a source is told every one](D135-a-person-with-several-assignments-sees-the-work-of-all-of-them.md) | 2026-11-20 | provisional | [D149](D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md) |
-| [D147 · An employment is a row of its own and names the person it reports to](D147-an-employment-is-a-row-of-its-own-and-names-the-person-it-reports-to.md) | 2026-11-25 | provisional | [D149](D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md) |
+| [D147 · An employment is a row of its own and names the person it reports to](D147-an-employment-is-a-row-of-its-own-and-names-the-person-it-reports-to.md) | 2026-11-25 | provisional | [D149](D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md), [D155](D155-a-persons-page-shows-whom-they-report-to-all-the-way-up.md) |
 | [D148 · A unit carries the identifiers other systems know it by](D148-a-unit-carries-the-identifiers-other-systems-know-it-by.md) | 2026-11-27 | provisional |  |
 | [D149 · A manager is who leads a unit or is reported to](D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md) | 2026-11-27 | provisional |  |
 | [D150 · A saved answer is shown while the reader may still be asked about whom it is about](D150-a-saved-answer-is-shown-while-the-reader-may-still-be-asked-about-whom-it-is-about.md) | 2026-11-27 | provisional |  |
 | [D153 · The directory publishes optional employee portraits](D153-the-directory-publishes-optional-employee-portraits.md) | 2026-11-30 | provisional |  |
+| [D155 · A person's page shows whom they report to, all the way up](D155-a-persons-page-shows-whom-they-report-to-all-the-way-up.md) | 2026-11-30 | provisional |  |
 
 ## Platform
 

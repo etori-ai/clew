@@ -1,7 +1,24 @@
 import type { Page, Route } from '@playwright/test';
 import type { MockApi } from './support';
-import type { EntityDetail, EntitySection, EntitySource, PanelViewSpec, PersonProfile, View } from '@clew/contracts';
-import { PRESENCE_LENS, SILENT_SECTION, TALK_LENS, entityDetail, entityList, entityRows, talkSource } from './data';
+import type {
+  EntityDetail,
+  EntitySection,
+  EntitySource,
+  PanelViewSpec,
+  PersonProfile,
+  ReportingLine,
+  View,
+} from '@clew/contracts';
+import {
+  PRESENCE_LENS,
+  SILENT_SECTION,
+  TALK_LENS,
+  entityDetail,
+  entityList,
+  entityRows,
+  talkSource,
+  user,
+} from './data';
 
 /**
  * The opened person (D97 item 5) as artboards C, C2, D and G draw Johan Byström: the mock's sources (`data.ts`) and two
@@ -105,6 +122,27 @@ export const FRITIDS = { id: 'unit-fritidshem', label: 'Bergsåkers fritidshem' 
 export const MELLANSTADIET = { id: 'unit-mellanstadiet', label: 'Bergsåkers mellanstadium' };
 
 /**
+ * Johan's reporting line (D155) as the server answers it for a reader who is his manager: the reader nearest, then the
+ * head of schools and, at the top, a director no source can be asked about, who therefore has no page of their own.
+ */
+export const johanLine = (): ReportingLine => ({
+  above: [
+    [{ key: user.id, name: user.name, title: 'Rektor', opens: true }],
+    [{ key: 'elin', name: 'Elin Lindqvist', title: 'Skolchef', opens: true }],
+    [{ key: 'yusuf', name: 'Yusuf Lundgren', title: 'Kommundirektör' }],
+  ],
+  leads: [],
+  reports: 0,
+});
+/** The line for a reader who is a colleague: Johan's manager is somebody else, and the reader is nowhere on it. */
+export const colleagueLine = (): ReportingLine => ({
+  ...johanLine(),
+  above: [[{ key: 'hillevi', name: 'Hillevi Berg', title: 'Rektor', opens: true }], ...johanLine().above.slice(1)],
+});
+/** A unit Johan leads that the reader neither manages, belongs to nor follows up: named, and its page does not open. */
+export const FORSKOLA = { id: 'unit-forskola', label: 'Bergsåkers förskola' };
+
+/**
  * The person routes for one test: the opened person with the extra sections, each section's answer (with a delay or
  * a silence per source, and a count of the reads), the talk's action points, and a colleague's reading (artboard G).
  */
@@ -130,7 +168,13 @@ export class People {
   empty: string[] = [];
   /** Every section read, by capability, in order. */
   reads: string[] = [];
+  /** The reporting line the server answers in place of the one the reading gives (D155): a gap, two managers. */
+  line: ReportingLine | undefined;
   detail(key: string): EntityDetail | undefined {
+    const read = this.read(key);
+    return read && { ...read, line: this.line ?? read.line ?? johanLine() };
+  }
+  private read(key: string): EntityDetail | undefined {
     const base = entityDetail(entityList(), key);
     if (!base) return undefined;
     const competence = base.sections.find(s => s.capability === SILENT_SECTION)!;
@@ -140,6 +184,7 @@ export class People {
         // The colleague's unit is not one the reader manages or belongs to, so its page does not open for them.
         entity: { ...base.entity, unit: { id: base.entity.unit!.id, label: base.entity.unit!.label } },
         relation: 'colleague',
+        line: colleagueLine(),
         actions: [
           {
             capability: 'calendar.bookMeeting',
@@ -181,6 +226,11 @@ export class People {
     return {
       ...managed,
       entity: { ...managed.entity, detail: `Lärare 4–6 · ${below.label}`, unit: below },
+      // Someone who leads a unit below the reader: it opens for the reader, who follows it up (D117); another unit he
+      // leads does not. The people on them report to him.
+      ...(this.fromBelow
+        ? { line: { ...johanLine(), leads: [{ ...FRITIDS, opens: true as const }, FORSKOLA], reports: 4 } }
+        : {}),
       profile: {
         ...profile,
         employments: [
