@@ -24,6 +24,7 @@ import {
   sessions,
   storeRefreshedTokens,
   authenticationAudit,
+  accessGrants,
   people,
   type SessionRecord,
 } from '@clew/db/auth';
@@ -258,18 +259,29 @@ function devAccounts(): Map<string, string> | undefined {
 export function checkDevLogin() {
   devAccounts();
 }
-/** The personas the sign-in page lists, by name; undefined when the development sign-in is off. */
+/**
+ * The personas the sign-in page lists, by name, and whether each administers something in Clew (a capability of the
+ * `admin.` family in their grant today), so a developer picks the account a page needs without signing in to find out;
+ * undefined when the development sign-in is off.
+ */
 export async function listDevAccounts() {
   const accounts = devAccounts();
   if (!accounts) return undefined;
   const names = [...accounts.keys()];
   if (!names.length) return [];
   const rows = await database()
-    .select({ userName: people.userName, name: people.name })
+    .select({ userName: people.userName, name: people.name, capabilities: accessGrants.capabilities })
     .from(people)
+    .leftJoin(accessGrants, eq(accessGrants.personId, people.id))
     .where(and(inArray(people.userName, names), eq(people.enabled, true)));
   return names.flatMap(userName =>
-    rows.filter(row => row.userName === userName).map(row => ({ userName, name: row.name })),
+    rows
+      .filter(row => row.userName === userName)
+      .map(row => ({
+        userName,
+        name: row.name,
+        administrator: (row.capabilities ?? []).some(capability => capability.startsWith('admin.')),
+      })),
   );
 }
 /**
