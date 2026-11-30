@@ -30,6 +30,7 @@ import {
   type Capability,
   type RelationGrant,
   type DirectoryPhone,
+  type DirectoryPhoto,
   type Employment,
   type ManagerGap,
   type OrganisationOverview,
@@ -329,6 +330,7 @@ export interface HeldUnit {
 }
 /** One person on one unit, as `HeldUnit` says it, or a person on none (`unitId` and `role` null, `belongs` false). */
 export interface Placement {
+  hasPhoto?: boolean;
   personId: string;
   name: string;
   enabled: boolean;
@@ -426,14 +428,18 @@ export function organisationOf(
     const parent = nodes.get(id)?.parentId;
     return parent && parent !== id && nodes.has(parent) ? parent : null;
   };
-  const managers = new Map<string, Array<{ id: string; name: string }>>(),
+  const managers = new Map<string, OrganisationUnit['managers']>(),
     placed = new Map<string, number>();
   // D149: who leads a unit and who belongs to it are counted apart. Someone who leads a unit they are employed
   // elsewhere than is its manager and is counted where they belong.
   for (const p of active) {
     if (p.unitId === null) continue;
     if (p.belongs) placed.set(p.unitId, (placed.get(p.unitId) ?? 0) + 1);
-    if (leadsUnit(p)) managers.set(p.unitId, [...(managers.get(p.unitId) ?? []), { id: p.personId, name: p.name }]);
+    if (leadsUnit(p))
+      managers.set(p.unitId, [
+        ...(managers.get(p.unitId) ?? []),
+        { id: p.personId, name: p.name, ...(p.hasPhoto && { hasPhoto: true }) },
+      ]);
   }
   // Each placement counts on its unit and on every unit above it, a person once however many units of the branch they
   // are on; `seen` ends the walk if a stored chain were ever a cycle.
@@ -481,6 +487,7 @@ export function organisationOf(
 import { SCIM, SCIM_MAX_RESULTS, ScimError, type ScimGroup, type ScimPatchOperation, type ScimUser } from './contracts';
 
 interface DirectoryDetails {
+  photos: DirectoryPhoto[];
   phoneNumbers: DirectoryPhone[];
   employments: Employment[];
 }
@@ -515,7 +522,7 @@ export interface GroupRecord {
   createdAt: string;
   updatedAt: string;
 }
-/** The fields a provisioner sets on a person. Contact numbers, employments and the core title are optional. */
+/** The fields a provisioner sets on a person. Portraits, contact numbers, employments and the core title are optional. */
 export interface UserFields extends DirectoryDetails {
   externalId: string;
   userName: string;
@@ -601,9 +608,8 @@ export function namesHeld(
   return [...names];
 }
 /**
- * A person's record as an erasure leaves it: no name, e-mail address, phone numbers, employments or title (the fields
- * D110 and D114 added among them), no user name and no source key, so that the name and the key are free for someone
- * else while the row, its id and every reference to it stay. The name column holds text, so an erased name is the empty
+ * Erasure clears the name, contact details, portrait references, employments and title. It also releases the user
+ * name and source key for reuse while the row, its id and every reference to it stay. An erased name is the empty
  * one. A record without a user name reads as its id wherever a user name is shown or written back (the SCIM resource,
  * `fieldsOf`, Administration › Användare): that is how the erasure replaces the user name with the id (D123). Stored as
  * none, it is no key: neither the id nor a name the person held resolves to them (`UserReads.userName` and `holders`),
@@ -613,6 +619,7 @@ export function namesHeld(
 export const erasedProfile = () => ({
   name: '',
   email: null,
+  photos: [] as DirectoryPhoto[],
   phoneNumbers: [] as DirectoryPhone[],
   employments: [] as Employment[],
   title: null,
@@ -625,6 +632,7 @@ export function heldFields(person: UserRecord): number {
   return [
     person.name,
     person.email,
+    person.photos,
     person.phoneNumbers,
     person.employments,
     person.title,
@@ -666,6 +674,7 @@ const USER_NAMES: Names = {
   displayName: true,
   name: NAME_NAMES,
   emails: CONTACT_NAMES,
+  photos: CONTACT_NAMES,
   phoneNumbers: CONTACT_NAMES,
   [SCIM.employment]: { employments: EMPLOYMENT_NAMES },
   title: true,
@@ -894,6 +903,44 @@ function distinctEntries<T>(rows: T[], key: (row: T) => string): T[] {
     return true;
   });
 }
+/** A complete SCIM photos list, or entries appended by an add. A retried add leaves the first copy in place. */
+function directoryPhotos(value: unknown, kept: readonly DirectoryPhoto[] = []): DirectoryPhoto[] {
+  const photos = [...kept];
+  if (value === undefined || value === null) return photos;
+  for (const row of contactEntries(value, 'photos')) {
+    const type = typeof row.type === 'string' ? row.type.toLowerCase() : (row.type ?? 'photo');
+    if (type !== 'photo' && type !== 'thumbnail')
+      throw new ScimError(400, "Attribute 'photos.type' must be 'photo' or 'thumbnail'.", 'invalidValue');
+    const address = row.value;
+    const url =
+      typeof address === 'string' &&
+      address.length <= 2048 &&
+      /^https:\/\//i.test(address) &&
+      !/[\s\p{Cc}\p{Cs}\\#]/u.test(address)
+        ? URL.parse(address)
+        : null;
+    if (!url || url.username || url.password || url.href.length > 2048)
+      throw new ScimError(
+        400,
+        "Attribute 'photos.value' requires an absolute HTTPS URL of at most 2048 characters without credentials or a fragment.",
+        'invalidValue',
+      );
+    if (!photos.some(photo => photo.type === type && photo.value === url.href)) photos.push({ type, value: url.href });
+    if (photos.length > 2) throw new ScimError(400, "Attribute 'photos' carries at most two entries.", 'invalidValue');
+  }
+  return photos;
+}
+
+/** The public projection exposes only whether this active colleague has published a reference. */
+export function photoPresence(person: Pick<UserRecord, 'enabled' | 'photos'>): { hasPhoto?: true } {
+  return person.enabled && person.photos.length > 0 ? { hasPhoto: true } : {};
+}
+
+/** The small portrait for an avatar, or the directory's first full-sized photo. */
+export function preferredPhoto(photos: readonly DirectoryPhoto[]): string | undefined {
+  return (photos.find(photo => photo.type === 'thumbnail') ?? photos[0])?.value;
+}
+
 const phoneKey = (row: DirectoryPhone) => JSON.stringify([row.type.toLowerCase(), row.value]);
 const employmentKey = (row: Employment) =>
   JSON.stringify([row.unitId, row.title, row.employmentType, row.startDate, row.employmentPercentage, row.managerId]);
@@ -1022,6 +1069,7 @@ export function userFields(body: unknown, current?: UserFields): UserFields {
       const emails = input.emails === undefined ? [] : emailList(input.emails, 'emails');
       return workEmail(emails, true) ?? need('emails');
     }),
+    photos: read(kept?.photos, () => directoryPhotos(input.photos)),
     phoneNumbers: read(kept?.phoneNumbers, () =>
       within(distinctEntries(phoneList(input.phoneNumbers), phoneKey), 'phoneNumbers'),
     ),
@@ -1614,6 +1662,12 @@ function patchEmployment(
     EMPLOYMENTS,
   );
 }
+/** Only whole-list edits are supported for photos. Refuse a selector instead of clearing or replacing the wrong image. */
+function targetsPhotos(key: string): boolean {
+  if (key.startsWith('photos[') || key.startsWith('photos.'))
+    throw beside(new ScimError(400, "Send the complete list to 'photos' to change a profile photo.", 'invalidPath'));
+  return key === 'photos';
+}
 const isPhonePath = (key: string) =>
   key === 'phonenumbers' || key.startsWith('phonenumbers[') || key.startsWith('phonenumbers.');
 /**
@@ -1623,6 +1677,12 @@ const isPhonePath = (key: string) =>
  * takes what its filter names. About one operation's value, so beside a deactivation it waits (D113).
  */
 function removedWithValue(key: string, path: string): ScimError | undefined {
+  if (key === 'photos')
+    return new ScimError(
+      400,
+      "Operation 'remove' on 'photos' takes no value and clears all profile photos.",
+      'invalidValue',
+    );
   if (key === 'phonenumbers')
     return new ScimError(
       400,
@@ -1666,6 +1726,10 @@ export function applyUserPatch(
     deactivates = false;
   const wrong: ScimError[] = [];
   const unset = (key: string, path: string) => {
+    if (targetsPhotos(key)) {
+      next.photos = [];
+      return;
+    }
     if (isPhonePath(key)) return patchPhones(next, path, 'remove');
     if (key === employmentUrn || key.startsWith(employmentUrn + ':')) return patchEmployment(next, key, path, 'remove');
     if (isBareEmployments(key)) throw bareEmployments();
@@ -1684,6 +1748,10 @@ export function applyUserPatch(
     }
     if (pathless && (key === USER_URN || key === USER_URN + ':')) {
       for (const [name, inner] of Object.entries(asObject(value, path))) attempt(() => set(name, inner, op, true));
+      return;
+    }
+    if (targetsPhotos(key)) {
+      next.photos = directoryPhotos(value, op === 'add' ? next.photos : []);
       return;
     }
     if (isPhonePath(key)) return patchPhones(next, path, op, value);
@@ -1918,6 +1986,7 @@ export function userResource(
     displayName: record.name,
     name: { formatted: record.name },
     emails: record.email ? [{ value: record.email, type: 'work', primary: true }] : [],
+    ...(record.photos.length ? { photos: record.photos } : {}),
     ...(record.phoneNumbers.length ? { phoneNumbers: record.phoneNumbers } : {}),
     ...(record.title ? { title: record.title } : {}),
     active: record.enabled,
@@ -2036,6 +2105,15 @@ export const schemaDocuments = (base: string) => [
         description:
           'Clew publishes one address: a work address, otherwise one without a type, otherwise any other that was sent. Within each it takes the primary address before the first. An entry whose value is empty or missing is left out. The selected address is returned with type "work" and primary true.',
         subAttributes: [attribute('value', 'string'), attribute('type', 'string'), attribute('primary', 'boolean')],
+      }),
+      attribute('photos', 'complex', {
+        multiValued: true,
+        description:
+          'Up to two optional HTTPS portrait references. Whole-list PATCH is supported. A thumbnail is preferred for display.',
+        subAttributes: [
+          attribute('value', 'reference', { required: true, referenceTypes: ['external'], caseExact: true }),
+          attribute('type', 'string', { canonicalValues: ['photo', 'thumbnail'] }),
+        ],
       }),
       attribute('phoneNumbers', 'complex', {
         multiValued: true,

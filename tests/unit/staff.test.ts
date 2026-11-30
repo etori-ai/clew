@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { AuthenticatedContext } from '@clew/contracts';
 import { ForbiddenError } from '../../apps/server/src/context';
 import { memoryProvisionStore } from '../../apps/server/src/modules/people/adapters/memory';
-import { staffUsecases } from '../../apps/server/src/modules/people/usecases';
+import { directoryPhotoUsecase, staffUsecases } from '../../apps/server/src/modules/people/usecases';
 import { nameManagers } from '../named-managers';
 import { hold } from '../held-units';
 
@@ -22,6 +22,7 @@ function stack() {
       userName: id,
       name,
       email: id + '@clew.test',
+      photos: [],
       phoneNumbers: [],
       employments: [],
       title: null,
@@ -88,7 +89,7 @@ function stack() {
   /** The directory sends this employment as the person's only one. */
   const employ = (id: string, unitId: string, managerId: string) =>
     s.users.set(id, { ...s.users.get(id)!, employments: [{ unitId, managerId }] });
-  return { staff: staffUsecases({ store }), persona, employ };
+  return { store, staff: staffUsecases({ store }), persona, employ };
 }
 describe('Personal (D94, D147)', () => {
   test('a manager sees their reports under the unit they are employed on, in Swedish order, with role and a deactivated mark, never themselves', async () => {
@@ -151,4 +152,41 @@ describe('Personal (D94, D147)', () => {
       },
     ]);
   });
+});
+
+test('only active colleagues share a published portrait, and list reads expose only its presence', async () => {
+  const { staff, store, persona } = stack();
+  const reader = persona('hillevi', 'manager', 'unit-skola');
+  const anna = store.state.users.get('anna')!;
+  const thumb = 'https://portraits.example/avatar.jpg';
+  const photos = [
+    { type: 'photo' as const, value: 'https://portraits.example/full.jpg' },
+    { type: 'thumbnail' as const, value: thumb },
+  ];
+  store.state.users.set('anna', { ...anna, photos });
+  const reads: string[] = [];
+  const read = directoryPhotoUsecase({
+    store,
+    origins: new Map([
+      ['poc', 'https://portraits.example'],
+      ['elsewhere', 'https://elsewhere.example'],
+    ]),
+    readImage: async source => {
+      reads.push(source);
+      return { mediaType: 'image/png', bytes: new Uint8Array() };
+    },
+  });
+  const signal = new AbortController().signal;
+  expect(await read(reader, 'anna', signal)).toBeDefined();
+  expect(await staff.person(reader, 'anna', false)).toHaveProperty('hasPhoto', true);
+  const listed = (await staff.overview(reader)).units.flatMap(unit => unit.people).find(p => p.id === 'anna');
+  expect(listed).toHaveProperty('hasPhoto', true);
+  expect(JSON.stringify(listed)).not.toContain('portraits.example');
+  expect(await read({ ...reader, organisationId: 'elsewhere' }, 'anna', signal)).toBeUndefined();
+  expect(await read(reader, 'unknown', signal)).toBeUndefined();
+  store.state.users.set('anna', { ...anna, photos, enabled: false });
+  expect(await read(reader, 'anna', signal)).toBeUndefined();
+  store.state.users.set('anna', { ...anna, photos: [] });
+  expect(await read(reader, 'anna', signal)).toBeUndefined();
+  expect(reads).toEqual([thumb]);
 });

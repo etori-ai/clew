@@ -20,9 +20,11 @@ afterAll(async () => {
 });
 const userName = `anna.lindqvist.${prefix}@kommun.example`,
   name = 'Anna Lindqvist',
-  phone = '+46 70 123 45 67';
+  phone = '+46 70 123 45 67',
+  portrait = 'https://portraits.example.test/private/employee.jpg';
 /** The values in a text, in any letters. */
-const leaks = (text: string) => [userName, name, phone].filter(v => text.toLowerCase().includes(v.toLowerCase()));
+const leaks = (text: string) =>
+  [userName, name, phone, portrait].filter(v => text.toLowerCase().includes(v.toLowerCase()));
 function capture() {
   const lines: Array<Record<string, unknown>> = [];
   const sink = new Writable({
@@ -48,6 +50,7 @@ const person = (id: string, user: string) => ({
   userName: user,
   email: userName,
   phoneNumbers: [{ value: phone, type: 'work' }],
+  photos: [{ value: portrait, type: 'thumbnail' as const }],
 });
 
 test('a statement a unique index refuses gives a log line with the statement, SQLSTATE and constraint, and no value', async () => {
@@ -56,7 +59,7 @@ test('a statement a unique index refuses gives a log line with the statement, SQ
   const error = await failure(database().insert(schema.people).values(person('-twin', userName.toUpperCase())));
   const cause = error.cause as { code?: string; constraint_name?: string; detail?: string };
   expect([cause.code, cause.constraint_name]).toEqual(['23505', 'auth_person_user_name']);
-  expect(leaks(error.message + error.stack)).toEqual([userName, name, phone]);
+  expect(leaks(error.message + error.stack)).toEqual([userName, name, phone, portrait]);
   expect(leaks(String(cause.detail))).not.toEqual([]);
 
   const { lines, log } = capture();

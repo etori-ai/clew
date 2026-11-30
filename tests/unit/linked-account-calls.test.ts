@@ -8,7 +8,7 @@ import { LINKING_RESOURCE as RESOURCE, linkingHello } from '../linking-hello';
 import { fromGrant, hillevi } from '../session-desk';
 
 /**
- * The token on a call to a connector that declares `linkedAccount` (D153 items 2, 7 and 8), over the hello connector
+ * The token on a call to a connector that declares `linkedAccount` (D154 items 2, 7 and 8), over the hello connector
  * of `tests/linking-hello.ts`.
  */
 const actor: Actor = hillevi;

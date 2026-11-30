@@ -221,7 +221,7 @@ api.get('/changes', c =>
 );
 /** Human approval is deliberately separate from capabilities and model tools. */
 api.route('/executions', executionRoutes({ registry, executions }));
-/** A person's account at a system that issues its own credential (D153): linked once, by the person, never by a tool. */
+/** A person's account at a system that issues its own credential (D154): linked once, by the person, never by a tool. */
 api.route('/linked-accounts', linkedAccountRoutes(linkedAccounts));
 /** A job across systems (D55): assemble the proposal for one fact as the person (nothing is written), approve it once (the human decision endpoint, never a tool), read it back. */
 api.post('/jobs/assemble', async c => {
@@ -248,6 +248,10 @@ api.use('*', async (c, next) => {
   if (/^\/api\/(calendar(?:\/|$)|today$)/.test(path) && !registry.visible(c.get('session').context, 'calendar'))
     return c.json({ error: 'Okänd förmåga.' }, 404);
   await next();
+});
+api.get('/threads/:id/invitee-photos', async c => {
+  const photos = await threads.inviteePhotos(c.get('session').context, c.req.param('id'));
+  return photos ? c.json(photos) : c.json({ error: 'Ärendet finns inte.' }, 404);
 });
 api.use('/threads/:id/*', async (c, next) => {
   if (!(await threadFor(c.get('session').context, c.req.param('id')!)))

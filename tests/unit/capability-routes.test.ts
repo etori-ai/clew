@@ -39,6 +39,7 @@ const user = (id: string, userName: string | null, organisationId = 'poc'): User
   enabled: true,
   createdAt: '2026-11-01T00:00:00.000Z',
   updatedAt: '2026-11-01T00:00:00.000Z',
+  photos: [],
   phoneNumbers: [],
   employments: [],
 });
@@ -192,7 +193,7 @@ describe('the capability routes', () => {
     expect(asked).toEqual([]);
   });
 
-  test('a system that needs the account the person links there says so with a code, and no other refusal has one (D153)', async () => {
+  test('a system that needs the account the person links there says so with a code, and no other refusal has one (D154)', async () => {
     const { read } = stack();
     const link = await read('/talks.talks', { link: true });
     expect(link.status).toBe(400);

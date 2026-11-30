@@ -1,4 +1,5 @@
 import { assignmentsOf, relationGrantsOf, type AuthenticatedContext } from '@clew/contracts';
+import { photoPresence } from './modules/people/domain';
 import type { Access } from '@clew/db/auth';
 
 /**
@@ -16,6 +17,7 @@ export function personFields(
   return {
     id: access.person.id,
     name: access.person.name,
+    ...photoPresence(access.person),
     unitId: access.grant.unitId,
     unitLabel: access.grant.unitLabel,
     role: access.grant.role,

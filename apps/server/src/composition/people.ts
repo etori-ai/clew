@@ -1,7 +1,9 @@
+import { photoOrigins, readDirectoryPortrait } from '../modules/people/adapters/photo-source';
 import { postgresProvisionStore, postgresUserReads } from '../modules/people/adapters/postgres';
 import type { UserReads } from '../modules/people/ports';
 import {
   directoryUsecases,
+  directoryPhotoUsecase,
   organisationUsecases,
   personErasureUsecases,
   provisionerKeyUsecases,
@@ -57,7 +59,7 @@ export const leavers = combineLeavers<Transaction>(
           postgresBoardingDirectory(tx),
         ),
     },
-    // A deactivated person keeps no linked account (D153 item 10): the links go in this transaction.
+    // A deactivated person keeps no linked account (D154 item 10): the links go in this transaction.
     {
       module: 'linked-accounts',
       port: tx => linkedAccountLeavers(linkTx(tx, { seal: sealSecret, open: openSecret })),
@@ -125,6 +127,15 @@ export const personErasure = personErasureUsecases({
 export const organisation = organisationUsecases({ store: postgresProvisionStore() });
 /** Personal (D94, D99): the signed-in manager's reports, read only. */
 export const staff = staffUsecases({ store: postgresProvisionStore() });
+
+// Called after the local environment file is loaded. No directory I/O runs inside the SCIM transaction.
+export function directoryPhotoReader(setting: string | undefined) {
+  return directoryPhotoUsecase({
+    store: postgresProvisionStore(),
+    origins: photoOrigins(setting),
+    readImage: readDirectoryPortrait,
+  });
+}
 
 const followed = new WeakMap<AuthenticatedContext, Promise<AuthenticatedContext>>();
 /**

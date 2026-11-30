@@ -36,6 +36,7 @@ import { staff } from './people';
 import { postgresJobQueue, postgresPeople } from '../scheduler/adapters/postgres';
 import { createScheduler } from '../scheduler/usecases';
 import { signInData } from './sign-ins';
+import { readInviteePhotos } from '../modules/calendar/adapters/postgres';
 import { postgresThreadStore } from '../threads/adapters/postgres';
 import { cancelDurable, moveToRunningVersion } from '../dbos/start';
 import { ledger } from './durable';
@@ -124,6 +125,7 @@ const threadCore = threadUsecases({
   calendar: {
     replan: calendar.replan,
     dismiss: calendar.dismiss,
+    inviteePhotos: readInviteePhotos,
     todayEvents: persona =>
       calendar
         .readToday(persona)
@@ -421,7 +423,7 @@ export const connectorAdmin = connectorUsecases({
   units: postgresUnits(),
   groups: postgresGroups(),
   clock,
-  // One approval (D153 item 4): a manifest that names a system for its people's own accounts is approved together
+  // One approval (D154 item 4): a manifest that names a system for its people's own accounts is approved together
   // with the server that system names. A system that names none, or does not answer, leaves the manifest approved
   // and the account waiting, which the connector's page says with the way on.
   approvedWith: async (persona, connectorId, diff) => {

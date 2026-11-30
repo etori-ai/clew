@@ -159,7 +159,7 @@ export function Shell({ user, nav, banner, height = 'fill', children }: Props) {
   // A system that does not answer is said where its content is missing, never at the top of the page (D116, amended
   // 2026-11-12); the first time it is seen silent in the session it is said once (4.1.3).
   useAnnounceSilentSources();
-  // Linked accounts (D153): what happened at a system the person comes back from is said once, and the list follows
+  // Linked accounts (D154): what happened at a system the person comes back from is said once, and the list follows
   // the cards' read. The person's menu leads to the list only when there is a system to list.
   useAccountReturn();
   useFollowAccounts();
@@ -271,6 +271,8 @@ export function Shell({ user, nav, banner, height = 'fill', children }: Props) {
                 <ReminderBell />
                 <SiteHeaderPerson
                   name={user.name}
+                  id={user.id}
+                  hasPhoto={user.hasPhoto}
                   // D135: the band says the first unit and how many more; the settings under it name every one.
                   description={unitsLine(user)}
                   detail={units}

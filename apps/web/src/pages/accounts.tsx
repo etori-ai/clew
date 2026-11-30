@@ -31,7 +31,7 @@ import { ACCOUNTS_TITLE, LINK_AGAIN, LOST_BADGE, accountRowLine } from '../linke
 const actionId = (connectorId: string) => `account-${connectorId}`;
 
 /**
- * "Kopplade konton" (D153): the one place a person sees and ends their links, reached from the person's menu. One row
+ * "Kopplade konton" (D154): the one place a person sees and ends their links, reached from the person's menu. One row
  * per system that works this way and that the person may see, what needs them first: a link the system no longer
  * accepts (the badge, "Koppla igen", "Ta bort"), a system not linked ("Koppla"), then the linked ("Koppla från").
  * Nothing about tokens, scopes or expiry: which systems, since when, and how to stop.

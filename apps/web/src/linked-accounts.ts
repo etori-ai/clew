@@ -1,7 +1,7 @@
 import type { LinkedAccountEntry } from '@clew/contracts';
 
 /**
- * A person's linked accounts (D153) in words: what Hem says under "Behöver dig" when a system needs the person's
+ * A person's linked accounts (D154) in words: what Hem says under "Behöver dig" when a system needs the person's
  * account, what a row of the page "Kopplade konton" says, and what the address says when the person comes back from a
  * system. Pure: the components that draw these are in `components/accounts`.
  *
@@ -158,7 +158,7 @@ export function returnAddress(pathname: string, search: string): string {
 export const connectorOf = (capability: string) => capability.split('.')[0] ?? '';
 
 /**
- * Linking in a window of its own (D153 item 6, amended 2026-11-25). The press opens a small window on the system's
+ * Linking in a window of its own (D154 item 6, amended 2026-11-25). The press opens a small window on the system's
  * sign-in, so the page the person was on stays as it is. The system returns that window to Clew, to
  * `LINK_RETURN_PATH`, a page that tells every page of Clew in this browser what happened and closes itself. A browser
  * that will not open the window leaves the redirect in the same tab, which is the same link by another way.

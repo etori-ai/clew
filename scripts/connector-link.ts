@@ -1,5 +1,5 @@
 /**
- * Approve where a connector's people are sent to link their account (D153 item 4), from the command line, until
+ * Approve where a connector's people are sent to link their account (D154 item 4), from the command line, until
  * Administration › Anslutna system has the review. Runs inside the app container with the server's local settings
  * (DATABASE_URL and the installation's key). The work is the linked-accounts use case's operator side: the same checks
  * and the same audit row (`account.server-approved`), with `bootstrap:linked-accounts` as the actor. Nothing is

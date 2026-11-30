@@ -315,6 +315,7 @@ test('erasing a deactivated person leaves their id and every event, and nothing 
       ...user(renamed, 'Åsa Lind', email),
       schemas: ['urn:ietf:params:scim:schemas:core:2.0:User', SCIM.employment],
       title,
+      photos: [{ value: 'https://portraits.example.test/anna.jpg', type: 'thumbnail' }],
       phoneNumbers: [
         { type: 'work', value: phones[0] },
         { type: 'mobile', value: phones[1] },
@@ -399,7 +400,7 @@ test('erasing a deactivated person leaves their id and every event, and nothing 
   signInRows.push(...before.signIns.map(row => row.id));
 
   const counts = {
-    fields: 7,
+    fields: 8,
     memberships: 2,
     assignments: 1,
     grants: 1,
@@ -422,6 +423,7 @@ test('erasing a deactivated person leaves their id and every event, and nothing 
     ...held,
     name: '',
     email: null,
+    photos: [],
     phoneNumbers: [],
     title: null,
     userName: null,

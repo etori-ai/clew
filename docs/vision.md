@@ -36,7 +36,7 @@ a case, a room. Today that means knowing which system holds it. Clew is the plac
 box, results from every connector in the person's scope, each result an object (D12) that can be opened,
 added to the conversation or turned into a card. Clew does not own the employee directory. It holds only
 what it needs to identify and scope a person (subject, name, user name, units, roles and group memberships, D68)
-and the profile information the directory publishes over SCIM (work e-mail, categorised phone numbers and current
+and the profile information the directory publishes over SCIM (work e-mail, optional portrait references, categorised phone numbers and current
 employments with unit, title, employment type, start date and percentage of full-time hours where supplied, D114). Other details about a colleague, such as a physical work location, are read from the organisation's directory as a
 pass-through connector. In Sundsvall that is Metakatalogen, the established system where all employee data
 is kept. Documents and cases are found

@@ -77,6 +77,16 @@ const heldJobs = (store: ReturnType<typeof stack>['store'], person: DirectoryPer
     manager ? { ...job, managerId: ekonomiId(store, manager) } : job,
   );
 describe('the synthetic provisioner', () => {
+  test('a directory can publish and withdraw its portrait in successive runs', async () => {
+    const { store, client } = stack();
+    const person = developmentDirectory.people.find(p => p.userName === 'mikael')!;
+    const photo = { type: 'thumbnail' as const, value: 'https://directory.example.test/staff/thumb.jpg' };
+    await push(client, { ...developmentDirectory, people: [{ ...person, photos: [photo] }] });
+    const id = ekonomiId(store, person.externalId);
+    expect(store.state.users.get(id)?.photos).toEqual([photo]);
+    await push(client, { ...developmentDirectory, people: [person] });
+    expect(store.state.users.get(id)?.photos).toEqual([]);
+  });
   test('pushes Mikael with two titles and three phone numbers, and withdraws just one work number', async () => {
     const { store, client } = stack();
     const person = developmentDirectory.people.find(p => p.userName === 'mikael')!;

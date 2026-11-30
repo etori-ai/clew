@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   byCode,
+  photoPresence,
   bySwedish,
   ERASED,
   unitGroupOf,
@@ -563,6 +564,7 @@ function transactionOver(state: MemoryProvisionState, options: MemoryProvisionOp
           userName: u.userName,
           email: u.email,
           enabled: u.enabled,
+          ...photoPresence(u),
           unitIds: [...new Set(u.employments.filter(job => job.managerId === managerId).map(job => job.unitId))],
           leads: [...(state.leads.get(u.id) ?? [])].sort(byCodeUnit),
         }));
@@ -575,7 +577,14 @@ function transactionOver(state: MemoryProvisionState, options: MemoryProvisionOp
       for (const personId of people) {
         const u = state.users.get(personId);
         if (!u || (organisationId !== undefined && u.organisationId !== organisationId)) continue;
-        const person = { id: u.id, name: u.name, userName: u.userName, email: u.email, enabled: u.enabled };
+        const person = {
+          id: u.id,
+          name: u.name,
+          userName: u.userName,
+          email: u.email,
+          enabled: u.enabled,
+          ...photoPresence(u),
+        };
         for (const a of heldBy(personId))
           if (unitIds.includes(a.unitId))
             (byUnit[a.unitId] ??= []).push({ ...person, role: a.role, belongs: a.belongs });
@@ -612,7 +621,7 @@ function transactionOver(state: MemoryProvisionState, options: MemoryProvisionOp
         .filter(u => u.organisationId === organisationId)
         .sort((a, b) => a.id.localeCompare(b.id))
         .flatMap((u): Placement[] => {
-          const person = { personId: u.id, name: u.name, enabled: u.enabled },
+          const person = { personId: u.id, name: u.name, enabled: u.enabled, ...photoPresence(u) },
             held = heldBy(u.id);
           return held.length
             ? held.map(a => ({ ...person, ...a }))

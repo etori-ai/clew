@@ -1769,11 +1769,20 @@
       "area": "ui"
     },
     {
-      "key": "D153-a-person-links-an-account-once-where-a-system-issues-its-own-credential",
+      "key": "D153-the-directory-publishes-optional-employee-portraits",
       "number": 153,
-      "path": "docs/decisions/D153-a-person-links-an-account-once-where-a-system-issues-its-own-credential.md",
-      "title": "D153 · A person links an account once where a system issues its own credential, and Clew holds the token",
-      "status": "provisional (drafted 2026-11-24 with four choices left to the product owner, who took them on 2026-11-25: \"as drafted, and include a service we can test this with, either a custom one via orbstack or some widely available service\". Nothing is built. Accepted when item 15 holds. The record was written as D147 on its branch, and the branch's commits name it so; `main` took D147 to D150 meanwhile, and it was renumbered D151 on 2026-11-29 when `main` was merged into the branch, then D153 on 2026-11-30 when `main` had taken D151 and D152 as well.)",
+      "path": "docs/decisions/D153-the-directory-publishes-optional-employee-portraits.md",
+      "title": "D153 · The directory publishes optional employee portraits",
+      "status": "provisional (accepted after an installation verifies publication, replacement and withdrawal with its real directory and image host)",
+      "date": "2026-11-30",
+      "area": "identity"
+    },
+    {
+      "key": "D154-a-person-links-an-account-once-where-a-system-issues-its-own-credential",
+      "number": 154,
+      "path": "docs/decisions/D154-a-person-links-an-account-once-where-a-system-issues-its-own-credential.md",
+      "title": "D154 · A person links an account once where a system issues its own credential, and Clew holds the token",
+      "status": "provisional (drafted 2026-11-24 with four choices left to the product owner, who took them on 2026-11-25: \"as drafted, and include a service we can test this with, either a custom one via orbstack or some widely available service\". Nothing is built. Accepted when item 15 holds. The record was written as D147 on its branch, and the branch's commits name it so; `main` took D147 to D150 meanwhile, and it was renumbered D151 on 2026-11-29 when `main` was merged into the branch, then D153 and at last D154 on 2026-11-30, as `main` took D151 to D153 as well.)",
       "date": "2026-11-25",
       "area": "identity, integrations"
     }
@@ -2771,8 +2780,14 @@
       "headings": []
     },
     {
-      "path": "docs/decisions/D153-a-person-links-an-account-once-where-a-system-issues-its-own-credential.md",
-      "title": "D153 · A person links an account once where a system issues its own credential, and Clew holds the token",
+      "path": "docs/decisions/D153-the-directory-publishes-optional-employee-portraits.md",
+      "title": "D153 · The directory publishes optional employee portraits",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D154-a-person-links-an-account-once-where-a-system-issues-its-own-credential.md",
+      "title": "D154 · A person links an account once where a system issues its own credential, and Clew holds the token",
       "category": "decision-history",
       "headings": [
         "As built",
@@ -3538,7 +3553,8 @@
       "headings": [
         "Who delivers what",
         "The identity provider team: sign-in",
-        "The hosting team: address, token and environments"
+        "The hosting team: address, token and environments",
+        "Serving employee photos"
       ]
     },
     {
@@ -5100,6 +5116,12 @@
         "Phase 4 · Reminders",
         "What this does not settle"
       ]
+    },
+    {
+      "path": "docs/reviews/2026-11-30-employee-portraits.md",
+      "title": "Review of directory-published employee portraits",
+      "category": "review-history",
+      "headings": []
     },
     {
       "path": "docs/reviews/README.md",

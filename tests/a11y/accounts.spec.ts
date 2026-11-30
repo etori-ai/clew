@@ -14,11 +14,11 @@ import {
 import { rooms, roomsSpec } from './rooms';
 
 /**
- * Linked accounts (D153) as a person meets them: a system that needs their account is said where its content is
+ * Linked accounts (D154) as a person meets them: a system that needs their account is said where its content is
  * missing (under the rows of "Behöver dig" on Hem and in the system's own list), never as a banner; a link that was
  * lost and a first link are told apart; several become one line that leads to "Kopplade konton", the page from the
  * person's menu where each is linked and ended. Linking opens the system's sign-in in a window of its own, and the
- * page stays as it is (D153 item 6): the mocked API answers the address the system would have returned that window
+ * page stays as it is (D154 item 6): the mocked API answers the address the system would have returned that window
  * to, which is Clew's return page, and that page tells the page that opened it and closes. Where the browser opens no
  * window the page leaves for the system and comes back to where it was.
  */

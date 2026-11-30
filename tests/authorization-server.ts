@@ -1,5 +1,5 @@
 /**
- * An authorization server in memory (D153 item 14): a system's own OAuth server and the system it protects, as a
+ * An authorization server in memory (D154 item 14): a system's own OAuth server and the system it protects, as a
  * `fetch` the OAuth adapter is given, so the unit suite runs the real client code and needs no Keycloak. It is a test
  * double: it answers what the adapter asks and can be told to rotate, refuse, expire and fail.
  *

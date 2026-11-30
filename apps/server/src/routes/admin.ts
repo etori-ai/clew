@@ -170,7 +170,7 @@ adminRoutes.post('/connectors/:id/secret', async c =>
     ),
   ),
 );
-// Where a connector's people link their own account, as approved and as the system names it (D153 items 3 and 4).
+// Where a connector's people link their own account, as approved and as the system names it (D154 items 3 and 4).
 adminRoutes.route('/connectors', linkedAccountAdminRoutes(linkedAccounts));
 adminRoutes.post('/connectors/:id/test', async c =>
   c.json(await connectorAdmin.test(c.get('session').context, c.req.param('id'))),

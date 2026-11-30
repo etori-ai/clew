@@ -8,6 +8,7 @@ export const keys = {
   conversations: ['conversations'] as const,
   /** A correction's execution (D45) on a review, read again when the change stream says it moved (WD-L8). */
   correction: (id: string) => ['correction', id] as const,
+  inviteePhotos: (id: string, version: string) => ['thread', id, 'invitee-photos', version] as const,
   thread: (id: string) => ['thread', id] as const,
   /** Every item read on its own (`thread`), as one prefix. */
   anyThread: ['thread'] as const,
@@ -57,7 +58,7 @@ export const keys = {
   manifestReference: ['protocol', 'manifest-reference'] as const,
   /** The shared header (D88): the person's, kept for the visit. */
   header: ['header'] as const,
-  /** The systems the person can link an account at (D153). */
+  /** The systems the person can link an account at (D154). */
   linkedAccounts: ['linked-accounts'] as const,
   /** The news from every news source the person may read (D112, amended 2026-11-11), Hem's "Nyheter". */
   news: ['news'] as const,
@@ -134,7 +135,7 @@ export const keys = {
     all: ['admin'] as const,
     connectors: ['admin', 'connectors'] as const,
     connector: (id: string) => ['admin', 'connector', id] as const,
-    /** Under the connector's own key, so what reads the connector again reads its linked account again (D153). */
+    /** Under the connector's own key, so what reads the connector again reads its linked account again (D154). */
     connectorAccount: (id: string) => ['admin', 'connector', id, 'account'] as const,
     units: ['admin', 'units'] as const,
     groups: ['admin', 'groups'] as const,

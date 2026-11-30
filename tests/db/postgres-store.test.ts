@@ -2,6 +2,7 @@ import { afterAll, expect, test } from 'bun:test';
 import { eq, inArray, like, sql } from 'drizzle-orm';
 import { closeDatabase, database, schema } from '../../packages/db/src/index';
 import { readAudit } from '../../packages/db/src/threads';
+import { readInviteePhotos } from '../../apps/server/src/modules/calendar/adapters/postgres';
 import { postgresThreadStore } from '../../apps/server/src/threads/adapters/postgres';
 import { postgresAttention } from '../../apps/server/src/threads/adapters/attention-postgres';
 import { draft, storeContract } from '../store-contract';
@@ -180,4 +181,48 @@ test('a reopen refused by a card made on its topic at that moment says false and
   expect(await store.readThread(person, first.id)).toMatchObject({ state: 'dismissed', handledAt: dismissedAt });
   expect((await store.openThread(person, first.topic))?.id).toBe(again.id);
   expect((await readAudit('thread:' + first.id)).map(r => r.action)).toEqual(['thread.reopen_skipped']);
+});
+
+test('accepted invitation portraits use the current published colleague and respect ownership and erasure', async () => {
+  const prefix = `photo-${crypto.randomUUID()}`;
+  const owner = `${prefix}-owner`;
+  const recipient = `${prefix}-recipient`;
+  const outside = `${prefix}-outside`;
+  const reader = { id: owner, organisationId: prefix };
+  const photos = [{ type: 'photo' as const, value: 'https://directory.example/portrait.png' }];
+  await database()
+    .insert(schema.people)
+    .values([
+      { id: owner, name: 'Reader', organisationId: prefix },
+      { id: recipient, name: 'Published name', organisationId: prefix, photos },
+      { id: outside, name: 'Published name', organisationId: prefix + '-other', photos },
+    ]);
+  created.push(owner, recipient, outside);
+  const store = postgresThreadStore({ durable: testDurable });
+  const t = draft(owner, { connector: 'calendar' });
+  await store.transaction(tx => tx.insertThread(t));
+  const proposal = {
+    threadId: t.id,
+    personId: owner,
+    participantName: 'Historic name',
+    participantEmail: 'historic@example.org',
+    status: 'accepted' as const,
+    start: new Date('2026-11-04T07:00:00Z'),
+    end: new Date('2026-11-04T08:00:00Z'),
+  };
+  await database()
+    .insert(schema.proposals)
+    .values([
+      { ...proposal, id: prefix + '-answer', participantId: recipient },
+      { ...proposal, id: prefix + '-erased', participantId: recipient, participantName: '', participantEmail: '' },
+      { ...proposal, id: prefix + '-other-org', participantId: outside },
+      { ...proposal, id: prefix + '-waiting', participantId: recipient, status: 'confirmed' },
+    ]);
+  const read = () => readInviteePhotos(reader, t.id);
+  expect(await read()).toEqual([{ proposalId: prefix + '-answer', personId: recipient }]);
+  expect(await readInviteePhotos({ id: recipient, organisationId: prefix }, t.id)).toEqual([]);
+  await database().update(schema.people).set({ enabled: false }).where(eq(schema.people.id, recipient));
+  expect(await read()).toEqual([]);
+  await database().update(schema.people).set({ enabled: true, photos: [] }).where(eq(schema.people.id, recipient));
+  expect(await read()).toEqual([]);
 });

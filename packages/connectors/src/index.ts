@@ -601,7 +601,7 @@ export interface AreaDefinition {
 export interface Connector {
   documents?: (actor: Actor, request: DocumentRequest, clew: Clew) => Promise<DocumentContent>;
   delegation?: { audience: string };
-  /** The connector acts as the person with an account they linked at its system (D153), as its manifest declares. */
+  /** The connector acts as the person with an account they linked at its system (D154), as its manifest declares. */
   linkedAccount?: { resource: string; scopes?: string[] };
   id: string;
   kind: ConnectorKind;
@@ -1521,7 +1521,7 @@ export class Registry implements HoldingsReader {
     try {
       value = await m.scan(actor, this.clewFor(actor, context, m.id));
     } catch (error) {
-      // A connector whose person links an account (D153) is scanned with no session: without a link the system
+      // A connector whose person links an account (D154) is scanned with no session: without a link the system
       // accepts there is nothing to send, the scan is blocked and the person's cards are left alone.
       if (m.linkedAccount && error instanceof CapabilityError && error.code === 'authorization-required')
         return unauthorized();

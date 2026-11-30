@@ -7,7 +7,7 @@ import { LinkRefusedError, LinkUnavailableError } from '../modules/linked-accoun
 import type { LinkedAccounts } from '../modules/linked-accounts/usecases';
 
 /**
- * A person's linked accounts (D153), mounted under `/api/linked-accounts` behind the session guard. Thin: parse, call
+ * A person's linked accounts (D154), mounted under `/api/linked-accounts` behind the session guard. Thin: parse, call
  * one use case, map its refusals.
  *
  * - `GET /` lists every system the person can link an account at, with what its link is; never a token.
@@ -165,7 +165,7 @@ function approvalRefusal(error: LinkRefusedError | LinkUnavailableError): string
 }
 
 /**
- * A connector's linked account for its administrator (D153 items 3 and 4), mounted under `/api/admin/connectors`
+ * A connector's linked account for its administrator (D154 items 3 and 4), mounted under `/api/admin/connectors`
  * behind the administration's guard; the use cases check the grant `admin.connectors` themselves.
  *
  * - `GET /:id/linked-account` answers what is approved, what the system names now and how many people have linked; null for a connector

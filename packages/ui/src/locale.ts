@@ -376,4 +376,19 @@ export const swedish = {
   '@astryx.mediaPlayer.announceSpeed': { defaultMessage: 'Hastighet {rate}×' },
   '@astryx.navigationStack.back': { defaultMessage: 'Tillbaka' },
   '@astryx.searchField.cancel': { defaultMessage: 'Avbryt' },
+  // Messages introduced in 0.7.17 that the upstream Swedish catalogue omits.
+  '@astryx.markdownHeadingLinks.copyFailed': { defaultMessage: 'Det gick inte att kopiera till urklipp.' },
+  '@astryx.slider.required': { defaultMessage: 'Obligatoriskt' },
+  '@astryx.chatTriggerMenu.noResults': { defaultMessage: 'Inga träffar' },
+  '@astryx.codeBlock.diffLabel': { defaultMessage: 'Ändringar i {language}' },
+  '@astryx.field.errorFallback': { defaultMessage: 'Ogiltigt värde' },
+  '@astryx.step.status.unavailable': { defaultMessage: 'ej tillgängligt' },
+  '@astryx.timestamp.relativeLabel': { defaultMessage: '{relative}, {date}' },
+  '@astryx.tokenizer.overflowCount': { defaultMessage: '+{count, number} till' },
+  '@astryx.mediaPlayer.timeReadout': { defaultMessage: '{current} / {duration}' },
+  '@astryx.mediaPlayer.timeRemaining': { defaultMessage: '−{remaining}' },
+  '@astryx.rating.starLabel': {
+    defaultMessage: '{value, number} av {max, plural, one {# stjärna} other {# stjärnor}}',
+  },
+  '@astryx.rating.readOnlyLabel': { defaultMessage: '{label}: {rating}' },
 };

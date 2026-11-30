@@ -63,10 +63,14 @@ export interface UserAssignment {
   unitLabel: string;
   role: 'manager' | 'employee';
 }
-/** Identity as the browser may see it. Never carries tokens, bindings or grants. */
-export interface SessionUser {
+/** Directory identity for displaying a person. hasPhoto means the directory published a reference. Its address stays server-side. */
+export interface PersonIdentity {
   id: string;
   name: string;
+  hasPhoto?: boolean;
+}
+/** Identity as the browser may see it. Never carries tokens, bindings or grants. */
+export interface SessionUser extends PersonIdentity {
   unitId: string;
   unitLabel: string;
   /**
@@ -154,6 +158,7 @@ export function ledUnits(
 export const sessionUser = (c: SessionUser): SessionUser => ({
   id: c.id,
   name: c.name,
+  ...(c.hasPhoto ? { hasPhoto: true } : {}),
   unitId: c.unitId,
   unitLabel: c.unitLabel,
   role: c.role,
@@ -420,6 +425,12 @@ export const ProposalSchema = object({
   remindedAt: Type.Union([instant, Type.Null()]),
 });
 export type Proposal = Static<typeof ProposalSchema>;
+
+/** A current directory portrait for an accepted invitation on the reader's card. Kept out of the invitation snapshot. */
+export interface InviteePhoto {
+  proposalId: string;
+  personId: string;
+}
 
 /** A room the calendar knows (D11): what a booking form offers and what the `calendar.rooms` read draws as a table. */
 export const CalendarRoomSchema = object({
@@ -2270,6 +2281,7 @@ export const EntityRefSchema = object({
   key: Type.String({ minLength: 1, maxLength: ENTITY_KEY_MAX }),
   sourceKey: entityKey,
   name: Type.String(),
+  hasPhoto: Type.Optional(Type.Boolean()),
   detail: Type.Optional(Type.String()),
   id: Type.Optional(id),
 });
@@ -2512,6 +2524,8 @@ export type EntityCard = Static<typeof EntityCardSchema>;
 export const SCIM_EMPLOYMENT_SCHEMA = 'urn:clew:params:scim:schemas:extension:employment:2.0:User';
 const DirectoryPhoneSchema = object({ type: Type.String(), value: Type.String() });
 export type DirectoryPhone = Static<typeof DirectoryPhoneSchema>;
+/** A published portrait reference from the directory (SCIM User.photos). */
+export type DirectoryPhoto = { type: 'photo' | 'thumbnail'; value: string };
 export const EmploymentSchema = object({
   unitId: Type.String(),
   title: Type.Optional(Type.String()),
@@ -4515,9 +4529,7 @@ export interface Position {
   label: string;
 }
 /** Administration › Användare (D62, D68, D85): a provisioned person as the page lists them. No token, no subject. */
-export interface UserAdminRow {
-  id: string;
-  name: string;
+export interface UserAdminRow extends PersonIdentity {
   userName: string | null;
   externalId: string | null;
   email: string | null;
@@ -4536,9 +4548,7 @@ export interface UserAdminRow {
   relationGrants: RelationGrant[];
 }
 /** Personal (D94, D147): someone who reports to the signed-in manager, as the page lists them. No token, no subject. */
-export interface StaffPerson {
-  id: string;
-  name: string;
+export interface StaffPerson extends PersonIdentity {
   userName: string | null;
   email: string | null;
   /** The person's role on the unit they are listed under, not their active one: `manager` where they lead it. */
@@ -4577,7 +4587,7 @@ export interface OrganisationUnit {
   /** The unit above, null on a root. */
   parentId: string | null;
   /** The people who lead the unit, by name in Swedish order. */
-  managers: Array<{ id: string; name: string }>;
+  managers: PersonIdentity[];
   /** How many people belong to the unit itself. Whoever leads it is among them only if they belong to it too (D149). */
   placed: number;
   /** How many people belong to the unit or to a unit below it, each person once. */
@@ -5031,7 +5041,7 @@ export interface ConnectorDetail extends ConnectorSummary {
   /** The audience whose token the connector is handed (`delegation`), or null when it is handed none. */
   delegation: string | null;
   /**
-   * Whether the connector's people link an account of their own at its system (`linkedAccount`, D153), by the approved
+   * Whether the connector's people link an account of their own at its system (`linkedAccount`, D154), by the approved
    * manifest or by one that waits. What is approved for it is a read of its own (`LinkedAccountAdminView`).
    */
   linkedAccount: boolean;
@@ -5070,7 +5080,7 @@ export interface ManifestDiff {
   /** The audience whose token the connector is handed (`delegation`), before and after; absent when unchanged. */
   delegation?: { from: string | null; to: string | null };
   /**
-   * The system the connector's people link an account of their own at (`linkedAccount`, D153) and what Clew asks for
+   * The system the connector's people link an account of their own at (`linkedAccount`, D154) and what Clew asks for
    * there, before and after; absent when unchanged.
    */
   linkedAccount?: {
@@ -5807,7 +5817,7 @@ export interface SiteHeaderView {
 }
 
 /**
- * One system a person can link an account at (D153), as `GET /api/linked-accounts` lists it for them: never a token,
+ * One system a person can link an account at (D154), as `GET /api/linked-accounts` lists it for them: never a token,
  * an issuer or a scope. `not-linked` is a system the person has never linked or has taken their link away from;
  * `needs-link` one whose link the system stopped accepting, with when Clew found out.
  */
@@ -5832,7 +5842,7 @@ export interface LinkedAccountServerFound {
   revocable: boolean;
 }
 /**
- * A connector's linked account as an administrator sees it on Administration › Anslutna system (D153 items 3 and 4):
+ * A connector's linked account as an administrator sees it on Administration › Anslutna system (D154 items 3 and 4):
  * where the system's people are sent, as approved and as the system names it now, how Clew is known there, and how
  * many people have linked. Numbers only: never a person, a token or a client's secret.
  */

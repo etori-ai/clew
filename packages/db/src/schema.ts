@@ -17,12 +17,13 @@ import {
   foreignKey,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
-import { sql } from 'drizzle-orm';
+import { sql, type SQLWrapper } from 'drizzle-orm';
 import type {
   CompetenceSearchStatus,
   CompetenceSearchWindow,
   ConnectorAudience,
   DirectoryPhone,
+  DirectoryPhoto,
   UnitIdentifier,
   InstallationTheme,
   LogoMediaType,
@@ -52,6 +53,7 @@ export const people = pgTable(
     externalId: text('external_id'),
     userName: text('user_name'),
     email: text('email'),
+    photos: jsonb('photos').$type<DirectoryPhoto[]>().notNull().default([]),
     phoneNumbers: jsonb('phone_numbers').$type<DirectoryPhone[]>().notNull().default([]),
     // D110: what the source calls the person's work, SCIM's `title`. Optional, shown and searched, never read for
     // authority.
@@ -85,6 +87,12 @@ export const people = pgTable(
     index('auth_person_user_name_nfc').on(sql`lower(normalize(${t.userName}, NFC) collate "und-x-icu")`),
   ],
 );
+
+/** Project portrait availability without selecting the source URLs into browser-facing read models. */
+export function personHasPhoto(person: { enabled: SQLWrapper; photos: SQLWrapper } = people) {
+  return sql<boolean>`${person.enabled} and jsonb_array_length(${person.photos}) > 0`;
+}
+
 export const identityBindings = pgTable(
   'auth_identity_binding',
   {
@@ -1122,7 +1130,7 @@ export const unsignalledTables: Readonly<Record<string, string>> = {
   attention_day: "the attention budget's counter; the deliveries it admits are signalled",
   work_occurrence: 'the source occurrence behind a thread, drawn through the thread',
   linked_account:
-    "a person's link to a system (D153): the page that lists it reads it when it opens and after the person's own change, and a link lost meanwhile is seen with the next read of the cards, whose status names the system",
+    "a person's link to a system (D154): the page that lists it reads it when it opens and after the person's own change, and a link lost meanwhile is seen with the next read of the cards, whose status names the system",
   linked_account_later:
     "a system a person put off, changed only by that person's own press, which reads the list again",
   linked_account_pending: 'a link under way',
@@ -2081,7 +2089,7 @@ export const competenceErasures = pgTable(
 );
 
 /*
- * Linked accounts (D153): a person's link to a system that issues its own credential. One row per person and
+ * Linked accounts (D154): a person's link to a system that issues its own credential. One row per person and
  * connector, keyed by the person's id (D122). `tokens` is the access and the refresh token as one sealed envelope,
  * purpose-bound to the person and the connector, and null once the system refused them for good (`needs-link`), when
  * `last_error` says why as a code. No foreign key to `auth_person`, as `competence_erasure` has none: ending a leaver's
@@ -2112,7 +2120,7 @@ export const linkedAccounts = pgTable(
     index('linked_account_connector').on(t.connectorId),
   ],
 );
-// A system a person put off (D153): they answered "Inte nu" to a first link, or took their link away. The system is
+// A system a person put off (D154): they answered "Inte nu" to a first link, or took their link away. The system is
 // then not said on Hem, only on the page that lists their linked accounts. Linking it forgets the row; a connector's
 // rows go with the connector, a leaver's in the transaction that deactivates them.
 export const linkedAccountLater = pgTable(
@@ -2126,7 +2134,7 @@ export const linkedAccountLater = pgTable(
   },
   t => [primaryKey({ columns: [t.personId, t.connectorId] })],
 );
-// An authorization a person started and has not returned from (D153 item 6): taken once, and removed when its time has
+// An authorization a person started and has not returned from (D154 item 6): taken once, and removed when its time has
 // passed. The PKCE verifier is sealed.
 export const linkedAccountPending = pgTable(
   'linked_account_pending',
@@ -2158,7 +2166,7 @@ export const linkedAccountClients = pgTable(
   },
   t => [primaryKey({ columns: [t.connectorId, t.issuer] })],
 );
-// The authorization server an administrator approved for a connector that declares `linkedAccount` (D153 item 4): the
+// The authorization server an administrator approved for a connector that declares `linkedAccount` (D154 item 4): the
 // issuer people are sent to, its addresses as discovered or entered, and the client an administrator registered at
 // the system, its secret sealed. `resource` is the address it was approved for: a manifest that names another is not
 // approved.

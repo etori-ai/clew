@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Avatar } from '@astryxdesign/core/Avatar';
+import { PersonAvatar, type AvatarPerson } from '@clew/ui/person-avatar';
 import { Button } from '@astryxdesign/core/Button';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { Divider } from '@astryxdesign/core/Divider';
@@ -33,8 +33,7 @@ export type SiteHeaderAppearance = Readonly<{
   isPersistent?: boolean;
 }>;
 
-type PersonProps = {
-  name: string;
+type PersonProps = AvatarPerson & {
   /** Under the name on the band and in the settings: the person's unit or role, as the host knows it. */
   description?: string;
   /**
@@ -50,7 +49,7 @@ type PersonProps = {
    */
   pageHref?: string;
   /**
-   * Further pages of the person's own in the host, after "Min sida": the web app's "Kopplade konton" (D153), when the
+   * Further pages of the person's own in the host, after "Min sida": the web app's "Kopplade konton" (D154), when the
    * person has a system to link. Each is a way on through the host's router, as `pageHref` is.
    */
   ways?: ReadonlyArray<{ label: string; href: string }> | undefined;
@@ -75,7 +74,6 @@ type PersonProps = {
  * A person with no available settings or actions has a static identity on the band.
  */
 export function SiteHeaderPerson({
-  name,
   description,
   onSignOut,
   appearance,
@@ -83,14 +81,16 @@ export function SiteHeaderPerson({
   ways: more,
   detail,
   surface = 'popover',
+  ...person
 }: PersonProps) {
+  const { name } = person;
   const compact = useCompactSiteHeader();
   const PageLink = useLinkComponent();
   const [isOpen, setIsOpen] = useState(false);
   if (!onSignOut && !appearance && !pageHref)
     return (
       <HStack gap={2} vAlign="center">
-        <Avatar name={name} size="sm" tooltip={false} />
+        <PersonAvatar person={person} size="sm" decorative={!compact} />
         {compact ? null : <Text>{name}</Text>}
       </HStack>
     );
@@ -143,9 +143,13 @@ export function SiteHeaderPerson({
   if (surface === 'dialog')
     return (
       <>
-        <PersonButton name={name} description={description} compact={compact} onClick={() => setIsOpen(true)} />
+        <PersonButton person={person} description={description} compact={compact} onClick={() => setIsOpen(true)} />
         <Dialog isOpen={isOpen} onOpenChange={setIsOpen}>
-          <DialogHeader title={name} onOpenChange={setIsOpen} />
+          <DialogHeader
+            title={name}
+            startContent={<PersonAvatar person={person} size="md" />}
+            onOpenChange={setIsOpen}
+          />
           <VStack>
             {line ? (
               <VStack paddingInline={3} paddingBlock={2}>
@@ -170,7 +174,7 @@ export function SiteHeaderPerson({
       width={320}
       heading={
         <HStack gap={3} vAlign="center">
-          <Avatar name={name} size="md" tooltip={false} aria-hidden />
+          <PersonAvatar person={person} size="md" />
           <VStack gap={0}>
             <Heading level={3} accessibilityLevel={2}>
               {name}
@@ -185,7 +189,7 @@ export function SiteHeaderPerson({
           {accountRows}
         </>
       }
-      trigger={press => <PersonButton name={name} description={description} compact={compact} onClick={press} />}
+      trigger={press => <PersonButton person={person} description={description} compact={compact} onClick={press} />}
     />
   );
 }
@@ -195,16 +199,17 @@ export function SiteHeaderPerson({
  * 2026-11-23). `onClick` only where nothing else opens the settings: a `Flyout` presses its own trigger.
  */
 function PersonButton({
-  name,
+  person,
   description,
   compact,
   onClick,
 }: {
-  name: string;
+  person: AvatarPerson;
   description?: string;
   compact: boolean;
   onClick?: () => void;
 }) {
+  const { name } = person;
   if (compact)
     // Below the header's breakpoint, the account glyph alone, the size of the band's other marks. Not the avatar: its
     // initials would be visible text that the accessible name does not contain (axe's label-content-name-mismatch),
@@ -226,7 +231,7 @@ function PersonButton({
       variant="ghost"
       size="lg"
       aria-haspopup="dialog"
-      icon={<Avatar name={name} size="sm" tooltip={false} aria-hidden />}
+      icon={<PersonAvatar person={person} size="sm" />}
       onClick={onClick}
     >
       <VStack gap={0} hAlign="start">

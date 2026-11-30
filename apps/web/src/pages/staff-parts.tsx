@@ -4,7 +4,6 @@ import { useQueries, useQuery } from '@tanstack/react-query';
 import type { AnimatedLayout } from '@clew/ui';
 import type { EntityColumn, EntityList, EntityRef, EntitySource, SessionUser, ViewField } from '@clew/contracts';
 import {
-  Avatar,
   Badge,
   BoardCard,
   Button,
@@ -149,7 +148,7 @@ const nameHref = (pathname: string, search: string, key: string, lens?: string) 
 const roleOf = (entity: EntityRef, unit: string) => personTitle({ ...entity, unit: { id: '', label: unit } });
 
 /**
- * The person as the register's first cell (board Personal): their initials, their name as the link to their page with
+ * The person as the register's first cell (board Personal): their avatar, their name as the link to their page with
  * the register as its way back, and their title under it where the directory knows one.
  */
 function Person({
@@ -167,7 +166,7 @@ function Person({
   const role = roleOf(entity, unit);
   return (
     <HStack gap={3} vAlign="center">
-      <PersonAvatar name={entity.name} />
+      <PersonAvatar person={entity} size={40} />
       <VStack gap={0}>
         <Link
           ref={openers(entity.id)}
@@ -287,7 +286,7 @@ function phoneParts(groups: FieldGroup[], row: Row): { badges: ViewField[]; word
 }
 /**
  * One person as a row where the table does not fit, on a phone and in a window narrower than its columns (the shape the
- * page had before D97): the initials and the name, which leads to their page, the states that are badges, the rest as
+ * page had before D97): the avatar and the name, which leads to their page, the states that are badges, the rest as
  * one line of words, and the row's menu at the end.
  */
 function PhoneRow({
@@ -314,7 +313,7 @@ function PhoneRow({
     <ListItem
       itemKey={entity.key}
       align="start"
-      startContent={<Avatar name={entity.name} size="md" tooltip={false} aria-hidden />}
+      startContent={<PersonAvatar person={entity} size="md" />}
       label={
         <Link
           ref={ctx.openers(entity.id)}

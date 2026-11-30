@@ -8,7 +8,7 @@ import type {
 } from '../apps/server/src/modules/linked-accounts/ports';
 
 /**
- * The link store contract (D25, D153): one suite for every adapter. `tests/unit/linked-account-store.test.ts` runs it
+ * The link store contract (D25, D154): one suite for every adapter. `tests/unit/linked-account-store.test.ts` runs it
  * against the memory adapter; the Postgres adapter runs it from `tests/db` when it is written.
  */
 export interface LinkStoreHarness {

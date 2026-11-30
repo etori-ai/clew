@@ -89,6 +89,7 @@ function directory() {
       userName,
       name,
       email: null,
+      photos: [],
       phoneNumbers: [],
       employments: [],
       title: null,

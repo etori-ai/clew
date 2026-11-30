@@ -68,7 +68,7 @@ const changedKeys = (before: object | undefined, after: object | undefined, skip
  * What changed between the approved manifest and an offered one, as the review and the audit row show it: capabilities
  * and areas, each changed one with the fields that changed in it (a widened `scope` or `roles` is what an administrator
  * weighs), the other systems' reads the connector calls back as the person (`uses`), the audience whose token it is
- * handed (`delegation`), the system its people link an account of their own at (`linkedAccount`, D153), and every
+ * handed (`delegation`), the system its people link an account of their own at (`linkedAccount`, D154), and every
  * other field by name.
  */
 export function manifestDiff(approved: ConnectorManifest | undefined, offered: ConnectorManifest): ManifestDiff {

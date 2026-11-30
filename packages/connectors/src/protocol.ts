@@ -449,7 +449,7 @@ export const DelegationSchema = object(
   'The connector acts as the person against its system with a token Clew obtains by token exchange.',
 );
 /**
- * The connector calls its system as the person with a token that system's own authorization server issued (D153), for
+ * The connector calls its system as the person with a token that system's own authorization server issued (D154), for
  * a system that cannot take the identity provider's. The person links their account once; Clew is the OAuth client,
  * keeps the tokens and sends a fresh access token in `X-Clew-Delegated-Token` beside the assertion, with or without a
  * live session. A manifest declares this or `delegation`, never both.
@@ -471,7 +471,7 @@ export const LinkedAccountSchema = object(
       }),
     ),
   },
-  "The connector acts as the person against its system with a token the system's own authorization server issued, which the person links once and Clew keeps (D153).",
+  "The connector acts as the person against its system with a token the system's own authorization server issued, which the person links once and Clew keeps (D154).",
 );
 /**
  * A read Clew makes as the installation itself, with no person behind the call (D119). Reads only, never a tool, never
@@ -630,7 +630,7 @@ export const ProtocolErrorSchema = object({
     Type.Literal('unknown'),
     Type.Literal('authorization-required', {
       description:
-        "The connector's system would not take the person's token, answered with status 403. From a connector that declares `linkedAccount` it tells Clew the link is lost: the person is asked to link their account again (D153). Clew answers a caller the same when a person has no linked account, without calling the connector.",
+        "The connector's system would not take the person's token, answered with status 403. From a connector that declares `linkedAccount` it tells Clew the link is lost: the person is asked to link their account again (D154). Clew answers a caller the same when a person has no linked account, without calling the connector.",
     }),
   ]),
   message: swedish('Swedish. Shown to the person.'),
@@ -1165,7 +1165,7 @@ export function openApiDocument(options: OpenApiOptions = {}) {
     in: 'header',
     required: false,
     schema: text(
-      "The person's own token for the connector's system. With `delegation` (D26) it is present only when one of the person's live sessions is behind the call: the request's own, the session that approved a write, or the session that asked for a scan. With `linkedAccount` (D153) it is the access token of the account the person linked, present whenever the person has a link that the system still accepts.",
+      "The person's own token for the connector's system. With `delegation` (D26) it is present only when one of the person's live sessions is behind the call: the request's own, the session that approved a write, or the session that asked for a scan. With `linkedAccount` (D154) it is the access token of the account the person linked, present whenever the person has a link that the system still accepts.",
     ),
   };
   return {

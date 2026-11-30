@@ -9,7 +9,7 @@ import { memoryState } from '../../connectors/purchasing/state.mjs';
 import { assertionFor, testJwks } from '../connector-authority';
 
 /**
- * The purchasing fixture connector over the protocol (D153): a system that answers only for the account in a token its
+ * The purchasing fixture connector over the protocol (D154): a system that answers only for the account in a token its
  * own authorization server issued. The tokens here are signed by a key of the test's own, standing for that server.
  */
 const secret = 'test-secret-test-secret';

@@ -307,14 +307,14 @@ export class MockApi {
   deliveryClaims: string[] = [];
   sources: Array<{ connector: string; state: string; lastSuccess: string | null; error: string | null }> = [];
   /**
-   * The systems the person can link an account at (D153): none unless a test adds its own. Linking is answered as the
+   * The systems the person can link an account at (D154): none unless a test adds its own. Linking is answered as the
    * system's page would end it (`linkOutcome`): the page leaves, and comes back to where it was with the outcome in
    * the address, the account linked when the person consented there.
    */
   accounts: LinkedAccountEntry[] = [];
   linkOutcome: 'linked' | 'declined' | 'failed' | 'closed' = 'linked';
   /**
-   * A connector's linked account as its administrator's page reads it (D153 items 3 and 4), by connector id: none
+   * A connector's linked account as its administrator's page reads it (D154 items 3 and 4), by connector id: none
    * unless a test gives one (and serves the connector with `linkedAccount: true`). An approval is answered as the
    * server would change it: the server the system names or the one entered is approved, by Mikael Lund, now.
    */
@@ -554,6 +554,7 @@ export class MockApi {
    * round lists nobody and their own action points are only the ones about them. For Hem without Personal.
    */
   employee = false;
+  hasPhoto = false;
   /**
    * Every unit of a session person who holds more than one (D135), as `GET /api/auth/session` gives them; undefined for
    * the ordinary person with one unit.
@@ -958,15 +959,12 @@ export class MockApi {
         ? json({
             ...session,
             policyVersion: this.policyVersion,
-            ...(this.employee || this.assignments
-              ? {
-                  user: {
-                    ...user,
-                    ...(this.employee ? { role: 'employee' } : {}),
-                    ...(this.assignments ? { assignments: this.assignments } : {}),
-                  },
-                }
-              : {}),
+            user: {
+              ...user,
+              ...(this.hasPhoto ? { hasPhoto: true } : {}),
+              ...(this.employee ? { role: 'employee' } : {}),
+              ...(this.assignments ? { assignments: this.assignments } : {}),
+            },
             admin: this.admin && this.capabilities.length > 0,
             capabilities: this.admin ? this.capabilities : [],
             // D121: a relation to people by grant is never an admin flag; it only draws Kompetenssökning.
@@ -2739,6 +2737,7 @@ export class MockApi {
       if (this.itemEventsFail) return route.fulfill({ status: 503, json: { error: FAILED } });
       return json({ events: this.itemEvents[id] ?? eventsOf(t) });
     }
+    if (path.endsWith('/invitee-photos') && !post) return json([]);
     if (path.startsWith('/threads/') && !post) {
       const delay = this.threadDelay[id];
       if (delay) await new Promise(resolve => setTimeout(resolve, delay));

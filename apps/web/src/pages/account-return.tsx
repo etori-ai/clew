@@ -8,7 +8,7 @@ import { ACCOUNTS_PATH, LINK_CHANNEL, linkMessage, returnPageWords } from '../li
 const CLOSE_MS = 400;
 
 /**
- * Where a system returns the window a person signed in in (D153 item 6): it tells every page of Clew in the browser
+ * Where a system returns the window a person signed in in (D154 item 6): it tells every page of Clew in the browser
  * what happened, over Clew's own broadcast channel, and closes itself. Nothing is read here and no session is asked
  * for: the return route has already finished the link.
  *

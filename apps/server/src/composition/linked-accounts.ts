@@ -12,7 +12,7 @@ import { linkedAccountUsecases } from '../modules/linked-accounts/usecases';
 import { clock } from './ambient';
 
 /**
- * Linked accounts (D153): a person's account at a system that issues its own credential. The links, the pending
+ * Linked accounts (D154): a person's account at a system that issues its own credential. The links, the pending
  * authorizations, the registered clients and the approvals are in Postgres with every secret sealed under the
  * installation's key; what a connector declares is its approved manifest's `linkedAccount`, read from the registry;
  * and the registry's own rule says whom a connector reaches.
@@ -75,7 +75,7 @@ export const linkedAccounts = linkedAccountUsecases({
   get redirectUri() {
     return settings.redirectUri;
   },
-  // Clew serves no client metadata document yet (D153, not built).
+  // Clew serves no client metadata document yet (D154, not built).
   clientDocumentUrl: null,
   log: logPort('linked-accounts', 'warn'),
 });

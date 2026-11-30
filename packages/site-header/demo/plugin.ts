@@ -32,7 +32,7 @@ export function siteHeaderDemo(options: { startHref?: string; bff?: string } = {
    * identity provider. Without a Clew session, the demo cookie's invented person, which is what the WCAG suite uses
    * (it runs no Clew server). Nobody: an anonymous visitor.
    */
-  const visitorOf = async (cookie: string | undefined): Promise<{ name: string } | null> => {
+  const visitorOf = async (cookie: string | undefined): Promise<{ name: string; photoId?: string } | null> => {
     if (cookie) {
       try {
         const response = await fetch(`${options.bff ?? 'http://127.0.0.1:3000'}/api/auth/session`, {
@@ -40,8 +40,12 @@ export function siteHeaderDemo(options: { startHref?: string; bff?: string } = {
           signal: AbortSignal.timeout(2000),
         });
         if (response.ok) {
-          const name = (await response.json())?.user?.name;
-          if (typeof name === 'string' && name.trim()) return { name: name.trim() };
+          const user = (await response.json())?.user;
+          if (typeof user?.name === 'string' && user.name.trim())
+            return {
+              name: user.name.trim(),
+              ...(user.hasPhoto === true && typeof user.id === 'string' ? { photoId: user.id } : {}),
+            };
         }
       } catch {
         // No BFF (the WCAG suite) or it is down: fall through to the demo cookie.
@@ -181,7 +185,7 @@ export function siteHeaderDemo(options: { startHref?: string; bff?: string } = {
             const person = await visitorOf(req.headers.cookie);
             const quoted = (text: string) => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
             const visitor = person
-              ? `user-name="${quoted(person.name)}" logout-href="/intranat/logga-ut"`
+              ? `user-name="${quoted(person.name)}"${person.photoId ? ` user-photo-id="${quoted(person.photoId)}"` : ''} logout-href="/intranat/logga-ut"`
               : 'login-href="/login"';
             const html = (await readFile(page, 'utf8'))
               .replace(

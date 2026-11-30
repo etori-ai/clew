@@ -1,6 +1,6 @@
 /**
  * The realm `vendor` in the development stack's Keycloak: a system's own authorization server, for the linked accounts
- * of D153 (item 14). Clew's own sign-in is the realm `clew`; this one stands for the server of a connected system that
+ * of D154 (item 14). Clew's own sign-in is the realm `clew`; this one stands for the server of a connected system that
  * does not take the identity provider's token, such as the purchasing fixture (`connectors/purchasing`). Run inside the
  * app container, with Keycloak's administrator from the container's environment (never printed):
  *

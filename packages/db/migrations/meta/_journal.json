@@ -33,8 +33,15 @@
     {
       "idx": 4,
       "version": "7",
-      "when": 1795977417053,
-      "tag": "0004_linked_accounts",
+      "when": 1796035393017,
+      "tag": "0004_directory_profile_photos",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796037817252,
+      "tag": "0005_linked_accounts",
       "breakpoints": true
     }
   ]

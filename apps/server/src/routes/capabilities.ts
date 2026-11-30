@@ -77,7 +77,7 @@ export function capabilityRoutes(deps: CapabilityRouteDeps) {
   // off between the check and the call, a nested call to a capability hidden from the person, or the source's own.
   routes.onError((error, c) => {
     if (error instanceof InputError && error.message === UNKNOWN) return unknown(c);
-    // The system needs the account the person links there (D153): the 400 it always was, with the code the page reads
+    // The system needs the account the person links there (D154): the 400 it always was, with the code the page reads
     // to offer the link where the read's content would be. No other refusal of a source carries a code here.
     if (
       error instanceof InputError &&

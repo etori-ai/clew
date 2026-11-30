@@ -5,7 +5,7 @@ import { postgresLinkStore } from '../../apps/server/src/modules/linked-accounts
 import { linkStoreContract } from '../linked-account-store-contract';
 
 /**
- * The link store contract against Postgres (D25, D153). `bun run test:db` inside the devcontainer. Each case gets
+ * The link store contract against Postgres (D25, D154). `bun run test:db` inside the devcontainer. Each case gets
  * connectors of its own, so a developer's links are never touched, and they are removed afterwards with everything that
  * hangs on them. The sealer here is a stand-in that binds a value to its purpose as the server's does, so a value opened
  * for another person or connector fails.

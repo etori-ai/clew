@@ -2,7 +2,7 @@ import type { LinkedAccount, PendingLink } from '../contracts';
 import type { Approval, LinkAuditEntry, LinkCount, LinkStore, OAuthClient } from '../ports';
 
 /**
- * The link store in memory (D25, D153): the unit tests' adapter, held to the store contract in
+ * The link store in memory (D25, D154): the unit tests' adapter, held to the store contract in
  * `tests/linked-account-store-contract.ts`. Transactions run one at a time, which is what holding a link gives in a
  * database, and a throw rolls back every write of the transaction and its audit rows.
  */

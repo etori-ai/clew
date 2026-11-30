@@ -123,7 +123,7 @@ export function createConnector({
     mismatch: `Kontot i ${sourceLabel} har ett annat användarnamn än ditt konto i Clew.`,
   };
   /**
-   * With a linked account (D153), a token that is missing or that Nextcloud refuses is `authorization-required`, which
+   * With a linked account (D154), a token that is missing or that Nextcloud refuses is `authorization-required`, which
    * tells Clew that the link is lost and the person links again. An account under another name than the person's is
    * still `denied`: the person linked somebody else's account, and Clew keeps the link for them to take away.
    */

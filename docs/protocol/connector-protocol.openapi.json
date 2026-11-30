@@ -106,7 +106,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "description": "The person's own token for the connector's system. With `delegation` (D26) it is present only when one of the person's live sessions is behind the call: the request's own, the session that approved a write, or the session that asked for a scan. With `linkedAccount` (D153) it is the access token of the account the person linked, present whenever the person has a link that the system still accepts."
+              "description": "The person's own token for the connector's system. With `delegation` (D26) it is present only when one of the person's live sessions is behind the call: the request's own, the session that approved a write, or the session that asked for a scan. With `linkedAccount` (D154) it is the access token of the account the person linked, present whenever the person has a link that the system still accepts."
             }
           }
         ],
@@ -303,7 +303,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "description": "The person's own token for the connector's system. With `delegation` (D26) it is present only when one of the person's live sessions is behind the call: the request's own, the session that approved a write, or the session that asked for a scan. With `linkedAccount` (D153) it is the access token of the account the person linked, present whenever the person has a link that the system still accepts."
+              "description": "The person's own token for the connector's system. With `delegation` (D26) it is present only when one of the person's live sessions is behind the call: the request's own, the session that approved a write, or the session that asked for a scan. With `linkedAccount` (D154) it is the access token of the account the person linked, present whenever the person has a link that the system still accepts."
             }
           }
         ],
@@ -386,7 +386,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "description": "The person's own token for the connector's system. With `delegation` (D26) it is present only when one of the person's live sessions is behind the call: the request's own, the session that approved a write, or the session that asked for a scan. With `linkedAccount` (D153) it is the access token of the account the person linked, present whenever the person has a link that the system still accepts."
+              "description": "The person's own token for the connector's system. With `delegation` (D26) it is present only when one of the person's live sessions is behind the call: the request's own, the session that approved a write, or the session that asked for a scan. With `linkedAccount` (D154) it is the access token of the account the person linked, present whenever the person has a link that the system still accepts."
             }
           }
         ],
@@ -489,7 +489,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "description": "The person's own token for the connector's system. With `delegation` (D26) it is present only when one of the person's live sessions is behind the call: the request's own, the session that approved a write, or the session that asked for a scan. With `linkedAccount` (D153) it is the access token of the account the person linked, present whenever the person has a link that the system still accepts."
+              "description": "The person's own token for the connector's system. With `delegation` (D26) it is present only when one of the person's live sessions is behind the call: the request's own, the session that approved a write, or the session that asked for a scan. With `linkedAccount` (D154) it is the access token of the account the person linked, present whenever the person has a link that the system still accepts."
             }
           }
         ],
@@ -3292,7 +3292,7 @@
               }
             },
             "additionalProperties": false,
-            "description": "The connector acts as the person against its system with a token the system's own authorization server issued, which the person links once and Clew keeps (D153)."
+            "description": "The connector acts as the person against its system with a token the system's own authorization server issued, which the person links once and Clew keeps (D154)."
           },
           "documents": {
             "type": "boolean",
@@ -3912,7 +3912,7 @@
                       {
                         "type": "string",
                         "const": "authorization-required",
-                        "description": "The connector's system would not take the person's token, answered with status 403. From a connector that declares `linkedAccount` it tells Clew the link is lost: the person is asked to link their account again (D153). Clew answers a caller the same when a person has no linked account, without calling the connector."
+                        "description": "The connector's system would not take the person's token, answered with status 403. From a connector that declares `linkedAccount` it tells Clew the link is lost: the person is asked to link their account again (D154). Clew answers a caller the same when a person has no linked account, without calling the connector."
                       }
                     ]
                   },
@@ -3962,7 +3962,7 @@
               {
                 "type": "string",
                 "const": "authorization-required",
-                "description": "The connector's system would not take the person's token, answered with status 403. From a connector that declares `linkedAccount` it tells Clew the link is lost: the person is asked to link their account again (D153). Clew answers a caller the same when a person has no linked account, without calling the connector."
+                "description": "The connector's system would not take the person's token, answered with status 403. From a connector that declares `linkedAccount` it tells Clew the link is lost: the person is asked to link their account again (D154). Clew answers a caller the same when a person has no linked account, without calling the connector."
               }
             ]
           },
@@ -8128,7 +8128,7 @@
           }
         },
         "additionalProperties": false,
-        "description": "The connector acts as the person against its system with a token the system's own authorization server issued, which the person links once and Clew keeps (D153)."
+        "description": "The connector acts as the person against its system with a token the system's own authorization server issued, which the person links once and Clew keeps (D154)."
       },
       "View": {
         "anyOf": [

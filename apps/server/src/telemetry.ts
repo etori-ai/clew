@@ -1,4 +1,4 @@
-import { trace } from '@opentelemetry/api';
+import { context, createContextKey, trace } from '@opentelemetry/api';
 
 export interface TelemetrySettings {
   /** Export is configured; spans and metrics leave the process. */
@@ -18,3 +18,9 @@ export const currentTraceId = (): string | undefined => {
   const span = trace.getActiveSpan();
   return span?.spanContext().traceId;
 };
+
+/** Some upstream addresses identify a person. Exclude the outbound request from automatic URL tracing. */
+const privateAddress = createContextKey('clew.private-address');
+export const withoutOutboundTrace = <T>(work: () => T): T =>
+  context.with(context.active().setValue(privateAddress, true), work);
+export const omitOutboundTrace = () => context.active().getValue(privateAddress) === true;
