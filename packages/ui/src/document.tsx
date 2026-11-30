@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import type { DocumentDescriptor } from '@clew/contracts';
 import { Icon } from '@astryxdesign/core/Icon';
 import { IconButton } from '@astryxdesign/core/IconButton';
+import { Button } from '@astryxdesign/core/Button';
 import { Toolbar } from '@astryxdesign/core/Toolbar';
 import { DocumentTextIcon } from '@heroicons/react/24/outline';
-import { VStack } from '@astryxdesign/core/Layout';
+import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@astryxdesign/core/Text';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Table, pixel } from '@astryxdesign/core/Table';
@@ -197,17 +198,20 @@ function PdfDocument({ bytes, ready, failed, position, onPosition }: RendererPro
                 { value: '2', label: '200 %' },
               ]}
             />
-            <IconButton
-              label={asText ? 'Visa sidan' : 'Visa sidans text'}
-              tooltip={asText ? 'Visa sidan' : 'Visa sidans text'}
-              icon={<Icon icon={DocumentTextIcon} />}
-              aria-pressed={asText}
-              variant="ghost"
-              onClick={() => setAsText(!asText)}
-            />
           </>
         }
       />
+      <HStack>
+        <Button
+          size="sm"
+          variant="secondary"
+          label={asText ? 'Visa originalet' : 'Läs som text'}
+          icon={<Icon icon={DocumentTextIcon} />}
+          aria-pressed={asText}
+          isDisabled={!pdf}
+          onClick={() => setAsText(!asText)}
+        />
+      </HStack>
       {busy && <Text role="status">Läser sidan …</Text>}
       <div ref={host} className="clew-document-host">
         <div hidden={asText}>
@@ -218,7 +222,9 @@ function PdfDocument({ bytes, ready, failed, position, onPosition }: RendererPro
             </div>
           </ScrollableArea>
         </div>
-        {asText && <Text as="p">{text || 'Sidan saknar maskinläsbar text. Originalet kan behöva läsas med OCR.'}</Text>}
+        {asText && !busy && (
+          <Text as="p">{text || 'Sidan saknar maskinläsbar text. Originalet kan behöva läsas med OCR.'}</Text>
+        )}
       </div>
     </VStack>
   );

@@ -32,7 +32,7 @@ export function rowStep(thread: Thread, plain: boolean, draft: ReviewDraft): Row
       ? { kind: 'review', label: 'Fortsätt granska', step: nextStep(draft, rows) }
       : { kind: 'review', label: `Granska ${rows.length}` };
   }
-  if (plain && primary?.kind === 'execute' && !opensDialog(primary) && !primary.usesItems)
+  if (plain && primary?.kind === 'execute' && !primary.acknowledgement && !opensDialog(primary) && !primary.usesItems)
     return { kind: 'press', action: primary };
   return { kind: 'open' };
 }

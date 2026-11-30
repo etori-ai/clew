@@ -394,7 +394,7 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
         </Text>
       )}
       {/* Fokusnyhet (board Hem10): one callout above the blocks, while an item asks for the person's read receipt. */}
-      {focus && <FocusNews thread={focus} href={itemHref(focus.id)} onChange={replace} />}
+      {focus && <FocusNews thread={focus} href={itemHref(focus.id)} />}
       {/* Läget (D54, D117) before the work, as the reference's board has its key figures (D130): a manager's unit, each
           tile leading to the page of what it counts. On a phone the work comes first: Läget's tiles stand one under
           the other there, a screen of them, and what needs the person is what Hem is for. */}
