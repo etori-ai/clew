@@ -201,4 +201,4 @@ ends; that they open from any page, show a focus ring that reads on their own gr
 that the person's page has no second way in; and, on a touch phone, that the reminders and the settings rise as a sheet
 no taller than what it holds, with a visible "Stäng". Manual screen-reader validation remains necessary.
 
-**Amended 2026-11-30.** The shared header shows the directory portrait or initials on both sides of its breakpoint. The compact button uses the 20 px avatar and is named "<name>, inställningar". The wide button uses the 24 px avatar beside the name and unit. The entire button opens the account settings. [Directory portraits](D153-the-directory-publishes-optional-employee-portraits.md)
+**Amended 2026-11-30.** The shared header shows the directory portrait or initials on both sides of its breakpoint. The compact button uses the 20 px avatar and is named `<name>, inställningar`. The wide button uses the 24 px avatar beside the name and unit. The entire button opens the account settings. [Directory portraits](D153-the-directory-publishes-optional-employee-portraits.md)
