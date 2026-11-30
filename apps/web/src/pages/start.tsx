@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { unresolvedExecution, type Area, type SessionUser, type Thread } from '@clew/contracts';
@@ -56,7 +56,7 @@ import { Shell, mobileQuery, shortQuery } from '../components/shell/shell';
 import { ReceiptNotice, receiptMessage } from '../components/work/receipt-notice';
 import { MyCommitments } from '../components/work/my-commitments';
 import { NoCalendar, TodayCard } from '../components/hem/today';
-import { hemLine } from '../components/shell/assistant-corner';
+import { hemLine, useClearCorner } from '../components/shell/assistant-corner';
 import { silentLine, staleWhy, useSaySilent, useSilentSources } from '../components/shell/silent-sources';
 import { Lage } from '../components/hem/lage';
 import { NewsBlock } from '../components/hem/news';
@@ -519,6 +519,15 @@ function HemQuestion({ field, stacked }: { field: RefObject<HTMLInputElement | n
   const { mode } = useAppearance();
   const branding = useBranding();
   const askTheme = useMemo(() => createAskFieldTheme(branding), [branding]);
+  const [fieldVisible, setFieldVisible] = useState(true);
+  useClearCorner(fieldVisible);
+  useEffect(() => {
+    const input = field.current;
+    if (!input) return;
+    const observer = new IntersectionObserver(([entry]) => setFieldVisible(!!entry?.isIntersecting));
+    observer.observe(input);
+    return () => observer.disconnect();
+  }, [field]);
   const written = talk.value.trim() !== '';
   const ask = () => {
     if (written && !talk.busy) void talk.submit(talk.value, FROM_HEM);

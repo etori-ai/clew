@@ -181,6 +181,12 @@ test.describe('Ny fråga at 320 px', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(greeting);
     await expect(latest(page)).toBeVisible();
     await expect(others(page)).toBeVisible();
+    const prompt = page.getByText('Skriv din fråga', { exact: true });
+    const model = page.getByRole('button', { name: /^Modell:/ });
+    await expect(prompt).toBeVisible();
+    await expect(model).toBeVisible();
+    const words = (await prompt.boundingBox())!;
+    expect(words.y + words.height).toBeLessThanOrEqual((await model.boundingBox())!.y);
     expect(await reflowProblems(page)).toEqual([]);
   });
 });

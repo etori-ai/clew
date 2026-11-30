@@ -635,7 +635,7 @@ test.describe('the way to the assistant', () => {
             (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().startsWith('Fråga AI') &&
             getComputedStyle(el.parentElement!).position === 'fixed',
         );
-        if (!control) return 'no corner';
+        if (!control) return '';
         if (control === active) return '';
         // Where the button stands once it has answered the move of the focus (it reads it on the next frame).
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -663,6 +663,9 @@ test.describe('the way to the assistant', () => {
       await open(page, '/');
       const line = page.getByRole('textbox', { name: 'Fråga assistenten', exact: true });
       const button = corner(page);
+      await expect(line).toBeInViewport();
+      await expect(button).toHaveCount(0);
+      await page.getByRole('main').getByText(SITE, { exact: true }).last().scrollIntoViewIfNeeded();
       await expect(button).toBeInViewport({ ratio: 1 });
       // What is drawn is "Fråga AI", and the name starts with it (2.5.3); the line's own button keeps the short name.
       // On a phone it is the mark alone, a round 48 px target, so it lies over a third of what its label did.
@@ -735,12 +738,12 @@ test.describe('the way to the assistant', () => {
     await expect(page.getByRole('link', { name: 'Fråga AI', exact: true })).toHaveCount(0);
   });
 
-  test('the conversation register offers Fråga AI as the door to its pane, and a question asked on Hem’s line keeps the corner, since Hem stays', async ({
+  test('the conversation register offers a question about the list, and Hem shows one way to ask while its field is visible', async ({
     page,
     api,
   }) => {
     await open(page, '/conversations');
-    await expect(paneDoor(page)).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: 'Fråga om listan', exact: true })).toBeInViewport({ ratio: 1 });
     await pagesNav(page).getByRole('link', { name: 'Start', exact: true }).click();
     const line = page.getByRole('textbox', { name: 'Fråga assistenten', exact: true });
     const release = api.holdAnswer();
@@ -749,11 +752,13 @@ test.describe('the way to the assistant', () => {
     // The answer stands under the line (D138 item 9): the address is Hem's and the corner still leads to the line.
     await expect(page.getByRole('heading', { level: 2, name: 'Vem är på plats?' })).toBeVisible();
     await expect(page).toHaveURL('/');
-    await expect(corner(page)).toHaveCount(1);
+    await line.scrollIntoViewIfNeeded();
+    await expect(corner(page)).toHaveCount(0);
     release();
     await expect(page.getByRole('log')).toContainText('Tio personer är på plats i dag.');
     await expect(page).toHaveURL('/');
-    await expect(corner(page)).toHaveCount(1);
+    await line.scrollIntoViewIfNeeded();
+    await expect(corner(page)).toHaveCount(0);
   });
 
   test('the corner follows a focused link as scrolling and resizing change its position', async ({ page, api: _ }) => {
@@ -803,6 +808,8 @@ test.describe('the way to the assistant', () => {
 
   test('on Hem it is the last stop of the page, after the content it stands over', async ({ page, api: _ }) => {
     await open(page, '/');
+    await page.getByRole('main').getByText(SITE, { exact: true }).last().scrollIntoViewIfNeeded();
+    await expect(corner(page)).toBeVisible();
     const last = await page.evaluate(() => {
       const stops = [...document.querySelectorAll<HTMLElement>('[role="main"] a[href], [role="main"] button')].filter(
         el => el.checkVisibility(),

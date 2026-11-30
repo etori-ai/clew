@@ -650,8 +650,10 @@ test.describe('the answer under Hem’s line', () => {
     const card = answerCard(page, 'Vem är på plats?');
     await expect(card.getByRole('log')).toContainText('Tio personer är på plats i dag.');
     const corner = page.getByRole('button', { name: 'Fråga AI: gå till frågefältet', exact: true });
-    await expect(corner).toHaveCount(1);
-    await card.getByRole('button', { name: 'Stäng' }).focus();
+    await hemLine(page).scrollIntoViewIfNeeded();
+    await expect(corner).toHaveCount(0);
+    await needs(page).scrollIntoViewIfNeeded();
+    await expect(corner).toBeVisible();
     await corner.focus();
     await page.keyboard.press('Enter');
     await expect(hemLine(page)).toBeFocused();

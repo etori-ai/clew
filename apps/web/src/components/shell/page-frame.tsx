@@ -84,6 +84,8 @@ export type PageAsk = AskAbout | { none: 'administration' | 'assistant' | 'no-pa
 /** A page with the assistant's pane (D141 rules 2 to 4, D138 items 3 and 4). */
 export interface AskAbout {
   subject: PageSubject | null;
+  /** A contextual alternative to the page's own new question. Only offered with a subject and a configured model. */
+  alongsideNewQuestion?: string;
   /** Hears each finished turn in the pane: the page makes ready what an answer prepared (Kalender, D140). */
   onAnswer?: ((response: ConversationResponse) => void) | undefined;
   /** What the page draws under an answer that prepared one of its decisions (Kalender's "Använd tiden"). */
@@ -318,7 +320,7 @@ export function PageFrame(props: PageFrameProps) {
  * name and its tooltip: the words beside the mark took a row of their own under the title on every page (Kalender's
  * head grew from three rows to four), and the mark fits the title's own line at 320 px.
  */
-const doorShape = (mobile: boolean) => (mobile ? { isIconOnly: true, tooltip: 'Fråga AI' } : {});
+const doorShape = (mobile: boolean, label = 'Fråga AI') => (mobile ? { isIconOnly: true, tooltip: label } : {});
 
 /** A page with no subject (D141 rule 1): "Fråga AI" on its title's line starts a new question there. */
 function PageWithoutSubject(frame: Omit<PageFrameProps, 'ask'>) {
@@ -377,7 +379,7 @@ function AskingFrame({ about, ...frame }: Omit<PageFrameProps, 'ask'> & { about:
   const returnFocus = useReturnFocusToCorner();
   const { subject } = about;
   const talk = usePageConversation(subject, { onAnswer: response => about.onAnswer?.(response) });
-  const open = model && !mobile && asksBeside(search) && !frame.end;
+  const open = model && (!about.alongsideNewQuestion || !!subject) && !mobile && asksBeside(search) && !frame.end;
   // Who changed the pane last: the person's press (the box takes the focus), ✕ or Esc (the focus goes back to the
   // corner's button), or nobody here (the address: nothing moves).
   const by = useRef<'press' | 'close' | null>(null);
@@ -395,16 +397,22 @@ function AskingFrame({ about, ...frame }: Omit<PageFrameProps, 'ask'> & { about:
   };
   // "Fråga AI" at the end of the title's line (the product owner, 2026-11-20): drawn only where no box stands on the
   // page. The shell's corner draws none on a page with a frame; Hem (`plain`) has its own line and keeps the corner's.
-  const door: CornerDoor = !model ? 'question' : open || frame.end || !subject ? 'hidden' : 'pane';
+  const door: CornerDoor = !model
+    ? about.alongsideNewQuestion
+      ? 'hidden'
+      : 'question'
+    : open || frame.end || !subject
+      ? 'hidden'
+      : 'pane';
   useCornerDoor(frame.plain ? door : 'hidden', press);
   const lineDoor = useRef<HTMLButtonElement>(null);
   const onLine = frame.plain ? undefined : door === 'pane' ? (
     <Button
       ref={lineDoor}
       variant="ai"
-      label="Fråga AI"
+      label={about.alongsideNewQuestion ?? 'Fråga AI'}
       icon={<Icon icon={SparklesIcon} color="inherit" />}
-      {...doorShape(mobile)}
+      {...doorShape(mobile, about.alongsideNewQuestion)}
       onClick={press}
     />
   ) : door === 'question' ? (

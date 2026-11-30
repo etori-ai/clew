@@ -222,7 +222,7 @@ export function Composer({
       ? (aboutPlaceholder ?? 'Skriv till assistenten')
       : place === 'pane'
         ? (aboutPlaceholder ?? 'Fråga assistenten')
-        : 'Fråga något eller be assistenten göra det åt dig';
+        : 'Skriv din fråga';
   const pane = place === 'pane';
   const plain = talk.value.replace(/@\[[^\]]+\]/g, '').trim();
   const announced = useAddedAnnouncement(talk.chips);
