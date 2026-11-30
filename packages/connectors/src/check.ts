@@ -950,6 +950,23 @@ export async function checkConnector(options: CheckOptions): Promise<
         'Ärenden',
         `Genomgången föreslår ${counts.join(' och ')}. ${same ? 'Två genomgångar gav samma ärenden.' : 'Två genomgångar gav olika ärenden.'}`,
       );
+    // A connector whose person links an account (D151) is scanned with that account's token. The check has none, so
+    // the refusal the protocol asks for is the expected answer to the two scans below as to the ones above, and what
+    // they would have shown is not proven here.
+    const withoutAccount = (error: unknown, who: string, sv: string) => {
+      if (!(manifest.linkedAccount && error instanceof CapabilityError && error.code === 'authorization-required'))
+        return false;
+      warn(
+        `scan ${who}: refused without a linked account, as such a connector should; the scan is not verified by this check`,
+      );
+      item(
+        'warn',
+        'surfaces',
+        'Ärenden',
+        `Genomgången nekas för ${sv} utan personens kopplade konto, som väntat. Den är inte prövad.`,
+      );
+      return true;
+    };
     // D135: a person with two assignments, for a connector that says it takes them. The source must take the field, and
     // a card that names a unit names one of the person's own; whether it keeps the roles apart, no unit of an
     // installation can show here. A connector that does not say so is never sent the field.
@@ -974,15 +991,17 @@ export async function checkConnector(options: CheckOptions): Promise<
           item('ok', 'surfaces', 'Ärenden', 'En person med två placeringar får sina ärenden utan fel.');
         }
       } catch (error) {
-        fail(`scan with two assignments: ${(error as Error).message}`);
-        item(
-          'fail',
-          'surfaces',
-          'Ärenden',
-          'Genomgången misslyckades för en person med två placeringar.',
-          undefined,
-          (error as Error).message,
-        );
+        if (!withoutAccount(error, 'with two assignments', 'en person med två placeringar')) {
+          fail(`scan with two assignments: ${(error as Error).message}`);
+          item(
+            'fail',
+            'surfaces',
+            'Ärenden',
+            'Genomgången misslyckades för en person med två placeringar.',
+            undefined,
+            (error as Error).message,
+          );
+        }
       }
     // D149: a manager who is employed on one unit and leads another, for every connector with a scan: what a person
     // leads is the actor's `leads`, and `role` with `unitId` says nothing of it. A card that names a unit names one of
@@ -1037,15 +1056,23 @@ export async function checkConnector(options: CheckOptions): Promise<
         );
       }
     } catch (error) {
-      fail(`scan as a manager who leads another unit: ${(error as Error).message}`);
-      item(
-        'fail',
-        'surfaces',
-        'Ärenden',
-        'Genomgången misslyckades för en chef som leder en annan enhet än den där personen är anställd.',
-        undefined,
-        (error as Error).message,
-      );
+      if (
+        !withoutAccount(
+          error,
+          'as a manager who leads another unit',
+          'en chef som leder en annan enhet än den där personen är anställd',
+        )
+      ) {
+        fail(`scan as a manager who leads another unit: ${(error as Error).message}`);
+        item(
+          'fail',
+          'surfaces',
+          'Ärenden',
+          'Genomgången misslyckades för en chef som leder en annan enhet än den där personen är anställd.',
+          undefined,
+          (error as Error).message,
+        );
+      }
     }
   }
   // The shared header (D88): asked as both roles; the answer must be in the protocol's shape, or the holder's `denied`
