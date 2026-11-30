@@ -17,7 +17,7 @@ import { calendarEntryHref } from '../panel-address';
 import { useShownForTheWayBack } from '../way-back';
 import { Shell, shortQuery } from '../components/shell/shell';
 import { placeOfRead, useNav, type NavCurrent } from '../components/shell/nav';
-import { DeclaredView } from '../components/views/view';
+import { Controls, DeclaredView, hasFacts } from '../components/views/view';
 import { PanelBody, answersWithRowsOf } from '../components/views/panel';
 import { useView, useViewInput, viewSubject } from '../components/views/view-read';
 import { PageFrame, WayBack } from '../components/shell/page-frame';
@@ -245,7 +245,11 @@ export function ToolPage({ user, admin = false }: { user: SessionUser; admin?: b
         views,
         search: read.search,
       });
-    const part = (which: 'facts' | 'body') => (
+    // A record's key figures stand under the title across the page, where four fit on one line (D130 item 9).
+    const figures = split && spec.kind === 'record' && !!spec.metrics && !main.isLoading && !!thing.output;
+    // A record's own choice (D156): which of the reader's units it is about. Only the choice, never a text box.
+    const choice = spec.kind === 'record' && spec.input?.filter ? { filter: spec.input.filter } : undefined;
+    const part = (which: 'facts' | 'body' | 'figures') => (
       <DeclaredView
         view={spec}
         output={thing.output}
@@ -255,6 +259,7 @@ export function ToolPage({ user, admin = false }: { user: SessionUser; admin?: b
         tableQuery={tableQuery}
         hrefFor={hrefFor}
         part={which}
+        figuresApart={figures}
       />
     );
     // A record with more than its facts reads in the column with the facts beside it (above it where the window is
@@ -281,11 +286,33 @@ export function ToolPage({ user, admin = false }: { user: SessionUser; admin?: b
           // The actions about this record the reader may take (D137 item 2); the assistant is asked from the corner
           // (D138 item 1), never from here.
           actions={<RecordActions read={capability} input={thing.input} name={name} />}
-          below={banner || undefined}
+          below={
+            banner || figures || choice ? (
+              <VStack gap={4}>
+                {banner}
+                {/* A record's choice (D156) stands under its title, over the key figures it changes. It rewrites the
+                    address in place, as a register's does, so one step back leaves the page. */}
+                {choice && (
+                  <Controls
+                    controls={choice}
+                    input={thing.input}
+                    output={thing.output}
+                    onInput={next => viewInput.onInput(next, spec)}
+                    isLoading={main.isLoading}
+                  />
+                )}
+                {figures && part('figures')}
+              </VStack>
+            ) : undefined
+          }
           label={title || 'Vyn'}
           scrollTabStop
+          // A record with a body scrolls as one page with or without facts: the choice on the page must not change
+          // what scrolls.
+          read={split}
+          // No panel for a record whose answer has no fact: it would say only that there is nothing to show.
           facts={
-            split ? (
+            split && (main.isLoading || (spec.kind === 'record' && hasFacts(spec, thing.output))) ? (
               <VStack gap={4}>
                 <Heading level={3} accessibilityLevel={2}>
                   Uppgifter

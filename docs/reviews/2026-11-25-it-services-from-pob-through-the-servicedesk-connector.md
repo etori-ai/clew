@@ -616,6 +616,46 @@ Read the same way, and then through the connector from the development stack.
   Borgström asked for the entry, so an administrator may now move a view of the menu to the row, at most three in an
   installation ([D152](../decisions/D152-an-administrator-may-move-a-view-of-the-menu-to-the-row-under-the-header.md)).
   Which of the service desk's pages stands there is the installation's choice; nothing in the connector asks for it.
+- **Ending and moving are orders to the desk (2026-11-30).** Oliver Borgström asked for the services of people who
+  have left or changed unit to be seen on the unit, and to be ended or moved to another cost centre from there. Asked
+  how, he chose: an order to the desk as a case, never a change of an agreement from Clew; the manager of the unit that
+  pays may ask for a move; and nothing is written to a POB before the desk has said how. So "Ending services nobody
+  holds any longer" and "Moving a person's services to their new unit" above are superseded where they differ: both are
+  actions about one person's services on one unit (`servicedesk.holder`, opened from that person's row of
+  "IT-kostnader per person"), the write is one case found again by a reference, no item or agreement is updated, and
+  the paying manager orders the move. D151 item 7 is amended to say so.
+- **What POB can and cannot tell (2026-11-30).** A person who has left is marked on their record, and their running
+  agreements stay on the cost centre: in three cost centres read, 0, 1 and 2 people were so marked with running
+  agreements. Whether a person has moved was first taken as something POB cannot tell: the cost centre on a person's
+  record was empty on every record read, the agreements carry no organisation, and the organisation on a person's
+  record carries no cost centre (72 people over five cost centres). That looked at cost centres only. Oliver Borgström
+  asked whether POB does not show it anyway, and it does: the organisation on a person's record has the number the
+  unit has in the directory. Of 116 people with running services on six units, POB had 80 on that unit, 29 on another
+  unit of the directory and 7 on none it knows; where the directory knew the person too, the two agreed for 99 of 104.
+  So the connector marks a person as belonging to another unit from POB and the unit Clew signed, with no read of
+  Clew's core: the installation states which of POB's organisations are which unit, the person's row and page say
+  "Hör till <organisationen> enligt IT-servicedesken", the key figure is "Slutat eller bytt enhet", and an order to
+  move names the organisation to the desk. The organisation on a person's record carries its number and, on most
+  records, its name.
+- **POB's API as it describes itself.** `PUT /case` creates a case and `POST /sla` changes an agreement; a case has a
+  field for an external case id and references to an agreement and an item. Which case type, category and group an
+  order takes, whether the key may create cases, and whether a list can be filtered on the reference field are not
+  known: orders are built against a made-up POB, are off by default, and have never been sent to a real one.
+- **The page looks more like the prototype's (2026-11-30).** Four key figures stand directly under the title, across
+  the page: the price for a month (a twelfth of the year's), for a year, how many services for how many people, and
+  what is still paid for people who have left. A source's key figures are drawn with the tile every key figure in Clew
+  has. The price by type of service is the prototype's list of bars, a row a type with how many services it is and
+  its price in words, with no chart and no table under it. What the prototype has and the closed catalogue of views does not give: a list of people with a button on the
+  unit's page, a row of a record's table that opens something, and two columns of cards. Those need a decision that
+  opens the catalogue (D100).
+- **The figure leads to what it counts (2026-11-30).** The way to act was four pages: the costs, a menu, everyone on
+  the cost centre, and one person. Oliver Borgström asked why the page that says something needs him does not lead
+  there. The key figure "Slutat eller bytt enhet" is now a link to a page of exactly those services, a row a service
+  with who it is registered to and whether they have left or belong elsewhere, and a row opens that person's services,
+  where the order is placed for all of them at once. A source's key figure may lead to a read of its own connector
+  ([D157](../decisions/D157-a-sources-key-figure-may-lead-to-the-read-that-lists-what-it-counts.md)), and the page may
+  be narrowed to one cost centre by a choice under its title
+  ([D156](../decisions/D156-a-views-choice-may-take-its-options-from-the-answer-and-a-record-may-have-one.md)).
 - **A page of services shows what is read (2026-11-30).** The first time a manager of three units opened
   "IT-kostnader" after the caches were cold, the page said that the desk did not answer: three cost centres read one
   at a time took longer than the seven seconds a page has. Oliver Borgström chose that the page shows the units that

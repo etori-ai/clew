@@ -439,6 +439,10 @@ const invoiced = {
   },
 };
 
+/** What a count of services with nobody registered is followed by, so the cell reads "2 utan registrerad person". */
+const withoutPerson = { one: 'utan registrerad person', other: 'utan registrerad person' };
+/** The word a row of "per person" carries for the person's record on a unit: the connector's own, and opaque. */
+const holderRef = { type: 'string', pattern: '^holder:servicedesk:[0-9a-f]{24}$', maxLength: 60 };
 /** Key figures and a series as Clew's published view schemas define them; validated at the protocol boundary. */
 const metrics = { type: 'array', maxItems: 12, items: { type: 'object' } };
 const series = { type: 'object' };
@@ -475,11 +479,27 @@ const mine = {
   },
 };
 
-/** One of the units the caller is manager of, by its id; left out, every one of them. */
+/**
+ * One of the units the caller is manager of, by its id; left out, every one of them. And one of their cost centres,
+ * by its responsibility number; left out, every one of the units asked for.
+ */
 const unitInput = object(
-  { unit: { type: 'string', minLength: 1, maxLength: 256, description: 'En av enheterna du är chef för.' } },
+  {
+    unit: { type: 'string', minLength: 1, maxLength: 256, description: 'En av enheterna du är chef för.' },
+    account: { type: 'string', pattern: '^[0-9]{1,20}$', description: 'Ett av enheternas kostnadsställen.' },
+  },
   [],
 );
+/** The cost centres a page of costs can be narrowed to, as its answer carries them for the page's choice (D156). */
+const choices = {
+  type: 'array',
+  maxItems: 50,
+  items: object({ value: { type: 'string', maxLength: 20 }, label: text(120) }, ['value', 'label']),
+};
+/** The choice itself: which cost centre, or all of them. Drawn only when the answer carries two or more. */
+const accountFilter = {
+  filter: { key: 'account', label: 'Kostnadsställe', all: 'Alla kostnadsställen', optionsFrom: 'choices' },
+};
 
 // What the units the caller is manager of pay for, as one page: the tool "IT-kostnader", a record with the key figures
 // first (the price for a year, how many services, how many with nobody registered, how many people), then the price by
@@ -494,7 +514,7 @@ const costs = {
   title: 'IT-kostnader',
   menu: { label: 'IT-kostnader', icon: 'chart' },
   description:
-    'IT-tjänsterna på kostnadsställena för enheterna du är chef för: pris per år, antal, fördelning per typ av tjänst och en rad per tjänst.',
+    'Vad enheterna du är chef för betalar för IT-tjänster: pris per år, antal och fördelning efter typ av tjänst.',
   model: false,
   scope: { roles: ['manager'] },
   input: unitInput,
@@ -503,8 +523,9 @@ const costs = {
       title: text(200),
       units: text(400),
       pending: text(400),
-      accounts: text(400),
-      note: text(400),
+      noAccount: text(400),
+      excluded: text(200),
+      choices,
       metrics,
       series,
       rows: {
@@ -521,34 +542,42 @@ const costs = {
             account: text(40),
             unitName: text(200),
           },
-          ['ref', 'model', 'count', 'unassigned'],
+          ['ref', 'model', 'count'],
         ),
       },
     },
-    ['title', 'units', 'accounts', 'metrics', 'series', 'rows'],
+    ['title', 'metrics', 'series', 'rows'],
   ),
   view: {
     kind: 'record',
     title: 'title',
+    // The facts are what the title and the rows do not say: which units, where there are several, and what the page is
+    // not over. A page over one unit with every price for a year has none, and no panel of facts.
     fields: [
       { key: 'units', label: 'Enheter' },
       { key: 'pending', label: 'Hämtas fortfarande' },
-      { key: 'accounts', label: 'Kostnadsställen' },
-      { key: 'note', label: 'Anmärkning' },
+      { key: 'noAccount', label: 'Saknar kostnadsställe' },
+      { key: 'excluded', label: 'Inte medräknat' },
     ],
+    // The page can be narrowed to one cost centre, chosen under its title.
+    input: accountFilter,
     metrics: 'metrics',
     series: 'series',
     items: {
       rows: 'rows',
       title: 'model',
+      // Four columns, so the table fits beside the facts without scrolling sideways: a service with its type under
+      // it, how many with how many of them have nobody registered, the price, and the cost centre with its unit.
       fields: [
         { key: 'model', label: 'Tjänst' },
-        { key: 'kind', label: 'Typ' },
+        { key: 'kind', label: 'Typ', beside: true },
         { key: 'count', label: 'Antal', format: 'number' },
-        { key: 'unassigned', label: 'Utan registrerad person', format: 'number' },
+        // Under the count in a table; where a row is drawn as a list the label stands before it: "Varav 2 utan
+        // registrerad person".
+        { key: 'unassigned', label: 'Varav', format: 'number', unit: withoutPerson, beside: true },
         { key: 'cost', label: 'Pris per år', ...money },
         { key: 'account', label: 'Kostnadsställe' },
-        { key: 'unitName', label: 'Enhet' },
+        { key: 'unitName', label: 'Enhet', beside: true },
       ],
     },
   },
@@ -563,8 +592,7 @@ const costsByUnit = {
   kind: 'read',
   title: 'IT-kostnader per enhet',
   menu: { label: 'IT-kostnader per enhet', icon: 'chart' },
-  description:
-    'IT-tjänsterna på kostnadsställena för enheterna du är chef för, en rad per enhet: antal, hur många som saknar registrerad person och servicedeskens pris per år.',
+  description: 'Vad varje enhet du är chef för betalar för IT-tjänster: antal och pris per år.',
   model: false,
   scope: { roles: ['manager'] },
   input: empty,
@@ -581,6 +609,7 @@ const costsByUnit = {
           count: { type: 'integer', minimum: 0 },
           unassigned: { type: 'integer', minimum: 0 },
           cost: { type: 'number', minimum: 0 },
+          excluded: text(200),
           status: text(200),
         },
         ['ref', 'name'],
@@ -595,13 +624,17 @@ const costsByUnit = {
     noun: { one: 'rad', other: 'rader' },
     empty: 'Du är inte chef för någon enhet med IT-tjänster.',
     open: { capability: 'servicedesk.costs', title: 'IT-kostnader', params: { unit: 'unit' } },
+    // Four columns. A unit without figures says why under its name (still being read, no cost centre, more services
+    // than can be shown); how many services have nobody registered stands under the count, and what a price leaves
+    // out under the price, each only on the rows that have it.
     fields: [
       { key: 'name', label: 'Enhet' },
+      { key: 'status', label: 'Läge', beside: true },
       { key: 'account', label: 'Kostnadsställe' },
       { key: 'count', label: 'Tjänster', format: 'number' },
-      { key: 'unassigned', label: 'Utan registrerad person', format: 'number' },
+      { key: 'unassigned', label: 'Varav', format: 'number', unit: withoutPerson, beside: true },
       { key: 'cost', label: 'Pris per år', ...money },
-      { key: 'status', label: 'Anmärkning' },
+      { key: 'excluded', label: 'Inte medräknat', beside: true },
     ],
   },
 };
@@ -617,11 +650,12 @@ const costsByPerson = {
   title: 'IT-kostnader per person',
   menu: { label: 'IT-kostnader per person', icon: 'people' },
   description:
-    'IT-tjänsterna på kostnadsställena för enheterna du är chef för, per person de är registrerade på: antal och pris per år. Även personer som inte längre hör till enheten.',
+    'Vad enheterna du är chef för betalar för IT-tjänster, per person de är registrerade på. Även personer som har slutat eller bytt enhet.',
   model: false,
   scope: { roles: ['manager'] },
   input: unitInput,
   output: object({
+    choices,
     rows: {
       type: 'array',
       maxItems: 1000,
@@ -632,8 +666,11 @@ const costsByPerson = {
           person: userName,
           count: { type: 'integer', minimum: 0 },
           cost: { type: 'number', minimum: 0 },
+          excluded: text(200),
           status: text(200),
           unitName: text(200),
+          unit: text(200),
+          holder: holderRef,
         },
         ['ref', 'name'],
       ),
@@ -644,19 +681,237 @@ const costsByPerson = {
     title: 'name',
     ref: 'ref',
     subject: { entity: 'person', key: 'person' },
+    // The row's own read: the services registered to that person on that unit, where a manager orders them ended or
+    // moved. The person is named by an opaque word of the connector's, never by an account, so no address carries one.
+    open: {
+      capability: 'servicedesk.holder',
+      title: 'IT-tjänster på enheten',
+      params: { unit: 'unit', holder: 'holder' },
+    },
+    input: accountFilter,
     noun: { one: 'rad', other: 'rader' },
     empty: 'Inga IT-tjänster finns på enhetens kostnadsställe.',
     fields: [
       { key: 'name', label: 'Registrerad på' },
       { key: 'count', label: 'Tjänster', format: 'number' },
       { key: 'cost', label: 'Pris per år', ...money },
-      { key: 'status', label: 'Anmärkning' },
+      // Under the price in a table, the services its sum leaves out.
+      { key: 'excluded', label: 'Inte medräknat', beside: true },
+      // Whether the person has left or belongs to another unit and what is ordered, under the label the list of
+      // services to act on has for the same words.
+      { key: 'status', label: 'Läge' },
       { key: 'unitName', label: 'Enhet' },
     ],
   },
 };
+// The services a manager has reason to act on, as a page: every service on the cost centres of the units the caller is
+// manager of whose person the desk no longer has, or has in another unit. A row a service, sorted by the person, so a
+// manager sees at once what is still paid for and for whom; the row opens that person's services on the unit, where
+// the order is placed for all of them at once. The key figure "Slutat eller bytt enhet" of "IT-kostnader" leads here.
+const attention = {
+  name: 'servicedesk.attention',
+  kind: 'read',
+  title: 'IT-tjänster där personen har slutat eller bytt enhet',
+  menu: { label: 'Slutat eller bytt enhet', icon: 'people' },
+  description:
+    'IT-tjänsterna på kostnadsställena för enheterna du är chef för som står på en person som har slutat eller hör till en annan enhet: tjänst, vem, läge och pris per år.',
+  model: false,
+  scope: { roles: ['manager'] },
+  input: unitInput,
+  output: object({
+    choices,
+    rows: {
+      type: 'array',
+      maxItems: 1000,
+      items: object(
+        {
+          ref: { type: 'string', maxLength: 200 },
+          model: text(120),
+          kind: text(80),
+          name: text(200),
+          status: text(200),
+          cost: { type: 'number', minimum: 0 },
+          account: text(40),
+          unitName: text(200),
+          unit: text(200),
+          holder: holderRef,
+        },
+        ['ref', 'model'],
+      ),
+    },
+  }),
+  view: {
+    kind: 'table',
+    title: 'model',
+    ref: 'ref',
+    open: {
+      capability: 'servicedesk.holder',
+      title: 'IT-tjänster på enheten',
+      params: { unit: 'unit', holder: 'holder' },
+    },
+    input: accountFilter,
+    noun: { one: 'tjänst', other: 'tjänster' },
+    empty: 'Ingen som har slutat eller bytt enhet har tjänster kvar här.',
+    fields: [
+      { key: 'model', label: 'Tjänst' },
+      { key: 'kind', label: 'Typ', beside: true },
+      { key: 'name', label: 'Registrerad på' },
+      { key: 'status', label: 'Läge' },
+      { key: 'cost', label: 'Pris per år', ...money },
+      { key: 'account', label: 'Kostnadsställe' },
+      { key: 'unitName', label: 'Enhet', beside: true },
+    ],
+  },
+};
+/** One person's services on one unit: the unit by its id, the person by the word a row of "per person" carries. */
+const holderInput = object(
+  {
+    unit: { type: 'string', minLength: 1, maxLength: 200, description: 'Enheten, en av dem du är chef för.' },
+    holder: { ...holderRef, description: 'Personen, som raden i IT-kostnader per person anger den.' },
+  },
+  ['unit', 'holder'],
+);
+// The services registered to one person on the cost centres of one unit the caller is manager of (D151 item 7), as a
+// page: who they are registered to, whether that person has left or belongs to another unit, what they cost, each
+// service, and what has been ordered for them. Its heading names the unit and how many services, never the person: an
+// action started from here becomes a work item that carries the heading, and no card names a person (D151 item 10).
+// The facts are what the heading and the rows do not say; what a manager can do stands as the page's actions.
+const holder = {
+  name: 'servicedesk.holder',
+  kind: 'read',
+  title: 'IT-tjänster på enheten',
+  description:
+    'IT-tjänsterna på en enhets kostnadsställe som är registrerade på en viss person: vem, om personen har slutat eller bytt enhet, pris per år och vad som är beställt.',
+  model: false,
+  scope: { roles: ['manager'] },
+  input: holderInput,
+  output: object(
+    {
+      title: text(200),
+      person: text(200),
+      status: text(200),
+      ordered: text(400),
+      excluded: text(200),
+      metrics,
+      rows: {
+        type: 'array',
+        maxItems: 500,
+        items: object(
+          {
+            ref: { type: 'string', maxLength: 200 },
+            model: text(120),
+            kind: text(80),
+            since: { type: 'string', format: 'date' },
+            cost: { type: 'number', minimum: 0 },
+            account: text(40),
+            ordered: text(200),
+          },
+          ['ref', 'model'],
+        ),
+      },
+    },
+    ['title', 'person', 'metrics', 'rows'],
+  ),
+  view: {
+    kind: 'record',
+    title: 'title',
+    fields: [
+      { key: 'person', label: 'Registrerad på' },
+      { key: 'status', label: 'Läge' },
+      { key: 'ordered', label: 'Beställt' },
+      { key: 'excluded', label: 'Inte medräknat' },
+    ],
+    metrics: 'metrics',
+    items: {
+      rows: 'rows',
+      title: 'model',
+      fields: [
+        { key: 'model', label: 'Tjänst' },
+        { key: 'kind', label: 'Typ', beside: true },
+        { key: 'since', label: 'Sedan', format: 'date' },
+        { key: 'cost', label: 'Pris per år', ...money },
+        { key: 'account', label: 'Kostnadsställe' },
+        { key: 'ordered', label: 'Beställt' },
+      ],
+    },
+  },
+};
+/** What an order about those services takes: the page's own input, and for a move what the manager adds. */
+const moveInput = object(
+  {
+    ...holderInput.properties,
+    note: { type: 'string', maxLength: 1000, description: 'Ett meddelande till IT-servicedesken.' },
+  },
+  ['unit', 'holder'],
+);
+// An order to the desk to end the services of a person the desk no longer has (D151 item 7): an action about the
+// record `servicedesk.holder`, so it stands on that page and Clew fills the unit and the person from it. The desk is
+// asked to end them; nothing is ended here, and the receipt says ordered, with the desk's case number.
+const endServices = {
+  name: 'servicedesk.endServices',
+  kind: 'execute',
+  title: 'Säg upp tjänsterna',
+  description:
+    'Beställer hos IT-servicedesken att tjänsterna på enhetens kostnadsställe sägs upp, för en person som inte längre finns kvar hos servicedesken. Servicedesken avslutar dem; inget avslutas direkt.',
+  model: false,
+  scope: { roles: ['manager'] },
+  about: { record: 'servicedesk.holder', params: { unit: 'unit', holder: 'holder' } },
+  execution: deduplicated,
+  input: holderInput,
+  output: executeResult,
+  effect: 'servicedesk.endServicesEffect',
+};
+const endServicesEffect = {
+  name: 'servicedesk.endServicesEffect',
+  kind: 'read',
+  title: 'Det här händer när tjänsterna sägs upp',
+  description: 'Vad en uppsägning beställer hos IT-servicedesken, utan att något skickas.',
+  model: false,
+  scope: { roles: ['manager'] },
+  input: holderInput,
+  output: effectOutput,
+};
+// An order to the desk to move the services of a person who no longer belongs to the unit to the cost centre the person
+// belongs to now. The manager of the unit that pays asks; where the person belongs is the desk's to find, and the
+// manager may say what they know.
+const moveServices = {
+  name: 'servicedesk.moveServices',
+  kind: 'execute',
+  title: 'Begär byte av kostnadsställe',
+  description:
+    'Beställer hos IT-servicedesken att tjänsterna flyttas till det kostnadsställe personen hör till nu, när personen har bytt enhet. Servicedesken gör flytten; inget flyttas direkt.',
+  model: false,
+  scope: { roles: ['manager'] },
+  about: { record: 'servicedesk.holder', params: { unit: 'unit', holder: 'holder' } },
+  execution: deduplicated,
+  input: moveInput,
+  output: executeResult,
+  asks: [{ kind: 'long-text', property: 'note', label: 'Meddelande till IT-servicedesken', required: false }],
+  effect: 'servicedesk.moveServicesEffect',
+};
+const moveServicesEffect = {
+  name: 'servicedesk.moveServicesEffect',
+  kind: 'read',
+  title: 'Det här händer när byte av kostnadsställe begärs',
+  description: 'Vad en begäran om byte av kostnadsställe beställer hos IT-servicedesken, utan att något skickas.',
+  model: false,
+  scope: { roles: ['manager'] },
+  input: moveInput,
+  output: effectOutput,
+};
 /** What only a desk that invoices its services answers; declared when the desk names them in `supports`. */
-const invoicedOnly = [mine, costs, costsByUnit, costsByPerson];
+const invoicedOnly = [
+  mine,
+  costs,
+  costsByUnit,
+  costsByPerson,
+  attention,
+  holder,
+  endServices,
+  endServicesEffect,
+  moveServices,
+  moveServicesEffect,
+];
 
 /**
  * The manifest of a connector over a given desk. `supports` names the capabilities the desk stands behind (every one,

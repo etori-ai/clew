@@ -86,6 +86,8 @@ const NAMES: Record<string, [string, string]> = {
   'c-hillevi': ['Hillevi', 'Berg'],
   'c-xanna': ['Xanna', 'Ek'],
   'c-gone': ['Gunnar', 'Holm'],
+  'c-moved': ['Maria', 'Sund'],
+  'c-noorg': ['Nils', 'Ek'],
 };
 const customerRef = (id: string) => ({
   Type: 'Customer',
@@ -160,7 +162,10 @@ function madeUpPob({
   status = 200,
   ignoreFilter = false,
   slow,
+  cases = [],
 }: {
+  /** The cases POB holds; one made by `PUT /case` joins them with the next number. */
+  cases?: Envelope[];
   /** One question POB takes its time with: the filter as it is asked, and how long. */
   slow?: { filter: string; ms: number };
   agreements?: Envelope[];
@@ -181,6 +186,12 @@ function madeUpPob({
     });
     if (status !== 200) return new Response('no', { status });
     if (slow && filter === slow.filter) await new Promise(resolve => setTimeout(resolve, slow.ms));
+    if (url.pathname.endsWith('/case') && init?.method === 'PUT') {
+      const made = JSON.parse(String(init.body)) as Envelope & { Memo?: unknown };
+      const filed = { ...made, Data: { ...made.Data, Id: String(5001 + cases.length) } };
+      cases.push(filed);
+      return Response.json(filed);
+    }
     // Several conditions on the one field are "any of them", as POB reads them.
     const conditions = filter.split(',').map(condition => condition.split('='));
     const field = conditions[0]?.[0];
@@ -194,6 +205,7 @@ function madeUpPob({
           : values.includes(String(c.Data.Id)),
       );
     if (url.pathname.endsWith('/configurationitem')) rows = items.filter(i => values.includes(String(i.Data.Id)));
+    if (url.pathname.endsWith('/case')) rows = cases.filter(c => values.includes(String(c.Data[field ?? ''])));
     if (url.pathname.endsWith('/sla'))
       rows = agreements.filter(a => {
         if (ignoreFilter) return true;
@@ -204,7 +216,7 @@ function madeUpPob({
       });
     return Response.json(rows.slice(0, limit));
   };
-  return { fetch, calls };
+  return { fetch, calls, cases };
 }
 
 type Rows = { rows: Record<string, unknown>[] };
@@ -214,8 +226,21 @@ type Page = Rows & {
   units?: string;
   pending?: string;
   accounts?: string;
+  noAccount?: string;
+  excluded?: string;
+  person?: string;
+  status?: string;
+  ordered?: string;
   note?: string;
-  metrics: { id: string; label: string; value: number; unit: string; period: string }[];
+  metrics: {
+    id: string;
+    label: string;
+    value: number;
+    unit: string;
+    period: string;
+    tone?: string;
+    comparison?: string;
+  }[];
   series?: { period: string; categories: string[]; series: { values: number[] }[] };
 };
 const figures = (page: Page) => Object.fromEntries(page.metrics.map(m => [m.id, m.value]));
@@ -227,7 +252,13 @@ function stack({
   api = {},
   connector = {},
   unitAccounts = { 'unit-skola': [COST_CENTRE] },
+  orders = 'off',
+  unitOrganisations = {},
 }: {
+  /** A unit's id to the numbers of the organisations POB has its people in. */
+  unitOrganisations?: Record<string, string[]>;
+  /** Whether a manager may order the desk to end or move services: off, walked without sending, or sent. */
+  orders?: 'off' | 'dry' | 'send';
   unitAccounts?: Record<string, string[]>;
   pob?: ReturnType<typeof madeUpPob>;
   api?: Partial<Parameters<typeof createPobServices>[0]>;
@@ -245,7 +276,7 @@ function stack({
     jwks: testJwks,
     secret,
     clock: () => new Date(at),
-    desk: pobDesk({ api: services, unitAccounts, now: () => at }),
+    desk: pobDesk({ api: services, unitAccounts, unitOrganisations, orders, now: () => at }),
     identity: { issuer, jwks: idp.jwks },
     ...connector,
   });
@@ -270,7 +301,28 @@ function stack({
     registry.run<Page>(who, 'servicedesk.costs', unit ? { unit } : {}, as(who.userName!));
   const costsByPerson = (who: Actor, unit?: string) =>
     registry.run<Rows>(who, 'servicedesk.costsByPerson', unit ? { unit } : {}, as(who.userName!));
-  return { registry, service, pob, held, summary, mine, overview, costs, costsByPerson };
+  /** One person's services on a unit, by the word their row of "per person" carries. */
+  const holder = (who: Actor, input: Record<string, unknown>) =>
+    registry.run<Page>(who, 'servicedesk.holder', input, as(who.userName!));
+  /** An order about them, as Clew dispatches an approved decision: the capability, its input and the operation's id. */
+  const order = (
+    who: Actor,
+    name: 'endServices' | 'moveServices',
+    input: Record<string, unknown>,
+    operationId?: string,
+  ) =>
+    registry.run<{ headline: string; rows: Record<string, unknown>[] }>(who, 'servicedesk.' + name, input, {
+      ...as(who.userName!),
+      ...(operationId ? { operationId } : {}),
+    });
+  const effect = (who: Actor, name: 'endServices' | 'moveServices', input: Record<string, unknown>) =>
+    registry.run<{ rows: { label: string; detail?: string }[] }>(
+      who,
+      `servicedesk.${name}Effect`,
+      input,
+      as(who.userName!),
+    );
+  return { registry, service, pob, held, summary, mine, overview, costs, costsByPerson, holder, order, effect };
 }
 
 const UNAVAILABLE = 'IT-servicedesken svarar inte just nu.';
@@ -287,6 +339,8 @@ describe('the service desk over POB', () => {
       'servicedesk.costs',
       'servicedesk.costsByUnit',
       'servicedesk.costsByPerson',
+      'servicedesk.attention',
+      'servicedesk.holder',
     ]);
     // A manager of several units is answered for each of them (D135).
     expect(manifest.assignments).toBe(true);
@@ -300,13 +354,18 @@ describe('the service desk over POB', () => {
       'IT-kostnader',
       'IT-kostnader per enhet',
       'IT-kostnader per person',
+      'IT-tjänster där personen har slutat eller bytt enhet',
+      'IT-tjänster på enheten',
     ]);
-    // The four pages open without input, so an administrator can put them under Verktyg.
+    // The five pages open without input, so an administrator can put them under Verktyg; one person's services on a
+    // unit are opened from a row and are no tool.
     expect(manifest.capabilities.slice(2).map(c => c.menu?.label)).toEqual([
       'Mina IT-tjänster',
       'IT-kostnader',
       'IT-kostnader per enhet',
       'IT-kostnader per person',
+      'Slutat eller bytt enhet',
+      undefined,
     ]);
   });
 
@@ -550,27 +609,36 @@ describe('the service desk’s pages over POB', () => {
     const page = await mine(anna);
     expect(page.rows).toEqual((await held(anna, 'anna')).rows);
     expect(page.title).toBe('Det här står på dig hos IT-servicedesken');
-    expect(figures(page)).toEqual({ cost: 5328.5, count: 2, kinds: 2 });
+    expect(figures(page)).toEqual({ month: 444.04, cost: 5328.5, count: 2, kinds: 2 });
     expect(page.note).toContain('internpriser');
     const nothing = await mine(person('erik', 'Erik Ek', 'employee'));
-    expect([nothing.rows, figures(nothing)]).toEqual([[], { cost: 0, count: 0, kinds: 0 }]);
+    expect([nothing.rows, figures(nothing)]).toEqual([[], { month: 0, cost: 0, count: 0, kinds: 0 }]);
   });
 
   test('"IT-kostnader" is what the manager’s unit pays for: key figures, the price by type, and a row a service', async () => {
     const { costs, pob } = stack({ pob: school() });
     const page = await costs(hillevi);
-    expect(page).toMatchObject({ title: 'Enheten', units: 'Enheten', accounts: COST_CENTRE });
-    expect(page.note).toBeUndefined();
+    // One unit with one cost centre is the page's title, and with every price for a year the page has no fact at all:
+    // the cost centre is on every row, and nothing is left out.
+    expect(page.title).toBe(`Enheten\u00a0· ${COST_CENTRE}`);
+    expect([page.units, page.pending, page.noAccount, page.excluded]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
     // Two people hold three of the four services; nobody is registered on the shared screen.
-    expect(figures(page)).toEqual({ cost: 10308.5, count: 4, unassigned: 1, people: 2 });
-    expect(page.metrics.map(m => `${m.label}, ${m.unit}`)).toEqual([
-      'Pris per år, kr',
-      'Tjänster, st',
-      'Utan registrerad person, st',
-      'Personer med tjänster, st',
+    // The four figures of the startsidan prototype's page, each with a line under it that says what it is over.
+    expect(figures(page)).toEqual({ month: 859.04, cost: 10308.5, count: 4, gone: 0 });
+    expect(page.metrics.map(m => [`${m.label}, ${m.unit}`, m.comparison])).toEqual([
+      ['Pris per månad, kr', undefined],
+      ['Pris per år, kr', undefined],
+      ['Tjänster, st', 'För 2 personer, 1 utan registrerad person'],
+      ['Har slutat men kostar, kr', 'Ingen som har slutat'],
     ]);
     expect([page.series!.categories, page.series!.series[0]!.values]).toEqual([
-      ['Datorarbetsplatser, medarbetare', 'Mobil som tjänst, fasta kostnader'],
+      // Each type with how many services it is, as the startsidan prototype names a category.
+      ['Datorarbetsplatser, medarbetare (3)', 'Mobil som tjänst, fasta kostnader (1)'],
       [9360, 948.5],
     ]);
     const rows = page.rows;
@@ -579,7 +647,6 @@ describe('the service desk’s pages over POB', () => {
         model: 'Bärbar dator',
         kind: 'Datorarbetsplatser, medarbetare',
         count: 2,
-        unassigned: 0,
         cost: 8760,
         account: COST_CENTRE,
       },
@@ -587,7 +654,6 @@ describe('the service desk’s pages over POB', () => {
         model: 'Mobilabonnemang Fast 5 GB',
         kind: 'Mobil som tjänst, fasta kostnader',
         count: 1,
-        unassigned: 0,
         cost: 948.5,
         account: COST_CENTRE,
       },
@@ -606,11 +672,15 @@ describe('the service desk’s pages over POB', () => {
     expect((await stack({ pob: school() }).overview(hillevi)).rows.map(({ ref: _ref, ...row }) => row)).toEqual([
       { unit: 'unit-skola', name: 'Enheten', account: COST_CENTRE, count: 4, unassigned: 1, cost: 10308.5 },
     ]);
-    // One read of the cost centre by how its id begins, and nobody is asked for by name.
-    expect(pob.calls.map(c => `${c.method} ${c.path} ${c.filter}`)).toEqual([`GET /sla Account.Id=${COST_CENTRE}%`]);
+    // One read of the cost centre by how its id begins, and one of the records the services are on, which says who
+    // the desk no longer has; nobody is asked for by name.
+    expect(pob.calls.map(c => `${c.method} ${c.path} ${c.filter}`)).toEqual([
+      `GET /sla Account.Id=${COST_CENTRE}%`,
+      'GET /customer Id=c-anna,Id=c-hillevi',
+    ]);
     // Asked again, as a page that stands open is: POB is not.
     await costs(hillevi);
-    expect(pob.calls).toHaveLength(1);
+    expect(pob.calls).toHaveLength(2);
   });
 
   test('only the unit’s manager reads it, and only for the unit Clew signed', async () => {
@@ -636,19 +706,31 @@ describe('the service desk’s pages over POB', () => {
     });
     const { costsByPerson } = stack({ pob });
     const rows = (await costsByPerson(hillevi)).rows;
-    expect(rows.map(({ ref: _ref, ...row }) => row)).toEqual([
-      { name: 'Anna Lindqvist', person: 'anna', count: 2, cost: 5328.5 },
-      { name: 'Hillevi Berg', person: 'hillevi', count: 1, cost: 4380 },
+    // Whoever the desk no longer has comes first, as what a manager acts on; then the dearest.
+    expect(rows.map(({ ref: _ref, unit: _unit, holder: _holder, ...row }) => row)).toEqual([
       {
         name: 'Gunnar Holm',
         person: 'gunnar',
         count: 1,
         cost: 948.5,
-        status: 'Inte längre aktiv hos IT-servicedesken',
+        status: 'Har slutat',
       },
+      { name: 'Anna Lindqvist', person: 'anna', count: 2, cost: 5328.5 },
+      { name: 'Hillevi Berg', person: 'hillevi', count: 1, cost: 4380 },
       { name: 'Utan registrerad person', count: 1, cost: 600 },
       { name: 'Summa', count: 5, cost: 11257 },
     ]);
+    // A row of a person opens their services on the unit by a word of the connector's own: no account, no name.
+    expect(
+      rows.map(r => [r.unit, typeof r.holder === 'string' && /^holder:servicedesk:[0-9a-f]{24}$/.test(r.holder)]),
+    ).toEqual([
+      ['unit-skola', true],
+      ['unit-skola', true],
+      ['unit-skola', true],
+      [undefined, false],
+      [undefined, false],
+    ]);
+    expect(JSON.stringify(rows.map(r => r.holder))).not.toMatch(/gunnar|anna|hillevi|c-/);
     // The cost centre in one read, and whose account each record is in one more.
     expect(pob.calls.map(c => `${c.path} ${c.filter}`)).toEqual([
       `/sla Account.Id=${COST_CENTRE}%`,
@@ -694,7 +776,10 @@ describe('the service desk’s pages over POB', () => {
         agreement('700104', '', 'Utskrift', '0,35', { 'Virtual.PricePeriodWebLabelFromServiceCalc': '2' }),
       ],
     });
-    const rows = (await stack({ pob }).costs(hillevi)).rows;
+    const page = await stack({ pob }).costs(hillevi);
+    const rows = page.rows;
+    // The page says what its sums leave out, as a fact of its own.
+    expect(page.excluded).toBe('1 tjänst med annat pris än per år');
     expect(rows.map(row => [row.model, row.count, row.cost])).toEqual([
       ['Bärbar dator', 1, 4380],
       ['Utskrift', 1, undefined],
@@ -702,13 +787,14 @@ describe('the service desk’s pages over POB', () => {
     ]);
     // The unit's row and each person's say how many are left out of their sum.
     const { overview, costsByPerson } = stack({ pob });
-    expect((await overview(hillevi)).rows.map(row => [row.count, row.cost, row.status])).toEqual([
-      [2, 4380, '1 tjänst har annat pris än per år och är inte medräknad'],
+    expect((await overview(hillevi)).rows.map(row => [row.count, row.cost, row.excluded, row.status])).toEqual([
+      [2, 4380, '1 tjänst med annat pris än per år', undefined],
     ]);
-    expect((await costsByPerson(hillevi)).rows.map(row => [row.name, row.cost, row.status])).toEqual([
-      ['Anna Lindqvist', 4380, undefined],
-      ['Utan registrerad person', 0, '1 tjänst har annat pris än per år och är inte medräknad'],
-      ['Summa', 4380, '1 tjänst har annat pris än per år och är inte medräknad'],
+    // By person it stands with the price, under its own label, and not with where the person is.
+    expect((await costsByPerson(hillevi)).rows.map(row => [row.name, row.cost, row.excluded, row.status])).toEqual([
+      ['Anna Lindqvist', 4380, undefined, undefined],
+      ['Utan registrerad person', 0, '1 tjänst med annat pris än per år', undefined],
+      ['Summa', 4380, '1 tjänst med annat pris än per år', undefined],
     ]);
   });
 });
@@ -741,7 +827,7 @@ describe('a manager of several units', () => {
     const { overview, pob } = stack({ pob: both(), unitAccounts });
     expect((await overview(several)).rows.map(({ ref: _ref, ...row }) => row)).toEqual([
       { unit: 'unit-forskola', name: 'Förskolan Björken', account: PRESCHOOL, count: 2, unassigned: 1, cost: 4980 },
-      { unit: 'unit-skola', name: 'Skolan', account: COST_CENTRE, count: 3, unassigned: 0, cost: 9708.5 },
+      { unit: 'unit-skola', name: 'Skolan', account: COST_CENTRE, count: 3, cost: 9708.5 },
       { name: 'Summa', count: 5, unassigned: 1, cost: 14688.5 },
     ]);
     expect(pob.calls.map(c => c.filter).sort()).toEqual([`Account.Id=${COST_CENTRE}%`, `Account.Id=${PRESCHOOL}%`]);
@@ -786,35 +872,37 @@ describe('a manager of several units', () => {
   test('a unit without a cost centre says so, and nothing is summed', async () => {
     const { overview, costs } = stack({ pob: both(), unitAccounts: { 'unit-skola': [COST_CENTRE] } });
     expect((await overview(several)).rows.map(r => [r.name, r.count, r.status])).toEqual([
-      ['Förskolan Björken', undefined, 'Inget kostnadsställe angivet'],
+      ['Förskolan Björken', undefined, 'Saknar kostnadsställe'],
       ['Skolan', 3, undefined],
     ]);
-    // The pages of services show the units that have one.
-    expect((await costs(several)).rows.at(-1)).toMatchObject({ model: 'Summa', count: 3 });
+    // The page of services shows the units that have one, and names the one that has none under its own fact.
+    const page = await costs(several);
+    expect(page.rows.at(-1)).toMatchObject({ model: 'Summa', count: 3 });
+    expect([page.title, page.noAccount]).toEqual([`Skolan\u00a0· ${COST_CENTRE}`, 'Förskolan Björken']);
   });
 
   test('a cost centre still being read says so on its row, is never summed, and is there when asked again', async () => {
     const pob = both({ slow: { filter: `Account.Id=${PRESCHOOL}%`, ms: 120 } });
     const { overview, costs, costsByPerson } = stack({ pob, unitAccounts, connector: { budgetMs: 30 } });
-    // The school's people are read first: POB is asked one thing at a time, so nothing gets past the slow read.
-    await costsByPerson(several, 'unit-skola');
+    // Nothing is read beforehand. POB is asked one thing at a time, and the units are read in turn, so the school is
+    // whole before the slow cost centre is asked for; asked for all together, the school's people stood behind the
+    // slow read and no unit was whole in time.
+    const part = await costs(several);
     expect((await overview(several)).rows.map(r => [r.name, r.count, r.status])).toEqual([
-      ['Förskolan Björken', undefined, 'Hämtas från IT-servicedesken'],
+      ['Förskolan Björken', undefined, 'Hämtas fortfarande'],
       ['Skolan', 3, undefined],
     ]);
     // The page of services shows the unit that is read and names the other; every figure and the sum say which part.
-    const part = await costs(several);
     expect(part).toMatchObject({
       title: '1 av 2 enheter',
       units: 'Skolan',
-      pending: 'Förskolan Björken',
-      note: 'Sidan visar 1 av 2 enheter. Resten hämtas från IT-servicedesken och visas när sidan läses in igen.',
+      pending: 'Förskolan Björken. Visas när sidan läses in igen.',
     });
     expect(part.metrics.map(m => [m.id, m.value, m.period])).toEqual([
+      ['month', expect.any(Number), 'Avtal som gäller i dag, 1 av 2 enheter'],
       ['cost', expect.any(Number), 'Avtal som gäller i dag, 1 av 2 enheter'],
       ['count', 3, 'Avtal som gäller i dag, 1 av 2 enheter'],
-      ['unassigned', expect.any(Number), 'Avtal som gäller i dag, 1 av 2 enheter'],
-      ['people', expect.any(Number), 'Avtal som gäller i dag, 1 av 2 enheter'],
+      ['gone', 0, 'Avtal som gäller i dag, 1 av 2 enheter'],
     ]);
     expect(part.series?.period).toBe('Avtal som gäller i dag, 1 av 2 enheter');
     expect(part.rows.every(r => r.unitName === undefined || r.unitName === 'Skolan')).toBe(true);
@@ -823,7 +911,7 @@ describe('a manager of several units', () => {
     const people = await costsByPerson(several);
     expect(people.rows.at(-1)).toEqual({
       ref: expect.stringContaining('costs:servicedesk:pending:'),
-      name: 'Hämtas från IT-servicedesken',
+      name: 'Hämtas fortfarande',
       unitName: 'Förskolan Björken',
     });
     expect(people.rows.some(r => r.name === 'Summa')).toBe(false);
@@ -837,7 +925,7 @@ describe('a manager of several units', () => {
     const whole = await costs(several);
     expect(whole.title).toBe('2 enheter');
     expect(whole.pending).toBeUndefined();
-    expect(whole.note).toBeUndefined();
+    expect(whole.units).toBe('Skolan, Förskolan Björken');
     expect(whole.metrics[0]?.period).toBe('Avtal som gäller i dag');
     expect(whole.rows.at(-1)).toMatchObject({ model: 'Summa', count: 5 });
     // Each cost centre was read once for the services, however many times the pages asked.
@@ -848,6 +936,501 @@ describe('a manager of several units', () => {
     const { costs, costsByPerson } = stack({ pob, unitAccounts, connector: { budgetMs: 30 } });
     await expect(costs(several, 'unit-forskola')).rejects.toThrow(UNAVAILABLE);
     await expect(costsByPerson(several, 'unit-forskola')).rejects.toThrow(UNAVAILABLE);
+  });
+});
+
+describe('services of someone who has left or moved, ordered ended or moved by the manager who pays (D151 item 7)', () => {
+  /** The school's cost centre with Gunnar, whom POB marks as gone, still holding a phone there. */
+  const left = () =>
+    madeUpPob({
+      customers: [...CUSTOMERS, customer('c-gone', 'KOMMUN\\gunnar', { 'Virtual.IsLogicallyDeleted': '1' })],
+      agreements: [
+        ...AGREEMENTS.filter(a => ['700101', '700102', '700201'].includes(String(a.Data.Id))),
+        agreement('700601', 'c-gone', 'Mobilabonnemang Fast 5 GB', '948,50'),
+        agreement('700401', '', 'Standardskärm', '600,00'),
+      ],
+    });
+  /** How an installation says a case is written, with made-up field names and values. */
+  const caseFields = {
+    referenceField: 'ExternalRef',
+    descriptionField: 'Description',
+    contactField: 'Contact.Customer',
+    memoType: 'Problem',
+    end: { CaseType: 'Avslut av tjänst', ResponsibleGroup: 'Servicedesk' },
+    move: { CaseType: 'Byte av kostnadsställe', ResponsibleGroup: 'Servicedesk' },
+  };
+  /** The page input of one person's row of "per person". */
+  const rowOf = async (world: ReturnType<typeof stack>, name: string) => {
+    const row = (await world.costsByPerson(hillevi)).rows.find(r => r.name === name)!;
+    return { unit: row.unit as string, holder: row.holder as string };
+  };
+  const ORDER_NAMES = [
+    'servicedesk.endServices',
+    'servicedesk.endServicesEffect',
+    'servicedesk.moveServices',
+    'servicedesk.moveServicesEffect',
+  ];
+
+  test('the unit’s page says what is still paid for people the desk no longer has', async () => {
+    const page = await stack({ pob: left() }).costs(hillevi);
+    expect(figures(page)).toMatchObject({ cost: 11257, count: 5, gone: 948.5 });
+    expect(page.metrics.find(m => m.id === 'gone')).toMatchObject({
+      label: 'Har slutat men kostar',
+      tone: 'warn',
+      comparison: '1 person har slutat',
+    });
+    // The figure leads to the services it counts (D157); one that counts nothing leads nowhere.
+    expect((page.metrics.find(m => m.id === 'gone') as { opens?: unknown }).opens).toEqual({
+      capability: 'servicedesk.attention',
+      title: 'Slutat eller bytt enhet',
+      input: {},
+    });
+    const none = await stack().costs(hillevi);
+    expect((none.metrics.find(m => m.id === 'gone') as { opens?: unknown }).opens).toBeUndefined();
+  });
+
+  /**
+   * The school with the organisation POB has each person in: Anna and Hillevi in the school's own (840), Maria in the
+   * preschool's (912), Nils in none, and Gunnar gone.
+   */
+  const withOrganisations = () =>
+    madeUpPob({
+      customers: [
+        customer('c-hillevi', 'KOMMUN\\hillevi', { Organization: ref('840', 'Skolan') }),
+        customer('c-anna', 'KOMMUN\\anna', { Organization: ref('840', 'Skolan') }),
+        customer('c-moved', 'KOMMUN\\maria', { Organization: ref('912', 'Förskolan Björken') }),
+        customer('c-noorg', 'KOMMUN\\nils'),
+        customer('c-gone', 'KOMMUN\\gunnar', {
+          'Virtual.IsLogicallyDeleted': '1',
+          Organization: ref('912', 'Förskolan Björken'),
+        }),
+      ],
+      agreements: [
+        ...AGREEMENTS.filter(a => ['700101', '700201'].includes(String(a.Data.Id))),
+        agreement('700601', 'c-gone', 'Mobilabonnemang Fast 5 GB', '948,50'),
+        agreement('700701', 'c-moved', 'Bärbar dator', '4380,00'),
+        agreement('700702', 'c-moved', 'Stor skärm', '1200,00'),
+        agreement('700801', 'c-noorg', 'Standardskärm', '600,00'),
+      ],
+    });
+  const school = { 'unit-skola': ['840'] };
+
+  test('a person POB has in another organisation than the unit’s belongs to another unit, and stands after those who have left', async () => {
+    const world = stack({ pob: withOrganisations(), unitOrganisations: school });
+    const rows = (await world.costsByPerson(hillevi)).rows;
+    expect(rows.map(r => [r.name, r.cost, r.status])).toEqual([
+      ['Gunnar Holm', 948.5, 'Har slutat'],
+      ['Maria Sund', 5580, 'Hör till Förskolan Björken'],
+      ['Anna Lindqvist', 4380, undefined],
+      ['Hillevi Berg', 4380, undefined],
+      // Nobody is marked for want of an organisation: what POB does not say is not guessed.
+      ['Nils Ek', 600, undefined],
+      ['Summa', 15888.5, undefined],
+    ]);
+    const page = await world.costs(hillevi);
+    expect(page.metrics.find(m => m.id === 'gone')).toMatchObject({
+      label: 'Slutat eller bytt enhet',
+      value: 6528.5,
+      tone: 'warn',
+      comparison: '1 person har slutat, 1 person har bytt enhet',
+    });
+    // The list the figure leads to: a row a service, those who have left first, then by the person; each row opens
+    // that person's services on the unit by the same word their row of "per person" carries.
+    const list = await world.registry.run<Rows>(hillevi, 'servicedesk.attention', {}, as('hillevi'));
+    expect(list.rows.map(r => [r.model, r.name, r.status, r.cost, r.account])).toEqual([
+      ['Mobilabonnemang Fast 5 GB', 'Gunnar Holm', 'Har slutat', 948.5, COST_CENTRE],
+      ['Bärbar dator', 'Maria Sund', 'Hör till Förskolan Björken', 4380, COST_CENTRE],
+      ['Stor skärm', 'Maria Sund', 'Hör till Förskolan Björken', 1200, COST_CENTRE],
+      ['Summa', undefined, undefined, 6528.5, undefined],
+    ]);
+    const moved = await rowOf(world, 'Maria Sund');
+    expect(list.rows.slice(1, 3).map(r => [r.unit, r.holder])).toEqual([
+      [moved.unit, moved.holder],
+      [moved.unit, moved.holder],
+    ]);
+    // Nobody who is still on the unit is in it, and an employee does not open it.
+    expect(JSON.stringify(list.rows)).not.toMatch(/Anna|Hillevi|Nils/);
+    await expect(world.registry.run(anna, 'servicedesk.attention', {}, as('anna'))).rejects.toThrow();
+    // The person's own page says where the desk has them.
+    const maria = await world.holder(hillevi, await rowOf(world, 'Maria Sund'));
+    expect(maria.status).toBe('Hör till Förskolan Björken');
+    // Of someone the desk has on the unit the page says nothing: there is nothing to act on.
+    expect((await world.holder(hillevi, await rowOf(world, 'Anna Lindqvist'))).status).toBeUndefined();
+    // One read of the records says who has left and where the others are: no call more than before.
+    expect(world.pob.calls.filter(c => c.path === '/customer')).toHaveLength(1);
+  });
+
+  test('without the unit’s organisations named, nobody is marked as belonging elsewhere', async () => {
+    const world = stack({ pob: withOrganisations() });
+    expect((await world.costsByPerson(hillevi)).rows.map(r => r.status).filter(Boolean)).toEqual(['Har slutat']);
+    expect((await world.costs(hillevi)).metrics.find(m => m.id === 'gone')).toMatchObject({
+      label: 'Har slutat men kostar',
+      value: 948.5,
+      comparison: '1 person har slutat',
+    });
+    // Nor for another unit than the one whose organisations are named.
+    const other = stack({ pob: withOrganisations(), unitOrganisations: { 'unit-omsorg': ['840'] } });
+    expect((await other.costsByPerson(hillevi)).rows.map(r => r.status).filter(Boolean)).toEqual(['Har slutat']);
+  });
+
+  test('a move says where the desk has the person, before the manager decides and in the order', async () => {
+    const pob = withOrganisations();
+    const world = stack({ pob, unitOrganisations: school, orders: 'send', api: { order: caseFields } });
+    const maria = await rowOf(world, 'Maria Sund');
+    expect((await world.effect(hillevi, 'moveServices', maria)).rows.map(r => r.label)).toEqual([
+      'Byte av kostnadsställe begärs för 2 tjänster',
+      'Hör till Förskolan Björken enligt IT-servicedesken',
+    ]);
+    // Someone the desk has on the unit can still be moved: the desk may be behind, and the manager is told so.
+    expect((await world.effect(hillevi, 'moveServices', await rowOf(world, 'Anna Lindqvist'))).rows.slice(1)).toEqual([
+      {
+        label: 'IT-servicedesken har personen på den här enheten',
+        detail: 'Begär flytten bara om du vet att personen har bytt enhet',
+      },
+    ]);
+    await world.order(hillevi, 'moveServices', maria, 'op-move');
+    const filed = pob.cases[0] as Envelope & { Memo: { Problem: { Memo: string } } };
+    expect(filed.Memo.Problem.Memo.split('\n')).toContain('Personens organisation enligt POB: 912 Förskolan Björken');
+  });
+
+  test('a row of "per person" opens that person’s services on the unit, headed by the unit and never by the person', async () => {
+    const world = stack({ pob: left() });
+    const page = await world.holder(hillevi, await rowOf(world, 'Gunnar Holm'));
+    expect(page).toMatchObject({
+      // A work item started from the page carries its heading: the unit and the count, no name (item 10).
+      title: '1 IT-tjänst på Enheten',
+      person: 'Gunnar Holm',
+      status: 'Har slutat',
+    });
+    // The unit and the count are the heading and the cost centre is on the row: no fact and no figure repeats them,
+    // and what a manager can do is the page's actions, not a sentence about them.
+    expect(Object.keys(page).sort()).toEqual(['metrics', 'person', 'rows', 'status', 'title']);
+    expect(figures(page)).toEqual({ month: 79.04, cost: 948.5 });
+    expect(page.rows.map(({ ref: _ref, ...row }) => row)).toEqual([
+      {
+        model: 'Mobilabonnemang Fast 5 GB',
+        kind: 'Datorarbetsplatser, medarbetare',
+        since: '2025-03-01',
+        cost: 948.5,
+        account: COST_CENTRE,
+      },
+    ]);
+    // Someone the desk still has: who and what, and nothing said of where they stand.
+    const anna = await world.holder(hillevi, await rowOf(world, 'Anna Lindqvist'));
+    expect(anna.title).toBe('2 IT-tjänster på Enheten');
+    expect(Object.keys(anna).sort()).toEqual(['metrics', 'person', 'rows', 'title']);
+  });
+
+  test('only the unit’s manager opens it, only for a unit Clew signed, and a word that matches nobody is nobody', async () => {
+    const world = stack({ pob: left() });
+    const gunnar = await rowOf(world, 'Gunnar Holm');
+    const NOBODY_THERE = 'Personen har inga IT-tjänster på enheten, eller så får du inte se dem.';
+    await expect(world.holder(anna, gunnar)).rejects.toThrow();
+    await expect(world.holder(hillevi, { ...gunnar, unit: 'unit-omsorg' })).rejects.toThrow(
+      'Enheten finns inte bland dem du är chef för.',
+    );
+    await expect(world.holder(hillevi, { ...gunnar, holder: 'holder:servicedesk:' + '0'.repeat(24) })).rejects.toThrow(
+      NOBODY_THERE,
+    );
+    // The word is one unit's: carried to another unit the same manager has, it is nobody there.
+    const two = stack({
+      pob: left(),
+      unitAccounts: { 'unit-skola': [COST_CENTRE], 'unit-forskola': [COST_CENTRE] },
+    });
+    const both = {
+      ...hillevi,
+      assignments: [
+        { unitId: 'unit-skola', unitLabel: 'Skolan', role: 'manager' as const },
+        { unitId: 'unit-forskola', unitLabel: 'Förskolan Björken', role: 'manager' as const },
+      ],
+    };
+    const word = (await two.costsByPerson(both, 'unit-skola')).rows.find(r => r.name === 'Gunnar Holm')!.holder;
+    await expect(two.holder(both, { unit: 'unit-forskola', holder: word })).rejects.toThrow(NOBODY_THERE);
+  });
+
+  test('orders are off until the installation turns them on: nothing to order is declared', () => {
+    const names = (orders: 'off' | 'dry') =>
+      parseManifest(stack({ orders }).service.manifest, ID).capabilities.map(c => c.name);
+    expect(names('off').filter(n => ORDER_NAMES.includes(n) || n === 'servicedesk.lookup')).toEqual([]);
+    expect(names('dry').filter(n => ORDER_NAMES.includes(n) || n === 'servicedesk.lookup')).toEqual([
+      'servicedesk.lookup',
+      ...ORDER_NAMES,
+    ]);
+    // Both orders stand on the page of the person's services, which fills the unit and the person.
+    const declared = parseManifest(stack({ orders: 'dry' }).service.manifest, ID).capabilities;
+    expect(
+      declared.filter(c => c.kind === 'execute').map(c => [c.name, c.title, (c.about as { record?: string }).record]),
+    ).toEqual([
+      ['servicedesk.endServices', 'Säg upp tjänsterna', 'servicedesk.holder'],
+      ['servicedesk.moveServices', 'Begär byte av kostnadsställe', 'servicedesk.holder'],
+    ]);
+    // Sending needs the installation's case fields: without them the desk does not start.
+    expect(() => stack({ orders: 'send' })).toThrow('Orders cannot be sent');
+  });
+
+  test('a dry run walks the whole way and sends nothing to POB, and says so before and after', async () => {
+    const world = stack({ pob: left(), orders: 'dry' });
+    const gunnar = await rowOf(world, 'Gunnar Holm');
+    expect((await world.effect(hillevi, 'endServices', gunnar)).rows).toEqual([
+      {
+        label: '1 tjänst sägs upp hos IT-servicedesken',
+        detail:
+          'De kostar 948,5 kr per år. IT-servicedesken avslutar dem och hör av sig om utrustning som ska lämnas in',
+      },
+      { label: 'Provläge: inget skickas till IT-servicedesken.' },
+    ]);
+    const receipt = await world.order(hillevi, 'endServices', gunnar, 'op-dry');
+    expect(receipt.headline).toBe('Provläge: beställningen skickades inte till IT-servicedesken.');
+    expect(receipt.rows.map(r => [r.label, r.outcome, r.detail])).toEqual([
+      ['Mobilabonnemang Fast 5 GB', 'skipped', 'inget skickat'],
+    ]);
+    // POB was read, and never written to or asked about a case.
+    expect(world.pob.calls.every(c => c.method === 'GET' && c.path !== '/case')).toBe(true);
+    expect(world.pob.cases).toEqual([]);
+    // Nothing was sent, so nothing is ordered: the page and the list are as they were, and the order can be tried again.
+    const page = await world.holder(hillevi, gunnar);
+    expect(page.ordered).toBeUndefined();
+    expect(page.rows[0]!.ordered).toBeUndefined();
+    expect((await world.costsByPerson(hillevi)).rows[0]).toMatchObject({
+      name: 'Gunnar Holm',
+      status: 'Har slutat',
+    });
+    expect((await world.order(hillevi, 'endServices', gunnar, 'op-dry-2')).headline).toBe(
+      'Provläge: beställningen skickades inte till IT-servicedesken.',
+    );
+  });
+
+  test('ending is one case in POB, made once, found again by its reference, and nothing on an agreement is changed', async () => {
+    const pob = left();
+    const world = stack({ pob, orders: 'send', api: { order: caseFields } });
+    const gunnar = await rowOf(world, 'Gunnar Holm');
+    const before = pob.calls.length;
+    const receipt = await world.order(hillevi, 'endServices', gunnar, 'op-1');
+    expect(receipt.headline).toBe('Beställt hos IT-servicedesken, ärende 5001.');
+    expect(receipt.rows.map(r => [r.label, r.outcome, r.detail])).toEqual([
+      ['Mobilabonnemang Fast 5 GB', 'done', 'uppsägning beställd'],
+    ]);
+    // The reference is looked for before anything is created (D45), and then the one case is made.
+    const sent = pob.calls.slice(before).map(c => `${c.method} ${c.path}`);
+    expect(sent.filter(c => c.endsWith('/case'))).toEqual(['GET /case', 'PUT /case']);
+    expect(sent.some(c => c.startsWith('PUT /sla') || c.startsWith('POST'))).toBe(false);
+    expect(pob.cases).toHaveLength(1);
+    const filed = pob.cases[0] as Envelope & { Memo: { Problem: { Memo: string } } };
+    expect(filed.Data).toMatchObject({
+      CaseType: 'Avslut av tjänst',
+      ResponsibleGroup: 'Servicedesk',
+      Description: '1 tjänst sägs upp hos IT-servicedesken (Enheten)',
+      // The manager who asked, by their own record in POB.
+      'Contact.Customer': 'c-hillevi',
+    });
+    expect(String(filed.Data.ExternalRef)).toMatch(/^clew-[0-9a-f]{32}$/);
+    expect(filed.Memo.Problem.Memo.split('\n')).toEqual([
+      'Uppsägning av IT-tjänster, beställd i Clew av enhetens chef.',
+      'Personen tjänsterna är registrerade på finns inte längre kvar som aktiv kund.',
+      'Enhet: Enheten',
+      `Kostnadsställe: ${COST_CENTRE}`,
+      'Kundpost: c-gone',
+      'Avtal:',
+      '- 700601: Mobilabonnemang Fast 5 GB',
+    ]);
+    // The same decision again answers the same and makes nothing.
+    expect(await world.order(hillevi, 'endServices', gunnar, 'op-1')).toEqual(receipt);
+    expect(pob.cases).toHaveLength(1);
+    expect(await world.registry.run(hillevi, 'servicedesk.lookup', { operationId: 'op-1' }, as('hillevi'))).toEqual({
+      found: true,
+      result: receipt,
+    });
+    expect((await world.holder(hillevi, gunnar)).ordered).toBe('Uppsägning 2026-11-27, ärende 5001');
+    expect((await world.holder(hillevi, gunnar)).rows[0]).toMatchObject({ ordered: 'Uppsägning' });
+    expect((await world.costsByPerson(hillevi)).rows[0]).toMatchObject({
+      name: 'Gunnar Holm',
+      status: 'Har slutat. Beställt',
+    });
+    // What is ordered is not ordered again under another decision.
+    await expect(world.order(hillevi, 'endServices', gunnar, 'op-2')).rejects.toThrow(
+      'Alla tjänsterna är redan beställda hos IT-servicedesken.',
+    );
+    // A connector that lost its own log finds the case in POB by the reference, and does not make another.
+    const restarted = stack({ pob, orders: 'send', api: { order: caseFields } });
+    expect(
+      await restarted.registry.run(hillevi, 'servicedesk.lookup', { operationId: 'op-1' }, as('hillevi')),
+    ).toMatchObject({ found: true, result: { headline: 'Beställt hos IT-servicedesken, ärende 5001.' } });
+    expect(
+      await restarted.registry.run(hillevi, 'servicedesk.lookup', { operationId: 'op-other' }, as('hillevi')),
+    ).toEqual({ found: false });
+    expect((await restarted.order(hillevi, 'endServices', gunnar, 'op-1')).headline).toBe(
+      'Beställt hos IT-servicedesken, ärende 5001.',
+    );
+    expect(pob.cases).toHaveLength(1);
+  });
+
+  test('ending is for someone the desk no longer has, moving for someone it still has, and the manager may say where', async () => {
+    const pob = left();
+    const world = stack({ pob, orders: 'send', api: { order: caseFields } });
+    const gunnar = await rowOf(world, 'Gunnar Holm');
+    const stillThere = await rowOf(world, 'Anna Lindqvist');
+    await expect(world.order(hillevi, 'endServices', stillThere, 'op-a')).rejects.toThrow(
+      'Personen är aktiv hos IT-servicedesken, så tjänsterna sägs inte upp härifrån.',
+    );
+    await expect(world.effect(hillevi, 'moveServices', gunnar)).rejects.toThrow(
+      'Personen finns inte längre kvar hos IT-servicedesken, så det finns inget kostnadsställe att flytta till.',
+    );
+    // An employee orders nothing, and neither does the manager of another unit.
+    await expect(world.order(anna, 'moveServices', stillThere, 'op-b')).rejects.toThrow();
+    expect(pob.cases).toEqual([]);
+    const input = { ...stillThere, note: 'Hon arbetar på förskolan sedan i höstas.' };
+    expect((await world.effect(hillevi, 'moveServices', input)).rows).toEqual([
+      {
+        label: 'Byte av kostnadsställe begärs för 2 tjänster',
+        detail:
+          'De kostar 5 328,5 kr per år. IT-servicedesken flyttar dem till det kostnadsställe personen hör till nu, med ditt meddelande',
+      },
+    ]);
+    const receipt = await world.order(hillevi, 'moveServices', input, 'op-move');
+    expect(receipt.headline).toBe('Beställt hos IT-servicedesken, ärende 5001.');
+    expect(receipt.rows.map(r => r.detail)).toEqual(['byte av kostnadsställe begärt', 'byte av kostnadsställe begärt']);
+    const filed = pob.cases[0] as Envelope & { Memo: { Problem: { Memo: string } } };
+    expect(filed.Data).toMatchObject({
+      CaseType: 'Byte av kostnadsställe',
+      Description: 'Byte av kostnadsställe begärs för 2 tjänster (Enheten)',
+    });
+    expect(filed.Memo.Problem.Memo.split('\n').slice(-5)).toEqual([
+      'Avtal:',
+      '- 700101: Bärbar dator',
+      '- 700102: Mobilabonnemang Fast 5 GB',
+      'Meddelande från chefen:',
+      'Hon arbetar på förskolan sedan i höstas.',
+    ]);
+    expect((await world.holder(hillevi, stillThere)).ordered).toBe('Byte av kostnadsställe 2026-11-27, ärende 5001');
+  });
+
+  test('a POB that does not take the order leaves nothing ordered', async () => {
+    const pob = left();
+    // POB answers every read and refuses to make a case.
+    const refusing = {
+      ...pob,
+      fetch: (input: string, init?: RequestInit) =>
+        init?.method === 'PUT' ? Promise.resolve(new Response('no', { status: 500 })) : pob.fetch(input, init),
+    };
+    const world = stack({ pob: refusing, orders: 'send', api: { order: caseFields } });
+    const gunnar = await rowOf(world, 'Gunnar Holm');
+    await expect(world.order(hillevi, 'endServices', gunnar, 'op-x')).rejects.toThrow(UNAVAILABLE);
+    expect((await world.holder(hillevi, gunnar)).ordered).toBeUndefined();
+    expect(pob.cases).toEqual([]);
+    // The same decision once POB takes it: one case, under the same reference.
+    const mended = stack({ pob, orders: 'send', api: { order: caseFields } });
+    expect((await mended.order(hillevi, 'endServices', gunnar, 'op-x')).headline).toBe(
+      'Beställt hos IT-servicedesken, ärende 5001.',
+    );
+  });
+});
+
+describe('a page of costs narrowed to one cost centre, chosen on the page (D156)', () => {
+  const OTHER = '90010200';
+  /** The school with two cost centres: the phone is on the second. */
+  const twoCentres = () =>
+    madeUpPob({
+      agreements: [
+        ...AGREEMENTS.filter(a => ['700101', '700201'].includes(String(a.Data.Id))),
+        agreement('700102', 'c-anna', 'Mobilabonnemang Fast 5 GB', '948,50', {
+          Account: ref(`${OTHER}        511000 1234`),
+        }),
+      ],
+    });
+  const both = { 'unit-skola': [COST_CENTRE, OTHER] };
+  const narrowed = (world: ReturnType<typeof stack>, input: Record<string, unknown>) =>
+    world.registry.run<Page & { choices: { value: string; label: string }[] }>(
+      hillevi,
+      'servicedesk.costs',
+      input,
+      as('hillevi'),
+    );
+
+  test('the answer carries the cost centres to choose between, and the manifest binds the choice to the input', async () => {
+    const world = stack({ pob: twoCentres(), unitAccounts: both });
+    const declared = parseManifest(world.service.manifest, ID).capabilities;
+    for (const name of ['servicedesk.costs', 'servicedesk.costsByPerson'])
+      expect((declared.find(c => c.name === name)!.view as { input?: unknown }).input).toEqual({
+        filter: { key: 'account', label: 'Kostnadsställe', all: 'Alla kostnadsställen', optionsFrom: 'choices' },
+      });
+    const page = await narrowed(world, {});
+    expect(page.choices).toEqual([
+      { value: COST_CENTRE, label: COST_CENTRE },
+      { value: OTHER, label: OTHER },
+    ]);
+    // With several cost centres the title is the unit alone: the choice under it names them.
+    expect(page.title).toBe('Enheten');
+    expect(figures(page)).toMatchObject({ cost: 9708.5, count: 3 });
+    // A unit with one cost centre has nothing to choose between: one choice, which the page does not draw.
+    expect((await narrowed(stack({ pob: twoCentres() }), {})).choices).toEqual([
+      { value: COST_CENTRE, label: COST_CENTRE },
+    ]);
+  });
+
+  test('one cost centre chosen: its services alone, in the figures, the bars, the rows and the list by person', async () => {
+    const world = stack({ pob: twoCentres(), unitAccounts: both });
+    const page = await narrowed(world, { account: OTHER });
+    expect(page.title).toBe(`Enheten · ${OTHER}`);
+    expect(figures(page)).toMatchObject({ cost: 948.5, count: 1 });
+    expect(page.rows.map(r => [r.model, r.account])).toEqual([['Mobilabonnemang Fast 5 GB', OTHER]]);
+    expect(page.series?.categories).toEqual(['Datorarbetsplatser, medarbetare (1)']);
+    // The choices stay the unit's own, so another can be chosen from the narrowed page.
+    expect(page.choices.map(c => c.value)).toEqual([COST_CENTRE, OTHER]);
+    const people = await world.registry.run<Rows & { choices: unknown[] }>(
+      hillevi,
+      'servicedesk.costsByPerson',
+      { account: COST_CENTRE },
+      as('hillevi'),
+    );
+    expect(people.rows.map(r => [r.name, r.count])).toEqual([
+      ['Anna Lindqvist', 1],
+      ['Hillevi Berg', 1],
+      ['Summa', 2],
+    ]);
+    expect(people.choices).toHaveLength(2);
+    // The cost centre was read once for the unit, however it was narrowed.
+    expect(world.pob.calls.filter(c => c.path === '/sla')).toHaveLength(2);
+  });
+
+  test('a cost centre of no unit the caller manages is unknown, and so is anything that is not a number', async () => {
+    const world = stack({ pob: twoCentres(), unitAccounts: { ...both, 'unit-omsorg': ['90019900'] } });
+    await expect(narrowed(world, { account: '90019900' })).rejects.toThrow(
+      'Kostnadsstället finns inte bland dem du är chef för.',
+    );
+    await expect(narrowed(world, { account: 'unit-skola' })).rejects.toThrow();
+    // With a unit named too, the cost centre must be that unit's.
+    const several = {
+      ...hillevi,
+      assignments: [
+        { unitId: 'unit-skola', unitLabel: 'Skolan', role: 'manager' as const },
+        { unitId: 'unit-omsorg', unitLabel: 'Omsorgen', role: 'manager' as const },
+      ],
+    };
+    await expect(
+      world.registry.run(several, 'servicedesk.costs', { unit: 'unit-skola', account: '90019900' }, as('hillevi')),
+    ).rejects.toThrow('Kostnadsstället finns inte bland dem du är chef för.');
+    // Over several units each choice says which unit it is.
+    // Narrowed to one cost centre, the units left out by the choice are not said to lack one.
+    expect(
+      (await world.registry.run<Page>(several, 'servicedesk.costs', { account: OTHER }, as('hillevi'))).noAccount,
+    ).toBeUndefined();
+    const page = await world.registry.run<{ choices: { label: string }[] }>(
+      several,
+      'servicedesk.costsByPerson',
+      { unit: 'unit-skola' },
+      as('hillevi'),
+    );
+    expect(page.choices.map(c => c.label)).toEqual([COST_CENTRE, OTHER]);
+    expect(
+      (
+        await world.registry.run<{ choices: { label: string }[] }>(
+          several,
+          'servicedesk.costsByPerson',
+          { account: OTHER },
+          as('hillevi'),
+        )
+      ).choices.map(c => c.label),
+    ).toEqual([`Skolan · ${COST_CENTRE}`, `Skolan · ${OTHER}`, 'Omsorgen · 90019900']);
   });
 });
 
@@ -873,6 +1456,67 @@ describe('the service desk’s configuration', () => {
       accountClaim: 'preferred_username',
     });
     expect(readConfig(idpSettings).identity?.issuer).toBe(issuer);
+  });
+  test('the unit’s organisations in POB are a table of the installation’s, checked when the connector starts', () => {
+    const pob = {
+      SERVICEDESK_SOURCE: 'pob',
+      POB_URL: 'https://pob.test/api/v23',
+      POB_API_KEY: 'made-up-key',
+      ...idpSettings,
+    };
+    expect(readConfig(pob).unitOrganisations).toEqual({});
+    expect(
+      readConfig({ ...pob, SERVICEDESK_UNIT_ORGANISATIONS: '{"unit-skola":["840","841"]}' }).unitOrganisations,
+    ).toEqual({ 'unit-skola': ['840', '841'] });
+    expect(() => readConfig({ ...pob, SERVICEDESK_UNIT_ORGANISATIONS: '{"unit-skola":"840"}' })).toThrow(
+      'SERVICEDESK_UNIT_ORGANISATIONS: "unit-skola" must have a list of organisation numbers.',
+    );
+    expect(() => readConfig({ ...pob, SERVICEDESK_UNIT_ORGANISATIONS: '[' })).toThrow(
+      'SERVICEDESK_UNIT_ORGANISATIONS must be valid JSON.',
+    );
+  });
+  test('orders are off unless the installation says dry or send, and sending needs its case fields', () => {
+    const pob = {
+      SERVICEDESK_SOURCE: 'pob',
+      POB_URL: 'https://pob.test/api/v23',
+      POB_API_KEY: 'made-up-key',
+      ...idpSettings,
+    };
+    expect(readConfig(pob).pob).toMatchObject({ orders: 'off' });
+    expect(readConfig({ ...pob, POB_ORDERS: 'dry' }).pob).toMatchObject({ orders: 'dry' });
+    expect(readConfig({ ...pob, POB_ORDERS: 'dry' }).pob?.order).toBeUndefined();
+    expect(() => readConfig({ ...pob, POB_ORDERS: 'yes' })).toThrow('POB_ORDERS must be one of off, dry, send.');
+    const send = { ...pob, POB_ORDERS: 'send' };
+    expect(() => readConfig(send)).toThrow('POB_ORDER_REFERENCE_FIELD is required with POB_ORDERS=send.');
+    expect(() => readConfig({ ...send, POB_ORDER_REFERENCE_FIELD: 'ExternalRef' })).toThrow(
+      'POB_ORDER_END is required with POB_ORDERS=send',
+    );
+    expect(() =>
+      readConfig({
+        ...send,
+        POB_ORDER_REFERENCE_FIELD: 'ExternalRef',
+        POB_ORDER_END: '{"CaseType":"Avslut"}',
+        POB_ORDER_MOVE: '{"Case Type":"Flytt"}',
+      }),
+    ).toThrow('POB_ORDER_MOVE must be a JSON object of case fields, each with a text value.');
+    expect(
+      readConfig({
+        ...send,
+        POB_ORDER_REFERENCE_FIELD: 'ExternalRef',
+        POB_ORDER_MEMO_TYPE: 'Problem',
+        POB_ORDER_END: '{"CaseType":"Avslut"}',
+        POB_ORDER_MOVE: '{"CaseType":"Flytt"}',
+      }).pob,
+    ).toMatchObject({
+      orders: 'send',
+      order: {
+        referenceField: 'ExternalRef',
+        descriptionField: 'Description',
+        memoType: 'Problem',
+        end: { CaseType: 'Avslut' },
+        move: { CaseType: 'Flytt' },
+      },
+    });
   });
   test('POB needs an address, a credential and the identity provider', () => {
     const pob = { SERVICEDESK_SOURCE: 'pob', POB_URL: 'https://pob.test/api/v23', POB_API_KEY: 'made-up-key' };

@@ -9,7 +9,7 @@ import { createPobServices } from './pob.mjs';
 import { memoryState, sqliteState } from './state.mjs';
 
 const env = process.env;
-const { source, identity, audience, accountClaim, pob, unitAccounts } = readConfig(env);
+const { source, identity, audience, accountClaim, pob, unitAccounts, unitOrganisations } = readConfig(env);
 let desk;
 if (pob) {
   const api = createPobServices({
@@ -22,7 +22,7 @@ if (pob) {
   } catch {
     console.warn('servicedesk connector: POB did not answer the start check, or refused the credential.');
   }
-  desk = pobDesk({ api, unitAccounts });
+  desk = pobDesk({ api, unitAccounts, unitOrganisations, orders: pob.orders });
 }
 // The fixture keeps its records in SQLite; a real desk keeps its own, and nothing of it is stored here.
 const state = pob ? memoryState() : await sqliteState(env.FIXTURE_DB ?? './servicedesk.sqlite');

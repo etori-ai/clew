@@ -77,10 +77,10 @@ import {
  * catalogue is added there and handed its key, and a key is replaced or taken back from the row's menu (D107).
  *
  * A state that is in order is a word ("Läser in"), and colour marks only what an administrator must act on ("Ingen
- * åtkomst", "Tyst i över två dygn"). Whether a person has signed in is not a column: it stands on the person's page,
- * under Inloggning, and the Status filter still finds who has and who has not. A person without access, or switched
- * off, carries that as a badge beside the name, since it is what an administrator acts on. The people are a Table where its columns fit, from 1267 px with the
- * rail and the page's margins, and List rows below that; the mappings are a Table from 864 px.
+ * åtkomst", "Tyst i över två dygn"). The Status filter finds people by whether they have signed in. A person without
+ * access, or switched off, carries that as a badge beside the name, since it is what an administrator acts on.
+ * The people are a Table where its columns fit, from 1267 px with the rail and the page's margins, and List rows below
+ * that; the mappings are a Table from 864 px.
  *
  * The people are read a page at a time (D100) and narrowed above the list: a search box, then one Selector per field
  * that is its own chip, the bare field name unset and the whole clause once set (Astryx's filter bar). Where a person

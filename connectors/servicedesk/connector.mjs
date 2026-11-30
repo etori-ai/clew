@@ -68,7 +68,23 @@ const MANAGERS_ONLY = 'IT-kostnaderna visas för enhetens chef.';
 const NOBODY = 'Utan registrerad person';
 const NOT_YOUR_UNIT = 'Enheten finns inte bland dem du är chef för.';
 const NO_TYPE = 'Utan typ';
-const STILL_READ = 'Hämtas från IT-servicedesken';
+const STILL_READ = 'Hämtas fortfarande';
+/**
+ * What the desk's pages say of a person it no longer has, and of one it has in another organisation than the unit's,
+ * by its name where the desk has one. One wording each, on every page: the list by person, the list of services to act
+ * on and the person's own page. The pages are the desk's, so they do not say whose word it is.
+ */
+const HAS_LEFT = 'Har slutat';
+const belongsTo = organisation => (organisation?.name ? `Hör till ${organisation.name}` : 'Hör till en annan enhet');
+/** The same where Clew asks for a decision, away from the desk's pages: there it says whose word it is. */
+const elsewhereWords = organisation => `${belongsTo(organisation)} enligt IT-servicedesken`;
+const NO_HOLDER = 'Personen har inga IT-tjänster på enheten, eller så får du inte se dem.';
+const NO_ACCOUNT = 'Kostnadsstället finns inte bland dem du är chef för.';
+const NO_NAME = 'Namn saknas';
+/** What an order is called once it is placed, by its kind; and the kind alone, under a label that says "Beställt". */
+const ORDERED = { end: 'Uppsägning beställd', move: 'Byte av kostnadsställe begärt' };
+const ORDER_KIND = { end: 'Uppsägning', move: 'Byte av kostnadsställe' };
+const DRY_RUN = 'Provläge: inget skickas till IT-servicedesken.';
 /** What the prices are, in the person's words. */
 const PRICES =
   'Priserna är IT-servicedeskens internpriser, som din enhet betalar. De gäller per år om inget annat står.';
@@ -78,6 +94,8 @@ const sentence = words => words.charAt(0).toUpperCase() + words.slice(1) + '.';
 /** A cost centre whose read has not come back within the time a page has. */
 const PENDING = Symbol('pending');
 const money = amount => Math.round(amount * 100) / 100;
+/** The same under a label that says they are not counted: "Inte medräknat: 1 tjänst med annat pris än per år". */
+const notPerYear = n => `${n} ${n === 1 ? 'tjänst' : 'tjänster'} med annat pris än per år`;
 /** What a row says when some of its services have a price for something other than a year: they are not in its sum. */
 const otherPriced = n =>
   `${n} ${n === 1 ? 'tjänst har' : 'tjänster har'} annat pris än per år och är inte ${n === 1 ? 'medräknad' : 'medräknade'}`;
@@ -166,11 +184,29 @@ export function createConnector({
    * What each of the units pays for, as far as the desk answers within `budgetMs`: the desk's answer, or PENDING for a
    * unit whose cost centre is still being read. The read goes on and is kept by the desk, so the page asked again
    * finds it. Clew waits ten seconds for a read; a cost centre can take five, and they are read one at a time.
+   *
+   * The units are read one after another, each whole before the next begins, in as many lanes as the desk reads at
+   * once (`parallel`; all at once for a desk that does not say). A unit is several calls to the desk, and asked for all
+   * together every unit's first call stood before any unit's last: three units took ten seconds to the first whole
+   * one, the page had nothing to show within its time and said the desk did not answer, each time what was kept had
+   * grown too old. Read in turn, the first unit is whole after its own calls, and the page shows it and names the rest.
    */
   async function unitCosts(units, read) {
     let timer;
     const late = new Promise(resolve => (timer = setTimeout(() => resolve(PENDING), budgetMs)));
-    const reads = units.map(unit => source[read](unit.unitId));
+    const lanes = Math.max(1, source.parallel ?? units.length);
+    const reads = [];
+    for (const [i, unit] of units.entries()) {
+      const before = reads[i - lanes];
+      reads.push(
+        before
+          ? before.then(
+              () => source[read](unit.unitId),
+              () => source[read](unit.unitId),
+            )
+          : source[read](unit.unitId),
+      );
+    }
     // A read that fails after the answer was given is the desk's to forget, not an unhandled failure.
     for (const one of reads) one.catch(() => {});
     try {
@@ -187,14 +223,43 @@ export function createConnector({
    * Units without a cost centre are left out; when none has one, the page says so.
    */
   async function unitDetail(actor, input, read) {
-    const units = unitsOf(actor, input.unit);
+    let units = unitsOf(actor, input.unit);
+    // Narrowed to one cost centre (the page's choice): only the unit that has it is read, and only its services there
+    // are answered. A cost centre of no unit the caller manages is unknown, as a unit that is not theirs is.
+    const account = input.account;
+    if (account !== undefined) {
+      units = units.filter(unit => typeof account === 'string' && accountsOf(unit).includes(account));
+      if (!units.length) throw new NotFound(NO_ACCOUNT);
+    }
     const answers = await unitCosts(units, read);
     const pending = units.filter((_, i) => answers[i] === PENDING);
-    const found = units.map((unit, i) => ({ unit, held: answers[i] })).filter(({ held }) => held && held !== PENDING);
+    const found = units
+      .map((unit, i) => ({ unit, held: answers[i] }))
+      .filter(({ held }) => held && held !== PENDING)
+      .map(({ unit, held }) =>
+        account === undefined
+          ? { unit, held }
+          : { unit, held: { ...held, accounts: [account], items: held.items.filter(i => i.Data.Account === account) } },
+      );
     if (!found.length && pending.length) throw new SourceUnavailable('A cost centre is still being read.');
     if (!found.length) throw new Invalid(NO_COST_CENTRE);
     if (found.some(({ held }) => !held.complete)) throw new Invalid(UNIT_TOO_MANY);
     return { read: found, pending };
+  }
+  /** A unit's cost centres as the desk's installation names them; none for a desk or a unit that names none. */
+  const accountsOf = unit => source.accountsOf?.(unit.unitId) ?? [];
+  /**
+   * The cost centres a page of costs can be narrowed to (D156): those of the units asked for, each named with its unit
+   * where there are several units. The page draws a choice only when there are two or more.
+   */
+  function accountChoices(actor, unit) {
+    const units = unitsOf(actor, unit);
+    return units.flatMap(u =>
+      accountsOf(u).map(account => ({
+        value: account,
+        label: units.length > 1 ? `${u.name}\u00a0· ${account}` : account,
+      })),
+    );
   }
 
   /** One key figure as Clew's published metric: a number, its unit, what it is about and when it was read. */
@@ -207,6 +272,132 @@ export function createConnector({
     dataAt: now(),
     tone: 'none',
   });
+
+  /**
+   * The price for a month and for a year, the first two key figures of a page of services: the desk prices a year, and
+   * the month is a twelfth of it.
+   */
+  const priceFigures = (yearly, period = PERIOD) => [
+    figure('month', 'Pris per månad', money(yearly / 12), 'kr', period),
+    figure('cost', 'Pris per år', money(yearly), 'kr', period),
+  ];
+  /** The word a row carries for one person's record on one unit: the connector's own, opaque, the same every time. */
+  const holderWord = (unitId, customer) => `holder:${CONNECTOR}:${hash([unitId, customer]).slice(0, 24)}`;
+  /** What this connector ordered for an agreement, if anything: the kind of order, the desk's case and the day. */
+  const orderedFor = id => state.get('order:' + id);
+  const orderWords = order => `${ORDER_KIND[order.kind]} ${order.at.slice(0, 10)}, ärende ${order.number}`;
+  /** An amount in a sentence, as Swedish writes it: a space between the thousands, a comma before the öre. */
+  const kronor = amount => new Intl.NumberFormat('sv-SE').format(amount).replace(/\u00a0/g, ' ');
+  /**
+   * The services registered to one person on the cost centres of one unit the caller is manager of: the unit Clew
+   * signed, the person by the word a row of "per person" carries. A word that matches nobody there is nobody, in the
+   * same words as a unit that is not the caller's.
+   */
+  async function holderOf(actor, input) {
+    if (typeof input.unit !== 'string' || typeof input.holder !== 'string') throw new NotFound(NO_HOLDER);
+    const { read } = await unitDetail(actor, { unit: input.unit }, 'listUnitHolders');
+    const { unit, held } = read[0];
+    const items = held.items.filter(i => i.Data.Customer && holderWord(unit.unitId, i.Data.Customer) === input.holder);
+    if (!items.length) throw new NotFound(NO_HOLDER);
+    const { Customer: customer, Holder: name, HolderInactive: inactive } = items[0].Data;
+    return {
+      unit,
+      items,
+      customer,
+      name: name ?? NO_NAME,
+      inactive: !!inactive,
+      // Whether the desk has the person in another organisation than the unit's, and whether it can tell at all.
+      elsewhere: !!items[0].Data.HolderElsewhere,
+      organisation: items[0].Data.HolderOrganisation,
+      tellsElsewhere: !!held.tellsElsewhere,
+    };
+  }
+  /**
+   * What an order would be about, checked as the order checks it (D112): ending is for a person the desk no longer
+   * has, moving for one it still has, and neither for a service that is already ordered.
+   */
+  async function servicesToOrder(kind, actor, input) {
+    if (!source.orders || source.orders === 'off')
+      throw new Denied('Beställningar till IT-servicedesken är inte påslagna.');
+    const found = await holderOf(actor, input);
+    if (kind === 'end' && !found.inactive)
+      throw new Invalid(
+        'Personen är aktiv hos IT-servicedesken, så tjänsterna sägs inte upp härifrån. Har personen bytt enhet kan du begära byte av kostnadsställe.',
+      );
+    if (kind === 'move' && found.inactive)
+      throw new Invalid(
+        'Personen finns inte längre kvar hos IT-servicedesken, så det finns inget kostnadsställe att flytta till. Säg upp tjänsterna i stället.',
+      );
+    const services = found.items.filter(i => !orderedFor(i.Data.Id));
+    if (!services.length) throw new Invalid('Alla tjänsterna är redan beställda hos IT-servicedesken.');
+    const note = input.note === undefined ? undefined : nonEmptyText(input.note);
+    if (note && note.length > NOTE_MAX) throw new Invalid(`Meddelandet får vara högst ${NOTE_MAX} tecken.`);
+    const yearly = services.filter(i => i.Data.PricePeriod === 'år').reduce((n, i) => n + i.Data.Price, 0);
+    return { ...found, services, yearly: money(yearly), note };
+  }
+  const countOf = n => `${n} ${n === 1 ? 'tjänst' : 'tjänster'}`;
+  /** What the desk is asked to do, as the receipt and the effect say it. */
+  const orderLine = (kind, n) =>
+    kind === 'end' ? `${countOf(n)} sägs upp hos IT-servicedesken` : `Byte av kostnadsställe begärs för ${countOf(n)}`;
+  const orderDetail = (kind, yearly) =>
+    kind === 'end'
+      ? `De kostar ${kronor(yearly)} kr per år. IT-servicedesken avslutar dem och hör av sig om utrustning som ska lämnas in`
+      : `De kostar ${kronor(yearly)} kr per år. IT-servicedesken flyttar dem till det kostnadsställe personen hör till nu`;
+  /** The receipt of an order: one row a service, and the desk's case number where one was made. */
+  const orderReceiptOf = (kind, services, placed, unitId) => ({
+    headline: placed.dry
+      ? 'Provläge: beställningen skickades inte till IT-servicedesken.'
+      : `Beställt hos IT-servicedesken, ärende ${placed.number}.`,
+    rows: services.slice(0, 50).map(({ Data: data }) => ({
+      ref: `service:${CONNECTOR}:${hash([unitId, data.Id]).slice(0, 16)}`,
+      label: data.Model,
+      outcome: placed.dry ? 'skipped' : 'done',
+      detail: placed.dry ? 'inget skickat' : ORDERED[kind].toLowerCase(),
+    })),
+  });
+  /**
+   * An order to the desk, placed once (D45): the desk is asked under a reference made from Clew's operation id, and
+   * what was ordered is remembered a service, so the page says it and the same service is not ordered twice. The
+   * memory is this connector's own store: kept in a file it outlives a restart, in memory it does not, and then a
+   * service ordered before the restart can be ordered again, as a second case the desk sees beside the first.
+   */
+  async function placeOrder(kind, actor, input, operationId) {
+    const found = await servicesToOrder(kind, actor, input);
+    const { unit, services, customer, note } = found;
+    const reference = 'clew-' + hash(operationId ?? [actorKey(actor), kind, input, now()]).slice(0, 32);
+    const text = [
+      kind === 'end'
+        ? 'Uppsägning av IT-tjänster, beställd i Clew av enhetens chef.'
+        : 'Begäran om byte av kostnadsställe för IT-tjänster, beställd i Clew av chefen för enheten som betalar.',
+      kind === 'end'
+        ? 'Personen tjänsterna är registrerade på finns inte längre kvar som aktiv kund.'
+        : 'Personen tjänsterna är registrerade på hör inte längre till enheten. Flytta tjänsterna till det kostnadsställe personen hör till nu.',
+      `Enhet: ${unit.name}`,
+      `Kostnadsställe: ${[...new Set(services.map(i => i.Data.Account))].join(', ')}`,
+      `Kundpost: ${customer}`,
+      ...(kind === 'move' && found.organisation
+        ? [
+            `Personens organisation enligt POB: ${found.organisation.id}${found.organisation.name ? ' ' + found.organisation.name : ''}`,
+          ]
+        : []),
+      'Avtal:',
+      ...services.map(({ Data: data }) => `- ${data.Id}: ${data.Model}`),
+      ...(note ? ['Meddelande från chefen:', note] : []),
+    ].join('\n');
+    const placed = await source.placeOrder({
+      kind,
+      reference,
+      summary: `${orderLine(kind, services.length)} (${unit.name})`,
+      text,
+      requester: await source.requesterOf(me(actor)),
+    });
+    // A dry run sent nothing, so nothing is ordered: Clew is told every row was skipped, and the page stays as it was.
+    if (!placed.dry) {
+      const at = now();
+      for (const { Data: data } of services) state.set('order:' + data.Id, { kind, at, number: placed.number });
+    }
+    return orderReceiptOf(kind, services, placed, unit.unitId);
+  }
 
   /** The person as the desk knows them: their user name, or nobody. */
   const me = actor => (typeof actor.userName === 'string' && actor.userName ? actor.userName : undefined);
@@ -342,11 +533,163 @@ export function createConnector({
         ],
       };
     },
+    // What ending or moving a person's services on a unit will order (D112), checked as the order checks it; nothing
+    // is sent. A dry run says so before the person decides.
+    'servicedesk.endServicesEffect': async (actor, input) => {
+      const { services, yearly } = await servicesToOrder('end', actor, input);
+      return {
+        rows: [
+          { label: orderLine('end', services.length), detail: orderDetail('end', yearly) },
+          ...(source.orders === 'dry' ? [{ label: DRY_RUN }] : []),
+        ],
+      };
+    },
+    'servicedesk.moveServicesEffect': async (actor, input) => {
+      const { services, yearly, note, elsewhere, organisation, tellsElsewhere } = await servicesToOrder(
+        'move',
+        actor,
+        input,
+      );
+      return {
+        rows: [
+          {
+            label: orderLine('move', services.length),
+            detail: orderDetail('move', yearly) + (note ? ', med ditt meddelande' : ''),
+          },
+          // Where the desk has the person, said before the manager decides: the desk may be behind, or the manager.
+          ...(elsewhere
+            ? [{ label: elsewhereWords(organisation) }]
+            : tellsElsewhere
+              ? [
+                  {
+                    label: 'IT-servicedesken har personen på den här enheten',
+                    detail: 'Begär flytten bara om du vet att personen har bytt enhet',
+                  },
+                ]
+              : []),
+          ...(source.orders === 'dry' ? [{ label: DRY_RUN }] : []),
+        ],
+      };
+    },
+    // The services a manager has reason to act on (D151 item 7): each service whose person the desk no longer has, or
+    // has in another unit, a row a service and sorted by the person, those who have left first. The row opens that
+    // person's services on the unit, where the order is placed. A unit still being read is a row that says so.
+    'servicedesk.attention': async (actor, input) => {
+      const { read, pending } = await unitDetail(actor, input, 'listUnitHolders');
+      const total = read.length + pending.length;
+      const rows = read
+        .flatMap(({ unit, held }) =>
+          held.items
+            .filter(i => i.Data.HolderInactive || i.Data.HolderElsewhere)
+            .map(({ Data: data }) => ({
+              ref: `service:${CONNECTOR}:${hash([unit.unitId, data.Id]).slice(0, 16)}`,
+              model: data.Model,
+              ...(data.Kind ? { kind: data.Kind } : {}),
+              name: data.Holder ?? NO_NAME,
+              status: [
+                data.HolderInactive ? HAS_LEFT : belongsTo(data.HolderOrganisation),
+                orderedFor(data.Id) ? ORDERED[orderedFor(data.Id).kind] : '',
+              ]
+                .filter(Boolean)
+                .join('. '),
+              ...(data.PricePeriod === 'år' ? { cost: money(data.Price) } : {}),
+              account: data.Account,
+              ...(total > 1 ? { unitName: unit.name } : {}),
+              unit: unit.unitId,
+              holder: holderWord(unit.unitId, data.Customer),
+              gone: !!data.HolderInactive,
+            })),
+        )
+        .sort(
+          (a, b) =>
+            Number(b.gone) - Number(a.gone) ||
+            a.name.localeCompare(b.name, 'sv') ||
+            a.holder.localeCompare(b.holder) ||
+            (b.cost ?? 0) - (a.cost ?? 0) ||
+            a.model.localeCompare(b.model, 'sv') ||
+            a.ref.localeCompare(b.ref),
+        )
+        .map(({ gone, ...row }) => row);
+      return {
+        choices: accountChoices(actor, input.unit).slice(0, 50),
+        rows: [
+          ...rows,
+          ...pending.map(unit => ({
+            ref: `costs:${CONNECTOR}:pending:${hash(unit.unitId).slice(0, 16)}`,
+            model: STILL_READ,
+            unitName: unit.name,
+          })),
+          ...(rows.length > 1 && !pending.length
+            ? [
+                {
+                  ref: `costs:${CONNECTOR}:attention-sum`,
+                  model: 'Summa',
+                  cost: money(rows.reduce((n, row) => n + (row.cost ?? 0), 0)),
+                },
+              ]
+            : []),
+        ],
+      };
+    },
+    // One person's services on one unit's cost centres, as a page (D151 item 7): who they are registered to and whether
+    // the desk still has that person, what they cost, each service, and what is ordered for them. The heading names the
+    // unit and the count, never the person, since a work item started from the page carries it (item 10).
+    'servicedesk.holder': async (actor, input) => {
+      const found = await holderOf(actor, input);
+      const { unit, items } = found;
+      const perYear = items.filter(i => i.Data.PricePeriod === 'år');
+      const other = items.length - perYear.length;
+      const orders = items.map(i => orderedFor(i.Data.Id)).filter(Boolean);
+      return {
+        title: `${countOf(items.length).replace(/^(\d+) /, '$1 IT-')} på ${unit.name}`,
+        person: found.name,
+        // Said only of someone a manager has reason to act on; the actions on the page are what can be done about it.
+        ...(found.inactive ? { status: HAS_LEFT } : found.elsewhere ? { status: belongsTo(found.organisation) } : {}),
+        ...(orders.length
+          ? {
+              ordered:
+                (orders.length < items.length ? `${orders.length} av ${items.length}: ` : '') + orderWords(orders[0]),
+            }
+          : {}),
+        ...(other ? { excluded: notPerYear(other) } : {}),
+        // The unit and the count are the title, and the cost centre is on every row: the figures are the price alone.
+        metrics: priceFigures(perYear.reduce((n, i) => n + i.Data.Price, 0)),
+        rows: [...items]
+          .sort((a, b) => b.Data.Price - a.Data.Price || a.Data.Model.localeCompare(b.Data.Model, 'sv'))
+          .map(({ Data: data }) => {
+            const order = orderedFor(data.Id);
+            return {
+              ref: `service:${CONNECTOR}:${hash([unit.unitId, data.Id]).slice(0, 16)}`,
+              model: data.Model,
+              ...(data.Kind ? { kind: data.Kind } : {}),
+              since: data.AssignedOn,
+              ...(data.PricePeriod === 'år' ? { cost: money(data.Price) } : {}),
+              account: data.Account,
+              ...(order ? { ordered: ORDER_KIND[order.kind] } : {}),
+            };
+          }),
+      };
+    },
     // The read-back (D45): the operation log, and when the answer was lost before it was logged, the desk itself, which
     // filed the order, or added the comment, under the operation id.
     'servicedesk.lookup': async (actor, input) => {
       const op = state.get('op:' + input.operationId);
       if (op) return op.person === actorKey(actor) ? { found: true, result: op.result } : { found: false };
+      // A desk that takes orders to end or move services files each under a reference made from the operation id.
+      if (source.findOrder) {
+        const placed = await source.findOrder('clew-' + hash(input.operationId).slice(0, 32));
+        return placed
+          ? {
+              found: true,
+              result: {
+                headline: `Beställt hos IT-servicedesken, ärende ${placed.number}.`,
+                rows: [
+                  { ref: `order:${CONNECTOR}:${placed.number}`, label: 'Beställning', outcome: 'done', detail: '' },
+                ],
+              },
+            }
+          : { found: false };
+      }
       const filed = await source.findByReference(input.operationId);
       if (filed)
         return me(actor) && fold(filed.Data.Requester) === fold(me(actor))
@@ -408,7 +751,7 @@ export function createConnector({
         title: 'Det här står på dig hos IT-servicedesken',
         note: PRICES + (other ? ' ' + sentence(otherPriced(other)) : ''),
         metrics: [
-          figure('cost', 'Pris per år', money(perYear.reduce((n, i) => n + i.Data.Price, 0)), 'kr'),
+          ...priceFigures(perYear.reduce((n, i) => n + i.Data.Price, 0)),
           figure('count', 'Tjänster', items.length, 'st'),
           figure('kinds', 'Typer av tjänster', new Set(items.map(i => i.Data.Kind)).size, 'st'),
         ],
@@ -430,7 +773,7 @@ export function createConnector({
             name: unit.name,
           };
           if (held === PENDING) return { ...row, status: STILL_READ };
-          if (!held) return { ...row, status: 'Inget kostnadsställe angivet' };
+          if (!held) return { ...row, status: 'Saknar kostnadsställe' };
           const account = held.accounts.join(', ');
           if (!held.complete) return { ...row, account, status: 'Fler tjänster än som kan visas' };
           // The price for a year is summed over the services that have one; the rest are counted and said to be left out.
@@ -442,7 +785,8 @@ export function createConnector({
             count: held.items.length,
             unassigned: held.items.filter(i => !i.Data.Registered).length,
             cost: money(perYear.reduce((n, i) => n + i.Data.Price, 0)),
-            ...(other ? { status: otherPriced(other), other } : {}),
+            // What the price leaves out stands with the price, as on the list by person.
+            ...(other ? { excluded: notPerYear(other), other } : {}),
           };
         })
         .sort((a, b) => a.name.localeCompare(b.name, 'sv') || a.ref.localeCompare(b.ref));
@@ -450,6 +794,7 @@ export function createConnector({
       return {
         rows: [
           ...rows.map(({ other, ...row }) => row),
+          // The sum is there only when every unit has its own figures.
           ...(rows.length > 1 && rows.every(row => row.cost !== undefined)
             ? [
                 {
@@ -458,11 +803,12 @@ export function createConnector({
                   count: rows.reduce((n, row) => n + row.count, 0),
                   unassigned: rows.reduce((n, row) => n + row.unassigned, 0),
                   cost: money(rows.reduce((n, row) => n + row.cost, 0)),
-                  ...(left ? { status: otherPriced(left) } : {}),
+                  ...(left ? { excluded: notPerYear(left) } : {}),
                 },
               ]
             : []),
-        ],
+          // A row says how many of its services have nobody registered only when some have, as "IT-kostnader" does.
+        ].map(({ unassigned, ...row }) => ({ ...row, ...(unassigned ? { unassigned } : {}) })),
       };
     },
     // One unit's cost centres, or those of every unit the caller is manager of, as one page: the key figures, the price
@@ -471,7 +817,7 @@ export function createConnector({
     // figure and the sum say how many of the units they are over.
     'servicedesk.costs': async (actor, input) => {
       const asked = unitsOf(actor, input.unit);
-      const { read, pending } = await unitDetail(actor, input, 'listUnitServices');
+      const { read, pending } = await unitDetail(actor, input, 'listUnitHolders');
       const total = read.length + pending.length;
       const part = pending.length ? `${read.length} av ${total} enheter` : '';
       const period = part ? `${PERIOD}, ${part}` : PERIOD;
@@ -510,45 +856,100 @@ export function createConnector({
       const items = read.flatMap(({ held }) => held.items);
       const perYear = items.filter(i => i.Data.PricePeriod === 'år');
       const other = items.length - perYear.length;
-      const without = asked.filter(
-        unit => !read.some(r => r.unit.unitId === unit.unitId) && !pending.some(p => p.unitId === unit.unitId),
-      );
+      // Units without a cost centre are named, unless the page is narrowed to one cost centre: the others are then
+      // left out by the choice, not for want of one.
+      const without =
+        input.account !== undefined
+          ? []
+          : asked.filter(
+              unit => !read.some(r => r.unit.unitId === unit.unitId) && !pending.some(p => p.unitId === unit.unitId),
+            );
       // The price by type of service, the dearest first; past a dozen the rest are one bar.
+      // Each type is named with how many services it is, as the startsidan prototype names a category.
       const byType = new Map();
-      for (const { Data: data } of perYear)
-        byType.set(data.Kind ?? NO_TYPE, (byType.get(data.Kind ?? NO_TYPE) ?? 0) + data.Price);
-      const types = [...byType].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'sv'));
-      const bars =
-        types.length > 12 ? [...types.slice(0, 11), ['Övriga', types.slice(11).reduce((n, t) => n + t[1], 0)]] : types;
-      const note = [
-        part ? `Sidan visar ${part}. Resten hämtas från IT-servicedesken och visas när sidan läses in igen` : '',
-        without.length ? `Inget kostnadsställe är angivet för ${without.map(u => u.name).join(', ')}` : '',
-        other ? otherPriced(other) : '',
-      ]
-        .filter(Boolean)
-        .map(sentence)
-        .join(' ')
-        .slice(0, 400);
+      for (const { Data: data } of perYear) {
+        const type = byType.get(data.Kind ?? NO_TYPE) ?? [0, 0];
+        byType.set(data.Kind ?? NO_TYPE, [type[0] + data.Price, type[1] + 1]);
+      }
+      const types = [...byType]
+        .map(([type, [cost, count]]) => [type, cost, count])
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'sv'));
+      const bars = (
+        types.length > 12
+          ? [
+              ...types.slice(0, 11),
+              ['Övriga', types.slice(11).reduce((n, t) => n + t[1], 0), types.slice(11).reduce((n, t) => n + t[2], 0)],
+            ]
+          : types
+      ).map(([type, cost, count]) => [`${type} (${count})`, cost]);
+      const people = new Set(items.map(i => i.Data.Customer).filter(Boolean)).size;
+      const unassigned = items.filter(i => !i.Data.Registered).length;
+      // What is still paid for people the desk no longer has: the prototype's "Slutat men kostar".
+      const left = perYear.filter(i => i.Data.HolderInactive);
+      const leavers = new Set(items.filter(i => i.Data.HolderInactive).map(i => i.Data.Customer)).size;
+      // And for people the desk has in another organisation than the unit's, where the installation lets it tell.
+      const moved = perYear.filter(i => i.Data.HolderElsewhere);
+      const movers = new Set(items.filter(i => i.Data.HolderElsewhere).map(i => i.Data.Customer)).size;
+      const tells = read.some(r => r.held.tellsElsewhere);
+      const persons = n => `${n} ${n === 1 ? 'person' : 'personer'}`;
+      const names = units => units.map(unit => unit.name).join(', ');
+      const accounts = [...new Set(read.flatMap(r => r.held.accounts))];
+      // One unit is the page's title, with its cost centre where it has one alone; several are counted in the title
+      // and named among the facts. The cost centres are the page's choice and every row's, so no fact repeats them.
+      const one = read.length === 1 ? read[0].unit.name : undefined;
+      const account = input.account ?? (accounts.length === 1 ? accounts[0] : undefined);
       return {
-        title: part || (read.length === 1 ? read[0].unit.name : `${read.length} enheter`),
-        units: read.map(r => r.unit.name).join(', '),
-        ...(pending.length ? { pending: pending.map(unit => unit.name).join(', ') } : {}),
-        accounts: [...new Set(read.flatMap(r => r.held.accounts))].join(', '),
-        ...(note ? { note } : {}),
+        title: part || (one ? one + (account !== undefined ? `\u00a0· ${account}` : '') : `${read.length} enheter`),
+        choices: accountChoices(actor, input.unit).slice(0, 50),
+        ...(read.length > 1 || pending.length ? { units: names(read.map(r => r.unit)).slice(0, 400) } : {}),
+        // What the page is not over, each under its own name: units still being read, units without a cost centre, and
+        // services whose price is for something other than a year.
+        ...(pending.length ? { pending: `${names(pending)}. Visas när sidan läses in igen.`.slice(0, 400) } : {}),
+        ...(without.length ? { noAccount: names(without).slice(0, 400) } : {}),
+        ...(other ? { excluded: notPerYear(other) } : {}),
         metrics: [
-          figure('cost', 'Pris per år', money(perYear.reduce((n, i) => n + i.Data.Price, 0)), 'kr', period),
-          figure('count', 'Tjänster', items.length, 'st', period),
-          figure('unassigned', 'Utan registrerad person', items.filter(i => !i.Data.Registered).length, 'st', period),
-          figure(
-            'people',
-            'Personer med tjänster',
-            new Set(items.map(i => i.Data.Customer).filter(Boolean)).size,
-            'st',
+          // The four figures of the startsidan prototype's page: a month, a year, how many for how many people, and
+          // what is still paid for people who have left.
+          ...priceFigures(
+            perYear.reduce((n, i) => n + i.Data.Price, 0),
             period,
           ),
+          {
+            ...figure('count', 'Tjänster', items.length, 'st', period),
+            comparison:
+              `För ${people} ${people === 1 ? 'person' : 'personer'}` +
+              (unassigned ? `, ${unassigned} utan registrerad person` : ''),
+          },
+          {
+            ...figure(
+              'gone',
+              tells ? 'Slutat eller bytt enhet' : 'Har slutat men kostar',
+              money([...left, ...moved].reduce((n, i) => n + i.Data.Price, 0)),
+              'kr',
+              period,
+            ),
+            comparison:
+              [leavers ? `${persons(leavers)} har slutat` : '', movers ? `${persons(movers)} har bytt enhet` : '']
+                .filter(Boolean)
+                .join(', ') || (tells ? 'Ingen har slutat eller bytt enhet' : 'Ingen som har slutat'),
+            // The figure leads to the services it counts (D157), narrowed as this page is.
+            ...(leavers || movers
+              ? {
+                  tone: 'warn',
+                  opens: {
+                    capability: 'servicedesk.attention',
+                    title: 'Slutat eller bytt enhet',
+                    input: {
+                      ...(input.unit !== undefined ? { unit: input.unit } : {}),
+                      ...(input.account !== undefined ? { account: input.account } : {}),
+                    },
+                  },
+                }
+              : {}),
+          },
         ],
         series: {
-          title: 'Pris per år per typ av tjänst',
+          title: 'Pris per år efter typ av tjänst',
           unit: 'kr',
           period,
           dataAt: now(),
@@ -580,7 +981,9 @@ export function createConnector({
                 },
               ]
             : []),
-        ],
+          // A row says how many of its services have nobody registered only when some have: the cell is then
+          // "2 utan registrerad person" under the count, and empty for every other row.
+        ].map(({ unassigned: without, ...row }) => ({ ...row, ...(without ? { unassigned: without } : {}) })),
       };
     },
     // The same cost centres by who each service is registered to (D151 item 5): everyone the desk has a service there
@@ -595,33 +998,55 @@ export function createConnector({
           const key = JSON.stringify([unit.unitId, data.Customer ?? '']);
           const group = groups.get(key) ?? {
             ref: `costs:${CONNECTOR}:${data.Customer ? 'person' : 'nobody'}:${hash(key).slice(0, 16)}`,
-            name: data.Customer ? (data.Holder ?? 'Namn saknas hos IT-servicedesken') : NOBODY,
+            name: data.Customer ? (data.Holder ?? NO_NAME) : NOBODY,
             ...(data.HolderAccount ? { person: data.HolderAccount } : {}),
             count: 0,
             cost: 0,
             other: 0,
             inactive: !!data.HolderInactive,
+            elsewhere: !!data.HolderElsewhere,
+            organisation: data.HolderOrganisation,
+            ordered: 0,
             ...(total > 1 ? { unitName: unit.name } : {}),
+            // The row opens the person's services on the unit, by a word of the connector's own.
+            ...(data.Customer ? { unit: unit.unitId, holder: holderWord(unit.unitId, data.Customer) } : {}),
             registered: !!data.Customer,
           };
           group.count += 1;
+          if (orderedFor(data.Id)) group.ordered += 1;
           if (data.PricePeriod === 'år') group.cost += data.Price;
           else group.other += 1;
           groups.set(key, group);
         }
       const left = [...groups.values()].reduce((n, group) => n + group.other, 0);
-      const all = [...groups.values()].map(({ cost, other, inactive, ...row }) => {
-        const status = [inactive ? 'Inte längre aktiv hos IT-servicedesken' : '', other ? otherPriced(other) : '']
+      const all = [...groups.values()].map(({ cost, other, inactive, elsewhere, organisation, ordered, ...row }) => {
+        const status = [
+          inactive ? HAS_LEFT : elsewhere ? belongsTo(organisation) : '',
+          ordered ? (ordered === row.count ? 'Beställt' : `${ordered} av ${row.count} beställda`) : '',
+        ]
           .filter(Boolean)
           .join('. ');
-        return { ...row, cost: money(cost), ...(status ? { status } : {}) };
+        // What a manager acts on: 2 for someone the desk no longer has, 1 for someone it has in another unit.
+        return {
+          ...row,
+          gone: inactive ? 2 : elsewhere ? 1 : 0,
+          cost: money(cost),
+          // What the price leaves out stands with the price, not with where the person is.
+          ...(other ? { excluded: notPerYear(other) } : {}),
+          ...(status ? { status } : {}),
+        };
       });
+      // Those the desk no longer has come first, then those it has elsewhere; then the dearest.
       const byCost = (a, b) =>
-        (b.cost ?? 0) - (a.cost ?? 0) || a.name.localeCompare(b.name, 'sv') || a.ref.localeCompare(b.ref);
+        b.gone - a.gone ||
+        (b.cost ?? 0) - (a.cost ?? 0) ||
+        a.name.localeCompare(b.name, 'sv') ||
+        a.ref.localeCompare(b.ref);
       const rows = [...all.filter(row => row.registered).sort(byCost), ...all.filter(row => !row.registered)].map(
-        ({ registered, ...row }) => row,
+        ({ registered, gone, ...row }) => row,
       );
       return {
+        choices: accountChoices(actor, input.unit).slice(0, 50),
         rows: [
           ...rows,
           // A unit still being read is a row that says so, and then nothing is summed, as on "IT-kostnader per enhet".
@@ -637,7 +1062,7 @@ export function createConnector({
                   name: 'Summa',
                   count: rows.reduce((n, row) => n + row.count, 0),
                   cost: money(rows.reduce((n, row) => n + row.cost, 0)),
-                  ...(left ? { status: otherPriced(left) } : {}),
+                  ...(left ? { excluded: notPerYear(left) } : {}),
                 },
               ]
             : []),
@@ -658,6 +1083,10 @@ export function createConnector({
 
   // Each write is one filing in the desk. The fault `conflict` is the desk answering that it took nothing.
   const writes = {
+    // Orders to the desk about one person's services on a unit (D151 item 7): a case there, never a change here.
+    'servicedesk.endServices': (actor, input, _relations, operationId) => placeOrder('end', actor, input, operationId),
+    'servicedesk.moveServices': (actor, input, _relations, operationId) =>
+      placeOrder('move', actor, input, operationId),
     // A comment on the caller's own request (D137), added once per operation id as an order is filed once.
     'servicedesk.comment': async (actor, input, _relations, operationId, digest) => {
       const { number, text } = await commentOf(actor, input);

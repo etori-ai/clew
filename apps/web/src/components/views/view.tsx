@@ -14,6 +14,7 @@ import {
   type PanelViewSpec,
   type ViewField,
   type ViewInput,
+  viewChoices,
   type ViewRef,
   type ViewTone,
 } from '@clew/contracts';
@@ -22,6 +23,7 @@ import {
   AreaChip,
   MetricView,
   SeriesView,
+  sharedSource,
   ActivityView,
   Badge,
   Button,
@@ -125,9 +127,13 @@ export interface DeclaredViewProps {
   /**
    * One thing on its own page (D126 rule 1, the `work-item-detail` template): the page draws the way back and the title,
    * and the view only a part of the read. `facts` is a record's or a detail's facts (the end panel); `body` is what is
-   * read in the column (a record's document, its rows, its figures; a text; a document). Lists and tables ignore it.
+   * read in the column (a record's document, its rows, its series; a text; a document); `figures` is a record's key
+   * figures alone, which the page draws under its title across its whole width, as the startsidan prototype has them
+   * (D130 item 9): beside the facts' panel four of them do not fit on one line. Lists and tables ignore it.
    */
-  part?: 'facts' | 'body' | undefined;
+  part?: 'facts' | 'body' | 'figures' | undefined;
+  /** With `part="body"`: the page draws the key figures itself (`part="figures"`), so the column leaves them out. */
+  figuresApart?: boolean | undefined;
 }
 
 const tone = { ok: 'success', warn: 'warning', alert: 'error', none: 'neutral' } as const;
@@ -248,6 +254,16 @@ function EmbedHeader({
   );
 }
 const empty = (value: unknown) => value === undefined || value === null || value === '';
+/**
+ * Whether a record's answer has anything for the panel of facts: a fact with a value, or an address that is one. A
+ * record's page draws no panel for an answer with none, where it would say only that there is nothing to show.
+ */
+export const hasFacts = (view: Extract<PanelViewSpec, { kind: 'detail' | 'record' }>, output: unknown) => {
+  const record = output && typeof output === 'object' && !Array.isArray(output) ? (output as Row) : {};
+  return wholeRow(view.fields).some(
+    f => !empty(record[f.key]) && (f.format !== 'link' || isWebAddress(String(record[f.key]))),
+  );
+};
 /** The systems a combined list could not reach, as the server names them. */
 const unansweredIn = (output: unknown): string[] => {
   const names = output && typeof output === 'object' ? (output as Row).unanswered : undefined;
@@ -416,19 +432,30 @@ export function fieldWord(f: ViewField, value: unknown): string {
   return labelled ? `${f.label}: ${fieldValue(value)}` : fieldValue(value);
 }
 
+/** The value of the choice that sends nothing (`filter.all`): never a value a source sends, which is at least one visible character. */
+const ALL = '\u0000all';
 /** The view's own controls: a search field and a choice, each bound to one input of the capability. Typing asks again after a pause, Enter at once. */
-function Controls({
+export function Controls({
   controls,
   input,
+  output,
   onInput,
   isLoading,
 }: {
   controls: ViewInput;
   input: Record<string, unknown>;
+  /** The read's answer, for a choice whose options it carries (`optionsFrom`, D156). */
+  output?: unknown;
   onInput: (next: Record<string, unknown>) => void;
   isLoading: boolean;
 }) {
-  const { query, filter } = controls;
+  const { query } = controls;
+  // The choices: the declared ones, or the ones the answer carries, with the choice that sends nothing first. While
+  // a read is on its way its answer is the one before it, so the choice stays drawn and says what was chosen.
+  const carried = controls.filter ? viewChoices(controls.filter, output) : [];
+  const options = controls.filter?.all ? [{ value: ALL, label: controls.filter.all }, ...carried] : carried;
+  // Fewer than two choices are nothing to choose between.
+  const filter = controls.filter && options.length > 1 ? controls.filter : undefined;
   // The input as it is now, for a pause that ends after it changed: a choice made while a question was still being typed keeps both.
   const latest = useRef(input);
   latest.current = input;
@@ -466,13 +493,17 @@ function Controls({
     // The choice submits the text too. A pending search must not replace it before the new input is drawn.
     window.clearTimeout(pendingSearch.current);
     echoed.current = typed.trim();
-    onInput(withQuestion({ ...latest.current, [filter.key]: value }, query ? typed : ''));
+    // The choice that sends nothing leaves the property out, so the read answers everything.
+    const { [filter.key]: _before, ...rest } = latest.current;
+    onInput(withQuestion(value === ALL ? rest : { ...rest, [filter.key]: value }, query ? typed : ''));
   };
   const chosen = filter
-    ? typeof input[filter.key] === 'string' && filter.options.some(o => o.value === input[filter.key])
+    ? typeof input[filter.key] === 'string' && options.some(o => o.value === input[filter.key])
       ? (input[filter.key] as string)
-      : filter.options[0]!.value
+      : options[0]!.value
     : '';
+  // A view whose only control is a choice the answer gave fewer than two options for draws nothing.
+  if (!query && !filter) return null;
   return (
     <HStack gap={2} wrap="wrap" vAlign="end">
       {query && (
@@ -499,7 +530,7 @@ function Controls({
           variant="secondary"
           value={chosen}
           onChange={choose}
-          options={filter.options.map(o => ({ value: o.value, label: o.label }))}
+          options={options.map(o => ({ value: o.value, label: o.label }))}
         />
       )}
     </HStack>
@@ -510,8 +541,8 @@ function Controls({
  * A record's series. One over categories compares them, so it is drawn as bars; one over time is a trend, a line. A
  * `series` view of its own says which in `chart`; a record's section has no such choice, so the axis decides.
  */
-function RecordSeries({ series }: { series: Series }) {
-  return <SeriesView series={series} chart={series.axis === 'category' ? 'bar' : 'line'} />;
+function RecordSeries({ series, said }: { series: Series; said?: string | undefined }) {
+  return <SeriesView series={series} chart={series.axis === 'category' ? 'bar' : 'line'} said={said} />;
 }
 
 function Rows({
@@ -817,9 +848,21 @@ export function DeclaredView({
   isOpen,
   section,
   part,
+  figuresApart = false,
   heading,
 }: DeclaredViewProps) {
   const sectionId = useId();
+  // Where a key figure that names a read leads (D157): that read's page, opened from here. Only a read of the same
+  // connector is followed, whatever the answer says, and only where the page can write an address at all.
+  const figureHref = (metric: Metric) =>
+    hrefFor && metric.opens?.capability.startsWith(view.connector + '.')
+      ? hrefFor({
+          capability: metric.opens.capability,
+          input: metric.opens.input ?? {},
+          title: metric.opens.title ?? metric.label,
+          source: view.source,
+        })
+      : undefined;
   // The column's width, not the window's: while the assistant's pane stands beside the page, a table becomes its list
   // (D141 rule 11).
   const wide = useColumnQuery(tableQuery);
@@ -844,7 +887,7 @@ export function DeclaredView({
     said.current = count;
   }, [count, isLoading, controls, announce, view]);
   const end = controls ? (
-    <Controls controls={controls} input={input} onInput={onInput!} isLoading={isLoading} />
+    <Controls controls={controls} input={input} output={output} onInput={onInput!} isLoading={isLoading} />
   ) : showAllHref ? (
     <Button size="sm" variant="secondary" label="Visa allt" href={showAllHref} />
   ) : onShowAll ? (
@@ -860,7 +903,7 @@ export function DeclaredView({
         <HStack gap={3} vAlign="center" wrap="wrap">
           {controls && (
             <StackItem size="fill">
-              <Controls controls={controls} input={input} onInput={onInput!} isLoading={isLoading} />
+              <Controls controls={controls} input={input} output={output} onInput={onInput!} isLoading={isLoading} />
             </StackItem>
           )}
           <Text type="supporting" hasTabularNumbers>
@@ -911,7 +954,7 @@ export function DeclaredView({
             compact={!!limit}
           />
         ) : view.kind === 'metrics' ? (
-          <MetricView metrics={body as Metric[]} />
+          <MetricView metrics={body as Metric[]} hrefFor={figureHref} />
         ) : view.kind === 'series' ? (
           <SeriesView series={body as Series} chart={view.chart} />
         ) : (
@@ -933,6 +976,10 @@ export function DeclaredView({
     const named = view.kind === 'detail' && view.subject ? recordSubject(view, record[view.subject.key]) : undefined;
     const entity = named ? entityHref(named, pathname + search) : undefined;
     // On the thing's own page (D126) the column holds the read and the end panel the facts.
+    if (part === 'figures')
+      return view.kind === 'record' && view.metrics ? (
+        <MetricView metrics={record[view.metrics] as Metric[]} hrefFor={figureHref} />
+      ) : null;
     if (part === 'body')
       return (
         <VStack gap={6}>
@@ -944,8 +991,16 @@ export function DeclaredView({
             />
           )}
           {/* The key figures and the series stand before the rows they sum up, as a reader meets them. */}
-          {view.kind === 'record' && view.metrics && <MetricView metrics={record[view.metrics] as Metric[]} />}
-          {view.kind === 'record' && view.series && <RecordSeries series={record[view.series] as Series} />}
+          {view.kind === 'record' && view.metrics && !figuresApart && (
+            <MetricView metrics={record[view.metrics] as Metric[]} hrefFor={figureHref} />
+          )}
+          {view.kind === 'record' && view.series && (
+            <RecordSeries
+              series={record[view.series] as Series}
+              // The record's key figures have said what they are about and when they were read.
+              said={view.metrics ? sharedSource(record[view.metrics] as Metric[]) : undefined}
+            />
+          )}
           {view.kind === 'record' && view.items && (
             <Rows
               view={{ ...view, kind: 'table', title: view.items.title, fields: view.items.fields }}
@@ -1046,8 +1101,13 @@ export function DeclaredView({
                 compact={!!limit}
               />
             )}
-            {view.metrics && <MetricView metrics={record[view.metrics] as Metric[]} />}
-            {view.series && <RecordSeries series={record[view.series] as Series} />}
+            {view.metrics && <MetricView metrics={record[view.metrics] as Metric[]} hrefFor={figureHref} />}
+            {view.series && (
+              <RecordSeries
+                series={record[view.series] as Series}
+                said={view.metrics ? sharedSource(record[view.metrics] as Metric[]) : undefined}
+              />
+            )}
             {view.items && (
               <Rows
                 view={{ ...view, kind: 'table', title: view.items.title, fields: view.items.fields }}

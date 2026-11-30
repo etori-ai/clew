@@ -61,7 +61,13 @@ export function readConfig(env = process.env) {
     identity,
     audience,
     accountClaim,
-    ...(source === 'pob' ? { pob: readPob(env, insecureHosts), unitAccounts: readUnitAccounts(env) } : {}),
+    ...(source === 'pob'
+      ? {
+          pob: readPob(env, insecureHosts),
+          unitAccounts: readUnitAccounts(env),
+          unitOrganisations: readUnitOrganisations(env),
+        }
+      : {}),
   };
 }
 
@@ -90,6 +96,86 @@ function readUnitAccounts(env) {
   for (const [unit, accounts] of Object.entries(table))
     if (!Array.isArray(accounts) || !accounts.every(a => typeof a === 'string' && /^[0-9]{1,20}$/.test(a)))
       throw new Error(`SERVICEDESK_UNIT_ACCOUNTS: "${unit}" must have a list of cost centres, digits only.`);
+  return table;
+}
+
+const ORDER_MODES = ['off', 'dry', 'send'];
+const CASE_FIELD = /^[A-Za-z0-9_.]{1,80}$/;
+/**
+ * Whether a manager may order the desk to end services or move them to another cost centre (D151 item 7), and how the
+ * order is written as a case in POB. `POB_ORDERS` is `off` (the default: nothing is offered), `dry` (the whole way is
+ * walked and nothing is sent to POB; the receipt says so) or `send`. To send, the installation states the case fields:
+ * the one that holds Clew's reference and, for each kind of order, the fields that make it that kind of case.
+ */
+function readOrders(env) {
+  const mode = env.POB_ORDERS || 'off';
+  if (!ORDER_MODES.includes(mode)) throw new Error(`POB_ORDERS must be one of ${ORDER_MODES.join(', ')}.`);
+  if (mode !== 'send') return { orders: mode };
+  const field = (name, fallback) => {
+    const value = env[name] || fallback;
+    if (value !== undefined && !CASE_FIELD.test(value)) throw new Error(`${name} must be a field name.`);
+    return value;
+  };
+  const caseFields = name => {
+    let table;
+    try {
+      table = JSON.parse(env[name] ?? '');
+    } catch {
+      throw new Error(`${name} is required with POB_ORDERS=send: a JSON object of case fields and their values.`);
+    }
+    const entries = table && typeof table === 'object' && !Array.isArray(table) ? Object.entries(table) : [];
+    if (!entries.length || !entries.every(([key, value]) => CASE_FIELD.test(key) && typeof value === 'string' && value))
+      throw new Error(`${name} must be a JSON object of case fields, each with a text value.`);
+    return table;
+  };
+  const referenceField = field('POB_ORDER_REFERENCE_FIELD');
+  if (!referenceField) throw new Error('POB_ORDER_REFERENCE_FIELD is required with POB_ORDERS=send.');
+  const contactField = field('POB_ORDER_CONTACT_FIELD');
+  const memoType = field('POB_ORDER_MEMO_TYPE');
+  return {
+    orders: mode,
+    order: {
+      referenceField,
+      descriptionField: field('POB_ORDER_DESCRIPTION_FIELD', 'Description'),
+      ...(contactField ? { contactField } : {}),
+      ...(memoType ? { memoType } : {}),
+      end: caseFields('POB_ORDER_END'),
+      move: caseFields('POB_ORDER_MOVE'),
+    },
+  };
+}
+
+/**
+ * A unit's id to the numbers of the organisations POB has its people in, from `SERVICEDESK_UNIT_ORGANISATIONS` (JSON)
+ * or the file `SERVICEDESK_UNIT_ORGANISATIONS_FILE`. With it the connector can tell a person who belongs to another
+ * unit and whose services the unit still pays for (D151 item 7); without it nobody is marked.
+ */
+function readUnitOrganisations(env) {
+  let text = env.SERVICEDESK_UNIT_ORGANISATIONS;
+  if (!text && env.SERVICEDESK_UNIT_ORGANISATIONS_FILE) {
+    try {
+      text = readFileSync(env.SERVICEDESK_UNIT_ORGANISATIONS_FILE, 'utf8');
+    } catch {
+      throw new Error('SERVICEDESK_UNIT_ORGANISATIONS_FILE could not be read.');
+    }
+  }
+  if (!text) return {};
+  let table;
+  try {
+    table = JSON.parse(text);
+  } catch {
+    throw new Error('SERVICEDESK_UNIT_ORGANISATIONS must be valid JSON.');
+  }
+  if (!table || typeof table !== 'object' || Array.isArray(table))
+    throw new Error(
+      'SERVICEDESK_UNIT_ORGANISATIONS must be a JSON object of unit ids, each with a list of organisations.',
+    );
+  for (const [unit, organisations] of Object.entries(table))
+    if (
+      !Array.isArray(organisations) ||
+      !organisations.every(o => typeof o === 'string' && /^[A-Za-z0-9._-]{1,60}$/.test(o))
+    )
+      throw new Error(`SERVICEDESK_UNIT_ORGANISATIONS: "${unit}" must have a list of organisation numbers.`);
   return table;
 }
 
@@ -140,6 +226,7 @@ function readPob(env, insecureHosts) {
   return {
     url,
     authorization,
+    ...readOrders(env),
     fields: fieldMap(fields ?? {}),
     ...(env.POB_ACCOUNT_DOMAIN ? { accountDomain: env.POB_ACCOUNT_DOMAIN } : {}),
     listLimit,

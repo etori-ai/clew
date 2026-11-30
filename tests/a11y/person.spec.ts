@@ -456,22 +456,18 @@ test.describe('the person as a page', () => {
     expect(await chain.evaluate(list => list.contains(document.activeElement))).toBe(false);
   });
 
-  test('an administrator of users reads under Kontakt whether the person has signed in; nobody else does', async ({
+  test('an administrator sees the username and no sign-in status in the person’s contact details', async ({
     page,
     api,
   }) => {
     await new People().route(page);
+    api.admin = true;
     api.people = [{ ...usersPeople()[0]!, id: 'johan', bound: false }];
     await open(page, '/people/johan?from=%2Fstaff');
     const facts = page.getByRole('complementary', { name: 'Uppgifter' });
     await expect(facts).toContainText('Användarnamn');
-    await expect(facts).not.toContainText('Inloggning');
-    expect(api.peopleQueries).toEqual([]);
-    api.admin = true;
-    await page.reload();
-    await expect(facts).toContainText('Inloggning');
-    await expect(facts.getByText('Inte inloggad ännu', { exact: true })).toBeVisible();
-    expect(api.peopleQueries).toContainEqual({ personId: 'johan' });
+    await expect(facts.getByText('Inloggning', { exact: true })).toHaveCount(0);
+    await expect(facts.getByText('Inte inloggad ännu', { exact: true })).toHaveCount(0);
     await expectNoAxeViolations(page);
   });
 });

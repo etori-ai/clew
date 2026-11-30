@@ -77,17 +77,29 @@ export function viewProblem(subject: ViewSubject, siblings: ViewSubject[]): stri
   const placement = placementProblem(subject.name, view.fields);
   if (placement) return placement;
   let record = props(subject.output);
+  // What the person may type or choose (D38, D156): each control binds a property of the input; a choice has its
+  // options declared or carried by the answer, never both; and a record has a choice only.
+  const controls = view.kind === 'table' || view.kind === 'list' || view.kind === 'record' ? view.input : undefined;
+  if (controls) {
+    const input = props(subject.input);
+    for (const control of [controls.query, controls.filter])
+      if (control && input && !input[control.key])
+        return `${subject.name}: view input "${control.key}" is not in the input schema`;
+    if (controls.query && controls.filter && controls.query.key === controls.filter.key)
+      return `${subject.name}: the view's query and filter bind the same input`;
+    const filter = controls.filter;
+    if (filter && !filter.options === !filter.optionsFrom)
+      return `${subject.name}: the view's filter declares its choices with either options or optionsFrom`;
+    if (filter?.optionsFrom && record && !record[filter.optionsFrom])
+      return `${subject.name}: the filter's choices "${filter.optionsFrom}" are not in the output schema`;
+    if (view.kind === 'record' && controls.query)
+      return `${subject.name}: a record's view declares a choice, never a text box (D156)`;
+  }
   if (view.kind === 'table' || view.kind === 'list') {
     if (!keys.includes(view.title)) return `${subject.name}: view title "${view.title}" must be one of its fields`;
     const rows = rowsKey(view)!;
     if (record && !record[rows]) return `${subject.name}: view rows "${rows}" is not in the output schema`;
     record = record?.[rows]?.items?.properties;
-    const input = props(subject.input);
-    for (const control of [view.input?.query, view.input?.filter])
-      if (control && input && !input[control.key])
-        return `${subject.name}: view input "${control.key}" is not in the input schema`;
-    if (view.input?.query && view.input.filter && view.input.query.key === view.input.filter.key)
-      return `${subject.name}: the view's query and filter bind the same input`;
     if (view.open) {
       const target = siblings.find(c => c.name === view.open!.capability);
       if (!target || target.kind !== 'read')

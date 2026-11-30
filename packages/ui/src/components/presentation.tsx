@@ -1,54 +1,156 @@
 import type { Activity, Metric, Series } from '@clew/contracts';
-import { Badge } from '@astryxdesign/core/Badge';
-import { Card } from '@astryxdesign/core/Card';
-import { Grid } from '@astryxdesign/core/Grid';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { List, ListItem } from '@astryxdesign/core/List';
+import { ProgressBar } from '@astryxdesign/core/ProgressBar';
 import { Text } from '@astryxdesign/core/Text';
 import { Table, proportional } from '@astryxdesign/core/Table';
 import { DOT } from '../dot';
+import { KeyFigure } from './key-figure';
+import { FigureRow } from './measures';
 
 const instant = (value: string) =>
   new Intl.DateTimeFormat('sv-SE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
 const value = (n: number | null, unit: string) =>
   n === null ? 'Uppgift saknas' : `${n.toLocaleString('sv-SE')} ${unit}`.trim();
+/** What a figure or a series is about and when it was read, as one line. */
+const sourceLine = (period: string, dataAt: string) => `${period}${DOT}uppgifter från ${instant(dataAt)}`;
+/**
+ * The line a row of key figures says once under itself: what they are about and when they were read, where that is
+ * the same for every one of several. A series drawn on the same page that is about the same leaves its own out.
+ */
+export const sharedSource = (metrics: Metric[]) => {
+  const lines = metrics.map(metric => sourceLine(metric.period, metric.dataAt));
+  return lines.length > 1 && lines.every(line => line === lines[0]) ? lines[0] : undefined;
+};
 const status = {
   ok: ['success', 'Enligt plan'],
   warn: ['warning', 'Observera'],
   alert: ['error', 'Behöver åtgärd'],
-  none: ['neutral', ''],
+  none: [undefined, ''],
 } as const;
-export function MetricView({ metrics }: { metrics: Metric[] }) {
-  return metrics.length ? (
-    <Grid columns={{ minWidth: 180, max: 3 }} gap={3}>
-      {metrics.map(metric => (
-        <Card key={metric.id} padding={3}>
-          <VStack gap={1}>
-            <HStack gap={2} wrap="wrap" justify="between">
-              <Text weight="semibold">{metric.label}</Text>
-              {metric.tone !== 'none' && <Badge variant={status[metric.tone][0]} label={status[metric.tone][1]} />}
-            </HStack>
-            <Text size="lg" weight="semibold" hasTabularNumbers>
-              {value(metric.value, metric.unit)}
-            </Text>
-            {metric.target !== undefined && <Text type="supporting">Mål: {value(metric.target, metric.unit)}</Text>}
-            {metric.comparison && <Text type="supporting">{metric.comparison}</Text>}
-            <Text type="supporting">
-              {metric.period}
-              {DOT}uppgifter från {instant(metric.dataAt)}
-            </Text>
-          </VStack>
-        </Card>
-      ))}
-    </Grid>
+/**
+ * A source's key figures (D38), drawn as every key figure in Clew is (`KeyFigure`, D130 item 9), four to a row where
+ * they fit (`FigureRow`): the label in small capitals, the value in its tone's colour, under it the tone in words, what
+ * the value is compared with and its target, and last what the figure is about and when it was read. Figures that are
+ * all about the same thing, read at the same minute, say so once, in a line under the row, not on every tile. The tone
+ * is said in words beside the colour (1.4.1). A figure that names the read listing what it counts (`opens`, D157) is a
+ * link to that read's page, the whole tile, with an arrow beside its label.
+ */
+export function MetricView({
+  metrics,
+  hrefFor,
+}: {
+  metrics: Metric[];
+  /** Where a figure that names a read leads (`opens`, D157), as the page writes its address; nothing for one it may not follow. */
+  hrefFor?: ((metric: Metric) => string | undefined) | undefined;
+}) {
+  const shared = sharedSource(metrics);
+  const row = (
+    <FigureRow>
+      {metrics.map(metric => {
+        const [tone, word] = status[metric.tone];
+        const shown = value(metric.value, metric.unit);
+        const line = [
+          word,
+          metric.comparison,
+          metric.target !== undefined ? `Mål: ${value(metric.target, metric.unit)}` : '',
+        ]
+          .filter(Boolean)
+          .join(DOT);
+        return (
+          <KeyFigure
+            key={metric.id}
+            label={metric.label}
+            value={shown}
+            tone={tone}
+            line={line || undefined}
+            foot={shared ? undefined : sourceLine(metric.period, metric.dataAt)}
+            href={hrefFor?.(metric)}
+            name={[`${metric.label}: ${shown}`, word].filter(Boolean).join(', ')}
+          />
+        );
+      })}
+    </FigureRow>
+  );
+  if (!metrics.length) return <Text>Inga mätvärden att visa.</Text>;
+  return shared ? (
+    <VStack gap={2}>
+      {row}
+      <Text type="supporting" color="secondary">
+        {shared}
+      </Text>
+    </VStack>
   ) : (
-    <Text>Inga mätvärden att visa.</Text>
+    row
   );
 }
 const role = { actual: 'Utfall', forecast: 'Prognos', target: 'Mål' };
-/** Bounded, semantic SVG is D79's chart exception. The table is the complete, keyboard-accessible equivalent. */
-export function SeriesView({ series: data, chart = 'line' }: { series: Series; chart?: 'line' | 'bar' }) {
+/** A share as it is said: whole per cent, and "under 1 %" for something that is there but rounds to none. */
+const share = (part: number, whole: number) => {
+  const percent = whole > 0 ? (part / whole) * 100 : 0;
+  return percent > 0 && percent < 0.5 ? 'under 1\u00a0%' : `${Math.round(percent)}\u00a0%`;
+};
+/**
+ * One series over categories, read as the parts of a whole (D130): a row a category with its name, its value and its
+ * share of the sum in words at the row's end, and a bar under them that is that share. The bar's full length is the
+ * sum of every category, so no bar is full unless one category is everything; drawn against the largest, as the
+ * startsidan prototype draws "Per kategori", the largest stood full and read as a goal that was reached. A series
+ * whose unit is per cent is already a share, and its bar is the value of a hundred. Each row is Astryx's
+ * `ProgressBar` with its label and its value text shown, so the list is its own table: every value stands in text
+ * beside its name, and nothing is said by the bar alone (1.4.1).
+ */
+function CategoryBars({ series: data, said }: { series: Series; said?: string | undefined }) {
+  const source = sourceLine(data.period, data.dataAt);
+  const values = data.series[0]!.values;
+  const percent = data.unit.trim() === '%';
+  const whole = percent
+    ? 100
+    : Math.max(
+        1,
+        values.reduce<number>((sum, n) => sum + (n ?? 0), 0),
+      );
+  return (
+    <VStack gap={2}>
+      <Text weight="semibold">{data.title}</Text>
+      {source !== said && <Text type="supporting">{source}</Text>}
+      <VStack role="list" aria-label={data.title} gap={4} paddingBlock={2}>
+        {data.categories.map((category, index) => {
+          const n = values[index] ?? null;
+          return (
+            <VStack key={category} role="listitem">
+              <ProgressBar
+                label={category}
+                value={Math.min(n ?? 0, whole)}
+                max={whole}
+                hasValueLabel
+                formatValueLabel={() =>
+                  n === null || percent ? value(n, data.unit) : `${value(n, data.unit)}${DOT}${share(n, whole)}`
+                }
+              />
+            </VStack>
+          );
+        })}
+      </VStack>
+    </VStack>
+  );
+}
+/**
+ * Bounded, semantic SVG is D79's chart exception. The table is the complete, keyboard-accessible equivalent. One
+ * series over categories, none of it below zero, is not a chart at all but a list of bars (`CategoryBars`).
+ */
+export function SeriesView({
+  series: data,
+  chart = 'line',
+  said,
+}: {
+  series: Series;
+  chart?: 'line' | 'bar';
+  /** What the page has already said its figures are about and when they were read (`sharedSource`): a list of bars about the same does not say it again. */
+  said?: string | undefined;
+}) {
   const numbers = data.series.flatMap(s => s.values.filter((n): n is number => n !== null));
+  if (chart === 'bar' && data.axis === 'category' && data.series.length === 1 && numbers.every(n => n >= 0))
+    return <CategoryBars series={data} said={said} />;
   const min = Math.min(0, ...numbers),
     max = Math.max(0, ...numbers),
     span = max - min || 1;

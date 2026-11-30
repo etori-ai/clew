@@ -4,7 +4,7 @@
 
 Which decisions bind work today, one line each. This page is drawn from the first word of every record's status; the [full index](README.md) lists every record with its complete status, and each record holds the reasoning.
 
-**157 in force**: 99 accepted and 58 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 6 no longer in force.
+**159 in force**: 99 accepted and 60 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 6 no longer in force.
 
 In force does not mean built: [implementation status](../reference/status.md) says what works. "Read with" names the later decisions that a record's status says refine, amend or replace part of it.
 
@@ -142,7 +142,7 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D36 · An answer is drawn as it is written; the box never moves under the cursor](D36-an-answer-is-drawn-as-it-is-written.md) | 2026-11-05 | accepted |  |
 | [D37 · The shared navigation logo is installation branding](D37-header-logo-is-installation-branding.md) | 2026-11-05 | accepted | [D38](README.md), [D98](D98-the-installations-theme-and-logo-are-saved-in-clew-by-an-administrator.md) |
 | [D38 · Municipal branding uses Astryx themes](D38-municipal-branding-uses-astryx-themes.md) | 2026-11-05 | accepted | [D39](README.md), [D46](README.md), [D98](D98-the-installations-theme-and-logo-are-saved-in-clew-by-an-administrator.md) |
-| [D38 · A view is declared by the connector and drawn by Clew](D38-views-are-declared-by-connectors-and-drawn-by-clew.md) | 2026-11-05 | accepted | [D40](D40-views-can-be-tools-in-the-menu-and-an-administrator-chooses-which.md), [D42](D42-a-tool-opens-as-a-page.md) |
+| [D38 · A view is declared by the connector and drawn by Clew](D38-views-are-declared-by-connectors-and-drawn-by-clew.md) | 2026-11-05 | accepted | [D40](D40-views-can-be-tools-in-the-menu-and-an-administrator-chooses-which.md), [D42](D42-a-tool-opens-as-a-page.md), [D156](D156-a-views-choice-may-take-its-options-from-the-answer-and-a-record-may-have-one.md) |
 | [D39 · A compact header owns profile, appearance and the reminder entry point](D39-compact-header-profile-and-reminders.md) | 2026-11-05 | accepted |  |
 | [D39 · The landing's box rests on the column's centre line when what is above it fits](D39-the-landings-box-rests-on-the-columns-centre-line.md) | 2026-11-05 | accepted | [D53](D53-hem-is-the-start-page-the-days-work-under-the-box-and-the-day-beside-it.md) |
 | [D40 · A connector's views can be tools in the menu, and an administrator chooses which](D40-views-can-be-tools-in-the-menu-and-an-administrator-chooses-which.md) | 2026-11-05 | accepted | [D41](D41-the-landing-is-the-ai-chat-landing-template-with-the-persons-areas-under-the-box.md), [D42](D42-a-tool-opens-as-a-page.md), [D152](D152-an-administrator-may-move-a-view-of-the-menu-to-the-row-under-the-header.md) |
@@ -186,6 +186,8 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D141 · The assistant is asked beside every page, through one button and one pane that the page frame provides](D141-the-assistant-is-asked-beside-every-page-through-one-button-and-one-pane-of-the-page-frame.md) | 2026-11-18 | provisional |  |
 | [D142 · An item reviewed row by row has one page, which is its review, and a row's button names the next press](D142-an-item-reviewed-row-by-row-has-one-page-and-a-rows-button-names-the-next-press.md) | 2026-11-21 | provisional |  |
 | [D152 · An administrator may move a view of the menu to the row under the header](D152-an-administrator-may-move-a-view-of-the-menu-to-the-row-under-the-header.md) | 2026-11-30 | provisional |  |
+| [D156 · A view's choice may take its options from the answer, and a record may have one](D156-a-views-choice-may-take-its-options-from-the-answer-and-a-record-may-have-one.md) | 2026-11-30 | provisional |  |
+| [D157 · A source's key figure may lead to the read that lists what it counts](D157-a-sources-key-figure-may-lead-to-the-read-that-lists-what-it-counts.md) | 2026-11-30 | provisional |  |
 
 ## Assistant
 

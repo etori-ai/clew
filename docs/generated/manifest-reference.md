@@ -2288,6 +2288,241 @@ Example:
 "activity"
 ```
 
+#### `capabilities[].view.input`
+
+A choice under the record's title, bound to one property of the capability's input (D156): which of the reader's units the record is about. A record declares a `filter` only, never a `query`.
+
+- Type: object
+- optional (record, table, list only)
+
+Example:
+
+```json
+{
+  "query": {
+    "key": "query",
+    "label": "Sök i telefonboken",
+    "placeholder": "Namn, titel eller enhet"
+  },
+  "filter": {
+    "key": "scope",
+    "label": "Sök i",
+    "options": [
+      {
+        "value": "all",
+        "label": "Hela organisationen"
+      },
+      {
+        "value": "unit",
+        "label": "Min enhet"
+      }
+    ]
+  }
+}
+```
+
+#### `capabilities[].view.input.query`
+
+A free-text box above the rows, bound to one property of the capability's input; typing reads the capability again.
+
+- Type: object
+- optional
+
+Example:
+
+```json
+{
+  "key": "query",
+  "label": "Sök i telefonboken",
+  "placeholder": "Namn, titel eller enhet"
+}
+```
+
+#### `capabilities[].view.input.query.key`
+
+The input property the typed text is sent as.
+
+- Type: string
+- required
+- Constraints: matches `^[A-Za-z][A-Za-z0-9]*$`; at most 40 characters
+- Pairs with:
+  - **A view's controls bind to the input.** The query and the filter each bind to a property the input schema declares, and not to the same one. ([D38](../decisions/README.md))
+
+Example:
+
+```json
+"query"
+```
+
+#### `capabilities[].view.input.query.label`
+
+Swedish. Shown to the person.
+
+- Type: string
+- required
+- Constraints: 1 to 60 characters
+
+Example:
+
+```json
+"Sök i telefonboken"
+```
+
+#### `capabilities[].view.input.query.placeholder`
+
+Swedish. Shown in the empty box.
+
+- Type: string
+- optional
+- Constraints: at most 80 characters
+
+Example:
+
+```json
+"Namn, titel eller enhet"
+```
+
+#### `capabilities[].view.input.filter`
+
+A choice above the rows, or under a record's title, bound to one property of the capability's input.
+
+- Type: object
+- optional
+
+Example:
+
+```json
+{
+  "key": "scope",
+  "label": "Sök i",
+  "options": [
+    {
+      "value": "all",
+      "label": "Hela organisationen"
+    },
+    {
+      "value": "unit",
+      "label": "Min enhet"
+    }
+  ]
+}
+```
+
+#### `capabilities[].view.input.filter.key`
+
+The input property the chosen value is sent as.
+
+- Type: string
+- required
+- Constraints: matches `^[A-Za-z][A-Za-z0-9]*$`; at most 40 characters
+- Pairs with:
+  - **A view's controls bind to the input.** The query and the filter each bind to a property the input schema declares, and not to the same one. ([D38](../decisions/README.md))
+
+Example:
+
+```json
+"scope"
+```
+
+#### `capabilities[].view.input.filter.label`
+
+Swedish. Shown to the person.
+
+- Type: string
+- required
+- Constraints: 1 to 60 characters
+
+Example:
+
+```json
+"Sök i"
+```
+
+#### `capabilities[].view.input.filter.options`
+
+Two to six choices that are the same for everyone. Either this or `optionsFrom`.
+
+- Type: array of object
+- optional
+- Constraints: 2 to 6 items
+- Pairs with:
+  - **A choice's options are declared or carried by the answer.** A filter declares `options`, two to six choices that are the same for everyone, or `optionsFrom`, the output property that holds the choices for this reader (at most 50 `{ value, label }`), never both and never neither; the property is in the output schema. `all` is a first choice that sends nothing. A `record` view may declare a filter, drawn under its title, and never a query. Fewer than two choices draw no control. Check the chosen value on your side as any input: the browser sends what the address says. ([D156](../decisions/D156-a-views-choice-may-take-its-options-from-the-answer-and-a-record-may-have-one.md))
+
+Example:
+
+```json
+[
+  {
+    "value": "all",
+    "label": "Hela organisationen"
+  },
+  {
+    "value": "unit",
+    "label": "Min enhet"
+  }
+]
+```
+
+#### `capabilities[].view.input.filter.options[].value`
+
+What is sent.
+
+- Type: string
+- required
+- Constraints: 1 to 40 characters
+
+Example:
+
+```json
+"all"
+```
+
+#### `capabilities[].view.input.filter.options[].label`
+
+Swedish. What the person reads.
+
+- Type: string
+- required
+- Constraints: 1 to 60 characters
+
+Example:
+
+```json
+"Hela organisationen"
+```
+
+#### `capabilities[].view.input.filter.optionsFrom`
+
+The output property holding the choices, for choices only the answer knows, such as the reader's own units (D156): an array of at most 50 `{ value, label }`, each value a string of at most 200 characters. Fewer than two choices draw no control. Either this or `options`.
+
+- Type: string
+- optional
+- Constraints: matches `^[A-Za-z][A-Za-z0-9]*$`; at most 40 characters
+- Pairs with:
+  - **A choice's options are declared or carried by the answer.** A filter declares `options`, two to six choices that are the same for everyone, or `optionsFrom`, the output property that holds the choices for this reader (at most 50 `{ value, label }`), never both and never neither; the property is in the output schema. `all` is a first choice that sends nothing. A `record` view may declare a filter, drawn under its title, and never a query. Fewer than two choices draw no control. Check the chosen value on your side as any input: the browser sends what the address says. ([D156](../decisions/D156-a-views-choice-may-take-its-options-from-the-answer-and-a-record-may-have-one.md))
+
+Example:
+
+```json
+"choices"
+```
+
+#### `capabilities[].view.input.filter.all`
+
+Swedish. A first choice that sends nothing: the input property is left out, and the read answers everything ("Alla enheter"). It is the choice when the input names none (D156).
+
+- Type: string
+- optional
+- Constraints: 1 to 60 characters
+- Pairs with:
+  - **A choice's options are declared or carried by the answer.** A filter declares `options`, two to six choices that are the same for everyone, or `optionsFrom`, the output property that holds the choices for this reader (at most 50 `{ value, label }`), never both and never neither; the property is in the output schema. `all` is a first choice that sends nothing. A `record` view may declare a filter, drawn under its title, and never a query. Fewer than two choices draw no control. Check the chosen value on your side as any input: the browser sends what the address says. ([D156](../decisions/D156-a-views-choice-may-take-its-options-from-the-answer-and-a-record-may-have-one.md))
+
+Example:
+
+```json
+"Alla enheter"
+```
+
 #### `capabilities[].view.items`
 
 One flat item table, with at most 500 rows.
@@ -2685,207 +2920,6 @@ Example:
 "hr.person"
 ```
 
-#### `capabilities[].view.input`
-
-What the person may type or choose above the rows. Each control binds to one property of the capability's input, and a change reads the capability again.
-
-- Type: object
-- optional (table, list only)
-
-Example:
-
-```json
-{
-  "query": {
-    "key": "query",
-    "label": "Sök i telefonboken",
-    "placeholder": "Namn, titel eller enhet"
-  },
-  "filter": {
-    "key": "scope",
-    "label": "Sök i",
-    "options": [
-      {
-        "value": "all",
-        "label": "Hela organisationen"
-      },
-      {
-        "value": "unit",
-        "label": "Min enhet"
-      }
-    ]
-  }
-}
-```
-
-#### `capabilities[].view.input.query`
-
-A free-text box above the rows, bound to one property of the capability's input; typing reads the capability again.
-
-- Type: object
-- optional
-
-Example:
-
-```json
-{
-  "key": "query",
-  "label": "Sök i telefonboken",
-  "placeholder": "Namn, titel eller enhet"
-}
-```
-
-#### `capabilities[].view.input.query.key`
-
-The input property the typed text is sent as.
-
-- Type: string
-- required
-- Constraints: matches `^[A-Za-z][A-Za-z0-9]*$`; at most 40 characters
-- Pairs with:
-  - **A view's controls bind to the input.** The query and the filter each bind to a property the input schema declares, and not to the same one. ([D38](../decisions/README.md))
-
-Example:
-
-```json
-"query"
-```
-
-#### `capabilities[].view.input.query.label`
-
-Swedish. Shown to the person.
-
-- Type: string
-- required
-- Constraints: 1 to 60 characters
-
-Example:
-
-```json
-"Sök i telefonboken"
-```
-
-#### `capabilities[].view.input.query.placeholder`
-
-Swedish. Shown in the empty box.
-
-- Type: string
-- optional
-- Constraints: at most 80 characters
-
-Example:
-
-```json
-"Namn, titel eller enhet"
-```
-
-#### `capabilities[].view.input.filter`
-
-A choice above the rows, bound to one property of the capability's input.
-
-- Type: object
-- optional
-
-Example:
-
-```json
-{
-  "key": "scope",
-  "label": "Sök i",
-  "options": [
-    {
-      "value": "all",
-      "label": "Hela organisationen"
-    },
-    {
-      "value": "unit",
-      "label": "Min enhet"
-    }
-  ]
-}
-```
-
-#### `capabilities[].view.input.filter.key`
-
-The input property the chosen value is sent as.
-
-- Type: string
-- required
-- Constraints: matches `^[A-Za-z][A-Za-z0-9]*$`; at most 40 characters
-- Pairs with:
-  - **A view's controls bind to the input.** The query and the filter each bind to a property the input schema declares, and not to the same one. ([D38](../decisions/README.md))
-
-Example:
-
-```json
-"scope"
-```
-
-#### `capabilities[].view.input.filter.label`
-
-Swedish. Shown to the person.
-
-- Type: string
-- required
-- Constraints: 1 to 60 characters
-
-Example:
-
-```json
-"Sök i"
-```
-
-#### `capabilities[].view.input.filter.options`
-
-Two to six choices.
-
-- Type: array of object
-- required
-- Constraints: 2 to 6 items
-
-Example:
-
-```json
-[
-  {
-    "value": "all",
-    "label": "Hela organisationen"
-  },
-  {
-    "value": "unit",
-    "label": "Min enhet"
-  }
-]
-```
-
-#### `capabilities[].view.input.filter.options[].value`
-
-What is sent.
-
-- Type: string
-- required
-- Constraints: 1 to 40 characters
-
-Example:
-
-```json
-"all"
-```
-
-#### `capabilities[].view.input.filter.options[].label`
-
-Swedish. What the person reads.
-
-- Type: string
-- required
-- Constraints: 1 to 60 characters
-
-Example:
-
-```json
-"Hela organisationen"
-```
-
 #### `capabilities[].view.empty`
 
 Swedish. Shown when there are no rows.
@@ -3191,6 +3225,7 @@ Where Clew applies each: when the manifest is loaded, when the connector is regi
 - **A view belongs to a read** (loader; `capabilities[].kind`, `capabilities[].view`) ([D38](../decisions/README.md)): Only a `read` may declare a view. A propose or execute with one is refused.
 - **A view names what the output declares** (loader; `capabilities[].output`, `capabilities[].view.rows`, `capabilities[].view.title`, `capabilities[].view.fields[].key`, `capabilities[].view.ref`, `capabilities[].view.body`) ([D38](../decisions/README.md)): Where the output schema declares `properties`, the view's `rows`, `title`, every field `key`, `ref` and `body` must be among them (the record's properties for a table or list). `title` must also be one of `fields`. An output without declared properties is not checked until the conformance check reads a real answer.
 - **A view's controls bind to the input** (loader; `capabilities[].input`, `capabilities[].view.input.query.key`, `capabilities[].view.input.filter.key`) ([D38](../decisions/README.md)): The query and the filter each bind to a property the input schema declares, and not to the same one.
+- **A choice's options are declared or carried by the answer** (loader; `capabilities[].view.input.filter.options`, `capabilities[].view.input.filter.optionsFrom`, `capabilities[].view.input.filter.all`) ([D156](../decisions/D156-a-views-choice-may-take-its-options-from-the-answer-and-a-record-may-have-one.md)): A filter declares `options`, two to six choices that are the same for everyone, or `optionsFrom`, the output property that holds the choices for this reader (at most 50 `{ value, label }`), never both and never neither; the property is in the output schema. `all` is a first choice that sends nothing. A `record` view may declare a filter, drawn under its title, and never a query. Fewer than two choices draw no control. Check the chosen value on your side as any input: the browser sends what the address says.
 - **A row opens a read of the same connector** (loader; `capabilities[].view.open.capability`, `capabilities[].view.open.params`) ([D35](../decisions/D35-errands-are-a-connector-profile-and-a-card-is-one-systems.md)): `open.capability` is a `read` of this manifest, and every key of `params` is an input property of that read, taken from a property the row has. A card's buttons and a row's link stay within one system.
 - **A record names an entity by a string it holds** (loader; `capabilities[].output`, `capabilities[].view.subject`, `capabilities[].view.subject.key`) ([D97](../decisions/D97-a-source-says-what-its-rows-are-about-and-clew-places-them.md)): Where the output schema declares `properties`, `subject.key` is one of the record's properties (a row's for a table or list) and its type is `string`: a person's provisioned `userName` or a unit's id. The record's title then links to that person or unit for a reader who may open it; Clew never checks that the key exists, and a record without the value links nowhere.
 - **A table of people names the read about them that answers the same rows** (loader; `capabilities[].view.byKey`, `capabilities[].view.subject`, `capabilities[].input`) ([D127](../decisions/D127-a-read-can-say-its-rows-are-a-read-about-people-asked-for-everyone.md)): `byKey` needs `subject`, and the read that declares it opens without input. It names another read of this manifest whose `about.entity` is `subject.entity` and whose view is a `table` or `list`, the read that answers the same rows asked by key. Where an administrator offers that read as a lens, whatever opens this read without input opens the lens's tab of the list instead; declare it only when both answer the same rows.
