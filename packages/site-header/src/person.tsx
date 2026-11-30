@@ -14,7 +14,6 @@ import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { Icon } from '@astryxdesign/core/Icon';
 import {
   ArrowRightStartOnRectangleIcon,
-  ChevronDownIcon,
   ChevronRightIcon,
   ComputerDesktopIcon,
   MoonIcon,
@@ -200,11 +199,7 @@ function PersonButton({
         onClick={onClick}
       />
     );
-  // The avatar, the name in bold over the person's unit, and a mark that it opens something, as the reference draws
-  // the person on its band (D130). The avatar is the button's picture and hidden from assistive technology, which
-  // reads the name beside it. Both lines are the button's visible text, so both are in its name, in the order they
-  // are read (WCAG 2.5.3); the space between them keeps the two from running together as one word for a tool that
-  // reads the text and not the layout.
+  // The avatar is decorative. The accessible name includes both visible lines in reading order (WCAG 2.5.3).
   return (
     <Button
       label={[name, description, 'inställningar'].filter(Boolean).join(', ')}
@@ -212,7 +207,6 @@ function PersonButton({
       size="lg"
       aria-haspopup="dialog"
       icon={<Avatar name={name} size="sm" tooltip={false} aria-hidden />}
-      endContent={<Icon icon={ChevronDownIcon} size="sm" color="inherit" />}
       onClick={onClick}
     >
       <VStack gap={0} hAlign="start">
