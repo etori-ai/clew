@@ -175,7 +175,8 @@ presentations draw. In a sheet the settings' ways on, "Min sida" and "Logga ut",
 
 **Account menu, amended 2026-11-30.** Under the person's identity, “Min sida” is a full-width link with the person
 icon, label and chevron on one line. “Utseende” shows the current choice beside three icons for system, light and dark.
-“Logga ut” has its own row below a divider. The embedded dialog uses Astryx's native radio inputs for those icons so
+“Logga ut” has its own row below a divider. On a touch phone the close is a cross beside the person’s name, with a
+44 px touch target named “Stäng kontomenyn”. The sheet ends with the account actions. The embedded dialog uses Astryx's native radio inputs for those icons so
 arrow keys work in the shadow root. A browser that refuses to save the preference shows the storage message by the control.
 
 *The colours.* Astryx draws a popover and a sheet inside the theme of their trigger, which on the band is the band's.

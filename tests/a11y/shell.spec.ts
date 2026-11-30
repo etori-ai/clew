@@ -419,37 +419,67 @@ test.describe('on a touch phone', () => {
     expect(await reflowProblems(page)).toEqual([]);
   });
 
-  test('the person’s settings rise as a sheet no taller than what it holds, with its ways on as rows and a visible "Stäng"', async ({
-    page,
-    api: _,
-  }) => {
+  test('the account sheet puts its close beside the name and ends with sign-out', async ({ page, api: _ }) => {
     await open(page, '/calendar');
     const settings = await openSettings(page);
+    const close = settings.getByRole('button', { name: 'Stäng kontomenyn', exact: true });
     await expect(settings.and(page.locator('dialog'))).toBeVisible();
     await expect(settings.getByRole('radiogroup', { name: 'Utseende' })).toBeVisible();
     await expectProfileRow(settings);
-    // The ways on and the close are rows as wide as the sheet, one under the other, each a 44 px target.
-    const rows = await Promise.all(
-      ['Min sida', 'Logga ut', 'Stäng'].map(
-        async name =>
-          (await settings
-            .getByRole('link', { name, exact: true })
-            .or(settings.getByRole('button', { name, exact: true }))
-            .boundingBox())!,
-      ),
-    );
-    for (const row of rows) {
+    // Wait until the sheet is stationary before comparing the close target with the name.
+    await close.tap({ trial: true });
+    const cross = (await close.boundingBox())!;
+    const name = (await settings.getByRole('heading', { name: 'Testa Testsson' }).boundingBox())!;
+    expect(cross.width).toBeGreaterThanOrEqual(44);
+    expect(cross.height).toBeGreaterThanOrEqual(44);
+    expect(cross.x).toBeGreaterThanOrEqual(name.x + name.width);
+    expect(cross.y).toBeLessThan(name.y + name.height / 2);
+    expect(cross.y + cross.height).toBeGreaterThan(name.y + name.height / 2);
+    const profile = (await settings.getByRole('link', { name: 'Min sida' }).boundingBox())!;
+    const logout = (await settings.getByRole('button', { name: 'Logga ut' }).boundingBox())!;
+    for (const row of [profile, logout]) {
       expect(row.width).toBeGreaterThan(narrow.width - 48);
-      // Rounded: the sheet may still be settling, and a row then measures a hair under its 44 px.
       expect(Math.round(row.height)).toBeGreaterThanOrEqual(44);
     }
-    expect(rows[0]!.y).toBeLessThan(rows[1]!.y);
-    expect(rows[1]!.y).toBeLessThan(rows[2]!.y);
-    // The close is the sheet's last thing: nothing but its padding between it and the window's foot.
-    expect(narrow.height - (rows[2]!.y + rows[2]!.height)).toBeLessThanOrEqual(48);
+    expect(profile.y).toBeLessThan(logout.y);
+    expect(narrow.height - (logout.y + logout.height)).toBeLessThan(44);
     await expectNoAxeViolations(page);
     expect(await reflowProblems(page, settings)).toEqual([]);
-    await settings.getByRole('button', { name: 'Stäng', exact: true }).click();
+    await close.tap();
+    await expect(settings).toBeHidden();
+    await expect(personButton(page)).toBeFocused();
+  });
+
+  test('a backdrop tap, Escape and a downward swipe dismiss the account sheet', async ({ page, api: _ }) => {
+    await open(page, '/calendar');
+    const settings = await openSettings(page);
+    const close = settings.getByRole('button', { name: 'Stäng kontomenyn' });
+    await close.tap({ trial: true });
+    await page.touchscreen.tap(8, 8);
+    await expect(settings).toBeHidden();
+    await expect(personButton(page)).toBeFocused();
+
+    await openSettings(page);
+    await close.focus();
+    await page.keyboard.press('Escape');
+    await expect(settings).toBeHidden();
+    await expect(personButton(page)).toBeFocused();
+
+    await openSettings(page);
+    await close.tap({ trial: true });
+    const title = (await settings.getByRole('heading', { name: 'Testa Testsson' }).boundingBox())!;
+    const x = title.x + title.width / 2;
+    const y = title.y + title.height / 2;
+    const session = await page.context().newCDPSession(page);
+    try {
+      await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      for (const distance of [24, 72, 144]) {
+        await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + distance }] });
+      }
+      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } finally {
+      await session.detach();
+    }
     await expect(settings).toBeHidden();
     await expect(personButton(page)).toBeFocused();
   });
