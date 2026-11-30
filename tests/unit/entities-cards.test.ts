@@ -41,6 +41,7 @@ function directory() {
       userName: p.userName,
       name: p.name,
       email: null,
+      photos: [],
       phoneNumbers: [],
       employments: [],
       title: null,
@@ -191,6 +192,7 @@ function world(scans: Record<string, ThreadDraft[]> = SCANS) {
     calendar: {
       replan: async (_p, id) => (await store.readThreadById(id))!,
       dismiss: async (_p, id) => (await store.readThreadById(id))!,
+      inviteePhotos: async () => [],
       todayEvents: async () => [],
     },
     clock,

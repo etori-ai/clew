@@ -1,4 +1,10 @@
-import { SCIM_EMPLOYMENT_SCHEMA, type DirectoryPhone, type Employment, type UnitIdentifier } from '@clew/contracts';
+import {
+  SCIM_EMPLOYMENT_SCHEMA,
+  type DirectoryPhone,
+  type DirectoryPhoto,
+  type Employment,
+  type UnitIdentifier,
+} from '@clew/contracts';
 
 /**
  * The SCIM 2.0 contract Clew serves (RFC 7643, RFC 7644; D68): the names, the error and the resources it answers.
@@ -87,6 +93,7 @@ export interface ScimUser {
   displayName: string;
   name: { formatted: string };
   emails: Array<{ value: string; type: 'work'; primary: true }>;
+  photos?: DirectoryPhoto[];
   phoneNumbers?: DirectoryPhone[];
   [SCIM.employment]?: { employments: Employment[] };
   title?: string;
@@ -107,3 +114,6 @@ export interface ScimGroup {
   [SCIM.unit]?: { parent?: string; identifiers?: UnitIdentifier[] };
   meta: ScimMeta;
 }
+
+/** Raster bytes delivered by the authenticated directory portrait route. */
+export type DirectoryPortrait = { bytes: Uint8Array<ArrayBuffer>; mediaType: 'image/jpeg' | 'image/png' };

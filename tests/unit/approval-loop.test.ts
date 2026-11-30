@@ -182,6 +182,7 @@ function world(wrap: (source: ApprovalSource) => ApprovalSource = source => sour
     calendar: {
       replan: async (_p, id) => (await threads.readThreadById(id))!,
       dismiss: async (_p, id) => (await threads.readThreadById(id))!,
+      inviteePhotos: async () => [],
       todayEvents: async () => [],
     },
     clock,

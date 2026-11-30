@@ -370,6 +370,7 @@ export interface ProvisionTx {
       userName: string | null;
       email: string | null;
       enabled: boolean;
+      hasPhoto?: boolean;
       unitIds: string[];
       leads: string[];
     }>
@@ -391,6 +392,7 @@ export interface ProvisionTx {
         userName: string | null;
         email: string | null;
         role: Assignment['role'];
+        hasPhoto?: boolean;
         belongs: boolean;
         enabled: boolean;
       }>

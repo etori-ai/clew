@@ -1,5 +1,7 @@
 # Implementation status: people, units and talks
 
+Directory avatars accept an optional SCIM portrait. An authenticated colleague sees the image in the portal when their organisation has configured its image origin. The directory owns replacement and withdrawal. [Provisioner contract](../../guides/writing-a-provisioner.md#profile-photos)
+
 One page of [implementation status](../status.md). Each entry says what works in this checkout, what limits it or is still to do, and where the code and tests that show it are.
 
 ## Personal

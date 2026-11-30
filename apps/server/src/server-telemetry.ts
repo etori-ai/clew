@@ -14,7 +14,7 @@ import {
 import { registerTelemetry } from 'ai';
 import { OpenTelemetry } from '@ai-sdk/otel';
 import { logger } from './logging';
-import { telemetry } from './telemetry';
+import { omitOutboundTrace, telemetry } from './telemetry';
 
 /**
  * OpenTelemetry (D91): traces and metrics over OTLP/HTTP to whatever the operator runs, on when
@@ -50,7 +50,7 @@ if (telemetry.enabled) {
     }),
     traceExporter: new OTLPTraceExporter(),
     metricReaders: [new PeriodicExportingMetricReader({ exporter: new OTLPMetricExporter() })],
-    instrumentations: [new UndiciInstrumentation()],
+    instrumentations: [new UndiciInstrumentation({ ignoreRequestHook: omitOutboundTrace })],
   });
   sdk.start();
   registerTelemetry(new OpenTelemetry({ agentSpanName: 'functionId' }));

@@ -17,12 +17,13 @@ import {
   foreignKey,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
-import { sql } from 'drizzle-orm';
+import { sql, type SQLWrapper } from 'drizzle-orm';
 import type {
   CompetenceSearchStatus,
   CompetenceSearchWindow,
   ConnectorAudience,
   DirectoryPhone,
+  DirectoryPhoto,
   UnitIdentifier,
   InstallationTheme,
   LogoMediaType,
@@ -52,6 +53,7 @@ export const people = pgTable(
     externalId: text('external_id'),
     userName: text('user_name'),
     email: text('email'),
+    photos: jsonb('photos').$type<DirectoryPhoto[]>().notNull().default([]),
     phoneNumbers: jsonb('phone_numbers').$type<DirectoryPhone[]>().notNull().default([]),
     // D110: what the source calls the person's work, SCIM's `title`. Optional, shown and searched, never read for
     // authority.
@@ -85,6 +87,12 @@ export const people = pgTable(
     index('auth_person_user_name_nfc').on(sql`lower(normalize(${t.userName}, NFC) collate "und-x-icu")`),
   ],
 );
+
+/** Project portrait availability without selecting the source URLs into browser-facing read models. */
+export function personHasPhoto(person: { enabled: SQLWrapper; photos: SQLWrapper } = people) {
+  return sql<boolean>`${person.enabled} and jsonb_array_length(${person.photos}) > 0`;
+}
+
 export const identityBindings = pgTable(
   'auth_identity_binding',
   {

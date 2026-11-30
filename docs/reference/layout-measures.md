@@ -41,7 +41,7 @@ Spacing is written in Astryx's steps (`gap={6}` is 24 px).
 | Key figure | 20 px by 24 px inset; label 11 px bold small capitals; value 30 px, 800, in its status colour or, for a plain count, the identity colour; four to a row where they fit, two on a narrow window, one under the other below 480 px | `KeyFigure`, `FigureRow` in `measures.tsx`, `theme.ts` |
 | A list beside its reading pane | No card and no inset of its own: the frame's card and inset are its | `BoardCard` (`bare`) |
 | A row that needs the person | The ground's colour, 6 px corners, a 4 px edge in its status colour, 12 px inset, 8 px between rows | `StatusRow`, `theme.ts` |
-| Register table | 65 px rows (Astryx `Table` `density="spacious"`), 40 px initials on the identity colour | `registerTable` and `PersonAvatar` in `measures.tsx`, `theme.ts` |
+| Register table | 65 px rows (Astryx `Table` `density="spacious"`), 40 px portrait or initials on the identity colour | `registerTable` in `measures.tsx`, `PersonAvatar` in `person-avatar.tsx`, `theme.ts` |
 | Badge | 6 px corners, bold in the heading face, a tint with its colour's own words | `theme.ts` |
 | Button | 8 px corners, bold in the heading face; the assistant's is a pill | `theme.ts` |
 | The ask pill | 62 px high, a 36 px round mark, the button inside it | `start.tsx`, `theme.ts` |

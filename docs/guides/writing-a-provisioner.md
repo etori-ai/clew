@@ -27,7 +27,7 @@ Each accepted mutation and its audit are committed in one database transaction. 
 
 ### Users
 
-`/scim/v2/Users`, the core schema of RFC 7643. Clew requires four attributes. `active` defaults to `true`. `title` and `phoneNumbers` are optional: they are shown, and never read for access. The employment extension is optional too, and it is read: an employment places the person on its unit and names whom they report to ([Current employments](#current-employments)).
+`/scim/v2/Users`, the core schema of RFC 7643. Clew requires four attributes. `active` defaults to `true`. `title`, `photos` and `phoneNumbers` are optional: they are shown, and never read for access. The employment extension is optional too, and it is read: an employment places the person on its unit and names whom they report to ([Current employments](#current-employments)).
 
 | Attribute | Meaning in Clew |
 |---|---|
@@ -37,11 +37,29 @@ Each accepted mutation and its audit are committed in one database transaction. 
 | `emails` | Clew holds one address for a person and shows it. An entry whose `value` is missing, `null`, empty or only space is left out first. Of the rest, Clew takes an address with `type: "work"`; otherwise one **without a type**; otherwise, when the request sends the whole list (`POST`, `PUT`, `replace` on `emails`), an address of any other type. Within each of the three, the one marked `primary` comes before the first. Clew does not judge an address by its type: send the one colleagues should see. A user with no readable address at all is refused with 400 `invalidValue` (`Attribute 'emails' is required.`). A `value` that is there and cannot be stored (not text, longer than 512 characters, or holding a NUL character or an invalid Unicode character) is refused with 400 `invalidValue` under its own path, such as `Attribute 'emails.value' needs a non-empty string of at most 512 characters.` Clew answers the address it holds as `type: "work"` and `primary: true`, whatever type it arrived with. |
 | `active` | Not required in a `POST` or a `PUT`: left out or `null`, it is `true`. `false` deactivates. `DELETE` also deactivates, because audit rows and threads reference the person; nothing is erased. A `PUT` without `active` re-enables, since the source is the authority. In a `PATCH`, `active` cannot be taken away: a `remove` of it, or `null`, answers 400 `mutability`. `true` and `false` may be sent as the words in any case (`"False"`), as Microsoft Entra does. |
 | `title` | What the source calls the person's work, in its own words: Byggchef, Rektor, Specialpedagog. For a source that has one title per person. A source that knows each employment sends [those](#current-employments), and their titles are then the ones shown. It decides nothing: a person is a manager when they lead a unit or somebody reports to them ([Groups](#groups)), never by a title. |
+| `photos` | Optional directory-published portraits. [Photo format and lifecycle](#profile-photos). |
 | `phoneNumbers` | The numbers the directory publishes to colleagues, each with a `type` and a `value`. See [Phone numbers](#phone-numbers). |
 
 An empty string, `null`, a `remove` and a `PUT` without it all clear the title. A title's value never refuses a request: text past 512 characters is cut there, a run of control or invalid Unicode characters becomes one space, and a value that is not text is read as no title. An `add` or `replace` on `title` without a `value` member is another matter: it is malformed, as on every path, and is refused with 400 `invalidValue` (`Operation '<op>' on 'title' requires a value.`) together with the rest of the request, except beside a deactivation, where the title stays as it was ([how a request is read](#how-a-request-is-read)). [Title handling (D110)](../decisions/D110-a-persons-title-is-pushed-as-scims-title-and-kept-apart-from-the-role.md).
 
 Clew holds one name per person. Send `displayName` (or `name.formatted`). Without either, `name.givenName` and `name.familyName` are joined into the name. A `PUT` is a full replacement, so it reads the name again from what it carries; a `PATCH` of `name.givenName` or `name.familyName` alone changes nothing.
+
+### Profile photos
+
+The directory decides whether a portrait may be shown to colleagues. When it publishes one, send the core SCIM `photos` attribute on the User. A URL points directly to a JPEG or PNG file. The sync stores the reference and continues without contacting the image server. A user without a published photo needs no additional data. [SCIM User schema](https://www.rfc-editor.org/rfc/rfc7643#section-4.1.2)
+
+```json
+{
+  "photos": [
+    { "type": "thumbnail", "value": "https://portraits.example.org/people/e-1001/avatar.jpg" }
+  ]
+}
+```
+
+- Send at most two distinct entries. Clew prefers the first `thumbnail` and otherwise uses the first `photo`. An omitted type means `photo`. URLs must be absolute HTTPS addresses of at most 2048 characters, without embedded credentials or fragments. Use a stable address without secrets.
+- Publish a small, square portrait, for example 160 × 160 pixels. The image origin must return the file directly with status 200, its matching image content type and at most 512 KiB. Configure the origin before testing display. [Hosting and access](scim-sign-in-and-hosting.md#serving-employee-photos)
+- On a change, send `PATCH /Users/<id>` with `{"op":"replace","path":"photos","value":[...]}` in `Operations`, using the complete updated list. An `add` appends distinct entries. To withdraw publication use `{"op":"remove","path":"photos"}`. An unrelated PATCH keeps the image. A full PUT that omits `photos` clears it, as does an empty list. Use whole-list operations. Filtered photo paths return `400 invalidPath`.
+- Verify the SCIM write with `GET /Users/<id>?attributes=photos`. Verify delivery separately by opening the person’s page as a colleague. The next image request after removal or deactivation returns no image. Clew serves no stored copy of the image bytes.
 
 ### Phone numbers
 

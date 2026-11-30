@@ -621,6 +621,7 @@ describe('what a group write costs and what it leaves in the audit', () => {
         userName: null,
         name: 'Legacy ' + id,
         email: null,
+        photos: [],
         phoneNumbers: [],
         employments: [],
         title: null,

@@ -42,6 +42,7 @@ export { Collapsible, CollapsibleGroup } from '@astryxdesign/core/Collapsible';
 export { Grid, GridSpan } from '@astryxdesign/core/Grid';
 export { Divider } from '@astryxdesign/core/Divider';
 export { Avatar } from '@astryxdesign/core/Avatar';
+export { PersonAvatar } from './person-avatar';
 export { AvatarGroup, AvatarGroupOverflow } from '@astryxdesign/core/AvatarGroup';
 export { Icon } from '@astryxdesign/core/Icon';
 export { Link, LinkProvider } from '@astryxdesign/core/Link';
@@ -231,7 +232,7 @@ export { BoardCard } from './components/board-card';
 export { KeyFigure } from './components/key-figure';
 export { StatusRow, type RowStatus } from './components/status-row';
 export { UntrustedMarkdown } from './components/untrusted-markdown';
-export { CARD_GAP, FIGURES_IN_A_ROW, FigureRow, PersonAvatar, SECTION_GAP, registerTable } from './components/measures';
+export { CARD_GAP, FIGURES_IN_A_ROW, FigureRow, SECTION_GAP, registerTable } from './components/measures';
 export {
   figureItems,
   retryWhen,

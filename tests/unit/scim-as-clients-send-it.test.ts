@@ -54,6 +54,73 @@ function app(authenticate?: () => never) {
     (await json('POST', '/Groups', { schemas: [GROUP], ...body })).body.id as string;
   return { call, json, store, person, create, patch, group, logged };
 }
+describe('optional directory photos on a SCIM user', () => {
+  const photo = { type: 'photo', value: 'https://directory.example.test/staff/portrait.jpg' };
+  const thumb = { type: 'thumbnail', value: 'https://directory.example.test/staff/small.jpg' };
+  test('discovery, projection, retryable additions and withdrawal describe the same references', async () => {
+    const { json, person, patch, store, group } = app();
+    expect((await json('GET', '/Schemas/' + USER)).body.attributes).toContainEqual(
+      expect.objectContaining({ name: 'photos', multiValued: true, required: false }),
+    );
+    const created = await json('POST', '/Users', person(1, { Photos: [{ Value: photo.value }] }));
+    expect(created).toMatchObject({ status: 201, body: { photos: [photo] } });
+    const path = '/Users/' + created.body.id;
+    await group({ externalId: 'unit:school', displayName: 'School', members: [{ value: created.body.id }] });
+    const grant = structuredClone(store.state.grants.get(created.body.id));
+    expect(grant).toMatchObject({ unitId: 'school', role: 'employee' });
+    for (let retry = 0; retry < 2; retry++) {
+      expect((await patch(path, { op: 'Add', path: USER + ':PHOTOS', value: [thumb] })).body.photos).toEqual([
+        photo,
+        thumb,
+      ]);
+    }
+    expect((await json('GET', path + '?attributes=photos.value')).body.photos).toEqual([
+      { value: photo.value },
+      { value: thumb.value },
+    ]);
+    expect((await json('GET', path + '?excludedAttributes=photos')).body).not.toHaveProperty('photos');
+    expect((await patch(path, { op: 'replace', value: { Photos: [thumb] } })).body.photos).toEqual([thumb]);
+    expect((await patch(path, { op: 'remove', path: 'photos' })).body).not.toHaveProperty('photos');
+    expect((await json('PUT', path, person(1, { photos: [photo] }))).body.photos).toEqual([photo]);
+    expect((await json('PUT', path, person(1))).body).not.toHaveProperty('photos');
+    expect(store.state.grants.get(created.body.id)).toEqual(grant);
+    expect(JSON.stringify(store.state.audit)).not.toContain('directory.example.test');
+  });
+  test('a malformed reference or unsupported edit cannot replace a portrait or prevent deactivation', async () => {
+    const { json, create, patch } = app();
+    const path = '/Users/' + (await create(1, { photos: [photo] }));
+    for (const value of [
+      'http://directory.example.test/a',
+      'data:image/png;base64,aaa',
+      'https://user:pass@directory.example.test/a',
+      photo.value + '#part',
+      photo.value + 'x'.repeat(2048),
+    ]) {
+      expect(await patch(path, { op: 'replace', path: 'photos', value: [{ value }] })).toMatchObject({
+        status: 400,
+        body: { scimType: 'invalidValue' },
+      });
+    }
+    expect(await patch(path, { op: 'remove', path: 'photos[type eq "photo"]' })).toMatchObject({
+      status: 400,
+      body: { scimType: 'invalidPath' },
+    });
+    expect(await patch(path, { op: 'remove', path: 'photos', value: [thumb] })).toMatchObject({
+      status: 400,
+      body: { scimType: 'invalidValue' },
+    });
+    expect(
+      await patch(path, { op: 'add', path: 'photos', value: [thumb, { ...photo, value: thumb.value }] }),
+    ).toMatchObject({ status: 400 });
+    expect((await json('GET', path)).body.photos).toEqual([photo]);
+    expect(
+      await patch(path, { op: 'replace', value: { photos: [{ value: 'invalid' }], active: false } }),
+    ).toMatchObject({
+      status: 200,
+      body: { active: false, photos: [photo] },
+    });
+  });
+});
 describe('phone numbers on a SCIM user', () => {
   const work = { type: 'work', value: '010-100 00 01' };
   const mobile = { type: 'mobile', value: '070-100 00 02' };

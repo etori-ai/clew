@@ -17,6 +17,7 @@ import {
   test,
 } from './support';
 import type { Page } from '@playwright/test';
+import { resolve } from 'node:path';
 
 test.use({ viewport: desktop });
 
@@ -374,6 +375,37 @@ test.describe('D30 the obligation', () => {
     await open(page, '/calendar');
     await expect(heading(page, 2, 'ons 4 nov')).toBeVisible();
   });
+  test('opening the invitation roster reads current portraits for the accepted replies', async ({ page, api }) => {
+    const reads: string[] = [];
+    await page.route('**/api/threads/*/invitee-photos', route => {
+      reads.push(new URL(route.request().url()).pathname);
+      return route.fulfill({ json: [{ proposalId: 'p3', personId: 'maria' }] });
+    });
+    await page.route('**/api/people/maria/photo', route =>
+      route.fulfill({ path: resolve(import.meta.dirname, '../fixtures/portrait.png') }),
+    );
+    await open(page, '/staff');
+    expect(reads).toEqual([]);
+    await open(page, '/todo?tab=waiting&item=samtal-svar');
+    const replies = page.getByRole('region', { name: 'Svar' });
+    await expect(replies.locator('img[src="/api/people/maria/photo"]')).toBeVisible();
+    expect(reads).toEqual(['/api/threads/samtal-svar/invitee-photos']);
+
+    // A new read of the card can contain an erased snapshot at the same thread revision as the cached photo hints.
+    const previous = api.threads.find(t => t.id === 'samtal-svar')!;
+    await page.route('**/api/threads/samtal-svar/remind-invitees', route =>
+      route.fulfill({
+        json: {
+          ...previous,
+          proposals: previous.proposals.map(p => ({ ...p, participant: { name: '', email: '' } })),
+        },
+      }),
+    );
+    await page.getByRole('button', { name: 'Påminn den som inte svarat' }).click();
+    await expect(replies).toContainText('Okänd');
+    await expect(replies.locator('img')).toHaveCount(0);
+  });
+
   test('the waiting obligation shows the sum and lets the manager remind from the keyboard', async ({
     page,
     api: _,

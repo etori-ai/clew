@@ -54,6 +54,7 @@ export const personRef = (person: DirectoryPerson & { userName: string }, unit: 
   kind: 'person',
   key: person.id,
   sourceKey: person.userName,
+  ...(person.hasPhoto && { hasPhoto: true }),
   name: person.name,
   ...(unit ? { detail: unit.unitLabel } : {}),
   id: person.id,

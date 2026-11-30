@@ -264,6 +264,8 @@ export function Shell({ user, nav, banner, height = 'fill', children }: Props) {
                 <ReminderBell />
                 <SiteHeaderPerson
                   name={user.name}
+                  id={user.id}
+                  hasPhoto={user.hasPhoto}
                   // D135: the band says the first unit and how many more; the settings under it name every one.
                   description={unitsLine(user)}
                   detail={units}

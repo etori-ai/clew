@@ -42,7 +42,8 @@ import { entityRoutes } from './routes/entities';
 import { entities, entityActions } from './composition/entities';
 import { recordRoutes } from './routes/records';
 import { recordActions } from './composition/records';
-import { scim } from './composition/people';
+import { directoryPhotoReader, scim } from './composition/people';
+import { personPhotoRoutes } from './routes/person-photo';
 import { talkRoutes } from './routes/talks';
 import { talks } from './composition/talks';
 import { invitations } from './composition/calendar';
@@ -122,6 +123,7 @@ app.route('/scim/v2', scimRoutes(scim, logPort('scim', 'error')));
 app.route('/api/admin', adminRoutes);
 // Personal (D94): a manager's people, scoped by the use case.
 app.route('/api/staff', staffRoutes);
+app.route('/api/people', personPhotoRoutes(directoryPhotoReader(process.env.DIRECTORY_PHOTO_ORIGINS)));
 // Entities (D97): a person or a unit and what the sources about it say, behind the core rule of who may be asked about,
 // and an action from its menu, which becomes a card (D8).
 app.route('/api/entities', entityRoutes({ entities, actions: entityActions }));

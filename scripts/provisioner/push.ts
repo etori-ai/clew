@@ -353,6 +353,7 @@ function userBody(p: DirectoryPerson) {
     displayName: fullName(p),
     name: { formatted: fullName(p), givenName: p.givenName, familyName: p.familyName },
     emails: [{ value: p.email, type: 'work', primary: true }],
+    ...(p.photos?.length ? { photos: p.photos } : {}),
     phoneNumbers: p.phoneNumbers ?? [],
     ...(employments.length ? { [SCIM_EMPLOYMENT_SCHEMA]: { employments } } : {}),
     ...(title ? { title } : {}),

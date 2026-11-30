@@ -12,11 +12,11 @@ type Bodied = Pick<Request, 'headers' | 'body'>;
 /** A character of a body is at most three bytes in UTF-8 (one outside the first plane is two characters of four). */
 export const BYTES_PER_CHARACTER = 3;
 
-/** The body's text, or `undefined` when it is longer than `bound` bytes. A request without a body is the empty text. */
-export async function boundedText(request: Bodied, bound: number): Promise<string | undefined> {
+/** Read at most the given number of bytes, including bodies sent without a declared length. */
+export async function boundedBytes(request: Bodied, bound: number): Promise<Uint8Array<ArrayBuffer> | undefined> {
   const declared = request.headers.get('content-length');
   if (declared !== null && (!/^\d{1,15}$/.test(declared) || Number(declared) > bound)) return undefined;
-  if (!request.body) return '';
+  if (!request.body) return new Uint8Array();
   const reader = request.body.getReader();
   const pieces: Uint8Array[] = [];
   let size = 0;
@@ -36,7 +36,12 @@ export async function boundedText(request: Bodied, bound: number): Promise<strin
     bytes.set(piece, at);
     at += piece.byteLength;
   }
-  return new TextDecoder().decode(bytes);
+  return bytes;
+}
+
+export async function boundedText(request: Bodied, bound: number): Promise<string | undefined> {
+  const bytes = await boundedBytes(request, bound);
+  return bytes && new TextDecoder().decode(bytes);
 }
 
 /**

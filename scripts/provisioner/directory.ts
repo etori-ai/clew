@@ -88,6 +88,8 @@ export interface DirectoryPerson {
   givenName: string;
   familyName: string;
   email: string;
+  /** Optional SCIM portrait references published by this directory. */
+  photos?: Array<{ type: 'photo' | 'thumbnail'; value: string }>;
   phoneNumbers?: DirectoryPhone[];
   employments?: DirectoryEmployment[];
   /** The unit the person works in. */

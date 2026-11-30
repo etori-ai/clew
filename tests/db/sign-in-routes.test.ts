@@ -8,6 +8,9 @@ import { database, schema } from '../../packages/db/src/index';
 import { randomToken, tokenDigest } from '../../apps/server/src/auth-crypto';
 import { failureDetails } from '../../apps/server/src/auth-refresh';
 import { logger } from '../../apps/server/src/logging';
+import { directoryPhotoUsecase } from '../../apps/server/src/modules/people/usecases';
+import { postgresProvisionStore } from '../../apps/server/src/modules/people/adapters/postgres';
+import { personPhotoRoutes } from '../../apps/server/src/routes/person-photo';
 import { authRoutes } from '../../apps/server/src/routes/auth';
 
 /**
@@ -689,6 +692,45 @@ describe('a sign-in that succeeds, and the session it opens until it ends (ID-9)
     const answer = await authRoutes.request('/session', { headers: sessionCookie(session!) });
     expect(answer.status).toBe(200);
     expect(await answer.json()).toMatchObject({ csrfToken: row!.csrf });
+  });
+  test('a published portrait is available only under a live session and disappears on withdrawal', async () => {
+    const signedIn = await signInAsEva('/');
+    expect(signedIn.response.status).toBe(303);
+    expect(signedIn.session).toBeDefined();
+    const headers = sessionCookie(signedIn.session!);
+    const origin = 'https://portraits.example.test';
+    const url = origin + '/e-1001.jpg';
+    const sourceBytes = Uint8Array.of(0, 0xff, 0xd8, 0xff, 0xd9, 0);
+    const routes = personPhotoRoutes(
+      directoryPhotoUsecase({
+        store: postgresProvisionStore(),
+        origins: new Map([['test', origin]]),
+        readImage: async source =>
+          source === url ? { mediaType: 'image/jpeg', bytes: sourceBytes.subarray(1, -1) } : undefined,
+      }),
+    );
+    const path = '/' + eva + '/photo';
+    await database()
+      .update(schema.people)
+      .set({ photos: [{ type: 'photo', value: url }] })
+      .where(eq(schema.people.id, eva));
+    try {
+      const session = await authRoutes.request('/session', { headers });
+      expect(session.status).toBe(200);
+      const summary: unknown = await session.json();
+      expect(summary).toMatchObject({ user: { hasPhoto: true } });
+      expect(JSON.stringify(summary)).not.toContain(url);
+      expect((await routes.request(path)).status).toBe(401);
+      const portrait = await routes.request(path, { headers });
+      expect(portrait.status).toBe(200);
+      expect(portrait.headers.get('cache-control')).toContain('no-store');
+      expect(portrait.headers.get('content-type')).toBe('image/jpeg');
+      expect(portrait.headers.get('cross-origin-resource-policy')).toBe('same-origin');
+      expect(new Uint8Array(await portrait.arrayBuffer())).toEqual(sourceBytes.subarray(1, -1));
+    } finally {
+      await database().update(schema.people).set({ photos: [] }).where(eq(schema.people.id, eva));
+    }
+    expect((await routes.request(path, { headers })).status).toBe(404);
   });
   test('the return address a sign-in starts with keeps its query, and is the home page when it would leave the installation', async () => {
     const kept = async (returnTo: string) => {

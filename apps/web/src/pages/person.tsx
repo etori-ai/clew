@@ -3,7 +3,7 @@ import { useLocation, useNavigate, useParams, useSearchParams } from 'react-rout
 import { useQuery } from '@tanstack/react-query';
 import type { EntityDetail, SessionUser } from '@clew/contracts';
 import {
-  Avatar,
+  PersonAvatar,
   Badge,
   Button,
   EmptyState,
@@ -522,7 +522,7 @@ export function PersonPage({ user, admin }: { user: SessionUser; admin: boolean 
       <EntityPage
         ask={{ subject }}
         back={back}
-        icon={<Avatar name={name} size={mobile ? 48 : 60} tooltip={false} aria-hidden />}
+        icon={<PersonAvatar person={detail.entity} size={mobile ? 48 : 60} />}
         title={name}
         subtitle={nameLine(detail)}
         actions={<EntityActions subject={detail.entity} actions={detail.actions} mobile={mobile} />}

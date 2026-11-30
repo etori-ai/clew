@@ -1335,6 +1335,7 @@ describe('SCIM patch and filter rules', () => {
     userName: 'u',
     name: 'N',
     email: 'n@x.test',
+    photos: [],
     phoneNumbers: [],
     employments: [],
     title: null,

@@ -325,6 +325,7 @@ function world() {
       dismiss: async () => {
         throw new Error('not here');
       },
+      inviteePhotos: async () => [],
       todayEvents: async () => [],
     },
     clock,
@@ -575,6 +576,7 @@ describe('an execute about a person that asks (D112)', () => {
         dismiss: async () => {
           throw new Error('not here');
         },
+        inviteePhotos: async () => [],
         todayEvents: async () => [],
       },
       clock: () => T0,

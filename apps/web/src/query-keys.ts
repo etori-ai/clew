@@ -8,6 +8,7 @@ export const keys = {
   conversations: ['conversations'] as const,
   /** A correction's execution (D45) on a review, read again when the change stream says it moved (WD-L8). */
   correction: (id: string) => ['correction', id] as const,
+  inviteePhotos: (id: string, version: string) => ['thread', id, 'invitee-photos', version] as const,
   thread: (id: string) => ['thread', id] as const,
   /** Every item read on its own (`thread`), as one prefix. */
   anyThread: ['thread'] as const,

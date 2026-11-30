@@ -14,7 +14,7 @@
     "build": "vite build"
   },
   "dependencies": {
-    "@astryxdesign/core": "0.7.16",
+    "@astryxdesign/core": "0.7.17",
     "@clew/ui": "workspace:*",
     "@fontsource-variable/raleway": "5.3.0",
     "@heroicons/react": "2.2.0",

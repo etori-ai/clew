@@ -36,6 +36,7 @@ import { staff } from './people';
 import { postgresJobQueue, postgresPeople } from '../scheduler/adapters/postgres';
 import { createScheduler } from '../scheduler/usecases';
 import { signInData } from './sign-ins';
+import { readInviteePhotos } from '../modules/calendar/adapters/postgres';
 import { postgresThreadStore } from '../threads/adapters/postgres';
 import { cancelDurable, moveToRunningVersion } from '../dbos/start';
 import { ledger } from './durable';
@@ -122,6 +123,7 @@ const threadCore = threadUsecases({
   calendar: {
     replan: calendar.replan,
     dismiss: calendar.dismiss,
+    inviteePhotos: readInviteePhotos,
     todayEvents: persona =>
       calendar
         .readToday(persona)

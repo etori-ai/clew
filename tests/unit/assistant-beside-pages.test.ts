@@ -84,6 +84,7 @@ function directory() {
       userName,
       name,
       email: null,
+      photos: [],
       phoneNumbers: [],
       employments: over.job
         ? [

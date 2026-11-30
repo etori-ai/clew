@@ -84,6 +84,7 @@ import type {
   ConversationInput,
   ConversationResponse,
   ItemEvents,
+  InviteePhoto,
   TurnEvent,
   ManifestDiff,
   Proposal,
@@ -580,6 +581,7 @@ export const api = {
   replan: (id: string, week: string) => post<Thread>(`/api/threads/${id}/replan`, { week }),
   dismiss: (id: string) => post<Thread>(`/api/threads/${id}/dismiss`),
   thread: (id: string) => call<Thread>(`/api/threads/${id}`),
+  inviteePhotos: (id: string) => call<InviteePhoto[]>(`/api/threads/${encodeURIComponent(id)}/invitee-photos`),
   /** A work item's Händelser (D112 item 4), from its audit rows. */
   itemEvents: (id: string) => call<ItemEvents>(`/api/threads/${id}/events`),
   converse: (input: ConversationInput) => post<ConversationResponse>('/api/conversation', input),

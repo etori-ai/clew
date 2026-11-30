@@ -3,6 +3,7 @@ import type {
   AuthenticatedContext,
   EntityCard,
   EntityKind,
+  PersonIdentity,
   PersonProfile,
   Subject,
   UnitIdentifier,
@@ -15,9 +16,7 @@ import type {
  */
 
 /** A person as the directory holds them: Clew's id, the name, and the user name another system knows them by. */
-export interface DirectoryPerson {
-  id: string;
-  name: string;
+export interface DirectoryPerson extends PersonIdentity {
   /** Null for a person provisioned without one; such a person cannot be asked about (D97). */
   userName: string | null;
   enabled: boolean;

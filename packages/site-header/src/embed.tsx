@@ -40,7 +40,7 @@ import { menuSource, withListing } from './sources';
  *
  * Attributes: `menu-src`, `source`, `source-root`, `source-depth` (levels fetched, 1 default: the bar draws one),
  * `source-base` (the system's origin; the page's own by default), `source-nonce` (WordPress's REST nonce for a
- * signed-in visitor), `selected` (an item id; else the page's address decides), `user-name` with `logout-href`, or
+ * signed-in visitor), `selected` (an item id; else the page's address decides), `user-name` with optional `user-photo-id` and `logout-href`, or
  * `login-href`; `appearance-src` (the installation's own `/api/appearance`, D98: its theme and logo; without it the
  * header is Astryx Neutral), `logo-src`, `logo-dark-src`, `logo-alt` (a logo of the page's own instead), `appearance`.
  *
@@ -109,6 +109,7 @@ type Settings = Readonly<{
   sourceNonce: string | null;
   selected: string | null;
   userName: string | null;
+  userPhotoId: string | null;
   loginHref: string | null;
   logoutHref: string | null;
   appearanceSrc: string | null;
@@ -266,6 +267,8 @@ function EmbeddedHeader({
   const end = settings.userName ? (
     <SiteHeaderPerson
       name={settings.userName}
+      id={settings.userPhotoId ?? undefined}
+      hasPhoto={Boolean(settings.userPhotoId)}
       onSignOut={settings.logoutHref ? () => window.location.assign(settings.logoutHref!) : undefined}
       appearance={chooseMode ? { mode, onChange: chooseMode } : undefined}
       // A popover cannot hold or return the focus inside a shadow root (`SiteHeaderPerson`): the settings stay a dialog here.
@@ -304,6 +307,7 @@ const ATTRIBUTES = [
   'source-nonce',
   'selected',
   'user-name',
+  'user-photo-id',
   'login-href',
   'logout-href',
   'appearance-src',
@@ -373,6 +377,7 @@ class SiteHeaderElement extends HTMLElement {
       sourceNonce: attr('source-nonce'),
       selected: attr('selected'),
       userName: attr('user-name'),
+      userPhotoId: attr('user-photo-id'),
       loginHref: attr('login-href'),
       logoutHref: attr('logout-href'),
       appearanceSrc: attr('appearance-src'),

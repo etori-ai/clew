@@ -32,7 +32,7 @@ import {
 } from '@clew/contracts';
 import { MANAGER_KEY, UNIT_KEY } from '@clew/contracts/scim-group-key';
 import { ForbiddenError, InputError } from '../../context';
-import { SCIM, ScimError, type ScimGroup, type ScimList, type ScimUser } from './contracts';
+import { SCIM, ScimError, type DirectoryPortrait, type ScimGroup, type ScimList, type ScimUser } from './contracts';
 import {
   applyGroupPatch,
   applyUserPatch,
@@ -62,6 +62,8 @@ import {
   reportingOf,
   pageOf,
   parseFilter,
+  preferredPhoto,
+  photoPresence,
   positionOfKey,
   project,
   sameGrant,
@@ -547,6 +549,7 @@ export function scimUsecases(deps: {
     userName: u.userName ?? u.id,
     name: u.name,
     email: u.email ?? '',
+    photos: u.photos,
     phoneNumbers: u.phoneNumbers,
     employments: u.employments,
     title: u.title,
@@ -1253,6 +1256,7 @@ export function usersAdminUsecases(deps: {
       name: u.name,
       userName: u.userName,
       externalId: u.externalId,
+      ...photoPresence(u),
       email: u.email,
       title: titlesOf(u).join(', ') || null,
       positions: await tx.positionsOf(u.id),
@@ -1643,6 +1647,26 @@ async function lineOf(
   for (const id of named) if (!back.has(id) && (await tx.readUser(organisationId, id))?.enabled) line.push(id);
   return line.sort();
 }
+async function activeColleague(tx: ProvisionTx, reader: AuthenticatedContext, id: string) {
+  if (holdsNul(id) || [...id].length > 80) return undefined;
+  const person = await tx.readUser(reader.organisationId, id);
+  return person?.enabled ? person : undefined;
+}
+
+/** Holds the directory transaction for the scoped lookup only. Source outages cannot delay provisioning. */
+export function directoryPhotoUsecase(deps: {
+  store: ProvisionStore;
+  origins: ReadonlyMap<string, string>;
+  readImage: (source: string, origin: string, signal: AbortSignal) => Promise<DirectoryPortrait | undefined>;
+}) {
+  return async (reader: AuthenticatedContext, id: string, signal: AbortSignal) => {
+    const origin = deps.origins.get(reader.organisationId);
+    if (!origin) return undefined;
+    const person = await deps.store.transaction(tx => activeColleague(tx, reader, id));
+    const source = person && preferredPhoto(person.photos);
+    return source ? deps.readImage(source, origin, signal) : undefined;
+  };
+}
 export function staffUsecases(deps: { store: ProvisionStore }) {
   /**
    * The reader's reports (D147): the people whose current employments name the reader as manager, under the unit of
@@ -1738,8 +1762,8 @@ export function staffUsecases(deps: { store: ProvisionStore }) {
      */
     person: (persona: AuthenticatedContext, id: string, includeProfile: boolean) =>
       deps.store.transaction(async tx => {
-        const found = await tx.readUser(persona.organisationId, id);
-        if (!found || !found.enabled) return undefined;
+        const found = await activeColleague(tx, persona, id);
+        if (!found) return undefined;
         const grant = await tx.grant(found.id);
         const nodes =
           includeProfile && found.employments.length
@@ -1767,6 +1791,7 @@ export function staffUsecases(deps: { store: ProvisionStore }) {
           : undefined;
         return {
           ...(profile ? { profile } : {}),
+          ...photoPresence(found),
           id: found.id,
           name: found.name,
           userName: found.userName,

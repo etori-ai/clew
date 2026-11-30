@@ -156,7 +156,7 @@ function world(options: { generate?: ModelGenerate; extra?: Connector[] } = {}) 
     store,
     registry,
     run,
-    calendar: { ...calendar, todayEvents: async () => [] },
+    calendar: { ...calendar, inviteePhotos: async () => [], todayEvents: async () => [] },
     clock,
     ids,
   });

@@ -70,6 +70,7 @@ export const userRow = (id: string, organisationId: string, extra: Partial<UserR
   userName: 'u:' + id,
   name: 'Name ' + id,
   email: id + '@example.test',
+  photos: [],
   phoneNumbers: [],
   employments: [],
   title: null,
@@ -107,6 +108,53 @@ const violated = (write: Promise<unknown>) =>
   );
 export function scimStoreContract(name: string, make: () => Promise<ScimStoreHarness>) {
   describe(`${name} SCIM store`, () => {
+    test('directory photos survive a read, replacement and withdrawal', async () => {
+      const { store, prefix: p } = await make();
+      const org = p + '-org',
+        id = p + '-portrait';
+      const photo = { type: 'photo' as const, value: 'https://portraits.example.test/staff/full.jpg' };
+      const thumbnail = { type: 'thumbnail' as const, value: 'https://portraits.example.test/staff/small.jpg' };
+      await store.transaction(tx => tx.insertUser(userRow(id, org, { photos: [photo] })));
+      await store.transaction(async tx => {
+        expect((await tx.readUser(org, id))?.photos).toEqual([photo]);
+        await tx.updateUser(id, { photos: [thumbnail], updatedAt: T });
+      });
+      await store.transaction(async tx => {
+        expect((await tx.readUser(org, id))?.photos).toEqual([thumbnail]);
+        await tx.updateUser(id, { photos: [], updatedAt: T });
+      });
+      expect(await store.transaction(async tx => (await tx.readUser(org, id))?.photos)).toEqual([]);
+    });
+    test('staff and organisation reads publish only an active person’s portrait availability', async () => {
+      const { store, prefix: p } = await make();
+      const org = p + '-org',
+        manager = p + '-manager',
+        unit = p + '-unit',
+        employee = p + '-employee';
+      const photo = { type: 'photo' as const, value: 'https://portraits.example.test/staff/portrait.jpg' };
+      await store.transaction(async tx => {
+        await tx.writeUnits(org, [{ id: unit, label: 'Unit' }]);
+        await tx.insertUser(userRow(manager, org));
+        await tx.insertUser(userRow(employee, org, { employments: [{ unitId: unit, managerId: manager }] }));
+        await tx.replaceUnits(employee, { belongs: [unit], leads: [] });
+        const verify = async (enabled: boolean, hasPhoto: boolean) => {
+          const [report] = await tx.reportsTo(org, manager);
+          const [member] = (await tx.unitPeople([unit], org))[unit]!;
+          const placement = (await tx.placements(org)).find(row => row.personId === employee);
+          for (const row of [report, member, placement]) {
+            expect(row).toMatchObject({ enabled });
+            if (hasPhoto) expect(row).toHaveProperty('hasPhoto', true);
+            else expect(row).not.toHaveProperty('hasPhoto');
+            expect(JSON.stringify(row)).not.toContain(photo.value);
+          }
+        };
+        await verify(true, false);
+        await tx.updateUser(employee, { photos: [photo], updatedAt: T });
+        await verify(true, true);
+        await tx.updateUser(employee, { enabled: false, updatedAt: T });
+        await verify(false, false);
+      });
+    });
     test('users are found, filtered and paged within their organisation only, and updated by field', async () => {
       const { store, prefix: p } = await make();
       const work = { type: 'work', value: '010-100 00 01' };
