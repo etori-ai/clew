@@ -1,3 +1,4 @@
+import { draft } from '../store-contract';
 import { Registry } from '../registry';
 import { describe, expect, test } from 'bun:test';
 import type { AuthenticatedContext, Thread } from '../../packages/contracts/src/index';
@@ -69,6 +70,9 @@ function world(doneOnCards: ThreadDeps['doneOnCards'] = async () => new Map()) {
       calendar.calls.push('dismiss');
       return (await store.readThreadById(threadId))!;
     },
+    async inviteePhotos() {
+      return [{ proposalId: 'accepted', personId: 'participant' }];
+    },
     async todayEvents() {
       return calendar.today;
     },
@@ -88,6 +92,17 @@ function world(doneOnCards: ThreadDeps['doneOnCards'] = async () => new Map()) {
   const scan = refreshScan({ store, registry, clock });
   return { registry, store, clock, calendar, deps, threads, reminders, scan };
 }
+test('an invitation portrait roster is withheld when its calendar card is outside the current authority', async () => {
+  const w = world();
+  const card = draft(hillevi.id, { connector: 'calendar', sourceAuthorization: hillevi.authorizationVersion });
+  await w.store.transaction(tx => tx.insertThread(card));
+  expect(await w.threads.inviteePhotos(hillevi, card.id)).toEqual([
+    { proposalId: 'accepted', personId: 'participant' },
+  ]);
+  expect(await w.threads.inviteePhotos({ ...hillevi, authorizationVersion: 'changed' }, card.id)).toBeUndefined();
+  expect(await w.threads.inviteePhotos(hassan, card.id)).toBeUndefined();
+});
+
 const actions = (store: ReturnType<typeof memoryThreadStore>, id: string) =>
   store.audit.filter(e => e.subject === 'thread:' + id).map(e => e.action);
 

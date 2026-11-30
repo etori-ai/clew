@@ -245,6 +245,10 @@ api.use('*', async (c, next) => {
     return c.json({ error: 'Okänd förmåga.' }, 404);
   await next();
 });
+api.get('/threads/:id/invitee-photos', async c => {
+  const photos = await threads.inviteePhotos(c.get('session').context, c.req.param('id'));
+  return photos ? c.json(photos) : c.json({ error: 'Ärendet finns inte.' }, 404);
+});
 api.use('/threads/:id/*', async (c, next) => {
   if (!(await threadFor(c.get('session').context, c.req.param('id')!)))
     return c.json({ error: 'Ärendet finns inte.' }, 404);

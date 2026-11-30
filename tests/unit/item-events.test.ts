@@ -55,6 +55,7 @@ function world() {
     calendar: {
       replan: async (_p, id) => (await store.readThreadById(id))!,
       dismiss: async (_p, id) => (await store.readThreadById(id))!,
+      inviteePhotos: async () => [],
       todayEvents: async () => [],
     },
     clock,

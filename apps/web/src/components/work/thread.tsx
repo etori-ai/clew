@@ -5,7 +5,7 @@ import { obligationStep, obligationSteps, replySummary, type CalendarEvent, type
 import {
   AlertDialog,
   AreaChip,
-  Avatar,
+  PersonAvatar,
   AvatarGroup,
   AvatarGroupOverflow,
   Badge,
@@ -42,7 +42,7 @@ import { WITHHELD_ANSWER } from '../conversation/conversation';
 import { TimePicker, useLeaveWithUndo, useSnoozeRows } from './card';
 import { addDays, shortDayLabel, timeRange, weekNumber } from '@clew/calendar/dates';
 import { api } from '../../api';
-import { calendarWeekQuery } from '../../queries';
+import { calendarWeekQuery, inviteePhotosQuery } from '../../queries';
 import { useThreadAction } from '../../mutations';
 import { executionKind, executionStatus, releasable, releaseQuestion } from '../../execution-status';
 import { confirmParts } from '../../confirm-parts';
@@ -216,6 +216,11 @@ export function ThreadCard({ thread, compact, headingLevel = 3, beside = false, 
     waiting = thread.proposals.filter(p => p.status === 'confirmed' || p.status === 'final');
   const saidNo = thread.proposals.filter(p => p.status === 'declined-by-invitee' || p.status === 'counter');
   const roster = step === 'inbjudningar' || step === 'svar' || step === 'klart';
+  const visibleInvitees = accepted.slice(0, 5);
+  const photos = useQuery({
+    ...inviteePhotosQuery(thread.id, thread.updatedAt),
+    enabled: roster && visibleInvitees.some(p => p.participant.name),
+  });
   const first = thread.messages.find(m => m.role === 'assistant');
   const conversation = thread.kind === 'question' ? thread.messages : thread.messages.filter(m => m !== first);
   const { lead, rest } = split(first?.body ?? thread.title);
@@ -334,9 +339,17 @@ export function ThreadCard({ thread, compact, headingLevel = 3, beside = false, 
                 {accepted.length}
               </Text>
               <AvatarGroup size="sm">
-                {accepted.slice(0, 5).map(p => (
-                  <Avatar key={p.id} name={inviteeName(p.participant)} />
-                ))}
+                {visibleInvitees.map(p => {
+                  const photo = p.participant.name ? photos.data?.find(item => item.proposalId === p.id) : undefined;
+                  return (
+                    <PersonAvatar
+                      key={p.id}
+                      person={{ name: inviteeName(p.participant), id: photo?.personId, hasPhoto: !!photo }}
+                      decorative={false}
+                      tooltip
+                    />
+                  );
+                })}
                 {accepted.length > 5 && <AvatarGroupOverflow count={accepted.length - 5} />}
               </AvatarGroup>
               <Text type="supporting">{accepted.map(p => inviteeName(p.participant).split(' ')[0]).join(', ')}</Text>

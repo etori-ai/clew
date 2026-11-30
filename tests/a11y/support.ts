@@ -2641,6 +2641,7 @@ export class MockApi {
       if (this.itemEventsFail) return route.fulfill({ status: 503, json: { error: FAILED } });
       return json({ events: this.itemEvents[id] ?? eventsOf(t) });
     }
+    if (path.endsWith('/invitee-photos') && !post) return json([]);
     if (path.startsWith('/threads/') && !post) {
       const delay = this.threadDelay[id];
       if (delay) await new Promise(resolve => setTimeout(resolve, delay));

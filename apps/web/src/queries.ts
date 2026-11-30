@@ -25,6 +25,8 @@ import { recordInputJson } from './record-actions';
  * Thread writes the cache through `thread-cache.ts` instead of reloading a page.
  */
 export const threadsQuery = queryOptions({ queryKey: keys.threads, queryFn: () => api.threads() });
+export const inviteePhotosQuery = (id: string, version: string) =>
+  queryOptions({ queryKey: keys.inviteePhotos(id, version), queryFn: () => api.inviteePhotos(id) });
 export const threadQuery = (id: string) => queryOptions({ queryKey: keys.thread(id), queryFn: () => api.thread(id) });
 /**
  * Alla samtal (WD-L1): the person's conversations a page at a time, the latest activity first, each page from where

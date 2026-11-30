@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
+import type { AuthenticatedContext, InviteePhoto } from '@clew/contracts';
 import { database, schema, type Transaction } from '@clew/db';
 import { readThread, type ProposalRow } from '@clew/db/threads';
 import { scheduleJob } from '@clew/db/jobs';
@@ -49,6 +50,32 @@ const toProposalRow = (patch: ProposalPatch) => {
  * planning card.
  */
 const CALENDAR = eq(threads.connector, 'calendar');
+
+/** Photographs in the reply roster describe the invitees now. Names and addresses on invitations are historical. */
+export async function readInviteePhotos(
+  reader: Pick<AuthenticatedContext, 'id' | 'organisationId'>,
+  threadId: string,
+): Promise<InviteePhoto[]> {
+  const { people, personHasPhoto } = schema;
+  return database()
+    .select({ proposalId: proposals.id, personId: people.id })
+    .from(proposals)
+    .innerJoin(threads, eq(proposals.threadId, threads.id))
+    .innerJoin(people, eq(people.id, proposals.participantId))
+    .where(
+      and(
+        CALENDAR,
+        eq(threads.id, threadId),
+        eq(threads.personId, reader.id),
+        eq(proposals.status, 'accepted'),
+        // Erasure clears the snapshot but the ledger still holds the old id.
+        ne(proposals.participantName, ''),
+        eq(people.organisationId, reader.organisationId),
+        personHasPhoto(),
+      ),
+    );
+}
+
 async function read(personId: string | undefined, id: string): Promise<ProposalThread | undefined> {
   const owner =
     personId ??

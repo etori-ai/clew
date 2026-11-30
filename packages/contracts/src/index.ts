@@ -426,6 +426,12 @@ export const ProposalSchema = object({
 });
 export type Proposal = Static<typeof ProposalSchema>;
 
+/** A current directory portrait for an accepted invitation on the reader's card. Kept out of the invitation snapshot. */
+export interface InviteePhoto {
+  proposalId: string;
+  personId: string;
+}
+
 /** A room the calendar knows (D11): what a booking form offers and what the `calendar.rooms` read draws as a table. */
 export const CalendarRoomSchema = object({
   ref: Type.String(),

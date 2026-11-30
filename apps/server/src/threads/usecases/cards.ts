@@ -17,6 +17,7 @@ import {
   type Area,
   type ConversationPage,
   type ItemEvents,
+  type InviteePhoto,
   type Receipt,
   type SnoozeInput,
   type SnoozePreset,
@@ -68,6 +69,7 @@ export interface ThreadDeps {
   calendar: {
     replan(persona: AuthenticatedContext, threadId: string, week: string): Promise<Thread>;
     dismiss(persona: AuthenticatedContext, threadId: string): Promise<Thread>;
+    inviteePhotos(persona: AuthenticatedContext, threadId: string): Promise<InviteePhoto[]>;
     /** Today's timed meetings, for the preset "när jag är tillbaka från …" (D29). Empty when the calendar cannot be read. */
     todayEvents(persona: AuthenticatedContext): Promise<Array<{ title: string; end: string }>>;
   };
@@ -523,6 +525,12 @@ export function threadUsecases(deps: ThreadDeps) {
     const thread = await access.read(persona, threadId);
     return thread && presentOne(persona.id, thread);
   };
+  /** The accepted roster is readable only while the calendar card is visible under the reader's current authority. */
+  async function inviteePhotos(persona: AuthenticatedContext, threadId: string) {
+    await persona.authorize();
+    const thread = await threadFor(persona, threadId);
+    return thread ? calendar.inviteePhotos(persona, thread.id) : undefined;
+  }
   /**
    * A work item's "Händelser" (D112 item 4): what the person and Clew did to it, from the audit rows its own mutations
    * wrote, newest first. Only for an item the person may see now (the same check as reading it); a read, so nothing is
@@ -663,6 +671,7 @@ export function threadUsecases(deps: ThreadDeps) {
     listConversationsFor,
     threadFor,
     itemHistory,
+    inviteePhotos,
     dismissAny,
     cardFromAnswer,
   };
