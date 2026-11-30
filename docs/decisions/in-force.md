@@ -4,7 +4,7 @@
 
 Which decisions bind work today, one line each. This page is drawn from the first word of every record's status; the [full index](README.md) lists every record with its complete status, and each record holds the reasoning.
 
-**154 in force**: 99 accepted and 55 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 6 no longer in force.
+**155 in force**: 99 accepted and 56 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 6 no longer in force.
 
 In force does not mean built: [implementation status](../reference/status.md) says what works. "Read with" names the later decisions that a record's status says refine, amend or replace part of it.
 
@@ -99,6 +99,7 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D148 · A unit carries the identifiers other systems know it by](D148-a-unit-carries-the-identifiers-other-systems-know-it-by.md) | 2026-11-27 | provisional |  |
 | [D149 · A manager is who leads a unit or is reported to](D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md) | 2026-11-27 | provisional |  |
 | [D150 · A saved answer is shown while the reader may still be asked about whom it is about](D150-a-saved-answer-is-shown-while-the-reader-may-still-be-asked-about-whom-it-is-about.md) | 2026-11-27 | provisional |  |
+| [D153 · The directory publishes optional employee portraits](D153-the-directory-publishes-optional-employee-portraits.md) | 2026-11-30 | provisional |  |
 
 ## Platform
 

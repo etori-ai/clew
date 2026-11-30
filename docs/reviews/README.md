@@ -85,3 +85,4 @@ Dated evidence, design explorations and recommendations. They are historical con
 - [Implementation plan: an errand's owner reads and answers its messages from Clew · 2026-11-23](2026-11-23-an-errand-owner-answers-supportmanagement-from-clew.md)
 - [The phone view, reviewed and refreshed](2026-11-23-the-mobile-view.md)
 - [Implementation plan: IT services and their costs from POB, through the servicedesk connector · 2026-11-25](2026-11-25-it-services-from-pob-through-the-servicedesk-connector.md)
+- [Review of directory-published employee portraits](2026-11-30-employee-portraits.md)

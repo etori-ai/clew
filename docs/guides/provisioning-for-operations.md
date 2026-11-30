@@ -78,6 +78,8 @@ Send one entry per current employment, the main one first:
 
 Create Lena Holm with the same request format, using `e-1003`, `lena.holm`, `Lena Holm`, `lena.holm@example.org` and the title `Lärare`. Keep the `id` from each successful create response: Clew's ID for the person, which the next steps use. If the response is lost, look up the resource by `externalId` before retrying. The optional profile fields include [phone numbers](writing-a-provisioner.md#phone-numbers) and a title for a source that has no employments.
 
+A directory that publishes employee portraits can include an optional thumbnail in the user's `photos` list. The operator must configure the image origin. People without a portrait keep their initials. [Photo format, replacement and withdrawal](writing-a-provisioner.md#profile-photos)
+
 ## 3. Say who leads each unit
 
 That Anna leads a unit is a membership of `unit-manager:<unitId>`. If your HR system marks her with `isManager: true`, resolve which unit she leads in your provisioner. A flag, a title or the SCIM Enterprise User `manager` field on a user makes nobody a manager.

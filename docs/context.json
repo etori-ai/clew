@@ -1767,6 +1767,15 @@
       "status": "provisional (Oliver Borgström, 2026-11-30; built with unit tests and the menu's browser scenarios; tried by nobody outside the repository and not read with a screen reader; accepted when an installation has placed a real source's page in the row and people have used it)",
       "date": "2026-11-30",
       "area": "ui"
+    },
+    {
+      "key": "D153-the-directory-publishes-optional-employee-portraits",
+      "number": 153,
+      "path": "docs/decisions/D153-the-directory-publishes-optional-employee-portraits.md",
+      "title": "D153 · The directory publishes optional employee portraits",
+      "status": "provisional (accepted after an installation verifies publication, replacement and withdrawal with its real directory and image host)",
+      "date": "2026-11-30",
+      "area": "identity"
     }
   ],
   "documents": [
@@ -2754,6 +2763,12 @@
       "headings": []
     },
     {
+      "path": "docs/decisions/D153-the-directory-publishes-optional-employee-portraits.md",
+      "title": "D153 · The directory publishes optional employee portraits",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
       "path": "docs/decisions/D16-node-is-the-server-runtime.md",
       "title": "D16 · Node is the server runtime; Bun stays the toolchain",
       "category": "decision-history",
@@ -3512,7 +3527,8 @@
       "headings": [
         "Who delivers what",
         "The identity provider team: sign-in",
-        "The hosting team: address, token and environments"
+        "The hosting team: address, token and environments",
+        "Serving employee photos"
       ]
     },
     {
@@ -5073,6 +5089,12 @@
         "Phase 4 · Reminders",
         "What this does not settle"
       ]
+    },
+    {
+      "path": "docs/reviews/2026-11-30-employee-portraits.md",
+      "title": "Review of directory-published employee portraits",
+      "category": "review-history",
+      "headings": []
     },
     {
       "path": "docs/reviews/README.md",
