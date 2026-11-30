@@ -25,6 +25,7 @@ import {
   belowUnit,
   memberUnit,
   unitsBelow,
+  pageLine,
   personKey,
   personRef,
   managedPerson,
@@ -258,17 +259,36 @@ export function entityUsecases(deps: EntityDeps) {
     kind: EntityKind,
     key: string,
   ): Promise<EntityDetail | undefined> {
-    const found = await resolve(persona, kind, key, true);
+    let reach: Promise<Reach> | undefined;
+    const reachOnce = () => (reach ??= deps.directory.reach(persona));
+    const found = await resolve(persona, kind, key, true, reachOnce);
     if (!found) return undefined;
     const actor = audiencedActorOf(persona);
-    const [reads, actions, cards] = await Promise.all([
+    const [reads, actions, cards, line] = await Promise.all([
       deps.sources.reads(actor, kind),
       deps.sources.actions(actor, kind),
       deps.cards(persona, { entity: kind, key: found.entity.key }),
+      kind === 'person' ? lineOf(persona, found.entity.key, reachOnce) : undefined,
     ]);
     // An action is offered only where the reader stands to the entity as it admits (D117); the registry refuses the rest.
     const offered = actions.filter(a => a.admits.includes(found.relation));
-    return { ...found, actions: offered.map(actionOf), sections: sectionsOf(reads), cards };
+    return { ...found, ...(line ? { line } : {}), actions: offered.map(actionOf), sections: sectionsOf(reads), cards };
+  }
+
+  /**
+   * A person's reporting line as their page draws it (D155): whom they report to all the way up, what they lead and
+   * how many report to them, for whoever may open the page. A unit they lead opens for the reader as a person's own
+   * unit does (D117): the reader's own always, else one the reader manages, belongs to or follows up from above.
+   * Undefined when the directory no longer holds the person as active.
+   */
+  async function lineOf(persona: AuthenticatedContext, key: string, reachOf: () => Promise<Reach>) {
+    const line = await deps.directory.line(persona, key);
+    if (!line) return undefined;
+    const reach = key === persona.id || !line.leads.length ? undefined : await reachOf();
+    return pageLine(
+      line,
+      unitId => key === persona.id || (!!reach && (!!memberUnit(reach, unitId) || !!belowUnit(reach, unitId))),
+    );
   }
 
   /** One source's answer for one entity: any read about the kind the reader may call. */

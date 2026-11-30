@@ -9,7 +9,10 @@ import {
   EmptyState,
   HStack,
   Heading,
+  Icon,
   Link,
+  List,
+  ListItem,
   MetadataList,
   MetadataListItem,
   ProgressBar,
@@ -68,7 +71,7 @@ import {
 } from '../components/people/entity-sections';
 import { OwnCompetence } from './competence';
 import { PlanTab } from './boarding';
-import { employmentLabel, employmentPercent, employmentTitles } from './person-model';
+import { chainRows, employmentLabel, employmentPercent, employmentTitles, gapText, reportsText } from './person-model';
 import { PageFrame } from '../components/shell/page-frame';
 import { entityPageSubject } from '../components/conversation/page-conversation';
 
@@ -100,30 +103,37 @@ const phoneLabel = new Map([
   ['pager', 'Personsökare'],
   ['other', 'Övrigt'],
 ]);
+/** The avatars of the reporting chain: between the 24 px of a list's row and the 36 px of a row with two lines. */
+const CHAIN_AVATAR = 32;
 /**
- * The line under the name (board Person: "Lärare, åk 4–6 · Bergsåkers skola"): the titles of the person's employments
- * (D124 item 6), else the directory's own title for them (D110), and their unit. The pane beside a conversation about
- * the person draws the same line (D126 rule 2).
+ * A person's title as their page says it: the titles of their employments (D124 item 6), else the directory's own title
+ * for them (D110), else what the list they were opened from said of them.
+ */
+const titleOf = (detail: EntityDetail): string | undefined =>
+  (detail.profile ? employmentTitles(detail.profile.employments) : null) ??
+  detail.profile?.title ??
+  personTitle(detail.entity);
+/**
+ * The line under the name (board Person: "Lärare, åk 4–6 · Bergsåkers skola"): the person's title (`titleOf`) and their
+ * unit. The pane beside a conversation about the person draws the same line (D126 rule 2).
  */
 export function nameLine(detail: EntityDetail): string | undefined {
-  const title =
-    (detail.profile ? employmentTitles(detail.profile.employments) : null) ??
-    detail.profile?.title ??
-    personTitle(detail.entity);
-  return [title, detail.entity.unit?.label].filter(Boolean).join(' · ') || undefined;
+  return [titleOf(detail), detail.entity.unit?.label].filter(Boolean).join(' · ') || undefined;
 }
 
 /**
  * The facts of a person's page (board Person: Anställning, Kontakt), the end panel beside the read and above it where
  * the window is narrow. Anställning: each employment's title where there are several, its unit, form, start and share
- * of full time with its bar, and "Chef: Du" for the reader's own report. Kontakt: how the person is reached and the
+ * of full time with its bar. Kontakt: how the person is reached and the
  * user name the directory knows them by (D124 item 7: in code type), and for a reader with `admin.users` whether the
  * person has signed in (Inloggning), which Administration › Användare no longer shows as a column. Enhet: their unit, a link to its page where the
- * server says the reader may open it (D117). Nothing the directory has not given is drawn.
+ * server says the reader may open it (D117). Then whom they report to and what they lead (`ReportingChain`, D155),
+ * which is also where a reader who is the person's manager finds themself, so Anställning no longer says "Chef: Du".
+ * Nothing the directory has not given is drawn.
  */
-function PersonFacts({ detail, from }: { detail: EntityDetail; from: string | null }) {
+function PersonFacts({ detail, from, readerId }: { detail: EntityDetail; from: string | null; readerId: string }) {
   const mobile = useMediaQuery(mobileQuery);
-  const { entity, relation, profile } = detail;
+  const { entity, profile } = detail;
   // An employment with nothing more than its title (which the name's line already says) has no facts to list.
   const employments = (profile?.employments ?? []).filter(
     (e, _, all) =>
@@ -139,7 +149,7 @@ function PersonFacts({ detail, from }: { detail: EntityDetail; from: string | nu
   const account = useQuery({ ...adminQueries.usersPage({ personId: entity.key }), enabled: administers }).data?.rows[0];
   return (
     <VStack gap={8}>
-      {(employments.length > 0 || relation === 'managed') && (
+      {employments.length > 0 && (
         <RailSection title="Anställning">
           <VStack gap={4}>
             {employments.map((employment, index) => (
@@ -177,13 +187,6 @@ function PersonFacts({ detail, from }: { detail: EntityDetail; from: string | nu
                 )}
               </MetadataList>
             ))}
-            {relation === 'managed' && (
-              <MetadataList label={SECTION_LABELS}>
-                <MetadataListItem label="Chef">
-                  <Text>Du</Text>
-                </MetadataListItem>
-              </MetadataList>
-            )}
           </VStack>
         </RailSection>
       )}
@@ -224,7 +227,99 @@ function PersonFacts({ detail, from }: { detail: EntityDetail; from: string | nu
           )}
         </RailSection>
       )}
+      <ReportingChain detail={detail} from={from} readerId={readerId} />
     </VStack>
+  );
+}
+
+/**
+ * "Rapporterar till" and "Leder" among a person's facts (D155): the reporting chain from the top of the organisation
+ * down to the person, read from the employments (D147) and never from the tree, and the units the person leads. The
+ * chain is a list, a row per person: the avatar, the name as the way to that person's page where they have one, and
+ * under it their title; the people the person reports to themself are said to be the nearest manager, the reader's own
+ * row says "du", and the last row is the person the page is about, marked as the current one. Under the avatar of a
+ * row an arrow points up at it from the row below, so the eye reads who reports to whom; it is for the eye only, the
+ * order and the words say the same to a screen reader. Someone with two employments under two managers has both above
+ * them (D147 item 8), with no arrow between the two, who stand on the same step. Someone who reports to nobody has the reason in
+ * place of the chain, in the words Administration › Organisation uses. Under the chain: how many report to the
+ * person, where anybody does. The units the person leads are a list of their names, each a link where the server says
+ * the reader may open its page (D117), as their own unit is under Enhet.
+ */
+function ReportingChain({ detail, from, readerId }: { detail: EntityDetail; from: string | null; readerId: string }) {
+  const { entity, line } = detail;
+  if (!line) return null;
+  const here = personPageHref(entity.key, { from });
+  const title = titleOf(detail);
+  const rows = chainRows(
+    line,
+    { key: entity.key, name: entity.name, ...(entity.hasPhoto && { hasPhoto: true }), ...(title ? { title } : {}) },
+    readerId,
+  );
+  const reports = reportsText(line.reports, entity.name, detail.relation === 'self');
+  return (
+    <>
+      <RailSection title="Rapporterar till">
+        <VStack gap={3}>
+          {rows.length > 0 ? (
+            <List aria-label={`Rapporteringskedja för ${entity.name}, högsta chefen först`} edge="flush">
+              {rows.map(({ person, line: under, you, current, joins }) => (
+                <ListItem
+                  key={person.key}
+                  isSelected={current}
+                  align="start"
+                  startContent={
+                    <VStack gap={1} hAlign="center">
+                      <PersonAvatar
+                        person={{ id: person.key, name: person.name, ...(person.hasPhoto && { hasPhoto: true }) }}
+                        size={CHAIN_AVATAR}
+                      />
+                      {joins && <Icon icon="arrowUp" size="md" color="secondary" aria-hidden />}
+                    </VStack>
+                  }
+                  label={
+                    <Text>
+                      {person.opens && !current ? (
+                        <Link href={personPageHref(person.key, { from: here })} weight="semibold" hasUnderline>
+                          {person.name}
+                        </Link>
+                      ) : (
+                        <Text weight="semibold">{person.name}</Text>
+                      )}
+                      {you && <Text color="secondary"> (du)</Text>}
+                    </Text>
+                  }
+                  {...(under ? { description: <Text type="supporting">{under}</Text> } : {})}
+                />
+              ))}
+            </List>
+          ) : (
+            <Text type="supporting">{gapText(line)}</Text>
+          )}
+          {reports && <Text type="supporting">{reports}</Text>}
+        </VStack>
+      </RailSection>
+      {line.leads.length > 0 && (
+        <RailSection title="Leder">
+          {/* A list and not a row of tokens: a unit's name is as long as the directory made it, and wraps (1.4.10). */}
+          <List aria-label={`Enheter som ${entity.name} leder`} edge="flush" density="compact">
+            {line.leads.map(unit => (
+              <ListItem
+                key={unit.id}
+                label={
+                  unit.opens ? (
+                    <Link href={unitPageHref(unit.id, { from: here })} weight="semibold" hasUnderline>
+                      {unit.label}
+                    </Link>
+                  ) : (
+                    <Text weight="semibold">{unit.label}</Text>
+                  )
+                }
+              />
+            ))}
+          </List>
+        </RailSection>
+      )}
+    </>
   );
 }
 
@@ -546,7 +641,7 @@ export function PersonPage({ user, admin }: { user: SessionUser; admin: boolean 
             title={own ? 'Inget mer att visa om dig' : `Inget mer att visa om ${name}`}
           />
         }
-        details={<PersonFacts detail={detail} from={from} />}
+        details={<PersonFacts detail={detail} from={from} readerId={user.id} />}
         label={tabName && tab !== OVERVIEW ? `${tabName}, ${name}` : name}
       />
     );

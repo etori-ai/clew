@@ -3,6 +3,7 @@ import type {
   AuthenticatedContext,
   EntityCard,
   EntityKind,
+  ManagerGap,
   PersonIdentity,
   PersonProfile,
   Subject,
@@ -45,9 +46,27 @@ export interface Reach {
   managed: Array<DirectoryUnit & { people: ReachPerson[] }>;
   above: readonly string[];
 }
+/** One person of a reporting line as the directory reads them: active, with the title their page shows. */
+export interface LineStep extends PersonIdentity {
+  userName: string | null;
+  title?: string;
+}
+/**
+ * A person's reporting line as the directory reads it (D147, D155): whom they report to, nearest first, a step being
+ * the people the step before reports to; whom they name who names them back and why they report to nobody, where that
+ * is so; the units they lead; and how many active people report to them.
+ */
+export interface DirectoryLine {
+  above: LineStep[][];
+  circle?: LineStep[];
+  gap?: ManagerGap;
+  leads: DirectoryUnit[];
+  reports: number;
+}
 /**
  * The directory (composition: the people module's `staffUsecases`). `person` finds an active person of the reader's
  * organisation by Clew's key, their id (D122), with the unit they act in; undefined when there is no such active person.
+ * `line` is that person's reporting line, undefined for the same people.
  */
 export interface Directory {
   reach(persona: AuthenticatedContext): Promise<Reach>;
@@ -56,6 +75,7 @@ export interface Directory {
     id: string,
     includeProfile: boolean,
   ): Promise<(DirectoryPerson & { unit: DirectoryUnit | null; profile?: PersonProfile }) | undefined>;
+  line(persona: AuthenticatedContext, id: string): Promise<DirectoryLine | undefined>;
   /**
    * What other systems know these units by (D148), for the units of the reader's organisation among those named; a
    * unit that carries none is absent. Asked only for units the reader may be told about (D117).

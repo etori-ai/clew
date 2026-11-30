@@ -753,6 +753,8 @@ describe('the opened person or unit', () => {
       },
       relation: 'managed',
       profile: { email: null, phoneNumbers: [], title: null, employments: [] },
+      // D155: whom she reports to, here the reader, who has a page of their own.
+      line: { above: [[{ key: 'hillevi', name: 'Hillevi Berg', opens: true }]], leads: [], reports: 0 },
       actions: [expect.objectContaining({ capability: 'hr.book', param: 'person' })],
       sections: [
         expect.objectContaining({ capability: 'hr.absence', source: 'Personalsystemet' }),
@@ -844,6 +846,38 @@ describe('the opened person or unit', () => {
       label: 'Bergsåkers skola',
       opens: true,
     });
+  });
+  test("a person's page carries their reporting line for whoever may open it: who is above, what they lead and how many report to them (D155)", async () => {
+    const { entities, people } = standard();
+    // Anna reports to Hillevi, who leads the school and reports to nobody. Hassan is a colleague on another unit.
+    expect((await entities.detail(people.persona('hassan'), 'person', 'anna'))?.line).toEqual({
+      above: [[{ key: 'hillevi', name: 'Hillevi Berg', opens: true }]],
+      leads: [],
+      reports: 0,
+    });
+    // The unit Hillevi leads is named for Hassan and opens for nobody who neither manages, belongs to nor follows it.
+    // Bo is deactivated and so not among her reports.
+    expect((await entities.detail(people.persona('hassan'), 'person', 'hillevi'))?.line).toEqual({
+      above: [],
+      gap: 'none',
+      leads: [{ id: 'unit-skola', label: 'Bergsåkers skola' }],
+      reports: 4,
+    });
+    // It opens for Anna, who belongs to it, and for Hillevi on her own page.
+    for (const reader of ['anna', 'hillevi'])
+      expect((await entities.detail(people.persona(reader), 'person', 'hillevi'))?.line?.leads).toEqual([
+        { id: 'unit-skola', label: 'Bergsåkers skola', opens: true },
+      ]);
+    // A manager no source can be asked about has no page (D97): they are named and their name leads nowhere. The
+    // line goes on above them, to Hillevi, whom they report to.
+    const hassan = people.state.users.get('hassan')!;
+    people.state.users.set('hassan', { ...hassan, employments: [{ unitId: 'unit-omsorg', managerId: 'nameless' }] });
+    expect((await entities.detail(people.persona('anna'), 'person', 'hassan'))?.line?.above).toEqual([
+      [{ key: 'nameless', name: 'Utan Namn' }],
+      [{ key: 'hillevi', name: 'Hillevi Berg', opens: true }],
+    ]);
+    // A unit has no line.
+    expect(await entities.detail(people.persona('hillevi'), 'unit', 'unit-skola')).not.toHaveProperty('line');
   });
   test('a report employed on a unit the reader does not lead is shown on that unit, which opens as its page does: for a reader who manages, belongs to or follows it up (D147, D117, W1)', async () => {
     const people = directory();
