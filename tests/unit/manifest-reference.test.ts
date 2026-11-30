@@ -516,6 +516,14 @@ describe('the rules', () => {
       }),
       'phonebook',
     ],
+    'view-filter-choices': [
+      // A choice with its options neither declared nor carried by the answer.
+      broken(phonebook, m => {
+        m.capabilities[0].view.input.filter = { key: 'query', label: 'Urval' };
+        delete m.capabilities[0].view.input.query;
+      }),
+      'phonebook',
+    ],
     'row-opens-own-read': [
       broken(phonebook, m => {
         m.capabilities[0].view.open.capability = 'hello.greeting';

@@ -289,7 +289,9 @@ const UNIT_TTL = 300_000;
  * for, its price and what the price is for. It answers `listEquipment` and nothing else yet, and says so in `supports`.
  * Two records for one account throw pob.mjs's `Ambiguous`; a POB that does not answer throws its `SourceUnavailable`.
  */
-export function pobDesk({ api, unitAccounts = {}, now = () => Date.now() }) {
+export function pobDesk({ api, unitAccounts = {}, unitOrganisations = {}, orders = 'off', now = () => Date.now() }) {
+  if (orders === 'send' && !api.orders)
+    throw new Error('Orders cannot be sent: the case fields are not configured (POB_ORDER_REFERENCE_FIELD).');
   /** What is kept under a key until it is too old: a promise, so everyone who asks meanwhile shares the one read. */
   const kept = (map, key) => {
     const entry = map.get(key);
@@ -428,9 +430,50 @@ export function pobDesk({ api, unitAccounts = {}, now = () => Date.now() }) {
       'servicedesk.costs',
       'servicedesk.costsByUnit',
       'servicedesk.costsByPerson',
+      'servicedesk.attention',
+      'servicedesk.holder',
+      // A manager orders the desk to end or move services only where the installation has turned orders on.
+      ...(orders === 'off'
+        ? []
+        : [
+            'servicedesk.endServices',
+            'servicedesk.endServicesEffect',
+            'servicedesk.moveServices',
+            'servicedesk.moveServicesEffect',
+            'servicedesk.lookup',
+          ]),
     ],
     /** POB invoices what a person holds, so the reads word it as services with a price. */
     prices: true,
+    /** Whether orders to the desk are off, walked without sending (`dry`), or sent. */
+    orders,
+    /**
+     * How many units are read at once: as many as POB is sent calls at once. A unit is several calls (its cost centres,
+     * then the records of the people on them), and each waits its turn behind every call asked before it. Asked for
+     * all at once, no unit is whole until the last cost centre of the last unit is read.
+     */
+    parallel: api.inFlight ?? 1,
+    /** The responsibility numbers of a unit's cost centres, as the installation names them; none for a unit it does not. */
+    accountsOf: unit => (Object.hasOwn(unitAccounts, unit) ? [...unitAccounts[unit]] : []),
+    /** The customer record of the person who asks, for the order's contact; nothing when the desk has not exactly one. */
+    async requesterOf(account) {
+      if (typeof account !== 'string' || !askable(account)) return undefined;
+      const found = (await records([fold(account)])).get(fold(account));
+      return found?.status === 'one' ? found.id : undefined;
+    },
+    /** The case the desk filed under a reference, where orders are sent; nothing is filed in a dry run. */
+    async findOrder(reference) {
+      return orders === 'send' ? api.findOrder(reference) : undefined;
+    },
+    /**
+     * An order to the desk (D151 item 7): a case in POB, created once per reference. In a dry run nothing is sent and
+     * the answer says so; what the manager is shown and what Clew records are otherwise the same.
+     */
+    async placeOrder(order) {
+      if (orders === 'send') return api.placeOrder(order);
+      if (orders === 'dry') return { dry: true };
+      throw new Error('Orders are off.');
+    },
     listEquipmentFor,
     /** One person's services, each with what the item it is for is: the list a person opens, not a count. */
     async listEquipment(person) {
@@ -477,7 +520,10 @@ export function pobDesk({ api, unitAccounts = {}, now = () => Date.now() }) {
     /**
      * The same, with whose account each registered person's record is (`HolderAccount`) and whether POB marks the
      * record as no longer in use (`HolderInactive`): one more call to POB for every GROUP of records. An account two
-     * of the records carry is nobody's here.
+     * of the records carry is nobody's here. Where the installation names the unit's organisations in POB
+     * (`unitOrganisations`), a person POB has in another organisation is marked (`HolderElsewhere`) with that
+     * organisation (`HolderOrganisation`): they belong to another unit and their services are still paid for here.
+     * A person without an organisation, and a unit without any named, mark nobody.
      */
     async listUnitHolders(unit) {
       const held = await this.listUnitServices(unit);
@@ -486,17 +532,24 @@ export function pobDesk({ api, unitAccounts = {}, now = () => Date.now() }) {
       const carried = new Map();
       for (const found of who.values())
         if (found?.account) carried.set(fold(found.account), (carried.get(fold(found.account)) ?? 0) + 1);
+      const own = Object.hasOwn(unitOrganisations, unit) ? unitOrganisations[unit].map(fold) : [];
       return {
         ...held,
+        // Whether the desk can tell who belongs to another unit here at all.
+        tellsElsewhere: own.length > 0,
         items: held.items.map(item => {
           const found = item.Data.Customer ? who.get(item.Data.Customer) : undefined;
           const account = found?.account && carried.get(fold(found.account)) === 1 ? found.account : undefined;
+          const elsewhere =
+            own.length > 0 && !found?.inactive && !!found?.organisation && !own.includes(fold(found.organisation.id));
           return {
             ...item,
             Data: {
               ...item.Data,
               ...(account ? { HolderAccount: account } : {}),
               ...(found?.inactive ? { HolderInactive: true } : {}),
+              ...(found?.organisation ? { HolderOrganisation: found.organisation } : {}),
+              ...(elsewhere ? { HolderElsewhere: true } : {}),
             },
           };
         }),

@@ -1,6 +1,6 @@
 # D151 · The IT service desk is one connector and POB is its first adapter; the connector checks the person itself when its source takes one account
 
-**Status:** provisional (Oliver Borgström, 2026-11-25; the reads are built, 2026-11-30: a person's services, a manager's people and the cost centres of the units they manage, with tests against a made-up POB and tried by hand against a test environment; ending and moving a service, requests and errands over POB and the fold of `connectors/pob` are not built; item 6 rests on what POB is said to do and is tried first; accepted when the POB adapter has read, ended and moved a service in POB's test environment as a signed-in test manager) · **Date:** 2026-11-25 · **Area:** integrations, identity
+**Status:** provisional (Oliver Borgström, 2026-11-25; the reads are built, 2026-11-30: a person's services, a manager's people and the cost centres of the units they manage, with tests against a made-up POB and tried by hand against a test environment; ending and moving a service are built as orders to the desk and tried against a made-up POB only, never sent to a real one; requests and errands over POB and the fold of `connectors/pob` are not built; item 6 rests on what POB is said to do and is tried first; accepted when the POB adapter has read, ended and moved a service in POB's test environment as a signed-in test manager) · **Date:** 2026-11-25 · **Area:** integrations, identity
 
 **Decision.** IT services, their costs and the IT service desk's cases reach Clew through one connector,
 `connectors/servicedesk`, whose source is an adapter. The plan is
@@ -38,11 +38,31 @@
    same day. The connector reads that and never works it out. No person who has left is asked about, and D117 is not
    changed. If POB's test environment shows otherwise, a relation of Clew's core for a person who has left is needed,
    and it is a decision of its own.
-7. **Ending is an action about the unit; moving is an action about a person.** A manager ends items on a unit they
-   manage that they chose from those without an active employee; the connector checks each item against the source
-   (the unit's cost centre, no active employee, still active) and touches no other. Nothing without an employee is
-   ended unless chosen, since shared items have nobody registered either. A manager moves the services of a person who
-   reports to them now (`managed`) to the cost centre of a unit the signed actor manages.
+7. **Ending and moving are orders to the desk, placed by the manager of the unit that pays** (amended 2026-11-30 by
+   Oliver Borgström; first written as an action about the unit that changed the items, and a move by the manager who
+   received the person). Both are actions about a record, the services registered to one person on one unit
+   (`servicedesk.holder`), so they stand on that page and Clew fills the unit and the person from it.
+   - **An order is a case in the desk, never a change of an agreement.** The connector creates one case that names the
+     agreements; the desk ends or moves them, and the receipt says ordered, with the case's number. Clew changes no
+     price, date or cost centre itself, so the desk sees every change before it is made and handles the hardware.
+   - **Ending is for a person the desk no longer has** (item 6); **moving is for a person it still has**, whom the
+     manager says no longer belongs to the unit. The desk moves the services to the cost centre the person belongs to
+     now; the manager names none, and may add what they know.
+   - **The manager who pays may ask**, for the units Clew signed them as manager of and no other. The manager who
+     received the person does not have to: the cost stands with the one who has reason to act.
+   - **Whether a person has moved is the source's fact too.** POB keeps no cost centre on a person, but it keeps an
+     organisation, and its number is the unit's in the directory: of 116 people with running services on six units
+     of a test environment, POB had 80 on that unit, 29 on another unit and 7 on none the directory knows, and where
+     the directory knew the person the two agreed for 99 of 104 (2026-11-30). The installation states which of
+     POB's organisations is which unit (`SERVICEDESK_UNIT_ORGANISATIONS`), and the connector marks a person POB has
+     in another organisation as belonging to another unit, with nothing asked of Clew's directory. Without that
+     table, and for a person POB has in no organisation, nobody is marked.
+   - **A move is still offered for anyone the desk has**, also one it has on the unit: the desk may be behind, and
+     the manager is told where it has the person before they decide. The order names that organisation to the desk.
+   - **Orders are off until the installation turns them on** (`POB_ORDERS`), with the case fields its desk uses. `dry`
+     walks the whole way and sends nothing, and says so before and after.
+   - The person is named in the page's facts and never in its heading, since a work item started from the page
+     carries the heading (item 10). A row leads to the page by a word of the connector's own, never an account.
 8. **A write the source cannot make in one call is made in several, under
    [D45](D45-approved-intent-precedes-source-dispatch.md).** Each step is safe to repeat: a create is found again by
    Clew's operation id in a reference field before it is sent, an update sets values that are the same the second time,

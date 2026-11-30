@@ -1,6 +1,12 @@
 import { Registry } from '../registry';
 import { describe, expect, test } from 'bun:test';
-import { subjectKeys, type SearchResult, type View } from '../../packages/contracts/src/index';
+import {
+  VIEW_CHOICES_MAX,
+  subjectKeys,
+  viewChoices,
+  type SearchResult,
+  type View,
+} from '../../packages/contracts/src/index';
 import {
   fieldTone,
   markFields,
@@ -109,6 +115,69 @@ describe('the rules of a declared view', () => {
         [],
       ),
     ).toMatch(/body "text"/);
+  });
+  test('a choice has its options declared or carried by the answer, never both or neither, and a record has a choice only (D156)', () => {
+    const scoped = { type: 'object', properties: { query: {}, unit: {} } };
+    const out = {
+      type: 'object',
+      properties: { ...rowsOut.properties, choices: {}, title: {} },
+    };
+    const choice = (filter: object) =>
+      read({
+        input: scoped,
+        output: out,
+        view: { ...table, input: { filter: { key: 'unit', label: 'Enhet', ...filter } } },
+      });
+    const two = [
+      { value: 'a', label: 'A' },
+      { value: 'b', label: 'B' },
+    ];
+    expect(viewProblem(choice({ options: two }), [])).toBeUndefined();
+    expect(viewProblem(choice({ optionsFrom: 'choices', all: 'Alla enheter' }), [])).toBeUndefined();
+    expect(viewProblem(choice({}), [])).toMatch(/either options or optionsFrom/);
+    expect(viewProblem(choice({ options: two, optionsFrom: 'choices' }), [])).toMatch(/either options or optionsFrom/);
+    expect(viewProblem(choice({ optionsFrom: 'units' }), [])).toMatch(/choices "units" are not in the output schema/);
+    // A record may have the choice, bound to its own input, and no text box.
+    const record = (input: object) => ({
+      name: 'x.record',
+      kind: 'read',
+      input: scoped,
+      output: out,
+      view: { kind: 'record', title: 'title', fields: [{ key: 'title', label: 'Namn' }], input },
+    });
+    expect(
+      viewProblem(record({ filter: { key: 'unit', label: 'Enhet', optionsFrom: 'choices' } }) as never, []),
+    ).toBeUndefined();
+    expect(
+      viewProblem(record({ filter: { key: 'place', label: 'Enhet', optionsFrom: 'choices' } }) as never, []),
+    ).toMatch(/input "place" is not in the input schema/);
+    expect(viewProblem(record({ query: { key: 'query', label: 'Sök' } }) as never, [])).toMatch(/never a text box/);
+  });
+  test('the choices an answer carries are read as what they must be: text, once each, and no more than there may be', () => {
+    const filter = { key: 'unit', label: 'Enhet', optionsFrom: 'choices' };
+    expect(
+      viewChoices({ ...filter, optionsFrom: undefined, options: [{ value: 'a', label: 'A' }] } as never, {}),
+    ).toEqual([{ value: 'a', label: 'A' }]);
+    expect(
+      viewChoices(filter, {
+        choices: [
+          { value: 'u1', label: 'Skolan' },
+          { value: 'u1', label: 'Skolan igen' },
+          { value: '', label: 'Tom' },
+          { value: 'u2', label: '   ' },
+          { value: 7, label: 'Tal' },
+          null,
+          { value: 'u3', label: 'Förskolan', extra: true },
+        ],
+      }),
+    ).toEqual([
+      { value: 'u1', label: 'Skolan' },
+      { value: 'u3', label: 'Förskolan' },
+    ]);
+    expect(viewChoices(filter, { choices: 'u1' })).toEqual([]);
+    expect(viewChoices(filter, null)).toEqual([]);
+    const many = Array.from({ length: VIEW_CHOICES_MAX + 5 }, (_, i) => ({ value: 'u' + i, label: 'Enhet ' + i }));
+    expect(viewChoices(filter, { choices: many })).toHaveLength(VIEW_CHOICES_MAX);
   });
   test("input controls bind to the capability's own input, and a row opens only a read of the same connector with input it has", () => {
     expect(viewProblem(read({ view: { ...table, input: { query: { key: 'q', label: 'Sök' } } } }), [])).toMatch(

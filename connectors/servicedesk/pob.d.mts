@@ -18,6 +18,21 @@ export interface PobAgreement {
   /** The name of the person on that customer record, as POB has it. */
   holder?: string;
 }
+/** The case fields of an installation's POB that an order is written with. */
+export interface PobOrderFields {
+  /** The field that holds Clew's reference, which the case is found by again. */
+  referenceField: string;
+  /** The field that holds what the order is about. */
+  descriptionField: string;
+  /** The field that links the person who asked, by their customer record. */
+  contactField?: string;
+  /** The memo the full text goes in; without it the text follows the description. */
+  memoType?: string;
+  /** The case fields that say an order ends services: type, category, group. */
+  end: Record<string, string>;
+  /** The same for an order that moves services to another cost centre. */
+  move: Record<string, string>;
+}
 export declare function createPobServices(options?: {
   url?: string;
   authorization?: string;
@@ -31,6 +46,8 @@ export declare function createPobServices(options?: {
   /** Log every call to POB: its path, how many rows and how long. */
   trace?: boolean;
   insecureHosts?: string[];
+  /** How an order to the desk is written as a case: without it no order can be sent. */
+  order?: PobOrderFields;
   fetch?: (input: string, init?: RequestInit) => Promise<Response>;
   now?: () => number;
   today?: () => string;
@@ -43,10 +60,22 @@ export declare function createPobServices(options?: {
     accounts: readonly string[],
   ): Promise<Map<string, { status: 'one'; id: string } | { status: 'none' } | { status: 'ambiguous' }>>;
   servicesOf(customerIds: readonly string[]): Promise<Map<string, { agreements: PobAgreement[]; complete: boolean }>>;
-  customers(customerIds: readonly string[]): Promise<Map<string, { account?: string; inactive: boolean }>>;
+  customers(
+    customerIds: readonly string[],
+  ): Promise<Map<string, { account?: string; inactive: boolean; organisation?: { id: string; name?: string } }>>;
   items(
     itemIds: readonly string[],
   ): Promise<Map<string, { kind?: string; article?: string; serial?: string; designation?: string; shared?: boolean }>>;
   unitServices(account: string): Promise<{ agreements: PobAgreement[]; complete: boolean }>;
+  /** Whether an order can be sent: `order` was given. */
+  orders: boolean;
+  findOrder(reference: string): Promise<{ number: string } | undefined>;
+  placeOrder(order: {
+    kind: 'end' | 'move';
+    reference: string;
+    summary: string;
+    text: string;
+    requester?: string;
+  }): Promise<{ number: string }>;
   check(): Promise<void>;
 };

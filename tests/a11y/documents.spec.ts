@@ -469,6 +469,206 @@ test.describe('the shared document and semantic catalogue', () => {
       await expectNoAxeViolations(page);
     }
   });
+  test('one series over categories is a list of bars, each with its name, its value and its share of the sum in words, and no chart or table (D130)', async ({
+    page,
+    api,
+  }) => {
+    await originals(page, api);
+    // The same read answering one series: what a unit pays by type of service.
+    await page.route('**/api/cap/finance.comparison', route =>
+      route.fulfill({
+        json: {
+          output: {
+            series: {
+              title: 'Pris per år per typ av tjänst',
+              unit: 'kr',
+              period: 'Avtal som gäller i dag',
+              dataAt: NOW,
+              axis: 'category',
+              categories: ['Mobil som tjänst (63)', 'Datorarbetsplatser, medarbetare (24)', 'Tillbehör (9)'],
+              series: [{ id: 'cost', label: 'Pris per år', role: 'actual', values: [63659, 20917, 0] }],
+            },
+          },
+          view: {
+            kind: 'series',
+            body: 'series',
+            chart: 'bar',
+            capability: 'finance.comparison',
+            source: 'Ekonomisystemet',
+            connector: 'finance',
+            chip: false,
+          } satisfies PanelViewSpec,
+        },
+      }),
+    );
+    await open(page, viewHref('finance.comparison'));
+    const main = page.getByRole('main');
+    const list = main.getByRole('list', { name: 'Pris per år per typ av tjänst' });
+    await expect(list.getByRole('listitem')).toHaveCount(3);
+    // Every value stands in words beside its name with its share of the sum; the bar is that share, so the largest
+    // is not full: the bar's whole length is the sum of every category.
+    await expect(list.getByText('Mobil som tjänst (63)', { exact: true })).toBeVisible();
+    const first = list.getByRole('progressbar', { name: 'Mobil som tjänst (63)' });
+    await expect(first).toHaveAttribute('aria-valuetext', /63\s659 kr\s· 75\s%/);
+    await expect(first).toHaveAttribute('aria-valuenow', '63659');
+    await expect(first).toHaveAttribute('aria-valuemax', '84576');
+    await expect(list.getByRole('progressbar', { name: 'Tillbehör (9)' })).toHaveAttribute('aria-valuenow', '0');
+    await expect(list.getByText(/20\s917 kr\s· 25\s%/)).toBeVisible();
+    // The list is its own table: no chart is drawn and no table repeats it.
+    await expect(main.getByRole('table')).toHaveCount(0);
+    await expect(main.locator('svg[viewBox="0 0 600 240"]')).toHaveCount(0);
+    await expectNoAxeViolations(page);
+    // 1.4.10: at 320 px the names and values wrap and nothing scrolls sideways.
+    await page.setViewportSize(narrow);
+    expect(await reflowProblems(page)).toEqual([]);
+    await expect(first).toBeVisible();
+  });
+  test('a record may have one choice under its title, with the options its answer carries; choosing asks again in place and keeps the focus (D156)', async ({
+    page,
+    api,
+  }) => {
+    await originals(page, api);
+    const asked: unknown[] = [];
+    // A record about the reader's cost centres: both, or the one the input names.
+    await page.route('**/api/cap/finance.comparison', route => {
+      const input = (route.request().postDataJSON() ?? {}) as { account?: string };
+      asked.push(input);
+      const one = input.account === '90010200';
+      return route.fulfill({
+        json: {
+          output: {
+            title: one ? 'Skolan, 90010200' : 'Skolan',
+            // Narrowed to one, the title says which and the answer has no fact left.
+            ...(one ? {} : { accounts: '90010100, 90010200' }),
+            choices: [
+              { value: '90010100', label: '90010100' },
+              { value: '90010200', label: '90010200' },
+            ],
+            metrics: [
+              {
+                id: 'cost',
+                label: 'Pris per år',
+                value: one ? 948 : 9708,
+                unit: 'kr',
+                period: 'Avtal som gäller i dag',
+                dataAt: NOW,
+                tone: 'none',
+              },
+              // A figure that leads to the read listing what it counts (D157), and one that names another system's.
+              {
+                id: 'gone',
+                label: 'Slutat eller bytt enhet',
+                value: 416,
+                unit: 'kr',
+                period: 'Avtal som gäller i dag',
+                dataAt: NOW,
+                tone: 'warn',
+                comparison: '1 person har bytt enhet',
+                opens: {
+                  capability: 'finance.history',
+                  title: 'Slutat eller bytt enhet',
+                  input: { account: '90010200' },
+                },
+              },
+              {
+                id: 'other',
+                label: 'Annat system',
+                value: 1,
+                unit: 'st',
+                period: 'Avtal som gäller i dag',
+                dataAt: NOW,
+                tone: 'none',
+                opens: { capability: 'hr.absence', input: {} },
+              },
+            ],
+            rows: [{ ref: 'r1', model: 'Bärbar dator', count: one ? 1 : 3 }],
+          },
+          view: {
+            kind: 'record',
+            title: 'title',
+            fields: [{ key: 'accounts', label: 'Kostnadsställen' }],
+            input: {
+              filter: { key: 'account', label: 'Kostnadsställe', all: 'Alla kostnadsställen', optionsFrom: 'choices' },
+            },
+            metrics: 'metrics',
+            items: {
+              rows: 'rows',
+              title: 'model',
+              fields: [
+                { key: 'model', label: 'Tjänst' },
+                { key: 'count', label: 'Antal', format: 'number' },
+              ],
+            },
+            capability: 'finance.comparison',
+            source: 'Ekonomisystemet',
+            connector: 'finance',
+            chip: false,
+          } satisfies PanelViewSpec,
+        },
+      });
+    });
+    await open(page, viewHref('finance.comparison'));
+    const main = page.getByRole('main');
+    await expect(page.getByRole('heading', { level: 1, name: 'Skolan', exact: true })).toBeVisible();
+    // The choice is named, says what is chosen, and stands over the key figures it changes.
+    const choice = main.getByRole('combobox', { name: 'Kostnadsställe' });
+    await expect(choice).toContainText('Alla kostnadsställen');
+    const figure = main.getByRole('group', { name: /^Pris per år: 9\s708 kr/ });
+    await expect(figure).toBeVisible();
+    expect((await choice.boundingBox())!.y).toBeLessThan((await figure.boundingBox())!.y);
+    // A figure that names a read of its own connector is a link to that read's page, the whole tile, named by the
+    // figure with its tone in words, and with this page as the way back. One that names another system's is no link.
+    const leads = main.getByRole('link', { name: /^Slutat eller bytt enhet: 416 kr, Observera/ });
+    const href = new URL((await leads.getAttribute('href'))!, page.url());
+    expect(href.pathname).toBe('/tools/finance.history');
+    expect(href.searchParams.get('input')).toBe('{"account":"90010200"}');
+    expect(href.searchParams.get('from')).toContain('/tools/finance.comparison');
+    await expect(main.getByRole('group', { name: /^Annat system: 1 st/ })).toBeVisible();
+    await expect(main.getByRole('link', { name: /Annat system/ })).toHaveCount(0);
+    // The figures are all about the same thing, read at the same minute: the page says so once, under the row, and
+    // not on every tile.
+    await expect(main.getByText(/Avtal som gäller i dag\s· uppgifter från/)).toHaveCount(1);
+    await expect(page.getByRole('complementary', { name: 'Uppgifter' })).toContainText('90010100, 90010200');
+    // The page scrolls as one: the title and the rows are in the same scroller, so nothing of it stays behind.
+    const scrollsAsOne = () =>
+      main.getByText('Bärbar dator', { exact: true }).evaluate(row => {
+        let scroller = row.parentElement;
+        while (scroller && !['auto', 'scroll'].includes(getComputedStyle(scroller).overflowY))
+          scroller = scroller.parentElement;
+        return !!scroller?.contains(document.querySelector('h1'));
+      });
+    expect(await scrollsAsOne()).toBe(true);
+    await expectNoAxeViolations(page);
+    // By keyboard: the first choice sends nothing, then one option a cost centre the answer carried.
+    await choice.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('option')).toHaveText(['Alla kostnadsställen', '90010100', '90010200']);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { level: 1, name: 'Skolan, 90010200' })).toBeVisible();
+    // The address carries the choice, so a reload and a shared link keep it, and the focus stays on the choice (2.4.3).
+    expect(new URL(page.url()).searchParams.get('input')).toBe('{"account":"90010200"}');
+    await expect(choice).toBeFocused();
+    await expect(choice).toContainText('90010200');
+    await expect(main.getByRole('group', { name: /^Pris per år: 948 kr/ })).toBeVisible();
+    // An answer without a fact has no panel of facts: nothing says only that there is nothing to show.
+    await expect(page.getByRole('complementary', { name: 'Uppgifter' })).toHaveCount(0);
+    await expect(page.getByText('Inget att visa.')).toHaveCount(0);
+    // And it scrolls as it did: what the answer holds never changes what scrolls.
+    expect(await scrollsAsOne()).toBe(true);
+    // Back to all of them: the property is left out of the address, and so of what is asked. The first answer is
+    // still held, so nothing is asked again for it.
+    await page.keyboard.press('Enter');
+    await page.getByRole('option', { name: 'Alla kostnadsställen' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Skolan', exact: true })).toBeVisible();
+    expect(page.url()).not.toContain('account');
+    expect(asked).toEqual([{}, { account: '90010200' }]);
+    // 1.4.10: at 320 px the choice and the figures fit, and nothing scrolls sideways.
+    await page.setViewportSize(narrow);
+    expect(await reflowProblems(page)).toEqual([]);
+    await expect(choice).toBeVisible();
+  });
   test('a document view is a thing’s page: the original with its pages, under the read’s heading', async ({
     page,
     api,

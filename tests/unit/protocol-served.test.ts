@@ -951,6 +951,14 @@ describe('a capability about an entity (D97)', () => {
         { path: 'capabilities[1].view.input', anchor: 'rule-view-input-in-input' },
       ],
       [
+        'a choice whose options are neither declared nor carried by the answer',
+        edited(talks, m => {
+          m.capabilities[1].input = { type: 'object', properties: { pick: { type: 'string' } } };
+          m.capabilities[1].view.input = { filter: { key: 'pick', label: 'Urval' } };
+        }),
+        { path: 'capabilities[1].view.input.filter', anchor: 'rule-view-filter-choices' },
+      ],
+      [
         'a row that opens another system',
         edited(talks, m => (m.capabilities[0].view.open.capability = 'appraisals.nothing')),
         { path: 'capabilities[0].view.open.capability', anchor: 'rule-row-opens-own-read' },

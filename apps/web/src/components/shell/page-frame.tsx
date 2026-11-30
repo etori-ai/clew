@@ -267,6 +267,11 @@ interface PageFrameProps {
    * scrolls as one (D130 item 8 as amended 2026-11-21).
    */
   pinned?: boolean;
+  /**
+   * A read that scrolls as one page whether or not it has facts this time: a record's page, whose panel of facts is
+   * there only when the answer has some. How a page scrolls is the page's, never the answer's.
+   */
+  read?: boolean;
   /** The content is the page's own scroller and inset (the conversation's ChatLayout): no padding of the frame's. */
   bare?: boolean;
   /**
@@ -618,6 +623,7 @@ function FrameBody({
   start,
   width = PAGE_WIDTH,
   pinned,
+  read = false,
   bare = false,
   bleed = false,
   scrollTabStop = false,
@@ -664,7 +670,8 @@ function FrameBody({
   // transcript and Kalender's grid; so does a page with neither panels nor tabs, whose card is its one region, and
   // every page while the assistant's pane stands beside it (D138 item 4), since the pane is as high as the window and
   // has its own scroll. On a short screen nothing is pinned anywhere (1.4.10).
-  const asOne = board || ((!!facts || !!start || !!tabs) && !end && !footer && !bare && !bleed);
+  // A read says so itself (`read`), since its facts come and go with the answer.
+  const asOne = board || ((!!facts || !!start || !!tabs || read) && !end && !footer && !bare && !bleed);
   const pin = pinned ?? (!short && (!asOne || besidePane));
   // The tab row of a page that scrolls as one stays at the top of the window (`STUCK_TABS`); on a short screen it
   // scrolls away with the rest, so it takes nothing of the little height there is.

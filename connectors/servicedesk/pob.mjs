@@ -43,6 +43,9 @@ export const DEFAULT_FIELDS = {
   firstName: 'FirstName',
   lastName: 'LastName',
   inactive: 'Virtual.IsLogicallyDeleted',
+  // On a customer record: the organisation POB has the person in, a reference with its number and its name. Where
+  // the installation says which of them is which unit, it tells a person who belongs to another unit.
+  organisation: 'Organization',
   // On an item (`/configurationitem`): what kind of thing it is, the article it is, its serial number, its short
   // designation (a computer's name, a subscription's number) and whether POB says it is shared.
   itemKind: 'CIType',
@@ -120,6 +123,7 @@ export function createPobServices({
   maxWaiting = 60,
   trace = false,
   insecureHosts = ['localhost', '127.0.0.1'],
+  order,
   fetch: fetchImpl = globalThis.fetch,
   now = () => Date.now(),
   today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm' }).format(new Date(now())),
@@ -132,6 +136,8 @@ export function createPobServices({
   if (!authorization) throw new Error('A credential for POB is required: POB_AUTHORIZATION or POB_AUTHORIZATION_FILE.');
   if (accountDomain !== undefined && !FILTER_VALUE.test(accountDomain))
     throw new Error('POB_ACCOUNT_DOMAIN is not a domain name.');
+  if (order && !FIELD_NAME.test(order.referenceField ?? ''))
+    throw new Error('POB_ORDER_REFERENCE_FIELD must be a field name.');
   const root = base.toString().replace(/\/+$/, '');
 
   // A credential POB refuses is not tried again at once: a wrong key must not become a locked account.
@@ -168,11 +174,21 @@ export function createPobServices({
     const values = Array.isArray(value) ? value : [value];
     if (!FIELD_NAME.test(field) || !values.length || !values.every(v => FILTER_VALUE.test(v)))
       throw new SourceUnavailable('A value that cannot stand in a filter.');
-    if (now() < blockedUntil) throw new SourceUnavailable('POB refused the credential; waiting before the next try.');
-    if (now() < stalledUntil) throw new SourceUnavailable('POB did not answer; waiting before the next try.');
     const query =
       `filter=${values.map(v => `${field}=${like && like !== 'starts' ? '%25' : ''}${encodeURIComponent(v)}${like === 'starts' ? '%25' : ''}`).join(',')}` +
       `&limit=${limit}&fields=${select.map(encodeURIComponent).join(',')}`;
+    const answer = await call('GET', path, query);
+    if (!Array.isArray(answer)) throw new SourceUnavailable('POB answered something that is not a list.');
+    return answer;
+  }
+
+  /**
+   * One call to POB, one at a time with the others: a read (`GET` with a query) or a write (`PUT` with a body). The
+   * pauses after a POB that does not answer and after a refused credential hold for both.
+   */
+  async function call(method, path, query, body) {
+    if (now() < blockedUntil) throw new SourceUnavailable('POB refused the credential; waiting before the next try.');
+    if (now() < stalledUntil) throw new SourceUnavailable('POB did not answer; waiting before the next try.');
     await slot();
     const began = now();
     try {
@@ -180,9 +196,14 @@ export function createPobServices({
       if (now() < stalledUntil) throw new SourceUnavailable('POB did not answer; waiting before the next try.');
       let response;
       try {
-        response = await fetchImpl(`${root}${path}?${query}`, {
-          method: 'GET',
-          headers: { Authorization: authorization, Accept: 'application/json' },
+        response = await fetchImpl(`${root}${path}${query ? '?' + query : ''}`, {
+          method,
+          headers: {
+            Authorization: authorization,
+            Accept: 'application/json',
+            ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
           signal: AbortSignal.timeout(timeoutMs),
           redirect: 'error',
         });
@@ -215,9 +236,11 @@ export function createPobServices({
       } catch {
         throw new SourceUnavailable('POB answered something that is not JSON.');
       }
-      if (!Array.isArray(answer)) throw new SourceUnavailable('POB answered something that is not a list.');
       // `trace` says what was asked and how long it took: the path, the count and the time, never a value.
-      if (trace) log(`POB ${path} answered ${answer.length} rows in ${now() - began} ms.`);
+      if (trace)
+        log(
+          `POB ${method === 'GET' ? '' : method + ' '}${path} answered ${Array.isArray(answer) ? answer.length + ' rows' : 'one record'} in ${now() - began} ms.`,
+        );
       return answer;
     } finally {
       release();
@@ -271,6 +294,8 @@ export function createPobServices({
   }
 
   return {
+    /** How many calls POB is sent at once: the rest wait their turn, in the order they were asked. */
+    inFlight,
     /**
      * The person's customer record: `{ status: 'one', id }`, or `{ status: 'none' }`. Asked for by how the account
      * ends, since POB keeps it with a domain before it, and every record that came back is compared with the account
@@ -448,8 +473,9 @@ export function createPobServices({
 
     /**
      * Whose account each of several customer records is, in one question: a map from each id to
-     * `{ account?, inactive }`. The account is what stands after the domain; with `accountDomain` set, a record under
-     * another domain has none. `inactive` is POB's own mark of a record no longer in use.
+     * `{ account?, inactive, organisation? }`. The account is what stands after the domain; with `accountDomain` set, a
+     * record under another domain has none. `inactive` is POB's own mark of a record no longer in use. `organisation`
+     * is the organisation POB has the person in, by its number and, where POB names it, its name.
      */
     async customers(customerIds) {
       const ids = [...new Set(customerIds)];
@@ -460,7 +486,7 @@ export function createPobServices({
             field: 'Id',
             value: ids,
             limit: ids.length * 2 + 1,
-            select: ['Id', fields.account, fields.inactive],
+            select: ['Id', fields.account, fields.inactive, fields.organisation],
           })
         : [];
       for (const record of answer) {
@@ -477,9 +503,14 @@ export function createPobServices({
         const name = kept && (at >= 0 ? kept.slice(at + 1) : kept);
         const ours =
           accountDomain === undefined || (domain !== undefined && domain.toLowerCase() === accountDomain.toLowerCase());
+        const organisation = refId(record.Data[fields.organisation]);
+        const organisationName = refLabel(record.Data[fields.organisation]);
         out.set(id, {
           ...(name && ours && FILTER_VALUE.test(name) ? { account: name } : {}),
           inactive: scalar(record.Data[fields.inactive]) === '1',
+          ...(organisation
+            ? { organisation: { id: organisation, ...(organisationName ? { name: organisationName } : {}) } }
+            : {}),
         });
       }
       return out;
@@ -527,6 +558,53 @@ export function createPobServices({
     },
 
     /** Whether POB answers with this credential: one customer row, nothing kept. Throws `SourceUnavailable` otherwise. */
+    /** Whether an order to the desk can be sent: the installation has said how a case is written (`order`). */
+    orders: !!order,
+    /**
+     * The case the desk filed under a reference of Clew's, or nothing. An order is created once (D45): `PUT` creates in
+     * POB, so nothing is created before the reference has been looked for. Two cases under one reference are an outage.
+     * ASSUMED: a case is filtered on the reference field as any list is, and carries its number as `Id`.
+     */
+    async findOrder(reference) {
+      if (!order) throw new SourceUnavailable('Orders are not configured.');
+      const found = (
+        await rows('/case', {
+          field: order.referenceField,
+          value: reference,
+          limit: 2,
+          select: ['Id', order.referenceField],
+        })
+      ).filter(row => scalar(row?.Data?.[order.referenceField]) === reference);
+      if (found.length > 1) throw new SourceUnavailable('Two orders carry one reference.');
+      const number = found[0] && scalar(found[0].Data.Id);
+      return number ? { number } : undefined;
+    },
+    /**
+     * An order to the desk, as a case: the installation's own case fields for the kind of order (`order.end`,
+     * `order.move`), what it is about in words, the reference it is found by again, and who asked. The agreements are
+     * named in the text; nothing on an agreement is changed here. Answers the case's number.
+     * ASSUMED: `PUT /case` takes `{ Type: 'Case', Data, Memo }` and answers the case it made with its `Id`.
+     */
+    async placeOrder({ kind, reference, summary, text: body, requester }) {
+      if (!order) throw new SourceUnavailable('Orders are not configured.');
+      if (!FILTER_VALUE.test(reference)) throw new SourceUnavailable('A reference that cannot stand in a filter.');
+      const before = await this.findOrder(reference);
+      if (before) return before;
+      const answer = await call('PUT', '/case', undefined, {
+        Type: 'Case',
+        Data: {
+          ...order[kind],
+          [order.descriptionField]: order.memoType ? summary : `${summary}\n\n${body}`,
+          [order.referenceField]: reference,
+          ...(order.contactField && requester ? { [order.contactField]: requester } : {}),
+        },
+        Memo: order.memoType ? { [order.memoType]: { Memo: body, Extension: '.txt' } } : {},
+      });
+      // The answer names the case; one that does not is read back by the reference.
+      const number = scalar(answer?.Data?.Id) ?? (await this.findOrder(reference))?.number;
+      if (!number) throw new SourceUnavailable('POB did not say which case it made.');
+      return { number };
+    },
     async check() {
       await rows('/customer', { field: 'Id', value: 'x', like: true, limit: 1, select: ['Id'] });
     },

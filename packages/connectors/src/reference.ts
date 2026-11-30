@@ -217,6 +217,8 @@ export const HANDWRITTEN_EXAMPLES: Record<string, unknown> = {
   ],
   'capabilities[].view.input.filter.options[].value': 'open',
   'capabilities[].view.input.filter.options[].label': 'Öppna',
+  'capabilities[].view.input.filter.optionsFrom': 'choices',
+  'capabilities[].view.input.filter.all': 'Alla enheter',
   'capabilities[].view.modelReads': 'summary',
   'capabilities[].view.subject': { entity: 'person', key: 'person' },
   'capabilities[].view.subject.entity': 'person',
@@ -373,6 +375,18 @@ export const RULES: Rule[] = [
     enforced: 'loader',
     decision: 'D38',
     text: 'The query and the filter each bind to a property the input schema declares, and not to the same one.',
+  },
+  {
+    id: 'view-filter-choices',
+    title: "A choice's options are declared or carried by the answer",
+    fields: [
+      'capabilities[].view.input.filter.options',
+      'capabilities[].view.input.filter.optionsFrom',
+      'capabilities[].view.input.filter.all',
+    ],
+    enforced: 'loader',
+    decision: 'D156',
+    text: 'A filter declares `options`, two to six choices that are the same for everyone, or `optionsFrom`, the output property that holds the choices for this reader (at most 50 `{ value, label }`), never both and never neither; the property is in the output schema. `all` is a first choice that sends nothing. A `record` view may declare a filter, drawn under its title, and never a query. Fewer than two choices draw no control. Check the chosen value on your side as any input: the browser sends what the address says.',
   },
   {
     id: 'row-opens-own-read',

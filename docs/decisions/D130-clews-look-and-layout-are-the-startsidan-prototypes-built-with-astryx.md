@@ -291,3 +291,35 @@ Built in `apps/web/src/pages/todo.tsx`, `apps/web/src/components/work/work-row.t
 has the phone's cases (the row, its one link and its target, the tab order and the focus ring, the filter's row at
 375 and 320 px, the count said and kept, a silent system); `reflow.spec.ts`, `axe.spec.ts` and `optimistic.spec.ts`
 name the list where they named the table on a phone.
+
+**Amended 2026-11-30: a source's key figures are key figures.** Oliver Borgström asked for the page of IT costs to
+look more like the prototype's. Two things changed, for every source:
+
+1. A source's declared key figures (`MetricView`, a `metrics` view and a record's `metrics`) are drawn with `KeyFigure`
+   in a `FigureRow`, the tile item 9 gives every key figure: the label in small capitals, the value in its tone's
+   colour, under it the tone in words, what the value is compared with and its target, and last what the figure is
+   about and when it was read. Before, they were plain cards three to a row with a badge for the tone. Figures that
+   are all about the same thing and read at the same minute say so once, in a line under the row: four tiles with the
+   same last line read as noise (the same day).
+2. On a record's page the key figures stand directly under the title, across the page (`part="figures"` of
+   `DeclaredView`, the page frame's `below`), where four fit on one line; beside the facts' panel a value like
+   "623 244 kr" broke over two. Under an answer and beside a conversation they stay in the column.
+
+   A record whose answer has no fact has no panel of facts, where it would say only "Inget att visa." (`hasFacts`).
+
+3. One series over categories is drawn after the prototype's "Per kategori" (Oliver Borgström, the same day, after
+   seeing the chart with its table under it): a row a category with its name, its value in words at the row's end
+   and a bar under them, each row Astryx's `ProgressBar` with its label and value text shown (`CategoryBars` in
+   `presentation.tsx`). Unlike the prototype's, the bar is the category's share of the sum of them all, and the share
+   is said in per cent beside the value: drawn against the largest, the largest stood full, which Oliver Borgström
+   read as a ceiling that was reached where there is none. So such a series is read as the parts of a whole; one in
+   per cent is drawn of a hundred. The list is its own table, so no chart is drawn and no table repeats it;
+   the bounded SVG chart with its table (D79) stays for a series over time, for several series, and for values below
+   zero. Before, such a series was outlined bars with a name under the first and the last only and no value, so the
+   table under it had to be read to understand it.
+
+What the prototype's IT-kostnader has and Clew's page does not: the people who have left as a list with a button on
+the unit's page (Clew has the key figure, which leads to the list of those services, D157);
+the table by person with initials and a chip on that same page (it is a page of its own, since a record's item table
+cannot open a row); and the two columns of cards. Each of those is the closed catalogue of views (D100), not a
+measure.

@@ -676,6 +676,104 @@
                         "maxLength": 40,
                         "description": "A property name in the capability's output (or input)."
                       },
+                      "input": {
+                        "type": "object",
+                        "properties": {
+                          "query": {
+                            "type": "object",
+                            "required": [
+                              "key",
+                              "label"
+                            ],
+                            "properties": {
+                              "key": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z][A-Za-z0-9]*$",
+                                "maxLength": 40,
+                                "description": "The input property the typed text is sent as."
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 60,
+                                "description": "Swedish. Shown to the person."
+                              },
+                              "placeholder": {
+                                "type": "string",
+                                "maxLength": 80,
+                                "description": "Swedish. Shown in the empty box."
+                              }
+                            },
+                            "additionalProperties": false,
+                            "description": "A free-text box above the rows, bound to one property of the capability's input; typing reads the capability again."
+                          },
+                          "filter": {
+                            "type": "object",
+                            "required": [
+                              "key",
+                              "label"
+                            ],
+                            "properties": {
+                              "key": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z][A-Za-z0-9]*$",
+                                "maxLength": 40,
+                                "description": "The input property the chosen value is sent as."
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 60,
+                                "description": "Swedish. Shown to the person."
+                              },
+                              "options": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "required": [
+                                    "value",
+                                    "label"
+                                  ],
+                                  "properties": {
+                                    "value": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 40,
+                                      "description": "What is sent."
+                                    },
+                                    "label": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 60,
+                                      "description": "Swedish. What the person reads."
+                                    }
+                                  },
+                                  "additionalProperties": false
+                                },
+                                "minItems": 2,
+                                "maxItems": 6,
+                                "description": "Two to six choices that are the same for everyone. Either this or `optionsFrom`."
+                              },
+                              "optionsFrom": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z][A-Za-z0-9]*$",
+                                "maxLength": 40,
+                                "description": "The output property holding the choices, for choices only the answer knows, such as the reader's own units (D156): an array of at most 50 `{ value, label }`, each value a string of at most 200 characters. Fewer than two choices draw no control. Either this or `options`."
+                              },
+                              "all": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 60,
+                                "description": "Swedish. A first choice that sends nothing: the input property is left out, and the read answers everything (\"Alla enheter\"). It is the choice when the input names none (D156)."
+                              }
+                            },
+                            "additionalProperties": false,
+                            "description": "A choice above the rows, or under a record's title, bound to one property of the capability's input."
+                          }
+                        },
+                        "additionalProperties": false,
+                        "description": "A choice under the record's title, bound to one property of the capability's input (D156): which of the reader's units the record is about. A record declares a `filter` only, never a `query`."
+                      },
                       "items": {
                         "type": "object",
                         "required": [
@@ -1123,8 +1221,7 @@
                             "type": "object",
                             "required": [
                               "key",
-                              "label",
-                              "options"
+                              "label"
                             ],
                             "properties": {
                               "key": {
@@ -1165,15 +1262,27 @@
                                 },
                                 "minItems": 2,
                                 "maxItems": 6,
-                                "description": "Two to six choices."
+                                "description": "Two to six choices that are the same for everyone. Either this or `optionsFrom`."
+                              },
+                              "optionsFrom": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z][A-Za-z0-9]*$",
+                                "maxLength": 40,
+                                "description": "The output property holding the choices, for choices only the answer knows, such as the reader's own units (D156): an array of at most 50 `{ value, label }`, each value a string of at most 200 characters. Fewer than two choices draw no control. Either this or `options`."
+                              },
+                              "all": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 60,
+                                "description": "Swedish. A first choice that sends nothing: the input property is left out, and the read answers everything (\"Alla enheter\"). It is the choice when the input names none (D156)."
                               }
                             },
                             "additionalProperties": false,
-                            "description": "A choice above the rows, bound to one property of the capability's input."
+                            "description": "A choice above the rows, or under a record's title, bound to one property of the capability's input."
                           }
                         },
                         "additionalProperties": false,
-                        "description": "What the person may type or choose above the rows. Each control binds to one property of the capability's input, and a change reads the capability again."
+                        "description": "What the person may type or choose above the rows. Each control binds to one property of the capability's input, and a change reads the capability again. A record may declare a choice, never a text box (D156)."
                       },
                       "empty": {
                         "type": "string",
@@ -1480,8 +1589,7 @@
                             "type": "object",
                             "required": [
                               "key",
-                              "label",
-                              "options"
+                              "label"
                             ],
                             "properties": {
                               "key": {
@@ -1522,15 +1630,27 @@
                                 },
                                 "minItems": 2,
                                 "maxItems": 6,
-                                "description": "Two to six choices."
+                                "description": "Two to six choices that are the same for everyone. Either this or `optionsFrom`."
+                              },
+                              "optionsFrom": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z][A-Za-z0-9]*$",
+                                "maxLength": 40,
+                                "description": "The output property holding the choices, for choices only the answer knows, such as the reader's own units (D156): an array of at most 50 `{ value, label }`, each value a string of at most 200 characters. Fewer than two choices draw no control. Either this or `options`."
+                              },
+                              "all": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 60,
+                                "description": "Swedish. A first choice that sends nothing: the input property is left out, and the read answers everything (\"Alla enheter\"). It is the choice when the input names none (D156)."
                               }
                             },
                             "additionalProperties": false,
-                            "description": "A choice above the rows, bound to one property of the capability's input."
+                            "description": "A choice above the rows, or under a record's title, bound to one property of the capability's input."
                           }
                         },
                         "additionalProperties": false,
-                        "description": "What the person may type or choose above the rows. Each control binds to one property of the capability's input, and a change reads the capability again."
+                        "description": "What the person may type or choose above the rows. Each control binds to one property of the capability's input, and a change reads the capability again. A record may declare a choice, never a text box (D156)."
                       },
                       "empty": {
                         "type": "string",
@@ -4318,6 +4438,32 @@
           },
           "target": {
             "type": "number"
+          },
+          "opens": {
+            "type": "object",
+            "required": [
+              "capability"
+            ],
+            "properties": {
+              "capability": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "input": {
+                "type": "object",
+                "patternProperties": {
+                  "^.*$": {}
+                },
+                "maxProperties": 12
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            "additionalProperties": false
           }
         },
         "additionalProperties": false
@@ -7476,6 +7622,104 @@
               "maxLength": 40,
               "description": "A property name in the capability's output (or input)."
             },
+            "input": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "object",
+                  "required": [
+                    "key",
+                    "label"
+                  ],
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9]*$",
+                      "maxLength": 40,
+                      "description": "The input property the typed text is sent as."
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60,
+                      "description": "Swedish. Shown to the person."
+                    },
+                    "placeholder": {
+                      "type": "string",
+                      "maxLength": 80,
+                      "description": "Swedish. Shown in the empty box."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "A free-text box above the rows, bound to one property of the capability's input; typing reads the capability again."
+                },
+                "filter": {
+                  "type": "object",
+                  "required": [
+                    "key",
+                    "label"
+                  ],
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9]*$",
+                      "maxLength": 40,
+                      "description": "The input property the chosen value is sent as."
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60,
+                      "description": "Swedish. Shown to the person."
+                    },
+                    "options": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "value",
+                          "label"
+                        ],
+                        "properties": {
+                          "value": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 40,
+                            "description": "What is sent."
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 60,
+                            "description": "Swedish. What the person reads."
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      "minItems": 2,
+                      "maxItems": 6,
+                      "description": "Two to six choices that are the same for everyone. Either this or `optionsFrom`."
+                    },
+                    "optionsFrom": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9]*$",
+                      "maxLength": 40,
+                      "description": "The output property holding the choices, for choices only the answer knows, such as the reader's own units (D156): an array of at most 50 `{ value, label }`, each value a string of at most 200 characters. Fewer than two choices draw no control. Either this or `options`."
+                    },
+                    "all": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60,
+                      "description": "Swedish. A first choice that sends nothing: the input property is left out, and the read answers everything (\"Alla enheter\"). It is the choice when the input names none (D156)."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "A choice above the rows, or under a record's title, bound to one property of the capability's input."
+                }
+              },
+              "additionalProperties": false,
+              "description": "A choice under the record's title, bound to one property of the capability's input (D156): which of the reader's units the record is about. A record declares a `filter` only, never a `query`."
+            },
             "items": {
               "type": "object",
               "required": [
@@ -7923,8 +8167,7 @@
                   "type": "object",
                   "required": [
                     "key",
-                    "label",
-                    "options"
+                    "label"
                   ],
                   "properties": {
                     "key": {
@@ -7965,15 +8208,27 @@
                       },
                       "minItems": 2,
                       "maxItems": 6,
-                      "description": "Two to six choices."
+                      "description": "Two to six choices that are the same for everyone. Either this or `optionsFrom`."
+                    },
+                    "optionsFrom": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9]*$",
+                      "maxLength": 40,
+                      "description": "The output property holding the choices, for choices only the answer knows, such as the reader's own units (D156): an array of at most 50 `{ value, label }`, each value a string of at most 200 characters. Fewer than two choices draw no control. Either this or `options`."
+                    },
+                    "all": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60,
+                      "description": "Swedish. A first choice that sends nothing: the input property is left out, and the read answers everything (\"Alla enheter\"). It is the choice when the input names none (D156)."
                     }
                   },
                   "additionalProperties": false,
-                  "description": "A choice above the rows, bound to one property of the capability's input."
+                  "description": "A choice above the rows, or under a record's title, bound to one property of the capability's input."
                 }
               },
               "additionalProperties": false,
-              "description": "What the person may type or choose above the rows. Each control binds to one property of the capability's input, and a change reads the capability again."
+              "description": "What the person may type or choose above the rows. Each control binds to one property of the capability's input, and a change reads the capability again. A record may declare a choice, never a text box (D156)."
             },
             "empty": {
               "type": "string",
@@ -8280,8 +8535,7 @@
                   "type": "object",
                   "required": [
                     "key",
-                    "label",
-                    "options"
+                    "label"
                   ],
                   "properties": {
                     "key": {
@@ -8322,15 +8576,27 @@
                       },
                       "minItems": 2,
                       "maxItems": 6,
-                      "description": "Two to six choices."
+                      "description": "Two to six choices that are the same for everyone. Either this or `optionsFrom`."
+                    },
+                    "optionsFrom": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9]*$",
+                      "maxLength": 40,
+                      "description": "The output property holding the choices, for choices only the answer knows, such as the reader's own units (D156): an array of at most 50 `{ value, label }`, each value a string of at most 200 characters. Fewer than two choices draw no control. Either this or `options`."
+                    },
+                    "all": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60,
+                      "description": "Swedish. A first choice that sends nothing: the input property is left out, and the read answers everything (\"Alla enheter\"). It is the choice when the input names none (D156)."
                     }
                   },
                   "additionalProperties": false,
-                  "description": "A choice above the rows, bound to one property of the capability's input."
+                  "description": "A choice above the rows, or under a record's title, bound to one property of the capability's input."
                 }
               },
               "additionalProperties": false,
-              "description": "What the person may type or choose above the rows. Each control binds to one property of the capability's input, and a change reads the capability again."
+              "description": "What the person may type or choose above the rows. Each control binds to one property of the capability's input, and a change reads the capability again. A record may declare a choice, never a text box (D156)."
             },
             "empty": {
               "type": "string",

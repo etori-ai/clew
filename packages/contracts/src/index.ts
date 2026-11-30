@@ -691,6 +691,9 @@ export function fieldTone(field: Pick<ViewField, 'tones'>, value: unknown): View
 }
 /** Whether a tone means the value needs the person (D97 item 2): what makes a mark on a row. */
 export const needsPerson = (tone: ViewTone) => tone === 'warn' || tone === 'alert';
+/** The most choices a view's filter takes from an answer (`optionsFrom`, D156), and the longest value of one. */
+export const VIEW_CHOICES_MAX = 50;
+export const VIEW_CHOICE_VALUE_MAX = 200;
 /** What the person may type or choose above the rows: each control is bound to one property of the capability's input, and a change reads the capability again. */
 export const ViewInputSchema = object(
   {
@@ -709,20 +712,69 @@ export const ViewInputSchema = object(
         {
           key: { ...viewKey, description: 'The input property the chosen value is sent as.' },
           label: viewLabel,
-          options: Type.Array(
-            object({
-              value: Type.String({ minLength: 1, maxLength: 40, description: 'What is sent.' }),
-              label: { ...viewLabel, description: 'Swedish. What the person reads.' },
-            }),
-            { minItems: 2, maxItems: 6, description: 'Two to six choices.' },
+          options: Type.Optional(
+            Type.Array(
+              object({
+                value: Type.String({ minLength: 1, maxLength: 40, description: 'What is sent.' }),
+                label: { ...viewLabel, description: 'Swedish. What the person reads.' },
+              }),
+              {
+                minItems: 2,
+                maxItems: 6,
+                description: 'Two to six choices that are the same for everyone. Either this or `optionsFrom`.',
+              },
+            ),
           ),
+          optionsFrom: Type.Optional({
+            ...viewKey,
+            description: `The output property holding the choices, for choices only the answer knows, such as the reader's own units (D156): an array of at most ${VIEW_CHOICES_MAX} \`{ value, label }\`, each value a string of at most ${VIEW_CHOICE_VALUE_MAX} characters. Fewer than two choices draw no control. Either this or \`options\`.`,
+          }),
+          all: Type.Optional({
+            ...viewLabel,
+            description:
+              'Swedish. A first choice that sends nothing: the input property is left out, and the read answers everything ("Alla enheter"). It is the choice when the input names none (D156).',
+          }),
         },
-        "A choice above the rows, bound to one property of the capability's input.",
+        "A choice above the rows, or under a record's title, bound to one property of the capability's input.",
       ),
     ),
   },
-  "What the person may type or choose above the rows. Each control binds to one property of the capability's input, and a change reads the capability again.",
+  "What the person may type or choose above the rows. Each control binds to one property of the capability's input, and a change reads the capability again. A record may declare a choice, never a text box (D156).",
 );
+/** A choice the answer carries for a view's filter (`optionsFrom`, D156): what is sent and what the person reads. */
+export const ViewChoiceSchema = object({
+  value: Type.String({ minLength: 1, maxLength: VIEW_CHOICE_VALUE_MAX }),
+  label: Type.String({ minLength: 1, maxLength: 120 }),
+});
+export type ViewChoice = Static<typeof ViewChoiceSchema>;
+/**
+ * The choices of a view's filter as the browser draws them: the declared ones, or the ones the answer carries, read as
+ * what they must be and no more than the most there may be. Anything else in the answer is no choice.
+ */
+export function viewChoices(filter: NonNullable<ViewInput['filter']>, output: unknown): ViewChoice[] {
+  if (filter.options) return filter.options;
+  const carried =
+    filter.optionsFrom && output && typeof output === 'object'
+      ? (output as Record<string, unknown>)[filter.optionsFrom]
+      : undefined;
+  if (!Array.isArray(carried)) return [];
+  const seen = new Set<string>();
+  return carried
+    .filter(
+      (c): c is ViewChoice =>
+        !!c &&
+        typeof c === 'object' &&
+        typeof (c as ViewChoice).value === 'string' &&
+        typeof (c as ViewChoice).label === 'string' &&
+        (c as ViewChoice).value.length > 0 &&
+        (c as ViewChoice).value.length <= VIEW_CHOICE_VALUE_MAX &&
+        (c as ViewChoice).label.trim().length > 0 &&
+        !seen.has((c as ViewChoice).value) &&
+        !!seen.add((c as ViewChoice).value),
+    )
+    .slice(0, VIEW_CHOICES_MAX)
+    .map(c => ({ value: c.value, label: c.label.slice(0, 120) }));
+}
 export type ViewInput = Static<typeof ViewInputSchema>;
 /** A row opens another read of the same connector as a view: `params` maps that read's input properties to the row's. */
 export const ViewOpenSchema = object(
@@ -850,6 +902,11 @@ export const ViewSchema = Type.Union(
       metrics: Type.Optional(viewKey),
       series: Type.Optional(viewKey),
       activity: Type.Optional(viewKey),
+      input: Type.Optional({
+        ...ViewInputSchema,
+        description:
+          "A choice under the record's title, bound to one property of the capability's input (D156): which of the reader's units the record is about. A record declares a `filter` only, never a `query`.",
+      }),
       items: Type.Optional(
         object(
           {

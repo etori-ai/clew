@@ -95,6 +95,18 @@ export const MetricSchema = object({
   tone: Type.Union([Type.Literal('ok'), Type.Literal('warn'), Type.Literal('alert'), Type.Literal('none')]),
   comparison: Type.Optional(label),
   target: Type.Optional(Type.Number()),
+  /**
+   * Where the figure leads (D157): a read of the same connector that lists what the figure counts, with the input it
+   * is asked with. The whole tile is then a link to that read's page, as Clew's own key figures are. A read of another
+   * connector is never followed, and the person opens it only if the read is theirs to open.
+   */
+  opens: Type.Optional(
+    object({
+      capability: Type.String({ minLength: 1, maxLength: 80 }),
+      input: Type.Optional(Type.Record(Type.String({ maxLength: 40 }), Type.Unknown(), { maxProperties: 12 })),
+      title: Type.Optional(label),
+    }),
+  ),
 });
 export const MetricsSchema = Type.Array(MetricSchema, { maxItems: 12 });
 export type Metric = Static<typeof MetricSchema>;

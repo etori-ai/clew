@@ -102,9 +102,56 @@ has one. A `unit` in the input is taken only when it is one of those, and anythi
 unit below the caller's own. A new manager of a unit reads its costs as soon as Clew has them as its manager, since
 nothing here is kept by person.
 
+**Who has left, and what a manager can order.** "IT-kostnader" has the key figure "Har slutat men kostar": what the
+unit still pays for people POB marks as no longer in use, with how many they are. The figure is a link (D157) to
+"Slutat eller bytt enhet" (`servicedesk.attention`), narrowed as the page is: a row for each of those services with
+the service, who it is registered to, whether that person has left or belongs to another unit, the price and the cost
+centre, sorted by the person with those who have left first. "IT-kostnader per person" lists the same people first
+among everyone. A row of either opens "IT-tjänster på enheten" (`servicedesk.holder`): the services registered to that
+person on that unit, who they are registered to, whether POB still has the person, and what is ordered. The row leads
+there by a word of the connector's own (a hash of the unit and POB's record), so no address carries an account. The
+page's heading names the unit and the count and never the person, since a work item started from it carries the
+heading.
+
+With orders turned on (`POB_ORDERS`), that page has two actions, both orders to the desk (D151 item 7):
+
+- **"Säg upp tjänsterna"** for a person POB no longer has.
+- **"Begär byte av kostnadsställe"** for a person POB still has, when the manager says they no longer belong to the
+  unit. The desk moves the services to where the person belongs; the manager may add a message.
+
+An order is one case in POB (`PUT /case`) that names the agreements; nothing on an agreement is changed. The case is
+found again by a reference made from Clew's operation id before anything is created, so a decision sent twice makes one
+case, and a connector that lost its log reads the case back. What was ordered is remembered in the connector's store,
+so the page says "Beställt: Uppsägning …, ärende …" and the same service is not ordered twice; with the store in memory
+that is lost at a restart.
+
+**Who belongs to another unit.** POB keeps no cost centre on a person, but it keeps an organisation. Where the
+installation says which of POB's organisations are which unit (`SERVICEDESK_UNIT_ORGANISATIONS`, the unit's id to
+their numbers), a person POB has in another organisation is marked "Hör till <organisationen> enligt
+IT-servicedesken": on their row of "IT-kostnader per person", where they stand after those who have left, on their
+own page, and in the key figure, which is then "Slutat eller bytt enhet". It is read with the same call that says who
+has left. A person POB has in no organisation is not marked, and neither is anyone on a unit the table does not name.
+A move can still be ordered for someone POB has on the unit; the dialog then says so, and an order names the
+organisation POB has the person in.
+
+`POB_ORDERS=dry` walks the whole way without sending: the dialog and the receipt say "Provläge", every row is answered
+as skipped, Clew says that the decision did not go through, and nothing is remembered as ordered. **Nothing here has
+been sent to a real POB.** How a case is written (its fields, that `PUT /case` answers the case with its `Id`, that a
+list can be filtered on the reference field) is assumed from POB's API description and marked ASSUMED in `pob.mjs`.
+
+**One cost centre at a time.** "IT-kostnader" and "IT-kostnader per person" take an optional `account`, a cost centre's
+responsibility number, and answer that cost centre alone; with `unit` too, it must be that unit's. Their answers carry
+`choices`, the cost centres of the units asked for (each named with its unit where there are several), and the views
+bind a choice to `account` with them (D156), so the page has "Alla kostnadsställen" and each cost centre to choose
+under its title. A manager with one cost centre gets no choice. A cost centre of no unit Clew signed the caller as
+manager of is unknown, as a unit that is not theirs is.
+
 **Several cost centres take time.** They are read one at a time, a cost centre can take five seconds and Clew waits ten
-for a read, so "IT-kostnader per enhet" answers after seven seconds with what it has: a unit still being read says "Hämtas från
-IT-servicedesken" and the sum is left out. The read goes on and is kept, so the page asked again has it. The pages of
+for a read, so "IT-kostnader per enhet" answers after seven seconds with what it has: a unit still being read says "Hämtas
+fortfarande" and the sum is left out. The units are read in turn, each whole (its cost centres, then the records of the
+people on them) before the next begins, in as many lanes as `POB_IN_FLIGHT` allows: asked for all together, every
+unit's first call stood before any unit's last, so no unit was whole until the last cost centre was read and a page
+over three units had nothing to show in its seven seconds. The read goes on and is kept, so the page asked again has it. The pages of
 services show the units that are read and say what is missing: "IT-kostnader" is titled "2 av 3 enheter", names the
 units still being read under "Hämtas fortfarande", and every key figure, the bars and the sum say how many of the units
 they are over; "IT-kostnader per person" has a row for each unit still being read and no sum. With no unit read yet
@@ -184,6 +231,13 @@ that authority's certificate. Certificate checking is never turned off.
 | `POB_TIMEOUT_MS` | How long one call to POB may take. Default 10000. A POB that does not answer is then left alone for 15 seconds, twice as long each time up to two minutes, and the connector's log says so |
 | `POB_IN_FLIGHT` | How many calls to POB may run at once. Default 1; the rest wait, and more than twelve waiting is an outage at once |
 | `POB_TRACE` | `true` logs every call to POB: its path, how many rows and how long. Never a value |
+| `SERVICEDESK_UNIT_ORGANISATIONS`, or `SERVICEDESK_UNIT_ORGANISATIONS_FILE` | A JSON object, or a file with one: a unit's id to the numbers of the organisations POB has its people in (`{"unit-skola":["840"]}`). Without it nobody is marked as belonging to another unit |
+| `POB_ORDERS` | Whether a manager may order the desk to end services or move them to another cost centre: `off` (default, nothing is offered), `dry` (walked without sending) or `send` |
+| `POB_ORDER_REFERENCE_FIELD` | With `send`: the case field that holds Clew's reference, which the case is found by again. Required |
+| `POB_ORDER_END`, `POB_ORDER_MOVE` | With `send`: a JSON object each of the case fields that make a case an order to end services, and to move them (its type, category, group), as the installation's POB names them. Required |
+| `POB_ORDER_DESCRIPTION_FIELD` | The case field for what the order is about. Default `Description` |
+| `POB_ORDER_CONTACT_FIELD` | The case field that links the manager who asked, by their own record in POB. Optional |
+| `POB_ORDER_MEMO_TYPE` | The memo the full text goes in. Without it the text follows the description |
 | `POB_FIELDS` | A JSON object renaming the fields in `pob.mjs`'s `DEFAULT_FIELDS` |
 
 `tests/unit/servicedesk-pob.test.ts` runs the connector over a made-up POB that answers in these shapes.

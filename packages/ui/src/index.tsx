@@ -7,7 +7,7 @@ import type { Branding } from './branding';
 import { swedish } from './locale';
 export { DocumentSurface } from './document';
 export type { DocumentPosition } from './document';
-export { MetricView, SeriesView, ActivityView } from './components/presentation';
+export { MetricView, SeriesView, ActivityView, sharedSource } from './components/presentation';
 export { CompletionMark, CompletionFeedback } from './components/completion';
 // One status vocabulary (D126 item 13): the mark in a row, the badge beside a title, the notice under one.
 export {
