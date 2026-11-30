@@ -300,6 +300,7 @@ provisioningContract('memory', async (): Promise<ProvisioningHarness> => {
           userName: p.id,
           name: p.id,
           email: p.id + '@example.test',
+          photos: [],
           phoneNumbers: [],
           employments: [],
           title: null,

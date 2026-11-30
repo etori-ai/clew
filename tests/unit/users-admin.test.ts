@@ -50,6 +50,7 @@ function stack() {
       userName: id,
       name,
       email: id + '@x.test',
+      photos: [],
       phoneNumbers: [],
       employments: [],
       title: null,
@@ -196,6 +197,19 @@ describe('Användare', () => {
       null,
       null,
     ]);
+  });
+  test('the people page only advertises published portraits of active users and never their source address', async () => {
+    const { usecases, admin, store } = stack();
+    const portrait = { type: 'photo' as const, value: 'https://directory.example.test/portrait.jpg' };
+    store.state.users.get('hillevi')!.photos = [portrait];
+    store.state.users.get('zara')!.photos = [portrait];
+    const { rows } = await usecases.people(admin);
+    expect(rows.map(person => [person.userName, person.hasPhoto])).toEqual([
+      ['hillevi', true],
+      ['mikael', undefined],
+      ['zara', undefined],
+    ]);
+    expect(JSON.stringify(rows)).not.toContain(portrait.value);
   });
   test('a page lists people by name with unit, role, capabilities and whether they signed in', async () => {
     const { usecases, admin, store } = stack();

@@ -1,4 +1,5 @@
 import { and, eq, gt, inArray, isNotNull, isNull, like, not, or, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { database, schema, type Database, type Transaction } from '@clew/db';
 import { writeAudit } from '@clew/db/threads';
 import { UNIT_KEY } from '@clew/contracts/scim-group-key';
@@ -111,6 +112,7 @@ const writeEmployments = async (tx: Transaction, personId: string, list: readonl
     })),
   );
 };
+const personRowHasPhoto = schema.personHasPhoto(alias(schema.people, 'person'));
 const userColumns = {
   id: schema.people.id,
   organisationId: schema.people.organisationId,
@@ -118,6 +120,7 @@ const userColumns = {
   userName: schema.people.userName,
   name: schema.people.name,
   email: schema.people.email,
+  photos: schema.people.photos,
   phoneNumbers: schema.people.phoneNumbers,
   employments: employmentsOf,
   title: schema.people.title,
@@ -941,6 +944,7 @@ export function postgresProvisionStore(options: ProvisionStoreOptions = {}): Pro
           userName: schema.people.userName,
           email: schema.people.email,
           enabled: schema.people.enabled,
+          hasPhoto: schema.personHasPhoto(),
           unitId: schema.employments.unitId,
         })
         .from(schema.employments)
@@ -948,8 +952,8 @@ export function postgresProvisionStore(options: ProvisionStoreOptions = {}): Pro
         .where(and(eq(schema.employments.managerId, managerId), eq(schema.people.organisationId, organisationId)))
         .orderBy(sql`${schema.people.id} collate "C"`, schema.employments.position);
       const found = new Map<string, Awaited<ReturnType<ProvisionTx['reportsTo']>>[number]>();
-      for (const { unitId, ...person } of rows) {
-        const held = found.get(person.id) ?? { ...person, unitIds: [], leads: [] };
+      for (const { unitId, hasPhoto, ...person } of rows) {
+        const held = found.get(person.id) ?? { ...person, ...(hasPhoto && { hasPhoto }), unitIds: [], leads: [] };
         if (!held.unitIds.includes(unitId)) held.unitIds.push(unitId);
         found.set(person.id, held);
       }
@@ -977,8 +981,10 @@ export function postgresProvisionStore(options: ProvisionStoreOptions = {}): Pro
         role: 'manager' | 'employee';
         belongs: boolean;
         enabled: boolean;
+        hasPhoto: boolean;
       }>(sql`
         select held.unit_id as "unitId", person.id, person.name, person.user_name as "userName", person.email,
+          ${personRowHasPhoto} as "hasPhoto",
           case when bool_or(held.leads) then 'manager' else 'employee' end as role,
           bool_or(not held.leads) as belongs, person.enabled
         from (${heldUnits}) held
@@ -988,7 +994,8 @@ export function postgresProvisionStore(options: ProvisionStoreOptions = {}): Pro
         group by held.unit_id, person.id
         order by person.id`);
       const byUnit: Awaited<ReturnType<ProvisionTx['unitPeople']>> = {};
-      for (const { unitId, ...person } of rows) (byUnit[unitId] ??= []).push(person);
+      for (const { unitId, hasPhoto, ...person } of rows)
+        (byUnit[unitId] ??= []).push({ ...person, ...(hasPhoto && { hasPhoto }) });
       return byUnit;
     },
     async childUnits(unitId) {
@@ -1042,24 +1049,25 @@ export function postgresProvisionStore(options: ProvisionStoreOptions = {}): Pro
       );
     },
     async placements(organisationId) {
-      return [
-        ...(await tx.execute<{
-          personId: string;
-          name: string;
-          enabled: boolean;
-          unitId: string | null;
-          role: 'manager' | 'employee' | null;
-          belongs: boolean;
-        }>(sql`
+      const rows = await tx.execute<{
+        personId: string;
+        name: string;
+        enabled: boolean;
+        hasPhoto: boolean;
+        unitId: string | null;
+        role: 'manager' | 'employee' | null;
+        belongs: boolean;
+      }>(sql`
           select person.id as "personId", person.name, person.enabled, held.unit_id as "unitId",
+            ${personRowHasPhoto} as "hasPhoto",
             case when held.unit_id is null then null when bool_or(held.leads) then 'manager' else 'employee' end as role,
             coalesce(bool_or(not held.leads), false) as belongs
           from auth_person person
           left join (${heldUnits}) held on held.person_id = person.id
           where person.organisation_id = ${organisationId}
           group by person.id, held.unit_id
-          order by person.id, held.unit_id`)),
-      ];
+          order by person.id, held.unit_id`);
+      return rows.map(({ hasPhoto, ...row }) => ({ ...row, ...(hasPhoto && { hasPhoto }) }));
     },
     async bound(personId) {
       const [row] = await tx

@@ -2,7 +2,7 @@ import type { KeyboardEvent, ReactNode } from 'react';
 import { useLocation } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import {
-  Avatar,
+  PersonAvatar,
   EmptyState,
   Heading,
   HStack,
@@ -172,7 +172,7 @@ export function EntityPane({
         <StackItem size="fill">
           <HStack gap={3} vAlign="center">
             {/* The avatar is decoration, as on the page: the name beside it says who it is. */}
-            {kind === 'person' && <Avatar name={name} size={40} tooltip={false} aria-hidden />}
+            {kind === 'person' && <PersonAvatar person={detail.entity} size={40} />}
             <VStack gap={1}>
               <Heading level={2}>
                 <Link href={pageHref} color="primary" type="inherit" weight="semibold">

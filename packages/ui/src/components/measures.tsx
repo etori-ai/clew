@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { Avatar } from '@astryxdesign/core/Avatar';
 import { Grid } from '@astryxdesign/core/Grid';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 
@@ -39,8 +38,3 @@ export function FigureRow({ children }: { children: ReactNode }) {
  * initials in them, and the row's hover.
  */
 export const registerTable = { density: 'spacious', hasHover: true } as const;
-
-/** A person's initials at the start of a register's row: 40 px, on the identity colour (`theme.ts`). */
-export function PersonAvatar({ name }: { name: string }) {
-  return <Avatar name={name} size={40} tooltip={false} aria-hidden />;
-}

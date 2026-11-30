@@ -149,6 +149,7 @@ const user = (id: string, userName: string | null, organisationId = 'org'): User
   enabled: true,
   createdAt: '2026-11-01T00:00:00.000Z',
   updatedAt: '2026-11-01T00:00:00.000Z',
+  photos: [],
   phoneNumbers: [],
   employments: [],
 });

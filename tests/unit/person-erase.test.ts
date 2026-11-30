@@ -169,6 +169,7 @@ async function anna() {
       ...user('hr-anna', 'anna.berg', 'Anna Berg', 'anna.berg@sundsvall.se'),
       schemas: ['urn:ietf:params:scim:schemas:core:2.0:User', SCIM.employment],
       title: 'Lärare',
+      photos: [{ value: 'https://portraits.example.test/anna.jpg', type: 'thumbnail' }],
       phoneNumbers: [
         { type: 'work', value: '060-19 10 00' },
         { type: 'mobile', value: '070-123 45 67' },
@@ -278,7 +279,7 @@ describe('erasing a person (D123)', () => {
 
     const erased = await erasure.erasePerson(OPERATOR, id);
     const counts = {
-      fields: 7,
+      fields: 8,
       memberships: 2,
       assignments: 1,
       grants: 1,
@@ -298,6 +299,7 @@ describe('erasing a person (D123)', () => {
       ...held,
       name: '',
       email: null,
+      photos: [],
       phoneNumbers: [],
       employments: [],
       title: null,
@@ -481,7 +483,7 @@ describe('erasing a person (D123)', () => {
     await scim.deleteUser(p, id);
     // A user name is the source's to choose. The erased record holds none, so nothing it holds can collide.
     const other = (await scim.createUser(p, user('mk-x', id.toUpperCase(), 'X', 'x@sundsvall.se'), BASE)).id;
-    expect(await erasure.erasePerson(OPERATOR, id)).toMatchObject({ erased: { fields: 7 } });
+    expect(await erasure.erasePerson(OPERATOR, id)).toMatchObject({ erased: { fields: 8 } });
     expect(store.state.users.get(id)!.userName).toBeNull();
     expect(store.state.users.get(other)!.userName).toBe(id.toUpperCase());
   });
@@ -497,6 +499,7 @@ describe('erasing a person (D123)', () => {
       userName: 'hillevi',
       name: 'Hillevi Berg',
       email: 'hillevi@clew.test',
+      photos: [],
       phoneNumbers: [],
       employments: [],
       title: null,

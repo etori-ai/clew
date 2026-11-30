@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { resolve } from 'node:path';
 import {
   SITE,
   announcements,
@@ -8,6 +9,7 @@ import {
   hiddenFocusStops,
   narrow,
   open,
+  personButton,
   phone,
   reflowProblems,
   test,
@@ -53,6 +55,28 @@ test.describe('Personal', () => {
 
   test.describe('desktop', () => {
     test.use({ viewport: desktop });
+    test('a published portrait appears in the register and on the person’s page alongside their name', async ({
+      page,
+      api,
+    }) => {
+      api.hasPhoto = true;
+      const johan = api.entityList.groups.flatMap(g => g.entities).find(p => p.key === 'johan')!;
+      johan.hasPhoto = true;
+      await page.route('**/api/people/*/photo', route =>
+        route.fulfill({ path: resolve(import.meta.dirname, '../fixtures/portrait.png') }),
+      );
+      await open(page, '/staff');
+      const headerImage = personButton(page).locator('img[src="/api/people/testperson/photo"]');
+      await expect(headerImage).toBeVisible();
+      await expect(row(page, 'Anna Lindqvist').locator('.astryx-avatar-fallback')).toBeVisible();
+      const personRow = row(page, 'Johan Byström');
+      await expect(personRow.locator('img[src="/api/people/johan/photo"]')).toBeVisible();
+      await personRow.getByRole('link', { name: 'Johan Byström' }).click();
+      const main = page.getByRole('main');
+      await expect(main.getByRole('heading', { name: 'Johan Byström', level: 1 })).toBeVisible();
+      await expect(main.locator('img[src="/api/people/johan/photo"]')).toBeVisible();
+    });
+
     test('a manager reaches it from the rail and sees the register: the line under the title, the tabs, the columns, the name as the link', async ({
       page,
       api: _,

@@ -15,6 +15,7 @@
     "./dot": "./src/dot.ts",
     "./status-words": "./src/status-words.ts",
     "./appearance-preference": "./src/appearance-preference.ts",
+    "./person-avatar": "./src/person-avatar.tsx",
     "./flyout": "./src/flyout.tsx",
     "./styles.css": "./src/styles.css"
   },

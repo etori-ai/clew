@@ -41,6 +41,7 @@ function directory() {
       userName: p.userName,
       name: p.name,
       email: null,
+      photos: [],
       phoneNumbers: [],
       employments: [],
       title: null,

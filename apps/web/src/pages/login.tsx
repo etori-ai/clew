@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { usePageTitle } from '../page-title';
 import { useBranding } from '../branding';
 import {
-  Avatar,
+  PersonAvatar,
   Badge,
   Button,
   Card,
@@ -103,7 +103,7 @@ export function LoginPage({ returnTo }: { returnTo: string }) {
               account.userName
             )
           }
-          startContent={<Avatar name={account.name} tooltip={false} aria-hidden />}
+          startContent={<PersonAvatar person={{ name: account.name }} />}
           href={
             '/api/auth/dev/login?as=' + encodeURIComponent(account.userName) + '&returnTo=' + encodeURIComponent(target)
           }

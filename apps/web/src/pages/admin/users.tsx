@@ -19,7 +19,7 @@ import {
   type UsersAdminQueryType,
 } from '@clew/contracts';
 import {
-  Avatar,
+  PersonAvatar,
   Badge,
   Banner,
   Button,
@@ -544,7 +544,7 @@ export function AdminUsersPage({ user }: { user: SessionUser }) {
       width: proportional(3, { minWidth: 272 }),
       renderCell: (r: Row) => (
         <HStack gap={2} vAlign="start">
-          <Avatar name={r.u.name} size="sm" tooltip={false} aria-hidden />
+          <PersonAvatar person={r.u} size="sm" />
           <VStack gap={0} hAlign="start">
             <HStack gap={2} vAlign="center" wrap="wrap">
               <PersonNameLink person={r.u} />
@@ -791,7 +791,7 @@ export function AdminUsersPage({ user }: { user: SessionUser }) {
                   <ListItem
                     key={u.id}
                     align="start"
-                    startContent={<Avatar name={u.name} size="sm" tooltip={false} aria-hidden />}
+                    startContent={<PersonAvatar person={u} size="sm" />}
                     label={<PersonNameLink person={u} />}
                     description={
                       <VStack gap={0} hAlign="start">

@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { OrganisationPerson, OrganisationUnit, SessionUser, StaffPerson } from '@clew/contracts';
 import {
-  Avatar,
+  PersonAvatar,
   AvatarGroup,
   AvatarGroupOverflow,
   Badge,
@@ -136,12 +136,12 @@ const leaders = (u: OrganisationUnit, size: 'sm' | 'md' = 'sm') =>
   u.managers.length > 1 ? (
     <AvatarGroup size={size} aria-hidden>
       {u.managers.slice(0, 2).map(m => (
-        <Avatar key={m.id} name={m.name} tooltip={false} aria-hidden />
+        <PersonAvatar key={m.id} person={m} />
       ))}
       {u.managers.length > 2 && <AvatarGroupOverflow count={u.managers.length - 2} />}
     </AvatarGroup>
   ) : (
-    <Avatar size={size} tooltip={false} aria-hidden {...(u.managers[0] ? { name: u.managers[0].name } : {})} />
+    <PersonAvatar person={u.managers[0]} size={size} />
   );
 /**
  * What an import left wrong on a unit, as the tree marks it. A unit with units under it may well be empty. "Saknar chef"
@@ -612,7 +612,7 @@ function PeopleGroup<P extends StaffPerson>({
           return (
             <ListItem
               key={p.id}
-              startContent={<Avatar name={p.name} size={size} tooltip={false} aria-hidden />}
+              startContent={<PersonAvatar person={p} size={size} />}
               label={<PersonNameLink person={p} />}
               {...(under
                 ? {

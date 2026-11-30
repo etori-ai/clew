@@ -47,6 +47,7 @@ function directory(userNames: Record<string, string> = {}) {
       userName: userNames[id] ?? userName,
       name,
       email: null,
+      photos: [],
       phoneNumbers: [],
       employments: [],
       title: null,

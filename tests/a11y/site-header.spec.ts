@@ -68,6 +68,50 @@ test.describe('shared header on the intranet', () => {
     await expectNoAxeViolations(page);
   });
 
+  test('an optional directory portrait follows the signed-in identity and falls back to initials', async ({
+    page,
+    context,
+  }) => {
+    await page.setViewportSize(desktop);
+    await context.addCookies([{ name: 'site-header-demo', value: 'signed-in', url: 'http://localhost:4175' }]);
+    const reads: string[] = [];
+    await page.route('**/api/people/*/photo', route => {
+      const path = new URL(route.request().url()).pathname;
+      reads.push(path);
+      return path === '/api/people/kim/photo'
+        ? route.fulfill({ path: resolve(import.meta.dirname, '../fixtures/portrait.png') })
+        : route.fulfill({ status: 404 });
+    });
+    await openIntranet(page, '/organisation');
+    const header = page.locator('site-header');
+    const person = header.getByRole('button', { name: 'Kim Andersson, inställningar' });
+    await expect(person.locator('.astryx-avatar-fallback')).toBeVisible();
+    // Astryx paints initials as CSS content so screen readers announce only the name.
+    await expect(person.locator('.astryx-avatar-fallback')).toHaveCSS('content', /"KA"/, { pseudo: 'before' });
+    expect(reads).toEqual([]);
+
+    // Hosts update the same element at sign-in. A failed portrait must recover when the host changes the person.
+    await header.evaluate(el => {
+      el.setAttribute('user-name', 'Anna Berg');
+      el.setAttribute('user-photo-id', 'anna');
+    });
+    const anna = header.getByRole('button', { name: 'Anna Berg, inställningar' });
+    await expect.poll(() => reads).toContain('/api/people/anna/photo');
+    await expect(anna.locator('.astryx-avatar-fallback')).toHaveCSS('content', /"AB"/, { pseudo: 'before' });
+
+    await header.evaluate(el => {
+      el.setAttribute('user-name', 'Kim Andersson');
+      el.setAttribute('user-photo-id', 'kim');
+    });
+    await expect(person.locator('img')).toBeVisible();
+    await expect
+      .poll(() => person.locator('img').evaluate(img => img instanceof HTMLImageElement && img.naturalWidth))
+      .toBeGreaterThan(0);
+    await header.evaluate(el => el.removeAttribute('user-photo-id'));
+    await expect(person.locator('.astryx-avatar-fallback')).toBeVisible();
+    await expect(person.locator('img')).toHaveCount(0);
+  });
+
   test('the same header reads its places from a WordPress site when the page says so', async ({ page }) => {
     await page.setViewportSize(desktop);
     await openIntranet(page, '/organisation?source=wordpress');

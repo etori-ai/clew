@@ -530,6 +530,7 @@ export class MockApi {
    * round lists nobody and their own action points are only the ones about them. For Hem without Personal.
    */
   employee = false;
+  hasPhoto = false;
   /**
    * Every unit of a session person who holds more than one (D135), as `GET /api/auth/session` gives them; undefined for
    * the ordinary person with one unit.
@@ -934,15 +935,12 @@ export class MockApi {
         ? json({
             ...session,
             policyVersion: this.policyVersion,
-            ...(this.employee || this.assignments
-              ? {
-                  user: {
-                    ...user,
-                    ...(this.employee ? { role: 'employee' } : {}),
-                    ...(this.assignments ? { assignments: this.assignments } : {}),
-                  },
-                }
-              : {}),
+            user: {
+              ...user,
+              ...(this.hasPhoto ? { hasPhoto: true } : {}),
+              ...(this.employee ? { role: 'employee' } : {}),
+              ...(this.assignments ? { assignments: this.assignments } : {}),
+            },
             admin: this.admin && this.capabilities.length > 0,
             capabilities: this.admin ? this.capabilities : [],
             // D121: a relation to people by grant is never an admin flag; it only draws Kompetenssökning.

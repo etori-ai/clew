@@ -66,6 +66,7 @@ test('a request span records the path alone, with an entity key as :key (D91)', 
   assert.equal(spanAddress('http://clew.test/api/entities/person/anna/effect'), '/api/entities/person/:key/effect');
   assert.equal(spanAddress('http://clew.test/api/entities/person'), '/api/entities/person');
   assert.equal(spanAddress('http://clew.test/api/auth/callback?code=secret&state=s'), '/api/auth/callback');
+  assert.equal(spanAddress('http://clew.test/api/people/anna.berg/photo'), '/api/people/:key/photo');
   assert.equal(spanAddress('http://clew.test/api/staff'), '/api/staff');
 });
 
