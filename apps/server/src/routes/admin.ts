@@ -134,6 +134,7 @@ adminRoutes.post('/users/group-relations/remove', async c =>
 adminRoutes.route('/users/provisioners', provisionerKeyRoutes(usersAdmin));
 // Organisation (D99): the organisation tree as the provisioner pushed it and the people of one unit, behind `admin.users`.
 adminRoutes.get('/organisation', async c => c.json(await organisation.overview(c.get('session').context)));
+adminRoutes.get('/organisation/reporting', async c => c.json(await organisation.reporting(c.get('session').context)));
 adminRoutes.get('/organisation/units/:id', async c =>
   c.json(await organisation.unit(c.get('session').context, c.req.param('id'))),
 );

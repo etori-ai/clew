@@ -123,7 +123,7 @@ test.describe('the shared header on every page', () => {
     // heading or person of their own, since the band says who the installation is and who is signed in.
     const pages = pagesNav(page);
     await expect(pages).toHaveCount(1);
-    await expect(pages.getByRole('link', { name: 'Organisation' })).toHaveCount(0);
+    await expect(pages.getByRole('link', { name: 'Organisation' })).toHaveAttribute('href', '/organisation');
     await expect(pages.getByRole('link', { name: 'Start', exact: true })).toHaveCount(0);
     await expect(pages.getByRole('link', { name: /^Att göra/ })).toBeVisible();
     await expect(pages.getByRole('link', { name: 'Kalender', exact: true })).toHaveAttribute('aria-current', 'page');
@@ -253,6 +253,7 @@ test.describe('the shared header on every page', () => {
     // Clew's own pages first, Start not among them: it is the first of the places.
     const own = nav.getByRole('group', { name: 'Mina sidor' });
     await expect(own.getByRole('link').first()).toHaveText(/^Att göra/);
+    await expect(own.getByRole('link', { name: 'Organisation', exact: true })).toHaveAttribute('href', '/organisation');
     await expect(own.getByRole('link', { name: 'Start', exact: true })).toHaveCount(0);
     const places = nav.getByRole('group', { name: 'Huvudmeny' });
     expect((await own.boundingBox())!.y).toBeLessThan((await places.boundingBox())!.y);

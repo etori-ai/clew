@@ -16,6 +16,9 @@ import {
   REPORTING_LINE_MAX,
   type GroupSearchResult,
   type OrganisationOverview,
+  type OrganisationDirectoryUnit,
+  type OrganisationUnitSummary,
+  type OrganisationReporting,
   type OrganisationUnitPeople,
   type ProvisionerIssueInputType,
   type ProvisionerKeyIssued,
@@ -60,6 +63,8 @@ import {
   leavesOut,
   namesHeld,
   organisationOf,
+  hasDirectoryPage,
+  reportingBetweenUnits,
   reportingOf,
   pageOf,
   parseFilter,
@@ -1943,7 +1948,88 @@ export function organisationUsecases(deps: { store: ProvisionStore }) {
   const require = (persona: AuthenticatedContext) => {
     if (!persona.capabilities.includes(USERS_ADMIN_CAPABILITY)) throw new ForbiddenError();
   };
+  /**
+   * Whom each of `people` reports to as the reporting line reads it (D147 item 7), for the two reads of a unit's
+   * people. `named` is whom they name and `managers` the active ones of those, each read once for their name:
+   * someone who names a person back is not their manager (`reportingOf`), and a deactivated manager is nobody's.
+   * `listed` gives managers by name in Swedish order. `heads` is who of the people is at the top of a reporting line,
+   * as the overview counts them (`topOfLine`): no employment of theirs names a manager, and an active person's
+   * employment names them.
+   */
+  async function linesOf(
+    tx: ProvisionTx,
+    organisationId: string,
+    people: ReadonlyArray<{ id: string; enabled: boolean }>,
+  ) {
+    const named = await tx.managersNamed(
+        organisationId,
+        people.map(p => p.id),
+      ),
+      managerIds = [...new Set(named.map(n => n.managerId))].filter(id => !holdsNul(id)),
+      back = await tx.managersNamed(organisationId, managerIds),
+      managers = new Map<string, { id: string; name: string }>();
+    for (const id of managerIds) {
+      const found = await tx.readUser(organisationId, id);
+      if (found?.enabled) managers.set(id, { id, name: found.name });
+    }
+    const reporting = reportingOf(new Set(managers.keys()), [...named, ...back]);
+    const heads = new Set<string>();
+    for (const p of people) {
+      if (!p.enabled || reporting(p.id).gap !== 'none') continue;
+      const reports = await tx.reportsTo(organisationId, p.id);
+      if (reports.some(report => report.enabled && report.id !== p.id)) heads.add(p.id);
+    }
+    const listed = (ids: readonly string[]) =>
+      ids.map(id => managers.get(id)!).sort((a, b) => bySwedish(a.name, b.name) || a.id.localeCompare(b.id));
+    return { named, managers, reporting, heads, listed };
+  }
   return {
+    async directoryOverview(persona: AuthenticatedContext): Promise<{ units: OrganisationUnitSummary[] }> {
+      return deps.store.transaction(async tx => {
+        const tree = await tx.unitTree(persona.organisationId);
+        const placements = await tx.placements(persona.organisationId);
+        return {
+          units: organisationOf(tree, placements)
+            .units.filter(unit => unit.pushed)
+            .map(({ unitId, unitLabel, parentId, managers, placed, branch }) => ({
+              unitId,
+              unitLabel,
+              parentId,
+              managers,
+              placed,
+              branch,
+            })),
+        };
+      });
+    },
+    async directoryUnit(persona: AuthenticatedContext, unitId: string): Promise<OrganisationDirectoryUnit> {
+      if (holdsNul(unitId)) throw new InputError('Enheten finns inte.');
+      return deps.store.transaction(async tx => {
+        const [node] = await tx.unitTree(persona.organisationId, [unitId]);
+        if (!node) throw new InputError('Enheten finns inte.');
+        const people = ((await tx.unitPeople([unitId], persona.organisationId))[unitId] ?? []).filter(
+          person => person.enabled,
+        );
+        // Whom each of them reports to, as their own page tells every reader of the organisation (D155). Why somebody
+        // reports to nobody is not said here: that is the administrator's read (`unit`).
+        const { reporting, heads, listed } = await linesOf(tx, persona.organisationId, people);
+        return {
+          unitId,
+          unitLabel: node.label,
+          people: people.sort(byName).map(person => ({
+            id: person.id,
+            name: person.name,
+            role: person.role,
+            opens: hasDirectoryPage(person.userName),
+            ...(person.hasPhoto && { hasPhoto: true }),
+            ...(person.title && { title: person.title }),
+            ...(person.belongs ? {} : { elsewhere: true as const }),
+            managers: listed(reporting(person.id).managers),
+            ...(heads.has(person.id) ? { top: true as const } : {}),
+          })),
+        };
+      });
+    },
     async overview(persona: AuthenticatedContext): Promise<OrganisationOverview> {
       require(persona);
       return deps.store.transaction(async tx => {
@@ -1959,6 +2045,28 @@ export function organisationUsecases(deps: { store: ProvisionStore }) {
           unnamed.length ? await tx.unitLabels(unnamed, persona.organisationId) : {},
           await tx.managersNamed(persona.organisationId),
         );
+      });
+    },
+    async reporting(persona: AuthenticatedContext): Promise<OrganisationReporting> {
+      require(persona);
+      return deps.store.transaction(async tx =>
+        reportingBetweenUnits(await tx.reportingPeople(persona.organisationId)),
+      );
+    },
+    /**
+     * The links between the units of the reader's own organisation that the employments make (D147, D149), for any
+     * reader of it (D158): which unit's people report into which. Only the units the directory pushed, as
+     * `directoryOverview` lists them: a unit people are placed on without a group of its own is the administrator's
+     * to see (`reporting`), and neither it nor a link to it is told here. Nothing of a person is in the answer.
+     */
+    async directoryReporting(persona: AuthenticatedContext): Promise<OrganisationReporting> {
+      return deps.store.transaction(async tx => {
+        const pushed = new Set((await tx.unitTree(persona.organisationId)).map(unit => unit.id));
+        return {
+          units: reportingBetweenUnits(await tx.reportingPeople(persona.organisationId))
+            .units.filter(unit => pushed.has(unit.unitId))
+            .map(unit => ({ ...unit, managerUnitIds: unit.managerUnitIds.filter(id => pushed.has(id)) })),
+        };
       });
     },
     /**
@@ -1978,20 +2086,7 @@ export function organisationUsecases(deps: { store: ProvisionStore }) {
         const [node] = await tx.unitTree(organisationId, [unitId]),
           people = (await tx.unitPeople([unitId], organisationId))[unitId] ?? [];
         if (!node && !people.length) throw new InputError('Enheten finns inte.');
-        // Whom each person here names, and whom those people name in turn: someone who names a person back is not
-        // their manager (`reportingOf`). A manager is read once, for their name and whether they are active.
-        const named = await tx.managersNamed(
-            organisationId,
-            people.map(p => p.id),
-          ),
-          managerIds = [...new Set(named.map(n => n.managerId))].filter(id => !holdsNul(id)),
-          back = await tx.managersNamed(organisationId, managerIds),
-          managers = new Map<string, { id: string; name: string }>();
-        for (const id of managerIds) {
-          const found = await tx.readUser(organisationId, id);
-          if (found?.enabled) managers.set(id, { id, name: found.name });
-        }
-        const reporting = reportingOf(new Set(managers.keys()), [...named, ...back]);
+        const { named, managers, reporting, heads, listed } = await linesOf(tx, organisationId, people);
         // Who reports to those who lead the unit from elsewhere: each once, under the units they lead, else under the
         // units of the employments that name the leader.
         const here = new Set(people.map(p => p.id)),
@@ -2021,17 +2116,16 @@ export function organisationUsecases(deps: { store: ProvisionStore }) {
           unitId,
           unitLabel: node?.label ?? (await tx.unitLabels([unitId], organisationId))[unitId] ?? unitId,
           people: people.sort(byName).map(({ belongs, ...p }) => {
-            const line = reporting(p.id),
-              named = (ids: readonly string[]) =>
-                ids.map(id => managers.get(id)!).sort((a, b) => bySwedish(a.name, b.name) || a.id.localeCompare(b.id));
+            const line = reporting(p.id);
             return {
               ...p,
               // D149: someone who leads the unit and is employed on another is its manager, not one of its people.
               ...(belongs ? {} : { elsewhere: true as const }),
-              managers: named(line.managers),
-              ...(line.round.length ? { circle: named(line.round) } : {}),
+              managers: listed(line.managers),
+              ...(line.round.length ? { circle: listed(line.round) } : {}),
               // A deactivated person reports to nobody anyway: the gap is said of those who work here.
               ...(p.enabled && line.gap ? { gap: line.gap } : {}),
+              ...(heads.has(p.id) ? { top: true as const } : {}),
             };
           }),
           reports: [...elsewhere.values()]

@@ -9,6 +9,7 @@ import type {
   HeldUnit,
   Membership,
   Placement,
+  ReportingPerson,
   TreeUnit,
   UserFields,
   UserRecord,
@@ -346,6 +347,8 @@ export interface ProvisionTx {
   searchUsers(organisationId: string, search: UserSearch, page: Page): Promise<Listed<UserRecord>>;
   /** Every unit the person belongs to or leads, each once with its label, by unit id (`HeldUnit`). */
   assignmentsOf(personId: string): Promise<Array<HeldUnit & { unitLabel: string }>>;
+  /** Active people and their jobs, retaining the unit of each job and the home placement derived under D149. */
+  reportingPeople(organisationId: string): Promise<ReportingPerson[]>;
   /**
    * D147: who the people of the organisation name as manager on their current employments, a pair for each person and
    * manager, each once, by person id and then manager id. With `personIds`, of those people only. The manager is named

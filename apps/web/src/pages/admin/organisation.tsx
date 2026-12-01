@@ -14,27 +14,35 @@ import {
   Link,
   List,
   ListItem,
+  SegmentedControl,
+  SegmentedControlItem,
+  Selector,
   Text,
   VStack,
 } from '@clew/ui';
 import { ApiError } from '../../api';
 import { AsyncContent, ContentSkeleton } from '../../components/shell/loading';
 import { usePageTitle } from '../../page-title';
-import { adminQueries } from '../../queries';
+import { organisationQueries } from '../../queries';
 import { errorMessage } from '../../query-policy';
+import { useNav } from '../../components/shell/nav';
+import { PageFrame } from '../../components/shell/page-frame';
+import { Shell } from '../../components/shell/shell';
 import { peopleCountLabel } from './labels';
-import { OrganisationChart } from './organisation-chart';
-import { OrganisationMembers } from './organisation-members';
+import { OrganisationChart, type OrganisationNode } from './organisation-chart';
+import { DirectoryMembers, OrganisationMembers, ReportingMembers } from './organisation-members';
+import { OrganisationReportingChart } from './organisation-reporting';
 import { AdminShell } from './shell';
 
-const PATH = '/admin/organisation';
 const names = new Intl.ListFormat('sv', { type: 'conjunction' });
 
-function unitAddress(search: URLSearchParams, id: string | null) {
+function unitAddress(path: string, search: URLSearchParams, id: string | null, company?: string) {
   const params = new URLSearchParams(search);
+  params.delete('company');
   if (id) params.set('unit', id);
   else params.delete('unit');
-  return params.size ? `${PATH}?${params}` : PATH;
+  if (company) params.set('company', company);
+  return params.size ? `${path}?${params}` : path;
 }
 
 function listed(nodes: ReactNode[]) {
@@ -42,6 +50,63 @@ function listed(nodes: ReactNode[]) {
   return names
     .formatToParts(nodes.map((_, i) => String(i)))
     .map(part => (part.type === 'element' ? nodes[at++] : part.value));
+}
+
+/**
+ * What a problem the directory left means and where it is mended, in the words the overview's list and an opened
+ * unit's notice share.
+ */
+const PROBLEM_TEXT = {
+  unmanaged:
+    'Katalogen anger ingen aktiv chef på deras anställningar, så de står inte på någons lista i Personal och ingen kan agera som deras chef. Rätta chefen på anställningen i katalogen.',
+  leaderless:
+    'Ingen leder enheten. Personerna där kan ändå ha en chef: vem de rapporterar till anges på deras anställningar.',
+  unnamed:
+    'Katalogen har fört in personer på enheten men inte enheten själv, så den har varken namn eller plats i trädet.',
+};
+
+/**
+ * What the directory left wrong on the opened unit, said once above its chart (D158): among other units the unit's
+ * card has it as marks, and here the page has room to say what the problem is and where it is mended. The people it
+ * is about carry "Utan chef" on their own cards below. One notice whatever the number of problems: Astryx's Banner is
+ * not stacked.
+ */
+function UnitProblems({ unit }: { unit: OrganisationNode }) {
+  const problems = [
+    ...(unit.unmanaged
+      ? [
+          {
+            title: `${peopleCountLabel(unit.unmanaged)} på enheten har ingen chef`,
+            text:
+              unit.unmanaged === 1
+                ? 'Katalogen anger ingen aktiv chef på personens anställning, så personen står inte på någons lista i Personal och ingen kan agera som chef. Personen är märkt ”Utan chef” här nedanför. Rätta chefen på anställningen i katalogen.'
+                : 'Katalogen anger ingen aktiv chef på deras anställningar, så de står inte på någons lista i Personal och ingen kan agera som deras chef. De är märkta ”Utan chef” här nedanför. Rätta chefen på anställningen i katalogen.',
+          },
+        ]
+      : []),
+    ...(unit.line === 'none' && unit.placed > 0
+      ? [{ title: 'Enheten har personer men ingen chef', text: PROBLEM_TEXT.leaderless }]
+      : []),
+    ...(unit.pushed === false ? [{ title: 'Enheten saknar enhetsgrupp', text: PROBLEM_TEXT.unnamed }] : []),
+  ];
+  const [first] = problems;
+  if (!first) return null;
+  if (problems.length === 1) return <Banner status="warning" title={first.title} description={first.text} />;
+  return (
+    <Banner
+      status="warning"
+      title="Att rätta i katalogen för enheten"
+      description={
+        <VStack gap={2}>
+          {problems.map(problem => (
+            <Text key={problem.title}>
+              <Text weight="semibold">{problem.title}.</Text> {problem.text}
+            </Text>
+          ))}
+        </VStack>
+      }
+    />
+  );
 }
 
 /** Joining the catalogue's own four diagnostics keeps the import visible without mixing it into the reporting line. */
@@ -82,7 +147,7 @@ function CatalogueProblems({
               mark: 'Utan chef',
               title: `${peopleCountLabel(unmanaged)} på ${gapped.length.toLocaleString('sv-SE')} ${gapped.length === 1 ? 'enhet' : 'enheter'} har ingen chef`,
               units: gapped,
-              text: 'Katalogen anger ingen aktiv chef på deras anställningar, så de står inte på någons lista i Personal och ingen kan agera som deras chef. Rätta chefen på anställningen i katalogen.',
+              text: PROBLEM_TEXT.unmanaged,
             },
           ]
         : []),
@@ -92,7 +157,7 @@ function CatalogueProblems({
               mark: 'Saknar chef',
               title: `${leaderless.length.toLocaleString('sv-SE')} ${leaderless.length === 1 ? 'enhet har' : 'enheter har'} personer men ingen chef`,
               units: leaderless,
-              text: 'Ingen leder enheten. Personerna där kan ändå ha en chef: vem de rapporterar till anges på deras anställningar.',
+              text: PROBLEM_TEXT.leaderless,
             },
           ]
         : []),
@@ -102,7 +167,7 @@ function CatalogueProblems({
               mark: 'Saknar enhetsgrupp',
               title: `${unnamed.length.toLocaleString('sv-SE')} ${unnamed.length === 1 ? 'enhet saknar' : 'enheter saknar'} enhetsgrupp`,
               units: unnamed,
-              text: 'Katalogen har fört in personer på enheten men inte enheten själv, så den har varken namn eller plats i trädet.',
+              text: PROBLEM_TEXT.unnamed,
             },
           ]
         : []),
@@ -181,35 +246,78 @@ function ReadError({ error, fallback, retry }: { error: Error; fallback: string;
   );
 }
 
-export function AdminOrganisationPage({ user }: { user: SessionUser }) {
-  const [search] = useSearchParams();
+export function OrganisationPage({
+  user,
+  admin,
+  catalogueAdmin = false,
+}: {
+  user: SessionUser;
+  admin: boolean;
+  catalogueAdmin?: boolean;
+}) {
+  const [search, setSearch] = useSearchParams();
+  const path = catalogueAdmin ? '/admin/organisation' : '/organisation';
+  // The reporting chart is what the page opens with, for every reader (D158); the unit tree is `view=units`.
+  const reporting = search.get('view') !== 'units';
   const id = search.get('unit') || null;
-  const overview = useQuery(adminQueries.organisation);
-  const members = useQuery({ ...adminQueries.organisationUnit(id ?? ''), enabled: id !== null });
+  const overview = useQuery(organisationQueries.overview(catalogueAdmin));
+  const members = useQuery({
+    ...organisationQueries.unit(id ?? '', catalogueAdmin),
+    enabled: id !== null,
+  });
+  const hierarchy = useQuery({ ...organisationQueries.reporting(catalogueAdmin), enabled: reporting });
   const catalogue = overview.isError ? undefined : overview.data;
   const roster = members.isError ? undefined : members.data;
-  const { byId, below } = useMemo(() => {
-    const byId = new Map<string, OrganisationUnit>();
-    const below = new Map<string | null, OrganisationUnit[]>();
-    for (const unit of catalogue?.units ?? []) {
+  const { byId, below, companies, companyByUnit, companySize } = useMemo(() => {
+    const byId = new Map<string, OrganisationNode>();
+    const below = new Map<string | null, OrganisationNode[]>();
+    for (const unit of catalogue?.diagnostics?.units ?? catalogue?.units ?? []) {
       byId.set(unit.unitId, unit);
       const siblings = below.get(unit.parentId);
       if (siblings) siblings.push(unit);
       else below.set(unit.parentId, [unit]);
     }
-    return { byId, below };
+    const companies = (below.get(null) ?? []).filter(unit => unit.pushed !== false);
+    const companyByUnit = new Map<string, OrganisationNode>();
+    const companySize = new Map<string, number>();
+    for (const company of companies) {
+      const pending = [company];
+      let count = 0;
+      while (pending.length) {
+        const unit = pending.pop()!;
+        if (companyByUnit.has(unit.unitId)) continue;
+        companyByUnit.set(unit.unitId, company);
+        count++;
+        for (const child of below.get(unit.unitId) ?? []) pending.push(child);
+      }
+      companySize.set(company.unitId, count);
+    }
+    return { byId, below, companies, companyByUnit, companySize };
   }, [catalogue]);
   const unit = id ? byId.get(id) : undefined;
-  const unitHref = (to: string) => unitAddress(search, to);
-  const overviewHref = unitAddress(search, null);
+  const homeCompany = companyByUnit.get(user.unitId) ?? (companies.length === 1 ? companies[0] : undefined);
+  const company =
+    (id ? companyByUnit.get(id) : undefined) ??
+    companies.find(root => root.unitId === search.get('company')) ??
+    homeCompany;
+  const unitHref = (to: string) => unitAddress(path, search, to);
+  const overviewHref = unitAddress(path, search, null, company !== homeCompany ? company?.unitId : undefined);
   const title = id ? (unit?.unitLabel ?? roster?.unitLabel ?? 'Enheten') : 'Organisation';
   usePageTitle(title);
   const heading = useRef<HTMLHeadingElement>(null);
-  const previousUnit = useRef(id);
+  const pickedCompany = useRef(false);
+  const previousSelection = useRef({ reporting, id });
   useEffect(() => {
-    if (previousUnit.current !== id) heading.current?.focus();
-    previousUnit.current = id;
-  }, [id]);
+    if (
+      !pickedCompany.current &&
+      previousSelection.current.reporting === reporting &&
+      previousSelection.current.id !== id
+    )
+      heading.current?.focus();
+    previousSelection.current = { reporting, id };
+    pickedCompany.current = false;
+  }, [company, reporting, id]);
+  const nav = useNav({ current: { surface: 'organisation' }, admin, manager: user.role === 'manager' });
 
   const peopleContent = id && (
     <AsyncContent pending={members.isPending} fallback={<ContentSkeleton heading={false} />} gap={4}>
@@ -220,20 +328,67 @@ export function AdminOrganisationPage({ user }: { user: SessionUser }) {
           retry={() => void members.refetch()}
         />
       )}
-      {roster && <OrganisationMembers data={roster} unitHref={unitHref} standalone={!unit} />}
+      {roster &&
+        (reporting ? (
+          <ReportingMembers
+            key={roster.unitId}
+            unit={roster.unitLabel}
+            people={roster.people}
+            diagnostics={'reports' in roster}
+          />
+        ) : 'reports' in roster ? (
+          <OrganisationMembers data={roster} unitHref={unitHref} standalone={!unit} />
+        ) : (
+          <DirectoryMembers data={roster} standalone={!unit} />
+        ))}
     </AsyncContent>
   );
   let meta: string | undefined;
   if (unit) {
     meta = `${peopleCountLabel(unit.placed)} på enheten`;
-    if (below.has(unit.unitId)) meta += ` · ${peopleCountLabel(unit.branch)} i hela grenen`;
-  } else if (!id && catalogue) {
-    const count = catalogue.units.length;
+    if (!reporting && below.has(unit.unitId)) meta += ` · ${peopleCountLabel(unit.branch)} i hela grenen`;
+  } else if (!id && company) {
+    const count = companySize.get(company.unitId) ?? 0;
     meta = `${count.toLocaleString('sv-SE')} ${count === 1 ? 'enhet' : 'enheter'}`;
   }
 
   let chart: ReactNode;
-  if (!id && catalogue?.units.length === 0) {
+  if (reporting) {
+    chart = (
+      <AsyncContent
+        pending={hierarchy.isPending || overview.isPending}
+        fallback={<ContentSkeleton label="Hämtar rapporteringshierarkin …" heading={false} />}
+        gap={4}
+      >
+        {hierarchy.isError && (
+          <ReadError
+            error={hierarchy.error}
+            fallback="Rapporteringshierarkin kunde inte läsas."
+            retry={() => void hierarchy.refetch()}
+          />
+        )}
+        {hierarchy.isSuccess &&
+          catalogue &&
+          (id && !unit ? (
+            <Text role="status">Enheten finns inte i organisationen.</Text>
+          ) : companies.length > 1 && !company && !unit ? (
+            <EmptyState isCompact headingLevel={3} title="Välj företag för att visa rapporteringen" />
+          ) : (
+            <OrganisationReportingChart
+              units={hierarchy.data.units}
+              people={roster?.people}
+              team={peopleContent}
+              byId={byId}
+              companyByUnit={companyByUnit}
+              company={company}
+              unit={unit}
+              unitHref={unitHref}
+              overviewHref={overviewHref}
+            />
+          ))}
+      </AsyncContent>
+    );
+  } else if (!id && catalogue?.units.length === 0) {
     chart = (
       <Card>
         <EmptyState
@@ -244,11 +399,11 @@ export function AdminOrganisationPage({ user }: { user: SessionUser }) {
         />
       </Card>
     );
-  } else if (unit || (!id && catalogue)) {
+  } else if (unit || (!id && company)) {
     chart = (
       <OrganisationChart
         unit={unit}
-        roots={below.get(null) ?? []}
+        root={company}
         byId={byId}
         childrenOf={key => below.get(key) ?? []}
         unitHref={unitHref}
@@ -268,21 +423,14 @@ export function AdminOrganisationPage({ user }: { user: SessionUser }) {
       </VStack>
     );
   }
-  return (
-    <AdminShell
-      user={user}
-      section="organisation"
-      title={title}
-      titleRef={heading}
-      meta={
-        meta && (
-          <Text as="p" type="supporting" color="secondary">
-            {meta}
-          </Text>
-        )
-      }
-      pending={overview.isPending && (!id || members.isPending)}
-    >
+  const summary = meta && (
+    <Text as="p" type="supporting" color="secondary">
+      {meta}
+    </Text>
+  );
+  const pending = !reporting && overview.isPending && (!id || members.isPending);
+  const content = (
+    <>
       {overview.isError && (
         <ReadError
           error={overview.error}
@@ -290,8 +438,75 @@ export function AdminOrganisationPage({ user }: { user: SessionUser }) {
           retry={() => void overview.refetch()}
         />
       )}
+      {companies.length > 1 && (
+        <Selector
+          label="Företag"
+          placeholder="Välj företag"
+          width="min(100%, 22rem)"
+          presentation="adaptive"
+          options={companies.map(root => ({ value: root.unitId, label: root.unitLabel }))}
+          value={company?.unitId}
+          onChange={value => {
+            if (!value || value === company?.unitId) return;
+            pickedCompany.current = true;
+            const next = new URLSearchParams(search);
+            next.delete('unit');
+            next.set('company', value);
+            setSearch(next);
+          }}
+        />
+      )}
+      {/* What the directory left wrong is the administrator's to read; no other reader has the figures for it. */}
+      {catalogueAdmin && unit && <UnitProblems unit={unit} />}
       {chart}
-      {!id && catalogue && <CatalogueProblems overview={catalogue} unitHref={unitHref} />}
+      {/* Under either view: the list is what an administrator opens the page for, whichever chart stands first. */}
+      {!id && catalogue?.diagnostics && <CatalogueProblems overview={catalogue.diagnostics} unitHref={unitHref} />}
+    </>
+  );
+  const views = (
+    <SegmentedControl
+      label="Organisationsvy"
+      size="sm"
+      value={reporting ? 'reporting' : 'units'}
+      onChange={view => {
+        const next = new URLSearchParams(search);
+        if (view === 'units') next.set('view', view);
+        else next.delete('view');
+        setSearch(next);
+      }}
+    >
+      <SegmentedControlItem value="reporting" label="Rapportering" />
+      <SegmentedControlItem value="units" label="Enhetsträd" />
+    </SegmentedControl>
+  );
+  if (!catalogueAdmin)
+    return (
+      <Shell user={user} nav={nav}>
+        <PageFrame
+          ask={{ subject: null }}
+          title={title}
+          titleRef={heading}
+          label={title}
+          meta={summary}
+          actions={views}
+        >
+          <AsyncContent pending={pending} fallback={<ContentSkeleton heading={false} />} gap={5}>
+            {content}
+          </AsyncContent>
+        </PageFrame>
+      </Shell>
+    );
+  return (
+    <AdminShell
+      user={user}
+      section="organisation"
+      title={title}
+      titleRef={heading}
+      meta={summary}
+      pending={pending}
+      action={views}
+    >
+      {content}
     </AdminShell>
   );
 }

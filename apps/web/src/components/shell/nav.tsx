@@ -91,6 +91,7 @@ export interface NavCurrent {
     | 'tools'
     | 'staff'
     | 'units'
+    | 'organisation'
     | 'competence'
     | 'boarding'
     | 'conversations'
@@ -263,6 +264,7 @@ export function useNav({
           { id: 'units', label: 'Läget', href: lageHref },
         ]
       : []),
+    { id: 'organisation', label: 'Organisation', href: '/organisation' },
     { id: 'conversations', label: 'Samtal', href: '/conversations' },
     // The views an administrator placed in the row (D152), by name, after Clew's own places and before Administration.
     ...rowTools.map(e => ({ id: toolId(e.capability), label: e.label, href: toolHref(e.capability) })),

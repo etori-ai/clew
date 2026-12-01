@@ -541,6 +541,18 @@ function transactionOver(state: MemoryProvisionState, options: MemoryProvisionOp
     async assignmentsOf(personId) {
       return heldBy(personId).map(a => ({ ...a, unitLabel: state.units.get(a.unitId)?.label ?? a.unitId }));
     },
+    async reportingPeople(organisationId) {
+      return [...state.users.values()]
+        .filter(person => person.enabled && person.organisationId === organisationId)
+        .map(person => ({
+          id: person.id,
+          homeUnitId: state.grants.get(person.id)?.unitId ?? null,
+          unitIds: state.assignments.get(person.id) ?? [],
+          jobs: person.employments.flatMap(job =>
+            job.managerId ? [{ unitId: job.unitId, managerId: job.managerId }] : [],
+          ),
+        }));
+    },
     async managersNamed(organisationId, personIds) {
       const asked = personIds && new Set(personIds),
         byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -624,7 +636,13 @@ function transactionOver(state: MemoryProvisionState, options: MemoryProvisionOp
         .filter(u => u.organisationId === organisationId)
         .sort((a, b) => a.id.localeCompare(b.id))
         .flatMap((u): Placement[] => {
-          const person = { personId: u.id, name: u.name, enabled: u.enabled, ...photoPresence(u) },
+          const person = {
+              personId: u.id,
+              name: u.name,
+              enabled: u.enabled,
+              homeUnitId: state.grants.get(u.id)?.unitId ?? null,
+              ...photoPresence(u),
+            },
             held = heldBy(u.id),
             title = u.enabled && held.some(a => a.role === 'manager') ? titleLabelOf(u) : null;
           return held.length
