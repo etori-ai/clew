@@ -4,7 +4,7 @@ import { database, schema, type Database, type Transaction } from '@clew/db';
 import { writeAudit } from '@clew/db/threads';
 import { UNIT_KEY } from '@clew/contracts/scim-group-key';
 import type { Employment } from '@clew/contracts';
-import { ERASED, unitGroupOf, type GroupRecord, type UserRecord, type UserSearch } from '../domain';
+import { ERASED, titleLabelOf, unitGroupOf, type GroupRecord, type UserRecord, type UserSearch } from '../domain';
 import type { ErasureTx, LeaverChange, LeaversTx, ProvisionStore, ProvisionTx, UserReads } from '../ports';
 
 /**
@@ -94,6 +94,12 @@ const employmentsOf = sql<Employment[]>`coalesce((
     )) order by job.position)
   from auth_employment job
   where job.person_id = auth_person.id
+), '[]'::jsonb)`;
+/** Organisation cards only need the title from each employment, in the directory's order. */
+const employmentTitles = sql`coalesce((
+  select jsonb_agg(jsonb_build_object('title', job.title) order by job.position)
+  from auth_employment job
+  where job.person_id = person.id and job.title is not null
 ), '[]'::jsonb)`;
 /** Replaces the person's employments with the list as sent, in its order. */
 const writeEmployments = async (tx: Transaction, personId: string, list: readonly Employment[]) => {
@@ -982,9 +988,11 @@ export function postgresProvisionStore(options: ProvisionStoreOptions = {}): Pro
         belongs: boolean;
         enabled: boolean;
         hasPhoto: boolean;
+        title: string | null;
+        employments: Array<Pick<Employment, 'title'>>;
       }>(sql`
         select held.unit_id as "unitId", person.id, person.name, person.user_name as "userName", person.email,
-          ${personRowHasPhoto} as "hasPhoto",
+          ${personRowHasPhoto} as "hasPhoto", person.title, ${employmentTitles} as employments,
           case when bool_or(held.leads) then 'manager' else 'employee' end as role,
           bool_or(not held.leads) as belongs, person.enabled
         from (${heldUnits}) held
@@ -994,8 +1002,10 @@ export function postgresProvisionStore(options: ProvisionStoreOptions = {}): Pro
         group by held.unit_id, person.id
         order by person.id`);
       const byUnit: Awaited<ReturnType<ProvisionTx['unitPeople']>> = {};
-      for (const { unitId, hasPhoto, ...person } of rows)
-        (byUnit[unitId] ??= []).push({ ...person, ...(hasPhoto && { hasPhoto }) });
+      for (const { unitId, hasPhoto, title: coreTitle, employments, ...person } of rows) {
+        const title = titleLabelOf({ title: coreTitle, employments });
+        (byUnit[unitId] ??= []).push({ ...person, ...(hasPhoto && { hasPhoto }), ...(title && { title }) });
+      }
       return byUnit;
     },
     async childUnits(unitId) {
@@ -1057,9 +1067,12 @@ export function postgresProvisionStore(options: ProvisionStoreOptions = {}): Pro
         unitId: string | null;
         role: 'manager' | 'employee' | null;
         belongs: boolean;
+        title: string | null;
+        employments: Array<Pick<Employment, 'title'>> | null;
       }>(sql`
           select person.id as "personId", person.name, person.enabled, held.unit_id as "unitId",
             ${personRowHasPhoto} as "hasPhoto",
+            person.title, case when person.enabled and bool_or(held.leads) then ${employmentTitles} end as employments,
             case when held.unit_id is null then null when bool_or(held.leads) then 'manager' else 'employee' end as role,
             coalesce(bool_or(not held.leads), false) as belongs
           from auth_person person
@@ -1067,7 +1080,10 @@ export function postgresProvisionStore(options: ProvisionStoreOptions = {}): Pro
           where person.organisation_id = ${organisationId}
           group by person.id, held.unit_id
           order by person.id, held.unit_id`);
-      return rows.map(({ hasPhoto, ...row }) => ({ ...row, ...(hasPhoto && { hasPhoto }) }));
+      return rows.map(({ hasPhoto, title: coreTitle, employments, ...row }) => {
+        const title = employments && titleLabelOf({ title: coreTitle, employments });
+        return { ...row, ...(hasPhoto && { hasPhoto }), ...(title && { title }) };
+      });
     },
     async bound(personId) {
       const [row] = await tx

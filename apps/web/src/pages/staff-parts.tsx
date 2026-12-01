@@ -6,9 +6,11 @@ import type { EntityColumn, EntityList, EntityRef, EntitySource, SessionUser, Vi
 import {
   Badge,
   BoardCard,
+  BuildingOfficeIcon,
   Button,
   EmptyState,
   HStack,
+  Icon,
   Link,
   List,
   ListItem,
@@ -240,8 +242,10 @@ function UnitCard({
     <BoardCard
       id={`enhet-${group.id}`}
       title={single ? 'Medarbetare' : group.label}
+      headingIcon={<Icon icon={BuildingOfficeIcon} color="secondary" size="sm" />}
       count={group.entities.length}
       countLabel="medarbetare"
+      showCountLabel
       tools={tools}
     >
       {group.entities.length > 0
@@ -598,8 +602,13 @@ export const COMPETENCE_TAB = 'competence';
 export const BOARDING_TAB = 'boarding';
 /** Personal's address at a tab: "Medarbetare" without `show`, a lens with its capability as `show` (D43). */
 export const SHOW = 'show';
-export const lensHref = (capability: string | null) =>
-  capability ? `/staff?${SHOW}=${encodeURIComponent(capability)}` : '/staff';
+export const STAFF_UNIT = 'unit';
+export function lensHref(capability: string | null, unitId?: string) {
+  const search = new URLSearchParams();
+  if (capability) search.set(SHOW, capability);
+  if (unitId) search.set(STAFF_UNIT, unitId);
+  return search.size ? `/staff?${search}` : '/staff';
+}
 /** The register's heading, which takes the focus back where nothing else on the page can (D83 rule 7). */
 export const PERSONAL_TITLE_ID = 'personal-rubrik';
 /**
@@ -630,6 +639,7 @@ export function PersonalFrame({
   subject,
   end,
   badges,
+  selectedUnit,
   label,
   children,
 }: {
@@ -646,6 +656,7 @@ export function PersonalFrame({
   end?: ReactNode;
   /** What a lens's tab carries beside its name: how many have a warning or alert, where the page knows it. */
   badges?: ReadonlyMap<string, ReactNode>;
+  selectedUnit?: Group | undefined;
   /** What the content is named while it scrolls. */
   label: string;
   children: ReactNode;
@@ -658,7 +669,7 @@ export function PersonalFrame({
   // A place whose system the person cannot see is not drawn (D23); until `/api/areas` answers, the tab is drawn.
   const sees = (connector: string) => !systems || systems.some(s => s.connector === connector);
   const registrar = useHeldRelations().includes('registrar');
-  const groups = list?.groups ?? [];
+  const groups = selectedUnit ? [selectedUnit] : (list?.groups ?? []);
   const current = useCallback(
     (el: HTMLElement | null) => {
       if (!el || pressedTab !== tab) return;
@@ -686,14 +697,14 @@ export function PersonalFrame({
             }}
             tabRef={current}
             tabs={[
-              ...(manager ? [{ value: ALL_TAB, label: 'Medarbetare', href: lensHref(null) }] : []),
+              ...(manager ? [{ value: ALL_TAB, label: 'Medarbetare', href: lensHref(null, selectedUnit?.id) }] : []),
               ...(manager
                 ? (list?.lenses ?? []).map(l => {
                     const badge = badges?.get(l.capability);
                     return {
                       value: l.capability,
                       label: l.title,
-                      href: lensHref(l.capability),
+                      href: lensHref(l.capability, selectedUnit?.id),
                       ...(badge ? { badge } : {}),
                     };
                   })

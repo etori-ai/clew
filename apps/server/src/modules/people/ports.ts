@@ -393,6 +393,7 @@ export interface ProvisionTx {
         email: string | null;
         role: Assignment['role'];
         hasPhoto?: boolean;
+        title?: string;
         belongs: boolean;
         enabled: boolean;
       }>

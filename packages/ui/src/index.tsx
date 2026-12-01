@@ -182,6 +182,7 @@ export {
   AtSymbolIcon,
   BellIcon,
   BookOpenIcon,
+  BuildingOfficeIcon,
   ChartBarIcon,
   ChatBubbleLeftIcon,
   ChatBubbleLeftRightIcon,

@@ -4680,7 +4680,7 @@ export interface OrganisationUnit {
   /** The unit above, null on a root. */
   parentId: string | null;
   /** The people who lead the unit, by name in Swedish order. */
-  managers: PersonIdentity[];
+  managers: Array<PersonIdentity & { title?: string }>;
   /** How many people belong to the unit itself. Whoever leads it is among them only if they belong to it too (D149). */
   placed: number;
   /** How many people belong to the unit or to a unit below it, each person once. */
@@ -4710,6 +4710,8 @@ export interface OrganisationOverview {
 export type ManagerGap = 'none' | 'inactive' | 'round';
 /** A person on a unit as Administration › Organisation lists them: with whom they report to, or why to nobody. */
 export interface OrganisationPerson extends StaffPerson {
+  /** The display title from the directory, when provided. */
+  title?: string;
   /**
    * The people the person reports to, by name in Swedish order: the active people their current employments name as
    * manager, without anyone who names the person back.
