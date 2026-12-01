@@ -1341,6 +1341,27 @@ describe('Administration › Organisation (D99, D147)', () => {
     expect(told.find(unit => unit.unitId === 'it')).toEqual({ unitId: 'it', managerUnitIds: ['ksk'] });
     // A reader of another organisation is told of no unit of this one.
     expect(await h.organisation.directoryReporting(h.persona('ida', [], 'timra'))).toEqual({ units: [] });
+    // The units every reader lists are the pushed ones, with who leads each and none of the administrator's counts.
+    // Where a leader is employed is said by a pushed unit's name only: David leads Kultur och fritid from IT, and
+    // Nils leads it from the unit nobody pushed, which the administrator reads and no other reader is told.
+    await h.managers('fritid', ['david', 'nils']);
+    h.store.state.assignments.set(nils, ['okand']);
+    h.store.state.grants.set(nils, { ...h.store.state.grants.get(nils)!, unitId: 'okand', unitLabel: 'okand' });
+    const homes = (units: Array<{ unitId: string; managers: Array<{ name: string; home?: { unitId: string } }> }>) =>
+      units.find(unit => unit.unitId === 'fritid')!.managers.map(manager => [manager.name, manager.home?.unitId]);
+    expect(homes((await h.organisation.overview(admin)).units)).toEqual([
+      ['David', 'it'],
+      ['Nils', 'okand'],
+    ]);
+    const listed = (await h.organisation.directoryOverview(reader)).units;
+    expect(homes(listed)).toEqual([
+      ['David', 'it'],
+      ['Nils', undefined],
+    ]);
+    expect(listed.map(unit => unit.unitId).sort()).toEqual(['arkiv', 'avd', 'fritid', 'it', 'ksk']);
+    for (const unit of listed)
+      expect(Object.keys(unit).sort()).toEqual(['branch', 'managers', 'parentId', 'placed', 'unitId', 'unitLabel']);
+    expect(await h.organisation.directoryOverview(h.persona('ida', [], 'timra'))).toEqual({ units: [] });
   });
   test('only an administrator of users reads it, and a unit of another organisation does not exist', async () => {
     const h = await organisation();

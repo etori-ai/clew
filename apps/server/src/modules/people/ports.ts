@@ -347,7 +347,11 @@ export interface ProvisionTx {
   searchUsers(organisationId: string, search: UserSearch, page: Page): Promise<Listed<UserRecord>>;
   /** Every unit the person belongs to or leads, each once with its label, by unit id (`HeldUnit`). */
   assignmentsOf(personId: string): Promise<Array<HeldUnit & { unitLabel: string }>>;
-  /** Active people and their jobs, retaining the unit of each job and the home placement derived under D149. */
+  /**
+   * The active people of the organisation as the reporting between units reads them (D158), in no order: the unit each
+   * acts as, from the grant projection (D149), the units they belong to, and an entry with its unit for each of their
+   * employments that names a manager.
+   */
   reportingPeople(organisationId: string): Promise<ReportingPerson[]>;
   /**
    * D147: who the people of the organisation name as manager on their current employments, a pair for each person and

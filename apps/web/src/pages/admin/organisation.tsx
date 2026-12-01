@@ -413,6 +413,9 @@ export function OrganisationPage({
         {peopleContent}
       </OrganisationChart>
     );
+  } else if (!id && catalogue && companies.length > 1) {
+    // Several companies and none that is the reader's own: the picker above is the way in, as in the reporting chart.
+    chart = <EmptyState isCompact headingLevel={3} title="Välj företag för att visa enhetsträdet" />;
   } else if (id) {
     chart = (
       <VStack gap={4} hAlign="stretch">
@@ -442,7 +445,6 @@ export function OrganisationPage({
         <Selector
           label="Företag"
           placeholder="Välj företag"
-          width="min(100%, 22rem)"
           presentation="adaptive"
           options={companies.map(root => ({ value: root.unitId, label: root.unitLabel }))}
           value={company?.unitId}

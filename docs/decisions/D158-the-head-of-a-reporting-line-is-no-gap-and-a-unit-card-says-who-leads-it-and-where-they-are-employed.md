@@ -30,23 +30,6 @@
    card on the unit's page say "Anställd på <enhet>"; without it the page says "Anställd på en annan enhet" as before.
    The store's `placements` read carries the home from the grant projection (`homeUnitId` of `Placement`), which is
    Clew's own fact and is not worked out from the employments again.
-
-The person's own page and Personal are unchanged: a head's page still says "Ingen chef angiven.", which is what the
-directory says, and `scripts/provisioner/check.ts` keeps its own reading of who heads the organisation, from the tree.
-
-**Why.** [D147](D147-an-employment-is-a-row-of-its-own-and-names-the-person-it-reports-to.md) counted the
-organisation's own head with the people whom a gap in the directory leaves without a manager, as a known limit. In a
-directory with several companies every company's top unit then carried a warning that nothing can mend, and the warning
-that matters, a person on nobody's list, stood beside it in the same colour. The line the employments draw already
-says who is at its top: somebody others report to who names nobody. That is read from Clew's own rows, not guessed
-from a title or the tree. A manager in the middle whose employment lost its manager is at the top of a line too, and
-is shown as that on their unit, in words and in a count, so the page still leads an administrator there; what it no
-longer does is call a head a fault.
-
-The other two came from the same reading. Somebody who leads two units was on two cards with the same title and
-nothing to tell the cards apart, and was taken to hold two employments; the cards named people without saying that
-they lead the unit, and were taken to list who works there.
-
 4. **The leaders of a unit are one list, and a card says "Rapporterar till".** The reporting chart drew the leaders
    who report to another leader of the unit under a heading of their own ("Chef som rapporterar till …"), and a
    person's card said "Chef: …" for whom they report to. Beside the "Chef" of item 2 the word then meant three things
@@ -59,14 +42,12 @@ they lead the unit, and were taken to list who works there.
    everybody the leader reports to stands right above them, on the level above or as the leaders named on the cards
    of the units the unit reports to, and nobody else does. The words then stay in the card for a screen reader, which
    has no line. A manager who is not above, or somebody above who is not the manager, and the card says it.
-
 5. **What is wrong on an opened unit is one notice above its chart.** People without a manager, a unit with people
    and no leader and a unit without its group were marks under the unit's leaders ("2 personer utan chef"), as on a
    card. On the unit's own page they are an Astryx `Banner` above the chart, in both views, that says what the problem
    is, that the people are marked "Utan chef" below, and that it is mended in the directory; several problems are one
    notice. The marks stay on a unit's card among other units, where they lead an administrator to the unit. Somebody whose only manager is deactivated, or who reports in a circle, is a gap
    whoever reports to them, and so is somebody nobody reports to.
-
 6. **The reporting chart is the first view, and every reader has it (product owner, 2026-12-01).** Organisation and
    Administration › Organisation open in "Rapportering"; "Enhetsträd" is the second view, at `view=units`, and the
    reporting chart is in no address. Read against the masked organisation, the directory's tree places every unit
@@ -85,6 +66,22 @@ they lead the unit, and were taken to list who works there.
    people. Somebody without a manager is headed "Ingen chef angiven" for a reader who is no administrator, in the
    words of the person's page, and "Utan chef" as a warning for the administrator. "Att rätta i katalogen" stands
    under either view on the administrator's overview.
+
+The person's own page and Personal are unchanged: a head's page still says "Ingen chef angiven.", which is what the
+directory says, and `scripts/provisioner/check.ts` keeps its own reading of who heads the organisation, from the tree.
+
+**Why.** [D147](D147-an-employment-is-a-row-of-its-own-and-names-the-person-it-reports-to.md) counted the
+organisation's own head with the people whom a gap in the directory leaves without a manager, as a known limit. In a
+directory with several companies every company's top unit then carried a warning that nothing can mend, and the warning
+that matters, a person on nobody's list, stood beside it in the same colour. The line the employments draw already
+says who is at its top: somebody others report to who names nobody. That is read from Clew's own rows, not guessed
+from a title or the tree. A manager in the middle whose employment lost its manager is at the top of a line too, and
+is shown as that on their unit, in words and in a count, so the page still leads an administrator there; what it no
+longer does is call a head a fault.
+
+Items 2 and 3 came from the same reading. Somebody who leads two units was on two cards with the same title and
+nothing to tell the cards apart, and was taken to hold two employments; the cards named people without saying that
+they lead the unit, and were taken to list who works there.
 
 Weighed and left: a head named by the directory (no directory sends one). Counting a head on every unit they belong to
 or lead was built first and changed the same day (product owner, 2026-12-01): one head stood as "1 person överst i

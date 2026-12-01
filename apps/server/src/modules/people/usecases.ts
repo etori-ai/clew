@@ -1974,11 +1974,10 @@ export function organisationUsecases(deps: { store: ProvisionStore }) {
     }
     const reporting = reportingOf(new Set(managers.keys()), [...named, ...back]);
     const heads = new Set<string>();
-    for (const p of people) {
-      if (!p.enabled || reporting(p.id).gap !== 'none') continue;
-      const reports = await tx.reportsTo(organisationId, p.id);
-      if (reports.some(report => report.enabled && report.id !== p.id)) heads.add(p.id);
-    }
+    // Asked of the store as one `exists` for each who names nobody, not by reading everybody who reports to them.
+    for (const p of people)
+      if (p.enabled && reporting(p.id).gap === 'none' && !holdsNul(p.id) && (await tx.hasReports(organisationId, p.id)))
+        heads.add(p.id);
     const listed = (ids: readonly string[]) =>
       ids.map(id => managers.get(id)!).sort((a, b) => bySwedish(a.name, b.name) || a.id.localeCompare(b.id));
     return { named, managers, reporting, heads, listed };
@@ -1988,6 +1987,9 @@ export function organisationUsecases(deps: { store: ProvisionStore }) {
       return deps.store.transaction(async tx => {
         const tree = await tx.unitTree(persona.organisationId);
         const placements = await tx.placements(persona.organisationId);
+        // A unit people are placed on that no `unit:` group names is the administrator's to see (`overview`): it is not
+        // listed here, and neither is it named as where a leader of a listed unit is employed.
+        const pushed = new Set(tree.map(unit => unit.id));
         return {
           units: organisationOf(tree, placements)
             .units.filter(unit => unit.pushed)
@@ -1995,7 +1997,9 @@ export function organisationUsecases(deps: { store: ProvisionStore }) {
               unitId,
               unitLabel,
               parentId,
-              managers,
+              managers: managers.map(({ home, ...manager }) =>
+                home && pushed.has(home.unitId) ? { ...manager, home } : manager,
+              ),
               placed,
               branch,
             })),

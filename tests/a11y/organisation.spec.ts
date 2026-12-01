@@ -345,6 +345,23 @@ test.describe('organisation', () => {
     await expect(chart.getByRole('link', { name: 'Arkivet' })).toBeVisible();
   });
 
+  test('a reader whose own unit is in no company is asked to choose one, in either view', async ({ page, api }) => {
+    api.admin = false;
+    // The signed-in person's unit is not among the units the directory pushed, so neither company is theirs.
+    api.organisation.units = api.organisation.units.filter(unit => unit.unitId !== 'unit-skola');
+    await page.setViewportSize(desktop);
+    await open(page, '/organisation');
+    await expect(page.getByRole('heading', { name: 'Välj företag för att visa rapporteringen' })).toBeVisible();
+    await open(page, '/organisation?view=units');
+    await expect(page.getByRole('heading', { name: 'Välj företag för att visa enhetsträdet' })).toBeVisible();
+    const company = page.getByRole('combobox', { name: 'Företag' });
+    await company.press('Enter');
+    await page.getByRole('option', { name: 'Kultur och fritid' }).click();
+    await expect(page).toHaveURL('/organisation?view=units&company=unit-kultur');
+    await expect(region(page, 'Organisationsschema').getByRole('link', { name: 'Arkivet' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Välj företag för att visa enhetsträdet' })).toHaveCount(0);
+  });
+
   test('the chart shows employment titles on unit and person cards', async ({ page, api }) => {
     const title = 'Gruppchef/Styrkeledare Förordn, Samordnare för räddningsverksamhet och olycksförebyggande arbete';
     const school = api.organisation.units.find(unit => unit.unitId === 'unit-skola')!;
