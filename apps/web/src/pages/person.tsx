@@ -438,17 +438,19 @@ export function PersonPage({ user, admin }: { user: SessionUser; admin: boolean 
       ? { surface: 'admin', section: 'anvandare' }
       : from?.split('?')[0] === '/admin/organisation'
         ? { surface: 'admin', section: 'organisation' }
-        : from?.startsWith('/staff') || from?.startsWith('/competence/') || from?.startsWith('/boarding')
-          ? { surface: 'staff' }
-          : tool
-            ? { surface: 'verktyg', view: tool }
-            : from === '/' || from?.startsWith('/?')
-              ? { surface: 'start' }
-              : from?.startsWith('/todo')
-                ? { surface: 'todo' }
-                : !from && detail?.relation === 'managed'
-                  ? { surface: 'staff' }
-                  : { surface: 'verktyg', view: null };
+        : from?.split('?')[0] === '/organisation'
+          ? { surface: 'organisation' }
+          : from?.startsWith('/staff') || from?.startsWith('/competence/') || from?.startsWith('/boarding')
+            ? { surface: 'staff' }
+            : tool
+              ? { surface: 'verktyg', view: tool }
+              : from === '/' || from?.startsWith('/?')
+                ? { surface: 'start' }
+                : from?.startsWith('/todo')
+                  ? { surface: 'todo' }
+                  : !from && detail?.relation === 'managed'
+                    ? { surface: 'staff' }
+                    : { surface: 'verktyg', view: null };
   const nav = useNav({ current, admin, manager: user.role === 'manager' });
 
   // The tabs the page has: a source's only once it has a row, or while it is on its way, or when it did not answer.

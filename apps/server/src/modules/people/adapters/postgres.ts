@@ -4,7 +4,15 @@ import { database, schema, type Database, type Transaction } from '@clew/db';
 import { writeAudit } from '@clew/db/threads';
 import { UNIT_KEY } from '@clew/contracts/scim-group-key';
 import type { Employment } from '@clew/contracts';
-import { ERASED, titleLabelOf, unitGroupOf, type GroupRecord, type UserRecord, type UserSearch } from '../domain';
+import {
+  ERASED,
+  titleLabelOf,
+  unitGroupOf,
+  type GroupRecord,
+  type ReportingPerson,
+  type UserRecord,
+  type UserSearch,
+} from '../domain';
 import type { ErasureTx, LeaverChange, LeaversTx, ProvisionStore, ProvisionTx, UserReads } from '../ports';
 
 /**
@@ -920,6 +928,15 @@ export function postgresProvisionStore(options: ProvisionStoreOptions = {}): Pro
           order by held.unit_id`)),
       ];
     },
+    async reportingPeople(organisationId) {
+      return tx.execute<ReportingPerson>(sql`
+        select person.id, g.unit_id as "homeUnitId",
+          coalesce((select jsonb_agg(a.unit_id) from auth_assignment a where a.person_id = person.id), '[]'::jsonb) as "unitIds",
+          coalesce((select jsonb_agg(jsonb_build_object('unitId', e.unit_id, 'managerId', e.manager_id))
+                    from auth_employment e where e.person_id = person.id and e.manager_id is not null), '[]'::jsonb) as jobs
+        from auth_person person left join auth_access_grant g on g.person_id = person.id
+        where person.organisation_id = ${organisationId} and person.enabled`);
+    },
     async managersNamed(organisationId, personIds) {
       if (personIds && !personIds.length) return [];
       const pairs: Array<{ personId: string; managerId: string }> = [];
@@ -1067,10 +1084,12 @@ export function postgresProvisionStore(options: ProvisionStoreOptions = {}): Pro
         unitId: string | null;
         role: 'manager' | 'employee' | null;
         belongs: boolean;
+        homeUnitId: string | null;
         title: string | null;
         employments: Array<Pick<Employment, 'title'>> | null;
       }>(sql`
           select person.id as "personId", person.name, person.enabled, held.unit_id as "unitId",
+            (select g.unit_id from auth_access_grant g where g.person_id = person.id) as "homeUnitId",
             ${personRowHasPhoto} as "hasPhoto",
             person.title, case when person.enabled and bool_or(held.leads) then ${employmentTitles} end as employments,
             case when held.unit_id is null then null when bool_or(held.leads) then 'manager' else 'employee' end as role,

@@ -98,6 +98,9 @@ import type {
   AppearanceAdminView,
   AppearanceLogoInputType,
   OrganisationOverview,
+  OrganisationDirectoryUnit,
+  OrganisationUnitSummary,
+  OrganisationReporting,
   OrganisationUnitPeople,
 } from '@clew/contracts';
 import type {
@@ -293,6 +296,12 @@ const dialogueUnitPath = (unitId: string) => `/api/dialogue/units/${encodeURICom
 const dialogueActivityPath = (id: string) => `/api/dialogue/activities/${encodeURIComponent(id)}`;
 const dialogueNotePath = (id: string) => `/api/dialogue/notes/${encodeURIComponent(id)}`;
 export const api = {
+  organisation: {
+    overview: () => call<{ units: OrganisationUnitSummary[] }>('/api/organisation'),
+    unit: (id: string) => call<OrganisationDirectoryUnit>(`/api/organisation/units/${encodeURIComponent(id)}`),
+    /** Which units report into which (D158): for every reader, the units the directory pushed. */
+    reporting: () => call<OrganisationReporting>('/api/organisation/reporting'),
+  },
   /** Personal (D94): the people on the units the signed-in manager manages; 403 for anyone else. */
   staff: () => call<StaffOverview>('/api/staff'),
   /**
@@ -720,6 +729,7 @@ export const api = {
       post<UsersAdminOverview>(`/api/admin/users/provisioners/${encodeURIComponent(id)}/revoke`),
     // Organisation (D99): the organisation tree as the catalogue pushed it, and the people of one unit.
     organisation: () => call<OrganisationOverview>('/api/admin/organisation'),
+    organisationReporting: () => call<OrganisationReporting>('/api/admin/organisation/reporting'),
     organisationUnit: (unitId: string) =>
       call<OrganisationUnitPeople>(`/api/admin/organisation/units/${encodeURIComponent(unitId)}`),
     // Utseende (D98): the installation's name, theme file and logo.

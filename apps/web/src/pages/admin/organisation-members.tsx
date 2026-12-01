@@ -1,5 +1,11 @@
 import { Fragment, useId } from 'react';
-import type { OrganisationPerson, OrganisationUnitPeople, StaffPerson } from '@clew/contracts';
+import type {
+  OrganisationDirectoryPerson,
+  OrganisationDirectoryUnit,
+  OrganisationPerson,
+  OrganisationUnitPeople,
+  StaffPerson,
+} from '@clew/contracts';
 import {
   Badge,
   Card,
@@ -14,26 +20,55 @@ import {
   PersonAvatar,
   StackItem,
   Text,
+  VisuallyHidden,
   VStack,
 } from '@clew/ui';
 import { PersonNameLink, usePersonPageHref } from '../../components/people/person-name-link';
 import { DOT } from '../../dot';
 import { peopleCountLabel } from './labels';
+import { leaderLevels, reportingGroups } from './reporting-groups';
 
 const names = new Intl.ListFormat('sv', { type: 'conjunction' });
 
-/** D147. A person's reporting line comes from their employments, including a gap or a reciprocal link. */
-function organisationReportingLine(person: OrganisationPerson): string | null {
-  if (!person.enabled) return null;
-  if (person.gap === 'none') return 'Ingen chef angiven';
-  if (person.gap === 'inactive') return 'Chefen är avstängd';
-  if (person.gap === 'round') return `Rapporterar i cirkel med ${names.format((person.circle ?? []).map(m => m.name))}`;
+/**
+ * D147. Whom a person reports to, from their employments (`managers`), or why to nobody. Said as "Rapporterar till …"
+ * and never as "Chef: …", which on a card under "Chefer för …" read as what the person is. Somebody at the top of a
+ * line has the badge that says so and no line. Why somebody reports to nobody is in the administrator's read alone
+ * (`enabled`, `gap`): every other reader is told whom a person reports to, as on the person's own page (D155, D158).
+ */
+function organisationReportingLine(person: OrganisationCardPerson): { text: string; managers?: true } | null {
+  if ('enabled' in person) {
+    if (!person.enabled) return null;
+    if (person.gap === 'none') return person.top ? null : { text: 'Ingen chef angiven' };
+    if (person.gap === 'inactive') return { text: 'Chefen är avstängd' };
+    if (person.gap === 'round')
+      return { text: `Rapporterar i cirkel med ${names.format((person.circle ?? []).map(m => m.name))}` };
+  }
   if (!person.managers.length) return null;
-  return `${person.managers.length === 1 ? 'Chef' : 'Chefer'}: ${names.format(person.managers.map(m => m.name))}`;
+  return { text: `Rapporterar till ${names.format(person.managers.map(m => m.name))}`, managers: true };
 }
 
-export function OrganisationPersonCard({ person, highlighted }: { person: OrganisationPerson; highlighted?: boolean }) {
+export type OrganisationCardPerson = OrganisationPerson | OrganisationDirectoryPerson;
+
+export function OrganisationPersonCard({
+  person,
+  highlighted,
+  home,
+  managersSaid,
+}: {
+  person: OrganisationCardPerson;
+  highlighted?: boolean;
+  /**
+   * Whom the person reports to is already said, so the card does not repeat it: by the `heading` above the card, in
+   * words that everybody has, or by the `chart`, whose lines only the eye has, so the words stay for a screen reader.
+   * Why somebody reports to nobody is said on the card whichever.
+   */
+  managersSaid?: 'heading' | 'chart';
+  /** For someone who leads the unit and is employed on another (`elsewhere`): that unit, when the overview says it. */
+  home?: { unitLabel: string };
+}) {
   const href = usePersonPageHref(person);
+  const details = 'enabled' in person ? person : undefined;
   const line = organisationReportingLine(person);
   const variant = highlighted ? 'muted' : 'default';
   const content = (
@@ -49,17 +84,26 @@ export function OrganisationPersonCard({ person, highlighted }: { person: Organi
               {person.title}
             </Text>
           )}
-          {!person.enabled && <Badge variant="neutral" label="Avstängd" />}
-          {person.enabled && person.gap && <Badge variant="warning" label="Utan chef" />}
-          {person.elsewhere && <Text type="supporting">Anställd på en annan enhet</Text>}
-          {line && (
+          {details && !details.enabled && <Badge variant="neutral" label="Avstängd" />}
+          {/* Somebody others report to whose employments name no manager is at the top of a line: no warning. */}
+          {person.top && <Badge variant="neutral" label="Överst i rapporteringen" />}
+          {details?.enabled && details.gap && !details.top && <Badge variant="warning" label="Utan chef" />}
+          {person.elsewhere && (
             <Text type="supporting" wordBreak="break-word">
-              {line}
+              {home ? `Anställd på ${home.unitLabel}` : 'Anställd på en annan enhet'}
             </Text>
           )}
-          {person.email && (
+          {line &&
+            (!line.managers || !managersSaid ? (
+              <Text type="supporting" wordBreak="break-word">
+                {line.text}
+              </Text>
+            ) : (
+              managersSaid === 'chart' && <VisuallyHidden>{line.text}</VisuallyHidden>
+            ))}
+          {details?.email && (
             <Text type="supporting" wordBreak="break-word">
-              {person.email}
+              {details.email}
             </Text>
           )}
         </VStack>
@@ -86,13 +130,27 @@ export function OrganisationPersonCard({ person, highlighted }: { person: Organi
   );
 }
 
-function MembersGroup({ title, unit, people }: { title: string; unit: string; people: OrganisationPerson[] }) {
+function MembersGroup({
+  title,
+  unit,
+  people,
+  level = 3,
+  managersSaid = false,
+}: {
+  title: string;
+  unit: string;
+  people: OrganisationCardPerson[];
+  /** 4 for a group inside a section that has its own heading. */
+  level?: 3 | 4;
+  /** The title names whom these people report to. */
+  managersSaid?: boolean;
+}) {
   const id = useId();
   if (!people.length) return null;
   return (
     <VStack as="section" aria-labelledby={id} gap={2}>
       <HStack gap={2} vAlign="center">
-        <Heading level={3} id={id}>
+        <Heading level={level} id={id}>
           {title}
         </Heading>
         <Text type="supporting" hasTabularNumbers aria-hidden>
@@ -101,9 +159,69 @@ function MembersGroup({ title, unit, people }: { title: string; unit: string; pe
       </HStack>
       <Grid columns={{ minWidth: 230, max: 3 }} gap={3} role="list" aria-label={`${title}${DOT}${unit}`}>
         {people.map(person => (
-          <OrganisationPersonCard key={person.id} person={person} />
+          <OrganisationPersonCard key={person.id} person={person} managersSaid={managersSaid ? 'heading' : undefined} />
         ))}
       </Grid>
+    </VStack>
+  );
+}
+
+/**
+ * The employees of a unit in the reporting chart: the active people who belong to it and do not lead it. When they
+ * report to different people they are listed under each, the unit's own leaders first in the order the chart shows
+ * them, then managers elsewhere and last those who report to nobody; when all report to the same, as one list.
+ */
+export function ReportingMembers({
+  unit,
+  people,
+  diagnostics,
+}: {
+  unit: string;
+  people: readonly OrganisationCardPerson[];
+  /**
+   * The administrator's read, where somebody without a manager is a fault of the directory and is headed "Utan chef"
+   * as their card is marked. Every other reader has the words of the person's own page, "Ingen chef angiven".
+   */
+  diagnostics: boolean;
+}) {
+  const id = useId();
+  const active = people.filter(person => !('enabled' in person) || person.enabled);
+  const employees = active.filter(person => person.role !== 'manager' && !person.elsewhere);
+  const leaders = leaderLevels(active.filter(person => person.role === 'manager'))
+    .flat()
+    .map(person => person.id);
+  const groups = reportingGroups(employees, leaders, diagnostics ? 'Utan chef' : 'Ingen chef angiven');
+  if (groups.length < 2) return <MembersGroup title="Medarbetare" unit={unit} people={employees} />;
+  return (
+    <VStack as="section" aria-labelledby={id} gap={4}>
+      <HStack gap={2} vAlign="center">
+        <Heading level={3} id={id}>
+          Medarbetare
+        </Heading>
+        <Text type="supporting" hasTabularNumbers aria-hidden>
+          {employees.length}
+        </Text>
+      </HStack>
+      {groups.map(group => (
+        <MembersGroup key={group.key} title={group.label} unit={unit} people={group.people} level={4} managersSaid />
+      ))}
+    </VStack>
+  );
+}
+
+export function DirectoryMembers({ data, standalone }: { data: OrganisationDirectoryUnit; standalone: boolean }) {
+  if (!data.people.length) return <EmptyState isCompact headingLevel={3} title="Ingen är placerad på enheten" />;
+  const leads = data.people.filter(person => person.role === 'manager');
+  return (
+    <VStack gap={5}>
+      {standalone && (
+        <MembersGroup title={leads.length === 1 ? 'Chef' : 'Chefer'} unit={data.unitLabel} people={leads} />
+      )}
+      <MembersGroup
+        title="Medarbetare"
+        unit={data.unitLabel}
+        people={data.people.filter(person => person.role !== 'manager')}
+      />
     </VStack>
   );
 }

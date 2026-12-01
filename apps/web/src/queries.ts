@@ -10,6 +10,10 @@ import type {
   Role,
   DocumentRequest,
   EntityKind,
+  OrganisationDirectoryUnit,
+  OrganisationOverview,
+  OrganisationUnitPeople,
+  OrganisationUnitSummary,
   Subject,
   UsersAdminQueryType,
 } from '@clew/contracts';
@@ -435,6 +439,29 @@ export const boardingLayersQuery = queryOptions({
   queryFn: () => api.boarding.layers(),
   retry: false,
 });
+export const organisationQueries = {
+  overview: (admin: boolean) =>
+    queryOptions({
+      queryKey: admin ? keys.admin.organisation : keys.organisation.overview,
+      queryFn: async (): Promise<{ units: OrganisationUnitSummary[]; diagnostics?: OrganisationOverview }> => {
+        if (!admin) return api.organisation.overview();
+        const diagnostics = await api.admin.organisation();
+        return { units: diagnostics.units, diagnostics };
+      },
+    }),
+  unit: (id: string, admin: boolean) =>
+    queryOptions({
+      queryKey: admin ? keys.admin.organisationUnit(id) : keys.organisation.unit(id),
+      queryFn: (): Promise<OrganisationUnitPeople | OrganisationDirectoryUnit> =>
+        admin ? api.admin.organisationUnit(id) : api.organisation.unit(id),
+    }),
+  /** Which units report into which: every reader has the units the directory pushed, the administrator all of them. */
+  reporting: (admin: boolean) =>
+    queryOptions({
+      queryKey: admin ? keys.admin.organisationReporting : keys.organisation.reporting,
+      queryFn: () => (admin ? api.admin.organisationReporting() : api.organisation.reporting()),
+    }),
+};
 export const adminQueries = {
   connectors: queryOptions({ queryKey: keys.admin.connectors, queryFn: () => api.admin.connectors() }),
   units: queryOptions({ queryKey: keys.admin.units, queryFn: () => api.admin.units() }),
@@ -442,12 +469,6 @@ export const adminQueries = {
   users: queryOptions({ queryKey: keys.admin.users, queryFn: () => api.admin.users() }),
   usersPage: (query: UsersAdminQueryType) =>
     queryOptions({ queryKey: keys.admin.usersPage(query), queryFn: () => api.admin.usersPage(query) }),
-  organisation: queryOptions({ queryKey: keys.admin.organisation, queryFn: () => api.admin.organisation() }),
-  organisationUnit: (unitId: string) =>
-    queryOptions({
-      queryKey: keys.admin.organisationUnit(unitId),
-      queryFn: () => api.admin.organisationUnit(unitId),
-    }),
   appearance: queryOptions({ queryKey: keys.admin.appearance, queryFn: () => api.admin.appearance() }),
   connector: (id: string) =>
     queryOptions({ queryKey: keys.admin.connector(id), queryFn: () => api.admin.connector(id) }),

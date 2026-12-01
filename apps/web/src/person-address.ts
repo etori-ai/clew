@@ -142,7 +142,8 @@ export function originLabel(path: string | null): string | null {
   const pathname = path.split('?')[0]!;
   if (pathname === '/admin/users') return 'Användare';
   // A unit's page under Organisation, when the page that knows the unit's name has not given it (`person.tsx`).
-  if (pathname === '/admin/organisation' || pathname.startsWith('/admin/organisation/')) return 'Organisation';
+  if (pathname === '/organisation' || pathname === '/admin/organisation' || pathname.startsWith('/admin/organisation/'))
+    return 'Organisation';
   if (pathname === '/staff') return 'Personal';
   if (pathname === '/') return 'Hem';
   if (pathname === '/todo') return 'Att göra';

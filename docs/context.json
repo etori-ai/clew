@@ -1719,7 +1719,7 @@
       "number": 147,
       "path": "docs/decisions/D147-an-employment-is-a-row-of-its-own-and-names-the-person-it-reports-to.md",
       "title": "D147 · An employment is a row of its own and names the person it reports to",
-      "status": "provisional (Max Eriksson, 2026-11-25: build the storage first, then the line that reads it; accepted once a provisioner has pushed managers from a real directory and the people it names have used Personal); items 1 to 8 are built; item 9 was decided on 2026-11-27 and is built as [D149](D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md); item 5 amended by [D155](D155-a-persons-page-shows-whom-they-report-to-all-the-way-up.md) (2026-11-30, provisional: a person's page shows the reporting line to whoever may open it)",
+      "status": "provisional (Max Eriksson, 2026-11-25: build the storage first, then the line that reads it; accepted once a provisioner has pushed managers from a real directory and the people it names have used Personal); items 1 to 8 are built; item 9 was decided on 2026-11-27 and is built as [D149](D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md); item 5 amended by [D155](D155-a-persons-page-shows-whom-they-report-to-all-the-way-up.md) (2026-11-30, provisional: a person's page shows the reporting line to whoever may open it); the first known limit amended by [D158](D158-the-head-of-a-reporting-line-is-no-gap-and-a-unit-card-says-who-leads-it-and-where-they-are-employed.md) (2026-12-01, provisional: Administration › Organisation counts somebody at the top of a reporting line apart from those who report to nobody)",
       "date": "2026-11-25",
       "area": "identity"
     },
@@ -1803,6 +1803,15 @@
       "status": "provisional (Oliver Borgström, 2026-11-30; built with unit tests and one source, the service desk's cost page; one source was written for it and no second has asked, which D100 wants before a presentation field is added; accepted when a second source uses it or people have used it on a real installation)",
       "date": "2026-11-30",
       "area": "ui, integrations"
+    },
+    {
+      "key": "D158-the-head-of-a-reporting-line-is-no-gap-and-a-unit-card-says-who-leads-it-and-where-they-are-employed",
+      "number": 158,
+      "path": "docs/decisions/D158-the-head-of-a-reporting-line-is-no-gap-and-a-unit-card-says-who-leads-it-and-where-they-are-employed.md",
+      "title": "D158 · The head of a reporting line is no gap, and a unit's card says who leads it and where they are employed",
+      "status": "provisional (Max Eriksson, 2026-12-01, after reading the organisation of a real directory in Administration › Organisation, masked: a company's head was shown with the warning of a missing manager, and somebody who leads two units was read as employed on both; built with unit tests, the store contract on both adapters and the accessibility suite; accepted when an administrator of a real installation has used the page to find what the directory left wrong)",
+      "date": "2026-12-01",
+      "area": "identity, ui"
     }
   ],
   "documents": [
@@ -2810,6 +2819,12 @@
     {
       "path": "docs/decisions/D157-a-sources-key-figure-may-lead-to-the-read-that-lists-what-it-counts.md",
       "title": "D157 · A source's key figure may lead to the read that lists what it counts",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D158-the-head-of-a-reporting-line-is-no-gap-and-a-unit-card-says-who-leads-it-and-where-they-are-employed.md",
+      "title": "D158 · The head of a reporting line is no gap, and a unit's card says who leads it and where they are employed",
       "category": "decision-history",
       "headings": []
     },

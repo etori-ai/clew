@@ -4674,24 +4674,37 @@ export interface StaffOverview {
  * Administration › Organisation (D99): one node of the organisation tree as the provisioner pushed it. Deactivated
  * people are counted nowhere here.
  */
-export interface OrganisationUnit {
+export interface OrganisationUnitSummary {
   unitId: string;
   unitLabel: string;
   /** The unit above, null on a root. */
   parentId: string | null;
-  /** The people who lead the unit, by name in Swedish order. */
-  managers: Array<PersonIdentity & { title?: string }>;
+  /**
+   * The people who lead the unit, by name in Swedish order. `home` is set for someone who leads the unit without
+   * belonging to it (D149): the unit they act as, which is where they are employed, so that a person on the cards of
+   * two units is not read as employed on both.
+   */
+  managers: Array<PersonIdentity & { title?: string; home?: { unitId: string; unitLabel: string } }>;
   /** How many people belong to the unit itself. Whoever leads it is among them only if they belong to it too (D149). */
   placed: number;
   /** How many people belong to the unit or to a unit below it, each person once. */
   branch: number;
+}
+export interface OrganisationUnit extends OrganisationUnitSummary {
   /** Whether anybody leads the unit (D147): its own managers, or nobody. The tree passes no line on. */
   line: 'own' | 'none';
   /**
    * D147: how many active people who belong to the unit or lead it report to nobody, because their employments name no
-   * manager, name only people who are deactivated, or name only people who report to them in turn.
+   * manager, name only people who are deactivated, or name only people who report to them in turn. Without those at
+   * the top of a reporting line (`top`), who are no gap in the directory.
    */
   unmanaged: number;
+  /**
+   * How many active people of the unit are at the top of a reporting line: no employment of theirs names a manager,
+   * and somebody reports to them. A company's head is one. Each is counted on the units they belong to, and on the
+   * units they lead only when they belong to none, so a head who leads several units is not read as several heads.
+   */
+  top: number;
   /** False when people are assigned to the unit but no `unit:` group names it, so it has no name and no place. */
   pushed: boolean;
 }
@@ -4700,8 +4713,41 @@ export interface OrganisationOverview {
   units: OrganisationUnit[];
   /** People who are provisioned and active but belong to no unit and lead none, so they can do nothing (D68). */
   unplaced: number;
-  /** D147: how many active people who belong to a unit or lead one report to nobody, each person once. */
+  /**
+   * D147: how many active people who belong to a unit or lead one report to nobody, each person once, without those
+   * at the top of a reporting line.
+   */
   unmanaged: number;
+}
+/**
+ * Distinct links from the unit of an employment to the home unit of the manager it names (D147, D149), for each unit
+ * active people are placed on. A manager placed on the employment's own unit gives no link, wherever their home unit
+ * is. A unit's card shows who leads it from the overview, not the people placed there.
+ */
+export interface OrganisationReporting {
+  units: Array<{
+    unitId: string;
+    managerUnitIds: string[];
+  }>;
+}
+export interface OrganisationDirectoryPerson extends PersonIdentity {
+  role: Role;
+  opens: boolean;
+  title?: string;
+  elsewhere?: true;
+  /**
+   * The people the person reports to (D147), by name in Swedish order, as the person's own page tells every reader
+   * of the organisation (D155): the active people their current employments name as manager, without anyone who names
+   * the person back. Why somebody reports to nobody is the administrator's to read (`OrganisationPerson.gap`).
+   */
+  managers: Array<{ id: string; name: string }>;
+  /** Set when no employment of the person names a manager and an active person reports to them (D158). */
+  top?: true;
+}
+export interface OrganisationDirectoryUnit {
+  unitId: string;
+  unitLabel: string;
+  people: OrganisationDirectoryPerson[];
 }
 /**
  * Why a person reports to nobody (D147): no employment of theirs names a manager (`none`), every manager named is
@@ -4724,6 +4770,11 @@ export interface OrganisationPerson extends StaffPerson {
   circle?: Array<{ id: string; name: string }>;
   /** Set when the person reports to nobody; absent for a deactivated person, who reports to nobody anyway. */
   gap?: ManagerGap;
+  /**
+   * Set with `gap: 'none'` when an active person reports to this one: they are at the top of a reporting line, as a
+   * company's head is, and that is said in place of the warning that a manager is missing.
+   */
+  top?: true;
   /**
    * D149: set when the person leads the unit and does not belong to it, being employed on another. They are
    * listed as its manager and counted where they belong.
