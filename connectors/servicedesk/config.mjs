@@ -215,7 +215,7 @@ function readPob(env, insecureHosts) {
   const listLimit = Number(env.POB_LIST_LIMIT ?? 200);
   if (!Number.isInteger(listLimit) || listLimit < 1 || listLimit > 5000)
     throw new Error('POB_LIST_LIMIT must be a whole number from 1 to 5000.');
-  const timeoutMs = Number(env.POB_TIMEOUT_MS ?? 10_000);
+  const timeoutMs = Number(env.POB_TIMEOUT_MS ?? 30_000);
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 120_000)
     throw new Error('POB_TIMEOUT_MS must be a whole number from 1000 to 120000.');
 

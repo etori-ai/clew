@@ -525,7 +525,7 @@ describe('the service desk over POB', () => {
     expect(refused.pob.calls).toHaveLength(1);
   });
 
-  test('a POB that does not answer is left alone for a while, and the operator is told once', async () => {
+  test('a POB that is too slow is left alone for a short while each time, and the operator is told once', async () => {
     let clock = at;
     let calls = 0;
     const lines: string[] = [];
@@ -544,12 +544,43 @@ describe('the service desk over POB', () => {
     // Opened again at once: POB is not asked.
     await expect(services.person('anna')).rejects.toThrow('waiting before the next try');
     expect(calls).toBe(1);
-    expect(lines).toEqual(['POB did not answer /customer within 10000 ms; it is not asked again for 15 s.']);
-    // After the pause it is asked once more, and left alone for twice as long.
-    clock += 15_000;
-    await expect(services.person('anna')).rejects.toThrow('POB did not answer.');
-    expect(calls).toBe(2);
-    expect(lines[1]).toContain('not asked again for 30 s');
+    // A call has thirty seconds, longer than a page waits, so a slow read can end and be kept.
+    expect(lines).toEqual(['POB did not answer /customer within 30000 ms; it is not asked again for 15 s.']);
+    // After the pause it is asked once more. It was reached and is only slow, so the pause does not grow: a slow POB
+    // answers the next call or the one after, and its pages are not kept away for minutes.
+    for (const asked of [2, 3, 4, 5]) {
+      clock += 15_000;
+      await expect(services.person('anna')).rejects.toThrow('POB did not answer.');
+      expect(calls).toBe(asked);
+      expect(lines.at(-1)).toContain('not asked again for 15 s');
+    }
+  });
+
+  test('a POB that cannot be reached is left alone longer each time, up to two minutes', async () => {
+    let clock = at;
+    let calls = 0;
+    const lines: string[] = [];
+    const services = createPobServices({
+      url: 'https://pob.test/api/v23',
+      authorization: AUTHORIZATION,
+      fetch: async () => {
+        calls++;
+        throw new TypeError('fetch failed');
+      },
+      now: () => clock,
+      log: line => lines.push(line),
+    });
+    const pauses: string[] = [];
+    for (const pause of [15, 30, 60, 120, 120]) {
+      await expect(services.person('anna')).rejects.toThrow('POB did not answer.');
+      await expect(services.person('anna')).rejects.toThrow('waiting before the next try');
+      pauses.push(lines.at(-1)!);
+      clock += pause * 1000;
+    }
+    expect(calls).toBe(5);
+    expect(pauses).toEqual(
+      [15, 30, 60, 120, 120].map(s => `POB could not be reached for /customer; it is not asked again for ${s} s.`),
+    );
   });
 
   test('a page about a whole group is two calls to POB, not two a person', async () => {

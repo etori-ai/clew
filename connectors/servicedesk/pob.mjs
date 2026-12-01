@@ -11,6 +11,8 @@
 //   - a row this file cannot read (no id, no service, a price that is no number) is an outage, not a skipped row.
 
 /** The desk did not answer, or answered something this file cannot stand behind. Its text stays in the connector. */
+/** How long a POB that did not answer is left alone, at the least: fifteen seconds. */
+const STALL_PAUSE = 15_000;
 export class SourceUnavailable extends Error {}
 /** More than one of the desk's records carries the person's account: who they are cannot be told. */
 export class Ambiguous extends Error {}
@@ -109,7 +111,11 @@ export function fieldMap(overrides = {}) {
  * Authorization header. accountDomain: what stands before the backslash in the account POB keeps for a customer
  * (`DOMAIN\account`); with it set, a record under another domain is not the person. listLimit: the most agreements one
  * person's list holds; more than that is a list that was cut. unitListLimit: the same for one cost centre; POB answers
- * about eighty agreements a second, so a larger cap needs a longer `timeoutMs` than Clew waits for a read. today: the day, for leaving out agreements that have ended.
+ * about eighty agreements a second, so a larger cap needs a longer `timeoutMs`. timeoutMs: how long one call may take,
+ * thirty seconds unless the installation says otherwise. It is longer than a page waits (the connector answers a page
+ * with what it has after seven seconds): a read the page gave up on goes on and is kept, so the page asked again has
+ * it, where a call cut off at ten seconds was thrown away and asked for again from the start, for as long as POB was
+ * slower than that. today: the day, for leaving out agreements that have ended.
  */
 export function createPobServices({
   url,
@@ -118,7 +124,7 @@ export function createPobServices({
   accountDomain,
   listLimit = 200,
   unitListLimit = 700,
-  timeoutMs = 10_000,
+  timeoutMs = 30_000,
   inFlight = 1,
   maxWaiting = 60,
   trace = false,
@@ -143,8 +149,11 @@ export function createPobServices({
   // A credential POB refuses is not tried again at once: a wrong key must not become a locked account.
   let refusals = 0,
     blockedUntil = 0;
-  // A POB that does not answer is left alone for a while, longer each time: a page opened again and again must not
-  // pile calls on a system that is already struggling. The operator's log says so once per pause, never a value.
+  // A POB that does not answer is left alone for a while: a page opened again and again must not pile calls on a
+  // system that is already struggling. One that cannot be reached at all is left alone longer each time, up to two
+  // minutes. One that is reached and only too slow is left alone for the shortest pause every time: a slow POB
+  // answers the next call or the one after, and a pause that doubled kept its pages away for minutes after it was
+  // answering again. The operator's log says so once per pause, never a value.
   let stalls = 0,
     stalledUntil = 0;
   // One call at a time unless the installation says otherwise, so that one page of Clew does not become a burst
@@ -207,13 +216,19 @@ export function createPobServices({
           signal: AbortSignal.timeout(timeoutMs),
           redirect: 'error',
         });
-      } catch {
+      } catch (error) {
         // Calls that were already on their way when the pause began do not lengthen it.
         if (now() >= stalledUntil) {
-          stalls++;
-          const pause = Math.min(15_000 * 2 ** (stalls - 1), 120_000);
+          // Out of time is a POB that was reached and has not answered yet; anything else never reached it.
+          const slow = error?.name === 'TimeoutError';
+          if (!slow) stalls++;
+          const pause = slow ? STALL_PAUSE : Math.min(STALL_PAUSE * 2 ** (stalls - 1), 120_000);
           stalledUntil = now() + pause;
-          log(`POB did not answer ${path} within ${timeoutMs} ms; it is not asked again for ${pause / 1000} s.`);
+          log(
+            slow
+              ? `POB did not answer ${path} within ${timeoutMs} ms; it is not asked again for ${pause / 1000} s.`
+              : `POB could not be reached for ${path}; it is not asked again for ${pause / 1000} s.`,
+          );
         }
         throw new SourceUnavailable('POB did not answer.');
       }
