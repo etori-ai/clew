@@ -3,7 +3,9 @@ import { Link, Text } from '@clew/ui';
 import { useLocation } from 'react-router';
 import { personPageFrom } from '../../person-address';
 
-type ProfilePerson = { id: string; name: string; userName: string | null; enabled: boolean };
+type ProfilePerson = { id: string; name: string } & (
+  { userName: string | null; enabled: boolean } | { opens: boolean }
+);
 
 /**
  * Only active directory accounts that a source can be asked about have a profile page, and its address is the person's id
@@ -11,8 +13,11 @@ type ProfilePerson = { id: string; name: string; userName: string | null; enable
  */
 export function usePersonPageHref(person: ProfilePerson) {
   const location = useLocation();
-  if (!person.enabled || !person.userName || [...person.userName].length > ENTITY_KEY_MAX) return null;
-  return personPageFrom(location.pathname, location.search, person.id);
+  const opens =
+    'opens' in person
+      ? person.opens
+      : person.enabled && !!person.userName && [...person.userName].length <= ENTITY_KEY_MAX;
+  return opens ? personPageFrom(location.pathname, location.search, person.id) : null;
 }
 
 export function PersonNameLink({ person }: { person: ProfilePerson }) {

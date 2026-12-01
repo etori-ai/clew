@@ -233,7 +233,7 @@ export { BoardCard } from './components/board-card';
 export { KeyFigure } from './components/key-figure';
 export { StatusRow, type RowStatus } from './components/status-row';
 export { UntrustedMarkdown } from './components/untrusted-markdown';
-export { CARD_GAP, FIGURES_IN_A_ROW, FigureRow, SECTION_GAP, registerTable } from './components/measures';
+export { CARD_GAP, CARD_INSET, FIGURES_IN_A_ROW, FigureRow, SECTION_GAP, registerTable } from './components/measures';
 export {
   figureItems,
   retryWhen,

@@ -1,6 +1,6 @@
 # D147 · An employment is a row of its own and names the person it reports to
 
-**Status:** provisional (Max Eriksson, 2026-11-25: build the storage first, then the line that reads it; accepted once a provisioner has pushed managers from a real directory and the people it names have used Personal); items 1 to 8 are built; item 9 was decided on 2026-11-27 and is built as [D149](D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md); item 5 amended by [D155](D155-a-persons-page-shows-whom-they-report-to-all-the-way-up.md) (2026-11-30, provisional: a person's page shows the reporting line to whoever may open it) · **Date:** 2026-11-25 · **Area:** identity
+**Status:** provisional (Max Eriksson, 2026-11-25: build the storage first, then the line that reads it; accepted once a provisioner has pushed managers from a real directory and the people it names have used Personal); items 1 to 8 are built; item 9 was decided on 2026-11-27 and is built as [D149](D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md); item 5 amended by [D155](D155-a-persons-page-shows-whom-they-report-to-all-the-way-up.md) (2026-11-30, provisional: a person's page shows the reporting line to whoever may open it); the first known limit amended by [D158](D158-the-head-of-a-reporting-line-is-no-gap-and-a-unit-card-says-who-leads-it-and-where-they-are-employed.md) (2026-12-01, provisional: Administration › Organisation counts somebody at the top of a reporting line apart from those who report to nobody) · **Date:** 2026-11-25 · **Area:** identity
 
 **Decision.** Who a person reports to is a fact of the employment, sent by the directory. Clew stores it where the
 directory holds it and reads the reporting line from it, and from nothing else.
@@ -77,7 +77,9 @@ Decided on 2026-11-27 and recorded on its own:
 - A gap in the directory is shown and mended nowhere in Clew. When a manager is deactivated before the directory names
   another on the employments of the people who reported to them, those people are on nobody's list, a self-registered
   competence finds nobody to approve it, and a plan held for one of them who leaves is held by nobody, until the
-  directory is corrected. The organisation's own head reports to nobody and is counted with them.
+  directory is corrected. The organisation's own head reports to nobody and was counted with them; since
+  [D158](D158-the-head-of-a-reporting-line-is-no-gap-and-a-unit-card-says-who-leads-it-and-where-they-are-employed.md)
+  Administration › Organisation counts somebody others report to, whose employments name nobody, apart.
 - A unit a person only has a report on is called by its `unit:` group's name, else by the unit table's, else by its id.
 - A unit's page lists a unit below it, and the unit below leads back, only where the manager of the unit below is
   employed on the reader's own unit. Any other unit below is in the list of units and under no unit of the reader's.

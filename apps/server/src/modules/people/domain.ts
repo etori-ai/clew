@@ -16,6 +16,7 @@
  */
 import {
   CAPABILITIES,
+  ENTITY_KEY_MAX,
   EmploymentSchema,
   byUnitId,
   RELATION_GRANTS,
@@ -34,6 +35,7 @@ import {
   type Employment,
   type ManagerGap,
   type OrganisationOverview,
+  type OrganisationReporting,
   type OrganisationUnit,
   type Position,
   type Role,
@@ -338,6 +340,8 @@ export interface Placement {
   unitId: string | null;
   role: Role | null;
   belongs: boolean;
+  /** The unit the person acts as (D149), from the grant projection, the same on each of their rows; null without one. */
+  homeUnitId: string | null;
 }
 export const bySwedish = (a: string, b: string) => a.localeCompare(b, 'sv');
 /**
@@ -408,6 +412,58 @@ export function reportingOf(
   };
 }
 /**
+ * Who is at the top of a reporting line, of `people`: no employment of theirs names a manager, and one of the others
+ * reports to them. A person whose only manager is deactivated, or who reports in a circle, is not: that is a gap.
+ */
+export function topOfLine(people: Iterable<string>, reporting: ReturnType<typeof reportingOf>): Set<string> {
+  const ids = [...people],
+    reportedTo = new Set(ids.flatMap(id => reporting(id).managers));
+  return new Set(ids.filter(id => reportedTo.has(id) && reporting(id).gap === 'none'));
+}
+/** The placements and named managers of one active person, scoped by the store to the reader's organisation. */
+export type ReportingPerson = {
+  id: string;
+  homeUnitId: string | null;
+  unitIds: string[];
+  jobs: Array<{ unitId: string; managerId: string }>;
+};
+
+export const hasDirectoryPage = (userName: string | null) => !!userName && [...userName].length <= ENTITY_KEY_MAX;
+
+/**
+ * The links between units that the employments make: from the unit of a job to the home placement of the manager it
+ * names (D147, D149). A manager placed on the job's own unit is reported to inside it, wherever their home placement
+ * is: somebody whose first employment is elsewhere leads the people beside them, not a second unit's.
+ */
+export function reportingBetweenUnits(people: readonly ReportingPerson[]): OrganisationReporting {
+  const placements = new Map(people.map(p => [p.id, new Set(p.unitIds)]));
+  // A home placement is one of the person's own placements, so a manager whose home is the job's unit is placed on it.
+  const homes = new Map(
+    people.map(p => [p.id, p.homeUnitId && p.unitIds.includes(p.homeUnitId) ? p.homeUnitId : null]),
+  );
+  const reporting = reportingOf(
+    new Set(homes.keys()),
+    people.flatMap(p => p.jobs.map(job => ({ personId: p.id, managerId: job.managerId }))),
+  );
+  const units = new Map<string, Set<string>>();
+  for (const person of people) {
+    for (const unitId of person.unitIds) if (!units.has(unitId)) units.set(unitId, new Set());
+    const managers = new Set(reporting(person.id).managers);
+    for (const { unitId, managerId } of person.jobs) {
+      if (!managers.has(managerId) || !person.unitIds.includes(unitId)) continue;
+      if (placements.get(managerId)?.has(unitId)) continue;
+      const managerUnitId = homes.get(managerId);
+      if (managerUnitId) units.get(unitId)!.add(managerUnitId);
+    }
+  }
+  return {
+    units: [...units]
+      .sort(([a], [b]) => byUnitId(a, b))
+      .map(([unitId, managerUnitIds]) => ({ unitId, managerUnitIds: [...managerUnitIds].sort(byUnitId) })),
+  };
+}
+
+/**
  * The tree an administrator reads. A unit people are assigned to without a `unit:` group is drawn as a root that was
  * not pushed, named as the unit table knows it; a parent that names no node is read as no parent, so every node is
  * drawn. Deactivated people are left out of every count. `named` is who the
@@ -430,17 +486,29 @@ export function organisationOf(
     return parent && parent !== id && nodes.has(parent) ? parent : null;
   };
   const managers = new Map<string, OrganisationUnit['managers']>(),
-    placed = new Map<string, number>();
+    placed = new Map<string, number>(),
+    homes = new Map<string, string>();
+  // D149: the unit a person acts as, where it is one they belong to.
+  for (const p of active)
+    if (p.belongs && p.unitId !== null && p.unitId === p.homeUnitId) homes.set(p.personId, p.unitId);
   // D149: who leads a unit and who belongs to it are counted apart. Someone who leads a unit they are employed
-  // elsewhere than is its manager and is counted where they belong.
+  // elsewhere than is its manager and is counted where they belong, and the unit's card says where that is.
   for (const p of active) {
     if (p.unitId === null) continue;
     if (p.belongs) placed.set(p.unitId, (placed.get(p.unitId) ?? 0) + 1);
-    if (leadsUnit(p))
+    if (leadsUnit(p)) {
+      const home = p.belongs ? undefined : homes.get(p.personId);
       managers.set(p.unitId, [
         ...(managers.get(p.unitId) ?? []),
-        { id: p.personId, name: p.name, ...(p.hasPhoto && { hasPhoto: true }), ...(p.title && { title: p.title }) },
+        {
+          id: p.personId,
+          name: p.name,
+          ...(p.hasPhoto && { hasPhoto: true }),
+          ...(p.title && { title: p.title }),
+          ...(home && { home: { unitId: home, unitLabel: nodes.get(home)?.label ?? home } }),
+        },
       ]);
+    }
   }
   // Each placement counts on its unit and on every unit above it, a person once however many units of the branch they
   // are on; `seen` ends the walk if a stored chain were ever a cycle.
@@ -453,12 +521,22 @@ export function organisationOf(
     }
   }
   // D147: who reports to nobody, of the active people with a unit. Counted on each unit they belong to or lead, as
-  // the unit's list of people shows them, and once for the organisation.
-  const reporting = reportingOf(new Set(active.map(p => p.personId)), named),
+  // the unit's list of people shows them, and once for the organisation. Those at the top of a reporting line are
+  // counted apart: a company's head is no gap in the directory. A head is counted where they belong, and on the
+  // units they lead only when they belong to none: one head leading three units is otherwise read as three heads.
+  const working = new Set(active.map(p => p.personId)),
+    reporting = reportingOf(working, named),
+    heads = topOfLine(working, reporting),
+    employed = new Set(active.filter(p => p.belongs && p.unitId !== null).map(p => p.personId)),
     unmanaged = new Map<string, Set<string>>(),
+    top = new Map<string, Set<string>>(),
     without = new Set<string>();
   for (const p of active) {
     if (p.unitId === null || !reporting(p.personId).gap) continue;
+    if (heads.has(p.personId)) {
+      if (p.belongs || !employed.has(p.personId)) top.set(p.unitId, (top.get(p.unitId) ?? new Set()).add(p.personId));
+      continue;
+    }
     unmanaged.set(p.unitId, (unmanaged.get(p.unitId) ?? new Set()).add(p.personId));
     without.add(p.personId);
   }
@@ -475,6 +553,7 @@ export function organisationOf(
         // The tree passes no line on (D147): a unit is led by its own managers or by nobody.
         line: managers.get(n.id)?.length ? ('own' as const) : ('none' as const),
         unmanaged: unmanaged.get(n.id)?.size ?? 0,
+        top: top.get(n.id)?.size ?? 0,
         pushed: n.pushed,
       }))
       .sort((a, b) => bySwedish(a.unitLabel, b.unitLabel) || a.unitId.localeCompare(b.unitId)),

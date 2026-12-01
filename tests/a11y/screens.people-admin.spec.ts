@@ -20,7 +20,7 @@ test.describe('screens', () => {
       route.fulfill({ path: resolve(import.meta.dirname, '../fixtures/portrait.png') }),
     );
     await page.setViewportSize({ width: 1440, height: 900 });
-    await open(page, '/admin/organisation');
+    await open(page, '/admin/organisation?view=units');
     await page.getByRole('region', { name: 'Organisationsschema' }).waitFor();
     await page.screenshot({ path: out('organisation-overview-1440'), fullPage: true });
     for (const [unit, label, name] of [
@@ -29,7 +29,7 @@ test.describe('screens', () => {
       ['unit-kultur', 'Kultur och fritid', 'organisation-unit-no-manager-1440'],
       ['unit-hemtjanst', 'Hemtjänst', 'organisation-unit-nobody-1440'],
     ] as const) {
-      await open(page, `/admin/organisation?unit=${unit}`);
+      await open(page, `/admin/organisation?view=units&unit=${unit}`);
       await page.getByRole('heading', { level: 1, name: label }).waitFor();
       if (unit === 'unit-skola') {
         const team = page.getByRole('list', { name: 'Medarbetare · Bergsåkers skola' });
@@ -43,10 +43,10 @@ test.describe('screens', () => {
   test('organisation on a phone: the overview and a unit with reports', async ({ page, api }) => {
     api.admin = true;
     await page.setViewportSize({ width: 390, height: 844 });
-    await open(page, '/admin/organisation');
+    await open(page, '/admin/organisation?view=units');
     await page.getByRole('region', { name: 'Organisationsschema' }).waitFor();
     await page.screenshot({ path: out('organisation-overview-390'), fullPage: true });
-    await open(page, '/admin/organisation?unit=unit-grundskola');
+    await open(page, '/admin/organisation?view=units&unit=unit-grundskola');
     await page.getByRole('list', { name: 'Rapporterar till Mattias Eriksson · Grundskola' }).waitFor();
     await settled(page);
     await page.screenshot({ path: out('organisation-unit-390'), fullPage: true });

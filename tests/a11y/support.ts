@@ -16,6 +16,7 @@ import type {
   ExecutionSummary,
   ItemEvent,
   MenuEntry,
+  OrganisationReporting,
   PanelViewSpec,
   Thread,
   SiteHeaderView,
@@ -488,6 +489,7 @@ export class MockApi {
   groupSearchFails = false;
   /** Organisation (D99): the tree the organisation page shows; it shares `usersForbidden`, as the two share a capability. */
   organisation = organisationOverview();
+  organisationReporting: OrganisationReporting = { units: [] };
   /** The people of each unit and who reports to it from below, as the unit's page reads them; a test may add a unit. */
   organisationPeople = { ...organisationPeople };
   organisationReports = { ...organisationReports };
@@ -953,6 +955,55 @@ export class MockApi {
         }),
       );
     }
+    if (path === '/organisation' && request.method() === 'GET') {
+      // As the server answers every reader: the units the directory pushed, and nothing of the administrator's read
+      // (no count of people without a manager, no mark of a unit without a leader or a group).
+      return json({
+        units: this.organisation.units
+          .filter(unit => unit.pushed)
+          .map(({ unitId, unitLabel, parentId, managers, placed, branch }) => ({
+            unitId,
+            unitLabel,
+            parentId,
+            managers,
+            placed,
+            branch,
+          })),
+      });
+    }
+    // Which units report into which, for every reader (D158): the units the directory pushed, and no other.
+    if (path === '/organisation/reporting' && request.method() === 'GET') {
+      const pushed = new Set(this.organisation.units.filter(unit => unit.pushed).map(unit => unit.unitId));
+      return json({
+        units: this.organisationReporting.units
+          .filter(unit => pushed.has(unit.unitId))
+          .map(unit => ({ ...unit, managerUnitIds: unit.managerUnitIds.filter(id => pushed.has(id)) })),
+      });
+    }
+    const directoryUnit = /^\/organisation\/units\/([^/]+)$/.exec(path);
+    if (directoryUnit && request.method() === 'GET') {
+      const unitId = decodeURIComponent(directoryUnit[1]!);
+      const unit = this.organisation.units.find(unit => unit.pushed && unit.unitId === unitId);
+      if (!unit) return route.fulfill({ status: 400, json: { error: 'Enheten finns inte.', code: 'invalid' } });
+      return json({
+        unitId,
+        unitLabel: unit.unitLabel,
+        people: (this.organisationPeople[unitId] ?? [])
+          .filter(person => person.enabled)
+          // Whom each reports to and who is at the top of a line, as every reader is told; never why to nobody.
+          .map(({ id, name, role, userName, hasPhoto, elsewhere, title, managers, top }) => ({
+            id,
+            name,
+            role,
+            opens: !!userName,
+            hasPhoto,
+            elsewhere,
+            title,
+            managers: managers ?? [],
+            top,
+          })),
+      });
+    }
     if (path === '/auth/session') {
       if (this.sessionDelay) await new Promise(resolve => setTimeout(resolve, this.sessionDelay));
       return this.signedIn
@@ -1124,6 +1175,10 @@ export class MockApi {
           : this.organisationFails
             ? route.fulfill({ status: 503, json: { error: 'Något gick fel. Försök igen.' } })
             : json(this.organisation);
+      if (path === '/admin/organisation/reporting' && method === 'GET')
+        return this.usersForbidden
+          ? route.fulfill({ status: 403, json: { error: 'Du saknar behörighet för åtgärden.', code: 'denied' } })
+          : json(this.organisationReporting);
       const unitPeople = /^\/admin\/organisation\/units\/([^/]+)$/.exec(path);
       if (unitPeople && method === 'GET' && this.organisationFails)
         return route.fulfill({ status: 503, json: { error: 'Något gick fel. Försök igen.' } });

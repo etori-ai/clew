@@ -74,14 +74,19 @@ test.describe('Verktyg in the menu', () => {
     await expect(button).toBeFocused();
   });
 
-  test('without a tool there is no Verktyg; the row holds Start, Att göra and Kalender, a manager’s Personal and Läget, and Samtal', async ({
-    page,
-    api: _,
-  }) => {
+  test('the row holds the built-in pages and shows Verktyg only when there are tools', async ({ page, api: _ }) => {
     await open(page, '/');
     const nav = pagesNav(page);
     await expect(nav.getByRole('button', { name: 'Verktyg', exact: true })).toHaveCount(0);
-    await expect(nav.getByRole('link')).toHaveText([/^Start$/, /^Att göra/, 'Kalender', 'Personal', 'Läget', 'Samtal']);
+    await expect(nav.getByRole('link')).toHaveText([
+      /^Start$/,
+      /^Att göra/,
+      'Kalender',
+      'Personal',
+      'Läget',
+      'Organisation',
+      'Samtal',
+    ]);
     await expect(nav.getByRole('link', { name: 'Personal' })).toHaveAttribute('href', '/staff');
     // Läget is the unit the manager follows up, or the list of them when there are several or none is known.
     await expect(nav.getByRole('link', { name: 'Läget' })).toHaveAttribute('href', '/units');
@@ -443,6 +448,7 @@ test.describe('Verktyg on a phone', () => {
       'Kalender',
       'Personal',
       'Läget',
+      'Organisation',
       'Samtal',
       'Telefonbok',
       'Alla verktyg',

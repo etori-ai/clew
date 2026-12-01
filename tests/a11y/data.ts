@@ -2107,8 +2107,9 @@ export const siteHeader = (): SiteHeaderView => ({
  * Administration › Organisation (D99, D147): a tree of four levels as a catalogue pushed it, with what a push can leave
  * wrong: units with people that nobody leads (an administration at the root, a school under a led unit), an area nobody
  * is placed on or leads, a unit nobody is placed on, a unit people are on that no unit group names, two people placed
- * on no unit, and five people who report to nobody: two of Hagaskolan's three, both of Kultur och fritid's, and the
- * manager at the top, whom no directory gives a manager.
+ * on no unit, and four people who report to nobody: two of Hagaskolan's three and both of Kultur och fritid's. The
+ * manager at the top, whom no directory gives a manager and whom others report to, is counted as that (`top`) and is
+ * not among them.
  */
 export const organisationOverview = (): OrganisationOverview => {
   const unit = (
@@ -2120,6 +2121,7 @@ export const organisationOverview = (): OrganisationOverview => {
     branch: number,
     unmanaged = 0,
     pushed = true,
+    top = 0,
   ) => ({
     unitId,
     unitLabel,
@@ -2130,6 +2132,7 @@ export const organisationOverview = (): OrganisationOverview => {
     // A unit is led by its own managers or by nobody (D147): the tree passes no line on.
     line: managers.length ? ('own' as const) : ('none' as const),
     unmanaged,
+    top,
     pushed,
   });
   return {
@@ -2141,13 +2144,13 @@ export const organisationOverview = (): OrganisationOverview => {
       unit('unit-hagaskolan', 'Hagaskolan', 'unit-grundskola', [], 3, 3, 2),
       unit('unit-hemtjanst', 'Hemtjänst', 'unit-omsorg', [], 0, 4),
       unit('unit-omsorg-centrum', 'Hemtjänst Centrum', 'unit-hemtjanst', ['Sara Pettersson'], 4, 4),
-      unit('unit-kommun', 'Kommunen', null, ['Yusuf Lundgren'], 1, 15, 1),
+      unit('unit-kommun', 'Kommunen', null, ['Yusuf Lundgren'], 1, 15, 0, true, 1),
       unit('unit-kultur', 'Kultur och fritid', null, [], 2, 2, 2),
       unit('unit-okand', 'unit-okand', null, ['Nils Öberg'], 1, 1, 0, false),
       unit('unit-omsorg', 'Vård och omsorg', 'unit-kommun', ['Amir Sjöberg'], 1, 5),
     ],
     unplaced: 2,
-    unmanaged: 5,
+    unmanaged: 4,
   };
 };
 /**

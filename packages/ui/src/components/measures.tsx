@@ -12,6 +12,11 @@ import { useMediaQuery } from '@astryxdesign/core/hooks';
 export const SECTION_GAP = 6;
 /** Between cards that stand together: a board's blocks and its columns, and key figures in their row. 20 px. */
 export const CARD_GAP = 5;
+/**
+ * A card's content from the card's sides, its foot and, where the card has no heading, its top: 24 px, as `BoardCard`
+ * insets what stands under its heading. A register's table stands inside it, never flush to the card's edge.
+ */
+export const CARD_INSET = 6;
 /** How many key figures stand in a row at most, as the reference's row holds four. */
 export const FIGURES_IN_A_ROW = 4;
 

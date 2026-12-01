@@ -521,8 +521,24 @@ export function scimStoreContract(name: string, make: () => Promise<ScimStoreHar
           [p + '-u2']: [{ ...person, role: 'employee', belongs: true }],
         });
         expect((await tx.placements(p + '-org')).filter(row => row.personId === a)).toEqual([
-          { personId: a, name: 'Name ' + a, enabled: true, unitId: p + '-u1', role: 'manager', belongs: false },
-          { personId: a, name: 'Name ' + a, enabled: true, unitId: p + '-u2', role: 'employee', belongs: true },
+          {
+            personId: a,
+            name: 'Name ' + a,
+            enabled: true,
+            unitId: p + '-u1',
+            role: 'manager',
+            belongs: false,
+            homeUnitId: null,
+          },
+          {
+            personId: a,
+            name: 'Name ' + a,
+            enabled: true,
+            unitId: p + '-u2',
+            role: 'employee',
+            belongs: true,
+            homeUnitId: null,
+          },
         ]);
         // Written over what was held: nothing is left of either list.
         await tx.replaceUnits(a, { belongs: [], leads: [] });
@@ -608,6 +624,34 @@ export function scimStoreContract(name: string, make: () => Promise<ScimStoreHar
         expect(await tx.managersNamed(p + '-org', [boss])).toEqual([]);
         // No ids is nobody, not everybody: a caller hands over the managers it found, and may have found none.
         expect(await tx.managersNamed(p + '-org', [])).toEqual([]);
+        // D158: the active people of one organisation as the reporting between units reads them, in no order: the
+        // unit each acts as, from the grant, the units they belong to and not the ones they only lead, and an entry
+        // for every employment that names a manager, with its unit, the one that names nobody left out. A deactivated
+        // person is not among them, and neither is another organisation's.
+        const read = async (organisationId: string) =>
+          (await tx.reportingPeople(organisationId))
+            .map(person => ({
+              ...person,
+              unitIds: [...person.unitIds].sort(),
+              jobs: person.jobs.map(job => job.unitId + '>' + job.managerId).sort(),
+            }))
+            .sort((x, y) => (x.id < y.id ? -1 : 1));
+        const home = (await tx.placements(p + '-org')).find(row => row.personId === a)!.homeUnitId;
+        await tx.replaceUnits(a, { belongs: [p + '-u2'], leads: [p + '-u1'] });
+        expect((await read(p + '-org')).filter(person => [a, boss, off].includes(person.id))).toEqual([
+          {
+            id: a,
+            homeUnitId: home,
+            unitIds: [p + '-u2'],
+            jobs: ['depot>' + boss, 'school>' + boss, 'school>' + boss],
+          },
+          { id: boss, homeUnitId: null, unitIds: [], jobs: [] },
+        ]);
+        expect(await read(p + '-elsewhere')).toEqual([
+          { id: other, homeUnitId: null, unitIds: [], jobs: ['office>' + boss] },
+        ]);
+        expect(await tx.reportingPeople(p + '-nobody')).toEqual([]);
+        await tx.replaceUnits(a, { belongs: [p + '-u1'], leads: [p + '-u1'] });
         // By person and then by manager, each compared character by character (an upper-case letter before a lower-case
         // one), whatever order the employments stand in. A deactivated manager is among them, as stored.
         const upper = p + '-Zed';
@@ -873,10 +917,34 @@ export function scimStoreContract(name: string, make: () => Promise<ScimStoreHar
           [b, 'employee', false],
         ]);
         expect(await tx.placements(org)).toEqual([
-          { personId: a, name: 'Name ' + a, enabled: true, unitId: leaf, role: 'employee', belongs: true },
-          { personId: a, name: 'Name ' + a, enabled: true, unitId: mid, role: 'manager', belongs: true },
-          { personId: b, name: 'Name ' + b, enabled: false, unitId: leaf, role: 'employee', belongs: true },
-          { personId: c, name: 'Name ' + c, enabled: true, unitId: null, role: null, belongs: false },
+          {
+            personId: a,
+            name: 'Name ' + a,
+            enabled: true,
+            unitId: leaf,
+            role: 'employee',
+            belongs: true,
+            homeUnitId: null,
+          },
+          {
+            personId: a,
+            name: 'Name ' + a,
+            enabled: true,
+            unitId: mid,
+            role: 'manager',
+            belongs: true,
+            homeUnitId: null,
+          },
+          {
+            personId: b,
+            name: 'Name ' + b,
+            enabled: false,
+            unitId: leaf,
+            role: 'employee',
+            belongs: true,
+            homeUnitId: null,
+          },
+          { personId: c, name: 'Name ' + c, enabled: true, unitId: null, role: null, belongs: false, homeUnitId: null },
         ]);
         // A move is the parent on the group, and a root is no parent.
         await tx.updateGroup(p + '-g-' + leaf, { parentUnitId: root, updatedAt: '2026-11-09T07:00:00.000Z' });
@@ -960,6 +1028,23 @@ export function scimStoreContract(name: string, make: () => Promise<ScimStoreHar
       await h.bind(anna);
       await h.store.transaction(async tx => {
         const every = { startIndex: 1, count: 100 };
+        // The unit a person acts as rides on each of their placements, from the grant (D149); a person with no grant
+        // has none.
+        const homes = (await tx.placements(org)).map(row => [row.personId, row.unitId, row.homeUnitId]);
+        expect(homes.filter(([id]) => id === anna)).toEqual([
+          [anna, u1, u1],
+          [anna, u2, u1],
+        ]);
+        expect(homes.filter(([id]) => id === ake)).toEqual([[ake, u2, u2]]);
+        expect(homes.filter(([id]) => id === orjan)).toEqual([[orjan, null, null]]);
+        // The reporting between units reads the same home, of the active people only (D158).
+        const acting = new Map((await tx.reportingPeople(org)).map(person => [person.id, person.homeUnitId]));
+        expect([...acting].sort(([x], [y]) => (x < y ? -1 : 1))).toEqual([
+          [ake, u2],
+          [anna, u1],
+          [orjan, null],
+          [zara, u2],
+        ]);
         const found = async (search: Parameters<typeof tx.searchUsers>[1], organisationId = org) =>
           (await tx.searchUsers(organisationId, search, every)).rows.map(r => r.id);
         // By name as Swedish orders it: å and ö after z. Within the organisation only.

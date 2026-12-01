@@ -56,7 +56,7 @@ import { Type, type Static } from 'typebox';
 import { executions } from '../composition/executions';
 import { linkedAccounts } from '../composition/linked-accounts';
 import { linkedAccountRoutes } from './linked-accounts';
-import { withFollowedUnits } from '../composition/people';
+import { organisation, withFollowedUnits } from '../composition/people';
 import { jobs } from '../composition/jobs-across-systems';
 import { FactEnvelopeSchema, StepDraftSchema, type FactEnvelope } from '@clew/connectors/protocol';
 import { changesFor } from '../composition/changes';
@@ -185,6 +185,11 @@ async function body<T>(request: Request, validate: (value: unknown) => value is 
 
 export const api = new Hono<Env>();
 api.use('*', protectedRoute());
+api.get('/organisation', async c => c.json(await organisation.directoryOverview(c.get('session').context)));
+api.get('/organisation/reporting', async c => c.json(await organisation.directoryReporting(c.get('session').context)));
+api.get('/organisation/units/:id', async c =>
+  c.json(await organisation.directoryUnit(c.get('session').context, c.req.param('id'))),
+);
 api.use('*', async (_c, next) => {
   await refreshConnectors();
   await next();

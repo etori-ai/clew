@@ -228,7 +228,7 @@ that authority's certificate. Certificate checking is never turned off.
 | `POB_LIST_LIMIT` | The most agreements one person's list holds. Default 200 |
 | `POB_UNIT_LIST_LIMIT` | The most agreements one cost centre holds. Default 700; more needs a longer `POB_TIMEOUT_MS` than Clew waits |
 | `SERVICEDESK_UNIT_ACCOUNTS`, or `SERVICEDESK_UNIT_ACCOUNTS_FILE` | A JSON object, or a file with one: a unit's id to the list of its cost centres' responsibility numbers, digits only (`{"unit-skola":["90010100"]}`). Without it "IT-kostnader" answers that the unit has no cost centre |
-| `POB_TIMEOUT_MS` | How long one call to POB may take. Default 10000. A POB that does not answer is then left alone for 15 seconds, twice as long each time up to two minutes, and the connector's log says so |
+| `POB_TIMEOUT_MS` | How long one call to POB may take. Default 30000, longer than a page waits: a read the page gave up on goes on and is kept for the next time it is asked. A POB that has not answered by then is left alone for 15 seconds; one that cannot be reached at all for 15 seconds, twice as long each time up to two minutes. The connector's log says which |
 | `POB_IN_FLIGHT` | How many calls to POB may run at once. Default 1; the rest wait, and more than twelve waiting is an outage at once |
 | `POB_TRACE` | `true` logs every call to POB: its path, how many rows and how long. Never a value |
 | `SERVICEDESK_UNIT_ORGANISATIONS`, or `SERVICEDESK_UNIT_ORGANISATIONS_FILE` | A JSON object, or a file with one: a unit's id to the numbers of the organisations POB has its people in (`{"unit-skola":["840"]}`). Without it nobody is marked as belonging to another unit |

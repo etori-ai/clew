@@ -16,12 +16,12 @@ if (pob) {
     ...pob,
     log: message => console.warn(`${new Date().toISOString()} servicedesk connector: ${message}`),
   });
-  // POB is asked once before anyone opens a page: a wrong address or a refused key is found here.
-  try {
-    await api.check();
-  } catch {
-    console.warn('servicedesk connector: POB did not answer the start check, or refused the credential.');
-  }
+  // POB is asked once when the connector starts, before anyone opens a page: a wrong address or a refused key is
+  // found here, in the log. The connector does not wait for the answer before it listens: a call may take as long as
+  // `POB_TIMEOUT_MS`, and a POB that is slow to answer would keep the connector from answering Clew at all.
+  api
+    .check()
+    .catch(() => console.warn('servicedesk connector: POB did not answer the start check, or refused the credential.'));
   desk = pobDesk({ api, unitAccounts, unitOrganisations, orders: pob.orders });
 }
 // The fixture keeps its records in SQLite; a real desk keeps its own, and nothing of it is stored here.

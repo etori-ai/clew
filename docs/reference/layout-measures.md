@@ -42,6 +42,7 @@ Spacing is written in Astryx's steps (`gap={6}` is 24 px).
 | A list beside its reading pane | No card and no inset of its own: the frame's card and inset are its | `BoardCard` (`bare`) |
 | A row that needs the person | The ground's colour, 6 px corners, a 4 px edge in its status colour, 12 px inset, 8 px between rows | `StatusRow`, `theme.ts` |
 | Register table | 65 px rows (Astryx `Table` `density="spacious"`), 40 px portrait or initials on the identity colour | `registerTable` in `measures.tsx`, `PersonAvatar` in `person-avatar.tsx`, `theme.ts` |
+| A source's table on a page of its own | The register's measure: a declared view's rows on their own page, and a record's rows on the record's page. The table stands inside its card's inset (24 px, `CARD_INSET`) and its column headings are small capitals, as every register's are. A value beside a name stands under it, on a line of its own, and a number ends its cell with what is beside it under it. Under a section, in the panel and under an answer the table stays compact (30 px rows), with a value beside a name on the name's line | `Rows` and `Cell` in `apps/web/src/components/views/view.tsx` (`carded`), `CARD_INSET` in `measures.tsx` |
 | Badge | 6 px corners, bold in the heading face, a tint with its colour's own words | `theme.ts` |
 | Button | 8 px corners, bold in the heading face; the assistant's is a pill | `theme.ts` |
 | The ask pill | 62 px high, a 36 px round mark, the button inside it | `start.tsx`, `theme.ts` |
@@ -65,6 +66,7 @@ Spacing is written in Astryx's steps (`gap={6}` is 24 px).
 
 ## Open
 
-A person's page, a unit's page, a tool's page and the administration have not been compared with the prototype; they
-still stand in the frame's card. The field in the ask pill is 14 px where the prototype's is 18. Personal's column
+A person's page, a unit's page and the administration have not been compared with the prototype; they still stand in
+the frame's card. A tool's page has had its table compared with the prototype's tables as they are written
+(`packages/modules/it-tjanster` there), not in the running prototype: what differs is in D130. The field in the ask pill is 14 px where the prototype's is 18. Personal's column
 headings are two lines (the label and its source), so its table's head is 60 px where the prototype's is 32.

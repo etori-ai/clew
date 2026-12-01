@@ -680,9 +680,11 @@ describe('a manager works with their direct reports (D147)', () => {
     };
     const linesOf = async (unitId: string) => (await tree.unit(admin, unitId)).people.map(lineOf);
     const fromElsewhere = async (unitId: string) => (await tree.unit(admin, unitId)).reports.map(q => q.name);
-    // As pushed, one person reports to nobody: Karin, whom nobody is above and whose employments name nobody. Ulla and
-    // Uno, employed on the unit they lead, report to David from outside the unit he leads.
-    expect(await unmanaged()).toEqual({ all: 1, units: { ksk: 1 } });
+    // As pushed, nobody is counted as reporting to nobody: Karin, whom nobody is above and whose employments name
+    // nobody, is at the top of the line, since others report to her. Ulla and Uno, employed on the unit they lead,
+    // report to David from outside the unit he leads.
+    expect(await unmanaged()).toEqual({ all: 0, units: {} });
+    expect((await tree.overview(admin)).units.filter(u => u.top).map(u => [u.unitId, u.top])).toEqual([['ksk', 1]]);
     expect(await fromElsewhere('it')).toEqual(['Ulla', 'Uno']);
     // The directory deactivates David; his memberships stay, and so do the employments that name him.
     await h.scim.deleteUser(h.p, h.id('david'));
@@ -695,15 +697,16 @@ describe('a manager works with their direct reports (D147)', () => {
     // Meanwhile the three report to nobody: a guessed manager would be the wrong person with access.
     for (const name of ['ida', 'ulla', 'uno']) expect((await h.staff.reach(h.persona(name))).above).toEqual([]);
     // Administration › Organisation is where that shows (D147). Nobody leads IT, and no unit above lends it a line: D99
-    // read IT's line as that of the nearest led unit above. The three are counted on the units they are placed on,
-    // beside Karin.
+    // read IT's line as that of the nearest led unit above. The three are counted on the units they are placed on.
+    // Ulla and Uno are counted though Max and Mia report to them: a deactivated manager is a gap, and only somebody
+    // whose employments name nobody is at the top of a line, as Karin is.
     expect((await tree.overview(admin)).units.find(u => u.unitId === 'it')).toMatchObject({
       managers: [],
       placed: 1,
       line: 'none',
       unmanaged: 1,
     });
-    expect(await unmanaged()).toEqual({ all: 4, units: { it: 1, ksk: 1, utv: 2 } });
+    expect(await unmanaged()).toEqual({ all: 3, units: { it: 1, utv: 2 } });
     // Each is said to name only somebody deactivated. David is listed as deactivated and given no reason of his own.
     expect(await linesOf('it')).toEqual([
       { name: 'David', managers: ['Karin'] },
@@ -725,7 +728,7 @@ describe('a manager works with their direct reports (D147)', () => {
     ]);
     expect((await h.staff.reach(h.persona('ida'))).above).toEqual([h.id('karin')]);
     // Ida is no longer counted. Ulla and Uno, whom the directory has not come to yet, still are.
-    expect(await unmanaged()).toEqual({ all: 3, units: { ksk: 1, utv: 2 } });
+    expect(await unmanaged()).toEqual({ all: 2, units: { utv: 2 } });
     expect(await linesOf('it')).toEqual([
       { name: 'David', managers: ['Karin'] },
       { name: 'Ida', managers: ['Karin'] },
@@ -838,6 +841,43 @@ describe('Administration › Organisation (D99, D147)', () => {
     await h.employ('ida', 'it', 'david');
     return { ...h, organisation: organisationUsecases({ store: h.store }) };
   }
+  test('reporting links the job’s unit to its manager’s home placement and merges repeated links', async () => {
+    const h = await organisation();
+    await h.employments('karin', [['ksk'], ['arkiv']]);
+    await h.employments('ida', [
+      ['it', 'karin'], // Same link as David's job.
+      ['it', 'david'], // Both work on IT.
+      ['fritid', 'david'], // Only this job links to IT.
+      ['it', 'gone'], // Inactive manager.
+      ['it', 'nils'], // Only leads a unit, with no placement of his own.
+    ]);
+    await h.employ('hanna', 'fritid', 'stina');
+    await h.employ('stina', 'ksk', 'hanna'); // Reciprocal naming, excluded by D147.
+    const { units } = await h.organisation.reporting(h.persona('karin', ['admin.users']));
+    // Every unit someone is placed on is listed, and the cards name who leads it from the overview, so no people.
+    expect(units).toEqual([
+      { unitId: 'arkiv', managerUnitIds: [] },
+      { unitId: 'fritid', managerUnitIds: ['it'] },
+      { unitId: 'it', managerUnitIds: ['ksk'] },
+      { unitId: 'ksk', managerUnitIds: [] },
+    ]);
+  });
+  test('reporting keeps a manager placed on the job’s unit inside it, though their home placement is elsewhere', async () => {
+    const h = await organisation();
+    await h.employments('karin', [['ksk']]);
+    // David's first employment is on Kultur och fritid, so that is his home placement; his second is on IT, where Ida
+    // names him.
+    await h.employments('david', [['fritid'], ['it', 'karin']]);
+    await h.employ('hanna', 'fritid', 'david'); // Beside him on his home placement.
+    await h.employ('stina', 'ksk', 'david'); // He is not placed on her unit, so his home placement is where it leads.
+    const { units } = await h.organisation.reporting(h.persona('karin', ['admin.users']));
+    // IT reports to Karin's unit through David's job there, and not to the unit of his first employment.
+    expect(units).toEqual([
+      { unitId: 'fritid', managerUnitIds: [] },
+      { unitId: 'it', managerUnitIds: ['ksk'] },
+      { unitId: 'ksk', managerUnitIds: ['fritid'] },
+    ]);
+  });
   test('the tree and the unit show employment titles in source order, with the core title as a fallback', async () => {
     const h = await organisation();
     await h.scim.patchUser(
@@ -903,8 +943,10 @@ describe('Administration › Organisation (D99, D147)', () => {
       placed: 1,
       branch: 3,
       line: 'own',
-      // Karin herself: nobody is above her, and no employment of hers names anybody. Stina names her.
-      unmanaged: 1,
+      // Karin herself: nobody is above her, and no employment of hers names anybody. Stina names her, so she is at the
+      // top of a reporting line and no gap in the directory.
+      unmanaged: 0,
+      top: 1,
       pushed: true,
     });
     // Nobody leads it and nobody is placed on it, yet it is a node; a deactivated person is counted nowhere. The unit
@@ -930,8 +972,9 @@ describe('Administration › Organisation (D99, D147)', () => {
       unmanaged: 1,
       pushed: false,
     });
-    // Karin, Hanna and Nils.
-    expect(view.unmanaged).toBe(3);
+    // Hanna and Nils, whom nobody reports to. Karin is at the top and not among them.
+    expect(view.unmanaged).toBe(2);
+    expect(view.units.filter(u => u.top).map(u => u.unitId)).toEqual(['ksk']);
   });
   test('a person who is active and placed nowhere is counted as that alone, and the people of a unit are read on their own, each with the managers their employments name', async () => {
     const h = await organisation();
@@ -939,7 +982,7 @@ describe('Administration › Organisation (D99, D147)', () => {
     const admin = h.persona('karin', ['admin.users']);
     // Ny names no manager either, and is not among those who report to nobody: that count is of people placed on a
     // unit, and what Ny lacks first is a place.
-    expect(await h.organisation.overview(admin)).toMatchObject({ unplaced: 1, unmanaged: 3 });
+    expect(await h.organisation.overview(admin)).toMatchObject({ unplaced: 1, unmanaged: 2 });
     expect(await h.organisation.unit(admin, 'it')).toEqual({
       unitId: 'it',
       unitLabel: 'Digitalisering och IT',
@@ -1040,13 +1083,25 @@ describe('Administration › Organisation (D99, D147)', () => {
       { id: h.id('åke'), name: 'Åke' },
       { id: h.id('ärla'), name: 'Ärla' },
     ]);
-    // The tree counts the same people on the unit, Bo, Cia, Dan, Eva and Rut. Six active people belong to it: Rut
-    // leads it and is of no unit, and is listed as its manager.
+    // Rut names nobody and Anna reports to her: she is at the top of a reporting line. Bo names nobody and nobody
+    // reports to him, and a deactivated manager or a circle is a gap whoever reports to the person.
+    expect(people.filter(q => q.top).map(q => q.name)).toEqual(['Rut']);
+    // The tree counts the same people on the unit: Bo, Cia, Dan and Eva report to nobody, and Rut is at the top. Six
+    // active people belong to it: Rut leads it and is of no unit, and is listed as its manager.
     const view = await organisation.overview(admin);
-    expect(view.units.find(u => u.unitId === 'skola')).toMatchObject({ placed: 6, unmanaged: 5 });
+    expect(view.units.find(u => u.unitId === 'skola')).toMatchObject({ placed: 6, unmanaged: 4, top: 1 });
     expect(people.filter(q => q.elsewhere).map(q => q.name)).toEqual(['Rut']);
-    // With Ärla and Åke on the other unit, whose employments name nobody.
-    expect(view.unmanaged).toBe(7);
+    // With Ärla and Åke on the other unit, whose employments name nobody: Fia reports to both, so they are at the top
+    // of her line and not among the four.
+    expect(view.unmanaged).toBe(4);
+    expect(view.units.find(u => u.unitId === 'kansli')).toMatchObject({ unmanaged: 0, top: 2 });
+    // A head is counted once, where they belong: with an employment on Kansliet, Rut is counted there and no longer on
+    // the school she leads, whose own page still says it on her card.
+    await h.employments('rut', [['kansli']]);
+    const employed = await organisation.overview(admin);
+    expect(employed.units.find(u => u.unitId === 'skola')).toMatchObject({ unmanaged: 4, top: 0 });
+    expect(employed.units.find(u => u.unitId === 'kansli')).toMatchObject({ unmanaged: 0, top: 3 });
+    expect((await organisation.unit(admin, 'skola')).people.filter(q => q.top).map(q => q.name)).toEqual(['Rut']);
   });
   test('who reports to the leaders of a unit from elsewhere is read from the employments that name them, each person once, under the units they lead or else the units of those employments, and never from the tree (D147)', async () => {
     /**
@@ -1233,6 +1288,81 @@ describe('Administration › Organisation (D99, D147)', () => {
       ]);
     }
   });
+  test('every reader of the organisation reads which units report into which and whom the people of a unit report to, without the administrator’s reasons and without a unit the directory did not push (D158)', async () => {
+    const h = await organisation();
+    const reader = h.persona('ida'),
+      admin = h.persona('karin', ['admin.users']);
+    // Karin is employed on the unit she leads, so those who name her report into it.
+    await h.employments('karin', [['ksk']]);
+    // With every placed-on unit pushed, the links are the ones the administrator reads.
+    expect(await h.organisation.directoryReporting(reader)).toEqual({
+      units: [
+        { unitId: 'fritid', managerUnitIds: [] },
+        { unitId: 'it', managerUnitIds: ['ksk'] },
+        { unitId: 'ksk', managerUnitIds: [] },
+      ],
+    });
+    expect(await h.organisation.reporting(admin)).toEqual(await h.organisation.directoryReporting(reader));
+    // The people of a unit say whom they report to, as their own pages do (D155), and who is at the top of a line.
+    // Nothing says why somebody reports to nobody, and nothing but the name and the title is told of anybody.
+    const pick = (people: Awaited<ReturnType<typeof h.organisation.directoryUnit>>['people']) =>
+      people.map(({ name, role, managers, top }) => ({ name, role, managers: managers.map(m => m.name), top }));
+    expect(pick((await h.organisation.directoryUnit(reader, 'it')).people)).toEqual([
+      { name: 'David', role: 'manager', managers: ['Karin'], top: undefined },
+      { name: 'Ida', role: 'employee', managers: ['David'], top: undefined },
+    ]);
+    expect(pick((await h.organisation.directoryUnit(reader, 'ksk')).people)).toEqual([
+      { name: 'Karin', role: 'manager', managers: [], top: true },
+      { name: 'Stina', role: 'employee', managers: ['Karin'], top: undefined },
+    ]);
+    for (const unitId of ['it', 'ksk', 'fritid'])
+      for (const person of (await h.organisation.directoryUnit(reader, unitId)).people)
+        expect(
+          Object.keys(person).filter(key => ['gap', 'circle', 'email', 'userName', 'enabled'].includes(key)),
+        ).toEqual([]);
+    // A placement on a unit no unit group was pushed for, as a row written before the directory refused one may
+    // hold: Nils is on the unit he leads and names Karin, and Ida's second employment names him. The administrator
+    // reads the unit and the link to it; another reader is told of neither.
+    const nils = h.id('nils');
+    h.store.state.assignments.set(nils, ['okand']);
+    h.store.state.users.set(nils, {
+      ...h.store.state.users.get(nils)!,
+      employments: [{ unitId: 'okand', managerId: h.id('karin') }],
+    });
+    await h.employments('ida', [
+      ['it', 'david'],
+      ['it', 'nils'],
+    ]);
+    const all = (await h.organisation.reporting(admin)).units,
+      told = (await h.organisation.directoryReporting(reader)).units;
+    expect(all.find(unit => unit.unitId === 'okand')).toEqual({ unitId: 'okand', managerUnitIds: ['ksk'] });
+    expect(all.find(unit => unit.unitId === 'it')).toEqual({ unitId: 'it', managerUnitIds: ['ksk', 'okand'] });
+    expect(told.map(unit => unit.unitId)).toEqual(['fritid', 'it', 'ksk']);
+    expect(told.find(unit => unit.unitId === 'it')).toEqual({ unitId: 'it', managerUnitIds: ['ksk'] });
+    // A reader of another organisation is told of no unit of this one.
+    expect(await h.organisation.directoryReporting(h.persona('ida', [], 'timra'))).toEqual({ units: [] });
+    // The units every reader lists are the pushed ones, with who leads each and none of the administrator's counts.
+    // Where a leader is employed is said by a pushed unit's name only: David leads Kultur och fritid from IT, and
+    // Nils leads it from the unit nobody pushed, which the administrator reads and no other reader is told.
+    await h.managers('fritid', ['david', 'nils']);
+    h.store.state.assignments.set(nils, ['okand']);
+    h.store.state.grants.set(nils, { ...h.store.state.grants.get(nils)!, unitId: 'okand', unitLabel: 'okand' });
+    const homes = (units: Array<{ unitId: string; managers: Array<{ name: string; home?: { unitId: string } }> }>) =>
+      units.find(unit => unit.unitId === 'fritid')!.managers.map(manager => [manager.name, manager.home?.unitId]);
+    expect(homes((await h.organisation.overview(admin)).units)).toEqual([
+      ['David', 'it'],
+      ['Nils', 'okand'],
+    ]);
+    const listed = (await h.organisation.directoryOverview(reader)).units;
+    expect(homes(listed)).toEqual([
+      ['David', 'it'],
+      ['Nils', undefined],
+    ]);
+    expect(listed.map(unit => unit.unitId).sort()).toEqual(['arkiv', 'avd', 'fritid', 'it', 'ksk']);
+    for (const unit of listed)
+      expect(Object.keys(unit).sort()).toEqual(['branch', 'managers', 'parentId', 'placed', 'unitId', 'unitLabel']);
+    expect(await h.organisation.directoryOverview(h.persona('ida', [], 'timra'))).toEqual({ units: [] });
+  });
   test('only an administrator of users reads it, and a unit of another organisation does not exist', async () => {
     const h = await organisation();
     await expect(h.organisation.overview(h.persona('karin'))).rejects.toBeInstanceOf(ForbiddenError);
@@ -1240,8 +1370,14 @@ describe('Administration › Organisation (D99, D147)', () => {
       ForbiddenError,
     );
     await expect(h.organisation.unit(h.persona('karin'), 'it')).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(h.organisation.reporting(h.persona('karin'))).rejects.toBeInstanceOf(ForbiddenError);
+    const directory = await h.organisation.directoryUnit(h.persona('karin'), 'it');
+    expect(directory.people.map(person => person.name)).toEqual(['David', 'Ida']);
+    expect(directory.people.every(person => !('email' in person))).toBe(true);
     const elsewhere = h.persona('karin', ['admin.users'], 'timra');
     expect((await h.organisation.overview(elsewhere)).units).toEqual([]);
+    expect(await h.organisation.reporting(elsewhere)).toEqual({ units: [] });
+    await expect(h.organisation.directoryUnit(elsewhere, 'it')).rejects.toBeInstanceOf(InputError);
     await expect(h.organisation.unit(elsewhere, 'it')).rejects.toBeInstanceOf(InputError);
     await expect(h.organisation.unit(h.persona('karin', ['admin.users']), 'finns-inte')).rejects.toBeInstanceOf(
       InputError,
@@ -1285,12 +1421,54 @@ describe('Administration › Organisation (D99, D147)', () => {
         { id: 'b', label: 'B', parentId: 'a' },
         { id: 'c', label: 'C', parentId: 'missing' },
       ],
-      [{ personId: 'p', name: 'P', enabled: true, unitId: 'a', role: 'employee', belongs: true }],
+      [{ personId: 'p', name: 'P', enabled: true, unitId: 'a', role: 'employee', belongs: true, homeUnitId: null }],
     );
     expect(view.units.map(u => [u.unitId, u.parentId, u.branch, u.line])).toEqual([
       ['a', 'b', 1, 'none'],
       ['b', 'a', 1, 'none'],
       ['c', null, 0, 'none'],
+    ]);
+  });
+  test('a unit led by someone employed on another says where, and of nobody who belongs to it (D149)', () => {
+    const row = (personId: string, unitId: string, role: 'manager' | 'employee', belongs: boolean, home: string) => ({
+      personId,
+      name: personId,
+      enabled: true,
+      unitId,
+      role,
+      belongs,
+      homeUnitId: home,
+    });
+    const view = organisationOf(
+      [
+        { id: 'ledning', label: 'Ledning', parentId: null },
+        { id: 'stab', label: 'Stab', parentId: 'ledning' },
+      ],
+      [
+        // The head is employed on Ledning and leads it, and leads Stab without being of it.
+        row('head', 'ledning', 'manager', true, 'ledning'),
+        row('head', 'stab', 'manager', false, 'ledning'),
+        // Leads Stab and is employed on it.
+        row('deputy', 'stab', 'manager', true, 'stab'),
+        // Leads Ledning from outside, and the unit the grant names is one they do not belong to: nothing is said.
+        row('guest', 'ledning', 'manager', false, 'ledning'),
+      ],
+    );
+    expect(view.units.map(u => [u.unitId, u.managers])).toEqual([
+      [
+        'ledning',
+        [
+          { id: 'guest', name: 'guest' },
+          { id: 'head', name: 'head' },
+        ],
+      ],
+      [
+        'stab',
+        [
+          { id: 'deputy', name: 'deputy' },
+          { id: 'head', name: 'head', home: { unitId: 'ledning', unitLabel: 'Ledning' } },
+        ],
+      ],
     ]);
   });
   test('a person on two units of a branch is counted once in it, and on each unit they are on', () => {
@@ -1301,9 +1479,9 @@ describe('Administration › Organisation (D99, D147)', () => {
         { id: 'b', label: 'B', parentId: 'top' },
       ],
       [
-        { personId: 'p', name: 'P', enabled: true, unitId: 'a', role: 'manager', belongs: true },
-        { personId: 'p', name: 'P', enabled: true, unitId: 'b', role: 'employee', belongs: true },
-        { personId: 'q', name: 'Q', enabled: true, unitId: 'b', role: 'employee', belongs: true },
+        { personId: 'p', name: 'P', enabled: true, unitId: 'a', role: 'manager', belongs: true, homeUnitId: null },
+        { personId: 'p', name: 'P', enabled: true, unitId: 'b', role: 'employee', belongs: true, homeUnitId: null },
+        { personId: 'q', name: 'Q', enabled: true, unitId: 'b', role: 'employee', belongs: true, homeUnitId: null },
       ],
     );
     expect(view.units.map(u => [u.unitId, u.placed, u.branch])).toEqual([
@@ -1355,14 +1533,46 @@ describe('Administration › Organisation (D99, D147)', () => {
         { id: 'b', label: 'B', parentId: 'top' },
       ],
       [
-        { personId: 'boss', name: 'Boss', enabled: true, unitId: 'top', role: 'manager', belongs: true },
-        { personId: 'two', name: 'Two', enabled: true, unitId: 'a', role: 'employee', belongs: true },
-        { personId: 'two', name: 'Two', enabled: true, unitId: 'b', role: 'employee', belongs: true },
-        { personId: 'led', name: 'Led', enabled: true, unitId: 'a', role: 'employee', belongs: true },
-        { personId: 'left', name: 'Left', enabled: true, unitId: 'b', role: 'employee', belongs: true },
-        { personId: 'off', name: 'Off', enabled: false, unitId: 'a', role: 'employee', belongs: true },
-        { personId: 'gone', name: 'Gone', enabled: false, unitId: 'b', role: 'manager', belongs: true },
-        { personId: 'new', name: 'New', enabled: true, unitId: null, role: null, belongs: false },
+        {
+          personId: 'boss',
+          name: 'Boss',
+          enabled: true,
+          unitId: 'top',
+          role: 'manager',
+          belongs: true,
+          homeUnitId: null,
+        },
+        { personId: 'two', name: 'Two', enabled: true, unitId: 'a', role: 'employee', belongs: true, homeUnitId: null },
+        { personId: 'two', name: 'Two', enabled: true, unitId: 'b', role: 'employee', belongs: true, homeUnitId: null },
+        { personId: 'led', name: 'Led', enabled: true, unitId: 'a', role: 'employee', belongs: true, homeUnitId: null },
+        {
+          personId: 'left',
+          name: 'Left',
+          enabled: true,
+          unitId: 'b',
+          role: 'employee',
+          belongs: true,
+          homeUnitId: null,
+        },
+        {
+          personId: 'off',
+          name: 'Off',
+          enabled: false,
+          unitId: 'a',
+          role: 'employee',
+          belongs: true,
+          homeUnitId: null,
+        },
+        {
+          personId: 'gone',
+          name: 'Gone',
+          enabled: false,
+          unitId: 'b',
+          role: 'manager',
+          belongs: true,
+          homeUnitId: null,
+        },
+        { personId: 'new', name: 'New', enabled: true, unitId: null, role: null, belongs: false, homeUnitId: null },
       ],
       {},
       // Two, Off and New name nobody. Left names only Gone, who is deactivated. Boss names New, who is active and

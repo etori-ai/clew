@@ -64,6 +64,11 @@ export const keys = {
   news: ['news'] as const,
   /** Personal (D94): the manager's units and their people. */
   staff: ['staff'] as const,
+  organisation: {
+    overview: ['organisation'] as const,
+    unit: (id: string) => ['organisation', 'unit', id] as const,
+    reporting: ['organisation', 'reporting'] as const,
+  },
   /** Entities (D97): the list per kind, one source's rows over it, one opened entity and one source's section on it. */
   entities: {
     all: ['entities'] as const,
@@ -143,6 +148,7 @@ export const keys = {
     /** Under `users`, so what invalidates the overview also invalidates every page of the people (D100). */
     usersPage: (query: object) => ['admin', 'users', 'page', query] as const,
     organisation: ['admin', 'organisation'] as const,
+    organisationReporting: ['admin', 'organisation', 'reporting'] as const,
     organisationUnit: (unitId: string) => ['admin', 'organisation', 'unit', unitId] as const,
     appearance: ['admin', 'appearance'] as const,
     preview: (id: string, role: string) => ['admin', 'preview', id, role] as const,

@@ -53,7 +53,7 @@ import { AdminConnectorsPage } from './pages/admin/connectors';
 import { AdminConnectorPage } from './pages/admin/connector';
 import { AdminModelsPage } from './pages/admin/models';
 import { AdminUsersPage } from './pages/admin/users';
-import { AdminOrganisationPage } from './pages/admin/organisation';
+import { OrganisationPage } from './pages/admin/organisation';
 import { PeopleReadRoute, StaffPage } from './pages/staff';
 import { CompetencePage } from './pages/competence';
 import { ApprovalPage, CompetenceMatrixPage } from './pages/competence-matrix';
@@ -488,9 +488,13 @@ function App() {
         ))}
       />
       <Route
+        path="/organisation"
+        element={<Protected>{shell => <OrganisationPage user={shell.user} admin={shell.admin} />}</Protected>}
+      />
+      <Route
         path="/admin/organisation"
         element={admin(shell => (
-          <AdminOrganisationPage user={shell.user} />
+          <OrganisationPage user={shell.user} admin catalogueAdmin />
         ))}
       />
       <Route
