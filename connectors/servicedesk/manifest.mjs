@@ -566,18 +566,19 @@ const costs = {
     items: {
       rows: 'rows',
       title: 'model',
-      // Four columns, so the table fits beside the facts without scrolling sideways: a service with its type under
-      // it, how many with how many of them have nobody registered, the price, and the cost centre with its unit.
+      // Four columns: a service with its type under it, the cost centre with its unit under it, and last the two
+      // numbers, how many (with how many of them have nobody registered) and the price. The numbers end the row, so
+      // neither stands against the start of a column of words.
       fields: [
         { key: 'model', label: 'Tjänst' },
         { key: 'kind', label: 'Typ', beside: true },
+        { key: 'account', label: 'Kostnadsställe' },
+        { key: 'unitName', label: 'Enhet', beside: true },
         { key: 'count', label: 'Antal', format: 'number' },
         // Under the count in a table; where a row is drawn as a list the label stands before it: "Varav 2 utan
         // registrerad person".
         { key: 'unassigned', label: 'Varav', format: 'number', unit: withoutPerson, beside: true },
         { key: 'cost', label: 'Pris per år', ...money },
-        { key: 'account', label: 'Kostnadsställe' },
-        { key: 'unitName', label: 'Enhet', beside: true },
       ],
     },
   },
@@ -753,13 +754,14 @@ const attention = {
     noun: { one: 'tjänst', other: 'tjänster' },
     empty: 'Ingen som har slutat eller bytt enhet har tjänster kvar här.',
     fields: [
+      // The type under the service and the price last, as on "IT-kostnader".
       { key: 'model', label: 'Tjänst' },
       { key: 'kind', label: 'Typ', beside: true },
       { key: 'name', label: 'Registrerad på' },
       { key: 'status', label: 'Läge' },
-      { key: 'cost', label: 'Pris per år', ...money },
       { key: 'account', label: 'Kostnadsställe' },
       { key: 'unitName', label: 'Enhet', beside: true },
+      { key: 'cost', label: 'Pris per år', ...money },
     ],
   },
 };
@@ -826,12 +828,13 @@ const holder = {
       rows: 'rows',
       title: 'model',
       fields: [
+        // The type under the service and the price last, as on "IT-kostnader".
         { key: 'model', label: 'Tjänst' },
         { key: 'kind', label: 'Typ', beside: true },
         { key: 'since', label: 'Sedan', format: 'date' },
-        { key: 'cost', label: 'Pris per år', ...money },
         { key: 'account', label: 'Kostnadsställe' },
         { key: 'ordered', label: 'Beställt' },
+        { key: 'cost', label: 'Pris per år', ...money },
       ],
     },
   },

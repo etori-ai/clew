@@ -318,6 +318,21 @@ look more like the prototype's. Two things changed, for every source:
    zero. Before, such a series was outlined bars with a name under the first and the last only and no value, so the
    table under it had to be read to understand it.
 
+4. A source's table on a page of its own has the register's measure (2026-12-01; `registerTable`, as Personal's,
+   Att göra's and Samtal's tables have): a declared view's rows on their own page and a record's rows on the record's
+   page. It was Astryx's compact table everywhere, 30 px rows with 4 by 8 px in a cell, where the prototype's tables
+   have 21 px over and under a cell's content. Oliver Borgström saw it on the page of IT costs: a price ended against
+   the start of the next column, and a type stood beside a service's name where it fitted and under it where it did
+   not, so the rows were of two heights. In such a table a value beside a name now stands under it, on a line of its
+   own, as the prototype sets a name with a line under it, and a number ends its cell. Under a section, in the panel
+   and under an answer the table is compact as before. Read in Clew at 1440 px: rows of 65 px with two lines and 46 px
+   with one, 12 px over and under a cell's content. The table stands inside its card's inset (24 px on every side,
+   `CARD_INSET`) and its column headings are small capitals, as Personal's, Samtal's and Att göra's are: flush to
+   the card with Astryx's own headings, a heading stood 8 px from the card's edge in 14 px text, which Oliver Borgström
+   saw as the wrong padding in the table's head. What still differs from the prototype's tables, read in its source
+   since it was not running: its cells have 21 px over and under where the register's measure has 12, and its table
+   stands in a card with a heading and a count where a record's rows stand in a card without one.
+
 What the prototype's IT-kostnader has and Clew's page does not: the people who have left as a list with a button on
 the unit's page (Clew has the key figure, which leads to the list of those services, D157);
 the table by person with initials and a chip on that same page (it is a page of its own, since a record's item table

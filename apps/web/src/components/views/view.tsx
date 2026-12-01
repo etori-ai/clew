@@ -21,7 +21,9 @@ import {
 import { displayDate, shortDayLabel, timeLabel } from '@clew/calendar/dates';
 import {
   AreaChip,
+  CARD_INSET,
   MetricView,
+  registerTable,
   SeriesView,
   sharedSource,
   ActivityView,
@@ -286,24 +288,40 @@ const drawnWhole = ({ compact: _compact, ...field }: ViewField): ViewField => fi
 /**
  * One cell of a row (D97): the field that names it, then each field beside it on the same line, a value beside another
  * in supporting text unless it is a badge or a link. `day` is how long a day is written there: short in a row, long
- * among one record's facts (`shortDay`, `longDay`).
+ * among one record's facts (`shortDay`, `longDay`). `stacked` is a cell of a table on a page of its own, whose rows
+ * have the register's height (`registerTable`): the values beside the first stand under it, each on a line, as the
+ * startsidan prototype sets a name with a line under it, so a row's height never depends on what happened to fit on
+ * the first line; `end` ends the lines at the cell's end, under a number.
  */
 function Cell({
   group,
   row,
   lead,
   day = 'short',
+  stacked = false,
+  end = false,
 }: {
   group: FieldGroup;
   row: Row;
   lead?: ReactNode;
   day?: DayLength;
+  stacked?: boolean;
+  end?: boolean;
 }): ReactNode {
   if (!group.beside.length) return lead ?? <Value field={group.lead} value={row[group.lead.key]} day={day} />;
   const beside = group.beside.filter(f => !empty(row[f.key]));
   const first =
     lead ?? (empty(row[group.lead.key]) ? null : <Value field={group.lead} value={row[group.lead.key]} day={day} />);
   if (!beside.length) return first ?? <Value field={group.lead} value={undefined} />;
+  if (stacked)
+    return (
+      <VStack gap={0} hAlign={end ? 'end' : 'start'}>
+        {first}
+        {beside.map(f => (
+          <Value key={f.key} field={f} value={row[f.key]} text="supporting" day={day} />
+        ))}
+      </VStack>
+    );
   return (
     <HStack gap={2} vAlign="center" wrap="wrap">
       {first}
@@ -670,13 +688,34 @@ function Rows({
     // that a narrower column would break in the middle, and the rest share what is left in proportion to their floors
     // (equal weights would give every column the widest floor, and a table wider than its panel).
     const share = (floor: number) => proportional(floor / 100, { minWidth: floor });
+    // At the register's measure a heading is small capitals with room between the letters, about 9 px a letter, in a
+    // cell with 24 px at its sides: a column is never narrower than its heading's longest word, which would break in
+    // the middle ("PROCENTENHETE", "R").
+    const headed = (label: string, floor: number) =>
+      carded ? Math.max(floor, Math.max(...label.split(/\s+/).map(word => word.length)) * 9 + 26) : floor;
+    // A column's heading at the register's measure is the small capitals every register's table has (Personal,
+    // Samtal, Att göra, and the startsidan prototype's tables); a compact table keeps Astryx's own.
+    // A heading too long for its column takes a second line: a source names its own columns, and one cut short with
+    // an ellipsis says less than the column holds.
+    const heading = (label: string) =>
+      carded ? (
+        <Text type="eyebrow" textWrap="wrap">
+          {label}
+        </Text>
+      ) : (
+        label
+      );
     const columns = [
       {
         key: view.title,
-        header: titleField.label,
-        width: share(130),
+        header: heading(titleField.label),
+        width: share(headed(titleField.label, 130)),
         renderCell: (r: TableRow) => {
-          const cell = titleGroup ? <Cell group={titleGroup} row={r.row} lead={name(r.row)} /> : name(r.row);
+          const cell = titleGroup ? (
+            <Cell group={titleGroup} row={r.row} lead={name(r.row)} stacked={carded} />
+          ) : (
+            name(r.row)
+          );
           // Astryx's Table has no state for the row open in an inspector (D112, Astryx gaps): the row says so with
           // `aria-current` and its name with a dot that says it in words.
           return current(r.row) ? (
@@ -691,14 +730,22 @@ function Rows({
       },
       ...columnGroups.map(({ lead: f, beside }) => ({
         key: f.key,
-        header: f.label,
-        width: f.format === 'phone' && !beside.length ? pixel(118) : share(f.format === 'email' ? 248 : 145),
-        // Numbers are tabular and end-aligned, so the digits stand under each other (artboard 7).
-        ...(f.format === 'number' && !beside.length ? { align: 'end' as const } : {}),
-        renderCell: (r: TableRow) => <Cell group={{ lead: f, beside }} row={r.row} />,
+        header: heading(f.label),
+        // A phone number's column is as wide as a number: 118 px in a compact table, and 8 px more at the register's
+        // measure, whose cells have that much more at their end, so the number stays on one line.
+        width:
+          f.format === 'phone' && !beside.length
+            ? pixel(carded ? 126 : 118)
+            : share(headed(f.label, f.format === 'email' ? 248 : 145)),
+        // Numbers are tabular and end-aligned, so the digits stand under each other (artboard 7). With a value beside
+        // it a number is end-aligned only where that value stands under it.
+        ...(f.format === 'number' && (!beside.length || carded) ? { align: 'end' as const } : {}),
+        renderCell: (r: TableRow) => (
+          <Cell group={{ lead: f, beside }} row={r.row} stacked={carded} end={f.format === 'number'} />
+        ),
       })),
       ...(chips
-        ? [{ key: 'clew-chip', header: 'Samtal', width: pixel(66), renderCell: (r: TableRow) => chip(r.row) }]
+        ? [{ key: 'clew-chip', header: heading('Samtal'), width: pixel(66), renderCell: (r: TableRow) => chip(r.row) }]
         : []),
       // One cell cannot be two links: a row whose name leads to the person or unit it names has its own read in a column
       // of its own.
@@ -706,25 +753,29 @@ function Rows({
         ? [
             {
               key: 'clew-read',
-              header: readsTitle,
-              width: share(130),
+              header: heading(readsTitle),
+              width: share(headed(readsTitle, 130)),
               renderCell: (r: TableRow) => readLink(r.row),
             },
           ]
         : []),
     ];
     const open = rows.map((row, i) => (current(row) ? key(row, i) : null)).find(k => k !== null) ?? null;
-    // The table in a bordered card, as artboard I draws it. The row whose read is open beside the page is the current
-    // one (`aria-current`), through the Table's documented row transform, as the `table-filter` template marks it.
+    // The table in a bordered card, as artboard I draws it. On a page of its own it has the register's measure, as
+    // every register's table has (`registerTable`, `docs/reference/layout-measures.md`): the roomy rows of the
+    // startsidan prototype's tables, and it stands inside the card's inset (`CARD_INSET`), as a register's table
+    // stands under its card's heading: flush to the card, its headings and first cells stood 8 px from the card's
+    // edge. Under a section, in the panel and under an answer it stays compact and reaches the card's edges. The row
+    // whose read is open beside the page is the current one (`aria-current`), through the Table's documented row
+    // transform, as the `table-filter` template marks it.
     return (
-      <Card padding={0}>
+      <Card padding={carded ? CARD_INSET : 0}>
         <Table<TableRow>
           {...(labelledBy ? { 'aria-labelledby': labelledBy } : {})}
           data={rows.map((row, i) => ({ id: key(row, i), row }))}
           idKey="id"
           columns={columns}
-          density="compact"
-          hasHover
+          {...(carded ? registerTable : { density: 'compact' as const, hasHover: true })}
           plugins={
             open === null
               ? {}
@@ -1007,6 +1058,8 @@ export function DeclaredView({
               rows={(record[view.items.rows] as Row[]).slice(0, 500)}
               hrefFor={hrefFor}
               wide={wide}
+              // On the record's own page its rows are a table on a page of its own.
+              carded
             />
           )}
           {view.kind === 'record' && view.activity && <ActivityView activity={record[view.activity] as Activity} />}
