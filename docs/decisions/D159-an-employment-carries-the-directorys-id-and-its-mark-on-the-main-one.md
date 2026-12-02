@@ -47,9 +47,13 @@ is read as before.
 6. **What the main employment decides, and what it does not.** It decides the one unit the person acts as: `unitId`
    of the grant, of the session and of the actor a connected system is told. What asks for one unit follows it
    ([D135](D135-a-person-with-several-assignments-sees-the-work-of-all-of-them.md) item 6 and its known limits). A connector, a model or a job binding whose audience names units reaches the
-   person through the unit they act as and through no other. A capability's scope is decided on it. A decision is
-   approved under it, and one that is approved and not yet carried out when the unit moves is not carried out
-   (`authority-revoked`). The links between units that the reporting line draws run to the unit of a manager's main
+   person through the unit they act as and through no other (`inAudience`). The unit is part of the person's
+   authority (`authorizationVersion`), so moving it is a change of authority: a decision that is approved and not yet
+   carried out when the unit moves is not carried out (`authority-revoked`), and background work begun for the
+   person under the earlier unit stops. A capability's scope does not follow it: a scope asks whether the person is
+   a manager, which is theirs whichever unit they act as ([D149](D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md)
+   item 4), and a connected system is told every unit they lead (`leads`) and, where it asks, every unit they belong
+   to (`assignments`). The links between units that the reporting line draws run to the unit of a manager's main
    employment. So moving the mark can take a connected system away from a person, give them another, and stop work
    they had approved. An audience that is to reach everyone placed on a unit names the unit's groups, `unit:<id>` and
    `unit-manager:<id>`, as D135 says. It decides nothing else. The person belongs to the unit of every current
@@ -112,8 +116,8 @@ list that marks two cannot be read at all.
 The main employment was the first the directory sent, which makes the order of an export decide which unit a person
 acts as. That is the order D114 would not trust for an e-mail address, where the `primary` address is taken before
 the first, because no directory team chose the order. A directory that marks a main employment can now say so, and
-one that marks none loses nothing. The unit a person acts as is not a detail: an audience, a scope and an approval
-follow it (item 6), so the directory's own word for it is the one to go by, and the consequences of moving it are
+one that marks none loses nothing. The unit a person acts as is not a detail: an audience that names units and an
+approval follow it (item 6), so the directory's own word for it is the one to go by, and the consequences of moving it are
 said where an operator reads them.
 
 The list is held main first, and the mark is not read where the list is, because many readers take the first entry
