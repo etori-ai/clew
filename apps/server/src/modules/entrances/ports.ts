@@ -50,6 +50,11 @@ export interface EntranceTx {
 export interface EntranceStore {
   /** Every entrance, by address name. Tens of them, so an audience is tested by reading them (the system design, section 5). */
   list(): Promise<EntranceRecord[]>;
+  /**
+   * Who keeps each entrance, by address name, and nothing of its documents: what tells whether a person keeps any, on
+   * every session answer, without reading a draft.
+   */
+  editors(): Promise<Array<Pick<EntranceRecord, 'id' | 'slug' | 'editors'>>>;
   read(slug: string): Promise<EntranceRecord | undefined>;
   transaction<T>(fn: (tx: EntranceTx) => Promise<T>): Promise<T>;
 }
@@ -90,11 +95,24 @@ export interface CatalogueAssistant {
   source: string;
 }
 /**
+ * The assistants the sources list for one person, and whether every source answered: one that failed or ran out of
+ * time lists nothing, so an answer that is not `complete` may lack assistants the person has, and is not kept.
+ */
+export interface CatalogueAssistants {
+  assistants: CatalogueAssistant[];
+  complete: boolean;
+}
+/**
  * What connected systems declare, answered for one person by the same checks as everywhere else, so an entrance never
  * widens access and cannot be used to learn what exists (the system design, sections 4 and 7). `views`, `figures` and
  * `actions` are in memory; `figure` reads one connected system and `assistants` asks every source, within a budget.
  */
 export interface EntranceCatalogue {
+  /**
+   * The governance read again (an administrator's switches and audiences), once before the reads of one answer, so
+   * every card of it is resolved against the same, current state. Without it the reads are made as they stand.
+   */
+  refresh?(): Promise<void>;
   views(persona: AuthenticatedContext): Promise<CatalogueView[]>;
   figures(persona: AuthenticatedContext): Promise<CatalogueFigure[]>;
   /**
@@ -103,7 +121,7 @@ export interface EntranceCatalogue {
    */
   figure(persona: AuthenticatedContext, connector: string, area: string): Promise<AreaFigure | null | undefined>;
   actions(persona: AuthenticatedContext): Promise<CatalogueAction[]>;
-  assistants(persona: AuthenticatedContext): Promise<CatalogueAssistant[]>;
+  assistants(persona: AuthenticatedContext): Promise<CatalogueAssistants>;
   /** The one rule for audiences (D160): by role, by any unit the person belongs to or leads, or by group. */
   inAudience(audience: ConnectorAudience, persona: AuthenticatedContext): boolean;
 }
@@ -115,13 +133,17 @@ export type ReachTarget =
  * directory has pushed who are in an audience (the one rule for audiences, D160), how many there are and how many of
  * them each thing would be offered to, by the checks that resolve an item for a reader (the connector's audience and
  * state, the capability's switch and scope, an area's roles). It says who may be offered a thing, not who has access in
- * the source. Sums only: the answer names nobody, and nothing of who is kept, logged or audited.
+ * the source. Sums only: the answer names nobody, and nothing of who is kept, logged or audited. The use cases say a sum
+ * only over an audience of at least `ENTRANCE_REACH_FLOOR` people.
  */
 export interface EntranceReach {
   /** Of the people in `audience`, how many there are (`of`) and, for each target in order, how many it is offered to. */
   count(audience: ConnectorAudience, targets: readonly ReachTarget[]): Promise<{ of: number; counts: number[] }>;
-  /** For each target in order, whether anybody in `audience` is offered it: `count` that stops at the first. */
-  anyone(audience: ConnectorAudience, targets: readonly ReachTarget[]): Promise<boolean[]>;
+  /**
+   * Of the people in `audience`, how many there are (`of`) and, for each target in order, whether anybody is offered
+   * it: `count` that stops at the first.
+   */
+  anyone(audience: ConnectorAudience, targets: readonly ReachTarget[]): Promise<{ of: number; anyone: boolean[] }>;
 }
 /** The names of units and provisioned groups, by id, for the audiences an editor reads. */
 export interface EntranceNamesPort {

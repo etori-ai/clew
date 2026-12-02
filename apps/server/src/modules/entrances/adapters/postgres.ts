@@ -44,6 +44,11 @@ const read = async (db: Database | Transaction, slug: string, lock = false) => {
 export function postgresEntranceStore(): EntranceStore {
   return {
     list: async () => (await database().select().from(table).orderBy(asc(table.slug))).map(recordOf),
+    editors: () =>
+      database()
+        .select({ id: table.id, slug: table.slug, editors: table.editors })
+        .from(table)
+        .orderBy(asc(table.slug)),
     read: slug => read(database(), slug),
     transaction: fn =>
       database().transaction(async tx =>

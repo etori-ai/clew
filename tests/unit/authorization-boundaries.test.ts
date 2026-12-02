@@ -353,11 +353,15 @@ describe('authorization and invocation boundaries', () => {
       admin: false,
       capabilities: [],
       relations: ['registrar'],
+      keepsEntrance: false,
     });
     expect(sessionEntryPoints({ capabilities: ['admin.users', 'registrar', 'calendar:plan'] })).toEqual({
       admin: true,
       capabilities: ['admin.users'],
       relations: [],
+      keepsEntrance: false,
     });
+    // An editor of an audience entrance who holds no capability is drawn Ingångar, and is not `admin` (D165 item 6).
+    expect(sessionEntryPoints({ capabilities: [] }, true)).toMatchObject({ admin: false, keepsEntrance: true });
   });
 });

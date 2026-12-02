@@ -46,7 +46,7 @@ export function registryReach(registry: Registry, people: () => Promise<readonly
     },
     async anyone(audience, targets) {
       const readers = await within(audience);
-      return targets.map(target => readers.some(actor => offered(actor, target)));
+      return { of: readers.length, anyone: targets.map(target => readers.some(actor => offered(actor, target))) };
     },
   };
 }

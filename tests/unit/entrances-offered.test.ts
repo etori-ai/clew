@@ -47,7 +47,11 @@ const hassan = persona('hassan', 'unit-omsorg', 'employee');
 
 /** Karin, a manager, is offered everything; Mikael only what is for everyone. */
 const forManagers = (p: AuthenticatedContext) => p.role === 'manager';
-function stack(reachOf?: (asked: { audience: ConnectorAudience; targets: readonly ReachTarget[] }) => number[]) {
+function stack(
+  reachOf?: (asked: { audience: ConnectorAudience; targets: readonly ReachTarget[] }) => number[],
+  /** How many people the audience holds: 340 unless said. */
+  people = 340,
+) {
   const store = memoryEntranceStore();
   const logs: unknown[][] = [];
   const asked: Array<{ how: 'count' | 'anyone'; audience: ConnectorAudience; targets: readonly ReachTarget[] }> = [];
@@ -76,18 +80,21 @@ function stack(reachOf?: (asked: { audience: ConnectorAudience; targets: readonl
         source: 'Avvikelsesystemet',
       },
     ],
-    assistants: async () => [{ id: 'eneo:hr', name: 'HR-assistenten', connector: 'eneo', source: 'Eneo' }],
+    assistants: async () => ({
+      assistants: [{ id: 'eneo:hr', name: 'HR-assistenten', connector: 'eneo', source: 'Eneo' }],
+      complete: true,
+    }),
     inAudience: (audience, p) => inAudience(audience, audiencedActorOf(p)),
   };
-  /** 340 people in the audience; each thing's sum is what `reachOf` says, else 312 for everything. */
+  /** `people` in the audience; each thing's sum is what `reachOf` says, else 312 for everything. */
   const reach: EntranceReach = {
     async count(audience, targets) {
       asked.push({ how: 'count', audience, targets });
-      return { of: 340, counts: reachOf?.({ audience, targets }) ?? targets.map(() => 312) };
+      return { of: people, counts: reachOf?.({ audience, targets }) ?? targets.map(() => 312) };
     },
     async anyone(audience, targets) {
       asked.push({ how: 'anyone', audience, targets });
-      return (reachOf?.({ audience, targets }) ?? targets.map(() => 312)).map(n => n > 0);
+      return { of: people, anyone: (reachOf?.({ audience, targets }) ?? targets.map(() => 312)).map(n => n > 0) };
     },
   };
   let n = 0;
@@ -169,7 +176,10 @@ describe('"Erbjuds": how many of the audience Clew would offer a thing', () => {
         figures: async () => [],
         figure: async () => undefined,
         actions: async () => [],
-        assistants: async () => [{ id: 'eneo:hr', name: 'HR-assistenten', connector: 'eneo', source: 'Eneo' }],
+        assistants: async () => ({
+          assistants: [{ id: 'eneo:hr', name: 'HR-assistenten', connector: 'eneo', source: 'Eneo' }],
+          complete: true,
+        }),
         inAudience: (audience, p) => inAudience(audience, audiencedActorOf(p)),
       },
       clock: () => new Date(T),
@@ -184,11 +194,71 @@ describe('"Erbjuds": how many of the audience Clew would offer a thing', () => {
   test('counting writes nothing: no audit row and no log line', async () => {
     const s = stack();
     await made(s);
+    await s.usecases.change(karin, 'chef', {
+      revision: 1,
+      document: document([{ kind: 'view', key: 'ledighet', capability: 'hr.leaveRequests' }]),
+    });
     const audited = s.store.audit.length;
+    const counted = s.asked.length;
     await s.usecases.offers(karin, 'chef');
     await s.usecases.draft(karin, 'chef');
+    // Both were counted, the offers and the draft's check for nobody: the test fails if nothing is counted.
+    expect(s.asked.slice(counted).map(a => a.how)).toEqual(['count', 'anyone']);
     expect(s.store.audit).toHaveLength(audited);
     expect(s.logs).toEqual([]);
+  });
+  test('under five people in the audience nothing is counted: no "Erbjuds", nothing for nobody (the floor)', async () => {
+    for (const [people, said] of [
+      [4, false],
+      [5, true],
+    ] as const) {
+      const s = stack(({ targets }) => targets.map(() => 0), people);
+      await made(s);
+      const view = await s.usecases.change(karin, 'chef', {
+        revision: 1,
+        document: document([{ kind: 'view', key: 'ledighet', capability: 'hr.leaveRequests' }]),
+      });
+      expect(view.items.ledighet?.nobody).toBe(said ? true : undefined);
+      const offers = (await s.usecases.offers(karin, 'chef')).offers;
+      expect(offers.map(o => o.offered)).toEqual(
+        said
+          ? [{ count: 0, of: 5 }, { count: 0, of: 5 }, { count: 0, of: 5 }, { count: 0, of: 5 }, 'source-decides']
+          : [undefined, undefined, undefined, undefined, 'source-decides'],
+      );
+    }
+  });
+  test('a change of an audience, the entrance’s or a view’s, puts it in the audit row: ids, never names', async () => {
+    const s = stack();
+    await made(s);
+    const first = await s.usecases.change(karin, 'chef', { revision: 1, document: document([]) });
+    expect(s.store.audit.at(-1)!.details).toMatchObject({
+      parts: ['audience', 'views', 'sections'],
+      audience: managers,
+      opensFirstFor: { chef: managers },
+    });
+    const probe = document([]);
+    probe.audience = { mode: 'selected', groups: ['ad:en-person'], units: ['unit-x'] };
+    const second = await s.usecases.change(karin, 'chef', { revision: first.revision, document: probe });
+    expect(s.store.audit.at(-1)!.details).toEqual({
+      revision: 3,
+      kinds: [],
+      added: [],
+      removed: [],
+      changed: [],
+      parts: ['audience'],
+      audience: { mode: 'selected', groups: ['ad:en-person'], units: ['unit-x'] },
+    });
+    // Published as it stands: the publish row says the audiences it puts before readers.
+    await s.usecases.publish(karin, 'chef', { revision: second.revision });
+    expect(s.store.audit.at(-1)).toMatchObject({
+      action: 'entrance.publish',
+      details: { audience: probe.audience, opensFirstFor: { chef: managers } },
+    });
+    // A change that leaves every audience as it was names none.
+    const renamed = { ...probe, name: 'Chefer' };
+    await s.usecases.change(karin, 'chef', { revision: second.revision, document: renamed });
+    expect(s.store.audit.at(-1)!.details).not.toHaveProperty('audience');
+    expect(s.store.audit.at(-1)!.details).not.toHaveProperty('opensFirstFor');
   });
 });
 

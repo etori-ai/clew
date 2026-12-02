@@ -116,7 +116,7 @@ function stack() {
     actions: async p => forWho(actions, p),
     assistants: async p => {
       calls.assistants++;
-      return forWho(assistants, p);
+      return { assistants: forWho(assistants, p), complete: true };
     },
     inAudience: (audience, p) => inAudience(audience, audiencedActorOf(p)),
   };
@@ -343,6 +343,8 @@ describe('entrance.change', () => {
         removed: [],
         changed: [],
         parts: ['line', 'views', 'sections'],
+        // A new view's audience is named, so what an editor's counts were taken over can be read back.
+        opensFirstFor: { medarbetare: { mode: 'all' } },
       },
     });
     withoutText(row);
@@ -515,6 +517,8 @@ describe('entrance.publish', () => {
         removed: [],
         changed: [],
         parts: ['name', 'line', 'audience', 'views', 'sections'],
+        audience: { mode: 'all' },
+        opensFirstFor: { medarbetare: { mode: 'all' } },
       },
     });
     withoutText(row);

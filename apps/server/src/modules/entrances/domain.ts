@@ -299,12 +299,16 @@ export function itemCounts(document: EntranceDocument): Record<EntranceItemKind,
   for (const { item } of placedItems(document)) counts[item.kind]++;
   return counts;
 }
-/** The items `after` places that `before` did not, by what they point at. */
-export function addedItems(before: EntranceDocument | null, after: EntranceDocument): EntranceItem[] {
-  const had = new Set(before ? placedItems(before).map(p => entranceItemRef(p.item)) : []);
+/**
+ * The placements `after` makes that `before` did not: every item whose key is new, and every item whose key stays and
+ * now points at something else. What an editor places must be offered to them, placement by placement, so a thing
+ * placed once by someone who may use it cannot be placed again by someone who may not (the system design, section 7).
+ */
+export function placedAnew(before: EntranceDocument | null, after: EntranceDocument): EntranceItem[] {
+  const had = new Map((before ? placedItems(before) : []).map(p => [p.item.key, entranceItemRef(p.item)]));
   return placedItems(after)
     .map(p => p.item)
-    .filter(item => !had.has(entranceItemRef(item)));
+    .filter(item => had.get(item.key) !== entranceItemRef(item));
 }
 /** A value as JSON with every object's keys in order, so two documents read back from different stores compare equal. */
 export const canonical = (value: unknown): string =>
@@ -328,27 +332,40 @@ export function auditRef(item: EntranceItem): string {
 const sorted = (values: Iterable<string>) => [...new Set(values)].sort();
 /**
  * What an audit row of a change or a publish says (D165 item 4): the kinds and references touched and which parts of
- * the document changed, never a text. `added` and `removed` are references that are now placed and were not, or the
- * other way round; `changed` the references of items that stayed and moved or got another line; `parts` which of the
- * entrance's own parts changed (its name, its line, its audience, its views, its sections).
+ * the document changed, never a text. By placement: `added` names the reference of every item whose key is new or now
+ * points at something else, and `removed` of every item whose key is gone or pointed at something else, once per
+ * placement, so a second placement of a thing is recorded; `changed` the references of items that stayed and moved or
+ * got another line; `parts` which of the entrance's own parts changed (its name, its line, its audience, its views,
+ * its sections). When an audience changes, the entrance's or a view's, the row carries it as it is now (`audience`,
+ * `opensFirstFor` by view): roles, unit ids and group external ids, never a name, so that what an editor's counts were
+ * taken over can be read back (D165 item 7).
  */
 export function changeSummary(before: EntranceDocument | null, after: EntranceDocument) {
   const was = new Map((before ? placedItems(before) : []).map(p => [p.item.key, p]));
   const is = new Map(placedItems(after).map(p => [p.item.key, p]));
-  const refsBefore = new Set([...was.values()].map(p => auditRef(p.item)));
-  const refsAfter = new Set([...is.values()].map(p => auditRef(p.item)));
   const touched: EntranceItem[] = [];
+  const added: string[] = [];
+  const removed: string[] = [];
   const changed: string[] = [];
   for (const [key, now] of is) {
     const then = was.get(key);
-    if (!then) touched.push(now.item);
-    else if (canonical(then) !== canonical(now)) {
+    if (!then) {
+      touched.push(now.item);
+      added.push(auditRef(now.item));
+    } else if (entranceItemRef(then.item) !== entranceItemRef(now.item)) {
       touched.push(then.item, now.item);
-      const ref = auditRef(now.item);
-      if (refsBefore.has(ref)) changed.push(ref);
+      removed.push(auditRef(then.item));
+      added.push(auditRef(now.item));
+    } else if (canonical(then) !== canonical(now)) {
+      touched.push(then.item, now.item);
+      changed.push(auditRef(now.item));
     }
   }
-  for (const [key, then] of was) if (!is.has(key)) touched.push(then.item);
+  for (const [key, then] of was)
+    if (!is.has(key)) {
+      touched.push(then.item);
+      removed.push(auditRef(then.item));
+    }
   const shape = (document: EntranceDocument | null) =>
     canonical(
       (document?.views ?? []).map(view => ({
@@ -364,18 +381,27 @@ export function changeSummary(before: EntranceDocument | null, after: EntranceDo
         view.sections.map(s => ({ key: s.key, heading: s.heading, line: s.line })),
       ),
     );
+  const audienceChanged = canonical(before?.audience ?? null) !== canonical(after.audience);
+  const opened = new Map((before?.views ?? []).map(view => [view.key, canonical(view.opensFirstFor)]));
+  const opensFirstFor = Object.fromEntries(
+    after.views
+      .filter(view => opened.get(view.key) !== canonical(view.opensFirstFor))
+      .map(view => [view.key, view.opensFirstFor]),
+  );
   return {
     kinds: sorted(touched.map(item => item.kind)),
-    added: sorted([...refsAfter].filter(ref => !refsBefore.has(ref))),
-    removed: sorted([...refsBefore].filter(ref => !refsAfter.has(ref))),
-    changed: sorted(changed),
+    added: added.sort(),
+    removed: removed.sort(),
+    changed: changed.sort(),
     parts: [
       ...(before?.name !== after.name ? ['name'] : []),
       ...(before?.line !== after.line ? ['line'] : []),
-      ...(canonical(before?.audience ?? null) !== canonical(after.audience) ? ['audience'] : []),
+      ...(audienceChanged ? ['audience'] : []),
       ...(shape(before) !== shape(after) ? ['views'] : []),
       ...(sections(before) !== sections(after) ? ['sections'] : []),
     ],
+    ...(audienceChanged ? { audience: after.audience } : {}),
+    ...(Object.keys(opensFirstFor).length ? { opensFirstFor } : {}),
   };
 }
 /** The unit ids and group external ids the audiences name, each once, for their names to be read. */
@@ -394,6 +420,15 @@ export const documentAudiences = (document: EntranceDocument): ConnectorAudience
   document.audience,
   ...document.views.map(view => view.opensFirstFor),
 ];
+/**
+ * The fewest people an audience must hold for Clew to say how many of them a thing is offered to, or that it is offered
+ * to nobody (D165 item 7): under it an editor who sets the draft's audience to a small group would learn what one or two
+ * people may use. Five, chosen by the builders; the product owner has not chosen the number. The audit row of every
+ * change of an audience names it, so a probe can be read back.
+ */
+export const ENTRANCE_REACH_FLOOR = 5;
+/** Whether a count over an audience of `of` people may be said: at or above the floor. */
+export const sayable = (of: number) => of >= ENTRANCE_REACH_FLOOR;
 /**
  * What a count asks about an item or an offer (D165 item 7): a view, an action or a figure, which Clew narrows by what
  * it holds. An assistant is for its source to decide and a link points at nothing of Clew's, so neither is counted.

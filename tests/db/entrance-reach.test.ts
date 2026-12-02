@@ -171,19 +171,10 @@ describe('the count over the registry', () => {
     const managers: ConnectorAudience = { mode: 'selected', roles: ['manager'] };
     expect((await reach.count(managers, targets)).of).toBe(3);
     expect(await reach.count({ mode: 'selected' }, targets)).toEqual({ of: 0, counts: targets.map(() => 0) });
-    expect(await reach.anyone(school, targets)).toEqual([
-      true,
-      true,
-      false,
-      true,
-      false,
-      true,
-      true,
-      true,
-      false,
-      false,
-      false,
-    ]);
+    expect(await reach.anyone(school, targets)).toEqual({
+      of: 3,
+      anyone: [true, true, false, true, false, true, true, true, false, false, false],
+    });
   });
   test('the people are read once for a count, and kept a short time across counts', async () => {
     let reads = 0;
@@ -231,6 +222,13 @@ describe('"Erbjuds" through the use cases, on the memory entrance store', () => 
     expiresAt: '2099-01-01T00:00:00.000Z',
     authorize: async () => ({ version: 'v' }),
   });
+  /** The people above, three more managers on the school, three more employees in care and one alone in a group. */
+  const crowd = [
+    ...people,
+    ...['p-m1', 'p-m2', 'p-m3'].map(id => actor(id, 'manager', 'unit-skola')),
+    ...['p-e1', 'p-e2', 'p-e3'].map(id => actor(id, 'employee', 'unit-omsorg')),
+    actor('p-solo', 'employee', 'unit-omsorg', { groups: ['ad:solo'] }),
+  ];
   test('an editor is shown how many of the audience each thing is offered to; the answers name nobody', async () => {
     const r = registry();
     const store = memoryEntranceStore();
@@ -238,7 +236,7 @@ describe('"Erbjuds" through the use cases, on the memory entrance store', () => 
     const entrances = entranceUsecases({
       store,
       catalogue: registryCatalogue(r),
-      reach: registryReach(r, async () => people),
+      reach: registryReach(r, async () => crowd),
       clock: () => new Date('2026-12-02T08:00:00.000Z'),
       ids: () => 'e1',
       log: (...line) => logs.push(line),
@@ -273,15 +271,15 @@ describe('"Erbjuds" through the use cases, on the memory entrance store', () => 
       ],
     };
     const changed = await entrances.change(hillevi, 'chef', { revision: 1, document });
-    // Of the three managers, Hillevi, Ingrid and Greta, each is offered all three: nothing resolves for nobody.
+    // Of the six managers, Hillevi, Ingrid, Greta and three more on the school, each is offered all three.
     expect(Object.values(changed.items).some(check => check.nobody)).toBe(false);
     const { offers } = await entrances.offers(hillevi, 'chef');
     expect(offers.map(o => [o.ref, o.offered])).toEqual([
-      ['view:qlik.byUnit', { count: 3, of: 3 }],
-      ['view:qlik.overview', { count: 3, of: 3 }],
-      ['figure:qlik/sick-leave', { count: 3, of: 3 }],
-      ['action:incidents.report', { count: 3, of: 3 }],
-      ['action:qlik.order', { count: 3, of: 3 }],
+      ['view:qlik.byUnit', { count: 6, of: 6 }],
+      ['view:qlik.overview', { count: 6, of: 6 }],
+      ['figure:qlik/sick-leave', { count: 6, of: 6 }],
+      ['action:incidents.report', { count: 6, of: 6 }],
+      ['action:qlik.order', { count: 6, of: 6 }],
     ]);
     // For the employees alone, the statistics for managers reach nobody, and the draft says so of what Hillevi placed.
     const employees = await entrances.change(hillevi, 'chef', {
@@ -300,16 +298,35 @@ describe('"Erbjuds" through the use cases, on the memory entrance store', () => 
       document: { ...document, audience: { mode: 'selected', units: ['unit-omsorg'] } },
     });
     expect(Object.values(care.items).some(check => check.nobody)).toBe(false);
+    // An audience of one says nothing of what that one person is offered: no count, and nothing for nobody, under the
+    // floor of five (ENTRANCE_REACH_FLOOR); the audit row of the change names the audience, so the probe is on record.
+    const solo = await entrances.change(hillevi, 'chef', {
+      revision: care.revision,
+      document: { ...document, audience: { mode: 'selected', groups: ['ad:solo'] } },
+    });
+    expect(Object.values(solo.items).some(check => check.nobody)).toBe(false);
+    expect((await entrances.offers(hillevi, 'chef')).offers.map(o => o.offered)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(store.audit.at(-1)).toMatchObject({
+      action: 'entrance.change',
+      details: { parts: ['audience'], audience: { mode: 'selected', groups: ['ad:solo'] } },
+    });
     const said = JSON.stringify([
       offers,
       changed,
       employees,
       care,
+      solo,
       await entrances.draft(hillevi, 'chef'),
       logs,
       store.audit,
     ]);
-    for (const who of people.slice(1)) {
+    for (const who of crowd.filter(p => p.id !== 'p-hillevi')) {
       expect(said).not.toContain(who.id);
       expect(said).not.toContain(who.name);
     }

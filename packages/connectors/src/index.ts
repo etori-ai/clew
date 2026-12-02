@@ -1333,15 +1333,18 @@ export class Registry implements HoldingsReader {
   /**
    * Areas for one actor: one entry per area definition of a visible connector whose roles include the actor's role.
    * Counts are filled in by the caller. `figures: false` skips the figure calls (the administrator's structural preview).
+   * `connector` keeps to one connector's areas and `area` to one area of it, so one tile is one read of its source.
    */
   async areas(
     actor: Actor,
-    options: { figures?: boolean; connector?: string; authorize?: () => Promise<unknown> } = {},
+    options: { figures?: boolean; connector?: string; area?: string; authorize?: () => Promise<unknown> } = {},
   ): Promise<Omit<Area, 'needsYou' | 'waiting' | 'urgency'>[]> {
     await this.refresh();
     const entries = [...this.connectors.values()].flatMap(connector =>
       (!options.connector || connector.id === options.connector) && this.visible(actor, connector.id)
-        ? connector.areas.filter(area => area.roles.includes(actor.role)).map(area => ({ connector, area }))
+        ? connector.areas
+            .filter(area => area.roles.includes(actor.role) && (!options.area || area.id === options.area))
+            .map(area => ({ connector, area }))
         : [],
     );
     const wantsFigure = ({ connector, area }: (typeof entries)[number]) =>
@@ -1955,7 +1958,19 @@ export class Registry implements HoldingsReader {
    * check is the caller's and is thrown. `id` is `<connector id>:<the source's ref>`.
    */
   async assistantsFor(actor: AudiencedActor, context: RunContext = {}, budgetMs = 4000): Promise<HandoverAssistant[]> {
+    return (await this.assistantsListed(actor, context, budgetMs)).assistants;
+  }
+  /**
+   * `assistantsFor`, and whether every source answered: `complete` is false when a source failed, answered out of
+   * shape or ran out of the budget and so listed nothing, so a caller that keeps the answer for a while knows not to.
+   */
+  async assistantsListed(
+    actor: AudiencedActor,
+    context: RunContext = {},
+    budgetMs = 4000,
+  ): Promise<{ assistants: HandoverAssistant[]; complete: boolean }> {
     await this.refresh();
+    let complete = true;
     let authorityFailed = false;
     const authorize = context.authorize;
     const guarded: RunContext = {
@@ -1985,11 +2000,12 @@ export class Registry implements HoldingsReader {
           }));
         } catch (error) {
           if (authorityFailed) throw error;
+          complete = false;
           return [];
         }
       }),
     );
-    return lists.flat();
+    return { assistants: lists.flat(), complete };
   }
   /**
    * Send a person's question to one assistant of another system and yield its answer as it is written. Everything a

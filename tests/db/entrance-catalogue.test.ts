@@ -176,18 +176,77 @@ describe('the entrances catalogue over the registry', () => {
         source: 'Beslutsstödet',
       },
     ]);
-    expect(await catalogue.assistants(hillevi)).toEqual([
-      {
-        id: 'eneo:hr',
-        name: 'HR-assistenten',
-        description: 'Svarar på frågor om avtal.',
-        connector: 'eneo',
-        source: 'Eneo',
-      },
-      { id: 'eneo:plain', name: 'Klarspråksassistenten', connector: 'eneo', source: 'Eneo' },
-    ]);
-    // Outside the source's audience, its assistants are not there at all.
-    expect(await catalogue.assistants(hassan)).toEqual([]);
+    expect(await catalogue.assistants(hillevi)).toEqual({
+      assistants: [
+        {
+          id: 'eneo:hr',
+          name: 'HR-assistenten',
+          description: 'Svarar på frågor om avtal.',
+          connector: 'eneo',
+          source: 'Eneo',
+        },
+        { id: 'eneo:plain', name: 'Klarspråksassistenten', connector: 'eneo', source: 'Eneo' },
+      ],
+      complete: true,
+    });
+    // Outside the source's audience, its assistants are not there at all, and nothing failed.
+    expect(await catalogue.assistants(hassan)).toEqual({ assistants: [], complete: true });
+  });
+  test('a source of assistants that fails lists nothing, and the answer says it is not complete', async () => {
+    const r = registry();
+    const failing: Connector = {
+      ...eneo,
+      id: 'second',
+      source: 'Andra källan',
+      capabilities: [
+        capability('second.assistants', 'Assistenter', { output: object({ assistants: { type: 'array' } }) }),
+      ],
+      assistants: { list: 'second.assistants', ask: async function* () {} },
+    };
+    failing.capabilities[0]!.run = async () => {
+      throw new Error('down');
+    };
+    r.register(failing);
+    r.govern('second', openGovernance());
+    const answer = await registryCatalogue(r).assistants(hillevi);
+    expect(answer.complete).toBe(false);
+    expect(answer.assistants.map(a => a.id)).toEqual(['eneo:hr', 'eneo:plain']);
+  });
+  test('one figure is one read of its source, not of every figure its connector has, and the governance is read by refresh', async () => {
+    const r = registry();
+    const asked: string[] = [];
+    const counting: Connector = {
+      id: 'counting',
+      kind: 'passthrough',
+      source: 'Räknaren',
+      capabilities: [],
+      areas: ['ett', 'två', 'tre'].map(id => ({
+        id,
+        title: id,
+        roles: ['manager' as const],
+        figure: async () => {
+          asked.push(id);
+          return { label: id, value: '1', tone: 'ok' as const };
+        },
+        standing: [],
+        schedules: [],
+      })),
+    };
+    r.register(counting);
+    r.govern('counting', openGovernance());
+    let refreshed = 0;
+    r.setRefresh(async () => {
+      refreshed++;
+    });
+    const catalogue = registryCatalogue(r);
+    expect(await catalogue.figure(hillevi, 'counting', 'två')).toMatchObject({ label: 'två' });
+    expect(asked).toEqual(['två']);
+    // The use case reads the governance once per answer through `refresh`; an action list reads it no more by itself.
+    const before = refreshed;
+    await catalogue.refresh!();
+    expect(refreshed).toBe(before + 1);
+    await catalogue.actions(hillevi);
+    expect(refreshed).toBe(before + 1);
   });
   test('an audience is the one rule (D160): by role, by any unit the person belongs to or leads, or by group', () => {
     const catalogue = registryCatalogue(registry());

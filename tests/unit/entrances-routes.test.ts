@@ -77,7 +77,10 @@ function stack() {
     figures: async () => [{ connector: 'qlik', area: 'sickleave', name: 'Sjukfrånvaro', source: 'Beslutsstödet' }],
     figure: async () => ({ label: 'Sjukfrånvaro', value: '6,2 %', tone: 'warn' }),
     actions: async () => [],
-    assistants: async () => [{ id: 'eneo:hr', name: 'HR-assistenten', connector: 'eneo', source: 'Eneo' }],
+    assistants: async () => ({
+      assistants: [{ id: 'eneo:hr', name: 'HR-assistenten', connector: 'eneo', source: 'Eneo' }],
+      complete: true,
+    }),
     inAudience: (audience, p) => inAudience(audience, audiencedActorOf(p)),
   };
   let n = 0;

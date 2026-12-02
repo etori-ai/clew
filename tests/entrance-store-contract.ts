@@ -179,6 +179,23 @@ export function entranceStoreContract(name: string, make: () => Promise<Entrance
       expect((await store.read(made.slug))?.draftRevision).toBe(4);
     });
 
+    test('who keeps each entrance is read without its documents, by address name, and follows a write', async () => {
+      const { store, own } = await make();
+      const kept = record(own('h1'), own('beta'), {
+        editors: { mode: 'selected', groups: ['ad:hr'], roles: ['manager'] },
+      });
+      await store.transaction(tx => tx.insert(record(own('h2'), own('alfa'))));
+      await store.transaction(tx => tx.insert(kept));
+      const mine = async () => (await store.editors()).filter(r => [own('h1'), own('h2')].includes(r.id));
+      expect(await mine()).toEqual([
+        { id: own('h2'), slug: own('alfa'), editors: { mode: 'selected', units: ['unit-kommunikation'] } },
+        { id: own('h1'), slug: own('beta'), editors: { mode: 'selected', groups: ['ad:hr'], roles: ['manager'] } },
+      ]);
+      for (const row of await mine()) expect(Object.keys(row).sort()).toEqual(['editors', 'id', 'slug']);
+      await store.transaction(tx => tx.write({ ...kept, editors: { mode: 'selected', units: ['unit-hr'] } }));
+      expect((await mine()).find(r => r.id === own('h1'))?.editors).toEqual({ mode: 'selected', units: ['unit-hr'] });
+    });
+
     test('the list holds every entrance, by address name', async () => {
       const { store, own } = await make();
       for (const [id, slug] of [

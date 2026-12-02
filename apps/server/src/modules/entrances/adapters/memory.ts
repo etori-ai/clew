@@ -17,6 +17,11 @@ export function memoryEntranceStore(): MemoryEntranceStore {
     async list() {
       return [...records.values()].sort((a, b) => (a.slug < b.slug ? -1 : 1)).map(r => structuredClone(r));
     },
+    async editors() {
+      return [...records.values()]
+        .sort((a, b) => (a.slug < b.slug ? -1 : 1))
+        .map(r => ({ id: r.id, slug: r.slug, editors: structuredClone(r.editors) }));
+    },
     async read(slug) {
       const found = bySlug(slug);
       return found && structuredClone(found);

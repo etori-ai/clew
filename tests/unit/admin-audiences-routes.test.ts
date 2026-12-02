@@ -53,7 +53,7 @@ async function stack() {
       figures: async () => [],
       figure: async () => undefined,
       actions: async () => [],
-      assistants: async () => [],
+      assistants: async () => ({ assistants: [], complete: true }),
       inAudience: (audience, p) => inAudience(audience, audiencedActorOf(p)),
     },
     clock: () => new Date('2026-12-02T08:00:00.000Z'),

@@ -19,8 +19,11 @@ import type { EntranceCatalogue } from '../modules/entrances/ports';
  *   rows), which the person may call; its name is its menu row's label or its title.
  * - A figure is an area's figure the person would be shown on Hem: their area, a figure declared, and not switched off
  *   by an administrator (D54). Its value is read as Hem reads one, with its `opens` resolved for the person.
- * - An action is one that stands by itself (`Registry.standaloneActions`), after the governance is read again.
- * - An assistant is one the sources list for the person, each asked within the registry's budget.
+ * - An action is one that stands by itself (`Registry.standaloneActions`).
+ * - An assistant is one the sources list for the person, each asked within the registry's budget, with whether every
+ *   source answered (`Registry.assistantsListed`), so an answer missing a failed source is not kept.
+ *
+ * The governance is read again once per answer (`refresh`), by the use case before its reads, not by each read.
  *
  * The count under "Erbjuds" asks the same of every person of an audience (`composition/entrance-reach.ts`), through the
  * two rules below and the registry's own.
@@ -35,6 +38,7 @@ export const figureShown = (registry: Registry, connector: string, area: string)
 
 export function registryCatalogue(registry: Registry): EntranceCatalogue {
   return {
+    refresh: () => registry.refreshGovernance(),
     async views(persona) {
       const actor = audiencedActorOf(persona);
       const pages = new Map(registry.views(actor).map(view => [view.capability, view.page]));
@@ -63,8 +67,10 @@ export function registryCatalogue(registry: Registry): EntranceCatalogue {
       );
     },
     async figure(persona, connector, area) {
+      // That area alone: one tile is one read of its source, not of every figure the connector has.
       const areas = await registry.areas(audiencedActorOf(persona), {
         connector,
+        area,
         authorize: () => persona.authorize(),
       });
       const found = areas.find(a => a.id === area);
@@ -73,7 +79,6 @@ export function registryCatalogue(registry: Registry): EntranceCatalogue {
       return figureShown(registry, connector, area) ? found.figure : undefined;
     },
     async actions(persona) {
-      await registry.refreshGovernance();
       return registry.standaloneActions(audiencedActorOf(persona)).map(action => ({
         capability: action.capability,
         name: action.title,
@@ -83,14 +88,19 @@ export function registryCatalogue(registry: Registry): EntranceCatalogue {
       }));
     },
     async assistants(persona) {
-      const listed = await registry.assistantsFor(audiencedActorOf(persona), { authorize: () => persona.authorize() });
-      return listed.map(assistant => ({
-        id: assistant.id,
-        name: assistant.name,
-        ...(assistant.description ? { description: assistant.description } : {}),
-        connector: assistant.id.slice(0, assistant.id.indexOf(':')),
-        source: assistant.source,
-      }));
+      const listed = await registry.assistantsListed(audiencedActorOf(persona), {
+        authorize: () => persona.authorize(),
+      });
+      return {
+        assistants: listed.assistants.map(assistant => ({
+          id: assistant.id,
+          name: assistant.name,
+          ...(assistant.description ? { description: assistant.description } : {}),
+          connector: assistant.id.slice(0, assistant.id.indexOf(':')),
+          source: assistant.source,
+        })),
+        complete: listed.complete,
+      };
     },
     inAudience: (audience, persona) => inAudience(audience, audiencedActorOf(persona)),
   };

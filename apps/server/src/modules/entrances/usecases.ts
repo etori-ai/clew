@@ -23,7 +23,6 @@ import {
 } from '@clew/contracts/entrances';
 import { ForbiddenError, InputError } from '../../context';
 import {
-  addedItems,
   audienceIds,
   canonical,
   changeSummary,
@@ -32,9 +31,11 @@ import {
   itemChecks,
   itemCounts,
   normalizeDocument,
+  placedAnew,
   placedItems,
   publishProblem,
   reachTarget,
+  sayable,
   resolveAssistants,
   resolveReading,
   unresolved,
@@ -51,16 +52,23 @@ import type { CatalogueAssistant, EntranceDeps, EntranceRecord, ReachTarget } fr
  *   name nobody made, is answered the same, undefined, which the route answers 404. A draft is never read here.
  * - What an item points at is resolved for the reader by the catalogue, and an item that resolves to nothing is not
  *   drawn. Placing a thing gives no access: nothing here widens an audience or a scope.
- * - `admin.entrances` makes and removes an entrance and sets its editors. Its editors, and whoever holds the capability,
- *   change the draft and publish it, unless publishing is kept to the capability (D165 item 6).
- * - An editor is offered only what they may use themselves (`offers` is the catalogue's answer for them), and may add
- *   only that: an item placed by someone else that the editor may not use stays where it is (the system design,
- *   section 7). Each offer says how many of the draft's audience Clew would offer it to (D165 item 7), and an item that
- *   resolves for the editor and for nobody in the audience says so, both from the reach port, as sums that name nobody.
+ * - `admin.entrances` makes and removes an entrance and sets its editors, who are named (roles, units, groups), never
+ *   everyone. Its editors, and whoever holds the capability, change the draft and publish it, unless publishing is kept
+ *   to the capability (D165 item 6).
+ * - An editor is offered only what they may use themselves (`offers` is the catalogue's answer for them), and may place
+ *   only that, placement by placement: an item placed by someone else that the editor may not use stays where it is,
+ *   and cannot be placed again by them (the system design, section 7). Each offer says how many of the draft's
+ *   audience Clew would offer it to (D165 item 7), and an item that resolves for the editor and for nobody in the
+ *   audience says so, both from the reach port, as sums that name nobody, and only over an audience of at least
+ *   `ENTRANCE_REACH_FLOOR` people.
+ * - The governance is read once per answer, before its reads. A reader's assistants are kept a short time by the
+ *   person, their authority's version and their groups, and never when a source failed.
  * - Every change is one transaction with its audit row (`entrance.create`, `entrance.change`, `entrance.publish`,
- *   `entrance.editors`, `entrance.remove`), naming the entrance, the revision and the kinds and references touched,
- *   never a text (D165 item 4). A change that changes nothing writes nothing. A change of the draft or a publish is
- *   made against the draft's revision and refused when another was saved since.
+ *   `entrance.editors`, `entrance.remove`), naming the entrance, the revision, the kinds and references touched, one per
+ *   placement, and every audience changed, by ids, never a text (D165 item 4). A change that changes nothing writes
+ *   nothing. A change of the draft or a publish is made against the draft's revision and refused when another was
+ *   saved since; a publish reads the draft as stored and refuses one that no longer fits. Once a write has committed,
+ *   a read for its answer that fails leaves out what it would add and is logged, so the editor is not sent to retry.
  */
 export const ENTRANCES_CAPABILITY: Capability = 'admin.entrances';
 /** How long an entrance keeps a reader's assistants (the system design, section 6): asked once, kept for a short time. */
@@ -83,6 +91,10 @@ export class UnknownEntranceError extends Error {
 }
 export const NOT_OFFERED = 'Du kan bara lägga till sådant som du själv får använda.';
 export const PUBLISH_KEPT = 'Den här ingången publiceras av en administratör.';
+export const EDITORS_NAMED = 'Välj vilka som får ändra ingången bland roller, enheter och grupper.';
+/** A stored draft that cannot be published as it is: why, when it can be said, and what to do. The route answers 400. */
+export const unpublishable = (problem: string | undefined) =>
+  `${problem ? problem + ' ' : ''}Utkastet kan inte publiceras som det är sparat. Spara det igen och publicera sedan.`;
 const subjectOf = (record: Pick<EntranceRecord, 'id'>) => 'entrance:' + record.id;
 const actorOf = (persona: AuthenticatedContext) => persona.principal.id;
 const isSlug = (slug: string) => checkContract(EntranceSlugSchema, slug);
@@ -115,6 +127,12 @@ export function entranceUsecases(deps: EntranceDeps) {
     if (!record || !edits(persona, record)) throw new UnknownEntranceError();
     return record;
   }
+  /** The ids of the entrances whose editors the person is among, from who keeps each, with no document read. */
+  async function keptBy(persona: AuthenticatedContext): Promise<Set<string>> {
+    return new Set(
+      (await store.editors()).filter(row => catalogue.inAudience(row.editors, persona)).map(row => row.id),
+    );
+  }
   /** One that only `admin.entrances` may change: forbidden to its editors, unknown to anyone else. */
   async function manageable(persona: AuthenticatedContext, slug: string) {
     const record = await editable(persona, slug);
@@ -122,16 +140,20 @@ export function entranceUsecases(deps: EntranceDeps) {
     return record;
   }
 
-  // A reader's assistants, kept for a short time: the sources are asked once, not on every page.
+  // A reader's assistants, kept for a short time: the sources are asked once, not on every page. Kept by the person,
+  // the version of their authority and their groups, since a connector's audience may name a group; an answer in which
+  // a source failed or ran out of time is used once and not kept.
   const kept = new Map<string, { until: number; assistants: CatalogueAssistant[] }>();
+  const keptKey = (persona: AuthenticatedContext) =>
+    [persona.id, persona.authorizationVersion, ...[...(persona.groups ?? [])].sort()].join('\u0000');
   async function assistantsOf(persona: AuthenticatedContext, fresh = false): Promise<CatalogueAssistant[]> {
-    const key = `${persona.id}\u0000${persona.authorizationVersion}`;
+    const key = keptKey(persona);
     const now = deps.clock().getTime();
     const hit = kept.get(key);
     if (hit && hit.until > now && !fresh) return hit.assistants;
-    const assistants = await catalogue.assistants(persona);
+    const { assistants, complete } = await catalogue.assistants(persona);
     kept.delete(key);
-    kept.set(key, { until: now + ASSISTANTS_KEPT_MS, assistants });
+    if (complete) kept.set(key, { until: now + ASSISTANTS_KEPT_MS, assistants });
     while (kept.size > ASSISTANTS_KEPT_MAX) kept.delete(kept.keys().next().value!);
     return assistants;
   }
@@ -141,6 +163,8 @@ export function entranceUsecases(deps: EntranceDeps) {
     kinds: ReadonlySet<EntranceItemKind>,
     assistants: 'skip' | 'kept' | 'fresh' = 'skip',
   ): Promise<CatalogueAnswer> {
+    // The governance read once for the whole answer, not once per read.
+    if (kinds.has('view') || kinds.has('figure') || kinds.has('action')) await catalogue.refresh?.();
     const [views, figures, actions, listed] = await Promise.all([
       kinds.has('view') ? catalogue.views(persona) : [],
       kinds.has('figure') ? catalogue.figures(persona) : [],
@@ -172,11 +196,37 @@ export function entranceUsecases(deps: EntranceDeps) {
     views: record.draft.views.map(view => view.name),
     counts: itemCounts(record.draft),
   });
-  async function adminView(persona: AuthenticatedContext, record: EntranceRecord): Promise<EntranceAdminView> {
+  /**
+   * The draft as its editors work on it. After a write has committed (`written`), a read of the catalogue, the reach or
+   * the names that fails does not fail the answer, which the editor would otherwise retry against a revision that is no
+   * longer the draft's: the view is answered with no item checks (`items` empty, which the page draws as not checked
+   * yet), no item marked for nobody, or no names, and the log says which read failed.
+   */
+  async function adminView(
+    persona: AuthenticatedContext,
+    record: EntranceRecord,
+    written = false,
+  ): Promise<EntranceAdminView> {
+    const tolerated = <T>(part: string, read: () => Promise<T>, instead: T): Promise<T> =>
+      written
+        ? read().catch((error: unknown) => {
+            deps.log?.('an entrance was saved, and a read for its answer failed and is left out', {
+              entrance: record.id,
+              part,
+              error: error instanceof Error ? error.name : typeof error,
+            });
+            return instead;
+          })
+        : read();
     const [answer, names] = await Promise.all([
-      answerFor(persona, kindsOf(placedItems(record.draft).map(p => p.item)), 'kept'),
-      namesOf([record]),
+      tolerated<CatalogueAnswer | undefined>(
+        'checks',
+        () => answerFor(persona, kindsOf(placedItems(record.draft).map(p => p.item)), 'kept'),
+        undefined,
+      ),
+      tolerated('names', () => namesOf([record]), { units: {}, groups: {} }),
     ]);
+    const checks = answer ? itemChecks(record.draft, answer) : {};
     return {
       ...recordFields(record),
       draft: record.draft,
@@ -184,7 +234,7 @@ export function entranceUsecases(deps: EntranceDeps) {
       publishedRevision: record.publishedRevision,
       mayPublish: publishes(persona, record),
       mayManage: holds(persona),
-      items: await forNobody(record.draft, itemChecks(record.draft, answer)),
+      items: answer ? await tolerated('reach', () => forNobody(record.draft, checks), checks) : {},
       names,
     };
   }
@@ -192,7 +242,8 @@ export function entranceUsecases(deps: EntranceDeps) {
    * The checks with an item that resolves for nobody said so (the system design, section 4): a view, a figure or an
    * action that resolves for the editor and that Clew would offer to none of the people in the draft's audience. Asked
    * only of what resolves for the editor, so it tells nothing of a thing they may not know of; each thing asked once,
-   * the count stopping at the first person it is offered to.
+   * the count stopping at the first person it is offered to. Said only of an audience of at least
+   * `ENTRANCE_REACH_FLOOR` people, as the count is.
    */
   async function forNobody(document: EntranceDocument, checks: Record<string, EntranceItemCheck>) {
     if (!deps.reach) return checks;
@@ -205,10 +256,11 @@ export function entranceUsecases(deps: EntranceDeps) {
     }
     if (!asked.size) return checks;
     const things = [...asked.values()];
-    const anyone = await deps.reach.anyone(
+    const { of, anyone } = await deps.reach.anyone(
       document.audience,
       things.map(t => t.target),
     );
+    if (!sayable(of)) return checks;
     const said = { ...checks };
     things.forEach((thing, i) => {
       if (!anyone[i]) for (const key of thing.keys) said[key] = { ...said[key]!, nobody: true };
@@ -217,7 +269,8 @@ export function entranceUsecases(deps: EntranceDeps) {
   }
   /**
    * The offers with the count under "Erbjuds" filled in for every view, figure and action: how many of the people in the
-   * audience Clew would offer it to, of how many there are. One pass over the people for all of them.
+   * audience Clew would offer it to, of how many there are. One pass over the people for all of them. Under
+   * `ENTRANCE_REACH_FLOOR` people no count is said, so an audience of one cannot tell what one person may use.
    */
   async function counted(audience: ConnectorAudience, offers: EntranceOffer[]): Promise<EntranceOffer[]> {
     const asked = offers.flatMap((offer, i) => {
@@ -234,6 +287,7 @@ export function entranceUsecases(deps: EntranceDeps) {
       audience,
       asked.map(a => a.target),
     );
+    if (!sayable(of)) return offers;
     const out = [...offers];
     asked.forEach(({ i }, j) => {
       const offer = out[i]!;
@@ -304,8 +358,13 @@ export function entranceUsecases(deps: EntranceDeps) {
       return { assistants: resolveAssistants(found.published, await assistantsOf(persona)) };
     },
 
-    /** Administration › Ingångar: the entrances the person keeps, every one with `admin.entrances`. */
+    /**
+     * Administration › Ingångar: the entrances the person keeps, every one with `admin.entrances`. Anyone else is
+     * answered from who keeps each first, so a person who keeps none costs no read of a document.
+     */
     async list(persona: AuthenticatedContext): Promise<EntranceAdminList> {
+      if (!holds(persona) && !(await keptBy(persona)).size)
+        return { entrances: [], mayCreate: false, names: { units: {}, groups: {} } };
       const mine = (await store.list()).filter(record => edits(persona, record));
       return { entrances: mine.map(rowOf), mayCreate: holds(persona), names: await namesOf(mine) };
     },
@@ -321,6 +380,8 @@ export function entranceUsecases(deps: EntranceDeps) {
      */
     async offers(persona: AuthenticatedContext, slug: string): Promise<EntranceOffers> {
       const record = await editable(persona, slug);
+      // The governance read once for the whole answer, not once per read.
+      await catalogue.refresh?.();
       const [views, figures, actions, assistants] = await Promise.all([
         catalogue.views(persona),
         catalogue.figures(persona),
@@ -370,10 +431,11 @@ export function entranceUsecases(deps: EntranceDeps) {
     },
     /**
      * Whether the person keeps any entrance: holds `admin.entrances`, or is among the editors of at least one. What lets
-     * them read the units and groups of the directory, to choose an audience and editors (D165 item 6).
+     * them read the units and groups of the directory, to choose an audience and editors (D165 item 6), and what the
+     * session answer tells the browser (`keepsEntrance`). Reads who keeps each entrance, never a document.
      */
     async keeps(persona: AuthenticatedContext): Promise<boolean> {
-      return holds(persona) || (await store.list()).some(record => catalogue.inAudience(record.editors, persona));
+      return holds(persona) || (await keptBy(persona)).size > 0;
     },
     /** A new entrance, by `admin.entrances`: its address name and name, no view yet, kept by nobody else yet. */
     async create(persona: AuthenticatedContext, input: EntranceCreateInputType): Promise<EntranceAdminView> {
@@ -406,11 +468,12 @@ export function entranceUsecases(deps: EntranceDeps) {
         });
         return made;
       });
-      return adminView(persona, record);
+      return adminView(persona, record, true);
     },
     /**
-     * The draft replaced by the editor's, made against the draft revision they had. What they add must be something they
-     * may use themselves; what others placed stays whether the editor may use it or not.
+     * The draft replaced by the editor's, made against the draft revision they had. Every placement they make, an item
+     * with a new key or one whose key now points at something else, must be something they may use themselves, asked of
+     * the sources afresh for an assistant; what others placed stays whether the editor may use it or not.
      */
     async change(
       persona: AuthenticatedContext,
@@ -423,9 +486,10 @@ export function entranceUsecases(deps: EntranceDeps) {
       const problem = documentProblem(document);
       if (problem) throw new InputError(problem);
       if (record.draftRevision !== input.revision) throw new EntranceConflictError();
-      // What the editor adds must be something they may use themselves; a link points at nothing of Clew's to check.
-      const added = addedItems(record.draft, document).filter(item => item.kind !== 'link');
-      if (added.length && unresolved(added, await answerFor(persona, kindsOf(added), 'kept')).length)
+      // What the editor places must be something they may use themselves, placement by placement; a link points at
+      // nothing of Clew's to check. An assistant is asked of its source afresh, not from what was kept.
+      const added = placedAnew(record.draft, document).filter(item => item.kind !== 'link');
+      if (added.length && unresolved(added, await answerFor(persona, kindsOf(added), 'fresh')).length)
         throw new InputError(NOT_OFFERED);
       const saved = await change(
         persona,
@@ -442,7 +506,7 @@ export function entranceUsecases(deps: EntranceDeps) {
                 details: { revision: current.draftRevision + 1, ...changeSummary(current.draft, document) },
               },
       );
-      return adminView(persona, saved);
+      return adminView(persona, saved, true);
     },
     /** The draft published as it stands at the revision the editor saw. Publishing what is published writes nothing. */
     async publish(
@@ -462,6 +526,10 @@ export function entranceUsecases(deps: EntranceDeps) {
         current => {
           if (current.id !== record.id || current.draftRevision !== input.revision) throw new EntranceConflictError();
           if (!publishes(persona, current)) throw new ForbiddenError(PUBLISH_KEPT);
+          // The draft as it is stored, which a later contract or limit may no longer take: never published unread.
+          const stored = checkContract(EntranceDocumentSchema, current.draft);
+          const problem = stored ? documentProblem(current.draft) : undefined;
+          if (!stored || problem) throw new InputError(unpublishable(problem));
         },
         (current, at) =>
           current.publishedRevision === current.draftRevision
@@ -481,7 +549,7 @@ export function entranceUsecases(deps: EntranceDeps) {
                 },
               },
       );
-      return adminView(persona, saved);
+      return adminView(persona, saved, true);
     },
     /** Who keeps the entrance, and whether publishing is kept to `admin.entrances`: the capability's alone. */
     async setEditors(
@@ -490,6 +558,8 @@ export function entranceUsecases(deps: EntranceDeps) {
       input: EntranceEditorsInputType,
     ): Promise<EntranceAdminView> {
       await manageable(persona, slug);
+      // Editors are named, never everyone: a department keeps its entrance (D165 item 6).
+      if (input.editors.mode === 'all') throw new InputError(EDITORS_NAMED);
       const saved = await change(
         persona,
         slug,
@@ -509,7 +579,7 @@ export function entranceUsecases(deps: EntranceDeps) {
                 },
               },
       );
-      return adminView(persona, saved);
+      return adminView(persona, saved, true);
     },
     /** The entrance gone, draft and published, by `admin.entrances`. Its page is an address nobody made from then on. */
     async remove(persona: AuthenticatedContext, slug: string): Promise<void> {

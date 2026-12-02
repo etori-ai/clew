@@ -9,6 +9,7 @@ import { entranceUsecases } from '../modules/entrances/usecases';
 import { clock, ids } from './ambient';
 import { registryCatalogue } from './entrance-catalogue';
 import { directoryPeople, keptPeople, registryReach } from './entrance-reach';
+import { entranceKeeping } from '../session-entry-points';
 
 /**
  * Audience entrances (D165): their documents in Postgres, what they point at answered by the connector registry for each
@@ -43,6 +44,8 @@ export const entrances = entranceUsecases({
   ids,
   log: logPort('entrances', 'warn'),
 });
+// The session's answer says whether the person keeps an entrance (`keepsEntrance`), from who keeps each, no document.
+entranceKeeping.keeps = persona => entrances.keeps(persona);
 /**
  * The items of every entrance, draft and published, that a connector's changed manifest would break (the system design
  * for entrances, section 4): what the connectors' administration shows beside the offered change, after it has checked

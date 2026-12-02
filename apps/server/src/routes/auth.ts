@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { LOGIN_TRANSACTION_MS, readSession, revokeSession, touchSession } from '../auth';
 import { sessionUser } from '@clew/contracts';
-import { sessionEntryPoints } from '../session-entry-points';
+import { entranceKeeping, sessionEntryPoints } from '../session-entry-points';
 import {
   AuthError,
   authSettings,
@@ -81,12 +81,20 @@ authRoutes.get('/dev/login', async c => {
     return c.redirect('/login?reason=' + (error instanceof AuthError ? error.code : 'invalid'), 303);
   }
 });
-authRoutes.get('/session', protectedRoute(), c => {
+authRoutes.get('/session', protectedRoute(), async c => {
   const session = c.get('session');
+  // Whether Ingångar is drawn for the person: a read that fails draws it not, and never fails the session's answer.
+  const keepsEntrance = await entranceKeeping.keeps(session.context).catch((error: unknown) => {
+    logger.warn(
+      { scope: 'auth', error: error instanceof Error ? error.name : typeof error },
+      'whether the person keeps an entrance could not be read',
+    );
+    return false;
+  });
   // Which entry points the browser draws, never what the person may do (`session-entry-points.ts`).
   return c.json({
     user: sessionUser(session.context),
-    ...sessionEntryPoints(session.context),
+    ...sessionEntryPoints(session.context, keepsEntrance),
     csrfToken: session.csrfToken,
     sessionKey: session.sessionKey,
     policyVersion: session.policyVersion,
