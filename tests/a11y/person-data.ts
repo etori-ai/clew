@@ -4,6 +4,7 @@ import type {
   EntityDetail,
   EntitySection,
   EntitySource,
+  LinePerson,
   PanelViewSpec,
   PersonProfile,
   ReportingLine,
@@ -89,7 +90,8 @@ export const JOHAN_EMAIL = 'johan.bystrom@bergsaker.clew.test';
  * Johan's profile as the directory sent it (D114): a core title and two employments without titles of their own, the
  * second on a unit since removed, and his e-mail and three numbers, the third under a long category, so that every run
  * of the page (axe, keyboard, reflow) draws both sections. The percentage is a 0–1 fraction multiplied by 100, as a
- * provisioner sends it: 0.57 × 100 is 56.99999999999999 in binary floating point.
+ * provisioner sends it: 0.57 × 100 is 56.99999999999999 in binary floating point. The first employment reports to the
+ * reader (`johanAbove`, D155); the second names nobody.
  */
 export const johanProfile = (): PersonProfile => ({
   email: JOHAN_EMAIL,
@@ -106,6 +108,7 @@ export const johanProfile = (): PersonProfile => ({
       employmentType: 'Tillsvidare',
       startDate: '2018-08-15',
       employmentPercentage: 0.57 * 100,
+      above: johanAbove(),
     },
     { unitId: 'unit-nedlagd', employmentType: 'Vikariat', employmentPercentage: 0.43 * 100 },
   ],
@@ -122,23 +125,24 @@ export const FRITIDS = { id: 'unit-fritidshem', label: 'Bergsåkers fritidshem' 
 export const MELLANSTADIET = { id: 'unit-mellanstadiet', label: 'Bergsåkers mellanstadium' };
 
 /**
- * Johan's reporting line (D155) as the server answers it for a reader who is his manager: the reader nearest, then the
- * head of schools and, at the top, a director no source can be asked about, who therefore has no page of their own.
+ * Whom Johan's employment reports to (D155) as the server answers it for a reader who is his manager: the reader
+ * nearest, then the head of schools and, at the top, a director no source can be asked about, who therefore has no
+ * page of their own.
  */
-export const johanLine = (): ReportingLine => ({
-  above: [
+export function johanAbove(): LinePerson[][] {
+  return [
     [{ key: user.id, name: user.name, title: 'Rektor', opens: true }],
     [{ key: 'elin', name: 'Elin Lindqvist', title: 'Skolchef', opens: true }],
     [{ key: 'yusuf', name: 'Yusuf Lundgren', title: 'Kommundirektör' }],
-  ],
-  leads: [],
-  reports: 0,
-});
-/** The line for a reader who is a colleague: Johan's manager is somebody else, and the reader is nowhere on it. */
-export const colleagueLine = (): ReportingLine => ({
-  ...johanLine(),
-  above: [[{ key: 'hillevi', name: 'Hillevi Berg', title: 'Rektor', opens: true }], ...johanLine().above.slice(1)],
-});
+  ];
+}
+/** The same for a reader who is a colleague: Johan's manager is somebody else, and the reader is nowhere on it. */
+export const colleagueAbove = (): LinePerson[][] => [
+  [{ key: 'hillevi', name: 'Hillevi Berg', title: 'Rektor', opens: true }],
+  ...johanAbove().slice(1),
+];
+/** What Johan's page says of his reporting beside the employments: he leads nothing and nobody reports to him. */
+export const johanLine = (): ReportingLine => ({ leads: [], reports: 0 });
 /** A unit Johan leads that the reader neither manages, belongs to nor follows up: named, and its page does not open. */
 export const FORSKOLA = { id: 'unit-forskola', label: 'Bergsåkers förskola' };
 
@@ -168,11 +172,15 @@ export class People {
   empty: string[] = [];
   /** Every section read, by capability, in order. */
   reads: string[] = [];
-  /** The reporting line the server answers in place of the one the reading gives (D155): a gap, two managers. */
+  /** The reporting the server answers in place of the one the reading gives (D155): a gap, units led, reports. */
   line: ReportingLine | undefined;
+  /** The employments the server answers in place of the profile's (D155): two managers, nobody above, long names. */
+  employments: PersonProfile['employments'] | undefined;
   detail(key: string): EntityDetail | undefined {
     const read = this.read(key);
-    return read && { ...read, line: this.line ?? read.line ?? johanLine() };
+    if (!read) return undefined;
+    const profile = this.employments && { ...(read.profile ?? johanProfile()), employments: this.employments };
+    return { ...read, ...(profile ? { profile } : {}), line: this.line ?? read.line ?? johanLine() };
   }
   private read(key: string): EntityDetail | undefined {
     const base = entityDetail(entityList(), key);
@@ -184,7 +192,13 @@ export class People {
         // The colleague's unit is not one the reader manages or belongs to, so its page does not open for them.
         entity: { ...base.entity, unit: { id: base.entity.unit!.id, label: base.entity.unit!.label } },
         relation: 'colleague',
-        line: colleagueLine(),
+        // The directory's facts are every reader's (D97): the employment, and whom it reports to.
+        profile: {
+          email: null,
+          phoneNumbers: [],
+          title: 'Lärare 4–6',
+          employments: [{ unitId: 'unit-skola', unitLabel: 'Bergsåkers skola', above: colleagueAbove() }],
+        },
         actions: [
           {
             capability: 'calendar.bookMeeting',
@@ -234,7 +248,13 @@ export class People {
       profile: {
         ...profile,
         employments: [
-          { unitId: below.id, unitLabel: below.label, employmentType: 'Tillsvidare', employmentPercentage: 100 },
+          {
+            unitId: below.id,
+            unitLabel: below.label,
+            employmentType: 'Tillsvidare',
+            employmentPercentage: 100,
+            above: johanAbove(),
+          },
         ],
       },
     };

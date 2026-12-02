@@ -1006,13 +1006,16 @@ describe('current employments on a SCIM user', () => {
     } as Parameters<ReturnType<typeof staffUsecases>['person']>[0];
     // A person is read by their id (D122).
     const seen = await staffUsecases({ store }).person(reader, id, true);
-    // The employments carry the titles, so the core one is not shown beside them.
+    // The employments carry the titles, so the core one is not shown beside them. Each that names a manager names
+    // the person above it, on the removed unit too, and never the id the directory sent (D147, D155).
+    const above = [[{ id: managerId, name: 'User 2', userName: 'user2' }]];
     expect(seen?.profile?.title).toBeNull();
     expect(seen?.profile?.employments).toEqual([
-      { ...jobs[0], unitLabel: 'Skolan' },
-      { unitId: 'office', title: 'Registrator' },
+      { ...jobs[0], unitLabel: 'Skolan', above },
+      { unitId: 'office', title: 'Registrator', above },
       { unitId: 'office', employmentPercentage: 0 },
     ]);
+    expect(JSON.stringify(seen?.profile)).not.toContain('managerId');
   });
 });
 describe('a deactivation is never refused for what stands beside it (D113)', () => {

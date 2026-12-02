@@ -1660,6 +1660,62 @@ async function activeColleague(tx: ProvisionTx, reader: AuthenticatedContext, id
   return person?.enabled ? person : undefined;
 }
 
+/** One person of a reporting line as the directory reads them: active, with the title their page shows. */
+type LineStep = { id: string; name: string; userName: string | null; hasPhoto?: true; title?: string };
+/** An employment of a person's profile, with whom it reports to where it reports to anybody (D155). */
+type ProfileEmployment = Omit<PersonProfile['employments'][number], 'above'> & { above?: LineStep[][] };
+/**
+ * Reads reporting lines upwards inside one transaction (D147 item 7, D155), every person once. `reportingAt` is how
+ * the people of a step report (`reportingOf`: the active people their current employments name, without anyone who
+ * names them back). `above` is whom `from` reports to, nearest first: a step is the people the step before reports
+ * to, by name in Swedish order, nobody on two steps and nobody of `passed`, so a chain that comes round ends; it
+ * stops after `max` steps. Nothing is read from the tree and nothing of an employment but its title and its manager.
+ */
+function lineReader(tx: ProvisionTx, organisationId: string) {
+  // An active person of the organisation, read once: their name, and the title their page would show.
+  const read = new Map<string, LineStep | null>();
+  const active = async (personId: string) => {
+    const held = read.get(personId);
+    if (held !== undefined) return held;
+    const user = await tx.readUser(organisationId, personId);
+    const title = user?.enabled ? titleLabelOf(user) : null;
+    const step = user?.enabled
+      ? { id: user.id, name: user.name, userName: user.userName, ...photoPresence(user), ...(title ? { title } : {}) }
+      : null;
+    read.set(personId, step);
+    return step;
+  };
+  /** People `reportingAt` found active, by name. */
+  const inOrder = (ids: readonly string[]) =>
+    ids.map(personId => read.get(personId)!).sort((a, b) => bySwedish(a.name, b.name) || a.id.localeCompare(b.id));
+  const reportingAt = async (step: readonly string[]) => {
+    // Whom the people of this step name, and whom those name in turn: one who names a person back is not their
+    // manager.
+    const named = await tx.managersNamed(organisationId, step),
+      managerIds = [...new Set(named.map(pair => pair.managerId))].filter(managerId => !holdsNul(managerId)),
+      back = managerIds.length ? await tx.managersNamed(organisationId, managerIds) : [],
+      working = new Set<string>();
+    for (const managerId of managerIds) if (await active(managerId)) working.add(managerId);
+    return reportingOf(working, [...named, ...back]);
+  };
+  const above = async (from: string, passed: Iterable<string>, max: number) => {
+    const steps: LineStep[][] = [],
+      seen = new Set([...passed, from]);
+    for (let step = [from]; step.length && steps.length < max;) {
+      const reporting = await reportingAt(step);
+      const next = [...new Set(step.flatMap(personId => reporting(personId).managers))].filter(
+        managerId => !seen.has(managerId),
+      );
+      if (!next.length) break;
+      for (const managerId of next) seen.add(managerId);
+      steps.push(inOrder(next));
+      step = next;
+    }
+    return steps;
+  };
+  return { inOrder, reportingAt, above };
+}
+
 /** Holds the directory transaction for the scoped lookup only. Source outages cannot delay provisioning. */
 export function directoryPhotoUsecase(deps: {
   store: ProvisionStore;
@@ -1777,6 +1833,17 @@ export function staffUsecases(deps: { store: ProvisionStore }) {
             ? await tx.unitTree(persona.organisationId, [...new Set(found.employments.map(row => row.unitId))])
             : [];
         const labels = new Map(nodes.map(unit => [unit.id, unit.label]));
+        // D155: whom each employment reports to, all the way up. The manager it names is its first step, alone, where
+        // the reporting line reads them as the person's manager (active, and not naming the person back).
+        const aboveOf = new Map<string, LineStep[][]>();
+        if (includeProfile && found.employments.some(row => row.managerId)) {
+          const lines = lineReader(tx, persona.organisationId);
+          for (const managerId of (await lines.reportingAt([found.id]))(found.id).managers)
+            aboveOf.set(managerId, [
+              lines.inOrder([managerId]),
+              ...(await lines.above(managerId, [found.id], REPORTING_LINE_MAX - 1)),
+            ]);
+        }
         const profile = includeProfile
           ? {
               phoneNumbers: found.phoneNumbers,
@@ -1784,14 +1851,21 @@ export function staffUsecases(deps: { store: ProvisionStore }) {
               // The core title where no employment carries one; the employments say their own.
               title: found.employments.some(row => row.title) ? null : found.title,
               // A removed unit has no name to show. Keep any employment details that still describe the job.
-              // D147: who an employment reports to is not part of a profile. D159: nor is the directory's id for it,
-              // and the main one is the first.
+              // D147: the id of the person an employment reports to is not part of a profile, which names the people
+              // above the employment instead (D155). D159: nor is the directory's id for it, and the main one is the
+              // first.
               employments: found.employments.flatMap(
-                ({ managerId: _manager, externalId: _key, primary: _main, ...row }): PersonProfile['employments'] => {
-                  const unitLabel = labels.get(row.unitId);
-                  if (unitLabel !== undefined) return [{ ...row, unitLabel }];
-                  return row.title || row.employmentType || row.startDate || row.employmentPercentage !== undefined
-                    ? [row]
+                ({ managerId, externalId: _key, primary: _main, ...row }): ProfileEmployment[] => {
+                  const above = managerId === undefined ? undefined : aboveOf.get(managerId),
+                    shown = { ...row, ...(above ? { above } : {}) },
+                    unitLabel = labels.get(row.unitId);
+                  if (unitLabel !== undefined) return [{ ...shown, unitLabel }];
+                  return row.title ||
+                    row.employmentType ||
+                    row.startDate ||
+                    row.employmentPercentage !== undefined ||
+                    above
+                    ? [shown]
                     : [];
                 },
               ),
@@ -1825,16 +1899,13 @@ export function staffUsecases(deps: { store: ProvisionStore }) {
         return titles;
       }),
     /**
-     * An active person's reporting line as their page draws it (D155), for any reader of the person's organisation;
-     * undefined for nobody, someone in another organisation or a deactivated person, as `person` answers. `above` is
-     * whom they report to, nearest first: a step is the people the step before reports to as the reporting line reads
-     * it (D147 item 7, `reportingOf`: the active people the current employments name, without anyone who names the
-     * person back), by name in Swedish order, each with their title as `titles` gives it. Nobody stands on two steps
-     * and the walk stops at a person it has passed, so a chain that comes round ends, and after `REPORTING_LINE_MAX`
-     * steps. `gap` and `circle` say why the person reports to nobody and whom they name who names them back. `leads` is
-     * the units they lead, by label, and `reports` how many active people have an employment that names them, less
-     * anyone the person names in turn, as Personal lists a manager's reports. Nothing is read from the tree and
-     * nothing of an employment but its title and its manager. Read on every call, never cached.
+     * What an active person's page says of their reporting beside the employments (D155), for any reader of the
+     * person's organisation; undefined for nobody, someone in another organisation or a deactivated person, as
+     * `person` answers, whose profile carries whom each employment reports to. `gap` and `circle` say why the person
+     * reports to nobody and whom they name who names them back, as the reporting line reads it (D147 item 7,
+     * `reportingOf`). `leads` is the units they lead, by label, and `reports` how many active people have an
+     * employment that names them, less anyone the person names in turn, as Personal lists a manager's reports. Read on
+     * every call, never cached.
      */
     line: (persona: AuthenticatedContext, id: string) =>
       deps.store.transaction(async tx => {
@@ -1842,52 +1913,8 @@ export function staffUsecases(deps: { store: ProvisionStore }) {
         // An id is Clew's own and never holds a NUL, which PostgreSQL would refuse to compare: it names nobody.
         const found = holdsNul(id) ? undefined : await tx.readUser(organisationId, id);
         if (!found || !found.enabled) return undefined;
-        type Step = { id: string; name: string; userName: string | null; hasPhoto?: true; title?: string };
-        // An active person of the organisation, read once: their name, and the title their page would show.
-        const read = new Map<string, Step | null>();
-        const active = async (personId: string) => {
-          const held = read.get(personId);
-          if (held !== undefined) return held;
-          const user = await tx.readUser(organisationId, personId);
-          const title = user?.enabled ? titleLabelOf(user) : null;
-          const step = user?.enabled
-            ? {
-                id: user.id,
-                name: user.name,
-                userName: user.userName,
-                ...photoPresence(user),
-                ...(title ? { title } : {}),
-              }
-            : null;
-          read.set(personId, step);
-          return step;
-        };
-        const inOrder = (ids: readonly string[]) =>
-          ids
-            .map(personId => read.get(personId)!)
-            .sort((a, b) => bySwedish(a.name, b.name) || a.id.localeCompare(b.id));
-        const above: Step[][] = [],
-          passed = new Set([id]);
-        let own: ReturnType<ReturnType<typeof reportingOf>> | undefined;
-        for (let step = [id]; step.length && above.length < REPORTING_LINE_MAX;) {
-          // Whom the people of this step name, and whom those name in turn: one who names a person back is not their
-          // manager.
-          const named = await tx.managersNamed(organisationId, step),
-            managerIds = [...new Set(named.map(pair => pair.managerId))].filter(managerId => !holdsNul(managerId)),
-            back = managerIds.length ? await tx.managersNamed(organisationId, managerIds) : [],
-            working = new Set<string>();
-          for (const managerId of managerIds) if (await active(managerId)) working.add(managerId);
-          const reporting = reportingOf(working, [...named, ...back]);
-          own ??= reporting(id);
-          const next = [...new Set(step.flatMap(personId => reporting(personId).managers))].filter(
-            managerId => !passed.has(managerId),
-          );
-          if (!next.length) break;
-          for (const managerId of next) passed.add(managerId);
-          above.push(inOrder(next));
-          step = next;
-        }
-        const first = own ?? { managers: [], round: [] };
+        const lines = lineReader(tx, organisationId),
+          first = (await lines.reportingAt([id]))(id);
         // Someone the person names is not their report, whatever names them back (`reportsBy`); a deactivated person
         // is nobody's report (D149).
         const names = new Set([...first.managers, ...first.round]),
@@ -1899,8 +1926,7 @@ export function staffUsecases(deps: { store: ProvisionStore }) {
             .map(({ unitId, unitLabel }) => ({ unitId, unitLabel }))
             .sort((a, b) => bySwedish(a.unitLabel, b.unitLabel) || a.unitId.localeCompare(b.unitId));
         return {
-          above,
-          ...(first.round.length ? { circle: inOrder(first.round) } : {}),
+          ...(first.round.length ? { circle: lines.inOrder(first.round) } : {}),
           ...(first.gap ? { gap: first.gap } : {}),
           leads,
           reports,

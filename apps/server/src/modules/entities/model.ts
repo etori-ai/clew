@@ -52,12 +52,19 @@ export interface LineStep extends PersonIdentity {
   title?: string;
 }
 /**
- * A person's reporting line as the directory reads it (D147, D155): whom they report to, nearest first, a step being
- * the people the step before reports to; whom they name who names them back and why they report to nobody, where that
- * is so; the units they lead; and how many active people report to them.
+ * A person's profile as the directory reads it (D114): the wire's, with whom each employment reports to as the people
+ * the directory holds (`above`, D155): the manager the employment names first, alone, then a step for the people the
+ * step before reports to. Absent on an employment that reports to nobody.
+ */
+export type DirectoryProfile = Omit<PersonProfile, 'employments'> & {
+  employments: Array<Omit<PersonProfile['employments'][number], 'above'> & { above?: LineStep[][] }>;
+};
+/**
+ * What the directory says of a person's reporting beside their employments (D147, D155): whom they name who names
+ * them back and why they report to nobody, where that is so; the units they lead; and how many active people report
+ * to them.
  */
 export interface DirectoryLine {
-  above: LineStep[][];
   circle?: LineStep[];
   gap?: ManagerGap;
   leads: DirectoryUnit[];
@@ -65,8 +72,9 @@ export interface DirectoryLine {
 }
 /**
  * The directory (composition: the people module's `staffUsecases`). `person` finds an active person of the reader's
- * organisation by Clew's key, their id (D122), with the unit they act in; undefined when there is no such active person.
- * `line` is that person's reporting line, undefined for the same people.
+ * organisation by Clew's key, their id (D122), with the unit they act in and, in their profile, whom each employment
+ * reports to; undefined when there is no such active person. `line` is the rest of that person's reporting, undefined
+ * for the same people.
  */
 export interface Directory {
   reach(persona: AuthenticatedContext): Promise<Reach>;
@@ -74,7 +82,7 @@ export interface Directory {
     persona: AuthenticatedContext,
     id: string,
     includeProfile: boolean,
-  ): Promise<(DirectoryPerson & { unit: DirectoryUnit | null; profile?: PersonProfile }) | undefined>;
+  ): Promise<(DirectoryPerson & { unit: DirectoryUnit | null; profile?: DirectoryProfile }) | undefined>;
   line(persona: AuthenticatedContext, id: string): Promise<DirectoryLine | undefined>;
   /**
    * What other systems know these units by (D148), for the units of the reader's organisation among those named; a
