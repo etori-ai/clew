@@ -408,10 +408,13 @@ test.describe('Administration › Ingångar', () => {
     const add = page.getByRole('button', { name: 'Lägg till Sjukfrånvaro', exact: true });
     await add.focus();
     await page.keyboard.press('Enter');
+    // On the page: the same words are spoken in the live region for a moment, which is not what is checked here.
     await expect(
-      page.getByText(
-        'Du kan bara lägga till sådant som du själv får använda. Det som inte hann sparas är taget tillbaka.',
-      ),
+      page
+        .getByRole('main')
+        .getByText(
+          'Du kan bara lägga till sådant som du själv får använda. Det som inte hann sparas är taget tillbaka.',
+        ),
     ).toBeVisible();
     await expect(add).toBeFocused();
     await expect(notices(page).getByText('Sjukfrånvaro är tillagd i Ny som chef.')).toHaveCount(0);

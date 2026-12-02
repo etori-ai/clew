@@ -2,7 +2,7 @@
 
 Date: 2026-12-02
 
-Status: step 1, and the server's part of step 2, are built on the branch `entrances-step-1`, cut from
+Status: step 1, and step 2 but for files and the assistant, are built on the branch `entrances-step-1`, cut from
 `audience-entrances`, where the decisions are provisional; neither is on `main` yet. What works is in
 [implementation status](../reference/status/entrances.md). This page is the order of work and what each step is
 done against. It is a plan: when a step is built, what works goes to implementation status and this page keeps only
@@ -66,20 +66,20 @@ administration has published one.
 
 Boards 12 and 29 (a page), 17 and 17b (its editor).
 
-Settled before it begins:
-
-- Where a file or a picture on a page is kept. Clew stores a logo and nothing else of the kind.
-- Astryx's `editor` page template carries four styles of its own. Either they are recorded as a gap in
-  [D130](../decisions/D130-clews-look-and-layout-are-the-startsidan-prototypes-built-with-astryx.md), or the editor
-  waits for Astryx.
+Settled before files and pictures on a page: where a file or a picture on a page is kept. Clew stores a logo and
+nothing else of the kind. (The `editor` template's own styles are recorded as a gap in
+[D130](../decisions/D130-clews-look-and-layout-are-the-startsidan-prototypes-built-with-astryx.md); the workspace
+needs none of them, since Astryx has a prop or a component for each.)
 
 The server's part is built ([status](../reference/status/entrances.md#guidance-pages-on-the-server)): the page as
 part of the entrance's document, all eleven kinds of block in the contract and its JSON Schema, files and an assistant
 refused until the two questions are settled, the reader's read of a page, contact people by role, and export and
-import. What is left: the reader's page with its menu (Astryx's `Outline`), the editor on the `editor` template with
-the blocks in the order the guide needs them (text, notice, cards, checklist, chooser and comparison first, then
-questions with an outcome, text to copy and contact person), and files and the assistant once their questions are
-settled.
+import. So is the reader's page with its menu ([status](../reference/status/entrances.md#guidance-pages-in-the-browser)),
+whose blocks the editor's canvas draws (`PageEntries`), and the editor on the `editor` template
+([status](../reference/status/entrances.md#the-page-editor)), with "Ny sida" on Innehåll and export and import on
+Administration › Ingångar. What is left: showing the editor to the product owner and comparing it with boards 17 and
+17b side by side in the running stack, a manual pass with a screen reader, placing a page that exists in a section,
+and files and the assistant once their questions are settled.
 
 Step 2 is finished when the communication department's guide is moved in and published by its own editors.
 

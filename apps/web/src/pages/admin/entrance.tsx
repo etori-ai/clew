@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import type { SessionUser } from '@clew/contracts';
 import type { EntranceAdminView } from '@clew/contracts/entrances';
-import { AlertDialog, Badge, Button, EmptyState, Heading, HStack, Text } from '@clew/ui';
+import { AlertDialog, ArrowDownTrayIcon, Badge, Button, EmptyState, Heading, HStack, Icon, Text } from '@clew/ui';
 import { api } from '../../api';
 import { ApiError } from '../../api-error';
 import { keys } from '../../query-keys';
@@ -15,7 +15,7 @@ import { AdminShell } from './shell';
 import { STOPPED, useEntranceDraft } from './entrance-save';
 import { stateOf } from './entrance-words';
 import { DraftTrouble } from './entrance-parts';
-import { ENTRANCES_PATH, entranceHref, readerHref, settingsHref } from './entrance-address';
+import { ENTRANCES_PATH, entranceHref, exportHref, readerHref, settingsHref } from './entrance-address';
 import { EntranceContent } from './entrance-content';
 import { EntranceSettings } from './entrance-settings';
 
@@ -26,7 +26,9 @@ import { EntranceSettings } from './entrance-settings';
  * The draft is one document, changed in place and saved after each change (`entrance-save.ts`); what readers get is
  * only what was last published, so the head says when the draft has changes that are not. What a person may not do is
  * not drawn: "Publicera" for an editor of an entrance whose publishing an administrator keeps, the editors and "Ta
- * bort" for anyone without `admin.entrances`. An entrance the person does not keep answers as an address nobody made.
+ * bort" for anyone without `admin.entrances`. "Exportera" downloads the draft as its JSON document, for whoever keeps
+ * the entrance (D165, answer 8), which "Ny ingång" takes in. An entrance the person does not keep answers as an address
+ * nobody made.
  */
 export type EntranceTab = 'content' | 'settings';
 
@@ -138,6 +140,13 @@ export function AdminEntrancePage({ user, tab }: { user: SessionUser; tab: Entra
         />
       )}
       {view.published && <Button variant="secondary" label="Visa ingången" href={readerHref(slug)} />}
+      {/* The draft as a file: the server's answer is a download, so the page stays where it is. */}
+      <Button
+        variant="secondary"
+        label="Exportera"
+        icon={<Icon icon={ArrowDownTrayIcon} size="sm" />}
+        href={exportHref(slug)}
+      />
       {view.mayManage && (
         <Button variant="destructive" label="Ta bort" isDisabled={removal.busy} onClick={() => setRemoving(true)} />
       )}

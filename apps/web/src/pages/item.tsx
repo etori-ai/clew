@@ -4,8 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import { isSnoozed, type SessionUser, type Thread } from '@clew/contracts';
 import { Button, EmptyState, HStack, Heading, Text, VStack, useMediaQuery } from '@clew/ui';
 import { ApiError } from '../api';
-import { areasQuery, entrancesQuery, threadQuery, threadsQuery } from '../queries';
-import { entranceOf, entranceOrigin } from '../entrance-address';
+import { areasQuery, entrancePageQuery, entrancesQuery, threadQuery, threadsQuery } from '../queries';
+import { entranceOf, entranceOrigin, entrancePageOf, guidanceOrigin } from '../entrance-address';
 import { errorMessage } from '../query-policy';
 import { usePageTitle } from '../page-title';
 import { insideClew, originOf, toolOf } from '../person-address';
@@ -59,13 +59,22 @@ export function ItemPage({ user, admin }: { user: SessionUser; admin: boolean })
   const failed = listFailed || oneFailed;
   // An audience entrance is named by its name (D165): read only when the item was opened from one.
   const entrances = useQuery({ ...entrancesQuery, enabled: !!entranceOf(from) }).data;
-  const origin = originOf(from, useQuery(areasQuery).data?.menu) ?? entranceOrigin(from, entrances);
+  // A guidance page is named by its title, from its own read (the reader has just read it, so it is at hand).
+  const guided = entrancePageOf(from);
+  const guidance = useQuery({
+    ...entrancePageQuery(guided?.entrance ?? '', guided?.page ?? ''),
+    enabled: !!guided,
+  }).data;
+  const origin =
+    originOf(from, useQuery(areasQuery).data?.menu) ??
+    entranceOrigin(from, entrances) ??
+    guidanceOrigin(from, guidance);
   // The way back names the place it leads to: a page Clew cannot name is "Tillbaka", never Att göra's name on it.
   const back = origin ?? (from ? { label: 'Tillbaka', href: from } : { label: 'Att göra', href: todoHref({}) });
   // The rail marks the place the item was opened from; without one, Att göra.
   const tool = toolOf(from);
   // An audience entrance is a row under Verktyg, as a tool is (D165 item 8).
-  const entrance = entranceOf(from);
+  const entrance = entranceOf(from) ?? entrancePageOf(from)?.entrance;
   const current: NavCurrent = from?.startsWith('/staff')
     ? { surface: 'staff' }
     : from?.startsWith('/calendar')

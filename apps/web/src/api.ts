@@ -164,6 +164,7 @@ import type {
   EntranceAssistants,
   EntranceFigureValue,
   EntranceListing,
+  EntrancePageReading,
   EntranceReading,
 } from '@clew/contracts/entrances';
 
@@ -432,6 +433,9 @@ export const api = {
         `/api/entrances/${encodeURIComponent(slug)}/assistants`,
         signal ? { signal } : undefined,
       ),
+    /** One guidance page of the entrance, resolved for the reader (D165 item 8). */
+    page: (slug: string, page: string) =>
+      call<EntrancePageReading>(`/api/entrances/${encodeURIComponent(slug)}/pages/${encodeURIComponent(page)}`),
   },
   /**
    * Utvecklingssamtal (D96 items 7 to 9): the two composites of Clew's core connector and the built-in module's writes.

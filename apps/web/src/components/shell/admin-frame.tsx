@@ -14,7 +14,7 @@ import {
 } from '@clew/ui';
 import { useHeldCapabilities } from '../../capabilities';
 import { areasQuery } from '../../queries';
-import { mobileQuery } from '../../media';
+import { mobileQuery, shortQuery } from '../../media';
 import { PageFrame } from './page-frame';
 import { ADMIN_ROWS, useEntranceKeeper, type AdminSection } from './nav';
 
@@ -147,6 +147,7 @@ export function AdminFrame({
   action,
   thing,
   label,
+  workspace,
   children,
 }: {
   section: AdminSection;
@@ -160,9 +161,16 @@ export function AdminFrame({
   thing?: AdminThing | undefined;
   /** What the content is named while it scrolls: the page's title. */
   label: string;
+  /**
+   * A workspace's own panel in place of the sections' (the page editor's, D165 step 2, Astryx's `editor` template):
+   * given, even as null (on a phone, where it folds into a dialog), the page's header stays and the panel and the
+   * content each scroll by themselves, where the screen is tall enough (1.4.10).
+   */
+  workspace?: ReactNode;
   children: ReactNode;
 }) {
   const mobile = useMediaQuery(mobileQuery);
+  const short = useMediaQuery(shortQuery);
   const own = adminSection(section);
   const back = thing
     ? (thing.back ?? { label: own.label, href: own.href })
@@ -202,7 +210,10 @@ export function AdminFrame({
       // wherever it scrolls under a pinned head it is a tab stop of its own (2.1.1). The section scrolls as one page
       // (D130 item 8 as amended 2026-11-21), so that is only when the frame is told to pin.
       scrollTabStop
-      start={mobile ? undefined : <SectionsPanel current={section} />}
+      start={
+        workspace !== undefined ? (workspace ?? undefined) : mobile ? undefined : <SectionsPanel current={section} />
+      }
+      {...(workspace !== undefined ? { pinned: !short } : {})}
     >
       {children}
     </PageFrame>

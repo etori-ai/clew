@@ -137,6 +137,12 @@ export const entrancesQuery = queryOptions({ queryKey: keys.entrances.list, quer
 export const entranceQuery = (slug: string) =>
   queryOptions({ queryKey: keys.entrances.one(slug), queryFn: () => api.entrances.read(slug) });
 /**
+ * One guidance page of an entrance (D165 item 8), the published page resolved for the reader: its blocks, the entrance
+ * as its way back and the entrance's pages. The same 404 as the entrance's for a page the reader may not read.
+ */
+export const entrancePageQuery = (slug: string, page: string) =>
+  queryOptions({ queryKey: keys.entrances.page(slug, page), queryFn: () => api.entrances.page(slug, page) });
+/**
  * The longest a placed figure's read is waited for (the system design for entrances, section 6). The server gives every
  * figure's system two seconds and answers a silent one as `unavailable`; this bounds a read that never comes back at
  * all, so a row of figures, drawn once when every figure in it has answered, is never held for good: a read that ends

@@ -207,6 +207,16 @@ dig.
   keyboard reaches is never hidden under the row (2.4.11). No stylesheet, no observer and no media query come
   with it; the facts' panel and the assistant's pane are not made to stick. It goes the day Astryx ships a sticky
   for a row in a scrolling `Layout`.
+- Astryx's page template `editor` is the workspace a guidance page is edited in
+  ([D165](D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md),
+  step 2). The template writes inline styles of its own for what it says "Astryx has no prop for": a ring on the
+  selected block, the canvas's width, the side panel's width, the workspace's height and a circle behind an icon.
+  The product owner allowed them on 2026-12-02 ("record the gap in D130 and build the editor"), and when the
+  workspace was built that day none was needed (Astryx 0.7.17): the selected block is `SelectableCard`, the
+  canvas's width is `VStack maxWidth`, the panel's is `LayoutPanel width`, the height is the page frame's pinned
+  layout, and no block is drawn with the circle. So no exception is taken and none stands:
+  `packages/ui/src/components/editor-workspace.tsx` has no inline style, and one written there later needs a gap
+  recorded here first, as everywhere.
 
 **Why.** Oliver Borgström asked on 2026-11-18 for the same look and layout as the startsidan prototype, and whether
 to build Clew's own components for it. Composing Clew's components from Astryx's keeps the rule that makes Clew one

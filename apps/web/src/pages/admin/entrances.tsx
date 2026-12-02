@@ -2,13 +2,20 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { SessionUser } from '@clew/contracts';
-import { ENTRANCE_NAME_MAX, ENTRANCE_SLUG_MAX, type EntranceAdminRow } from '@clew/contracts/entrances';
+import {
+  ENTRANCE_BODY_MAX,
+  ENTRANCE_NAME_MAX,
+  ENTRANCE_SLUG_MAX,
+  type EntranceAdminRow,
+  type EntranceDocument,
+} from '@clew/contracts/entrances';
 import {
   Button,
   Card,
   Dialog,
   DialogHeader,
   EmptyState,
+  FileInput,
   FormLayout,
   HStack,
   Icon,
@@ -45,8 +52,11 @@ import { countsWords, editorsWords, entrancesMeta, stateOf } from './entrance-wo
  * Administration › Ingångar (D165, board 14): one row per entrance the person keeps, every one for whoever holds
  * `admin.entrances`. The name is the link to the entrance; the row says its views, what it holds, who keeps it and
  * whether it is published, and whether its draft has changes not yet published. "Ny ingång" (only for
- * `admin.entrances`) asks for a name and the address name its page is reached at, which is fixed once it is made; the
- * dialog lies over the list at `?entrance=new` (D83 rule 8), opened by the button, a link.
+ * `admin.entrances`) asks for a name and the address name its page is reached at, which is fixed once it is made, and
+ * may take in an entrance exported from this installation or another (D165, answer 8): the file is read in the browser
+ * and the server holds it to every rule of a draft, saying what it refuses; what it points at that this installation
+ * does not have is kept and marked on the entrance's page. The dialog lies over the list at `?entrance=new` (D83 rule
+ * 8), opened by the button, a link.
  */
 interface Row extends Record<string, unknown> {
   id: string;
@@ -239,6 +249,11 @@ function NewEntranceDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () =
   const [slug, setSlug] = useState('');
   const own = useRef(false);
   const [pressed, setPressed] = useState(false);
+  // An exported entrance taken in: the file chosen, its document as read, and why it could not be read.
+  const [file, setFile] = useState<File | null>(null);
+  const [imported, setImported] = useState<EntranceDocument | null>(null);
+  const [unreadable, setUnreadable] = useState<string | null>(null);
+  const [reading, setReading] = useState(false);
   const { run, busy, error, reset } = useAdminAction({ invalidate: [keys.admin.entrances] });
   useEffect(() => {
     if (isOpen) return;
@@ -246,8 +261,53 @@ function NewEntranceDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () =
     setSlug('');
     own.current = false;
     setPressed(false);
+    setFile(null);
+    setImported(null);
+    setUnreadable(null);
     reset();
   }, [isOpen, reset]);
+  const choose = async (chosen: File | File[] | null) => {
+    const one = Array.isArray(chosen) ? (chosen[0] ?? null) : chosen;
+    setFile(one);
+    setImported(null);
+    setUnreadable(null);
+    reset();
+    if (!one) return;
+    setReading(true);
+    try {
+      const read: unknown = JSON.parse(await one.text());
+      // The browser only reads the file; the server holds the document to every rule of a draft and says what it refuses.
+      if (
+        !read ||
+        typeof read !== 'object' ||
+        Array.isArray(read) ||
+        typeof (read as { name?: unknown }).name !== 'string'
+      )
+        throw new Error('not an entrance');
+      const taken = read as EntranceDocument;
+      setImported(taken);
+      // The name and the address are offered from the file until the person writes their own.
+      if (!name.trim()) {
+        const named = taken.name.slice(0, ENTRANCE_NAME_MAX);
+        setName(named);
+        if (!own.current) setSlug(slugOf(named));
+      }
+    } catch {
+      setUnreadable('Filen går inte att läsa som en exporterad ingång. Välj en fil som Exportera har gett.');
+    } finally {
+      setReading(false);
+    }
+  };
+  const views = imported?.views?.length ?? 0;
+  const pages = imported?.pages?.length ?? 0;
+  const fileStatus = unreadable
+    ? { type: 'error' as const, message: unreadable }
+    : imported
+      ? {
+          type: 'success' as const,
+          message: `${views === 1 ? '1 vy' : `${views} vyer`} och ${pages === 1 ? '1 sida' : `${pages} sidor`} tas in.`,
+        }
+      : undefined;
   const nameProblem = pressed && !name.trim() ? 'Ge ingången ett namn.' : undefined;
   const slugProblem =
     pressed && !isSlug(slug)
@@ -255,12 +315,16 @@ function NewEntranceDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () =
       : undefined;
   const submit = () => {
     setPressed(true);
-    if (!name.trim() || !isSlug(slug)) return;
+    if (!name.trim() || !isSlug(slug) || unreadable || reading) return;
     void run(async () => {
-      const made = await api.admin.createEntrance({ slug, name: name.trim() });
+      const made = await api.admin.createEntrance({
+        slug,
+        name: name.trim(),
+        ...(imported ? { document: imported } : {}),
+      });
       // In place of the dialog's address, so Back from the new entrance returns to the list and not to the dialog.
       navigate(entranceHref(made.slug), { replace: true });
-      return `Ingången ${made.draft.name} är skapad.`;
+      return imported ? `Ingången ${made.draft.name} är skapad från filen.` : `Ingången ${made.draft.name} är skapad.`;
     });
   };
   return (
@@ -276,7 +340,11 @@ function NewEntranceDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () =
         header={
           <DialogHeader
             title="Ny ingång"
-            subtitle="Ingången skapas som ett utkast utan vyer. Ingen läser den förrän den är publicerad."
+            subtitle={
+              imported
+                ? 'Ingången skapas som ett utkast ur filen. Det i den som den här installationen inte har visas inte förrän det har bytts ut.'
+                : 'Ingången skapas som ett utkast utan vyer. Ingen läser den förrän den är publicerad.'
+            }
             onOpenChange={open => {
               if (!open) onClose();
             }}
@@ -315,6 +383,18 @@ function NewEntranceDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () =
             hasAutoCorrect={false}
             hasSpellCheck={false}
             status={slugProblem ? { type: 'error', message: slugProblem } : undefined}
+          />
+          <FileInput
+            label="Från en exporterad fil"
+            description="En ingång som har exporterats med Exportera, härifrån eller från en annan installation. Namnet och adressen ovan gäller."
+            value={file}
+            onChange={chosen => void choose(chosen)}
+            accept=".json,application/json"
+            maxSize={ENTRANCE_BODY_MAX}
+            placeholder="Välj en fil"
+            isOptional
+            isLoading={reading}
+            status={fileStatus}
           />
         </FormLayout>
       </DialogFrame>

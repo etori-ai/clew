@@ -56,6 +56,7 @@ export const keys = {
     one: (slug: string) => ['entrances', 'one', slug] as const,
     figure: (slug: string, key: string) => ['entrances', 'one', slug, 'figure', key] as const,
     assistants: (slug: string) => ['entrances', 'one', slug, 'assistants'] as const,
+    page: (slug: string, page: string) => ['entrances', 'one', slug, 'pages', page] as const,
   },
   /**
    * The action dialog's reads (D112 item 10): what an action would write for exactly these rows and answers, and the

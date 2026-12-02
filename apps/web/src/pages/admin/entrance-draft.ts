@@ -30,9 +30,12 @@ const KEY_MAX = 40;
 const BASE36 = 'abcdefghijklmnopqrstuvwxyz0123456789';
 /** How many characters of chance a key carries after its prefix: 36^6, two billion. */
 const KEY_CHARS = 6;
-export type KeyPrefix = 'view' | 'section' | 'item';
+export type KeyPrefix = 'view' | 'section' | 'item' | 'page';
 
-/** Every key the document holds, its views', sections' and items', which a new key must not repeat. */
+/**
+ * Every key the document holds, which a new key must not repeat: its views', sections' and items', its guidance pages'
+ * and those of the items its pages' cards lead to, since the server holds them unique across the whole document.
+ */
 export function keysOf(document: EntranceDocument): Set<string> {
   const keys = new Set<string>();
   for (const view of document.views) {
@@ -42,14 +45,26 @@ export function keysOf(document: EntranceDocument): Set<string> {
       for (const item of section.items) keys.add(item.key);
     }
   }
+  for (const page of document.pages ?? []) {
+    keys.add(page.key);
+    for (const entry of page.blocks)
+      if (entry.kind === 'cards') for (const card of entry.cards) if ('item' in card) keys.add(card.item.key);
+  }
   return keys;
 }
 /**
- * A key for a new view, section or item: its kind, then six characters a–z and 0–9 drawn from `bytes`, so it matches
- * the contract's pattern and is unlike every key in `taken`. `bytes(n)` gives n random bytes: the browser's
+ * A key for a new view, section, item or page: its kind, then six characters a–z and 0–9 drawn from `bytes`, so it
+ * matches the contract's pattern and is unlike every key in `taken`. `bytes(n)` gives n random bytes: the browser's
  * `crypto.getRandomValues` on the page, fixed bytes in a test.
  */
 export function newKey(prefix: KeyPrefix, taken: ReadonlySet<string>, bytes: (count: number) => Uint8Array): string {
+  return drawKey(prefix, taken, bytes);
+}
+/**
+ * A key or an id of any prefix (`newKey`'s rule): the prefix, a hyphen and six characters drawn from `bytes`, unlike
+ * every one in `taken`. A guidance page's ids are drawn by it too, unique within their page.
+ */
+export function drawKey(prefix: string, taken: ReadonlySet<string>, bytes: (count: number) => Uint8Array): string {
   for (let attempt = 0; attempt < 32; attempt++) {
     const drawn = bytes(KEY_CHARS);
     let chars = '';

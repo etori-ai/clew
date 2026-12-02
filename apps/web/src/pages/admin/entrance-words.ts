@@ -35,6 +35,8 @@ export const SORTS = [
   { value: 'assistant', label: 'Assistent', kinds: ['assistant'] },
 ] as const satisfies ReadonlyArray<{ value: string; label: string; kinds: readonly EntranceItemKind[] }>;
 const COUNTED: ReadonlyArray<{ kinds: readonly EntranceItemKind[]; words: readonly [one: string, many: string] }> = [
+  // A guidance page's card first, as board 14 says what an entrance holds: "24 sidor, 4 verktyg".
+  { kinds: ['page'], words: ['sida', 'sidor'] },
   { kinds: ['view', 'action'], words: ['verktyg', 'verktyg'] },
   { kinds: ['figure'], words: ['siffra', 'siffror'] },
   { kinds: ['assistant'], words: ['assistent', 'assistenter'] },
@@ -42,7 +44,10 @@ const COUNTED: ReadonlyArray<{ kinds: readonly EntranceItemKind[]; words: readon
 ];
 const number = (n: number) => n.toLocaleString('sv-SE');
 const counted = (n: number, [one, many]: readonly [string, string]) => `${number(n)} ${n === 1 ? one : many}`;
-/** What a draft holds, kind by kind as the kinds are said: "2 verktyg, 3 siffror, 1 länk"; "Inget ännu" for none. */
+/**
+ * What a draft holds, kind by kind as the kinds are said: "2 sidor, 2 verktyg, 3 siffror, 1 länk"; "Inget ännu" for
+ * none. A page is counted by its cards in the views, as every kind is.
+ */
 export function countsWords(counts: Record<EntranceItemKind, number>): string {
   const parts = COUNTED.map(({ kinds, words }) => [kinds.reduce((n, kind) => n + counts[kind], 0), words] as const)
     .filter(([n]) => n > 0)

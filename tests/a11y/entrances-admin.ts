@@ -18,7 +18,10 @@ import { NOW } from './data';
  * (`apps/server/src/routes/entrances-admin.ts`, `modules/entrances/usecases.ts`): the list of the entrances the person
  * keeps, every one for whoever holds `admin.entrances`; one draft with each item's check; what the editor may place,
  * with "Erbjuds" counted; a change made against the draft's revision, refused with the 409 when another editor saved
- * since (`savedElsewhere`); publishing, refused to an editor when an administrator keeps it; the editors; removal.
+ * since (`savedElsewhere`); publishing, refused to an editor when an administrator keeps it; the editors; removal;
+ * the draft as a file (`/export`), and a new entrance taken in from one (`document`). A guidance page's entries are
+ * held to the rules the server holds them to that a spec reaches (`pagesProblem`): a link in a text, a test's one right
+ * answer, and files, which no draft may hold yet.
  *
  * Two entrances: Chefer (`managers`), a draft with changes not yet published and an item of the HR system that no
  * longer resolves for the editor, kept by the unit IT och digitalisering; and Kommunikation (`communication`),
@@ -175,6 +178,34 @@ const names = {
 };
 const itemsOf = (document: EntranceDocument): EntranceItem[] =>
   document.views.flatMap(v => v.sections.flatMap(s => s.items));
+/** The items of the cards on the document's guidance pages, which the server checks and resolves as items. */
+const cardItemsOf = (document: EntranceDocument): EntranceItem[] =>
+  (document.pages ?? []).flatMap(page =>
+    page.blocks.flatMap(entry =>
+      entry.kind === 'cards' ? entry.cards.flatMap(card => ('item' in card ? [card.item] : [])) : [],
+    ),
+  );
+const LINK_PROBLEM =
+  'En länk i en text får bara gå till en adress som börjar med https://, http:// eller mailto:, eller till en sida i Clew.';
+/** What the server refuses of a draft's pages that a spec reaches, in its words (`modules/entrances/domain.ts`). */
+export function pagesProblem(document: EntranceDocument): string | undefined {
+  for (const page of document.pages ?? [])
+    for (const entry of page.blocks) {
+      if (entry.kind === 'files')
+        return 'Filer kan inte läggas på en sida ännu: var filer och bilder ska sparas är inte bestämt.';
+      const texts = entry.kind === 'text' ? [entry.text] : entry.kind === 'notice' && entry.text ? [entry.text] : [];
+      for (const text of texts)
+        for (const [, address] of text.matchAll(/\]\(\s*([^\s)]*)/g))
+          if (!/^(https?:\/\/\S+|mailto:\S+|\/(?!\/)\S*|#[\w-]+)$/i.test(address!)) return LINK_PROBLEM;
+      if (
+        entry.kind === 'questions' &&
+        entry.scoring === 'correct' &&
+        entry.questions.some(q => q.answers.filter(a => a.correct).length !== 1)
+      )
+        return 'Varje fråga i ett test har ett enda rätt svar.';
+    }
+  return undefined;
+}
 const trimmed = (document: EntranceDocument): EntranceDocument => JSON.parse(JSON.stringify(document));
 
 export class EntrancesAdminMock {
@@ -234,8 +265,13 @@ export class EntrancesAdminMock {
     const found = this.records.find(r => r.slug === slug);
     return found && (holds || this.keeps.includes(slug)) ? found : undefined;
   }
-  private check(item: EntranceItem): EntranceItemCheck {
+  private check(item: EntranceItem, document: EntranceDocument): EntranceItemCheck {
     if (item.kind === 'link') return { resolves: true };
+    // A page is the entrance's own: it resolves while the document holds it, named by its title.
+    if (item.kind === 'page') {
+      const page = document.pages?.find(p => p.key === item.page);
+      return page ? { resolves: true, name: page.title } : { resolves: false };
+    }
     const ref = entranceItemRef(item);
     const offer = this.offers.find(o => o.ref === ref);
     if (!offer || LOST.has(ref)) return { resolves: false };
@@ -280,7 +316,11 @@ export class EntrancesAdminMock {
       publishedRevision: r.publishedRevision,
       mayPublish: holds || !r.publishKept,
       mayManage: holds,
-      items: this.bare ? {} : Object.fromEntries(itemsOf(r.draft).map(item => [item.key, this.check(item)])),
+      items: this.bare
+        ? {}
+        : Object.fromEntries(
+            [...itemsOf(r.draft), ...cardItemsOf(r.draft)].map(item => [item.key, this.check(item, r.draft)]),
+          ),
       names: this.bare ? { units: {}, groups: {} } : names,
     };
   }
@@ -311,13 +351,18 @@ export class EntrancesAdminMock {
         return json(this.list(holds));
       }
       if (!holds) return refuse(403, DENIED);
-      const { slug, name } = body() as { slug: string; name: string };
+      const { slug, name, document } = body() as { slug: string; name: string; document?: EntranceDocument };
       if (!name.trim()) return refuse(400, 'Ge ingången ett namn.');
       if (this.records.some(r => r.slug === slug)) return refuse(400, 'Adressen används redan av en annan ingång.');
+      // A document taken in is held to every rule of a draft, under the name given.
+      const problem = document ? pagesProblem(document) : undefined;
+      if (problem) return refuse(400, problem);
       const made: Record_ = {
         id: `e-${slug}`,
         slug,
-        draft: { name: name.trim(), audience: { mode: 'all' }, views: [] },
+        draft: document
+          ? { ...trimmed(document), name: name.trim() }
+          : { name: name.trim(), audience: { mode: 'all' }, views: [] },
         revision: 1,
         published: null,
         publishedRevision: null,
@@ -329,7 +374,7 @@ export class EntrancesAdminMock {
       this.records.push(made);
       return json(this.view(made, holds), 201);
     }
-    const match = /^\/admin\/entrances\/([^/]+)(\/offers|\/draft|\/publish|\/editors)?$/.exec(path);
+    const match = /^\/admin\/entrances\/([^/]+)(\/offers|\/draft|\/publish|\/editors|\/export)?$/.exec(path);
     const r = match ? this.record(decodeURIComponent(match[1]!), holds) : undefined;
     if (!match || !r) return refuse(404, UNKNOWN);
     const part = match[2];
@@ -340,6 +385,15 @@ export class EntrancesAdminMock {
       return route.fulfill({ status: 204, body: '' });
     }
     if (part === '/offers') return json({ offers: this.offers });
+    if (part === '/export')
+      return route.fulfill({
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${r.slug}.entrance.json"`,
+        },
+        body: JSON.stringify(r.draft, null, 2) + '\n',
+      });
     if (part === '/draft' && method === 'PUT') {
       if (this.changeDelay) await new Promise(resolve => setTimeout(resolve, this.changeDelay));
       const { revision, document } = body() as { revision: number; document: EntranceDocument };
@@ -356,9 +410,13 @@ export class EntrancesAdminMock {
         if (figures > 4) return refuse(400, 'En vy kan visa högst 4 siffror.');
         if (view.sections.some(s => !s.heading.trim())) return refuse(400, 'Ge varje avsnitt en rubrik.');
       }
+      const problem = pagesProblem(document);
+      if (problem) return refuse(400, problem);
       if (revision !== r.revision) return refuse(409, CONFLICT);
-      const before = new Set(itemsOf(r.draft).map(i => entranceItemRef(i)));
-      const added = itemsOf(document).filter(i => i.kind !== 'link' && !before.has(entranceItemRef(i)));
+      const before = new Set([...itemsOf(r.draft), ...cardItemsOf(r.draft)].map(i => entranceItemRef(i)));
+      const added = [...itemsOf(document), ...cardItemsOf(document)].filter(
+        i => i.kind !== 'link' && i.kind !== 'page' && !before.has(entranceItemRef(i)),
+      );
       if (added.some(i => !this.offers.some(o => o.ref === entranceItemRef(i)))) return refuse(400, NOT_OFFERED);
       r.draft = trimmed(document);
       r.revision += 1;

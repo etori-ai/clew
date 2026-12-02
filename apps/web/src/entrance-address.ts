@@ -117,6 +117,59 @@ export function withFrom(path: string, from: string, title?: string): string | n
   return `${at < 0 ? bare : bare.slice(0, at)}${query ? `?${query}` : ''}${hash < 0 ? '' : inside.slice(hash)}`;
 }
 
+/**
+ * The guidance page an address is (`/entrances/<entrance>/<page>`, D165 item 8: a page of its own under its entrance),
+ * by the entrance's and the page's address names, or null for any other address.
+ */
+export function entrancePageOf(path: string | null | undefined): { entrance: string; page: string } | null {
+  const match = path ? /^\/entrances\/([^/?#]+)\/([^/?#]+)\/?(?:[?#]|$)/.exec(path) : null;
+  if (!match) return null;
+  try {
+    return { entrance: decodeURIComponent(match[1]!), page: decodeURIComponent(match[2]!) };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Where a guidance page leads back to (D116): the place it was opened from inside its own entrance, named by it, the
+ * entrance at the view it was opened at, or another of its pages by that page's title; from anywhere else, or opened
+ * by its address alone, the entrance as it opens. A page of an entrance is a page under it, so its way back never
+ * leaves the entrance.
+ */
+export function guidanceWayBack(
+  from: string | null,
+  reading: {
+    entrance: { slug: string; name: string; path: string };
+    slug: string;
+    pages: ReadonlyArray<{ slug: string; title: string }>;
+  },
+): { label: string; href: string } {
+  const inside = insideClew(from);
+  const home = { label: reading.entrance.name, href: reading.entrance.path };
+  if (!inside) return home;
+  if (entranceOf(inside) === reading.entrance.slug) return { label: reading.entrance.name, href: inside };
+  const opened = entrancePageOf(inside);
+  if (opened?.entrance !== reading.entrance.slug || opened.page === reading.slug) return home;
+  const page = reading.pages.find(p => p.slug === opened.page);
+  return page ? { label: page.title, href: inside } : home;
+}
+
+/**
+ * A guidance page a view's page or a work item was opened from, named as its way back: by the page's title, as the
+ * page's own read gives it (the reader has just read it, so it is at hand), or null for any other address.
+ */
+export function guidanceOrigin(
+  from: string | null,
+  reading: { title: string; entrance: { slug: string }; slug: string } | undefined,
+): { label: string; href: string } | null {
+  const opened = entrancePageOf(from);
+  if (!opened || !from || !reading) return null;
+  return reading.entrance.slug === opened.entrance && reading.slug === opened.page
+    ? { label: reading.title, href: from }
+    : null;
+}
+
 /** An entrance among Clew's pages in the header (`ShellNav.pages`), so the one that is open is the one marked. */
 export const entrancePageId = (slug: string) => 'entrance:' + slug;
 /**

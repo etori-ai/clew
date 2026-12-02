@@ -2,7 +2,13 @@ import { useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { SessionUser } from '@clew/contracts';
-import type { EntranceOffer } from '@clew/contracts/entrances';
+import {
+  ENTRANCE_CARDS_MAX,
+  entranceItemRef,
+  type EntranceDocument,
+  type EntranceItemKind,
+  type EntranceOffer,
+} from '@clew/contracts/entrances';
 import {
   Button,
   Card,
@@ -30,7 +36,17 @@ import { DOT } from '../../dot';
 import { AdminShell } from './shell';
 import { STOPPED, useEntranceDraft } from './entrance-save';
 import { DraftTrouble, useFocusLater, useSaidWhenSaved } from './entrance-parts';
-import { ENTRANCES_PATH, FROM_PARAM, KIND_PARAM, SECTION_PARAM, VIEW_PARAM, entranceHref } from './entrance-address';
+import {
+  BLOCK_PARAM,
+  ENTRANCES_PATH,
+  FROM_PARAM,
+  KIND_PARAM,
+  PAGE_PARAM,
+  SECTION_PARAM,
+  VIEW_PARAM,
+  entranceHref,
+  pageEditorHref,
+} from './entrance-address';
 import {
   addItem,
   addProblem,
@@ -42,6 +58,8 @@ import {
   sectionOf,
 } from './entrance-draft';
 import { KIND_WORD, SORTS, offeredWords } from './entrance-words';
+import { changeEntry, idsOf, pageByKey } from './entrance-page-draft';
+import { drawKey } from './entrance-draft';
 
 /**
  * "Lägg till från anslutna system" (D165 items 6 and 7, board 30): everything the connected systems declare that the
@@ -52,7 +70,19 @@ import { KIND_WORD, SORTS, offeredWords } from './entrance-words';
  * the entrance's readers Clew would offer the thing, a sum that names nobody, that only its source can say, or that the
  * audience is too few to count; what is already in the section says so in place of its button, and the same thing may
  * be placed in another section or view. A thing placed takes the line its source declares as the line under its name.
+ *
+ * Opened from a group of cards on a guidance page (`page` and `block`, from its editor's "Lägg till kort"), it places a
+ * card that leads to the thing in that group instead, and offers only what a card may lead to, a view or an action
+ * ("Verktyg"); "Klar" goes back to the page's editor with the group selected.
  */
+/** What a card on a guidance page may lead to, of what the connected systems offer (`EntrancePageCardSchema`). */
+const CARD_KINDS: readonly EntranceItemKind[] = ['view', 'action'];
+/** The group of cards on a guidance page named by the address, when the page and the group are in the draft. */
+function cardsOf(doc: EntranceDocument | undefined, page: string | null, block: string | null) {
+  const found = doc ? pageByKey(doc, page) : undefined;
+  const entry = found?.blocks.find(e => e.id === block);
+  return found && entry?.kind === 'cards' ? { page: found, block: entry } : undefined;
+}
 const SEARCH_MAX = 120;
 const idOf = (ref: string) => ref.replace(/[^a-zA-Z0-9-]/g, '_');
 /** The row's "Tillagd", which takes the focus once a thing is added. */
@@ -76,19 +106,29 @@ export function AdminEntranceOffersPage({ user }: { user: SessionUser }) {
   const [text, setText] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const viewKey = params.get(VIEW_PARAM);
-  const target = doc ? sectionOf(doc, params.get(SECTION_PARAM)) : undefined;
+  const cards = cardsOf(doc, params.get(PAGE_PARAM), params.get(BLOCK_PARAM));
+  const target = doc && !cards ? sectionOf(doc, params.get(SECTION_PARAM)) : undefined;
   const from = params.get(FROM_PARAM);
   const kind = params.get(KIND_PARAM);
   const missing = query.isError && query.error instanceof ApiError && query.error.status === 404;
-  const back = entranceHref(slug, { view: target?.view.key ?? viewKey });
+  const back = cards
+    ? pageEditorHref(slug, cards.page.slug, { block: cards.block.id })
+    : entranceHref(slug, { view: target?.view.key ?? viewKey });
   usePageTitle(missing ? 'Ingången finns inte' : doc ? `Lägg till · ${doc.name}` : null);
-  const all = offers.data?.offers;
-  // What is already in the section being added to: the same thing may stand in another section or view too.
+  // A card may lead to a view or an action, never to a figure or an assistant.
+  const all = cards ? offers.data?.offers.filter(o => CARD_KINDS.includes(o.kind)) : offers.data?.offers;
+  // What is already in the section or the group being added to: the same thing may stand elsewhere too.
   const placed = useMemo(
-    () => (doc && target ? placedRefs(doc, target.section.key) : new Set<string>()),
-    [doc, target?.section.key],
+    () =>
+      cards
+        ? new Set(cards.block.cards.flatMap(c => ('item' in c ? [entranceItemRef(c.item)] : [])))
+        : doc && target
+          ? placedRefs(doc, target.section.key)
+          : new Set<string>(),
+    [doc, target?.section.key, cards],
   );
-  const sort = SORTS.find(s => s.value === kind);
+  const sorts = cards ? SORTS.filter(s => s.kinds.some(k => CARD_KINDS.includes(k))) : SORTS;
+  const sort = sorts.find(s => s.value === kind);
   const sources = useMemo(
     () => [...new Set((all ?? []).map(o => o.source))].sort((a, b) => a.localeCompare(b, 'sv')),
     [all],
@@ -116,15 +156,27 @@ export function AdminEntranceOffersPage({ user }: { user: SessionUser }) {
     setParams(next, { replace: true });
   };
   const add = (offer: EntranceOffer) => {
-    if (!doc || !target) return;
-    const refused = addProblem(doc, target.section.key, offer.kind);
+    if (!doc || (!target && !cards)) return;
+    const refused = cards
+      ? cards.block.cards.length >= ENTRANCE_CARDS_MAX
+        ? `En grupp rymmer högst ${ENTRANCE_CARDS_MAX} kort.`
+        : undefined
+      : addProblem(doc, target!.section.key, offer.kind);
     if (refused) {
       setProblem(refused);
       return;
     }
     setProblem(null);
     const key = newKey('item', keysOf(doc), browserBytes);
-    const answer = draft.change(d => addItem(d, target.section.key, itemOfOffer(offer, key)));
+    const item = itemOfOffer(offer, key);
+    const answer = draft.change(d => {
+      if (!cards) return addItem(d, target!.section.key, item);
+      // The group as the draft has it when the change is made, with the card last in it.
+      const block = cardsOf(d, cards.page.key, cards.block.id)?.block;
+      if (!block || (item.kind !== 'view' && item.kind !== 'action')) return d;
+      const card = { id: drawKey('card', idsOf(cards.page), browserBytes), item };
+      return changeEntry(d, cards.page.key, block.id, { ...block, cards: [...block.cards, card] });
+    });
     if (!answer) {
       setProblem(STOPPED);
       return;
@@ -135,7 +187,12 @@ export function AdminEntranceOffersPage({ user }: { user: SessionUser }) {
     void answer.then(saved => {
       if (!saved) focusLater(addId(offer.ref));
     });
-    said(`${offer.name} är tillagd i ${target.section.heading}.`, answer);
+    said(
+      cards
+        ? `${offer.name} är tillagd bland korten på ${cards.page.title}.`
+        : `${offer.name} är tillagd i ${target!.section.heading}.`,
+      answer,
+    );
   };
   const inEntrance = (o: EntranceOffer) =>
     placed.has(o.ref) ? (
@@ -175,8 +232,13 @@ export function AdminEntranceOffersPage({ user }: { user: SessionUser }) {
       width: pixel(210),
       renderCell: (r: Row) => <Text hasTabularNumbers>{offeredWords(r.offer.offered, r.offer.source)}</Text>,
     },
-    // Whether it is already where it is being added: the facts line names the section and the view.
-    { key: 'placed', header: 'I avsnittet', width: pixel(170), renderCell: (r: Row) => inEntrance(r.offer) },
+    // Whether it is already where it is being added: the facts line names the section and the view, or the page.
+    {
+      key: 'placed',
+      header: cards ? 'Bland korten' : 'I avsnittet',
+      width: pixel(170),
+      renderCell: (r: Row) => inEntrance(r.offer),
+    },
   ];
   if (missing)
     return (
@@ -204,9 +266,11 @@ export function AdminEntranceOffersPage({ user }: { user: SessionUser }) {
       pending={query.isPending || offers.isPending}
       thing={{
         back: { label: doc?.name ?? 'Ingången', href: back },
-        meta: target
-          ? `Till ${target.section.heading} i vyn ${target.view.name}. Du ser det du själv får använda.`
-          : 'Du ser det du själv får använda.',
+        meta: cards
+          ? `Till korten på sidan ${cards.page.title}. Du ser det du själv får använda.`
+          : target
+            ? `Till ${target.section.heading} i vyn ${target.view.name}. Du ser det du själv får använda.`
+            : 'Du ser det du själv får använda.',
         actions: <Button variant="primary" label="Klar" href={back} />,
       }}
     >
@@ -221,7 +285,7 @@ export function AdminEntranceOffersPage({ user }: { user: SessionUser }) {
           {problem}
         </Text>
       )}
-      {doc && view && !target && (
+      {doc && view && !target && !cards && (
         <Card>
           <EmptyState
             headingLevel={2}
@@ -231,7 +295,7 @@ export function AdminEntranceOffersPage({ user }: { user: SessionUser }) {
           />
         </Card>
       )}
-      {doc && target && all && (
+      {doc && (target || cards) && all && (
         <>
           <Card padding={0}>
             {/* Searched and narrowed as Användare's list is: the bar over the rows, inside their card. */}
@@ -268,7 +332,7 @@ export function AdminEntranceOffersPage({ user }: { user: SessionUser }) {
                   size="sm"
                   presentation="adaptive"
                   hasClear
-                  options={SORTS.map(s => ({ value: s.value, label: s.label }))}
+                  options={sorts.map(s => ({ value: s.value, label: s.label }))}
                   value={sort?.value ?? null}
                   onChange={(value: string | null) => filter(KIND_PARAM, value)}
                   renderValue={o => `Sort: ${o.label}`}

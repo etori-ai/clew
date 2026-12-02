@@ -32,6 +32,9 @@ describe('what an entrance holds', () => {
     );
     expect(countsWords({ view: 0, figure: 0, assistant: 0, action: 1, link: 1, page: 0 })).toBe('1 verktyg, 1 länk');
     expect(countsWords({ view: 0, figure: 0, assistant: 0, action: 0, link: 0, page: 0 })).toBe('Inget ännu');
+    // Board 14: the pages first, "24 sidor, 4 verktyg".
+    expect(countsWords({ view: 3, figure: 0, assistant: 0, action: 1, link: 0, page: 24 })).toBe('24 sidor, 4 verktyg');
+    expect(countsWords({ view: 0, figure: 0, assistant: 0, action: 0, link: 0, page: 1 })).toBe('1 sida');
   });
   test('a view says its sections and its cards, as board 16 does', () => {
     const view = {

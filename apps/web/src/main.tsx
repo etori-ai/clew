@@ -44,6 +44,7 @@ import { CalendarPage } from './pages/calendar';
 import { ToolPage } from './pages/tool';
 import { ToolsPage } from './pages/tools';
 import { EntrancePage } from './pages/entrance';
+import { EntrancePagePage } from './pages/entrance-page';
 import { NewsPage } from './pages/news';
 import { LoginPage } from './pages/login';
 import { ManifestReferencePage } from './pages/protocol';
@@ -67,6 +68,7 @@ import { AdminIndexPage, NotAdmin } from './pages/admin/shell';
 import { AdminEntrancesPage } from './pages/admin/entrances';
 import { AdminEntrancePage } from './pages/admin/entrance';
 import { AdminEntranceOffersPage } from './pages/admin/entrance-offers';
+import { AdminEntrancePageEditor } from './pages/admin/entrance-page';
 import { AdminAppearancePage } from './pages/admin/appearance';
 import { AdminCompetencePage } from './pages/admin/competence';
 import { AdminCompetenceSourcesPage } from './pages/admin/competence-sources';
@@ -436,6 +438,11 @@ function App() {
         path="/entrances/:slug"
         element={<Protected>{shell => <EntrancePage user={shell.user} admin={shell.admin} />}</Protected>}
       />
+      {/* A guidance page (D165 item 8): a page of its own under its entrance, at its address name inside it. */}
+      <Route
+        path="/entrances/:slug/:page"
+        element={<Protected>{shell => <EntrancePagePage user={shell.user} admin={shell.admin} />}</Protected>}
+      />
       {/* Alla verktyg (D126 rule 7): every tool the person may open, where the rail's first few end. */}
       <Route
         path="/tools"
@@ -517,6 +524,13 @@ function App() {
         path="/admin/entrances/:slug/add"
         element={keeper(shell => (
           <AdminEntranceOffersPage user={shell.user} />
+        ))}
+      />
+      {/* A guidance page's editor (D165 step 2), on Astryx's `editor` template. */}
+      <Route
+        path="/admin/entrances/:slug/pages/:page"
+        element={keeper(shell => (
+          <AdminEntrancePageEditor user={shell.user} />
         ))}
       />
       <Route

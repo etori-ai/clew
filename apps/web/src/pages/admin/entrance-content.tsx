@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
   ENTRANCE_ADDRESS_MAX,
   ENTRANCE_HEADING_MAX,
   ENTRANCE_LINE_MAX,
   ENTRANCE_LINK_NAME_MAX,
+  ENTRANCE_PAGE_TITLE_MAX,
   ENTRANCE_SECTIONS_MAX,
+  ENTRANCE_SLUG_MAX,
   type EntranceAdminView,
   type EntranceDocument,
   type EntranceItem,
   type EntranceItemCheck,
+  type EntrancePage,
   type EntranceSection,
 } from '@clew/contracts/entrances';
 import {
@@ -45,11 +48,13 @@ import {
   NEW,
   ITEM_PARAM,
   LINK_PARAM,
+  PAGE_PARAM,
   SECTION_PARAM,
   VIEW_PARAM,
   entranceHref,
   itemElementId,
   offersHref,
+  pageEditorHref,
   sectionElementId,
   settingsHref,
 } from './entrance-address';
@@ -71,8 +76,19 @@ import {
   removeItem,
   removeSection,
   sectionOf,
+  slugOf,
+  isSlug,
   viewOf,
 } from './entrance-draft';
+import {
+  SLUG_WORDS,
+  addPage,
+  addPageProblem,
+  pageByKey,
+  pointerWords,
+  pointersTo,
+  removePage,
+} from './entrance-page-draft';
 import { STOPPED, type EntranceDraft } from './entrance-save';
 import { itemKindLine, itemName } from './entrance-words';
 import { useFocusLater, useSaidWhenSaved } from './entrance-parts';
@@ -82,12 +98,20 @@ import { useFocusLater, useSaidWhenSaved } from './entrance-parts';
  * order, each a card with its heading, and in each the items in order. A section is added, renamed, moved and removed
  * by the buttons on its heading's line; an item is moved by its handle (Astryx's reorderable list: the handle, then
  * the arrow keys or the buttons its hint shows, or a drag, never a drag alone) and removed by its button. "Lägg till"
- * on a section offers something of a connected system (a page of its own, board 30) or a link. An item's name opens its
- * dialog, where the line under it is written; an item that does not resolve for the editor says so, as does one that
- * no reader would be offered. Every dialog lies over the page in the address (D83 rule 8) and gives the focus back to
- * what opened it; a removal sends it to the row after, or the heading over it.
+ * on a section offers the three things an entrance places (the system design, section 19): a new guidance page, made
+ * with its title and address and opened in its editor; something of a connected system (a page of its own, board 30);
+ * or a link. An item's name opens its dialog, where the line under it is written, except a page's, which leads to the
+ * page's editor and has its line behind its pencil; an item that does not resolve for the editor says so, as does one
+ * that no reader would be offered. Under the view's sections, "Sidor" lists every page of the entrance, placed in a
+ * view or not, each removed behind a confirmation that says which cards go with it. Every dialog lies over the page in
+ * the address (D83 rule 8) and gives the focus back to what opened it; a removal sends it to the row after, or the
+ * heading over it.
  */
 const NEW_SECTION_ID = 'entrance-new-section';
+const and = new Intl.ListFormat('sv', { type: 'conjunction' });
+/** The id of the pages' card's heading. */
+const PAGES_ID = 'entrance-pages';
+const pageRowId = (key: string) => `entrance-page-${key}`;
 
 export function EntranceContent({
   slug,
@@ -106,6 +130,7 @@ export function EntranceContent({
   const focusLater = useFocusLater();
   const said = useSaidWhenSaved(slug);
   const [removing, setRemoving] = useState<EntranceSection | null>(null);
+  const [removingPage, setRemovingPage] = useState<EntrancePage | null>(null);
   const shown = viewOf(doc, params.get(VIEW_PARAM)) ?? doc.views[0];
   const { change } = draft;
   // While a conflict stops the page, nothing that changes the draft looks usable: each control is disabled the way
@@ -123,7 +148,7 @@ export function EntranceContent({
       }),
     [change, stopped, announce],
   );
-  const here = (extra: { section?: string; item?: string; link?: string } = {}) =>
+  const here = (extra: { section?: string; item?: string; link?: string; page?: string } = {}) =>
     entranceHref(slug, { view: shown?.key ?? null, ...extra });
   // Closing replaces the dialog's address, so Back never opens it again (D83 rule 8); the view shown stays.
   const close = () => navigate(here(), { replace: true });
@@ -132,16 +157,19 @@ export function EntranceContent({
   const addingSection = sectionParam === NEW && !!shown;
   const editingItem = itemOf(doc, params.get(ITEM_PARAM));
   const linkTo = sectionOf(doc, params.get(LINK_PARAM));
+  const pageTo = sectionOf(doc, params.get(PAGE_PARAM));
   // An address that names a view, a section or an item the draft no longer has loses that part, in place of the
   // address before (D83 rule 8): the page shows what it can, and Back never returns to what is gone.
   const viewParam = params.get(VIEW_PARAM);
   const itemParam = params.get(ITEM_PARAM);
   const linkParam = params.get(LINK_PARAM);
+  const pageParam = params.get(PAGE_PARAM);
   const gone = [
     viewParam && !viewOf(doc, viewParam) ? VIEW_PARAM : null,
     sectionParam && sectionParam !== NEW && !editingSection ? SECTION_PARAM : null,
     itemParam && !editingItem ? ITEM_PARAM : null,
     linkParam && !linkTo ? LINK_PARAM : null,
+    pageParam && !pageTo ? PAGE_PARAM : null,
   ].filter((name): name is string => !!name);
   useEffect(() => {
     if (!gone.length) return;
@@ -195,9 +223,21 @@ export function EntranceContent({
     focusLater(next ? itemElementId(next.key) : sectionElementId(section.key));
     said(`${name} är borttagen ur ${section.heading}.`, answer);
   };
+  const dropPage = (page: EntrancePage) => {
+    const pages = doc.pages ?? [];
+    const index = pages.findIndex(p => p.key === page.key);
+    const next = pages[index + 1] ?? pages[index - 1];
+    const answer = change(d => removePage(d, page.key));
+    if (!answer) return announce(STOPPED, 'assertive');
+    // The page after it takes the focus; with the last page the card goes, and the focus to the way to add a section.
+    focusLater(next ? pageRowId(next.key) : NEW_SECTION_ID);
+    said(`Sidan ${page.title} är borttagen ur utkastet.`, answer);
+  };
   const row = (section: EntranceSection, item: EntranceItem) => {
     const check: EntranceItemCheck | undefined = view.items[item.key];
-    const name = itemName(item, check);
+    // A page is the entrance's own: named by its title in the draft, and its name leads to its editor.
+    const page = item.kind === 'page' ? pageByKey(doc, item.page) : undefined;
+    const name = page ? page.title : itemName(item, check);
     // A link always resolves; an item the draft's answer has not checked yet (one just added) is not marked.
     const lost = item.kind !== 'link' && check?.resolves === false;
     return (
@@ -209,7 +249,12 @@ export function EntranceContent({
           <VStack gap={0.5} hAlign="start">
             <Text type="eyebrow">{itemKindLine(item, check)}</Text>
             <HStack gap={2} vAlign="center" wrap="wrap">
-              <Link id={itemElementId(item.key)} href={here({ item: item.key })} color="primary" weight="semibold">
+              <Link
+                id={itemElementId(item.key)}
+                href={page ? pageEditorHref(slug, page.slug) : here({ item: item.key })}
+                color="primary"
+                weight="semibold"
+              >
                 {name}
               </Link>
               {lost && <Badge variant="warning" label="Visas inte för dig" />}
@@ -219,15 +264,28 @@ export function EntranceContent({
         }
         description={item.line ? <Text type="supporting">{item.line}</Text> : undefined}
         endContent={
-          <IconButton
-            variant="ghost"
-            size="sm"
-            label={`Ta bort ${name}`}
-            tooltip={why ?? 'Ta bort'}
-            icon={<Icon icon={TrashIcon} size="sm" />}
-            isDisabled={stopped}
-            onClick={() => dropItem(section, item, name)}
-          />
+          <HStack gap={0} vAlign="center">
+            {page && (
+              <IconButton
+                variant="ghost"
+                size="sm"
+                label={`Ändra raden under ${name}`}
+                tooltip={why ?? 'Ändra raden under namnet'}
+                icon={<Icon icon={PencilSquareIcon} size="sm" />}
+                isDisabled={stopped}
+                href={here({ item: item.key })}
+              />
+            )}
+            <IconButton
+              variant="ghost"
+              size="sm"
+              label={`Ta bort ${name}`}
+              tooltip={why ?? 'Ta bort'}
+              icon={<Icon icon={TrashIcon} size="sm" />}
+              isDisabled={stopped}
+              onClick={() => dropItem(section, item, name)}
+            />
+          </HStack>
         }
       />
     );
@@ -237,6 +295,7 @@ export function EntranceContent({
       <DropdownMenu
         button={{ label: 'Lägg till', variant: 'secondary', size: 'sm', isDisabled: stopped, tooltip: why }}
         items={[
+          { id: 'page', label: 'Ny sida', href: here({ page: section.key }) },
           {
             id: 'existing',
             label: 'Något som redan finns',
@@ -347,6 +406,10 @@ export function EntranceContent({
           )}
         </BoardCard>
       ))}
+      {/* Every page of the entrance, also one no view places: shown once the entrance has a page. */}
+      {(doc.pages ?? []).length > 0 && (
+        <PagesCard slug={slug} doc={doc} stopped={stopped} why={why} onRemove={setRemovingPage} />
+      )}
       <SectionDialog
         isOpen={addingSection || !!editingSection}
         section={editingSection?.section ?? null}
@@ -367,7 +430,13 @@ export function EntranceContent({
       />
       <ItemDialog
         item={editingItem?.item ?? null}
-        check={editingItem ? view.items[editingItem.item.key] : undefined}
+        check={
+          editingItem?.item.kind === 'page'
+            ? { resolves: true, name: pageByKey(doc, editingItem.item.page)?.title ?? editingItem.item.page }
+            : editingItem
+              ? view.items[editingItem.item.key]
+              : undefined
+        }
         onClose={close}
         onSave={fields => {
           if (editingItem && !change(d => changeItem(d, editingItem.item.key, fields))) return false;
@@ -387,6 +456,49 @@ export function EntranceContent({
           said(`Länken ${fields.name.trim()} är tillagd i ${linkTo.section.heading}.`, answer);
           close();
           return true;
+        }}
+      />
+      <PageDialog
+        slug={slug}
+        doc={doc}
+        section={pageTo?.section ?? null}
+        onClose={close}
+        onSave={async fields => {
+          if (!pageTo) return 'Avsnittet finns inte längre.';
+          const taken = keysOf(doc);
+          const pageKey = newKey('page', taken, browserBytes);
+          const itemKey = newKey('item', new Set([...taken, pageKey]), browserBytes);
+          const answer = change(d =>
+            addPage(
+              d,
+              { key: pageKey, slug: fields.slug, title: fields.title },
+              { section: pageTo.section.key, itemKey, line: fields.line },
+            ),
+          );
+          if (!answer) return STOPPED;
+          // The page is made in the draft only once the server holds it: then its editor opens, in place of the dialog.
+          if (!(await answer)) return draft.refusal() ?? 'Sidan kunde inte sparas.';
+          said(`Sidan ${fields.title.trim()} är tillagd i ${pageTo.section.heading}.`, answer);
+          navigate(pageEditorHref(slug, fields.slug.trim()), { replace: true });
+          return null;
+        }}
+      />
+      <AlertDialog
+        isOpen={!!removingPage}
+        onOpenChange={open => {
+          if (!open) setRemovingPage(null);
+        }}
+        title={removingPage ? `Ta bort sidan ${removingPage.title}` : 'Ta bort sidan'}
+        description={
+          removingPage
+            ? `Sidan tas bort ur utkastet med allt den innehåller. ${pointerWords(pointersTo(doc, removingPage.key))}`
+            : ''
+        }
+        actionLabel="Ta bort"
+        cancelLabel="Avbryt"
+        onAction={() => {
+          if (removingPage) dropPage(removingPage);
+          setRemovingPage(null);
         }}
       />
       <AlertDialog
@@ -700,6 +812,191 @@ function LinkDialog({
             isOptional
             autoComplete="off"
             onEnter={submit}
+          />
+        </FormLayout>
+      </DialogFrame>
+    </Dialog>
+  );
+}
+
+/**
+ * "Sidor": every guidance page of the entrance, placed in a view or not, since a page can stand without a card. A page's
+ * title leads to its editor; the line under it says its address and where cards lead to it. Removing one asks first,
+ * and says which cards go with it.
+ */
+function PagesCard({
+  slug,
+  doc,
+  stopped,
+  why,
+  onRemove,
+}: {
+  slug: string;
+  doc: EntranceDocument;
+  stopped: boolean;
+  why: string | undefined;
+  onRemove: (page: EntrancePage) => void;
+}) {
+  const pages = doc.pages ?? [];
+  const where = (page: EntrancePage) => {
+    const places = pointersTo(doc, page.key).map(p =>
+      p.kind === 'section' ? `i ${p.view} › ${p.section}` : `på sidan ${p.page}`,
+    );
+    return places.length ? `Kort till sidan finns ${and.format(places)}.` : 'Inget kort leder hit.';
+  };
+  return (
+    <BoardCard id={PAGES_ID} title="Sidor" count={pages.length} list>
+      <List hasDividers aria-label="Sidor">
+        {pages.map(page => (
+          <ListItem
+            key={page.key}
+            aria-label={page.title}
+            label={
+              <VStack gap={0.5} hAlign="start">
+                <Text type="eyebrow">Sida</Text>
+                <Link id={pageRowId(page.key)} href={pageEditorHref(slug, page.slug)} color="primary" weight="semibold">
+                  {page.title}
+                </Link>
+              </VStack>
+            }
+            description={
+              <VStack gap={0}>
+                <Text type="supporting">{`/entrances/${slug}/${page.slug}`}</Text>
+                <Text type="supporting">{where(page)}</Text>
+              </VStack>
+            }
+            endContent={
+              <IconButton
+                variant="ghost"
+                size="sm"
+                label={`Ta bort sidan ${page.title}`}
+                tooltip={why ?? 'Ta bort'}
+                icon={<Icon icon={TrashIcon} size="sm" />}
+                isDisabled={stopped}
+                onClick={() => onRemove(page)}
+              />
+            }
+          />
+        ))}
+      </List>
+    </BoardCard>
+  );
+}
+
+/**
+ * "Ny sida" in a section: the page's title and its address name, offered from the title until the editor writes one of
+ * their own, and the line under its card. The page and its card in the section are one change; once the server holds
+ * it, the page's editor opens in place of the dialog, and a refusal stays in the dialog with what was written.
+ */
+function PageDialog({
+  slug,
+  doc,
+  section,
+  onSave,
+  onClose,
+}: {
+  slug: string;
+  doc: EntranceDocument;
+  section: EntranceSection | null;
+  onSave: (fields: { title: string; slug: string; line: string }) => Promise<string | null>;
+  onClose: () => void;
+}) {
+  const [title, setTitle] = useState('');
+  const [address, setAddress] = useState('');
+  const [line, setLine] = useState('');
+  const own = useRef(false);
+  const [pressed, setPressed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
+  useEffect(() => {
+    if (!section) return;
+    setTitle('');
+    setAddress('');
+    setLine('');
+    own.current = false;
+    setPressed(false);
+    setBusy(false);
+    setRefused(null);
+  }, [section?.key]);
+  const titleProblem = pressed && !title.trim() ? 'Ge varje sida en rubrik.' : undefined;
+  const slugProblem = !pressed
+    ? undefined
+    : !isSlug(address)
+      ? SLUG_WORDS
+      : (doc.pages ?? []).some(p => p.slug === address)
+        ? 'Två sidor i ingången har samma adress.'
+        : undefined;
+  const problem = section ? addPageProblem(doc, section.key) : undefined;
+  const submit = async () => {
+    setPressed(true);
+    if (busy || !title.trim() || !isSlug(address) || (doc.pages ?? []).some(p => p.slug === address)) return;
+    if (problem) return setRefused(problem);
+    setBusy(true);
+    const answer = await onSave({ title, slug: address, line });
+    setBusy(false);
+    setRefused(answer);
+  };
+  return (
+    <Dialog
+      isOpen={!!section}
+      onOpenChange={open => {
+        if (!open) onClose();
+      }}
+      width={560}
+      purpose="form"
+    >
+      <DialogFrame
+        header={
+          <DialogHeader
+            title="Ny sida"
+            subtitle={section ? `En vägledande sida, med ett kort till den i avsnittet ${section.heading}.` : undefined}
+            onOpenChange={open => {
+              if (!open) onClose();
+            }}
+            hasDivider={false}
+          />
+        }
+        error={refused}
+        secondary={<Button variant="ghost" label="Avbryt" onClick={onClose} />}
+        primary={<Button variant="primary" label="Skapa sidan" isLoading={busy} onClick={() => void submit()} />}
+      >
+        <FormLayout>
+          <TextInput
+            label="Rubrik"
+            description="Sidans rubrik, till exempel Kommunicera evenemang."
+            value={title}
+            onChange={value => {
+              const next = value.slice(0, ENTRANCE_PAGE_TITLE_MAX);
+              setTitle(next);
+              if (!own.current) setAddress(slugOf(next));
+            }}
+            isRequired
+            autoComplete="off"
+            status={titleProblem ? { type: 'error', message: titleProblem } : undefined}
+          />
+          <TextInput
+            label="Adress"
+            description={`Sidan nås på /entrances/${slug}/${address || '…'}.`}
+            value={address}
+            onChange={value => {
+              own.current = true;
+              setAddress(value.slice(0, ENTRANCE_SLUG_MAX));
+            }}
+            isRequired
+            autoComplete="off"
+            autoCapitalize="none"
+            hasAutoCorrect={false}
+            hasSpellCheck={false}
+            status={slugProblem ? { type: 'error', message: slugProblem } : undefined}
+          />
+          <TextInput
+            label="Rad under namnet"
+            description="Visas under sidans namn på kortet i avsnittet. Kan lämnas tom."
+            value={line}
+            onChange={value => setLine(value.slice(0, ENTRANCE_LINE_MAX))}
+            isOptional
+            autoComplete="off"
+            onEnter={() => void submit()}
           />
         </FormLayout>
       </DialogFrame>

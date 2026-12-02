@@ -24,6 +24,8 @@ export interface DraftState {
   conflict: string | null;
   /** Why the last save was refused, after which what it carried was taken back. */
   failure: string | null;
+  /** The refusal's own words, as the server said them: what a field that made the change shows on itself. */
+  refusal: string | null;
   /** What the last save answered with: drawn over an older read that lands after it. */
   saved: EntranceAdminView | null;
 }
@@ -40,7 +42,14 @@ export interface DraftState {
  * page says of a change that was saved is said even when a later one is refused.
  */
 class EntranceSaving {
-  private state: DraftState = { working: null, saving: false, conflict: null, failure: null, saved: null };
+  private state: DraftState = {
+    working: null,
+    saving: false,
+    conflict: null,
+    failure: null,
+    refusal: null,
+    saved: null,
+  };
   private readonly listeners = new Set<() => void>();
   private doc: EntranceDocument | null = null;
   private revision = 0;
@@ -80,7 +89,7 @@ class EntranceSaving {
     this.dirty = true;
     const made = ++this.made;
     const answer = new Promise<boolean>(resolve => this.waiting.push({ upTo: made, resolve }));
-    this.set({ working: this.doc, failure: null });
+    this.set({ working: this.doc, failure: null, refusal: null });
     if (!this.running) this.running = this.flush();
     return answer;
   };
@@ -112,7 +121,8 @@ class EntranceSaving {
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) this.set({ conflict: errorMessage(error, CONFLICT) });
       else {
-        this.set({ failure: `${errorMessage(error, 'Ändringen kunde inte sparas.')} ${TAKEN_BACK}` });
+        const refusal = errorMessage(error, 'Ändringen kunde inte sparas.');
+        this.set({ failure: `${refusal} ${TAKEN_BACK}`, refusal });
         void this.client.invalidateQueries({ queryKey: this.key });
       }
       this.answer(Infinity, false);
@@ -129,11 +139,13 @@ class EntranceSaving {
   reload = async () => {
     this.set({ saved: null });
     await this.client.refetchQueries({ queryKey: this.key, exact: true });
-    this.set({ conflict: null, failure: null });
+    this.set({ conflict: null, failure: null, refusal: null });
   };
   /** A conflict found by another write (a publish made against a revision saved since). */
   conflicted = (message: string) => this.set({ conflict: message || CONFLICT });
-  clearFailure = () => this.set({ failure: null });
+  clearFailure = () => this.set({ failure: null, refusal: null });
+  /** The last refusal's own words, read when a change's answer has said it was not saved. */
+  lastRefusal = () => this.state.refusal;
 }
 
 /** One saving per entrance and session: the query client is the session's (D33), so nothing of one outlives it. */
@@ -175,6 +187,8 @@ export function useEntranceDraft(slug: string) {
     conflict: state.conflict,
     failure: state.failure,
     clearFailure: saving.clearFailure,
+    /** The server's own words for the refusal that answered the last change not saved, for the field that made it. */
+    refusal: saving.lastRefusal,
     reload: saving.reload,
     conflicted: saving.conflicted,
   };

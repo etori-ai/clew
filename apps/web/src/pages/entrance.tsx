@@ -8,19 +8,16 @@ import {
   BoardSections,
   Button,
   CardGrid,
-  ClickableCard,
   EmptyState,
   FigureRow,
   FigureTile,
   FigureTileSkeleton,
   Heading,
   HStack,
-  Icon,
   KeyFigure,
   SegmentedControl,
   SegmentedControlItem,
   Selector,
-  Spinner,
   Text,
   TONE_WORDS,
   VStack,
@@ -48,12 +45,10 @@ import {
   drawnSections,
   figureState,
   keptFigureStates,
-  kindLine,
   runsOf,
   shownView,
   viewParamFor,
   viewsFitQuery,
-  withFrom,
   withViewParam,
   type EntranceCard,
   type EntranceSectionShown,
@@ -66,14 +61,13 @@ import { useColumnQuery } from '../components/shell/page-frame-context';
 import { useNav } from '../components/shell/nav';
 import { PageFrame } from '../components/shell/page-frame';
 import { AsyncContent, ContentSkeleton } from '../components/shell/loading';
+import { ItemCard } from '../components/entrances/item-card';
 import { pageSubject } from '../components/conversation/page-conversation';
 import { useAskAbout } from '../components/conversation/thing-panel';
 
 /** The page's heading when the entrance cannot be read, in the browser's tab too. */
 const FAILED_TITLE = 'Ingången kunde inte läsas';
 const MISSING_TITLE = 'Ingången finns inte';
-/** What a link out says after its name, as Astryx's own new-tab words say it in Swedish (D111 rule 8). */
-const NEW_TAB = '(öppnas i ny flik)';
 type Catalogue = Parameters<typeof figureOpensHref>[1];
 const NO_ASSISTANTS: readonly EntranceReadAssistant[] = [];
 
@@ -445,101 +439,5 @@ function Figure({
         />
       );
     }
-  }
-}
-
-/**
- * One item as a card (the canvas's `ItemCard`): what it leads to and where it is from in small capitals, its name, and
- * the editor's line under it; the whole card is its one target, named by the name. A view is a link to its page with
- * this entrance as the way back; a link leaves in a new tab and says so, in its name and with the mark of a link out; an
- * action and another system's assistant are buttons, which open the action dialog and a conversation with the assistant.
- */
-function ItemCard({
-  item,
-  from,
-  site,
-  onAction,
-  reading,
-  refusal,
-  onAssistant,
-}: {
-  item: EntranceCard;
-  from: string;
-  /** Where the page is served and the site's name, for a link on Clew's own address (`kindLine`). */
-  site: { origin: string; site: string };
-  onAction: (capability: string) => void;
-  /** An action's card while the actions the reader may start are read before its dialog opens. */
-  reading?: boolean;
-  /** Why an action's card could not open its dialog, said in the card until it is pressed again. */
-  refusal?: string | undefined;
-  onAssistant: (assistant: EntranceReadAssistant) => void;
-}) {
-  const kind = <Text type="eyebrow">{kindLine(item, site)}</Text>;
-  // At the end of the kind's line: the mark of a link out, or an action's busy state while its list is read.
-  const mark =
-    item.kind === 'link' ? (
-      <Icon icon="externalLink" size="sm" color="secondary" />
-    ) : reading ? (
-      <Spinner size="sm" aria-label="Öppnar åtgärden" />
-    ) : null;
-  const content = (
-    <VStack gap={1}>
-      {mark ? (
-        <HStack justify="between" vAlign="start" gap={2}>
-          {kind}
-          {mark}
-        </HStack>
-      ) : (
-        kind
-      )}
-      <Text weight="bold">{item.name}</Text>
-      {item.line && (
-        <Text type="supporting" color="secondary">
-          {item.line}
-        </Text>
-      )}
-      {/* An action that cannot be started now says why where its card is, as a row says a refusal (need-row.tsx). */}
-      {refusal && (
-        <Text as="p" role="alert" color="accent">
-          {refusal}
-        </Text>
-      )}
-    </VStack>
-  );
-  switch (item.kind) {
-    case 'view': {
-      const href = withFrom(item.path, from, item.name);
-      return href ? (
-        <ClickableCard label={item.name} href={href} padding={4} height="100%">
-          {content}
-        </ClickableCard>
-      ) : null;
-    }
-    case 'link':
-      return (
-        <ClickableCard label={`${item.name} ${NEW_TAB}`} href={item.address} target="_blank" padding={4} height="100%">
-          {content}
-        </ClickableCard>
-      );
-    case 'action':
-      return (
-        <ClickableCard
-          label={item.name}
-          onClick={() => onAction(item.capability)}
-          padding={4}
-          height="100%"
-          aria-busy={reading || undefined}
-        >
-          {content}
-        </ClickableCard>
-      );
-    case 'assistant':
-      return (
-        <ClickableCard label={item.name} onClick={() => onAssistant(item)} padding={4} height="100%">
-          {content}
-        </ClickableCard>
-      );
-    case 'figure':
-      return null;
   }
 }

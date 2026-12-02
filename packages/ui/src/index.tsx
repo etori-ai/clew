@@ -163,6 +163,8 @@ export { Section } from '@astryxdesign/core/Section';
 export {
   useAnimatedLayout,
   useAnnounce,
+  // A text to copy on a guidance page (D165): the copy, its moment of "Kopierad" and what a screen reader is told.
+  useClipboard,
   useEntryAnimation,
   // The WAI-ARIA grid's keys and its one tab stop (Medarbetarnas kompetens, the matrix).
   useGridFocus,
@@ -176,12 +178,15 @@ export type { AnimatedLayout } from '@astryxdesign/core/hooks';
 // Glyphs beyond Astryx's registry come from Heroicons (MIT), the set Astryx's own templates draw with; each is named here once.
 export {
   AcademicCapIcon,
+  AdjustmentsHorizontalIcon,
   ArrowDownTrayIcon,
   ArrowLeftIcon,
   ArrowPathIcon,
   ArrowRightIcon,
   ArrowsPointingOutIcon,
+  ArrowsRightLeftIcon,
   AtSymbolIcon,
+  Bars3BottomLeftIcon,
   BellIcon,
   BookOpenIcon,
   BuildingOfficeIcon,
@@ -190,23 +195,29 @@ export {
   ChatBubbleLeftRightIcon,
   CheckCircleIcon,
   ClipboardDocumentCheckIcon,
+  ClipboardDocumentIcon,
   Cog6ToothIcon,
   DocumentTextIcon,
   EyeIcon,
+  HashtagIcon,
   HomeIcon,
   InboxIcon,
+  InformationCircleIcon,
   LightBulbIcon,
   LinkIcon,
+  ListBulletIcon,
   LockClosedIcon,
   MegaphoneIcon,
   PauseCircleIcon,
   PencilSquareIcon,
   PhoneIcon,
   PlusIcon,
+  QuestionMarkCircleIcon,
   SparklesIcon,
   Squares2X2Icon,
   TrashIcon,
   UserCircleIcon,
+  UserIcon,
   UsersIcon,
   XMarkIcon,
 } from '@heroicons/react/24/outline';
@@ -233,6 +244,18 @@ export { DayStrip, EventList, DatePicker } from './calendar-embeds';
 export { agendaItems, CHOSEN_ID, entryOf, inviteeName, PROPOSAL_MARK } from './agenda-items';
 export { FigureLine, FigureTile, FigureTileSkeleton } from './components/figure';
 export { BoardCard } from './components/board-card';
+// The page editor's workspace (D165 step 2), after Astryx's page template `editor`.
+export {
+  EDITOR_VIEWPORTS,
+  EditorBlock,
+  EditorCanvas,
+  EditorFold,
+  EditorPanel,
+  EditorTabs,
+  focusEditorBlock,
+  type EditorTab,
+  type EditorViewport,
+} from './components/editor-workspace';
 export { BoardSection, BoardSections, CardGrid } from './components/board-section';
 export { KeyFigure } from './components/key-figure';
 export { StatusRow, type RowStatus } from './components/status-row';
