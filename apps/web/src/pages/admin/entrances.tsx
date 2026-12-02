@@ -52,7 +52,6 @@ interface Row extends Record<string, unknown> {
   id: string;
   e: EntranceAdminRow;
 }
-const EMPTY: EntranceAdminRow[] = [];
 
 export function AdminEntrancesPage({ user }: { user: SessionUser }) {
   usePageTitle('Ingångar');
@@ -60,7 +59,9 @@ export function AdminEntrancesPage({ user }: { user: SessionUser }) {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const list = useQuery(adminQueries.entrances);
-  const rows = list.data?.entrances ?? (list.isError ? EMPTY : null);
+  // Null until the list is read, and while a failed read has nothing to show: the page then says why and offers to try
+  // again, never that the person keeps nothing.
+  const rows = list.data?.entrances ?? null;
   const names = list.data?.names ?? { units: {}, groups: {} };
   const mayCreate = !!list.data?.mayCreate;
   const error = list.isError && list.data === undefined ? errorMessage(list.error, 'Listan kunde inte läsas.') : null;
@@ -153,9 +154,21 @@ export function AdminEntrancesPage({ user }: { user: SessionUser }) {
       pending={list.isPending}
     >
       {error && (
-        <Text as="p" role="alert" color="accent">
-          {error}
-        </Text>
+        <VStack gap={2}>
+          {/* The alert says what happened and what to do, and the button does it, as on Anslutna system's pages. */}
+          <Text as="p" role="alert" color="accent">
+            {error}
+          </Text>
+          <HStack>
+            <Button
+              size="sm"
+              variant="secondary"
+              label="Försök igen"
+              isLoading={list.isFetching}
+              onClick={() => void list.refetch()}
+            />
+          </HStack>
+        </VStack>
       )}
       {rows !== null && (
         <Card padding={0}>
@@ -245,7 +258,8 @@ function NewEntranceDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () =
     if (!name.trim() || !isSlug(slug)) return;
     void run(async () => {
       const made = await api.admin.createEntrance({ slug, name: name.trim() });
-      navigate(entranceHref(made.slug));
+      // In place of the dialog's address, so Back from the new entrance returns to the list and not to the dialog.
+      navigate(entranceHref(made.slug), { replace: true });
       return `Ingången ${made.draft.name} är skapad.`;
     });
   };

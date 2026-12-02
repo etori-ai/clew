@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import type { SessionUser } from '@clew/contracts';
 import type { EntranceAdminView } from '@clew/contracts/entrances';
-import { AlertDialog, Badge, Banner, Button, EmptyState, Heading, HStack, Text, VStack } from '@clew/ui';
+import { AlertDialog, Badge, Button, EmptyState, Heading, HStack, Text } from '@clew/ui';
 import { api } from '../../api';
 import { ApiError } from '../../api-error';
 import { keys } from '../../query-keys';
@@ -12,8 +12,9 @@ import { useAdminAction } from '../../mutations';
 import { usePageTitle } from '../../page-title';
 import { ThingTabs } from '../../components/people/entity-page';
 import { AdminShell } from './shell';
-import { useEntranceDraft } from './entrance-save';
+import { STOPPED, useEntranceDraft } from './entrance-save';
 import { stateOf } from './entrance-words';
+import { DraftTrouble } from './entrance-parts';
 import { ENTRANCES_PATH, entranceHref, readerHref, settingsHref } from './entrance-address';
 import { EntranceContent } from './entrance-content';
 import { EntranceSettings } from './entrance-settings';
@@ -100,7 +101,7 @@ export function AdminEntrancePage({ user, tab }: { user: SessionUser; tab: Entra
   const publish = () =>
     publishing.run(async () => {
       if (!(await draft.settled())) return;
-      const current = client.getQueryData<EntranceAdminView>(keys.admin.entrance(slug)) ?? view;
+      const current = draft.current() ?? view;
       let answer: EntranceAdminView;
       try {
         answer = await api.admin.publishEntrance(slug, { revision: current.revision });
@@ -114,7 +115,7 @@ export function AdminEntrancePage({ user, tab }: { user: SessionUser; tab: Entra
       client.setQueryData(keys.admin.entrance(slug), answer);
       // The button goes with what it published; the focus goes to the entrance's name, where its state now stands.
       requestAnimationFrame(() => title.current?.focus());
-      return `${answer.draft.name} är publicerad. Läsarna ser nu det här utkastet.`;
+      return `${answer.draft.name} är publicerad. Läsarna ser nu ingången så som den ser ut här.`;
     });
   const remove = () =>
     removal.run(async () => {
@@ -132,6 +133,7 @@ export function AdminEntrancePage({ user, tab }: { user: SessionUser; tab: Entra
           label="Publicera"
           isLoading={publishing.busy}
           isDisabled={!!draft.conflict}
+          tooltip={draft.conflict ? STOPPED : undefined}
           onClick={() => void publish()}
         />
       )}
@@ -141,7 +143,7 @@ export function AdminEntrancePage({ user, tab }: { user: SessionUser; tab: Entra
       )}
     </>
   );
-  const error = publishing.error ?? removal.error ?? draft.failure;
+  const error = publishing.error ?? removal.error;
   return (
     <AdminShell
       user={user}
@@ -150,22 +152,9 @@ export function AdminEntrancePage({ user, tab }: { user: SessionUser; tab: Entra
       titleRef={title}
       thing={{
         status: <Badge variant={state.tone} label={state.label} />,
-        // The line under the name is drawn as the frame draws a facts line given as words.
-        meta:
-          document.line || !view.mayPublish ? (
-            <VStack gap={1}>
-              {document.line && (
-                <Text size="lg" color="secondary">
-                  {document.line}
-                </Text>
-              )}
-              {!view.mayPublish && (
-                <Text type="supporting" color="secondary">
-                  Den här ingången publiceras av en administratör.
-                </Text>
-              )}
-            </VStack>
-          ) : undefined,
+        meta: document.line,
+        // Who publishes, for an editor who does not: a second line the frame draws under the facts line.
+        ...(view.mayPublish ? {} : { note: 'Den här ingången publiceras av en administratör.' }),
         actions,
         tabs: (
           <ThingTabs
@@ -179,25 +168,7 @@ export function AdminEntrancePage({ user, tab }: { user: SessionUser; tab: Entra
         ),
       }}
     >
-      {draft.conflict && (
-        // Nothing of the editor's is sent over a draft someone else saved: the page stops until it is read in again.
-        <Banner
-          status="warning"
-          container="section"
-          collapsible={false}
-          title={draft.conflict}
-          description="Det du ser är ingången som den var. Dina ändringar efter det sparades inte."
-          endContent={
-            <Button
-              variant="secondary"
-              size="sm"
-              label="Läs in igen"
-              isLoading={query.isFetching}
-              onClick={() => void draft.reload()}
-            />
-          }
-        />
-      )}
+      <DraftTrouble draft={draft} />
       {error && (
         <Text as="p" role="alert" color="accent">
           {error}

@@ -422,9 +422,16 @@ export const api = {
   entrances: {
     list: () => call<EntranceListing>('/api/entrances'),
     read: (slug: string) => call<EntranceReading>(`/api/entrances/${encodeURIComponent(slug)}`),
-    figure: (slug: string, key: string) =>
-      call<EntranceFigureValue>(`/api/entrances/${encodeURIComponent(slug)}/figures/${encodeURIComponent(key)}`),
-    assistants: (slug: string) => call<EntranceAssistants>(`/api/entrances/${encodeURIComponent(slug)}/assistants`),
+    figure: (slug: string, key: string, signal?: AbortSignal) =>
+      call<EntranceFigureValue>(
+        `/api/entrances/${encodeURIComponent(slug)}/figures/${encodeURIComponent(key)}`,
+        signal ? { signal } : undefined,
+      ),
+    assistants: (slug: string, signal?: AbortSignal) =>
+      call<EntranceAssistants>(
+        `/api/entrances/${encodeURIComponent(slug)}/assistants`,
+        signal ? { signal } : undefined,
+      ),
   },
   /**
    * Utvecklingssamtal (D96 items 7 to 9): the two composites of Clew's core connector and the built-in module's writes.

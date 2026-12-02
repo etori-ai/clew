@@ -4,7 +4,9 @@ import type { EntranceReadAssistant, EntranceReading, EntranceReadView } from '@
 import {
   entranceHref,
   entranceOf,
+  drawnSections,
   entranceOrigin,
+  keptFigureStates,
   entrancePageId,
   entrancePages,
   figureOpensHref,
@@ -14,8 +16,13 @@ import {
   runsOf,
   sectionsOf,
   shownView,
+  viewParamFor,
+  viewsFitQuery,
   withFrom,
+  withViewParam,
+  type FigureState,
 } from '../src/entrance-address';
+import { NOT_STARTABLE, standaloneOf } from '../src/standalone-actions';
 
 const view = (key: string, sections: EntranceReadView['sections'] = []): EntranceReadView => ({
   key,
@@ -80,6 +87,61 @@ describe('the entrances under Verktyg in the header (D165 item 8 as amended 2026
 
   test('a person with no entrance has none', () => {
     expect(entrancePages([])).toEqual([]);
+  });
+});
+
+describe('the address says the view that is shown (D43)', () => {
+  test('a view that is gone is replaced by the one shown, and dropped when that is the one that opens first', () => {
+    // Gone, and the first view shown in its place, the one that opens first: no `view`.
+    expect(viewParamFor(reading, 'borttagen', 'chef')).toBeNull();
+    // Gone, and the entrance's first view shown since the one that opens first is gone too: named.
+    expect(viewParamFor({ opensFirst: 'okand' }, 'borttagen', 'alla')).toBe('alla');
+    // Already right: nothing to change, a link that names the view that opens first included.
+    expect(viewParamFor(reading, 'ny', 'ny')).toBeUndefined();
+    expect(viewParamFor(reading, null, 'chef')).toBeUndefined();
+    expect(viewParamFor(reading, 'chef', 'chef')).toBeUndefined();
+  });
+
+  test('the view is set or dropped, and the rest of the address (the assistant’s pane) kept', () => {
+    expect(withViewParam('?view=borttagen&ask=1', null)).toBe('?ask=1');
+    expect(withViewParam('?ask=1', 'ny')).toBe('?ask=1&view=ny');
+    expect(withViewParam('', null)).toBe('');
+  });
+});
+
+describe('"Visa som" is drawn as segments only while every view’s name fits whole (1.4.10)', () => {
+  const width = (query: string) => Number(/\(min-width: (\d+)px\)/.exec(query)?.[1]);
+  test('two short names fit a 320 px phone; three of a dozen letters do not fit a 390 px one', () => {
+    expect(width(viewsFitQuery(['Chef', 'Ny som chef'], true))).toBeLessThanOrEqual(320);
+    expect(width(viewsFitQuery(['Medarbetare', 'Kommunikatör', 'Chef'], true))).toBeGreaterThan(390);
+  });
+
+  test('six realistic names fit a 1440 px window beside "Fråga AI", and not a 960 px one', () => {
+    const six = ['Chef', 'Ny som chef', 'Rektor', 'Förskolechef', 'Enhetschef i äldreomsorgen', 'Avdelningschef'];
+    expect(width(viewsFitQuery(six, false))).toBeLessThanOrEqual(1440);
+    expect(width(viewsFitQuery(six, false))).toBeGreaterThan(960);
+    expect(width(viewsFitQuery(['Medarbetare', 'Kommunikatör'], false))).toBeLessThanOrEqual(768);
+  });
+
+  test('a longer name needs more room', () => {
+    expect(width(viewsFitQuery(['A', 'Bb'], true))).toBeLessThan(width(viewsFitQuery(['A', 'Bbbbbbbbbbbb'], true)));
+  });
+});
+
+describe('an action that stands by itself is started from the list the reader may start now', () => {
+  const action = {
+    capability: 'incidents.reportNearMiss',
+    connector: 'incidents',
+    source: 'Avvikelsesystemet',
+    title: 'Rapportera tillbud',
+    description: 'Förbereder en anmälan.',
+    kind: 'propose' as const,
+    path: { asks: [], effect: false, description: 'Förbereder en anmälan.' },
+  };
+  test('one in the list starts; one switched off since the page was drawn says it can no longer be started', () => {
+    expect(standaloneOf([action], 'incidents.reportNearMiss')).toEqual({ action });
+    expect(standaloneOf([action], 'servicedesk.newcomer')).toEqual({ refusal: NOT_STARTABLE });
+    expect(standaloneOf([], 'incidents.reportNearMiss')).toEqual({ refusal: NOT_STARTABLE });
   });
 });
 
@@ -244,6 +306,16 @@ describe('what a card says it leads to (boards 10 and 18)', () => {
     ).toBe('Länk · kompetens.example.se');
   });
 
+  test('a link on the address Clew is served at says the site’s name, not the host every page has', () => {
+    const here = { origin: 'http://localhost:3020', site: 'Startsidan' };
+    const link = (address: string) => ({ kind: 'link' as const, key: 'l', order: 0, address, name: 'Ny' });
+    expect(kindLine(link('http://localhost:3020/intranat/anstallning'), here)).toBe('Länk\u00a0· Startsidan');
+    expect(kindLine(link('http://localhost:3020/intranat/anstallning'), { ...here, site: '' })).toBe('Länk');
+    expect(kindLine(link('https://kompetens.example.se/ny'), here)).toBe('Länk\u00a0· kompetens.example.se');
+    // Another port on the same host is another site.
+    expect(kindLine(link('http://localhost:8080/x'), here)).toBe('Länk\u00a0· localhost');
+  });
+
   test('the host of a link, and none for an address that cannot be read', () => {
     expect(linkHost('https://www.example.se/a?b=c')).toBe('example.se');
     expect(linkHost('http://intranat.local:8080/x')).toBe('intranat.local');
@@ -291,5 +363,112 @@ describe('a placed figure’s tile: read after the first answer, one at a time',
     expect(figureOpensHref(opens('hr.hidden'), { views }, '/entrances/chef')).toBeNull();
     expect(figureOpensHref({}, { views }, '/entrances/chef')).toBeNull();
     expect(figureOpensHref(opens('qlik.sick'), undefined, '/entrances/chef')).toBeNull();
+  });
+});
+
+describe('the page draws once and stays put (the product owner, 2026-12-02)', () => {
+  const fig = (key: string, order: number) => ({
+    kind: 'figure' as const,
+    key,
+    order,
+    connector: 'qlik',
+    area: key,
+    name: key,
+    source: 'Beslutsstödet',
+  });
+  const card = (key: string, order: number) => ({
+    kind: 'link' as const,
+    key,
+    order,
+    address: `https://example.se/${key}`,
+    name: key,
+  });
+  const shown = { kind: 'shown' as const, figure: { label: 'Sjukfrånvaro', tone: 'warn' as const, value: '6 %' } };
+  const silent = { kind: 'silent' as const };
+  const gone = { kind: 'gone' as const };
+  const loading = { kind: 'loading' as const };
+  const view = (items: EntranceReadView['sections'][number]['items']): EntranceReadView => ({
+    key: 'chef',
+    name: 'Chef',
+    sections: [
+      { key: 'laget', heading: 'Din enhet', items },
+      { key: 'mer', heading: 'Mer', items: [card('x', 0)] },
+    ],
+  });
+
+  test('a figure keeps its first answer’s place: a new value updates it, an answer of nothing never takes it away', () => {
+    let kept = keptFigureStates(
+      new Map(),
+      new Map<string, FigureState>([
+        ['a', loading],
+        ['b', shown],
+        ['c', gone],
+      ]),
+    );
+    expect([...kept.keys()]).toEqual(['b', 'c']);
+    kept = keptFigureStates(
+      kept,
+      new Map<string, FigureState>([
+        ['a', silent],
+        ['b', gone],
+        ['c', shown],
+      ]),
+    );
+    // `a` has answered now; `b` answered a value and keeps it; `c` answered nothing first and stays out.
+    expect(kept.get('a')).toEqual(silent);
+    expect(kept.get('b')).toEqual(shown);
+    expect(kept.get('c')).toEqual(gone);
+    kept = keptFigureStates(
+      kept,
+      new Map<string, FigureState>([
+        ['b', silent],
+        ['a', loading],
+      ]),
+    );
+    expect(kept.get('b')).toEqual(silent);
+    expect(kept.get('a')).toEqual(silent);
+  });
+
+  test('a row of figures waits until every figure in it has answered, and leaves none out until then', () => {
+    const items = [fig('a', 0), fig('b', 1), card('k', 2), fig('c', 3)];
+    const half = drawnSections(
+      view(items),
+      [],
+      new Map<string, FigureState>([
+        ['a', shown],
+        ['c', gone],
+      ]),
+    );
+    expect([...half.waiting].sort()).toEqual(['a', 'b']);
+    // `c` is a row of its own that has answered nothing: left out; `a` and `b` wait together.
+    expect(half.sections[0]!.items.map(i => i.key)).toEqual(['a', 'b', 'k']);
+    const all = drawnSections(
+      view(items),
+      [],
+      new Map<string, FigureState>([
+        ['a', shown],
+        ['b', gone],
+        ['c', gone],
+      ]),
+    );
+    expect([...all.waiting]).toEqual([]);
+    expect(all.sections[0]!.items.map(i => i.key)).toEqual(['a', 'k']);
+  });
+
+  test('a section whose figures all answer nothing is not drawn; one still waiting is', () => {
+    const items = [fig('a', 0), fig('b', 1)];
+    expect(
+      drawnSections(view(items), [], new Map<string, FigureState>([['a', gone]])).sections.map(s => s.key),
+    ).toEqual(['laget', 'mer']);
+    expect(
+      drawnSections(
+        view(items),
+        [],
+        new Map<string, FigureState>([
+          ['a', gone],
+          ['b', gone],
+        ]),
+      ).sections.map(s => s.key),
+    ).toEqual(['mer']);
   });
 });

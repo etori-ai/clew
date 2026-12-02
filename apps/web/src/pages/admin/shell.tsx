@@ -2,7 +2,7 @@ import type { ReactNode, Ref } from 'react';
 import { Navigate } from 'react-router';
 import type { SessionUser } from '@clew/contracts';
 import { Button, EmptyState, Layout, LayoutContent, useMediaQuery } from '@clew/ui';
-import { useEntranceKeeper, useNav } from '../../components/shell/nav';
+import { useNav } from '../../components/shell/nav';
 import { Shell, mobileQuery } from '../../components/shell/shell';
 import { AsyncContent, ContentSkeleton } from '../../components/shell/loading';
 import { PageFrame } from '../../components/shell/page-frame';
@@ -56,7 +56,7 @@ export function AdminShell({
   children: ReactNode;
 }) {
   // Only an administrator, or an entrance's editor on Ingångar, reaches this shell: `main.tsx` draws NotAdmin for
-  // anyone else (`AdminOrKeeper`).
+  // anyone else, from what the session says.
   const nav = useNav({ current: { surface: 'admin' }, admin: true, manager: user.role === 'manager' });
   const own = adminSection(section);
   return (
@@ -111,30 +111,6 @@ export function AdminIndexPage({ user }: { user: SessionUser }) {
         <AdminSectionsList />
       )}
     </Shell>
-  );
-}
-
-/**
- * The administration's pages an entrance's editor reaches without holding any capability (D165 item 6): `/admin`, which
- * leads them to Ingångar, and Ingångar's own pages. Whoever holds a capability passes at once; anyone else passes once
- * the list of the entrances they keep has answered with one, and meets `NotAdmin` when it holds none. The server checks
- * every call again.
- */
-export function AdminOrKeeper({ admin, children }: { admin: boolean; children: ReactNode }) {
-  const { keeps, settled } = useEntranceKeeper();
-  if (admin || keeps) return <>{children}</>;
-  return settled ? (
-    <NotAdmin />
-  ) : (
-    <Layout
-      height="fill"
-      padding={6}
-      content={
-        <LayoutContent role="main">
-          <ContentSkeleton label="Hämtar administrationen …" />
-        </LayoutContent>
-      }
-    />
   );
 }
 

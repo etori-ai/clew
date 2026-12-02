@@ -98,18 +98,35 @@ const NO_COLUMN = '-';
 const PLACE_TOOLS = 'tools';
 const PLACE_ROW = 'row';
 
-/** What an item of an audience entrance that an offered manifest breaks is (D165), as its row names it. */
+/**
+ * What an item of an audience entrance that an offered manifest breaks is (D165), as its row names it: a view and an
+ * action are tools on the entrance's page, and an area's figure is its key figure, the word this page uses for it.
+ */
 const breakKindWord: Record<ManifestBreak['kind'], string> = {
-  view: 'vyn',
+  view: 'verktyget',
   figure: 'nyckeltalet',
-  action: 'åtgärden',
+  action: 'verktyget',
   assistant: 'assistenten',
 };
+/**
+ * The card a break names, as an editor knows it: the capability's title or the area's on this system as approved,
+ * which is what the card's name is read from, and what it points at where the system no longer names it.
+ */
+function breakThing(b: ManifestBreak, c: Pick<ConnectorDetail, 'capabilities' | 'areas'>): string {
+  const target = b.ref.slice(b.ref.indexOf(':') + 1);
+  if (b.kind === 'view' || b.kind === 'action') {
+    const capability = c.capabilities.find(x => x.name === target);
+    return capability?.menu?.label ?? capability?.title ?? target;
+  }
+  if (b.kind === 'figure') return c.areas.find(a => a.id === target.slice(target.indexOf('/') + 1))?.title ?? target;
+  // An assistant is listed by its source per person, so the answer names it only by its reference there.
+  return target.slice(target.indexOf(':') + 1);
+}
 /** Why the item would stop being drawn, in the row's words. */
 function breakReason(b: Pick<ManifestBreak, 'kind' | 'reason'>): string {
   switch (b.reason) {
     case 'not-a-view':
-      return 'Vyn kan inte längre öppnas utan frågor.';
+      return 'Verktyget kan inte längre öppnas utan att något fylls i.';
     case 'not-standalone':
       return 'Åtgärden kan inte längre startas för sig.';
     case 'no-figure':
@@ -1018,7 +1035,7 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
                       ? 'Ett kort i en ingång slutar visas'
                       : `${review.breaks.length} kort i ingångar slutar visas`
                   }
-                  description="Det nya tar bort det som korten pekar på, och inget lagar dem. Säg till ingångarnas redaktörer. Du kan använda det nya ändå."
+                  description="Det nya tar bort det som korten pekar på, så korten slutar visas och kommer inte tillbaka av sig själva. Säg till ingångarnas redaktörer, så kan de ändra sina ingångar. Du kan använda det nya ändå."
                 >
                   <List density="compact" aria-label="Kort som slutar visas">
                     {review.breaks.map(b => (
@@ -1027,7 +1044,7 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
                         startContent={<StatusDot variant="error" label="Slutar visas" aria-hidden />}
                         label={
                           <Text>
-                            {b.entrance.name}: {breakKindWord[b.kind]} {b.ref.slice(b.ref.indexOf(':') + 1)}
+                            {b.entrance.name}: {breakKindWord[b.kind]} {breakThing(b, c)}
                           </Text>
                         }
                         description={

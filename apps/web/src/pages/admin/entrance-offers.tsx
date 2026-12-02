@@ -1,14 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { SessionUser } from '@clew/contracts';
-import type { EntranceItemKind, EntranceOffer } from '@clew/contracts/entrances';
+import type { EntranceOffer } from '@clew/contracts/entrances';
 import {
   Button,
   Card,
   EmptyState,
-  FormLayout,
-  Grid,
   HStack,
   List,
   ListItem,
@@ -21,7 +19,6 @@ import {
   VStack,
   pixel,
   proportional,
-  useAnnounce,
   useMediaQuery,
 } from '@clew/ui';
 import { ApiError } from '../../api-error';
@@ -31,8 +28,8 @@ import { usePageTitle } from '../../page-title';
 import { mobileQuery } from '../../media';
 import { DOT } from '../../dot';
 import { AdminShell } from './shell';
-import { useEntranceDraft } from './entrance-save';
-import { useFocusLater, useSaidWhenSaved } from './entrance-parts';
+import { STOPPED, useEntranceDraft } from './entrance-save';
+import { DraftTrouble, useFocusLater, useSaidWhenSaved } from './entrance-parts';
 import { ENTRANCES_PATH, FROM_PARAM, KIND_PARAM, SECTION_PARAM, VIEW_PARAM, entranceHref } from './entrance-address';
 import {
   addItem,
@@ -44,22 +41,24 @@ import {
   placedRefs,
   sectionOf,
 } from './entrance-draft';
-import { KIND_WORD, offeredWords } from './entrance-words';
+import { KIND_WORD, SORTS, offeredWords } from './entrance-words';
 
 /**
  * "Lägg till från anslutna system" (D165 items 6 and 7, board 30): everything the connected systems declare that the
  * editor may use themselves, and nothing else, so an entrance cannot be used to learn what exists (the system design,
  * section 7). A page of its own, since the list grows with every connected system, reached from a section's "Lägg
  * till" and placing into that section (`view`, `section`). Searched by its words, and narrowed by the system it is from
- * and its kind (`from`, `kind`, in the address). "Erbjuds ingångens läsare" says how many of the entrance's readers
- * Clew would offer the thing, a sum that names nobody, or that only its source can say; what is already in the entrance
- * says so in place of its button. A thing placed takes the line its source declares as the line under its name.
+ * and its kind (`from`, `kind`, in the address), as Användare's list is. "Erbjuds ingångens läsare" says how many of
+ * the entrance's readers Clew would offer the thing, a sum that names nobody, that only its source can say, or that the
+ * audience is too few to count; what is already in the section says so in place of its button, and the same thing may
+ * be placed in another section or view. A thing placed takes the line its source declares as the line under its name.
  */
 const SEARCH_MAX = 120;
-/** The filters' first choice, every system or every kind: never in the address. */
-const ANY = 'any';
-const KINDS: EntranceItemKind[] = ['view', 'figure', 'action', 'assistant'];
-const placedId = (ref: string) => `entrance-offer-${ref.replace(/[^a-zA-Z0-9-]/g, '_')}`;
+const idOf = (ref: string) => ref.replace(/[^a-zA-Z0-9-]/g, '_');
+/** The row's "Tillagd", which takes the focus once a thing is added. */
+const placedId = (ref: string) => `entrance-offer-${idOf(ref)}`;
+/** The row's "Lägg till", which the focus goes back to when the server refused what it added. */
+const addId = (ref: string) => `entrance-offer-add-${idOf(ref)}`;
 interface Row extends Record<string, unknown> {
   id: string;
   offer: EntranceOffer;
@@ -73,7 +72,7 @@ export function AdminEntranceOffersPage({ user }: { user: SessionUser }) {
   const { view, document: doc, query } = draft;
   const offers = useQuery(adminQueries.entranceOffers(slug));
   const focusLater = useFocusLater();
-  const said = useSaidWhenSaved(draft.settled, slug);
+  const said = useSaidWhenSaved(slug);
   const [text, setText] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const viewKey = params.get(VIEW_PARAM);
@@ -84,7 +83,12 @@ export function AdminEntranceOffersPage({ user }: { user: SessionUser }) {
   const back = entranceHref(slug, { view: target?.view.key ?? viewKey });
   usePageTitle(missing ? 'Ingången finns inte' : doc ? `Lägg till · ${doc.name}` : null);
   const all = offers.data?.offers;
-  const placed = useMemo(() => (doc ? placedRefs(doc) : new Set<string>()), [doc]);
+  // What is already in the section being added to: the same thing may stand in another section or view too.
+  const placed = useMemo(
+    () => (doc && target ? placedRefs(doc, target.section.key) : new Set<string>()),
+    [doc, target?.section.key],
+  );
+  const sort = SORTS.find(s => s.value === kind);
   const sources = useMemo(
     () => [...new Set((all ?? []).map(o => o.source))].sort((a, b) => a.localeCompare(b, 'sv')),
     [all],
@@ -96,24 +100,18 @@ export function AdminEntranceOffersPage({ user }: { user: SessionUser }) {
         .filter(
           o =>
             (!from || o.source === from) &&
-            (!kind || o.kind === kind) &&
+            (!sort || (sort.kinds as readonly string[]).includes(o.kind)) &&
             (!words ||
               o.name.toLocaleLowerCase('sv').includes(words) ||
               (o.description ?? '').toLocaleLowerCase('sv').includes(words)),
         )
         .sort((a, b) => a.source.localeCompare(b.source, 'sv') || a.name.localeCompare(b.name, 'sv')),
-    [all, from, kind, words],
+    [all, from, sort, words],
   );
-  const filtering = !!(words || from || kind);
-  const found = `${shown.length} av ${all?.length ?? 0} matchar`;
-  // What the search and the filters found, said when it changes (4.1.3); the words are drawn under the filters too.
-  const announce = useAnnounce({ hasReplace: true });
-  useEffect(() => {
-    if (filtering && all) announce(found);
-  }, [found, filtering, all, announce]);
-  const filter = (name: string, value: string) => {
+  const filtering = !!(words || from || sort);
+  const filter = (name: string, value: string | null) => {
     const next = new URLSearchParams(params);
-    if (value && value !== ANY) next.set(name, value);
+    if (value) next.set(name, value);
     else next.delete(name);
     setParams(next, { replace: true });
   };
@@ -126,10 +124,18 @@ export function AdminEntranceOffersPage({ user }: { user: SessionUser }) {
     }
     setProblem(null);
     const key = newKey('item', keysOf(doc), browserBytes);
-    if (!draft.change(d => addItem(d, target.section.key, itemOfOffer(offer, key)))) return;
-    // The button gives way to "Tillagd", which takes the focus, so the editor stays on the row they were on.
+    const answer = draft.change(d => addItem(d, target.section.key, itemOfOffer(offer, key)));
+    if (!answer) {
+      setProblem(STOPPED);
+      return;
+    }
+    // The button gives way to "Tillagd", which takes the focus, so the editor stays on the row they were on; when the
+    // server refuses it, "Tillagd" goes and the button is back, and so is the focus.
     focusLater(placedId(offer.ref));
-    said(`${offer.name} är tillagd i ${target.section.heading}.`);
+    void answer.then(saved => {
+      if (!saved) focusLater(addId(offer.ref));
+    });
+    said(`${offer.name} är tillagd i ${target.section.heading}.`, answer);
   };
   const inEntrance = (o: EntranceOffer) =>
     placed.has(o.ref) ? (
@@ -139,11 +145,13 @@ export function AdminEntranceOffersPage({ user }: { user: SessionUser }) {
       </HStack>
     ) : (
       <Button
+        id={addId(o.ref)}
         size="sm"
         variant="secondary"
         label="Lägg till"
         aria-label={`Lägg till ${o.name}`}
         isDisabled={!!draft.conflict}
+        tooltip={draft.conflict ? STOPPED : undefined}
         onClick={() => add(o)}
       />
     );
@@ -165,12 +173,10 @@ export function AdminEntranceOffersPage({ user }: { user: SessionUser }) {
       key: 'offered',
       header: 'Erbjuds ingångens läsare',
       width: pixel(210),
-      renderCell: (r: Row) => {
-        const words = offeredWords(r.offer.offered, r.offer.source);
-        return words ? <Text hasTabularNumbers>{words}</Text> : null;
-      },
+      renderCell: (r: Row) => <Text hasTabularNumbers>{offeredWords(r.offer.offered, r.offer.source)}</Text>,
     },
-    { key: 'placed', header: 'I ingången', width: pixel(170), renderCell: (r: Row) => inEntrance(r.offer) },
+    // Whether it is already where it is being added: the facts line names the section and the view.
+    { key: 'placed', header: 'I avsnittet', width: pixel(170), renderCell: (r: Row) => inEntrance(r.offer) },
   ];
   if (missing)
     return (
@@ -209,9 +215,10 @@ export function AdminEntranceOffersPage({ user }: { user: SessionUser }) {
           {readError}
         </Text>
       )}
-      {(problem ?? draft.failure ?? draft.conflict) && (
+      <DraftTrouble draft={draft} />
+      {problem && (
         <Text as="p" role="alert" color="accent">
-          {problem ?? draft.failure ?? draft.conflict}
+          {problem}
         </Text>
       )}
       {doc && view && !target && (
@@ -226,35 +233,52 @@ export function AdminEntranceOffersPage({ user }: { user: SessionUser }) {
       )}
       {doc && target && all && (
         <>
-          <FormLayout>
-            <Grid columns={{ minWidth: 220 }} gap={4}>
-              <TextInput
-                label="Sök"
-                type="search"
-                placeholder="Namn eller beskrivning"
-                startIcon="search"
-                hasClear
-                value={text}
-                onChange={value => setText(value.slice(0, SEARCH_MAX))}
-              />
-              <Selector
-                label="Från"
-                options={[{ value: ANY, label: 'Alla anslutna system' }, ...sources.map(s => ({ value: s, label: s }))]}
-                value={from && sources.includes(from) ? from : ANY}
-                onChange={value => filter(FROM_PARAM, value)}
-                presentation="adaptive"
-              />
-              <Selector
-                label="Sort"
-                options={[{ value: ANY, label: 'Alla sorter' }, ...KINDS.map(k => ({ value: k, label: KIND_WORD[k] }))]}
-                value={kind && (KINDS as string[]).includes(kind) ? kind : ANY}
-                onChange={value => filter(KIND_PARAM, value)}
-                presentation="adaptive"
-              />
-            </Grid>
-          </FormLayout>
-          {filtering && <Text type="supporting">{found}</Text>}
           <Card padding={0}>
+            {/* Searched and narrowed as Användare's list is: the bar over the rows, inside their card. */}
+            <Section variant="transparent" padding={3}>
+              <HStack gap={2} wrap="wrap" vAlign="center" role="search" aria-label="Sök och filtrera">
+                <TextInput
+                  label="Sök"
+                  isLabelHidden
+                  type="search"
+                  size="sm"
+                  width={mobile ? '100%' : 280}
+                  placeholder="Namn eller beskrivning"
+                  startIcon="search"
+                  hasClear
+                  value={text}
+                  onChange={value => setText(value.slice(0, SEARCH_MAX))}
+                />
+                <Selector
+                  label="Från"
+                  isLabelHidden
+                  placeholder="Från"
+                  size="sm"
+                  presentation="adaptive"
+                  hasClear
+                  options={sources.map(s => ({ value: s, label: s }))}
+                  value={from && sources.includes(from) ? from : null}
+                  onChange={(value: string | null) => filter(FROM_PARAM, value)}
+                  renderValue={o => `Från: ${o.label}`}
+                />
+                <Selector
+                  label="Sort"
+                  isLabelHidden
+                  placeholder="Sort"
+                  size="sm"
+                  presentation="adaptive"
+                  hasClear
+                  options={SORTS.map(s => ({ value: s.value, label: s.label }))}
+                  value={sort?.value ?? null}
+                  onChange={(value: string | null) => filter(KIND_PARAM, value)}
+                  renderValue={o => `Sort: ${o.label}`}
+                />
+                {/* What the search and the filters found, read out when it changes (4.1.3). */}
+                <Text color="secondary" role="status">
+                  {filtering ? `${shown.length} av ${all.length} matchar` : ''}
+                </Text>
+              </HStack>
+            </Section>
             {all.length === 0 ? (
               <Section variant="transparent" padding={6}>
                 <EmptyState
@@ -286,9 +310,7 @@ export function AdminEntranceOffersPage({ user }: { user: SessionUser }) {
                           {KIND_WORD[o.kind]}
                           {DOT}
                           {o.source}
-                          {offeredWords(o.offered, o.source)
-                            ? `${DOT}Erbjuds: ${offeredWords(o.offered, o.source)}`
-                            : ''}
+                          {`${DOT}Erbjuds: ${offeredWords(o.offered, o.source)}`}
                         </Text>
                       </VStack>
                     }

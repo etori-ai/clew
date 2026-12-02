@@ -866,9 +866,23 @@ export class MockApi {
     this.revision++;
     await this.notify();
   }
+  /**
+   * The audience entrances changed (D165): one was made, published, given other editors or removed. The stream's shared
+   * counter for them moves, the sixth part of the revision as the server folds the counters in (`SHARED_CONTENT`).
+   */
+  async entrancesChanged() {
+    this.entrancesRevision++;
+    await this.notify();
+  }
+  /** The entrances' shared counter, in the revision the stream says. */
+  private entrancesRevision = 0;
+  /** The revision as the server's stream says it: the person's own counter, then the shared ones in their order. */
+  private get streamRevision() {
+    return [this.revision, 0, 0, 0, 0, this.entrancesRevision].join(':');
+  }
   /** A notice on the open change stream (D46), as the server sends one when something of the person's is committed. */
   private async notify() {
-    const data = JSON.stringify({ revision: String(this.revision), policy: CHANGE_POLICY });
+    const data = JSON.stringify({ revision: this.streamRevision, policy: CHANGE_POLICY });
     try {
       await this.page?.evaluate(data => {
         const open = (window as unknown as { changeStreams?: Set<EventSource> }).changeStreams;
@@ -910,7 +924,7 @@ export class MockApi {
       return route.fulfill({
         status: 200,
         contentType: 'text/event-stream',
-        body: `retry: 60000\n\ndata: ${JSON.stringify({ revision: String(this.revision), policy: CHANGE_POLICY })}\n\n`,
+        body: `retry: 60000\n\ndata: ${JSON.stringify({ revision: this.streamRevision, policy: CHANGE_POLICY })}\n\n`,
       });
     if (path === `/threads/${id}/execution/check`) return json(this.threads.find(t => t.id === id));
     // A decision in doubt the person lets go (DE-M2), refused as the server refuses it: one being read back now (the mock
@@ -1003,6 +1017,8 @@ export class MockApi {
             },
             admin: this.admin && this.capabilities.length > 0,
             capabilities: this.admin ? this.capabilities : [],
+            // D165 item 6: whether the person keeps an audience entrance, with the capability or as an editor.
+            keepsEntrance: this.entrancesAdmin.keepsAny(this.admin && this.capabilities.includes('admin.entrances')),
             // D121: a relation to people by grant is never an admin flag; it only draws Kompetenssökning.
             relations: this.relations,
           })

@@ -233,6 +233,7 @@ export { DayStrip, EventList, DatePicker } from './calendar-embeds';
 export { agendaItems, CHOSEN_ID, entryOf, inviteeName, PROPOSAL_MARK } from './agenda-items';
 export { FigureLine, FigureTile, FigureTileSkeleton } from './components/figure';
 export { BoardCard } from './components/board-card';
+export { BoardSection, BoardSections, CardGrid } from './components/board-section';
 export { KeyFigure } from './components/key-figure';
 export { StatusRow, type RowStatus } from './components/status-row';
 export { UntrustedMarkdown } from './components/untrusted-markdown';

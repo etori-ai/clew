@@ -137,24 +137,39 @@ export const entrancesQuery = queryOptions({ queryKey: keys.entrances.list, quer
 export const entranceQuery = (slug: string) =>
   queryOptions({ queryKey: keys.entrances.one(slug), queryFn: () => api.entrances.read(slug) });
 /**
+ * The longest a placed figure's read is waited for (the system design for entrances, section 6). The server gives every
+ * figure's system two seconds and answers a silent one as `unavailable`; this bounds a read that never comes back at
+ * all, so a row of figures, drawn once when every figure in it has answered, is never held for good: a read that ends
+ * here is a system that does not answer ("Svarar inte").
+ */
+export const ENTRANCE_FIGURE_BOUND_MS = 5_000;
+/**
+ * The longest the entrance's assistants are waited for before its sections are drawn without them. The server asks each
+ * source within four seconds and keeps the answer for two minutes.
+ */
+export const ENTRANCE_ASSISTANTS_BOUND_MS = 6_000;
+/** A query's own abort (it is let go of) and the bound, whichever comes first. */
+const bounded = (signal: AbortSignal, ms: number) => AbortSignal.any([signal, AbortSignal.timeout(ms)]);
+/**
  * One placed figure's value, read after the entrance's first answer, one request per figure (the system design for
  * entrances, section 6): a system that is slow or does not answer costs its own tile and never the page. Not retried, as
- * Hem's extras are not: the tile says that the system does not answer.
+ * Hem's extras are not, and bounded (`ENTRANCE_FIGURE_BOUND_MS`): the tile then says that the system does not answer.
  */
 export const entranceFigureQuery = (slug: string, key: string) =>
   queryOptions({
     queryKey: keys.entrances.figure(slug, key),
-    queryFn: () => api.entrances.figure(slug, key),
+    queryFn: ({ signal }) => api.entrances.figure(slug, key, bounded(signal, ENTRANCE_FIGURE_BOUND_MS)),
     retry: false,
   });
 /**
  * The entrance's assistants the reader may ask (D128), asked of their sources after the first answer; the server keeps
- * the answer for a short time. Not retried: an assistant that cannot be listed now is simply not drawn.
+ * the answer for a short time. Not retried, and bounded (`ENTRANCE_ASSISTANTS_BOUND_MS`): an assistant that cannot be
+ * listed now is simply not drawn.
  */
 export const entranceAssistantsQuery = (slug: string) =>
   queryOptions({
     queryKey: keys.entrances.assistants(slug),
-    queryFn: () => api.entrances.assistants(slug),
+    queryFn: ({ signal }) => api.entrances.assistants(slug, bounded(signal, ENTRANCE_ASSISTANTS_BOUND_MS)),
     retry: false,
   });
 /**

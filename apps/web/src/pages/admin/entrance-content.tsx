@@ -73,7 +73,7 @@ import {
   sectionOf,
   viewOf,
 } from './entrance-draft';
-import type { EntranceDraft } from './entrance-save';
+import { STOPPED, type EntranceDraft } from './entrance-save';
 import { itemKindLine, itemName } from './entrance-words';
 import { useFocusLater, useSaidWhenSaved } from './entrance-parts';
 
@@ -104,14 +104,24 @@ export function EntranceContent({
   const navigate = useNavigate();
   const announce = useAnnounce();
   const focusLater = useFocusLater();
-  const said = useSaidWhenSaved(draft.settled, slug);
+  const said = useSaidWhenSaved(slug);
   const [removing, setRemoving] = useState<EntranceSection | null>(null);
   const shown = viewOf(doc, params.get(VIEW_PARAM)) ?? doc.views[0];
   const { change } = draft;
+  // While a conflict stops the page, nothing that changes the draft looks usable: each control is disabled the way
+  // Astryx disables (it keeps its focus and says why on hover and focus), and the handles are gone.
+  const stopped = !!draft.conflict;
+  const why = stopped ? STOPPED : undefined;
   // One reorder behaviour for every section's list: a move names its item, which says the section it stays in.
   const reorderable = useMemo(
-    () => createReorderable({ onReorder: ({ key, to }) => void change(d => moveItem(d, String(key), to)) }),
-    [change],
+    () =>
+      createReorderable({
+        onReorder: ({ key, to }) => {
+          if (!change(d => moveItem(d, String(key), to))) announce(STOPPED, 'assertive');
+        },
+        isReorderable: () => !stopped,
+      }),
+    [change, stopped, announce],
   );
   const here = (extra: { section?: string; item?: string; link?: string } = {}) =>
     entranceHref(slug, { view: shown?.key ?? null, ...extra });
@@ -122,6 +132,28 @@ export function EntranceContent({
   const addingSection = sectionParam === NEW && !!shown;
   const editingItem = itemOf(doc, params.get(ITEM_PARAM));
   const linkTo = sectionOf(doc, params.get(LINK_PARAM));
+  // An address that names a view, a section or an item the draft no longer has loses that part, in place of the
+  // address before (D83 rule 8): the page shows what it can, and Back never returns to what is gone.
+  const viewParam = params.get(VIEW_PARAM);
+  const itemParam = params.get(ITEM_PARAM);
+  const linkParam = params.get(LINK_PARAM);
+  const gone = [
+    viewParam && !viewOf(doc, viewParam) ? VIEW_PARAM : null,
+    sectionParam && sectionParam !== NEW && !editingSection ? SECTION_PARAM : null,
+    itemParam && !editingItem ? ITEM_PARAM : null,
+    linkParam && !linkTo ? LINK_PARAM : null,
+  ].filter((name): name is string => !!name);
+  useEffect(() => {
+    if (!gone.length) return;
+    setParams(
+      current => {
+        const next = new URLSearchParams(current);
+        for (const name of gone) next.delete(name);
+        return next;
+      },
+      { replace: true },
+    );
+  }, [gone.join(), setParams]);
 
   if (!shown)
     return (
@@ -138,7 +170,11 @@ export function EntranceContent({
   const moveSectionBy = (section: EntranceSection, index: number, by: -1 | 1) => {
     const to = index + by;
     if (to < 0 || to >= count) return;
-    if (!change(d => moveSection(d, section.key, to))) return;
+    // Said as it is made, or why it is not: a move refused where it is made is never silent.
+    if (!change(d => moveSection(d, section.key, to))) {
+      announce(`${section.heading} flyttades inte. ${STOPPED}`, 'assertive');
+      return;
+    }
     announce(`${section.heading}, plats ${to + 1} av ${count}.`);
     // The section's card moves under the button pressed; the focus stays on it.
     focusLater(`entrance-${by < 0 ? 'up' : 'down'}-${section.key}`);
@@ -146,16 +182,18 @@ export function EntranceContent({
   const dropSection = (section: EntranceSection) => {
     const index = shown.sections.findIndex(s => s.key === section.key);
     const next = shown.sections[index + 1] ?? shown.sections[index - 1];
-    if (!change(d => removeSection(d, section.key))) return;
+    const answer = change(d => removeSection(d, section.key));
+    if (!answer) return announce(STOPPED, 'assertive');
     focusLater(next ? sectionElementId(next.key) : NEW_SECTION_ID);
-    said(`Avsnittet ${section.heading} är borttaget ur utkastet.`);
+    said(`Avsnittet ${section.heading} är borttaget ur utkastet.`, answer);
   };
   const dropItem = (section: EntranceSection, item: EntranceItem, name: string) => {
     const index = section.items.findIndex(i => i.key === item.key);
     const next = section.items[index + 1] ?? section.items[index - 1];
-    if (!change(d => removeItem(d, item.key))) return;
+    const answer = change(d => removeItem(d, item.key));
+    if (!answer) return announce(STOPPED, 'assertive');
     focusLater(next ? itemElementId(next.key) : sectionElementId(section.key));
-    said(`${name} är borttagen ur ${section.heading}.`);
+    said(`${name} är borttagen ur ${section.heading}.`, answer);
   };
   const row = (section: EntranceSection, item: EntranceItem) => {
     const check: EntranceItemCheck | undefined = view.items[item.key];
@@ -185,8 +223,9 @@ export function EntranceContent({
             variant="ghost"
             size="sm"
             label={`Ta bort ${name}`}
-            tooltip="Ta bort"
+            tooltip={why ?? 'Ta bort'}
             icon={<Icon icon={TrashIcon} size="sm" />}
+            isDisabled={stopped}
             onClick={() => dropItem(section, item, name)}
           />
         }
@@ -196,7 +235,7 @@ export function EntranceContent({
   const sectionActions = (section: EntranceSection, index: number) => (
     <HStack gap={2} vAlign="center" wrap="wrap">
       <DropdownMenu
-        button={{ label: 'Lägg till', variant: 'secondary', size: 'sm' }}
+        button={{ label: 'Lägg till', variant: 'secondary', size: 'sm', isDisabled: stopped, tooltip: why }}
         items={[
           {
             id: 'existing',
@@ -212,9 +251,9 @@ export function EntranceContent({
           variant="ghost"
           size="sm"
           label={`Flytta upp ${section.heading}`}
-          tooltip="Flytta upp"
+          tooltip={why ?? 'Flytta upp'}
           icon={<Icon icon="arrowUp" size="sm" />}
-          isDisabled={index === 0}
+          isDisabled={stopped || index === 0}
           onClick={() => moveSectionBy(section, index, -1)}
         />
         <IconButton
@@ -222,25 +261,27 @@ export function EntranceContent({
           variant="ghost"
           size="sm"
           label={`Flytta ned ${section.heading}`}
-          tooltip="Flytta ned"
+          tooltip={why ?? 'Flytta ned'}
           icon={<Icon icon="arrowDown" size="sm" />}
-          isDisabled={index === count - 1}
+          isDisabled={stopped || index === count - 1}
           onClick={() => moveSectionBy(section, index, 1)}
         />
         <IconButton
           variant="ghost"
           size="sm"
           label={`Ändra ${section.heading}`}
-          tooltip="Ändra rubriken"
+          tooltip={why ?? 'Ändra rubriken'}
           icon={<Icon icon={PencilSquareIcon} size="sm" />}
+          isDisabled={stopped}
           href={here({ section: section.key })}
         />
         <IconButton
           variant="ghost"
           size="sm"
           label={`Ta bort ${section.heading}`}
-          tooltip="Ta bort"
+          tooltip={why ?? 'Ta bort'}
           icon={<Icon icon={TrashIcon} size="sm" />}
+          isDisabled={stopped}
           // A section that holds something is asked for first: what is in it goes with it.
           onClick={() => (section.items.length ? setRemoving(section) : dropSection(section))}
         />
@@ -259,7 +300,6 @@ export function EntranceContent({
             next.set(VIEW_PARAM, key);
             setParams(next);
           }}
-          width={240}
         />
         <Button
           id={NEW_SECTION_ID}
@@ -267,6 +307,8 @@ export function EntranceContent({
           label="Nytt avsnitt"
           icon={<Icon icon={PlusIcon} />}
           href={here({ section: NEW })}
+          isDisabled={stopped}
+          tooltip={why}
         />
       </HStack>
       {count === 0 && (
@@ -312,13 +354,15 @@ export function EntranceContent({
         onClose={close}
         onSave={fields => {
           if (editingSection) {
-            change(d => changeSection(d, editingSection.section.key, fields));
+            if (!change(d => changeSection(d, editingSection.section.key, fields))) return false;
           } else {
             const key = newKey('section', keysOf(doc), browserBytes);
-            if (change(d => addSection(d, shown.key, { key, ...fields })))
-              said(`Avsnittet ${fields.heading.trim()} är tillagt.`);
+            const answer = change(d => addSection(d, shown.key, { key, ...fields }));
+            if (!answer) return false;
+            said(`Avsnittet ${fields.heading.trim()} är tillagt.`, answer);
           }
           close();
+          return true;
         }}
       />
       <ItemDialog
@@ -326,8 +370,9 @@ export function EntranceContent({
         check={editingItem ? view.items[editingItem.item.key] : undefined}
         onClose={close}
         onSave={fields => {
-          if (editingItem) change(d => changeItem(d, editingItem.item.key, fields));
+          if (editingItem && !change(d => changeItem(d, editingItem.item.key, fields))) return false;
           close();
+          return true;
         }}
       />
       <LinkDialog
@@ -335,11 +380,13 @@ export function EntranceContent({
         problem={linkTo ? addProblem(doc, linkTo.section.key, 'link') : undefined}
         onClose={close}
         onSave={fields => {
-          if (!linkTo) return;
+          if (!linkTo) return false;
           const key = newKey('item', keysOf(doc), browserBytes);
-          if (change(d => addItem(d, linkTo.section.key, linkItem(key, fields))))
-            said(`Länken ${fields.name.trim()} är tillagd i ${linkTo.section.heading}.`);
+          const answer = change(d => addItem(d, linkTo.section.key, linkItem(key, fields)));
+          if (!answer) return false;
+          said(`Länken ${fields.name.trim()} är tillagd i ${linkTo.section.heading}.`, answer);
           close();
+          return true;
         }}
       />
       <AlertDialog
@@ -375,24 +422,27 @@ function SectionDialog({
   isOpen: boolean;
   section: EntranceSection | null;
   isFull: boolean;
-  onSave: (fields: { heading: string; line: string }) => void;
+  onSave: (fields: { heading: string; line: string }) => boolean;
   onClose: () => void;
 }) {
   const [heading, setHeading] = useState('');
   const [line, setLine] = useState('');
   const [pressed, setPressed] = useState(false);
+  const [refused, setRefused] = useState(false);
   useEffect(() => {
     if (!isOpen) return;
     setHeading(section?.heading ?? '');
     setLine(section?.line ?? '');
     setPressed(false);
+    setRefused(false);
   }, [isOpen, section?.key]);
   const problem = pressed && !heading.trim() ? 'Ge avsnittet en rubrik.' : undefined;
   const full = isFull ? `En vy rymmer högst ${ENTRANCE_SECTIONS_MAX} avsnitt.` : null;
   const submit = () => {
     setPressed(true);
     if (!heading.trim() || full) return;
-    onSave({ heading, line });
+    // Refused where it is made: the dialog stays, with what was written and why.
+    setRefused(!onSave({ heading, line }));
   };
   return (
     <Dialog
@@ -413,7 +463,7 @@ function SectionDialog({
             hasDivider={false}
           />
         }
-        error={full}
+        error={refused ? STOPPED : full}
         secondary={<Button variant="ghost" label="Avbryt" onClick={onClose} />}
         primary={<Button variant="primary" label={section ? 'Spara' : 'Lägg till'} onClick={submit} />}
       >
@@ -455,19 +505,21 @@ function ItemDialog({
 }: {
   item: EntranceItem | null;
   check: EntranceItemCheck | undefined;
-  onSave: (fields: { line: string; name?: string; address?: string }) => void;
+  onSave: (fields: { line: string; name?: string; address?: string }) => boolean;
   onClose: () => void;
 }) {
   const [line, setLine] = useState('');
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
   const [pressed, setPressed] = useState(false);
+  const [refused, setRefused] = useState(false);
   useEffect(() => {
     if (!item) return;
     setLine(item.line ?? '');
     setName(item.kind === 'link' ? item.name : '');
     setAddress(item.kind === 'link' ? item.address : '');
     setPressed(false);
+    setRefused(false);
   }, [item?.key]);
   const link = item?.kind === 'link';
   const nameProblem = pressed && link && !name.trim() ? 'Ge länken ett namn.' : undefined;
@@ -476,7 +528,7 @@ function ItemDialog({
   const submit = () => {
     setPressed(true);
     if (link && (!name.trim() || !isAddress(address))) return;
-    onSave(link ? { line, name, address } : { line });
+    setRefused(!onSave(link ? { line, name, address } : { line }));
   };
   const lost = !!item && item.kind !== 'link' && check?.resolves === false;
   return (
@@ -499,7 +551,7 @@ function ItemDialog({
             hasDivider={false}
           />
         }
-        error={null}
+        error={refused ? STOPPED : null}
         secondary={<Button variant="ghost" label="Avbryt" onClick={onClose} />}
         primary={<Button variant="primary" label="Spara" onClick={submit} />}
       >
@@ -549,7 +601,7 @@ function ItemDialog({
               description={
                 link
                   ? 'Visas under namnet. Kan lämnas tom.'
-                  : 'Visas under namnet. Fylldes först med det systemet beskriver det med. Kan lämnas tom.'
+                  : 'Visas under namnet. Från början står systemets egen beskrivning här. Kan lämnas tom.'
               }
               value={line}
               onChange={value => setLine(value.slice(0, ENTRANCE_LINE_MAX))}
@@ -573,12 +625,13 @@ function LinkDialog({
 }: {
   section: EntranceSection | null;
   problem: string | undefined;
-  onSave: (fields: { name: string; address: string; line: string }) => void;
+  onSave: (fields: { name: string; address: string; line: string }) => boolean;
   onClose: () => void;
 }) {
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
   const [line, setLine] = useState('');
+  const [refused, setRefused] = useState(false);
   const [pressed, setPressed] = useState(false);
   useEffect(() => {
     if (!section) return;
@@ -586,6 +639,7 @@ function LinkDialog({
     setAddress('');
     setLine('');
     setPressed(false);
+    setRefused(false);
   }, [section?.key]);
   const nameProblem = pressed && !name.trim() ? 'Ge länken ett namn.' : undefined;
   const addressProblem =
@@ -593,7 +647,7 @@ function LinkDialog({
   const submit = () => {
     setPressed(true);
     if (!name.trim() || !isAddress(address) || problem) return;
-    onSave({ name, address, line });
+    setRefused(!onSave({ name, address, line }));
   };
   return (
     <Dialog
@@ -615,7 +669,7 @@ function LinkDialog({
             hasDivider={false}
           />
         }
-        error={pressed ? (problem ?? null) : null}
+        error={refused ? STOPPED : pressed ? (problem ?? null) : null}
         secondary={<Button variant="ghost" label="Avbryt" onClick={onClose} />}
         primary={<Button variant="primary" label="Lägg till" onClick={submit} />}
       >

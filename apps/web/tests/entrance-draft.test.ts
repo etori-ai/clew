@@ -22,6 +22,7 @@ import {
   moveTo,
   moveView,
   newKey,
+  newestOf,
   placedRefs,
   removeItem,
   removeSection,
@@ -238,10 +239,15 @@ describe('an offer placed', () => {
       itemOfOffer(offer({ kind: 'action', capability: 'it.order', description: 'x'.repeat(300) }), 'i').line,
     ).toHaveLength(200);
   });
-  test('is marked as already in the entrance by the reference an offer carries', () => {
-    expect([...placedRefs(doc())].sort()).toEqual(
+  test('is marked as already there by the reference an offer carries, in the section it is added to only', () => {
+    expect([...placedRefs(doc(), 'section-a')].sort()).toEqual(
       ['figure:hr/sickLeave', 'link:https://intranat.kommunen.se/handbok', 'view:hr.absence'].sort(),
     );
+    // The same tool in another section or another view, as the boards place one tool in two views.
+    expect([...placedRefs(doc(), 'section-b')]).toEqual([]);
+    const twice = addItem(doc(), 'section-b', { kind: 'view', key: 'item-9', capability: 'hr.absence' });
+    expect([...placedRefs(twice, 'section-b')]).toEqual(['view:hr.absence']);
+    expect(placedRefs(doc(), 'gone').size).toBe(0);
   });
   test('is refused at the bounds the server keeps: forty in a section, four figures in a view', () => {
     expect(addProblem(doc(), 'section-b', 'figure')).toBeUndefined();
@@ -312,5 +318,18 @@ describe('the addresses of Ingångar', () => {
       '/admin/entrances/managers/add?view=view-a&section=section-b&kind=figure',
     );
     expect(readerHref('managers')).toBe('/entrances/managers');
+  });
+});
+
+describe('the draft drawn', () => {
+  const answer = (revision: number, name = 'Chefer') => ({ revision, draft: { ...doc(), name } }) as never;
+  test('is the newer by revision of a read and the last save, so a read that lands after a save never wins', () => {
+    expect(newestOf(answer(5, 'read'), answer(6, 'saved'))).toEqual(answer(6, 'saved'));
+    expect(newestOf(answer(7, 'read'), answer(6, 'saved'))).toEqual(answer(7, 'read'));
+    // On an equal revision the read wins: it also says what a publish or the editors' change did.
+    expect(newestOf(answer(6, 'read'), answer(6, 'saved'))).toEqual(answer(6, 'read'));
+    expect(newestOf(undefined, answer(6, 'saved'))).toEqual(answer(6, 'saved'));
+    expect(newestOf(answer(6, 'read'), null)).toEqual(answer(6, 'read'));
+    expect(newestOf(undefined, null)).toBeUndefined();
   });
 });

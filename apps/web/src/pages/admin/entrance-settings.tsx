@@ -33,6 +33,7 @@ import {
   TrashIcon,
   VStack,
   createReorderable,
+  useAnnounce,
   useToast,
 } from '@clew/ui';
 import { api } from '../../api';
@@ -54,7 +55,7 @@ import {
   viewOf,
   withDetails,
 } from './entrance-draft';
-import type { EntranceDraft } from './entrance-save';
+import { STOPPED, type EntranceDraft } from './entrance-save';
 import { PART_WORD, audienceParts, opensFirstWords, viewHoldsWords, withoutPart } from './entrance-words';
 import { useFocusLater, useSaidWhenSaved } from './entrance-parts';
 
@@ -82,14 +83,18 @@ export function EntranceSettings({
   view: EntranceAdminView;
   doc: EntranceDocument;
 }) {
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const units = useQuery(adminQueries.units);
   const groups = useQuery(adminQueries.groups);
   const focusLater = useFocusLater();
-  const said = useSaidWhenSaved(draft.settled, slug);
+  const said = useSaidWhenSaved(slug);
+  const announce = useAnnounce();
   const [removing, setRemoving] = useState<EntranceView | null>(null);
   const { change } = draft;
+  // While a conflict stops the page, what changes the draft is disabled the way Astryx disables, and says why.
+  const stopped = !!draft.conflict;
+  const why = stopped ? STOPPED : undefined;
   // The server names the units and groups the saved audiences hold; one chosen since is named from the editor's lists.
   const names: EntranceNames = useMemo(
     () => ({
@@ -99,8 +104,14 @@ export function EntranceSettings({
     [units.data, groups.data, view.names],
   );
   const reorderable = useMemo(
-    () => createReorderable({ onReorder: ({ key, to }) => void change(d => moveView(d, String(key), to)) }),
-    [change],
+    () =>
+      createReorderable({
+        onReorder: ({ key, to }) => {
+          if (!change(d => moveView(d, String(key), to))) announce(STOPPED, 'assertive');
+        },
+        isReorderable: () => !stopped,
+      }),
+    [change, stopped, announce],
   );
   // Closing replaces the dialog's address, so Back never opens it again (D83 rule 8).
   const close = () => navigate(settingsHref(slug), { replace: true });
@@ -108,12 +119,26 @@ export function EntranceSettings({
   const editingView = viewParam && viewParam !== NEW ? viewOf(doc, viewParam) : undefined;
   const addingView = viewParam === NEW;
   const editorsOpen = view.mayManage && params.get(EDITORS_PARAM) === EDITORS_OPEN;
+  // An address that names a view the draft no longer has loses that part, in place of the address before (D83 rule 8).
+  const viewGone = !!viewParam && viewParam !== NEW && !editingView;
+  useEffect(() => {
+    if (!viewGone) return;
+    setParams(
+      current => {
+        const next = new URLSearchParams(current);
+        next.delete(VIEW_PARAM);
+        return next;
+      },
+      { replace: true },
+    );
+  }, [viewGone, setParams]);
   const dropView = (target: EntranceView) => {
     const index = doc.views.findIndex(v => v.key === target.key);
     const next = doc.views[index + 1] ?? doc.views[index - 1];
-    if (!change(d => removeView(d, target.key))) return;
+    const answer = change(d => removeView(d, target.key));
+    if (!answer) return announce(STOPPED, 'assertive');
     focusLater(next ? viewElementId(next.key) : NEW_VIEW_ID);
-    said(`Vyn ${target.name} är borttagen ur utkastet.`);
+    said(`Vyn ${target.name} är borttagen ur utkastet.`, answer);
   };
   return (
     <>
@@ -130,6 +155,8 @@ export function EntranceSettings({
             label="Ny vy"
             icon={<Icon icon={PlusIcon} size="sm" />}
             href={settingsHref(slug, { view: NEW })}
+            isDisabled={stopped}
+            tooltip={why}
           />
         }
       >
@@ -156,8 +183,9 @@ export function EntranceSettings({
                     variant="ghost"
                     size="sm"
                     label={`Ta bort ${v.name}`}
-                    tooltip="Ta bort"
+                    tooltip={why ?? 'Ta bort'}
                     icon={<Icon icon={TrashIcon} size="sm" />}
+                    isDisabled={stopped}
                     // A view that holds sections is asked for first: what is in it goes with it.
                     onClick={() => (v.sections.length ? setRemoving(v) : dropView(v))}
                   />
@@ -180,12 +208,16 @@ export function EntranceSettings({
         groups={groups}
         onClose={close}
         onSave={fields => {
-          if (editingView) change(d => changeView(d, editingView.key, fields));
-          else {
+          if (editingView) {
+            if (!change(d => changeView(d, editingView.key, fields))) return false;
+          } else {
             const key = newKey('view', keysOf(doc), browserBytes);
-            if (change(d => addView(d, { key, ...fields }))) said(`Vyn ${fields.name.trim()} är tillagd.`);
+            const answer = change(d => addView(d, { key, ...fields }));
+            if (!answer) return false;
+            said(`Vyn ${fields.name.trim()} är tillagd.`, answer);
           }
           close();
+          return true;
         }}
       />
       {view.mayManage && (
@@ -199,7 +231,9 @@ export function EntranceSettings({
         title={removing ? `Ta bort ${removing.name}` : 'Ta bort vyn'}
         description={
           removing
-            ? `Vyn tas bort ur utkastet med sina ${removing.sections.length === 1 ? 'avsnitt' : `${removing.sections.length} avsnitt`} och allt i dem.`
+            ? removing.sections.length === 1
+              ? 'Vyn tas bort ur utkastet med sitt avsnitt och allt i det.'
+              : `Vyn tas bort ur utkastet med sina ${removing.sections.length} avsnitt och allt i dem.`
             : ''
         }
         actionLabel="Ta bort"
@@ -234,6 +268,8 @@ function DetailsCard({
   const edit = (patch: Partial<typeof values>) => setForm({ ...values, ...patch });
   const unchanged =
     values.name === doc.name && values.line === (doc.line ?? '') && sameAudience(values.audience, doc.audience);
+  // While a conflict stops the page the form keeps what was written, and Spara says why it waits.
+  const stopped = !!draft.conflict;
   const problem = pressed && !values.name.trim() ? 'Ge ingången ett namn.' : undefined;
   const submit = async () => {
     setPressed(true);
@@ -288,8 +324,8 @@ function DetailsCard({
             variant="primary"
             label="Spara"
             isLoading={busy}
-            isDisabled={unchanged}
-            tooltip={unchanged ? 'Ändra något först.' : undefined}
+            isDisabled={unchanged || stopped}
+            tooltip={stopped ? STOPPED : unchanged ? 'Ändra något först.' : undefined}
             onClick={() => void submit()}
           />
           <Button
@@ -320,24 +356,27 @@ function ViewDialog({
   isOpen: boolean;
   target: EntranceView | null;
   isFull: boolean;
-  onSave: (fields: { name: string; opensFirstFor: ConnectorAudience }) => void;
+  onSave: (fields: { name: string; opensFirstFor: ConnectorAudience }) => boolean;
   onClose: () => void;
 } & Reads) {
   const [name, setName] = useState('');
   const [audience, setAudience] = useState<ConnectorAudience>({ mode: 'all' });
   const [pressed, setPressed] = useState(false);
+  const [refused, setRefused] = useState(false);
   useEffect(() => {
     if (!isOpen) return;
     setName(target?.name ?? '');
     setAudience(target?.opensFirstFor ?? { mode: 'all' });
     setPressed(false);
+    setRefused(false);
   }, [isOpen, target?.key]);
   const problem = pressed && !name.trim() ? 'Ge vyn ett namn.' : undefined;
   const full = isFull ? `En ingång har högst ${ENTRANCE_VIEWS_MAX} vyer.` : null;
   const submit = () => {
     setPressed(true);
     if (!name.trim() || full) return;
-    onSave({ name, opensFirstFor: audience });
+    // Refused where it is made: the dialog stays, with what was written and why.
+    setRefused(!onSave({ name, opensFirstFor: audience }));
   };
   return (
     <Dialog
@@ -359,7 +398,7 @@ function ViewDialog({
             hasDivider={false}
           />
         }
-        error={full}
+        error={refused ? STOPPED : full}
         secondary={<Button variant="ghost" label="Avbryt" onClick={onClose} />}
         primary={<Button variant="primary" label={target ? 'Spara' : 'Lägg till'} onClick={submit} />}
       >
@@ -522,7 +561,8 @@ function EditorsDialog({
   });
   useEffect(() => {
     if (!isOpen) return;
-    setEditors(view.editors);
+    // Editors are always chosen: an entrance kept by everyone from before opens as nobody chosen yet.
+    setEditors(view.editors.mode === 'all' ? { mode: 'selected', roles: [], units: [], groups: [] } : view.editors);
     reset();
   }, [isOpen]);
   const save = () =>

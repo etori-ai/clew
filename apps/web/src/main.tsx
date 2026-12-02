@@ -16,6 +16,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import '@clew/ui/styles.css';
 import { createQueryClient } from './query-client';
 import { changeNotices } from './thread-cache';
+import { entrancesMoved } from './entrance-keeper';
 import {
   LinkProvider,
   Providers,
@@ -29,7 +30,7 @@ import {
   type SessionShape,
 } from '@clew/ui';
 import type { Capability, RelationGrant, SessionUser, SiteHeaderView } from '@clew/contracts';
-import { HeldCapabilities, HeldRelations, capabilitiesOf, relationsOf } from './capabilities';
+import { HeldCapabilities, HeldRelations, KeepsEntrance, capabilitiesOf, relationsOf } from './capabilities';
 import { FirstLoad } from './components/shell/first-load';
 import { StartPage } from './pages/start';
 import { TodoPage } from './pages/todo';
@@ -62,7 +63,7 @@ import { UnitsPage } from './pages/units';
 import { ConversationsPage } from './pages/conversations';
 import { AdminModelPage } from './pages/admin/model';
 import { AdminProviderPage } from './pages/admin/provider';
-import { AdminIndexPage, AdminOrKeeper, NotAdmin } from './pages/admin/shell';
+import { AdminIndexPage, NotAdmin } from './pages/admin/shell';
 import { AdminEntrancesPage } from './pages/admin/entrances';
 import { AdminEntrancePage } from './pages/admin/entrance';
 import { AdminEntranceOffersPage } from './pages/admin/entrance-offers';
@@ -81,12 +82,21 @@ type Shell = {
   session: BrowserSession;
   user: SessionUser;
   admin: boolean;
+  /** D165 item 6: the person keeps an audience entrance, as its editor or with `admin.entrances`. */
+  keepsEntrance: boolean;
   capabilities: Capability[];
   /** D121: the relations to people held by grant: whether Kompetens offers its search. Never an admin flag. */
   relations: RelationGrant[];
 };
 /** `GET /api/auth/session` as the server answers it; `readSession` has checked the session's own part. */
-type SessionData = SessionShape & { user: SessionUser; admin?: unknown; capabilities?: unknown; relations?: unknown };
+type SessionData = SessionShape & {
+  user: SessionUser;
+  admin?: unknown;
+  capabilities?: unknown;
+  relations?: unknown;
+  /** Read as optional: a server from before it says nothing, and the person then keeps no entrance as far as the shell knows. */
+  keepsEntrance?: unknown;
+};
 const shellOf = (data: SessionData): Shell => ({
   session: {
     csrfToken: data.csrfToken,
@@ -96,6 +106,7 @@ const shellOf = (data: SessionData): Shell => ({
   },
   user: data.user,
   admin: data.admin === true,
+  keepsEntrance: data.keepsEntrance === true || capabilitiesOf(data.capabilities).includes('admin.entrances'),
   capabilities: capabilitiesOf(data.capabilities),
   relations: relationsOf(data.relations),
 });
@@ -218,6 +229,18 @@ function Protected({ children }: { children: (shell: Shell) => React.ReactNode }
       failures = 0;
     // A notice that arrives while the person's own request is on its way waits for its answer (D64).
     const notices = changeNotices(client);
+    // The revision the stream said last, on this connection or the one before.
+    let heard: string | undefined;
+    const keepsAgain = async () => {
+      const answer = await readSession<SessionData>();
+      if (stopped || answer.state !== 'signed-in') return;
+      const keepsEntrance = shellOf(answer.session).keepsEntrance;
+      setShell(current =>
+        typeof current === 'object' && current.keepsEntrance !== keepsEntrance
+          ? { ...current, keepsEntrance }
+          : current,
+      );
+    };
     const connect = () => {
       window.clearTimeout(retry);
       source?.close();
@@ -252,8 +275,15 @@ function Protected({ children }: { children: (shell: Shell) => React.ReactNode }
         if (typeof change.policy !== 'string' || typeof change.revision !== 'string') return;
         const revoked = policy.current !== undefined && policy.current !== change.policy;
         policy.current = change.policy;
+        const entrances = entrancesMoved(heard, change.revision);
+        heard = change.revision;
         if (revoked) readAgain();
-        else notices.arrived(change.revision);
+        else {
+          notices.arrived(change.revision);
+          // Whether the person keeps an entrance is the session's to say (D165 item 6), and it moves with the
+          // entrances' counter, not with the policy: the session is read again for it alone, and nothing else is.
+          if (entrances) void keepsAgain();
+        }
       };
     };
     const reconnect = () => {
@@ -315,7 +345,9 @@ function Protected({ children }: { children: (shell: Shell) => React.ReactNode }
         {/* One conversation for the whole session's pages (D50): asked on Hem, it is still there when the transcript takes the column, and no other page has a box of its own (D126 rule 5). */}
         <ConversationProvider>
           <HeldCapabilities.Provider value={shell.capabilities}>
-            <HeldRelations.Provider value={shell.relations}>{children(shell)}</HeldRelations.Provider>
+            <KeepsEntrance.Provider value={shell.keepsEntrance}>
+              <HeldRelations.Provider value={shell.relations}>{children(shell)}</HeldRelations.Provider>
+            </KeepsEntrance.Provider>
           </HeldCapabilities.Provider>
         </ConversationProvider>
         {Devtools && (
@@ -355,9 +387,9 @@ function App() {
   const admin = (page: (shell: Shell) => React.ReactNode) => (
     <Protected>{shell => (shell.admin ? page(shell) : <NotAdmin />)}</Protected>
   );
-  // `/admin` and Ingångar also for an entrance's editor, who holds no capability (D165 item 6, `AdminOrKeeper`).
+  // `/admin` and Ingångar also for an entrance's editor, who holds no capability: the session says so (D165 item 6).
   const keeper = (page: (shell: Shell) => React.ReactNode) => (
-    <Protected>{shell => <AdminOrKeeper admin={shell.admin}>{page(shell)}</AdminOrKeeper>}</Protected>
+    <Protected>{shell => (shell.admin || shell.keepsEntrance ? page(shell) : <NotAdmin />)}</Protected>
   );
   return (
     <Routes>

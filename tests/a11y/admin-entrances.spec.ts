@@ -70,7 +70,8 @@ test.describe('Administration › Ingångar', () => {
     const managers = table.getByRole('row', { name: /Chefer/ });
     await expect(managers).toContainText('/entrances/managers');
     await expect(managers).toContainText('Chef, Rektor');
-    await expect(managers).toContainText('2 vyer, 1 siffra, 1 länk');
+    // The kinds as the reader's page says them: "Vy" is only ever the entrance's own view.
+    await expect(managers).toContainText('2 verktyg, 1 siffra, 1 länk');
     await expect(managers).toContainText('IT och digitalisering');
     await expect(managers).toContainText('Ändringar är inte publicerade');
     await expect(table.getByRole('row', { name: /Kommunikation/ })).toContainText('Publicerad');
@@ -151,12 +152,14 @@ test.describe('Administration › Ingångar', () => {
       'Sort',
       'Från',
       'Erbjuds ingångens läsare',
-      'I ingången',
+      'I avsnittet',
     ]);
-    // The count is a sum, every one of them, the source's to decide, or nothing where it is not counted.
+    // The count is a sum, every one of them, the source's to decide, or too few to count: never a blank.
     await expect(offers.getByRole('row', { name: /^Sjukfrånvaro Senaste/ })).toContainText('198 av 212');
     await expect(offers.getByRole('row', { name: /Beställ till ny medarbetare/ })).toContainText('Alla 212');
     await expect(offers.getByRole('row', { name: /HR-assistenten/ })).toContainText('Avgörs i Eneo');
+    await expect(offers.getByRole('row', { name: /Öppna tillbud/ })).toContainText('För få läsare för att räknas');
+    await expect(offers.getByRole('row', { name: /Beställ till ny medarbetare/ })).toContainText('Verktyg');
     await expectNoAxeViolations(page);
     const add = page.getByRole('button', { name: 'Lägg till Sjukfrånvaro', exact: true });
     await add.focus();
@@ -167,11 +170,12 @@ test.describe('Administration › Ingångar', () => {
     await expect(placed).toContainText('Tillagd');
     await expect(placed.getByText('Tillagd')).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe('entrance-offer-figure_hr_sickLeave');
-    // Narrowed by kind, in the address.
+    // Narrowed by kind, in the address: a tool is a view or an action of a connected system.
     await page.getByRole('combobox', { name: 'Sort' }).click();
-    await page.getByRole('option', { name: 'Åtgärd' }).click();
-    await expect(page).toHaveURL(/kind=action/);
-    await expect(offers.getByRole('row')).toHaveCount(2);
+    await expect(page.getByRole('option')).toHaveText(['Verktyg', 'Siffra', 'Assistent']);
+    await page.getByRole('option', { name: 'Verktyg' }).click();
+    await expect(page).toHaveURL(/kind=tool/);
+    await expect(offers.getByRole('row')).toHaveCount(5);
     await page.getByRole('link', { name: 'Klar' }).click();
 
     // A link, from the section's "Lägg till".
@@ -284,7 +288,8 @@ test.describe('Administration › Ingångar', () => {
     // A thing's line is the editor's: first what the source declares, then what they write.
     await unit.getByRole('link', { name: 'Budgetuppföljning' }).click();
     const budget = page.getByRole('dialog', { name: 'Budgetuppföljning' });
-    await expect(budget.getByText('Vy · Ekonomisystemet')).toBeVisible();
+    await expect(budget.getByText('Verktyg · Ekonomisystemet')).toBeVisible();
+    await expect(budget.getByText(/Från början står systemets egen beskrivning här\./)).toBeVisible();
     await budget.getByLabel('Rad under namnet').fill('Följ upp varje månad.');
     await budget.getByRole('button', { name: 'Spara' }).click();
     await expect(budget).toBeHidden();
@@ -293,30 +298,136 @@ test.describe('Administration › Ingångar', () => {
     await expect.poll(() => mock.draft(MANAGERS).views[0]!.sections[0]!.items[2]!.line).toBe('Följ upp varje månad.');
   });
 
-  test('a draft saved by someone else since is never overwritten: the editor is told and reads it in again', async ({
+  test('a draft saved by someone else since is never overwritten: said at once, and nothing looks usable until read in', async ({
     page,
     api,
   }) => {
+    test.slow();
     const mock = administrator(api);
     await open(page, CONTENT);
     mock.savedElsewhere = true;
     await section(page, 'Din enhet').getByRole('button', { name: 'Ta bort Budgetuppföljning' }).click();
-    const banner = page.getByText('Ingången har ändrats sedan du öppnade den. Läs in den igen och gör om ändringen.');
-    await expect(banner).toBeVisible();
+    const sentence = 'Ingången har ändrats sedan du öppnade den. Läs in den igen och gör om ändringen.';
+    await expect(page.getByRole('main').getByText(sentence)).toBeVisible();
+    // Spoken as it happens, and the focus on the one way on.
+    await expect(spoken(page, sentence)).toBeAttached();
+    const reload = page.getByRole('button', { name: 'Läs in igen' });
+    await expect(reload).toBeFocused();
     // Nothing of the editor's was sent over it, and the page shows the draft as the server last answered.
     expect(mock.draft(MANAGERS).line).toBe('Ändrad av en annan redaktör');
     expect(mock.draft(MANAGERS).views[0]!.sections[0]!.items).toHaveLength(3);
     await expect(section(page, 'Din enhet').getByRole('link', { name: 'Budgetuppföljning' })).toBeVisible();
     await expectNoAxeViolations(page);
-    // Further changes wait for the reading.
-    await section(page, 'Din enhet').getByRole('button', { name: 'Ta bort Sjukfrånvaro' }).click();
+    // What changes the draft is disabled as Astryx disables, and says why; the handles are gone.
+    const unit = section(page, 'Din enhet');
+    for (const name of ['Ta bort Sjukfrånvaro', 'Flytta ned Din enhet', 'Ta bort Din enhet', 'Lägg till'])
+      await expect(unit.getByRole('button', { name, exact: true })).toHaveAttribute('aria-disabled', 'true');
+    await expect(unit.getByRole('button', { name: 'Flytta Sjukfrånvaro' })).toHaveCount(0);
+    await unit.getByRole('button', { name: 'Ta bort Sjukfrånvaro' }).click({ force: true });
     expect(mock.writes.filter(w => w.method === 'PUT')).toHaveLength(1);
-    await page.getByRole('button', { name: 'Läs in igen' }).click();
-    await expect(banner).toBeHidden();
+    // A dialog refuses where the change is made: it stays, keeps what was written and says why.
+    await unit.getByRole('link', { name: 'Sjukfrånvaro' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Sjukfrånvaro' });
+    await dialog.getByLabel('Rad under namnet').fill('Mitt eget.');
+    await dialog.getByRole('button', { name: 'Spara' }).click();
+    await expect(
+      dialog.getByText('Någon annan har ändrat ingången. Läs in den igen innan du ändrar något.'),
+    ).toBeVisible();
+    await expect(dialog.getByLabel('Rad under namnet')).toHaveValue('Mitt eget.');
+    expect(mock.writes.filter(w => w.method === 'PUT')).toHaveLength(1);
+    await page.keyboard.press('Escape');
+    await reload.click();
+    await expect(page.getByRole('main').getByText(sentence)).toBeHidden();
     await expect(page.getByText('Ändrad av en annan redaktör')).toBeVisible();
     await section(page, 'Din enhet').getByRole('button', { name: 'Ta bort Budgetuppföljning' }).click();
     await expect.poll(() => mock.draft(MANAGERS).views[0]!.sections[0]!.items).toHaveLength(2);
     expect(mock.draft(MANAGERS).line).toBe('Ändrad av en annan redaktör');
+  });
+
+  test('a refusal partway through a run takes back what was not saved and says so; what was saved is still said', async ({
+    page,
+    api,
+  }) => {
+    const mock = administrator(api);
+    mock.changeDelay = 600;
+    mock.refuseOn = { put: 2, message: 'En vy kan visa högst 4 siffror.' };
+    await open(page, CONTENT);
+    const unit = section(page, 'Din enhet');
+    await unit.getByRole('button', { name: 'Ta bort Sjukfrånvaro' }).click();
+    // Made while the first save is on its way, so it goes in the second, which is refused.
+    await unit.getByRole('button', { name: 'Ta bort Budgetuppföljning' }).click();
+    const refused = 'En vy kan visa högst 4 siffror. Det som inte hann sparas är taget tillbaka.';
+    await expect(page.getByRole('main').getByText(refused)).toBeVisible();
+    await expect(spoken(page, refused)).toBeAttached();
+    await expect(notices(page).getByText('Sjukfrånvaro är borttagen ur Din enhet.')).toBeAttached();
+    await expect(unit.getByRole('list', { name: 'Din enhet' }).getByRole('link')).toHaveText([
+      'hr.salaryReview',
+      'Budgetuppföljning',
+    ]);
+    expect(mock.draft(MANAGERS).views[0]!.sections[0]!.items.map(i => i.key)).toEqual(['item-salary', 'item-budget']);
+  });
+
+  test("one saving per entrance: a change on Innehåll waits for the one the offers' page has on its way", async ({
+    page,
+    api,
+  }) => {
+    test.slow();
+    const mock = administrator(api);
+    mock.changeDelay = 1500;
+    await open(page, OFFERS);
+    await page.getByRole('button', { name: 'Lägg till Sjukfrånvaro', exact: true }).click();
+    await page.getByRole('link', { name: 'Klar' }).click();
+    await expect(page).toHaveURL(`${CONTENT}?view=view-chef`);
+    // The thing added is drawn while its save is on its way, and a move made at once goes after it.
+    await expect(section(page, 'Ny som chef').getByRole('link', { name: 'Sjukfrånvaro' })).toBeVisible();
+    await section(page, 'Din enhet').getByRole('button', { name: 'Flytta ned Din enhet' }).click();
+    // Both are saved, one revision after the other, and neither is taken for someone else's change.
+    await expect
+      .poll(() => mock.draft(MANAGERS).views[0]!.sections.map(s => s.heading), { timeout: 8000 })
+      .toEqual(['Ta hjälp av HR', 'Din enhet', 'Ny som chef']);
+    expect(mock.writes.filter(w => w.method === 'PUT').map(w => (w.body as { revision: number }).revision)).toEqual([
+      4, 5,
+    ]);
+    await expect(page.getByText('Ingången har ändrats sedan du öppnade den.', { exact: false })).toHaveCount(0);
+    expect(mock.draft(MANAGERS).views[0]!.sections[2]!.items.map(i => i.kind)).toEqual(['figure']);
+  });
+
+  test('"Tillagd" is about the section added to: the same thing may stand in another; a refused add gives the focus back', async ({
+    page,
+    api,
+  }) => {
+    const mock = administrator(api);
+    // Sjukfrånvaro stands in Din enhet: there it is added, in Ny som chef it may be added too.
+    await open(page, `/admin/entrances/${MANAGERS}/add?view=view-chef&section=section-unit`);
+    const rowIn = (name: RegExp) => page.getByRole('table', { name: 'Att lägga till' }).getByRole('row', { name });
+    await expect(rowIn(/^Sjukfrånvaro Senaste/)).toContainText('Tillagd');
+    await open(page, OFFERS);
+    await expect(rowIn(/^Sjukfrånvaro Senaste/).getByRole('button', { name: 'Lägg till Sjukfrånvaro' })).toBeVisible();
+    // The server refuses it: "Tillagd" goes, the button is back, and so is the focus.
+    mock.refuseOn = { put: 1, message: 'Du kan bara lägga till sådant som du själv får använda.' };
+    const add = page.getByRole('button', { name: 'Lägg till Sjukfrånvaro', exact: true });
+    await add.focus();
+    await page.keyboard.press('Enter');
+    await expect(
+      page.getByText(
+        'Du kan bara lägga till sådant som du själv får använda. Det som inte hann sparas är taget tillbaka.',
+      ),
+    ).toBeVisible();
+    await expect(add).toBeFocused();
+    await expect(notices(page).getByText('Sjukfrånvaro är tillagd i Ny som chef.')).toHaveCount(0);
+  });
+
+  test('an address that names what the draft no longer has loses that part', async ({ page, api }) => {
+    administrator(api);
+    await open(page, `${CONTENT}?view=view-chef&item=item-gone`);
+    await expect(page).toHaveURL(`${CONTENT}?view=view-chef`);
+    await open(page, `${CONTENT}?view=view-chef&section=section-gone`);
+    await expect(page).toHaveURL(`${CONTENT}?view=view-chef`);
+    await open(page, `${CONTENT}?view=view-gone`);
+    await expect(page).toHaveURL(CONTENT);
+    await expect(page.getByRole('combobox', { name: 'Vy' })).toContainText('Chef');
+    await open(page, `${SETTINGS}?view=view-gone`);
+    await expect(page).toHaveURL(SETTINGS);
   });
 
   test('publishing: the draft with changes becomes what readers get, and the head says so', async ({ page, api }) => {
@@ -324,7 +435,9 @@ test.describe('Administration › Ingångar', () => {
     await open(page, CONTENT);
     await expect(page.getByText('Ändringar är inte publicerade')).toBeVisible();
     await page.getByRole('button', { name: 'Publicera' }).click();
-    await expect(notices(page).getByText('Chefer är publicerad. Läsarna ser nu det här utkastet.')).toBeAttached();
+    await expect(
+      notices(page).getByText('Chefer är publicerad. Läsarna ser nu ingången så som den ser ut här.'),
+    ).toBeAttached();
     await expect(page.getByText('Publicerad', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Publicera' })).toHaveCount(0);
     // The button went with what it published: the focus is on the entrance's name.
@@ -351,7 +464,11 @@ test.describe('Administration › Ingångar', () => {
       page.getByRole('navigation', { name: 'Om Chefer' }).getByRole('link', { name: 'Inställningar' }),
     ).toHaveAttribute('aria-current', 'true');
     await expect(page.getByLabel('Adress')).toHaveValue(MANAGERS);
-    await expect(page.getByText('Visas först för Rektorer. 0 avsnitt, 0 kort.')).toBeVisible();
+    await expect(page.getByText('Visas först för Rektorer. 1 avsnitt, 0 kort.')).toBeVisible();
+    // The readers' audience is said as a colleague would say it.
+    await expect(
+      page.getByText('Den som inte är med ser inte att ingången finns, inte ens med adressen.'),
+    ).toBeVisible();
     await expectNoAxeViolations(page);
     await page.getByLabel('Beskrivning').fill('För alla chefer i kommunen');
     await page.getByRole('button', { name: 'Spara', exact: true }).click();
@@ -375,13 +492,49 @@ test.describe('Administration › Ingångar', () => {
     await editors.getByRole('switch', { name: 'Bara en administratör publicerar' }).click();
     await expect(notices(page).getByText('Bara en administratör publicerar ingången.')).toBeAttached();
     expect(mock.records.find(r => r.slug === MANAGERS)!.publishKept).toBe(true);
-    // The editors' dialog is the audience editor Anslutna system has.
+    // No editor left is saved as nobody chosen, which the server takes: only an administrator keeps the entrance.
+    expect(mock.records.find(r => r.slug === MANAGERS)!.editors).toEqual({
+      mode: 'selected',
+      roles: [],
+      units: [],
+      groups: [],
+    });
+    // The editors' dialog is the audience editor Anslutna system has, without "everyone": editors are always chosen.
     await editors.getByRole('link', { name: 'Lägg till' }).click();
     const dialog = page.getByRole('dialog', { name: 'Redaktörer' });
-    await expect(dialog.getByRole('radiogroup', { name: 'Vilka får ändra ingången' })).toBeVisible();
+    await expect(dialog.getByText('Vilka får ändra ingången', { exact: true })).toBeVisible();
+    await expect(dialog.getByRole('radio')).toHaveCount(0);
+    await expect(dialog.getByText('Alla som är inloggade')).toHaveCount(0);
+    await expect(dialog.getByRole('group', { name: 'Roller' })).toBeVisible();
+    await expect(
+      dialog.getByText('Ingen är vald. Då ändrar bara den som har behörigheten Administrera ingångar ingången.'),
+    ).toBeVisible();
     await expectNoAxeViolations(page);
     await page.keyboard.press('Escape');
     await expect(editors.getByRole('link', { name: 'Lägg till' })).toBeFocused();
+  });
+
+  test("a view's dialog and its removal say what they do in plain words, one section in the singular", async ({
+    page,
+    api,
+  }) => {
+    administrator(api);
+    await open(page, SETTINGS);
+    // A view with one section is removed with it, in the singular.
+    await page.getByRole('button', { name: 'Ta bort Rektor' }).click();
+    await expect(
+      page
+        .getByRole('alertdialog', { name: 'Ta bort Rektor' })
+        .getByText('Vyn tas bort ur utkastet med sitt avsnitt och allt i det.'),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.getByRole('list', { name: 'Vyer' }).getByRole('link', { name: 'Chef' }).click();
+    await expect(
+      page
+        .getByRole('dialog', { name: 'Ändra vyn' })
+        .getByText('Vyn öppnas först för alla som inte hör till en vy längre upp i listan.'),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
   });
 
   test('an entrance removed behind a confirmation', async ({ page, api }) => {
@@ -402,8 +555,10 @@ test.describe('Administration › Ingångar', () => {
     api,
   }) => {
     test.slow();
-    editorOnly(api, [COMMUNICATION]);
+    const mock = editorOnly(api, [COMMUNICATION]);
     await open(page, '/');
+    // The session says they keep an entrance: the row is there, and the shell asked nothing more for it.
+    expect(mock.listReads).toBe(0);
     await page.getByRole('link', { name: 'Administration' }).first().click();
     // `/admin` leads them to the one section that is theirs.
     await expect(page).toHaveURL(LIST);
@@ -428,6 +583,87 @@ test.describe('Administration › Ingångar', () => {
     // An entrance they do not keep is an address nobody made.
     await open(page, CONTENT);
     await expect(page.getByRole('heading', { level: 1, name: 'Ingången finns inte' })).toBeVisible();
+  });
+
+  test('an editor whose list cannot be read is told so, with a way to try again, never that they may not', async ({
+    page,
+    api,
+  }) => {
+    const mock = editorOnly(api, [COMMUNICATION]);
+    mock.listFails = true;
+    await open(page, LIST);
+    await expect(page.getByRole('heading', { level: 1, name: 'Ingångar' })).toBeVisible();
+    await expect(page.getByRole('alert').filter({ hasText: 'Något gick fel. Försök igen.' })).toBeVisible();
+    await expect(page.getByText('Du saknar behörighet', { exact: false })).toHaveCount(0);
+    await expect(page.getByText('Du är inte redaktör', { exact: false })).toHaveCount(0);
+    mock.listFails = false;
+    await page.getByRole('button', { name: 'Försök igen' }).click();
+    await expect(
+      page.getByRole('table', { name: 'Ingångar' }).getByRole('link', { name: 'Kommunikation' }),
+    ).toBeVisible();
+    await expectNoAxeViolations(page);
+  });
+
+  test('Back from an entrance just made returns to the list, not to the dialog that made it', async ({ page, api }) => {
+    administrator(api);
+    await open(page, LIST);
+    await page.getByRole('link', { name: 'Ny ingång' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Ny ingång' });
+    await dialog.getByLabel('Namn').fill('Vård och omsorg');
+    await dialog.getByRole('button', { name: 'Skapa ingången' }).click();
+    await expect(page).toHaveURL('/admin/entrances/vard-och-omsorg');
+    await page.goBack();
+    await expect(page).toHaveURL(LIST);
+    await expect(page.getByRole('dialog', { name: 'Ny ingång' })).toHaveCount(0);
+  });
+
+  test('made an editor, the Administration row comes with the session after the entrances change, without a reload', async ({
+    page,
+    api,
+  }) => {
+    const mock = editorOnly(api, []);
+    await open(page, '/');
+    const row = page.getByRole('link', { name: 'Administration' });
+    await expect(row).toHaveCount(0);
+    // A mark that a reload would wipe, and a watch for the row coming and going while nothing is the person's.
+    await page.evaluate(() => {
+      const w = window as unknown as { stayed: boolean; sawAdmin: boolean };
+      w.stayed = true;
+      w.sawAdmin = false;
+      new MutationObserver(() => {
+        if ([...document.querySelectorAll('a')].some(a => a.textContent?.trim() === 'Administration'))
+          w.sawAdmin = true;
+      }).observe(document.body, { subtree: true, childList: true });
+    });
+    // Someone else's entrance changes: the session is read again, and says nothing new for this person.
+    const first = page.waitForResponse(r => r.url().endsWith('/api/auth/session'));
+    await api.entrancesChanged();
+    await first;
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => (window as unknown as { sawAdmin: boolean }).sawAdmin)).toBe(false);
+    // Now they are made an editor: the row comes, and the page was never loaded again.
+    mock.keeps = [COMMUNICATION];
+    await api.entrancesChanged();
+    await expect(row.first()).toBeVisible();
+    expect(await page.evaluate(() => (window as unknown as { stayed?: boolean }).stayed)).toBe(true);
+    expect(mock.listReads).toBe(0);
+  });
+
+  test('a draft answered without its checks and names draws every item by what it points at, none as lost', async ({
+    page,
+    api,
+  }) => {
+    const mock = administrator(api);
+    mock.bare = true;
+    await open(page, CONTENT);
+    const unit = section(page, 'Din enhet');
+    await expect(unit.getByRole('list', { name: 'Din enhet' }).getByRole('link')).toHaveText([
+      'hr/sickLeave',
+      'hr.salaryReview',
+      'finance.budget',
+    ]);
+    await expect(page.getByText('Visas inte för dig')).toHaveCount(0);
+    await expectNoAxeViolations(page);
   });
 
   test('a person who keeps no entrance and holds no capability is told so', async ({ page, api }) => {

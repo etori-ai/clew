@@ -667,7 +667,7 @@ test.describe('administration', () => {
     ) {
       const diff = {
         added: [],
-        removed: ['hello.board'],
+        removed: ['hello.openItems'],
         changed: [],
         areasAdded: [],
         areasRemoved: [],
@@ -682,7 +682,7 @@ test.describe('administration', () => {
           entrance: { slug: 'chef', name: 'Chef' },
           placed: ['draft', 'published'],
           kind: 'view',
-          ref: 'view:hello.board',
+          ref: 'view:hello.openItems',
           reason: 'removed',
         },
         {
@@ -722,12 +722,17 @@ test.describe('administration', () => {
       const { dialog } = await breaking(page, api);
       // The warning comes first, in words: the icon is decoration (1.4.1), and each card says what, where and why.
       await expect(dialog.getByText('2 kort i ingångar slutar visas')).toBeVisible();
-      await expect(dialog.getByText(/Säg till ingångarnas redaktörer\. Du kan använda det nya ändå\./)).toBeVisible();
+      await expect(
+        dialog.getByText(
+          /Säg till ingångarnas redaktörer, så kan de ändra sina ingångar\. Du kan använda det nya ändå\./,
+        ),
+      ).toBeVisible();
       const broken = dialog.getByRole('list', { name: 'Kort som slutar visas' });
       await expect(broken.getByRole('listitem')).toHaveCount(2);
-      await expect(broken.getByText('Chef: vyn hello.board')).toBeVisible();
+      // Each card by the name an editor knows it by: the tool's name in the menu, the area's title.
+      await expect(broken.getByText('Chef: verktyget Saker att göra')).toBeVisible();
       await expect(broken.getByText('Funktionen tas bort. I utkastet och i det publicerade.')).toBeVisible();
-      await expect(broken.getByText('Chef: nyckeltalet hello/hello')).toBeVisible();
+      await expect(broken.getByText('Chef: nyckeltalet Hello')).toBeVisible();
       await expect(broken.getByText('Området har inte längre något nyckeltal. I utkastet.')).toBeVisible();
       // What changed is listed as before, apart from what it breaks.
       await expect(dialog.getByRole('list', { name: 'Ändringar' }).getByRole('listitem')).toHaveCount(2);
@@ -740,7 +745,7 @@ test.describe('administration', () => {
       api.admin = true;
       const { dialog, applied, revision } = await breaking(page, api);
       await page.setViewportSize(narrow);
-      await expect(dialog.getByText('Chef: vyn hello.board')).toBeVisible();
+      await expect(dialog.getByText('Chef: verktyget Saker att göra')).toBeVisible();
       expect(await reflowProblems(page, dialog)).toEqual([]);
       await expect(dialog.getByRole('button', { name: 'Använd det nya' })).toBeInViewport();
       await expect(dialog.getByRole('button', { name: 'Behåll det gamla' })).toBeInViewport();

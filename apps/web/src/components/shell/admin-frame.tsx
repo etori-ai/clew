@@ -38,15 +38,15 @@ export function useAdminSections(current?: AdminSection): {
 } {
   const held = useHeldCapabilities();
   const areas = useQuery(areasQuery);
-  const keeper = useEntranceKeeper();
+  const keeps = useEntranceKeeper();
   const systems = areas.data?.systems;
   const sections = ADMIN_ROWS.filter(
     r =>
       (held.includes(r.capability) &&
         (!r.system || r.section === current || !!systems?.some(s => s.connector === r.system))) ||
-      (!!r.keepers && (keeper.keeps || r.section === current)),
+      (!!r.keepers && (keeps || r.section === current)),
   );
-  return { sections, settled: (systems !== undefined || areas.isError) && keeper.settled };
+  return { sections, settled: systems !== undefined || areas.isError };
 }
 
 /**
@@ -120,6 +120,8 @@ export interface AdminThing {
   status?: ReactNode;
   /** What the thing is, under the title's line: the sentence a sub-page opens with. */
   meta?: ReactNode;
+  /** A second, smaller line under it: what the person may do with the thing where it is less than the page shows. */
+  note?: string;
   /** The thing's actions, directly under the title (the `work-item-detail` composition). */
   actions?: ReactNode;
   /** The thing's tabs (`ThingTabs`), each a link with its own address, at the foot of the head (D126 rule 9). */
@@ -185,6 +187,7 @@ export function AdminFrame({
       title={thing ? title : (title ?? own.label)}
       status={thing?.status}
       meta={thing ? thing.meta : meta}
+      note={thing?.note}
       actions={thing ? undefined : action}
       below={
         thing?.actions ? (

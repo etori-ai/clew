@@ -159,7 +159,7 @@ const managersDraft = (): EntranceDocument => ({
       key: 'view-rektor',
       name: 'Rektor',
       opensFirstFor: { mode: 'selected', groups: ['S-1-5-21-rektorer'] },
-      sections: [],
+      sections: [{ key: 'section-year', heading: 'Rektorns år', items: [] }],
     },
   ],
 });
@@ -213,6 +213,19 @@ export class EntrancesAdminMock {
   savedElsewhere = false;
   /** How long a change of the draft takes to answer, in ms. */
   changeDelay = 0;
+  /** The change of the draft with this number (the first is 1) is refused with this sentence, a 400. */
+  refuseOn: { put: number; message: string } | null = null;
+  /** How many changes of the draft were asked for. */
+  puts = 0;
+  /** The list's read fails (a 503), as when the database does not answer. */
+  listFails = false;
+  /** How often the list was read. */
+  listReads = 0;
+  /**
+   * The draft is answered with no item's check and no names, as the server answers after a saved change whose
+   * follow-up reads failed: every item is then unknown, not unresolved.
+   */
+  bare = false;
 
   constructor(options: { empty?: boolean } = {}) {
     if (options.empty) this.records = [];
@@ -267,9 +280,13 @@ export class EntrancesAdminMock {
       publishedRevision: r.publishedRevision,
       mayPublish: holds || !r.publishKept,
       mayManage: holds,
-      items: Object.fromEntries(itemsOf(r.draft).map(item => [item.key, this.check(item)])),
-      names,
+      items: this.bare ? {} : Object.fromEntries(itemsOf(r.draft).map(item => [item.key, this.check(item)])),
+      names: this.bare ? { units: {}, groups: {} } : names,
     };
+  }
+  /** What the session says (`keepsEntrance`): the person holds the capability, or keeps an entrance as its editor. */
+  keepsAny(holds: boolean): boolean {
+    return holds || this.records.some(r => this.keeps.includes(r.slug));
   }
   list(holds: boolean): EntranceAdminList {
     return {
@@ -288,7 +305,11 @@ export class EntrancesAdminMock {
     const body = () => (request.postData() ? request.postDataJSON() : undefined);
     if (method !== 'GET') this.writes.push({ method, path, body: body() });
     if (path === '/admin/entrances') {
-      if (method === 'GET') return json(this.list(holds));
+      if (method === 'GET') {
+        this.listReads++;
+        if (this.listFails) return refuse(503, 'Något gick fel. Försök igen.');
+        return json(this.list(holds));
+      }
       if (!holds) return refuse(403, DENIED);
       const { slug, name } = body() as { slug: string; name: string };
       if (!name.trim()) return refuse(400, 'Ge ingången ett namn.');
@@ -322,6 +343,8 @@ export class EntrancesAdminMock {
     if (part === '/draft' && method === 'PUT') {
       if (this.changeDelay) await new Promise(resolve => setTimeout(resolve, this.changeDelay));
       const { revision, document } = body() as { revision: number; document: EntranceDocument };
+      this.puts++;
+      if (this.refuseOn?.put === this.puts) return refuse(400, this.refuseOn.message);
       if (this.savedElsewhere) {
         this.savedElsewhere = false;
         r.revision += 1;
@@ -355,6 +378,9 @@ export class EntrancesAdminMock {
     if (part === '/editors' && method === 'PUT') {
       if (!holds) return refuse(403, DENIED);
       const { editors, publishKept } = body() as { editors: ConnectorAudience; publishKept: boolean };
+      // As the server refuses it: editors are always chosen, never everyone.
+      if (editors.mode === 'all')
+        return refuse(400, 'Välj vilka som får ändra ingången bland roller, enheter och grupper.');
       r.editors = editors;
       r.publishKept = publishKept;
       return json(this.view(r, holds));

@@ -23,9 +23,10 @@ import {
 const names = { units: { 'u-it': 'IT och digitalisering' }, groups: { rektorer: 'Rektorer' } };
 
 describe('what an entrance holds', () => {
-  test('is said kind by kind, leaving out what it has none of', () => {
-    expect(countsWords({ view: 2, figure: 1, assistant: 0, action: 0, link: 3 })).toBe('2 vyer, 1 siffra, 3 länkar');
-    expect(countsWords({ view: 1, figure: 0, assistant: 2, action: 1, link: 0 })).toBe('1 vy, 2 assistenter, 1 åtgärd');
+  test("is said kind by kind as the reader's page says them, a view and an action both a tool", () => {
+    expect(countsWords({ view: 2, figure: 1, assistant: 0, action: 0, link: 3 })).toBe('2 verktyg, 1 siffra, 3 länkar');
+    expect(countsWords({ view: 1, figure: 0, assistant: 2, action: 1, link: 0 })).toBe('2 verktyg, 2 assistenter');
+    expect(countsWords({ view: 0, figure: 0, assistant: 0, action: 1, link: 1 })).toBe('1 verktyg, 1 länk');
     expect(countsWords({ view: 0, figure: 0, assistant: 0, action: 0, link: 0 })).toBe('Inget ännu');
   });
   test('a view says its sections and its cards, as board 16 does', () => {
@@ -69,6 +70,12 @@ describe('an audience', () => {
     expect(audienceWords({ mode: 'selected' }, names)).toBe('ingen');
     expect(opensFirstWords({ opensFirstFor: { mode: 'all' } }, names)).toBe('Visas först för alla.');
   });
+  test('named by its id where the answer named nothing at all, as after a saved change whose names failed', () => {
+    const none = { units: {}, groups: {} };
+    expect(audienceWords({ mode: 'selected', units: ['u-it'], groups: ['rektorer'] }, none)).toBe(
+      'Enhet u-it och Grupp rektorer',
+    );
+  });
   test('as editors, says when nobody but an administrator keeps the entrance', () => {
     expect(editorsWords({ mode: 'all' }, names)).toBe('Alla som är inloggade');
     expect(editorsWords({ mode: 'selected', roles: [], units: [], groups: [] }, names)).toBe('Bara administratörer');
@@ -92,12 +99,12 @@ describe('an audience', () => {
 });
 
 describe('how many readers a thing is offered to', () => {
-  test('is a sum, all of them, or the source to decide; nothing where it is not counted', () => {
+  test('is a sum, all of them, the source to decide, or too few to count, never a blank', () => {
     expect(offeredWords({ count: 312, of: 340 }, 'Personalsystemet')).toBe('312 av 340');
     expect(offeredWords({ count: 1200, of: 1200 }, 'Personalsystemet')).toBe('Alla 1 200');
     expect(offeredWords({ count: 0, of: 0 }, 'Personalsystemet')).toBe('0 av 0');
     expect(offeredWords('source-decides', 'Eneo')).toBe('Avgörs i Eneo');
-    expect(offeredWords(undefined, 'Eneo')).toBeNull();
+    expect(offeredWords(undefined, 'Personalsystemet')).toBe('För få läsare för att räknas');
   });
 });
 
@@ -124,9 +131,13 @@ describe('an item', () => {
   test('says its kind and where it is from over its name', () => {
     expect(itemKindLine(link, { resolves: true })).toBe('Länk · intranat.kommunen.se');
     expect(itemKindLine(view, { resolves: true, name: 'Frånvaro', source: 'Personalsystemet' })).toBe(
-      'Vy · Personalsystemet',
+      'Verktyg · Personalsystemet',
     );
-    expect(itemKindLine(view, { resolves: false })).toBe('Vy');
+    expect(itemKindLine({ kind: 'action', key: 'a', capability: 'it.order' }, { resolves: true, source: 'IT' })).toBe(
+      'Verktyg · IT',
+    );
+    expect(itemKindLine({ kind: 'figure', key: 'f', connector: 'hr', area: 'sick' }, undefined)).toBe('Siffra');
+    expect(itemKindLine(view, { resolves: false })).toBe('Verktyg');
     expect(hostOf('not an address')).toBe('not an address');
   });
 });

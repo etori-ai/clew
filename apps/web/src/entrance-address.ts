@@ -48,6 +48,56 @@ export function shownView(reading: Pick<EntranceReading, 'views' | 'opensFirst'>
 }
 
 /**
+ * What the address's `view` should be once the page shows `shown`: `undefined` while it names no view or the one shown.
+ * A view it names that is gone is replaced by the one shown in its place, or dropped (`null`) when that is the one that
+ * opens first, so the address never keeps a view as if it were open.
+ */
+export function viewParamFor(
+  reading: Pick<EntranceReading, 'opensFirst'>,
+  named: string | null,
+  shown: string,
+): string | null | undefined {
+  if (named === null || named === shown) return undefined;
+  return shown === reading.opensFirst ? null : shown;
+}
+
+/** The page's search with `view` set, or without it for `null`; every other part of it (the assistant's pane) kept. */
+export function withViewParam(search: URLSearchParams | string, view: string | null): string {
+  const q = new URLSearchParams(search);
+  if (view) q.set(ENTRANCE_VIEW_PARAM, view);
+  else q.delete(ENTRANCE_VIEW_PARAM);
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}
+
+/**
+ * About how wide one segment of "Visa som" is for its label, in px: Astryx's `SegmentedControl` at its middle size sets a
+ * label in about 8 px a letter, the selected one bold, inside 14 px at each side. Generous on purpose: a segment estimated
+ * too wide only gives the selector a little earlier, one estimated too narrow cuts its label.
+ */
+const segmentWidth = (name: string) => Math.ceil(name.length * 8.5) + 28;
+/** The track around the segments. */
+const TRACK = 8;
+/** What stands beside the control on the title's line on a wide window: "Fråga AI" and the gap before it. */
+const BESIDE_ON_LINE = 160;
+/** The page's inset at both sides of the header: 32 px of the shell's column on a wide window, 24 px on a phone. */
+const WIDE_INSET = 64;
+const PHONE_INSET = 48;
+/**
+ * The window query under which "Visa som" can be drawn as segments with every label whole (1.4.10: a label is never
+ * cut): on a wide window the segments as wide as their labels, on the title's line beside "Fråga AI"; on a phone the
+ * segments share the column's width equally (`layout="fill"`), so the widest label decides. Where it does not hold the
+ * page draws a selector instead. A window query, moved by the assistant's pane where it stands beside the page
+ * (`useColumnQuery`), since Astryx has no container query and a width measured by hand would rebuild `useMediaQuery`.
+ */
+export function viewsFitQuery(names: readonly string[], phone: boolean): string {
+  const need = phone
+    ? names.length * Math.max(...names.map(segmentWidth)) + TRACK + PHONE_INSET
+    : names.reduce((sum, n) => sum + segmentWidth(n), 0) + TRACK + BESIDE_ON_LINE + WIDE_INSET;
+  return `(min-width: ${need}px)`;
+}
+
+/**
  * The page a card opens inside Clew, with the entrance at the view shown as its way back (`from`, D116): the page the
  * server resolved for the item, its own query kept. A view's own page (`/tools/<capability>`) is also given the name the
  * card showed (`title`, the name it was opened under, `viewPageHref`), so the page is called what the card called it.
@@ -144,13 +194,23 @@ export function linkHost(address: string): string | null {
     return null;
   }
 }
+/** An address's origin (scheme, host and port), or null for one that cannot be read. */
+const originOf = (address: string): string | null => {
+  try {
+    return new URL(address).origin;
+  } catch {
+    return null;
+  }
+};
 
 /**
  * What a card leads to and where the thing is from, in small capitals over its name (boards 10 and 18): a view or an
  * action of a connected system is a tool of that system ("Verktyg · Personalsystemet"), another system's assistant an
- * assistant of it, and a link the site it leaves for. A figure is a tile and says its system in its foot.
+ * assistant of it, and a link the site it leaves for. A figure is a tile and says its system in its foot. A link has no
+ * site's name in the contract, so it says its host; one on the address Clew itself is served at (an intranet's page beside
+ * Clew) says the site's name the header gives (`here.site`), since its host is the one every page has.
  */
-export function kindLine(item: EntranceCard): string {
+export function kindLine(item: EntranceCard, here?: { origin: string; site: string }): string {
   switch (item.kind) {
     case 'view':
     case 'action':
@@ -158,6 +218,7 @@ export function kindLine(item: EntranceCard): string {
     case 'assistant':
       return `Assistent${DOT}${item.source}`;
     case 'link': {
+      if (here && originOf(item.address) === here.origin) return here.site ? `Länk${DOT}${here.site}` : 'Länk';
       const host = linkHost(item.address);
       return host ? `Länk${DOT}${host}` : 'Länk';
     }
@@ -204,4 +265,49 @@ export function figureOpensHref(
   const opens = figure.opens;
   if (!opens || !catalogue || !offersView(catalogue.views, opens.capability)) return null;
   return declaredPage(catalogue.views, opens.capability) ?? viewPageHref(opens, from);
+}
+
+/**
+ * The figures' states as the page keeps them once it has drawn them (the product owner, 2026-12-02: the page draws once
+ * and stays put). A figure's first settled state is kept (`kept`); after that a new answer (a change notice, a read
+ * again) updates a tile in place, a value or "Svarar inte", and never takes it away or brings back one that answered
+ * nothing, which would move what stands below. A figure still loading, now or the first time, keeps what it had.
+ */
+export function keptFigureStates(
+  kept: ReadonlyMap<string, FigureState>,
+  live: ReadonlyMap<string, FigureState>,
+): Map<string, FigureState> {
+  const next = new Map(kept);
+  for (const [key, state] of live) {
+    if (state.kind === 'loading') continue;
+    const was = next.get(key);
+    if (!was) next.set(key, state);
+    else if (was.kind !== 'gone' && state.kind !== 'gone') next.set(key, state);
+  }
+  return next;
+}
+
+/**
+ * A view's sections as the page draws them, with the figures' rows held until all of theirs have answered: a row of
+ * figures that stand together (`runsOf`) is drawn once, when every figure in it has an answer (`states`, as
+ * `keptFigureStates` keeps them), with those that have something to show; until then its figures are `waiting`, and
+ * none of them is left out. A figure that answered nothing is left out of a row that is complete, a row left with none is
+ * not drawn, and a section left with nothing is not either (`sectionsOf`).
+ */
+export function drawnSections(
+  view: EntranceReadView,
+  assistants: readonly EntranceReadAssistant[] | undefined,
+  states: ReadonlyMap<string, FigureState>,
+): { sections: EntranceSectionShown[]; waiting: ReadonlySet<string> } {
+  const waiting = new Set<string>();
+  for (const section of sectionsOf(view, assistants))
+    for (const run of runsOf(section.items))
+      if (run.figures && run.items.some(item => !states.has(item.key)))
+        for (const item of run.items) waiting.add(item.key);
+  const sections = sectionsOf(
+    view,
+    assistants,
+    item => item.kind === 'figure' && !waiting.has(item.key) && states.get(item.key)?.kind === 'gone',
+  );
+  return { sections, waiting };
 }

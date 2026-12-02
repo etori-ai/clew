@@ -1,22 +1,26 @@
-import { Fragment, useId, type ReactNode } from 'react';
+import { Fragment, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { stockholmClock, type SessionUser } from '@clew/contracts';
-import type { EntranceReadAssistant, EntranceReading } from '@clew/contracts/entrances';
+import type { EntranceReadAssistant, EntranceReading, EntranceReadView } from '@clew/contracts/entrances';
 import {
+  BoardSection,
+  BoardSections,
   Button,
+  CardGrid,
   ClickableCard,
   EmptyState,
   FigureRow,
   FigureTile,
   FigureTileSkeleton,
-  Grid,
   Heading,
   HStack,
   Icon,
   KeyFigure,
   SegmentedControl,
   SegmentedControlItem,
+  Selector,
+  Spinner,
   Text,
   TONE_WORDS,
   VStack,
@@ -25,7 +29,14 @@ import {
   type FigureTileItem,
 } from '@clew/ui';
 import { ApiError } from '../api';
-import { areasQuery, entranceAssistantsQuery, entranceFigureQuery, entranceQuery, entrancesQuery } from '../queries';
+import {
+  areasQuery,
+  entranceAssistantsQuery,
+  entranceFigureQuery,
+  entranceQuery,
+  entrancesQuery,
+  standaloneActionsQuery,
+} from '../queries';
 import { errorMessage } from '../query-policy';
 import { usePageTitle } from '../page-title';
 import { mobileQuery } from '../media';
@@ -34,22 +45,27 @@ import {
   ENTRANCE_VIEW_PARAM,
   entranceHref,
   figureOpensHref,
+  drawnSections,
   figureState,
+  keptFigureStates,
   kindLine,
   runsOf,
-  sectionsOf,
   shownView,
+  viewParamFor,
+  viewsFitQuery,
   withFrom,
+  withViewParam,
   type EntranceCard,
   type EntranceSectionShown,
   type FigureState,
 } from '../entrance-address';
 import { ASSISTANT_PARAM } from '../conversation-about';
 import { useStandaloneAction } from '../standalone-actions';
-import { Shell, shortQuery } from '../components/shell/shell';
+import { Shell, SiteName, shortQuery } from '../components/shell/shell';
+import { useColumnQuery } from '../components/shell/page-frame-context';
 import { useNav } from '../components/shell/nav';
 import { PageFrame } from '../components/shell/page-frame';
-import { ContentSkeleton } from '../components/shell/loading';
+import { AsyncContent, ContentSkeleton } from '../components/shell/loading';
 import { pageSubject } from '../components/conversation/page-conversation';
 import { useAskAbout } from '../components/conversation/thing-panel';
 
@@ -59,6 +75,7 @@ const MISSING_TITLE = 'Ingången finns inte';
 /** What a link out says after its name, as Astryx's own new-tab words say it in Swedish (D111 rule 8). */
 const NEW_TAB = '(öppnas i ny flik)';
 type Catalogue = Parameters<typeof figureOpensHref>[1];
+const NO_ASSISTANTS: readonly EntranceReadAssistant[] = [];
 
 /**
  * An audience entrance as its reader meets it (D165 items 2, 5 and 8; canvas boards 10, 11 and 13, and 18 and 19 for
@@ -74,12 +91,15 @@ type Catalogue = Parameters<typeof figureOpensHref>[1];
  * closes to; an action that stands by itself opens the action dialog (`useStandaloneAction`), whose last button makes
  * the work item and opens it on its page.
  *
- * What the server answers first is the whole page; what it reads of other systems comes after, so a system that is
- * slow or does not answer costs its own tile and never the page (the system design, section 6). A figure's tile keeps
- * Hem's shape while its value is read, says when its system does not answer, and is not drawn when its system answers
- * none. An assistant's card is not promised: nothing stands in its place while the assistants are asked, and the card
- * is put in at its place in its section when the answer says the reader may ask it, without moving the focus. An item
- * that resolves to nothing for the reader is not drawn (D165 item 2), and a section with nothing to draw is not either.
+ * The page draws once and stays put (the product owner, 2026-12-02). The title, its line and "Visa som" stand from the
+ * server's first answer; the sections are drawn when the entrance's assistants have answered too (or their read failed
+ * or ended), all at once with every assistant card in its place, and until then their place is the app's loading shape,
+ * said once. A row of figures is drawn once, when every figure in it has answered (a system that does not answer within
+ * the bound is one that "Svarar inte"), with those that have something to show; until then it keeps Hem's loading row.
+ * After that nothing is put in or taken away under the reader: a later answer is applied when the page is next drawn
+ * (another view, or the page opened again); a figure's value updates in place. The one movement left is a row whose
+ * figures all answer nothing: it is not drawn, nor a section left with nothing. An item that resolves to nothing for the
+ * reader is not drawn (D165 item 2).
  *
  * An entrance the reader may not read, one not published and an address nobody made are the same page, "Ingången finns
  * inte", as a work item or a tool the reader may not see is (D23): it never tells that an entrance exists. "Fråga AI" at
@@ -98,7 +118,8 @@ export function EntrancePage({ user, admin = false }: { user: SessionUser; admin
   const missing = readQ.isError && readQ.error instanceof ApiError && readQ.error.status === 404;
   const reading = missing ? undefined : readQ.data;
   const failed = !missing && readQ.isError && !reading;
-  usePageTitle(reading ? reading.name : missing ? MISSING_TITLE : failed ? FAILED_TITLE : null);
+  // An entrance names the tab once its sections are drawn (`Entrance`): that is when the page is ready, and said.
+  usePageTitle(reading ? null : missing ? MISSING_TITLE : failed ? FAILED_TITLE : null);
   return (
     <Shell user={user} nav={nav} height={short ? 'auto' : 'fill'}>
       {reading ? (
@@ -110,7 +131,7 @@ export function EntrancePage({ user, admin = false }: { user: SessionUser; admin
             <EmptyState
               headingLevel={1}
               title={MISSING_TITLE}
-              description="Det finns ingen ingång med den adressen som du kan läsa, eller så har adressen ändrats."
+              description="Det finns ingen sådan ingång som du kan läsa, eller så har du inte längre tillgång till den."
               actions={<Button label="Till startsidan" href="/" />}
             />
           ) : failed ? (
@@ -149,27 +170,54 @@ function Entrance({ reading }: { reading: EntranceReading }) {
   const [search] = useSearchParams();
   const navigate = useNavigate();
   const announce = useAnnounce();
-  const view = shownView(reading, search.get(ENTRANCE_VIEW_PARAM));
+  const named = search.get(ENTRANCE_VIEW_PARAM);
+  const view = shownView(reading, named);
+  // The address says the view that is shown: a view it names that is gone is replaced by it, in place (D43).
+  const param = viewParamFor(reading, named, view.key);
+  useEffect(() => {
+    if (param !== undefined) navigate({ search: withViewParam(search, param) }, { replace: true });
+  }, [param]);
   // The way back from whatever a card opens: this entrance at the view shown, so it is the same view on the way back.
   const here = entranceHref(reading.slug, view.key);
   const catalogue = useQuery(areasQuery).data;
-  // The reader's entrances by name, read now, so the page a card opens names its way back at once.
+  // The reader's entrances by name, read now, so the page a card opens names its way back at once; and, where the
+  // entrance places an action, the actions the reader may start, so a card's press opens its dialog at once.
   useQuery(entrancesQuery);
-  // Read after the first answer, as the cards are on the page: the assistants, and each of the view's figures on its own.
-  const assistants = useQuery(entranceAssistantsQuery(reading.slug)).data?.assistants;
+  const placesActions = reading.views.some(v => v.sections.some(s => s.items.some(i => i.kind === 'action')));
+  useQuery({ ...standaloneActionsQuery, enabled: placesActions });
+  // Read after the first answer: the assistants, and each of the view's figures on its own.
+  const assistantsQ = useQuery(entranceAssistantsQuery(reading.slug));
+  // The page draws once and stays put (the product owner, 2026-12-02). Its sections are drawn when the assistants have
+  // answered, or their read has failed or ended, since the first answer cannot say whether the entrance places one: no
+  // card or section is put in after. What was drawn is kept (`drawn`), the view's sections with the assistants as they
+  // were, and taken again only when the page is next drawn: another view, or the page opened again. A later answer (the
+  // server's kept answer running out, a change notice) changes nothing under the reader until then.
+  const assistantsIn = assistantsQ.isSuccess || assistantsQ.isError;
+  const [drawn, setDrawn] = useState<{ view: EntranceReadView; assistants: readonly EntranceReadAssistant[] } | null>(
+    null,
+  );
+  if (assistantsIn && drawn?.view.key !== view.key)
+    setDrawn({ view, assistants: assistantsQ.data?.assistants ?? NO_ASSISTANTS });
+  const ready = !!drawn && drawn.view.key === view.key;
   const figureItems = view.sections.flatMap(s => s.items.filter(i => i.kind === 'figure'));
   const figureReads = useQueries({ queries: figureItems.map(f => entranceFigureQuery(reading.slug, f.key)) });
-  const states = new Map<string, FigureState>(
+  const live = new Map<string, FigureState>(
     figureItems.map((f, i) => {
       const q = figureReads[i]!;
       return [f.key, figureState(q.data, failureOf(q))];
     }),
   );
-  const sections = sectionsOf(
-    view,
-    assistants,
-    item => item.kind === 'figure' && states.get(item.key)?.kind === 'gone',
-  );
+  // The figures as the page keeps them for the view drawn: a row is drawn once all of its figures have answered, and
+  // then neither loses a tile nor gains one (`keptFigureStates`).
+  const kept = useRef<{ view: string; states: Map<string, FigureState> }>({ view: view.key, states: new Map() });
+  if (kept.current.view !== view.key) kept.current = { view: view.key, states: new Map() };
+  kept.current.states = keptFigureStates(kept.current.states, live);
+  const states = kept.current.states;
+  const { sections, waiting } = ready
+    ? drawnSections(drawn.view, drawn.assistants, states)
+    : { sections: [], waiting: new Set<string>() };
+  // The tab is named, and the page said ready, once the sections are drawn: one announcement, not one per tile.
+  usePageTitle(ready ? reading.name : null);
   const actions = useStandaloneAction();
   const askAbout = useAskAbout();
   // Another system's assistant (D128): a new conversation with it beside the transcript, closing back to this page.
@@ -189,14 +237,28 @@ function Entrance({ reading }: { reading: EntranceReading }) {
   });
   // Another view replaces this one in the address, as a choice does: one step back leaves the entrance (D43). The
   // sections under the control change, which is said once.
-  const choose = (key: string) => {
+  // Said once the chosen view is drawn: a selector's list has closed by then, and words said while it stood open over the
+  // page were not heard.
+  const chosen = useRef<string | null>(null);
+  const choose = (key: string | null) => {
     const next = reading.views.find(v => v.key === key);
     if (!next || next.key === view.key) return;
-    navigate(entranceHref(reading.slug, next.key), { replace: true });
-    announce(`Visar vyn ${next.name}.`);
+    chosen.current = next.key;
+    navigate({ search: withViewParam(search, next.key) }, { replace: true });
   };
+  useEffect(() => {
+    if (chosen.current !== view.key) return;
+    chosen.current = null;
+    announce(`Visar vyn ${view.name}.`);
+  }, [view.key]);
+  // "Visa som" (boards 10, 11 and 13): the segments while every label fits whole beside the title (on a phone under
+  // it, sharing the column), else a selector named the same, so no view's name is ever cut (1.4.10).
+  const names = reading.views.map(v => v.name);
+  const segmentsFitWide = useColumnQuery(viewsFitQuery(names, false));
+  const segmentsFitPhone = useColumnQuery(viewsFitQuery(names, true));
+  const segments = mobile ? segmentsFitPhone : segmentsFitWide;
   const views =
-    reading.views.length > 1 ? (
+    reading.views.length < 2 ? null : segments ? (
       <SegmentedControl
         label="Visa som"
         value={view.key}
@@ -207,7 +269,17 @@ function Entrance({ reading }: { reading: EntranceReading }) {
           <SegmentedControlItem key={v.key} value={v.key} label={v.name} />
         ))}
       </SegmentedControl>
-    ) : null;
+    ) : (
+      <Selector
+        label="Visa som"
+        variant="secondary"
+        options={reading.views.map(v => ({ value: v.key, label: v.name }))}
+        value={view.key}
+        onChange={choose}
+      />
+    );
+  // A link on the address Clew is served at says the site's name rather than the host every page has.
+  const site = { origin: window.location.origin, site: useContext(SiteName) };
   return (
     <>
       <PageFrame
@@ -219,18 +291,35 @@ function Entrance({ reading }: { reading: EntranceReading }) {
         below={mobile ? views : undefined}
         label={reading.name}
       >
-        <VStack gap={8}>
-          {sections.map(section => (
-            <Section
-              key={section.key}
-              section={section}
-              states={states}
-              from={here}
-              catalogue={catalogue}
-              card={item => <ItemCard item={item} from={here} onAction={actions.start} onAssistant={ask} />}
-            />
-          ))}
-        </VStack>
+        {/* While the assistants are asked the sections' place is the app's loading shape, said once (`ContentSkeleton`). */}
+        <AsyncContent
+          pending={!ready}
+          fallback={<ContentSkeleton label="Hämtar ingångens innehåll …" rows={3} heading={false} />}
+        >
+          <BoardSections>
+            {sections.map(section => (
+              <Section
+                key={section.key}
+                section={section}
+                states={states}
+                waiting={waiting}
+                from={here}
+                catalogue={catalogue}
+                card={item => (
+                  <ItemCard
+                    item={item}
+                    from={here}
+                    site={site}
+                    onAction={actions.start}
+                    reading={item.kind === 'action' && actions.reading === item.capability}
+                    refusal={item.kind === 'action' ? actions.refusals[item.capability] : undefined}
+                    onAssistant={ask}
+                  />
+                )}
+              />
+            ))}
+          </BoardSections>
+        </AsyncContent>
       </PageFrame>
       {actions.dialog}
     </>
@@ -244,54 +333,48 @@ function Entrance({ reading }: { reading: EntranceReading }) {
 function Section({
   section,
   states,
+  waiting,
   from,
   catalogue,
   card,
 }: {
   section: EntranceSectionShown;
   states: ReadonlyMap<string, FigureState>;
+  /** The figures whose row is still being read: the row keeps Hem's loading shape until every one has answered. */
+  waiting: ReadonlySet<string>;
   from: string;
   catalogue: Catalogue;
   card: (item: EntranceCard) => ReactNode;
 }) {
-  const id = useId();
-  const loading = section.items.some(i => i.kind === 'figure' && states.get(i.key)?.kind === 'loading');
+  const loading = section.items.some(i => waiting.has(i.key));
   return (
-    <VStack as="section" gap={3} aria-labelledby={id} aria-busy={loading || undefined}>
-      <VStack gap={0.5}>
-        <Heading id={id} level={2}>
-          {section.heading}
-        </Heading>
-        {section.line && (
-          <Text type="supporting" color="secondary">
-            {section.line}
-          </Text>
-        )}
-      </VStack>
+    <BoardSection heading={section.heading} line={section.line} isBusy={loading}>
       {runsOf(section.items).map(run =>
         run.figures ? (
           <FigureRow key={run.items[0]!.key}>
-            {run.items.map((item, i) =>
-              item.kind === 'figure' ? (
-                <Figure
-                  key={item.key}
-                  index={i}
-                  item={item}
-                  state={states.get(item.key) ?? { kind: 'loading' }}
-                  href={hrefOf(states.get(item.key), catalogue, from)}
-                />
-              ) : null,
-            )}
+            {run.items.some(i => waiting.has(i.key))
+              ? // The row's shape while its figures are read, as Hem's row keeps it (`Lage`), drawn once when all have answered.
+                run.items.map((item, i) => <FigureTileSkeleton key={item.key} index={i} />)
+              : run.items.map(item =>
+                  item.kind === 'figure' ? (
+                    <Figure
+                      key={item.key}
+                      item={item}
+                      state={states.get(item.key)!}
+                      href={hrefOf(states.get(item.key), catalogue, from)}
+                    />
+                  ) : null,
+                )}
           </FigureRow>
         ) : (
-          <Grid key={run.items[0]!.key} columns={{ minWidth: 340 }} gap={3}>
+          <CardGrid key={run.items[0]!.key}>
             {run.items.map(item => (
               <Fragment key={item.key}>{card(item)}</Fragment>
             ))}
-          </Grid>
+          </CardGrid>
         ),
       )}
-    </VStack>
+    </BoardSection>
   );
 }
 
@@ -308,17 +391,14 @@ function Figure({
   item,
   state,
   href,
-  index,
 }: {
   item: Extract<EntranceCard, { kind: 'figure' }>;
   state: FigureState;
   href: string | null;
-  index: number;
 }) {
   const mark = { title: item.name, ordinal: null, source: item.source };
   switch (state.kind) {
     case 'loading':
-      return <FigureTileSkeleton index={index} />;
     case 'gone':
       return null;
     case 'silent': {
@@ -377,28 +457,51 @@ function Figure({
 function ItemCard({
   item,
   from,
+  site,
   onAction,
+  reading,
+  refusal,
   onAssistant,
 }: {
   item: EntranceCard;
   from: string;
+  /** Where the page is served and the site's name, for a link on Clew's own address (`kindLine`). */
+  site: { origin: string; site: string };
   onAction: (capability: string) => void;
+  /** An action's card while the actions the reader may start are read before its dialog opens. */
+  reading?: boolean;
+  /** Why an action's card could not open its dialog, said in the card until it is pressed again. */
+  refusal?: string | undefined;
   onAssistant: (assistant: EntranceReadAssistant) => void;
 }) {
-  const content = (out: boolean) => (
+  const kind = <Text type="eyebrow">{kindLine(item, site)}</Text>;
+  // At the end of the kind's line: the mark of a link out, or an action's busy state while its list is read.
+  const mark =
+    item.kind === 'link' ? (
+      <Icon icon="externalLink" size="sm" color="secondary" />
+    ) : reading ? (
+      <Spinner size="sm" aria-label="Öppnar åtgärden" />
+    ) : null;
+  const content = (
     <VStack gap={1}>
-      {out ? (
+      {mark ? (
         <HStack justify="between" vAlign="start" gap={2}>
-          <Text type="eyebrow">{kindLine(item)}</Text>
-          <Icon icon="externalLink" size="sm" color="secondary" />
+          {kind}
+          {mark}
         </HStack>
       ) : (
-        <Text type="eyebrow">{kindLine(item)}</Text>
+        kind
       )}
       <Text weight="bold">{item.name}</Text>
       {item.line && (
         <Text type="supporting" color="secondary">
           {item.line}
+        </Text>
+      )}
+      {/* An action that cannot be started now says why where its card is, as a row says a refusal (need-row.tsx). */}
+      {refusal && (
+        <Text as="p" role="alert" color="accent">
+          {refusal}
         </Text>
       )}
     </VStack>
@@ -408,26 +511,32 @@ function ItemCard({
       const href = withFrom(item.path, from, item.name);
       return href ? (
         <ClickableCard label={item.name} href={href} padding={4} height="100%">
-          {content(false)}
+          {content}
         </ClickableCard>
       ) : null;
     }
     case 'link':
       return (
         <ClickableCard label={`${item.name} ${NEW_TAB}`} href={item.address} target="_blank" padding={4} height="100%">
-          {content(true)}
+          {content}
         </ClickableCard>
       );
     case 'action':
       return (
-        <ClickableCard label={item.name} onClick={() => onAction(item.capability)} padding={4} height="100%">
-          {content(false)}
+        <ClickableCard
+          label={item.name}
+          onClick={() => onAction(item.capability)}
+          padding={4}
+          height="100%"
+          aria-busy={reading || undefined}
+        >
+          {content}
         </ClickableCard>
       );
     case 'assistant':
       return (
         <ClickableCard label={item.name} onClick={() => onAssistant(item)} padding={4} height="100%">
-          {content(false)}
+          {content}
         </ClickableCard>
       );
     case 'figure':

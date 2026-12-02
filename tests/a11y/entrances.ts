@@ -238,6 +238,44 @@ export const managersEntrance = (): EntranceReading => ({
   ],
 });
 
+/**
+ * An entrance with six views (the contract allows six of 40 letters), realistic names for a municipality's managers:
+ * what "Visa som" has to hold on a phone (the review of 2026-12-02 found its segments cut to "C… N… R…").
+ */
+export const SIX_VIEWS = [
+  'Chef',
+  'Ny som chef',
+  'Rektor',
+  'Förskolechef',
+  'Enhetschef i äldreomsorgen',
+  'Avdelningschef',
+];
+export const sixViewsEntrance = (): EntranceReading => ({
+  slug: 'chefer',
+  name: 'Chefer',
+  line: 'Vägledning för chefer i alla förvaltningar.',
+  opensFirst: 'v0',
+  views: SIX_VIEWS.map((name, i) => ({
+    key: `v${i}`,
+    name,
+    sections: [
+      {
+        key: `s${i}`,
+        heading: `Stöd för ${name.toLocaleLowerCase('sv-SE')}`,
+        items: [
+          {
+            kind: 'link' as const,
+            key: `l${i}`,
+            order: 0,
+            address: `https://kompetens.example.se/${i}`,
+            name: `Introduktion: ${name}`,
+          },
+        ],
+      },
+    ],
+  })),
+});
+
 /** What each placed figure's system answers; `vikarier` answers none for the reader, so its tile is not drawn. */
 const figures = (): Record<string, AreaFigure | null> => ({
   sjukfranvaro: {
@@ -269,6 +307,13 @@ export class EntranceMock {
   assistants: EntranceReadAssistant[] = [HR_ASSISTANT];
   private assistantsHeld?: Promise<void>;
   private releaseAssistants?: () => void;
+  /** The list of actions the reader may start waits until the test lets it go (`holdActions`). */
+  private actionsHeld?: Promise<void>;
+  private releaseActions?: () => void;
+  /** The assistants' read answers 503, as the route does when its sources cannot be asked. */
+  assistantsFail = false;
+  /** A figure's read waits until the test lets it go (`holdFigure`), by the figure's key; one never let go never ends. */
+  private figuresHeld = new Map<string, Promise<void>>();
   /** The actions that stand by themselves which the reader may start (`GET /api/actions`). */
   actions: StandaloneAction[] = [ORDER, REPORT];
   /** Every read of the entrance routes, as its path, in order. */
@@ -281,6 +326,19 @@ export class EntranceMock {
   refusal: string | null = null;
 
   /** The assistants' answer waits until `release()`. */
+  /** The answer to one figure's read waits until `release()`; without it, never. */
+  holdFigure(key: string): () => void {
+    let release = () => {};
+    this.figuresHeld.set(key, new Promise(resolve => (release = resolve)));
+    return () => release();
+  }
+
+  /** The answer to `GET /api/actions` waits until `release()`. */
+  holdActions(): () => void {
+    this.actionsHeld = new Promise(resolve => (this.releaseActions = resolve));
+    return () => this.releaseActions?.();
+  }
+
   holdAssistants(): () => void {
     this.assistantsHeld = new Promise(resolve => (this.releaseAssistants = resolve));
     return () => this.releaseAssistants?.();
@@ -312,6 +370,7 @@ export class EntranceMock {
       if (part === undefined) return json(reading);
       if (part === 'assistants' && key === undefined) {
         await this.assistantsHeld;
+        if (this.assistantsFail) return json({ error: 'Assistenterna kunde inte hämtas.' }, 503);
         return json({ assistants: this.assistants } satisfies EntranceAssistants);
       }
       if (part === 'figures' && key !== undefined) {
@@ -320,12 +379,16 @@ export class EntranceMock {
         );
         const value = this.figures[decodeURIComponent(key)];
         if (!placed || value === undefined) return unknown();
+        await this.figuresHeld.get(decodeURIComponent(key));
         if (value === 'fails') return json({ error: 'Beslutsstödet svarade inte.' }, 503);
         return json({ figure: value } satisfies EntranceFigureValue);
       }
       return unknown();
     }
-    if (path === '/actions' && method === 'GET') return json({ actions: this.actions });
+    if (path === '/actions' && method === 'GET') {
+      await this.actionsHeld;
+      return json({ actions: this.actions });
+    }
     if ((path === '/actions' || path === '/actions/decide' || path === '/actions/effect') && method === 'POST') {
       const body = (request.postDataJSON() ?? {}) as { capability?: string; values?: Record<string, string> };
       const action = this.actions.find(a => a.capability === body.capability);

@@ -28,7 +28,7 @@ import { pageLocation } from '../../page-location';
 import { toolOf, unitPageHref } from '../../person-address';
 import { toolsOf } from '../../tool-catalogue';
 import { needsYouOf, todoHref } from '../../work-items';
-import { useHeldCapabilities } from '../../capabilities';
+import { useHeldCapabilities, useKeepsEntrance } from '../../capabilities';
 
 /**
  * What a page hands the shell for the shared header (D130): Clew's own pages for the row under the band, the current
@@ -92,28 +92,12 @@ export const ADMIN_ROWS: ReadonlyArray<{
     system: 'boarding',
   },
 ];
-/** How long the answer to whether a person keeps an entrance stands: it changes when an administrator sets editors. */
-const KEEPER_STALE_MS = 5 * 60_000;
 /**
  * Whether the person keeps an entrance (D165 item 6), so Ingångar is theirs under Administration: they hold
- * `admin.entrances`, or they are among an entrance's editors, which is an audience and no capability, so the session
- * does not say it. For anyone without the capability the list of the entrances they keep is read once, beside the
- * page, and it is empty for a person who keeps none. `settled` says whether that is known yet.
+ * `admin.entrances`, or they are among an entrance's editors, which the session says (`keepsEntrance`) since it is an
+ * audience and no capability. Known with the session, so the row is there from the first frame.
  */
-export function useEntranceKeeper(): { keeps: boolean; settled: boolean } {
-  const holds = useHeldCapabilities().includes('admin.entrances');
-  const kept = useQuery({
-    ...adminQueries.entrances,
-    enabled: !holds,
-    staleTime: KEEPER_STALE_MS,
-    refetchOnWindowFocus: false,
-    retry: false,
-  });
-  return {
-    keeps: holds || (kept.data?.entrances.length ?? 0) > 0,
-    settled: holds || kept.data !== undefined || kept.isError,
-  };
-}
+export const useEntranceKeeper = (): boolean => useKeepsEntrance();
 /** What the header marks as current among Clew's pages: the place, and within the start page the conversation. */
 export interface NavCurrent {
   surface:
@@ -227,7 +211,7 @@ export function useNav({
   const systems = areasData?.systems;
   const sees = (connector: string) => !systems || systems.some(s => s.connector === connector);
   const held = useHeldCapabilities();
-  const { keeps } = useEntranceKeeper();
+  const keeps = useEntranceKeeper();
   const adminRows = ADMIN_ROWS.filter(
     r =>
       (admin && held.includes(r.capability) && (!r.system || (!!systems && sees(r.system)))) || (!!r.keepers && keeps),

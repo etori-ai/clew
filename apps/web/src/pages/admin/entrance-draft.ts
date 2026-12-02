@@ -7,6 +7,7 @@ import {
   ENTRANCE_VIEW_FIGURES_MAX,
   ENTRANCE_VIEWS_MAX,
   entranceItemRef,
+  type EntranceAdminView,
   type EntranceDocument,
   type EntranceItem,
   type EntranceItemKind,
@@ -296,8 +297,21 @@ export const linkItem = (key: string, link: { name: string; address: string; lin
   address: link.address.trim(),
   ...lineOf(link.line),
 });
-/** What every item of the document points at, as an offer's `ref` names it: what is already in the entrance. */
-export const placedRefs = (document: EntranceDocument): Set<string> =>
-  new Set(document.views.flatMap(view => view.sections.flatMap(section => section.items.map(entranceItemRef))));
+/**
+ * What the items of one section point at, as an offer's `ref` names it: what is already where a thing is being added.
+ * The same thing may stand in another section or another view, as the boards place one tool in two views.
+ */
+export const placedRefs = (document: EntranceDocument, sectionKey: string): Set<string> =>
+  new Set(sectionOf(document, sectionKey)?.section.items.map(entranceItemRef) ?? []);
 /** An address outside Clew as the contract takes one: http or https, and no space. */
 export const isAddress = (address: string) => /^https?:\/\/[^\s]+$/.test(address.trim());
+/**
+ * The newer of the draft a read answered with and the one the last save answered with, by revision: a read that left
+ * while a save was on its way and lands after it never draws the older draft. On an equal revision the read wins, since
+ * it also says what a publish or a change of the editors has done since.
+ */
+export const newestOf = (
+  read: EntranceAdminView | undefined,
+  saved: EntranceAdminView | null,
+): EntranceAdminView | undefined =>
+  !read ? (saved ?? undefined) : saved && saved.revision > read.revision ? saved : read;

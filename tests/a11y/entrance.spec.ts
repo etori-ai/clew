@@ -25,6 +25,8 @@ import {
   NEW_MANAGER_VIEW,
   ORDER,
   REPORT,
+  SIX_VIEWS,
+  sixViewsEntrance,
 } from './entrances';
 
 /**
@@ -44,6 +46,17 @@ const card = (page: Page, role: 'link' | 'button', name: string) => main(page).g
 const sectionHeadings = (page: Page) => main(page).getByRole('heading', { level: 2 });
 /** The managers' entrance, given to the reader. */
 const given = (api: MockApi) => (api.entrances = new EntranceMock());
+/** A change notice on the page's open stream (D46), as the server sends one when something of the person's changed. */
+async function changeNotice(page: Page, api: MockApi) {
+  api.revision += 1;
+  await page.evaluate(
+    data => {
+      const open = (window as unknown as { changeStreams?: Set<EventSource> }).changeStreams;
+      for (const stream of open ?? []) stream.dispatchEvent(new MessageEvent('message', { data }));
+    },
+    JSON.stringify({ revision: String(api.revision), policy: '1:1' }),
+  );
+}
 /** Opens a card's dialog as a keyboard does: its button takes the focus, and Enter presses it. */
 async function pressCard(button: Locator) {
   await button.focus();
@@ -213,7 +226,7 @@ test.describe('an audience entrance', () => {
     await expectNoAxeViolations(page);
   });
 
-  test('an assistant’s card comes when the assistants answer, in its place, without a placeholder before it and without moving the focus', async ({
+  test('the page waits for the assistants before it draws its sections: the title stands, the loading is said, then every section comes at once with the assistant in its place, and the focus stays', async ({
     page,
     api,
   }) => {
@@ -223,29 +236,122 @@ test.describe('an audience entrance', () => {
     const release = entrances.holdAssistants();
     // Not `open`: the held answer keeps the network busy.
     await page.goto(MANAGERS_PATH);
-    await expect(card(page, 'button', REPORT.title)).toBeVisible();
-    // Before the answer: the other cards, and nothing that promises an assistant.
-    await expect(card(page, 'button', 'HR-assistenten')).toHaveCount(0);
-    await expect(main(page).getByText('Fråga om ditt uppdrag')).toHaveCount(0);
-    const verktyg = main(page).getByRole('region', { name: 'Verktyg' });
-    await expect(verktyg.getByRole('button')).toHaveCount(2);
-    const report = card(page, 'button', REPORT.title);
-    await report.focus();
+    // The title, its line and "Visa som" are the first answer's: drawn at once.
+    await expect(page.getByRole('heading', { level: 1, name: 'Chef', exact: true })).toBeVisible();
+    const chosen = views(page).getByRole('radio', { name: 'Chef', exact: true });
+    await expect(chosen).toBeChecked();
+    // No section yet, and no card: the sections' place is the app's loading shape, said once.
+    await expect(sectionHeadings(page)).toHaveCount(0);
+    await expect(card(page, 'button', REPORT.title)).toHaveCount(0);
+    const loading = main(page).getByRole('status').filter({ hasText: 'Hämtar ingångens innehåll …' });
+    // Said as every page's loading is (`ContentSkeleton`, as `loading.spec.ts` holds it): a status in the content's place.
+    await expect(loading).toBeAttached();
+    await expect(
+      main(page)
+        .locator('[aria-busy="true"]')
+        .filter({ has: page.getByRole('status').filter({ hasText: 'Hämtar ingångens innehåll …' }) })
+        .first(),
+    ).toBeAttached();
+    // A keyboard user in the title's line stays there when the sections come.
+    await chosen.focus();
     release();
-    await expect(card(page, 'button', 'HR-assistenten')).toBeVisible();
-    // In its order among the section's items, and its own section with it; the focus stayed where it was.
+    await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Fråga om ditt uppdrag', 'Vägledning']);
+    await expect(loading).toHaveCount(0);
+    await expect(chosen).toBeFocused();
+    await expect(page).toHaveTitle(`Chef · ${SITE}`);
+    // Every assistant in its place by its order, among the section's items.
+    const verktyg = main(page).getByRole('region', { name: 'Verktyg' });
     const names = await verktyg
       .locator('a[aria-label], button[aria-label]')
       .evaluateAll(els => els.map(el => el.getAttribute('aria-label')));
     expect(names).toEqual(['Telefonbok', ORDER.title, 'HR-assistenten', REPORT.title]);
-    await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Fråga om ditt uppdrag', 'Vägledning']);
-    await expect(report).toBeFocused();
     await expectNoAxeViolations(page);
     // The card opens a new conversation with that assistant beside it, its own box with the focus; nothing is sent.
     await pressCard(card(page, 'button', 'HR-assistenten'));
     await expect(page).toHaveURL(/\/conversations\/new\?assistant=kunskap%3Ahr$/);
     await expect(page.getByRole('textbox', { name: 'Skriv till HR-assistenten i Kunskapsbanken' })).toBeFocused();
     expect(api.asked).toHaveLength(0);
+  });
+
+  test('when the assistants cannot be read, the sections come without them', async ({ page, api }) => {
+    const entrances = given(api);
+    entrances.assistantsFail = true;
+    await open(page, MANAGERS_PATH);
+    await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Vägledning']);
+    await expect(card(page, 'button', 'HR-assistenten')).toHaveCount(0);
+    await expect(card(page, 'button', REPORT.title)).toBeVisible();
+    await expect(main(page).getByRole('status').filter({ hasText: 'Hämtar ingångens innehåll …' })).toHaveCount(0);
+  });
+
+  test('a row of figures with one slow figure keeps its loading shape and is drawn once, complete', async ({
+    page,
+    api,
+  }) => {
+    const entrances = given(api);
+    const release = entrances.holdFigure('budget');
+    await page.goto(MANAGERS_PATH);
+    const unit = main(page).getByRole('region', { name: 'Din enhet' });
+    await expect(unit).toBeVisible();
+    await expect(unit).toHaveAttribute('aria-busy', 'true');
+    // No tile while one of the row's figures is read, though the others have answered.
+    await expect.poll(() => entrances.reads.filter(r => r.includes('/figures/')).length).toBe(4);
+    await expect(card(page, 'link', 'Sjukfrånvaro 6,2 %, Bevaka')).toHaveCount(0);
+    await expect(card(page, 'link', 'Öppna tillbud 2')).toHaveCount(0);
+    release();
+    // Then the whole row at once: every figure with something to show, and none that answered nothing.
+    await expect(card(page, 'link', 'Sjukfrånvaro 6,2 %, Bevaka')).toBeVisible();
+    await expect(unit.getByRole('group', { name: /^Utfall mot budget 98 %/ })).toBeVisible();
+    await expect(card(page, 'link', 'Öppna tillbud 2')).toBeVisible();
+    await expect(unit.getByText('Bemanning')).toHaveCount(0);
+    await expect(unit).not.toHaveAttribute('aria-busy', 'true');
+    await expectNoAxeViolations(page);
+  });
+
+  test('a row whose figures all answer nothing is not drawn, nor its section', async ({ page, api }) => {
+    const entrances = given(api);
+    for (const key of Object.keys(entrances.figures)) entrances.figures[key] = null;
+    await open(page, MANAGERS_PATH);
+    await expect(sectionHeadings(page)).toHaveText(['Verktyg', 'Vägledning']);
+    await expect(main(page).getByRole('region', { name: 'Din enhet' })).toHaveCount(0);
+  });
+
+  test('a figure that never answers ends as "Svarar inte" within the bound, and its row is drawn with it', async ({
+    page,
+    api,
+  }) => {
+    const entrances = given(api);
+    // Never let go: the page's own bound ends the read.
+    entrances.holdFigure('budget');
+    await page.goto(MANAGERS_PATH);
+    await expect(main(page).getByRole('region', { name: 'Din enhet' })).toHaveAttribute('aria-busy', 'true');
+    const budget = main(page).getByRole('group', { name: 'Budget: Ekonomisystemet svarar inte' });
+    await expect(budget).toBeVisible({ timeout: 9_000 });
+    await expect(card(page, 'link', 'Sjukfrånvaro 6,2 %, Bevaka')).toBeVisible();
+  });
+
+  test('once drawn the page stays put: later answers and a change notice put in or take away nothing above or around the last card', async ({
+    page,
+    api,
+  }) => {
+    const entrances = given(api);
+    await open(page, MANAGERS_PATH);
+    const last = main(page).getByText('Kommunens introduktionsutbildning för nya chefer.');
+    const before = (await last.boundingBox())!;
+    // What would move the page if it were drawn again now: an assistant with a section of its own, and a figure that
+    // answers nothing.
+    entrances.assistants = [HR_ASSISTANT, GUIDE_ASSISTANT];
+    entrances.figures.sjukfranvaro = null;
+    const reread = page.waitForResponse(r => r.url().endsWith('/api/entrances/chef/assistants'));
+    await changeNotice(page, api);
+    await reread;
+    await page.waitForLoadState('networkidle');
+    expect((await last.boundingBox())!.y).toBe(before.y);
+    await expect(main(page).getByRole('region', { name: 'Fråga om ditt uppdrag' })).toHaveCount(0);
+    await expect(card(page, 'link', 'Sjukfrånvaro 6,2 %, Bevaka')).toBeVisible();
+    // The later answer is the page's the next time it is drawn: another view and back.
+    await views(page).getByRole('radio', { name: 'Ny som chef' }).click();
+    await views(page).getByRole('radio', { name: 'Chef', exact: true }).click();
+    await expect(main(page).getByRole('region', { name: 'Fråga om ditt uppdrag' })).toBeVisible();
   });
 
   test('from the menu to the entrance: Verktyg lists it under Ingångar, its page opens, and a view opened from it keeps it named as where the person is', async ({
@@ -269,6 +375,39 @@ test.describe('an audience entrance', () => {
     await expectNoAxeViolations(page);
   });
 
+  test('a view the address names that is gone gives way to the one that opens first, in the address too', async ({
+    page,
+    api,
+  }) => {
+    given(api);
+    await open(page, `${MANAGERS_PATH}?view=borttagen`);
+    await expect(views(page).getByRole('radio', { name: 'Chef', exact: true })).toBeChecked();
+    // The address no longer names a view that is not shown: the one that opens first needs none.
+    await expect(page).toHaveURL(MANAGERS_PATH);
+    await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Vägledning']);
+  });
+
+  test('a link on the address Clew is served at says the site’s name, not the host every page has', async ({
+    page,
+    api,
+  }) => {
+    const entrances = given(api);
+    const guidance = entrances.readings.chef!.views[0]!.sections.find(s => s.key === 'vagledning')!;
+    guidance.items.push({
+      kind: 'link',
+      key: 'chefsstod',
+      order: 1,
+      address: 'http://localhost:4173/intranat/chefsstod',
+      name: 'Chefsstöd',
+    });
+    await open(page, MANAGERS_PATH);
+    await expect(card(page, 'link', 'Chefsstöd (öppnas i ny flik)')).toBeVisible();
+    await expect(main(page).getByText(`Länk · ${SITE}`)).toBeVisible();
+    await expect(main(page).getByText('Länk · localhost')).toHaveCount(0);
+    // A link out to another site still says its host.
+    await expect(main(page).getByText('Länk · kompetens.example.se')).toBeVisible();
+  });
+
   test('an address the reader may not read is the page’s own “finns inte”, which tells nothing of an entrance', async ({
     page,
     api,
@@ -278,7 +417,9 @@ test.describe('an audience entrance', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Ingången finns inte' })).toBeVisible();
     await expect(page).toHaveTitle(`Ingången finns inte · ${SITE}`);
     await expect(
-      main(page).getByText('Det finns ingen ingång med den adressen som du kan läsa, eller så har adressen ändrats.'),
+      main(page).getByText(
+        'Det finns ingen sådan ingång som du kan läsa, eller så har du inte längre tillgång till den.',
+      ),
     ).toBeVisible();
     await expect(main(page).getByRole('link', { name: 'Till startsidan' })).toHaveAttribute('href', '/');
     await expect(views(page)).toHaveCount(0);
@@ -401,6 +542,114 @@ test.describe('an action on an entrance, about nobody', () => {
     );
     await expect(page.getByRole('heading', { level: 1, name: REPORT.title })).toBeVisible();
   });
+});
+
+test.describe('an action on an entrance whose list is read when it is pressed', () => {
+  test.use({ viewport: desktop });
+
+  test('an action switched off since the page was drawn says so where its card is, and the focus stays on the card', async ({
+    page,
+    api,
+  }) => {
+    const entrances = given(api);
+    // The page lists the action (the entrance was read before it was switched off); the reader may no longer start it.
+    entrances.actions = [REPORT];
+    await open(page, MANAGERS_PATH);
+    const button = card(page, 'button', ORDER.title);
+    await pressCard(button);
+    const refusal = main(page).getByRole('alert').filter({ hasText: 'Åtgärden går inte att starta längre.' });
+    await expect(refusal).toBeVisible();
+    await expect(button).toBeFocused();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    // Said where the card is, and only there: no toast says it.
+    await expect(
+      page.getByRole('region', { name: 'Aviseringar' }).getByText('Åtgärden går inte att starta längre.'),
+    ).toHaveCount(0);
+    // It stays until the card is pressed again; another card is not touched.
+    await expect(refusal).toBeVisible();
+    await expect(main(page).getByRole('alert')).toHaveCount(1);
+    await expectNoAxeViolations(page);
+    expect(entrances.effects).toEqual([]);
+    expect(entrances.decided).toEqual([]);
+  });
+
+  test('while the actions the reader may start are read, the pressed card says it is busy, and its dialog opens once they are', async ({
+    page,
+    api,
+  }) => {
+    const entrances = given(api);
+    const release = entrances.holdActions();
+    // Not `open`: the held answer keeps the network busy.
+    await page.goto(MANAGERS_PATH);
+    const button = card(page, 'button', ORDER.title);
+    await expect(button).toBeAttached();
+    await pressCard(button);
+    const busy = main(page).getByLabel('Öppnar åtgärden');
+    await expect(busy).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    // A second press meanwhile does nothing more.
+    await button.press('Enter');
+    release();
+    await expect(dialogOf(page, ORDER.title)).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(1);
+    await expect(busy).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(button).toBeFocused();
+  });
+});
+
+/**
+ * "Visa som" with six views (the contract allows six of 40 letters): segments while every name fits whole, else a
+ * selector of the same name, so no view's name is ever cut (1.4.10). The review of 2026-12-02 found the segments cut to
+ * "C… N… R…" on a phone.
+ */
+test.describe('an entrance with six views', () => {
+  const six = (api: MockApi) => {
+    const entrances = given(api);
+    entrances.readings.chefer = sixViewsEntrance();
+    return entrances;
+  };
+  const path = '/entrances/chefer';
+
+  test('at 1440 px the views are segments on the title’s line, every name whole', async ({ page, api }) => {
+    six(api);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page, path);
+    await expect(views(page).getByRole('radio')).toHaveText(SIX_VIEWS);
+    await expect(main(page).getByRole('combobox', { name: 'Visa som' })).toHaveCount(0);
+    expect(await reflowProblems(page)).toEqual([]);
+    await expectNoAxeViolations(page);
+  });
+
+  for (const size of [
+    { width: 390, height: 844 },
+    { width: narrow.width, height: narrow.height },
+  ])
+    test(`at ${size.width} px "Visa som" is a selector under the title, every name whole, and a choice is said and kept in the address`, async ({
+      page,
+      api,
+    }) => {
+      six(api);
+      await page.setViewportSize(size);
+      await open(page, path);
+      await expect(views(page)).toHaveCount(0);
+      const selector = main(page).getByRole('combobox', { name: 'Visa som' });
+      await expect(selector).toBeVisible();
+      await expect(selector).toContainText('Chef');
+      const title = (await page.getByRole('heading', { level: 1, name: 'Chefer' }).boundingBox())!;
+      expect((await selector.boundingBox())!.y).toBeGreaterThan(title.y + title.height);
+      expect(await reflowProblems(page)).toEqual([]);
+      await expectNoAxeViolations(page);
+      await selector.click();
+      await page.getByRole('option', { name: 'Enhetschef i äldreomsorgen' }).click();
+      await expect(page).toHaveURL(`${path}?view=v4`);
+      await expect(sectionHeadings(page)).toHaveText(['Stöd för enhetschef i äldreomsorgen']);
+      await expect
+        .poll(() => announcements(page))
+        .toContainEqual(expect.stringContaining('Visar vyn Enhetschef i äldreomsorgen.'));
+      await expect(selector).toContainText('Enhetschef i äldreomsorgen');
+      expect(await reflowProblems(page)).toEqual([]);
+    });
 });
 
 test.describe('an audience entrance on a narrow screen', () => {
