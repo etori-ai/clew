@@ -1,15 +1,20 @@
 # D159 · An employment carries the directory's id and its mark on the main one
 
-**Status:** provisional (Max Eriksson, product owner, 2026-12-02, after a masked copy of a real directory was loaded with every current employment: 298 of 11 562 people had several, 279 of them on several units, the directory marked a main employment for 11 317, and one pair of employments differed in nothing but the directory's id for them; built with scenario tests, the store contract on both adapters and the provisioner's suite; accepted once a provisioner has sent ids and marks from a real directory and a person with two employments has signed in as the unit of the marked one) · **Date:** 2026-12-02 · **Area:** identity, integrations
+**Status:** provisional (Max Eriksson, product owner, 2026-12-02, after a masked copy of a real directory was loaded with every current employment: 298 of 11 562 people had several, 279 of them on several units, the directory marked a main employment for 11 317, and one pair of employments differed in nothing but the directory's id for them; built with scenario tests, the store contract on both adapters and the provisioner's suite; accepted once a provisioner has sent ids and marks from a real directory, that directory's owner has confirmed that its id stays with an employment as item 1 requires, and a person with two employments has signed in as the unit of the marked one) · **Date:** 2026-12-02 · **Area:** identity, integrations
 
 **Decision.** An entry of the employment extension
 (`urn:clew:params:scim:schemas:extension:employment:2.0:User`) may carry two things more, both optional: the
 directory's own id for the employment, and its mark on the person's main employment. A directory that sends neither
 is read as before.
 
-1. **`externalId` is the directory's id for the employment.** A string as a key is: not empty, at most 512
-   characters. It is stored with the employment (`auth_employment.external_id`) and told back to the organisation's
-   provisioners. A person's profile does not carry it.
+1. **`externalId` is the directory's id for the employment, and it stays with the employment.** A string as a key
+   is: not empty, at most 512 characters. It is the employment's for as long as the employment lasts (product owner,
+   2026-12-02): the same id when the title, the extent, the unit or the manager changes, and never given to another
+   employment afterwards, as a person's `externalId` is never given to another person. A source whose id for an
+   employment does not hold through such a change sends none, and its entries are told apart by what they say. Clew
+   cannot check this, so it is the provisioner's to meet. The id is stored with the employment
+   (`auth_employment.external_id`) and told back to the organisation's provisioners. A person's profile does not
+   carry it.
 2. **An id names one employment of the person.** Entries that carry an id are told apart by it, so two that otherwise
    say the same are two. Entries without one are told apart by what they say, and two that say the same are one, as
    [D114](D114-person-profiles-show-employments-and-categorised-phone-numbers.md) item 1 decided. An entry with an id
@@ -50,17 +55,26 @@ is read as before.
 
 **Not built.** A path that picks one employment by its id. Nothing in Clew refers to an employment by its id yet: the
 id is held so that a record about one employment can. A profile says which employment is the main one only by listing
-it first, and lists two employments that say the same as two rows that read alike. Whether the real directory's id stays with an employment through a change of title, extent or unit is not
-known, and is asked in [open questions](../maintainers/open-questions.md#who-reports-to-whom-d147).
+it first, and lists two employments that say the same as two rows that read alike. Nothing checks that an id stays
+with its employment: Clew is sent a list, and an id that changed reads as one employment ended and another begun.
+Whether the id Sundsvall's directory has for an employment meets item 1 is asked of its owner in
+[open questions](../maintainers/open-questions.md#who-reports-to-whom-d147).
 
 **Why.** D114 left "how the source tells two employments on one unit apart" to the first real mapping. The directory
 it was asked of has an id for every employment, and holds two employments of one person that say the same in every
 field Clew reads. Without the id Clew holds the pair as one and cannot say which of two employments changed when one
 does. A record about one employment, when one is built, needs an id that outlives a new title: matched on what the
 row says, it would lose its employment at the first change. Holding the id now is a column. Adding it later is a push
-of everybody, and until then nothing could have referred to an employment. It is
-called `externalId` because that is the word for the same thing on a User and a Group: the id the provisioning client
-has for the resource.
+of everybody, and until then nothing could have referred to an employment. It is called `externalId` because that is
+the word for the same thing on a User and a Group: the id the provisioning client has for the resource.
+
+So the id is required to stay with the employment, and a source that cannot promise it sends none. An id that changes
+with the title says no more than the title does, and it would be held as if it could be relied on: a record tied to it
+would lose its employment without anything saying so. Clew cannot test the promise, because a changed id and a new
+employment look the same in a list. The requirement is therefore written where the author of a provisioner reads it,
+in the guide and in the schema Clew serves, and a record about one employment may rely on it. An id that breaks it
+costs nothing while nothing refers to an employment by its id: the list then says what a list without ids says at
+every change.
 
 The main employment was the first the directory sent, which makes the order of an export decide which unit a person
 acts as. That is the order D114 would not trust for an e-mail address, where the `primary` address is taken before

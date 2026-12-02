@@ -2347,7 +2347,7 @@ export const schemaDocuments = (base: string) => [
           attribute('externalId', 'string', {
             caseExact: true,
             description:
-              "The directory's own id for this employment, where it has one. An id names one employment of the user: two entries that otherwise say the same are then two, and an 'add' of an id the user holds changes that employment. Without ids, entries that say the same are one.",
+              "The directory's own id for this employment, where it has one that stays with the employment: the same id when the title, the extent, the unit or the manager changes, and never given to another employment. A directory whose id does not stay sends none. An id names one employment of the user: two entries that otherwise say the same are then two, and an 'add' of an id the user holds changes that employment. Without ids, entries that say the same are one.",
           }),
           attribute('primary', 'boolean', {
             description:

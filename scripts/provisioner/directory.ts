@@ -37,8 +37,9 @@ export interface Employment {
   /** The unit's id: what follows `unit:` in the `externalId` of its group. */
   unitId: string;
   /**
-   * D159: the source's own id for this employment, where it has one. One id is one employment of the person, so two
-   * that otherwise say the same are two.
+   * D159: the source's own id for this employment, where it has one that stays with the employment: the same id when
+   * the title, the extent, the unit or the manager changes, and never given to another employment. One id is one
+   * employment of the person, so two that otherwise say the same are two.
    */
   externalId?: string;
   /**

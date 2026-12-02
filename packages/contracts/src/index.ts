@@ -2591,7 +2591,9 @@ export const EmploymentSchema = object({
   unitId: Type.String(),
   /**
    * The directory's id for this employment, as it sent it. One id is one employment in a person's list, so two that
-   * otherwise say the same are two. Absent for a directory that has none: its entries are told apart by what they say.
+   * otherwise say the same are two. A provisioner is required to keep it the same for as long as the employment lasts,
+   * through a change of title, extent, unit or manager (D159 item 1); nothing here checks that. Absent for a
+   * directory that has none, or none that stays: its entries are told apart by what they say.
    */
   externalId: Type.Optional(Type.String()),
   /** Set on the employment the directory marks as the person's main one, and on no other. */

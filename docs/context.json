@@ -1818,7 +1818,7 @@
       "number": 159,
       "path": "docs/decisions/D159-an-employment-carries-the-directorys-id-and-its-mark-on-the-main-one.md",
       "title": "D159 · An employment carries the directory's id and its mark on the main one",
-      "status": "provisional (Max Eriksson, product owner, 2026-12-02, after a masked copy of a real directory was loaded with every current employment: 298 of 11 562 people had several, 279 of them on several units, the directory marked a main employment for 11 317, and one pair of employments differed in nothing but the directory's id for them; built with scenario tests, the store contract on both adapters and the provisioner's suite; accepted once a provisioner has sent ids and marks from a real directory and a person with two employments has signed in as the unit of the marked one)",
+      "status": "provisional (Max Eriksson, product owner, 2026-12-02, after a masked copy of a real directory was loaded with every current employment: 298 of 11 562 people had several, 279 of them on several units, the directory marked a main employment for 11 317, and one pair of employments differed in nothing but the directory's id for them; built with scenario tests, the store contract on both adapters and the provisioner's suite; accepted once a provisioner has sent ids and marks from a real directory, that directory's owner has confirmed that its id stays with an employment as item 1 requires, and a person with two employments has signed in as the unit of the marked one)",
       "date": "2026-12-02",
       "area": "identity, integrations"
     }
