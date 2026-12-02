@@ -38,7 +38,7 @@ interface OrganisationChartProps {
 
 const number = new Intl.NumberFormat('sv-SE');
 
-function UnitMarks({
+export function UnitMarks({
   unit,
   childCount,
   opened,

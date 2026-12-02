@@ -50,6 +50,8 @@ export const VENDORED: Readonly<Record<string, string>> = {
   '@astryxdesign/core': 'licences/astryxdesign-core.txt',
   // The same repository and the same LICENSE: 0.7.17 ships no licence file, as 0.7.16 did.
   '@astryxdesign/theme-neutral': 'licences/astryxdesign-core.txt',
+  // github.com/facebook/react, LICENSE: 1.0.0 ships no licence file. React Flow's runtime, in the lab's canvas alone.
+  'react-compiler-runtime': 'licences/facebook-react.txt',
   // github.com/facebook/stylex, LICENSE
   '@stylexjs/stylex': 'licences/stylexjs-stylex.txt',
   // gitlab.com/catamphetamine/worker-f, LICENSE

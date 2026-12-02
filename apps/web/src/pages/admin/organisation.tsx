@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { OrganisationOverview, OrganisationUnit, SessionUser } from '@clew/contracts';
@@ -19,9 +19,11 @@ import {
   Selector,
   Text,
   VStack,
+  useMediaQuery,
 } from '@clew/ui';
 import { ApiError } from '../../api';
 import { AsyncContent, ContentSkeleton } from '../../components/shell/loading';
+import { mobileQuery, shortQuery } from '../../media';
 import { usePageTitle } from '../../page-title';
 import { organisationQueries } from '../../queries';
 import { errorMessage } from '../../query-policy';
@@ -29,6 +31,7 @@ import { useNav } from '../../components/shell/nav';
 import { PageFrame } from '../../components/shell/page-frame';
 import { Shell } from '../../components/shell/shell';
 import { peopleCountLabel } from './labels';
+import { OrganisationCanvas } from './organisation-canvas';
 import { OrganisationChart, type OrganisationNode } from './organisation-chart';
 import { DirectoryMembers, OrganisationMembers, ReportingMembers } from './organisation-members';
 import { OrganisationReportingChart } from './organisation-reporting';
@@ -257,13 +260,21 @@ export function OrganisationPage({
 }) {
   const [search, setSearch] = useSearchParams();
   const path = catalogueAdmin ? '/admin/organisation' : '/organisation';
-  // The reporting chart is what the page opens with, for every reader (D158); the unit tree is `view=units`.
-  const reporting = search.get('view') !== 'units';
+  // The reporting chart is what the page opens with, for every reader (D158); the unit tree is `view=units`, and its
+  // other drawing, the surface, is `view=canvas` (D162). The surface needs a window with room: on a phone and on a short
+  // screen the address draws the unit tree's cards, which hold the same facts, and the control does not offer it.
+  const view = search.get('view');
+  const mobile = useMediaQuery(mobileQuery);
+  const short = useMediaQuery(shortQuery);
+  const roomy = !mobile && !short;
+  const canvas = view === 'canvas' && roomy;
+  const reporting = view !== 'units' && view !== 'canvas';
   const id = search.get('unit') || null;
   const overview = useQuery(organisationQueries.overview(catalogueAdmin));
+  // On the surface a unit in the address is where the surface stands, and nobody's page is read.
   const members = useQuery({
     ...organisationQueries.unit(id ?? '', catalogueAdmin),
-    enabled: id !== null,
+    enabled: id !== null && !canvas,
   });
   const hierarchy = useQuery({ ...organisationQueries.reporting(catalogueAdmin), enabled: reporting });
   const catalogue = overview.isError ? undefined : overview.data;
@@ -302,13 +313,23 @@ export function OrganisationPage({
     homeCompany;
   const unitHref = (to: string) => unitAddress(path, search, to);
   const overviewHref = unitAddress(path, search, null, company !== homeCompany ? company?.unitId : undefined);
-  const title = id ? (unit?.unitLabel ?? roster?.unitLabel ?? 'Enheten') : 'Organisation';
+  const title = id && !canvas ? (unit?.unitLabel ?? roster?.unitLabel ?? 'Enheten') : 'Organisation';
+  const unitPageHref = useCallback(
+    (to: string) => {
+      const params = new URLSearchParams({ view: 'units', unit: to });
+      return `${path}?${params}`;
+    },
+    [path],
+  );
   usePageTitle(title);
   const heading = useRef<HTMLHeadingElement>(null);
   const pickedCompany = useRef(false);
   const previousSelection = useRef({ reporting, id });
   useEffect(() => {
+    // On the surface the unit in the address is a place on it and the page is the same one: the focus stays where the
+    // reader has it, or goes to the unit's card when they asked for it by name (`OrganisationCanvas`).
     if (
+      !canvas &&
       !pickedCompany.current &&
       previousSelection.current.reporting === reporting &&
       previousSelection.current.id !== id
@@ -316,7 +337,7 @@ export function OrganisationPage({
       heading.current?.focus();
     previousSelection.current = { reporting, id };
     pickedCompany.current = false;
-  }, [company, reporting, id]);
+  }, [company, reporting, id, canvas]);
   const nav = useNav({ current: { surface: 'organisation' }, admin, manager: user.role === 'manager' });
 
   const peopleContent = id && (
@@ -344,10 +365,10 @@ export function OrganisationPage({
     </AsyncContent>
   );
   let meta: string | undefined;
-  if (unit) {
+  if (unit && !canvas) {
     meta = `${peopleCountLabel(unit.placed)} på enheten`;
     if (!reporting && below.has(unit.unitId)) meta += ` · ${peopleCountLabel(unit.branch)} i hela grenen`;
-  } else if (!id && company) {
+  } else if ((!id || canvas) && company) {
     const count = companySize.get(company.unitId) ?? 0;
     meta = `${count.toLocaleString('sv-SE')} ${count === 1 ? 'enhet' : 'enheter'}`;
   }
@@ -431,33 +452,54 @@ export function OrganisationPage({
       {meta}
     </Text>
   );
-  const pending = !reporting && overview.isPending && (!id || members.isPending);
+  const pending = !reporting && overview.isPending && (!id || canvas || members.isPending);
+  const notice = overview.isError && (
+    <ReadError
+      error={overview.error}
+      fallback="Organisationen kunde inte läsas."
+      retry={() => void overview.refetch()}
+    />
+  );
+  const picker = companies.length > 1 && (
+    <Selector
+      label="Företag"
+      placeholder="Välj företag"
+      presentation="adaptive"
+      options={companies.map(root => ({ value: root.unitId, label: root.unitLabel }))}
+      value={company?.unitId}
+      onChange={value => {
+        if (!value || value === company?.unitId) return;
+        pickedCompany.current = true;
+        const next = new URLSearchParams(search);
+        next.delete('unit');
+        next.set('company', value);
+        setSearch(next);
+      }}
+    />
+  );
+  // The surface is the page's own frame, as Kalender's grid is: it takes the height the window has left.
+  const surface = canvas && catalogue && (company || companies.length > 1) && (
+    <OrganisationCanvas
+      company={company}
+      byId={byId}
+      below={below}
+      ownUnitId={user.unitId}
+      asked={unit && company && companyByUnit.get(unit.unitId) === company ? unit : undefined}
+      unitPageHref={unitPageHref}
+      onGo={to => setSearch(new URLSearchParams(unitAddress(path, search, to).split('?')[1] ?? ''))}
+      notice={
+        <>
+          {notice}
+          {id && !unit && <Text role="status">Enheten finns inte i organisationen.</Text>}
+        </>
+      }
+      picker={picker}
+    />
+  );
   const content = (
     <>
-      {overview.isError && (
-        <ReadError
-          error={overview.error}
-          fallback="Organisationen kunde inte läsas."
-          retry={() => void overview.refetch()}
-        />
-      )}
-      {companies.length > 1 && (
-        <Selector
-          label="Företag"
-          placeholder="Välj företag"
-          presentation="adaptive"
-          options={companies.map(root => ({ value: root.unitId, label: root.unitLabel }))}
-          value={company?.unitId}
-          onChange={value => {
-            if (!value || value === company?.unitId) return;
-            pickedCompany.current = true;
-            const next = new URLSearchParams(search);
-            next.delete('unit');
-            next.set('company', value);
-            setSearch(next);
-          }}
-        />
-      )}
+      {notice}
+      {picker}
       {/* What the directory left wrong is the administrator's to read; no other reader has the figures for it. */}
       {catalogueAdmin && unit && <UnitProblems unit={unit} />}
       {chart}
@@ -469,16 +511,17 @@ export function OrganisationPage({
     <SegmentedControl
       label="Organisationsvy"
       size="sm"
-      value={reporting ? 'reporting' : 'units'}
-      onChange={view => {
+      value={canvas ? 'canvas' : reporting ? 'reporting' : 'units'}
+      onChange={to => {
         const next = new URLSearchParams(search);
-        if (view === 'units') next.set('view', view);
-        else next.delete('view');
+        if (to === 'reporting') next.delete('view');
+        else next.set('view', to);
         setSearch(next);
       }}
     >
       <SegmentedControlItem value="reporting" label="Rapportering" />
       <SegmentedControlItem value="units" label="Enhetsträd" />
+      {roomy && <SegmentedControlItem value="canvas" label="Karta" />}
     </SegmentedControl>
   );
   if (!catalogueAdmin)
@@ -491,10 +534,13 @@ export function OrganisationPage({
           label={title}
           meta={summary}
           actions={views}
+          bleed={!!surface}
         >
-          <AsyncContent pending={pending} fallback={<ContentSkeleton heading={false} />} gap={5}>
-            {content}
-          </AsyncContent>
+          {surface || (
+            <AsyncContent pending={pending} fallback={<ContentSkeleton heading={false} />} gap={5}>
+              {content}
+            </AsyncContent>
+          )}
         </PageFrame>
       </Shell>
     );
@@ -507,8 +553,9 @@ export function OrganisationPage({
       meta={summary}
       pending={pending}
       action={views}
+      fill={!!surface}
     >
-      {content}
+      {surface || content}
     </AdminShell>
   );
 }
