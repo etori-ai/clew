@@ -30,7 +30,7 @@ B=[('Main.dc.html','Utskick-a','1 · A tool: the form and its document',1600,118
    ('Mina.dc.html','Mina-a','32 · Mina verktyg: the person\'s own tools in Eneo, shown as an entrance',1600,640),
    ('AdmSidaBlock.dc.html','IngangAdmin-sidablock','17b · Writing a page: adding and ordering blocks',1600,2640),
    ('SamtalGranskning.dc.html','Samtal-a','33 · A file in the conversation is handed to Eneo',1600,1100),
-   ('SamtalUtkast.dc.html','Samtal-utkast','34 · Making a tool of it, in Eneo\'s pane',1600,1500),
+   ('SamtalUtkast.dc.html','Samtal-utkast','34 · Making a tool of it, in Eneo\'s pane',1600,1420),
    ('SamtalVerktyg.dc.html','Samtal-verktyg','35 · Clew\'s assistant opens a tool that exists',1600,1100),
    ('IngSidaMobil.dc.html','Ingang-sidamobil','29 · The guidance page on a phone',390,3050),
    ('AdmValj.dc.html','IngangAdmin-valj','30 · Choosing things of connected systems',1600,1280),

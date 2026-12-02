@@ -84,11 +84,15 @@ function Contract({ page }: { page: number }) {
 }
 
 /** What the app takes in: a file, a choice among the organisation's checklists, and a free line. */
-export function Start({ note = 'Vi vill kunna avsluta avtalet om förskolor läggs ned.' }: { note?: string } = {}) {
+export function Start({
+  note = 'Vi vill kunna avsluta avtalet om förskolor läggs ned.',
+  level = 2,
+  labelWidth = 180,
+}: { note?: string; level?: 2 | 3; labelWidth?: number } = {}) {
   return (
     <VStack gap={8} maxWidth={760}>
       <VStack as="section" gap={4}>
-        <Heading level={2}>Det som ska granskas</Heading>
+        <Heading level={level}>Det som ska granskas</Heading>
         <FormLayout defaultOptionality="required">
           <FileInput
             label="Avtal"
@@ -114,8 +118,8 @@ export function Start({ note = 'Vi vill kunna avsluta avtalet om förskolor läg
         </FormLayout>
       </VStack>
       <VStack as="section" gap={4}>
-        <Heading level={2}>Så går granskningen till</Heading>
-        <MetadataList columns="single" label={{ position: 'start', width: 180 }}>
+        <Heading level={level}>Så går granskningen till</Heading>
+        <MetadataList columns="single" label={{ position: 'start', width: labelWidth }}>
           <MetadataListItem label="Läses av">Kommunens AI-tjänst</MetadataListItem>
           <MetadataListItem label="Jämförs med">Checklistan du väljer, punkt för punkt</MetadataListItem>
           <MetadataListItem label="Du får">Fynden bredvid avtalet, och en rapport om du vill ha en</MetadataListItem>

@@ -87,8 +87,9 @@ Step 2 is finished when the communication department's guide is moved in and pub
 ### Step 3 · Tools
 
 Boards 1 to 5 (a tool that is a form and a document), 20 to 23 (a tool that takes a file and gives findings), 32
-(Mina verktyg) and 33 to 35 (in the conversation). Boards 32 to 35 were under revision after a design review on
-2026-12-02; read them from the canvas as they stand.
+(Mina verktyg) and 33 to 35 (in the conversation). Boards 32 to 35 were redrawn after a design review on
+2026-12-02. Two things that review found are not drawn and are the builder's to settle with the product owner: the
+step where a person chooses the assistant a file goes to, and the pane where nothing fits beside the transcript.
 
 It begins when Eneo has what D164 lists, which is work in Eneo's repository:
 

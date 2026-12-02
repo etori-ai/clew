@@ -189,7 +189,7 @@
    "x": 1680,
    "y": 15800,
    "w": 1600,
-   "h": 1500,
+   "h": 1420,
    "title": "34 · Making a tool of it, in Eneo's pane"
   },
   "SamtalVerktyg.dc.html": {
@@ -464,7 +464,7 @@
    "x": 5040,
    "y": 16480,
    "w": 760,
-   "text": "MINA VERKTYG, A PERSONAL ENTRANCE. The person's own tools are made and kept in Eneo, in their personal space there. Clew lists them for the one reader and draws each when it is opened. Nothing of them is stored in Clew, so Clew has nothing to erase when the person leaves: Eneo's rules hold. Eneo's listing of Flows already holds the personal space and says what the person may run; what is new is that listing on the connector routes."
+   "text": "MINA VERKTYG, A PERSONAL ENTRANCE. The person's own tools are made and kept in Eneo, in their personal space there. Clew lists them for the one reader and draws each when it is opened: a row's name opens the tool, and its one button leaves Clew, which its mark says. Nothing of them is stored in Clew, so Clew has nothing to erase when the person leaves: Eneo's rules hold. Eneo's listing of Flows already holds the personal space and says what the person may run; what is new is that listing on the connector routes."
   },
   "t8": {
    "x": 0,
@@ -477,19 +477,19 @@
    "x": 0,
    "y": 16940,
    "w": 760,
-   "text": "A FILE IN THE CONVERSATION IS HANDED TO ENEO (the direction of 2026-12-02: Eneo makes and runs everything a model or a template touches, and Clew is where it is found). Clew's own assistant is about Clew's things and reads no file. Asked about a document it says so and offers an assistant of Eneo's, which answers beside the conversation with a box of its own, as another system's assistant already does (D125, D128), under Eneo's rules for models and documents. 'Lämna tillbaka' returns to Clew's assistant. New in Eneo: its draft for other systems takes a question and attached text, and no file."
+   "text": "A FILE IN THE CONVERSATION IS HANDED TO ENEO (the direction of 2026-12-02: Eneo makes and runs everything a model or a template touches, and Clew is where it is found). Clew's own assistant is about Clew's things and reads no file. Asked about a document it says so and offers an assistant of Eneo's, which answers beside the conversation with a box of its own, as another system's assistant already does (D125, D128), under Eneo's rules for models and documents. 'Tillbaka till Clew' returns to Clew's assistant, in the words of D125. The line under the pane's title says what the assistant is, whose, and that the conversation with it is kept in the person's history in Eneo. REDRAWN after a design review on 2026-12-02: the box stands inside the card with the card's own inset; the file is a row of its own over the bubble, with a mark, as the conversation's page draws what a question carries; the same question stands in both places; Clew's own turns are named Clew. NOT DRAWN: the step where the person chooses the assistant, and the pane where nothing fits beside the transcript (the conversation's page then gives the column to the assistant's exchange). New in Eneo: its draft for other systems takes a question and attached text, and no file."
   },
   "n34": {
    "x": 1680,
-   "y": 17340,
+   "y": 17260,
    "w": 760,
-   "text": "MAKING A TOOL OF IT IS ENEO'S TO OFFER. 'Gör till verktyg' is an action of Eneo's assistant, drawn here in its pane: a file to take in, the person's own words as instructions, text as the result, and nothing of the file or the answer. The tool is saved in the person's own space in Eneo and then shows under Mina verktyg (board 32). Eneo has no such action today: its authoring chat edits a Flow that exists. It is one of the seven things D164 asks of Eneo."
+   "text": "MAKING A TOOL OF IT IS ENEO'S TO OFFER. 'Gör till verktyg' is an action of Eneo's assistant, drawn here in its pane: a file to take in, the person's own words as instructions, text as the result, and nothing of the file or the answer. Since the review the draft is drawn as facts and not as running text, with the instructions as they will be saved, and 'Gör till verktyg' is off while a draft stands. The tool is saved in the person's own space in Eneo and then shows under Mina verktyg (board 32). Eneo has no such action today: its authoring chat edits a Flow that exists. It is one of the seven things D164 asks of Eneo."
   },
   "n35": {
    "x": 3360,
    "y": 16940,
    "w": 760,
-   "text": "CLEW'S ASSISTANT OPENS A TOOL THAT EXISTS. Asked for something a tool does, it says which tool and which entrance shows it, and opens it beside the conversation with the conversation's file filled in. The tool is built and run in Eneo; what stands here is Clew's drawing of it, from what Eneo's connector declares. The assistant does not run it: 'Granska' is the person's to press."
+   "text": "CLEW'S ASSISTANT OPENS A TOOL THAT EXISTS. Asked for something a tool does, it says which tool and which entrance shows it, and opens it beside the conversation with the conversation's file filled in. The tool is built and run in Eneo; what stands here is Clew's drawing of it, from what Eneo's connector declares. The assistant does not run it: 'Granska' is the person's to press. The tool stands in the same frame as an assistant beside a conversation does: a title with a line that says what it is and whose, the thing, and its buttons at the foot."
   }
  },
  "designSystems": []

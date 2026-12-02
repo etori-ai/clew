@@ -1,6 +1,8 @@
 // PROPOSED, after the direction of 2026-12-02: a person's own tools are made and kept in
 // Eneo, in the person's own space there. Clew shows them as a personal entrance, "Mina verktyg", with one reader, and
 // draws each tool when it is opened. Nothing of them is stored in Clew.
+// Redrawn after a design review on 2026-12-02: where the tools live is said once, under the title; a row's name opens
+// the tool and its one button says by its mark that it leaves Clew.
 import { Button, Card, HStack, Icon, Link, List, ListItem, Text, VStack } from '@clew/ui';
 import { ArrowTopRightOnSquareIcon } from '@heroicons/react/24/outline';
 import { PageFrame } from '../frame';
@@ -25,7 +27,7 @@ export default function Mina() {
       <PageFrame
         cards
         title="Mina verktyg"
-        meta="Bara du ser den här ingången."
+        meta="Bara du ser dem. De finns i ditt personliga utrymme i Eneo, kommunens AI-tjänst, och det är där du gör nya."
         actions={
           <HStack gap={2} vAlign="center" wrap="wrap">
             <Button
@@ -64,7 +66,7 @@ export default function Mina() {
                       size="sm"
                       variant="ghost"
                       label="Ändra i Eneo"
-                      aria-label={`Ändra ${tool.name} i Eneo`}
+                      aria-label={`Ändra i Eneo: ${tool.name}`}
                       icon={<Icon icon={ArrowTopRightOnSquareIcon} size="sm" />}
                       href="#"
                     />
@@ -73,10 +75,6 @@ export default function Mina() {
               ))}
             </List>
           </Card>
-          <Text type="supporting" color="secondary">
-            Dina egna verktyg finns i ditt personliga utrymme i Eneo. Du gör ett nytt där, eller från ett samtal med en
-            assistent.
-          </Text>
         </VStack>
       </PageFrame>
     </Shell>
