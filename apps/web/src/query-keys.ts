@@ -44,6 +44,8 @@ export const keys = {
   records: {
     actions: (read: string, input: string) => ['records', read, input, 'actions'] as const,
   },
+  /** The actions that stand by themselves, about nobody, which the reader may start (`GET /api/actions`). */
+  standaloneActions: ['actions', 'standalone'] as const,
   /**
    * The action dialog's reads (D112 item 10): what an action would write for exactly these rows and answers, and the
    * free times and the day for a meeting ask. Reads, never cached across an item's change (`version` is its `updatedAt`).

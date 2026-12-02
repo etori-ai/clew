@@ -2793,6 +2793,35 @@ export const RecordActionInputSchema = object({
 });
 export type RecordActionInput = Static<typeof RecordActionInputSchema>;
 /**
+ * A propose or an execute that stands by itself (the system design for entrances, section 3): about nobody, its required
+ * input filled entirely by its asks (`standsAlone` in `@clew/connectors`), listed for a person who may use it now
+ * (`Registry.standaloneActions`, `GET /api/actions`). An entrance places it as a card with its title and description;
+ * the action dialog draws it from `path`, whose asks are the capability's own, since nothing else fills them.
+ */
+export const StandaloneActionSchema = object({
+  capability: Type.String(),
+  connector: Type.String(),
+  source: Type.String(),
+  title: Type.String(),
+  description: Type.String(),
+  kind: Type.Union([Type.Literal('propose'), Type.Literal('execute')]),
+  /** The way to the decision (D112 item 10): every ask the capability declares, its effect, its description. */
+  path: ActionPathSchema,
+  own,
+});
+export type StandaloneAction = Static<typeof StandaloneActionSchema>;
+/** `GET /api/actions`: the actions that stand by themselves which the person may start now, by connector and name. */
+export const StandaloneActionsSchema = object({ actions: Type.Array(StandaloneActionSchema) });
+export type StandaloneActions = Static<typeof StandaloneActionsSchema>;
+/**
+ * `POST /api/actions`, `/api/actions/decide` and `/api/actions/effect`: start, decide or read "Det här händer" of an
+ * action that stands by itself, named as `StandaloneAction.capability`, with the person's answers to its asks. As for an
+ * action about an entity (`EntityActionInput`), `values` answers a propose's asks when it starts and an execute's when
+ * it is decided; nothing else, and nothing that names a person, a unit or a record.
+ */
+export const StandaloneActionInputSchema = EntityActionInputSchema;
+export type StandaloneActionInput = EntityActionInput;
+/**
  * What a competence type is (D108 item 2, D120 item 1). A closed list: a certificate, a competence and a skill are one
  * record, a holding, and the kind says which the type is.
  */

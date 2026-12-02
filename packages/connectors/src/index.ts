@@ -28,6 +28,7 @@ import type {
   AboutSubject,
   SystemMark,
   PanelViewSpec,
+  StandaloneAction,
   ThreadAction,
   ThreadItem,
   View,
@@ -71,16 +72,19 @@ import { Value } from 'typebox/value';
 import { connectorProblems } from './validation';
 export { schemaCompiler, type SchemaValidator } from './validation';
 import { namedInputs, type NamedInputs } from './named';
-import { pathOf, unfilledInput } from './asks';
+import { pathOf, standsAlone, unfilledInput } from './asks';
 export {
   answersOf,
   asksFor,
   givenBy,
   pathOf,
   pendingAsks,
+  standaloneProblem,
+  standsAlone,
   unfilledInput,
   type AskingCapability,
   type GivingAction,
+  type StandingCapability,
 } from './asks';
 export {
   MENU_DEFAULT_ICON,
@@ -2150,6 +2154,29 @@ export class Registry implements HoldingsReader {
             }
           : {}),
         ...(offered.has(capability.name) ? { assistant: true as const } : {}),
+      }));
+  }
+  /**
+   * The actions a person may start by themselves, about nobody (the system design for entrances, section 3): every
+   * propose and execute whose declaration passes `standsAlone` and which they may call, narrowed as `views` narrows the
+   * reads (its connector switched on and the person in its audience, the capability not switched off, its scope).
+   * Clew's own search connector is skipped, as in `aboutCapabilities`. Each carries what an entrance's card and the
+   * action dialog draw: its title and description, whose it is, and its path, every ask of its own. By connector, then
+   * name. A start (`POST /api/actions`) asks this again, so nothing outside it is started.
+   */
+  standaloneActions(actor: Actor): StandaloneAction[] {
+    return this.capabilitiesFor(actor)
+      .filter(({ connector, capability }) => connector.id !== SEARCH_CONNECTOR && standsAlone(capability))
+      .sort((a, b) => compare(a.connector.id, b.connector.id) || compare(a.capability.name, b.capability.name))
+      .map(({ connector, capability }) => ({
+        capability: capability.name,
+        connector: connector.id,
+        source: connector.source,
+        title: capability.title,
+        description: capability.description,
+        kind: capability.kind as StandaloneAction['kind'],
+        path: pathOf(capability, [])!,
+        ...(connector.kind === 'core' ? { own: true as const } : {}),
       }));
   }
   /**

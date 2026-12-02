@@ -121,6 +121,14 @@ export const recordActionsQuery = (read: string, input: Record<string, unknown>)
     retry: false,
   });
 /**
+ * The actions that stand by themselves, about nobody, which the reader may start now (the system design for entrances,
+ * section 3), each with what it asks: what an entrance's card opens the action dialog with.
+ */
+export const standaloneActionsQuery = queryOptions({
+  queryKey: keys.standaloneActions,
+  queryFn: () => api.actions.list(),
+});
+/**
  * Utvecklingssamtal (D96): the round, and action points. `null` means the person has no talks system (the capability is
  * refused, not offered): nothing to show and no error. Any other failure stays an error the page shows with Försök igen.
  * Not retried, as the staff and errand reads are not.

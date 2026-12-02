@@ -143,6 +143,8 @@ import type {
   EntitySection,
   RecordActions,
   RecordDraftRef,
+  StandaloneActionInput,
+  StandaloneActions,
   Subject,
 } from '@clew/contracts';
 import type {
@@ -375,6 +377,25 @@ export const api = {
       }),
     effect: (read: string, input: Record<string, unknown>, capability: string, values: AskValues) =>
       post<EffectPreview>(`/api/records/${encodeURIComponent(read)}/effect`, { input, capability, values }),
+  },
+  /**
+   * Actions that stand by themselves, about nobody (the system design for entrances, section 3): `list` the ones the
+   * reader may start, each with what it asks; `start` makes a propose's card with its answers (an execute's card waits
+   * for the decision); `decide` makes an execute's card with the human decision in it, from the action dialog's last
+   * button; `effect` reads "Det här händer" before anything exists. One the reader may not start answers 404, as an
+   * unknown address.
+   */
+  actions: {
+    list: () => call<StandaloneActions>('/api/actions'),
+    start: (capability: string, values?: AskValues) =>
+      post<EntityActionStarted>('/api/actions', {
+        capability,
+        ...(values ? { values } : {}),
+      } satisfies StandaloneActionInput),
+    decide: (capability: string, values: AskValues) =>
+      post<EntityActionStarted>('/api/actions/decide', { capability, values } satisfies StandaloneActionInput),
+    effect: (capability: string, values: AskValues) =>
+      post<EffectPreview>('/api/actions/effect', { capability, values } satisfies StandaloneActionInput),
   },
   /**
    * Utvecklingssamtal (D96 items 7 to 9): the two composites of Clew's core connector and the built-in module's writes.

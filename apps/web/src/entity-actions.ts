@@ -9,6 +9,7 @@ import type {
   EntityKind,
   RecordAction,
   RecordDraftRef,
+  StandaloneAction,
 } from '@clew/contracts';
 import { sessionFetch, type MoreMenu } from '@clew/ui';
 import { api } from './api';
@@ -29,8 +30,12 @@ type MenuOption = ComponentProps<typeof MoreMenu>['items'][number];
 export type ActionSubject =
   | { kind?: EntityKind; key: string; name: string }
   | { kind: 'record'; read: string; input: Record<string, unknown>; name: string };
-/** An action about an entity (D97) or about a record (D137): both run the one way, through the action dialog. */
-export type SubjectAction = EntityAction | RecordAction;
+/**
+ * An action about an entity (D97), about a record (D137) or about nobody, standing by itself (the system design for
+ * entrances, section 3): all run the one way, through the action dialog. One about nobody is started with no subject
+ * (`null`).
+ */
+export type SubjectAction = EntityAction | RecordAction | StandaloneAction;
 /** The subject as caches and the dialog key it: an entity's kind and key, or `record` and the record's read and input. */
 export const subjectKey = (subject: ActionSubject): { kind: EntityKind | 'record'; key: string } =>
   subject.kind === 'record'
@@ -68,8 +73,12 @@ export function actionMenuItems<A extends Pick<SubjectAction, 'source' | 'capabi
  * fill its own dialog and never another row's, while a dialog closed and opened again from the same row or button keeps
  * what was typed. A start without answers (a person's page, Personal's row menu) is keyed as it always was.
  */
-export function askDraftKey(action: Pick<SubjectAction, 'capability'>, subject: ActionSubject, preset?: AskValues) {
-  const { kind, key } = subjectKey(subject);
+export function askDraftKey(
+  action: Pick<SubjectAction, 'capability'>,
+  subject: ActionSubject | null,
+  preset?: AskValues,
+) {
+  const { kind, key } = subject ? subjectKey(subject) : NOBODY;
   const base = `${kind}:${key}:${action.capability}`;
   const answers = preset ? Object.entries(preset).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)) : [];
   return answers.length ? `${base}?${JSON.stringify(answers)}` : base;
@@ -81,10 +90,16 @@ export const withPreset = (
   preset: AskValues | undefined,
 ): Readonly<Record<string, AskValues>> => (preset && !drafts[key] ? { ...drafts, [key]: preset } : drafts);
 
-/** Starting an action about an entity or a record; a source's refusal is said in the action dialog, never by the page (D126 item 7). */
+/** What an action about nobody is keyed by where a subject's kind and key would stand: the caches and the drafts. */
+const NOBODY = { kind: 'nobody', key: '' } as const;
+/**
+ * Starting an action about an entity, a record or nobody; a source's refusal is said in the action dialog, never by the
+ * page (D126 item 7).
+ */
 export interface EntityActionStart {
   /**
-   * Open the action dialog of `action` about `subject`. `values` are answers it starts from (a plan's item tied to the
+   * Open the action dialog of `action` about `subject`, or about nobody when `subject` is `null` (an action that stands
+   * by itself, `useStandaloneAction`). `values` are answers it starts from (a plan's item tied to the
    * action with them, D124; an assistant's filled-in action, D138 item 8): prefilled and still the person's to change,
    * never sent before the dialog's last button. `startAt` is the step it opens at ("Granska och skicka": `effect`).
    * `from`: the assistant's draft about a record the dialog is opened from (D137), named to the server with what the
@@ -92,7 +107,7 @@ export interface EntityActionStart {
    */
   start: (
     action: SubjectAction,
-    subject: ActionSubject,
+    subject: ActionSubject | null,
     values?: AskValues,
     startAt?: ActionStep,
     from?: RecordDraftRef,
@@ -138,9 +153,15 @@ const entityDecide = (kind: EntityKind, key: string, capability: string, values:
 /**
  * The three routes an action's dialog reaches for its subject: "Det här händer", an execute's decision and a propose's
  * start. For a record (D137) they name it by its read and input, where an entity's are named by its kind and key, and a
- * decision or a start names the assistant's draft it was sent from (`from`).
+ * decision or a start names the assistant's draft it was sent from (`from`). An action about nobody names only itself.
  */
-function routesOf(subject: ActionSubject, capability: string, from?: RecordDraftRef) {
+function routesOf(subject: ActionSubject | null, capability: string, from?: RecordDraftRef) {
+  if (!subject)
+    return {
+      effect: (values: AskValues) => api.actions.effect(capability, values),
+      decide: (values: AskValues) => api.actions.decide(capability, values),
+      start: (values: AskValues) => api.actions.start(capability, values),
+    };
   if (subject.kind === 'record') {
     const { read, input } = subject;
     return {
@@ -166,7 +187,8 @@ function routesOf(subject: ActionSubject, capability: string, from?: RecordDraft
 export const lastButton = (action: Pick<SubjectAction, 'kind'>): 'drafts' | 'decided' =>
   action.kind === 'execute' ? 'decided' : 'drafts';
 /**
- * Starting an action about an entity (D97, D8) or a record (D137): every one opens the action dialog first, and nothing
+ * Starting an action about an entity (D97, D8), a record (D137) or nobody (an action that stands by itself, the system
+ * design for entrances, section 3): every one opens the action dialog first, and nothing
  * is created before its last button (D126 item 7, the critique of 2026-11-14), so cancelling it leaves no trace. The
  * dialog asks what the action asks and says what will happen: an execute's own effect read, else the capability's
  * description. The last button sends it without the model: a propose drafts the work item the person then decides on,
@@ -186,7 +208,7 @@ export function useEntityAction(): EntityActionStart {
   // The dialog, and what the person typed while the page stays (`askDraftKey`), so a closed and reopened dialog keeps it.
   const [asking, setAsking] = useState<{
     action: SubjectAction;
-    subject: ActionSubject;
+    subject: ActionSubject | null;
     draft: string;
     open: boolean;
     startAt?: ActionStep;
@@ -196,7 +218,7 @@ export function useEntityAction(): EntityActionStart {
   const run = useCallback(
     (
       action: SubjectAction,
-      subject: ActionSubject,
+      subject: ActionSubject | null,
       values?: AskValues,
       startAt?: ActionStep,
       from?: RecordDraftRef,
@@ -216,7 +238,7 @@ export function useEntityAction(): EntityActionStart {
     const routes = routesOf(subject, action.capability, from);
     const started = await start(
       () => (lastButton(action) === 'decided' ? routes.decide(values) : routes.start(values)),
-      subjectKey(subject),
+      subject ? subjectKey(subject) : NOBODY,
     );
     if (!started) return null;
     if ('error' in started) {
@@ -225,7 +247,7 @@ export function useEntityAction(): EntityActionStart {
       return started.error;
     }
     // The record's page, drawn again on the way back, reads the record again: the write may still be on its way now.
-    if (subject.kind === 'record')
+    if (subject?.kind === 'record')
       void client.invalidateQueries({ queryKey: keys.viewRead(subject.read), refetchType: 'none' });
     // The conversation the draft stands in is read again: it says the draft was sent, and offers no second send.
     if (from) void client.invalidateQueries({ queryKey: keys.thread(from.conversationId) });
@@ -238,7 +260,7 @@ export function useEntityAction(): EntityActionStart {
     ? createElement(ActionDialog, {
         target: {
           kind: 'entity',
-          entity: { ...subjectKey(asking.subject), name: asking.subject.name },
+          ...(asking.subject ? { entity: { ...subjectKey(asking.subject), name: asking.subject.name } } : {}),
           action: asking.action,
           readEffect: routesOf(asking.subject, asking.action.capability).effect,
         },
