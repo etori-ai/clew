@@ -4,7 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import { isSnoozed, type SessionUser, type Thread } from '@clew/contracts';
 import { Button, EmptyState, HStack, Heading, Text, VStack, useMediaQuery } from '@clew/ui';
 import { ApiError } from '../api';
-import { areasQuery, threadQuery, threadsQuery } from '../queries';
+import { areasQuery, entrancesQuery, threadQuery, threadsQuery } from '../queries';
+import { entranceOf, entranceOrigin } from '../entrance-address';
 import { errorMessage } from '../query-policy';
 import { usePageTitle } from '../page-title';
 import { insideClew, originOf, toolOf } from '../person-address';
@@ -56,20 +57,26 @@ export function ItemPage({ user, admin }: { user: SessionUser; admin: boolean })
   const listFailed = listQ.isError && !listQ.data;
   const oneFailed = oneQ.isError && !missing;
   const failed = listFailed || oneFailed;
-  const origin = originOf(from, useQuery(areasQuery).data?.menu);
+  // An audience entrance is named by its name (D165): read only when the item was opened from one.
+  const entrances = useQuery({ ...entrancesQuery, enabled: !!entranceOf(from) }).data;
+  const origin = originOf(from, useQuery(areasQuery).data?.menu) ?? entranceOrigin(from, entrances);
   // The way back names the place it leads to: a page Clew cannot name is "Tillbaka", never Att göra's name on it.
   const back = origin ?? (from ? { label: 'Tillbaka', href: from } : { label: 'Att göra', href: todoHref({}) });
   // The rail marks the place the item was opened from; without one, Att göra.
   const tool = toolOf(from);
+  // An audience entrance is a row under Verktyg, as a tool is (D165 item 8).
+  const entrance = entranceOf(from);
   const current: NavCurrent = from?.startsWith('/staff')
     ? { surface: 'staff' }
     : from?.startsWith('/calendar')
       ? { surface: 'calendar' }
       : tool
         ? { surface: 'verktyg', view: tool }
-        : from === '/' || from?.startsWith('/?') || from?.startsWith('/conversations')
-          ? { surface: 'start' }
-          : { surface: 'todo' };
+        : entrance
+          ? { surface: 'verktyg', view: null, entrance }
+          : from === '/' || from?.startsWith('/?') || from?.startsWith('/conversations')
+            ? { surface: 'start' }
+            : { surface: 'todo' };
   const nav = useNav({ current, admin, manager: user.role === 'manager' });
   usePageTitle(thread ? thread.title : missing ? 'Ärendet finns inte' : failed ? FAILED_TITLE : null);
   // Sent away by its own button, the item has nothing more to show here: back to where the person came from.

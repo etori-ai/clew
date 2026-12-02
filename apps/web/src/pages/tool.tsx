@@ -4,7 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import type { SessionUser, ViewRef } from '@clew/contracts';
 import type { PanelViewSpec } from '@clew/contracts';
 import { Button, EmptyState, Heading, HStack, Skeleton, StatusNotice, Text, VStack, useMediaQuery } from '@clew/ui';
-import { areasQuery, entityDetailQuery, recordActionsQuery } from '../queries';
+import { areasQuery, entityDetailQuery, entrancesQuery, recordActionsQuery } from '../queries';
+import { entranceOf, entranceOrigin } from '../entrance-address';
 import { mobileQuery } from '../media';
 import { EntityActions } from '../components/people/entity-sections';
 import { errorMessage, refused } from '../query-policy';
@@ -77,6 +78,9 @@ function placeOf(from: string | null): NavCurrent {
   if (from?.startsWith('/calendar')) return { surface: 'calendar' };
   if (from?.startsWith('/competence')) return { surface: 'competence' };
   if (tool) return { surface: 'verktyg', view: tool };
+  // An audience entrance is a row under Verktyg, as a tool is (D165 item 8).
+  const entrance = entranceOf(from);
+  if (entrance) return { surface: 'verktyg', view: null, entrance };
   if (from?.startsWith('/todo') || from?.startsWith('/items/')) return { surface: 'todo' };
   if (from === '/' || from?.startsWith('/?')) return { surface: 'start' };
   const conversation = from ? /^\/conversations\/([^/?]+)/.exec(from)?.[1] : undefined;
@@ -148,8 +152,11 @@ export function ToolPage({ user, admin = false }: { user: SessionUser; admin?: b
   const missing = unlisted || (!!main.failed && refused(main.failed));
   const ready = areasQ.data !== undefined && !missing;
   const from = insideClew(search.get('from'));
+  // An audience entrance is named by its name (D165): read only when the page was opened from one.
+  const entrances = useQuery({ ...entrancesQuery, enabled: !!entranceOf(from) }).data;
   const back = from
-    ? (originOf(from, menu) ?? {
+    ? (originOf(from, menu) ??
+      entranceOrigin(from, entrances) ?? {
         // A read's page that is no tool in the menu is named by the read's own title; nothing Clew can name, "Tillbaka".
         label: views?.find(v => v.capability === toolOf(from))?.title ?? 'Tillbaka',
         href: from,

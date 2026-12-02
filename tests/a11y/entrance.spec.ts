@@ -1,0 +1,447 @@
+import type { Locator, Page } from '@playwright/test';
+import {
+  SITE,
+  announcements,
+  desktop,
+  expect,
+  expectNoAxeViolations,
+  focused,
+  narrow,
+  open,
+  openTools,
+  pagesNav,
+  phone,
+  reflowProblems,
+  tabTo,
+  test,
+  type MockApi,
+} from './support';
+import { hrAssistant } from './data';
+import {
+  EntranceMock,
+  GUIDE_ASSISTANT,
+  HR_ASSISTANT,
+  MANAGERS_PATH,
+  NEW_MANAGER_VIEW,
+  ORDER,
+  REPORT,
+} from './entrances';
+
+/**
+ * An audience entrance as its reader meets it (D165 items 2, 5 and 8; canvas boards 10, 11 and 13, and 18 and 19 for
+ * the managers' entrance, whose assumed content the mock holds): `/entrances/<slug>`, a board as Start is. The name and
+ * its line, "Visa som" with the view that opens first for the reader chosen and the chosen view in the address, the
+ * view's sections under their headings, and an item per card: a key figure read after the page's first answer, one
+ * request per figure, a view that opens on its page with the entrance at the same view as its way back, a link out, an
+ * action that opens the action dialog, and another system's assistant whose card comes when the assistants answer.
+ * An address the reader may not read is the page's own "finns inte". Axe, keyboard and reflow at 320 px.
+ */
+const main = (page: Page) => page.getByRole('main');
+const views = (page: Page) => page.getByRole('radiogroup', { name: 'Visa som' });
+const dialogOf = (page: Page, name: string) => page.getByRole('dialog', { name });
+/** A card's own target, by its name: the link or the button Astryx's clickable card holds. */
+const card = (page: Page, role: 'link' | 'button', name: string) => main(page).getByRole(role, { name, exact: true });
+const sectionHeadings = (page: Page) => main(page).getByRole('heading', { level: 2 });
+/** The managers' entrance, given to the reader. */
+const given = (api: MockApi) => (api.entrances = new EntranceMock());
+/** Opens a card's dialog as a keyboard does: its button takes the focus, and Enter presses it. */
+async function pressCard(button: Locator) {
+  await button.focus();
+  await button.press('Enter');
+}
+
+test.describe('an audience entrance', () => {
+  test.use({ viewport: desktop });
+
+  test('the managers’ entrance: its name and line, the view that opens first, its sections and cards, the figures one read each, and no axe violations', async ({
+    page,
+    api,
+  }) => {
+    const entrances = given(api);
+    await open(page, MANAGERS_PATH);
+    await expect(page.getByRole('heading', { level: 1, name: 'Chef', exact: true })).toBeVisible();
+    await expect(page).toHaveTitle(`Chef · ${SITE}`);
+    await expect(
+      main(page).getByText('Läget på din enhet, verktyg och vägledning i ditt uppdrag som chef.'),
+    ).toBeVisible();
+    // "Visa som" on the title's line, with the view that opens first for the reader chosen.
+    await expect(views(page).getByRole('radio')).toHaveCount(2);
+    await expect(views(page).getByRole('radio', { name: 'Chef', exact: true })).toBeChecked();
+    await expect(views(page).getByRole('radio', { name: 'Ny som chef' })).not.toBeChecked();
+    const [title, control] = [
+      (await page.getByRole('heading', { level: 1, name: 'Chef', exact: true }).boundingBox())!,
+      (await views(page).boundingBox())!,
+    ];
+    expect(control.x).toBeGreaterThan(title.x + title.width);
+    // The sections in order, each a heading with the editor's line. The section that holds only an assistant the
+    // reader may not ask, and the figure whose system answers none, are not drawn: nothing stands in their place.
+    await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Vägledning']);
+    await expect(main(page).getByText('Skönsmons skola, 34 medarbetare.')).toBeVisible();
+    await expect(main(page).getByText('Bemanning')).toHaveCount(0);
+    await expect(main(page).getByText('Fråga om ditt uppdrag')).toHaveCount(0);
+    // The figures as Hem's tiles: a value with its status in words, the way to the view it counts where there is one.
+    await expect(card(page, 'link', 'Sjukfrånvaro 6,2 %, Bevaka')).toHaveAttribute(
+      'href',
+      `/tools/qlik.sickLeaveByUnit?title=Sjukfr%C3%A5nvaro+per+enhet&from=${encodeURIComponent('/entrances/chef?view=chef')}`,
+    );
+    await expect(
+      main(page).getByRole('group', { name: 'Utfall mot budget 98 %, Lugnt, Ingen tillgänglig detaljvy' }),
+    ).toBeVisible();
+    await expect(card(page, 'link', 'Öppna tillbud 2')).toBeVisible();
+    // One request per figure, after the entrance's own answer.
+    await expect
+      .poll(() => entrances.reads.filter(r => r.includes('/figures/')).sort())
+      .toEqual([
+        '/entrances/chef/figures/budget',
+        '/entrances/chef/figures/sjukfranvaro',
+        '/entrances/chef/figures/tillbud',
+        '/entrances/chef/figures/vikarier',
+      ]);
+    expect(entrances.reads.indexOf('/entrances/chef')).toBeLessThan(
+      entrances.reads.findIndex(r => r.includes('/figures/')),
+    );
+    // A card says what it leads to and where it is from, and its name is its target.
+    await expect(card(page, 'link', 'Telefonbok')).toHaveAttribute(
+      'href',
+      `/tools/phonebook.directory?title=Telefonbok&from=${encodeURIComponent('/entrances/chef?view=chef')}`,
+    );
+    await expect(main(page).getByText('Verktyg · Telefonboken')).toBeVisible();
+    await expect(main(page).getByText('Kollegor, enheter och kontaktvägar.')).toBeVisible();
+    await expect(card(page, 'button', ORDER.title)).toBeVisible();
+    await expect(main(page).getByText('Verktyg · IT-tjänster')).toBeVisible();
+    await expect(card(page, 'button', 'HR-assistenten')).toBeVisible();
+    await expect(main(page).getByText('Assistent · Kunskapsbanken')).toBeVisible();
+    const out = card(page, 'link', 'Ny som chef (öppnas i ny flik)');
+    await expect(out).toHaveAttribute('href', 'https://kompetens.example.se/ny-som-chef');
+    await expect(out).toHaveAttribute('target', '_blank');
+    await expect(main(page).getByText('Länk · kompetens.example.se')).toBeVisible();
+    // The menu under Verktyg is unchanged (D165 item 8), and nothing is marked in the row.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(desktop.width);
+    await expectNoAxeViolations(page);
+  });
+
+  test('keyboard: one stop for the views, then Fråga AI, then the figures and the cards in their order; an arrow chooses the other view, which is said, kept in the address and on a reload', async ({
+    page,
+    api,
+  }) => {
+    given(api);
+    await open(page, MANAGERS_PATH);
+    const chosen = views(page).getByRole('radio', { name: 'Chef', exact: true });
+    await tabTo(page, chosen);
+    const stops: string[] = [];
+    for (let i = 0; i < 8; i++) {
+      await page.keyboard.press('Tab');
+      stops.push((await focused(page)).text);
+    }
+    expect(stops).toEqual([
+      'Fråga AI',
+      'Sjukfrånvaro 6,2 %, Bevaka',
+      'Öppna tillbud 2',
+      'Telefonbok',
+      ORDER.title,
+      'HR-assistenten',
+      REPORT.title,
+      'Ny som chef (öppnas i ny flik)',
+    ]);
+    // Back to the views; the arrow chooses the next one in place, and the focus stays on the control.
+    await chosen.focus();
+    await page.keyboard.press('ArrowRight');
+    const next = views(page).getByRole('radio', { name: 'Ny som chef' });
+    await expect(next).toBeChecked();
+    await expect(next).toBeFocused();
+    await expect(page).toHaveURL(`${MANAGERS_PATH}?view=${NEW_MANAGER_VIEW}`);
+    await expect(sectionHeadings(page)).toHaveText(['Din första tid']);
+    await expect.poll(() => announcements(page)).toContainEqual(expect.stringContaining('Visar vyn Ny som chef.'));
+    await expectNoAxeViolations(page);
+    // The choice replaced the address, so a reload shows the same view, and one step back leaves the entrance.
+    await page.reload();
+    await expect(views(page).getByRole('radio', { name: 'Ny som chef' })).toBeChecked();
+    await expect(sectionHeadings(page)).toHaveText(['Din första tid']);
+  });
+
+  test('the way back from a view’s page leads to the same view of the entrance, named by it, with the focus on the card', async ({
+    page,
+    api,
+  }) => {
+    given(api);
+    await open(page, `${MANAGERS_PATH}?view=${NEW_MANAGER_VIEW}`);
+    const telefonbok = card(page, 'link', 'Telefonbok');
+    await telefonbok.focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(
+      `/tools/phonebook.directory?title=Telefonbok&from=${encodeURIComponent(`/entrances/chef?view=${NEW_MANAGER_VIEW}`)}`,
+    );
+    await expect(page.getByRole('heading', { level: 1, name: 'Telefonbok' })).toBeVisible();
+    const back = main(page).getByRole('link', { name: 'Chef', exact: true });
+    await expect(back).toHaveAttribute('href', `/entrances/chef?view=${NEW_MANAGER_VIEW}`);
+    await back.click();
+    await expect(page).toHaveURL(`${MANAGERS_PATH}?view=${NEW_MANAGER_VIEW}`);
+    await expect(views(page).getByRole('radio', { name: 'Ny som chef' })).toBeChecked();
+    await expect(card(page, 'link', 'Telefonbok')).toBeFocused();
+    // Back from the view's page by the browser does the same.
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { level: 1, name: 'Telefonbok' })).toBeVisible();
+    await page.goBack();
+    await expect(views(page).getByRole('radio', { name: 'Ny som chef' })).toBeChecked();
+    await expect(card(page, 'link', 'Telefonbok')).toBeFocused();
+  });
+
+  test('a figure whose system fails costs its own tile: it says the system does not answer, and the rest of the page stands', async ({
+    page,
+    api,
+  }) => {
+    const entrances = given(api);
+    entrances.figures.budget = 'fails';
+    entrances.figures.sjukfranvaro = {
+      label: 'Sjukfrånvaro',
+      tone: 'none',
+      unavailable: true,
+      observedAt: '2026-11-04T08:00:00.000Z',
+    };
+    await open(page, MANAGERS_PATH);
+    const budget = main(page).getByRole('group', { name: 'Budget: Ekonomisystemet svarar inte' });
+    await expect(budget).toBeVisible();
+    await expect(budget.getByText('Svarar inte', { exact: true })).toBeVisible();
+    await expect(budget.getByText('Värdet kan inte visas just nu.')).toBeVisible();
+    const sick = main(page).getByRole('group', { name: 'Sjukfrånvaro: Beslutsstödet svarar inte' });
+    await expect(sick.getByText('Senast läst 09:00')).toBeVisible();
+    // The figure that answered, and every card, are as they were.
+    await expect(card(page, 'link', 'Öppna tillbud 2')).toBeVisible();
+    await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Vägledning']);
+    await expect(card(page, 'link', 'Telefonbok')).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expectNoAxeViolations(page);
+  });
+
+  test('an assistant’s card comes when the assistants answer, in its place, without a placeholder before it and without moving the focus', async ({
+    page,
+    api,
+  }) => {
+    const entrances = given(api);
+    api.handoverAssistants = [hrAssistant];
+    entrances.assistants = [HR_ASSISTANT, GUIDE_ASSISTANT];
+    const release = entrances.holdAssistants();
+    // Not `open`: the held answer keeps the network busy.
+    await page.goto(MANAGERS_PATH);
+    await expect(card(page, 'button', REPORT.title)).toBeVisible();
+    // Before the answer: the other cards, and nothing that promises an assistant.
+    await expect(card(page, 'button', 'HR-assistenten')).toHaveCount(0);
+    await expect(main(page).getByText('Fråga om ditt uppdrag')).toHaveCount(0);
+    const verktyg = main(page).getByRole('region', { name: 'Verktyg' });
+    await expect(verktyg.getByRole('button')).toHaveCount(2);
+    const report = card(page, 'button', REPORT.title);
+    await report.focus();
+    release();
+    await expect(card(page, 'button', 'HR-assistenten')).toBeVisible();
+    // In its order among the section's items, and its own section with it; the focus stayed where it was.
+    const names = await verktyg
+      .locator('a[aria-label], button[aria-label]')
+      .evaluateAll(els => els.map(el => el.getAttribute('aria-label')));
+    expect(names).toEqual(['Telefonbok', ORDER.title, 'HR-assistenten', REPORT.title]);
+    await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Fråga om ditt uppdrag', 'Vägledning']);
+    await expect(report).toBeFocused();
+    await expectNoAxeViolations(page);
+    // The card opens a new conversation with that assistant beside it, its own box with the focus; nothing is sent.
+    await pressCard(card(page, 'button', 'HR-assistenten'));
+    await expect(page).toHaveURL(/\/conversations\/new\?assistant=kunskap%3Ahr$/);
+    await expect(page.getByRole('textbox', { name: 'Skriv till HR-assistenten i Kunskapsbanken' })).toBeFocused();
+    expect(api.asked).toHaveLength(0);
+  });
+
+  test('from the menu to the entrance: Verktyg lists it under Ingångar, its page opens, and a view opened from it keeps it named as where the person is', async ({
+    page,
+    api,
+  }) => {
+    given(api);
+    await open(page, '/');
+    const menu = await openTools(page);
+    await menu.getByRole('group', { name: 'Ingångar' }).getByRole('menuitem', { name: 'Chef' }).click();
+    await expect(page).toHaveURL(MANAGERS_PATH);
+    await expect(page.getByRole('heading', { level: 1, name: 'Chef', exact: true })).toBeVisible();
+    const button = pagesNav(page).getByRole('button', { name: 'Chef', exact: true });
+    await expect(button).toBeVisible();
+    // A view's page opened from the entrance stands on it, as one opened from a tool stands on the tool.
+    const telefonbok = card(page, 'link', 'Telefonbok');
+    await telefonbok.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { level: 1, name: 'Telefonbok' })).toBeVisible();
+    await expect(button).toBeVisible();
+    await expectNoAxeViolations(page);
+  });
+
+  test('an address the reader may not read is the page’s own “finns inte”, which tells nothing of an entrance', async ({
+    page,
+    api,
+  }) => {
+    given(api);
+    await open(page, '/entrances/kommunikation');
+    await expect(page.getByRole('heading', { level: 1, name: 'Ingången finns inte' })).toBeVisible();
+    await expect(page).toHaveTitle(`Ingången finns inte · ${SITE}`);
+    await expect(
+      main(page).getByText('Det finns ingen ingång med den adressen som du kan läsa, eller så har adressen ändrats.'),
+    ).toBeVisible();
+    await expect(main(page).getByRole('link', { name: 'Till startsidan' })).toHaveAttribute('href', '/');
+    await expect(views(page)).toHaveCount(0);
+    await expectNoAxeViolations(page);
+  });
+});
+
+test.describe('an action on an entrance, about nobody', () => {
+  test.use({ viewport: desktop });
+
+  test('its card opens the action dialog: the action’s title, its system alone under it, the required asks marked; Esc and Avbryt send nothing and give the focus back to the card', async ({
+    page,
+    api,
+  }) => {
+    const entrances = given(api);
+    await open(page, MANAGERS_PATH);
+    const button = card(page, 'button', ORDER.title);
+    await pressCard(button);
+    const dialog = dialogOf(page, ORDER.title);
+    await expect(dialog).toBeVisible();
+    // About nobody: the line under the title is the system's name alone.
+    await expect(dialog.getByText('IT-tjänster', { exact: true })).toBeVisible();
+    await expect(dialog.getByText(/IT-tjänster ·/)).toHaveCount(0);
+    await expect(dialog.getByRole('textbox', { name: /^Den nya medarbetarens namn/ })).toHaveAttribute(
+      'aria-required',
+      'true',
+    );
+    await expect(dialog.getByRole('radiogroup', { name: /^Utrustning/ })).toHaveAttribute('aria-required', 'true');
+    await expect(dialog.getByRole('textbox', { name: /^Meddelande till IT/ })).not.toHaveAttribute(
+      'aria-required',
+      'true',
+    );
+    await expect(page).toHaveURL(MANAGERS_PATH);
+    await expectNoAxeViolations(page);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(button).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Avbryt' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(button).toBeFocused();
+    // Nothing was read or sent, and the page stayed.
+    expect(entrances.effects).toEqual([]);
+    expect(entrances.decided).toEqual([]);
+    expect(entrances.started).toEqual([]);
+    await expect(page).toHaveURL(MANAGERS_PATH);
+  });
+
+  test('an execute: Nästa takes the focus to what happens, a refusal lands on its field, and the last button decides and opens the work item with the entrance as its way back', async ({
+    page,
+    api,
+  }) => {
+    const entrances = given(api);
+    await open(page, MANAGERS_PATH);
+    await pressCard(card(page, 'button', ORDER.title));
+    const dialog = dialogOf(page, ORDER.title);
+    const name = dialog.getByRole('textbox', { name: /^Den nya medarbetarens namn/ });
+    await name.fill('Lina Berg');
+    await dialog.getByRole('radio', { name: 'Bärbar dator och telefon' }).check();
+    await dialog.getByRole('button', { name: 'Nästa' }).click();
+    await expect(dialog.getByRole('heading', { name: `När du trycker ${ORDER.title}` })).toBeFocused();
+    await expect(dialog.getByRole('list', { name: 'Det här händer' })).toContainText(
+      'En beställning läggs i IT-tjänster',
+    );
+    await expect(dialog.getByRole('list', { name: 'Det här händer' })).toContainText(
+      'Lina Berg, Bärbar dator och telefon',
+    );
+    expect(entrances.effects).toEqual([{ capability: ORDER.capability, values: { name: 'Lina Berg', kit: 'laptop' } }]);
+    expect(entrances.decided).toEqual([]);
+    await expectNoAxeViolations(page);
+    // A refusal that names a field is placed on it, with the focus there.
+    const refusal = 'Den nya medarbetarens namn: det finns redan en beställning för Lina Berg.';
+    entrances.refusal = refusal;
+    await dialog.getByRole('button', { name: ORDER.title, exact: true }).click();
+    await expect.poll(() => entrances.decided.length).toBe(1);
+    await expect(name).toBeFocused();
+    await expect(dialog.getByText(refusal).first()).toBeVisible();
+    await expectNoAxeViolations(page);
+    // Again: the last button decides, and the work item opens on its page with the entrance as the way back.
+    await name.fill('Lina Bergström');
+    await dialog.getByRole('button', { name: 'Nästa' }).click();
+    await dialog.getByRole('button', { name: ORDER.title, exact: true }).click();
+    await expect(dialog).toBeHidden();
+    expect(entrances.decided.at(-1)).toEqual({
+      capability: ORDER.capability,
+      values: { name: 'Lina Bergström', kit: 'laptop' },
+    });
+    expect(entrances.started).toEqual([]);
+    await expect(page).toHaveURL(`/items/action-servicedesk-newcomer-2?from=${encodeURIComponent(MANAGERS_PATH)}`);
+    await expect(page.getByRole('heading', { level: 1, name: ORDER.title })).toBeVisible();
+    await expect(main(page).getByRole('link', { name: 'Chef', exact: true })).toHaveAttribute('href', MANAGERS_PATH);
+  });
+
+  test('a propose: what it asks, then its description as what happens, and its last button starts its work item', async ({
+    page,
+    api,
+  }) => {
+    const entrances = given(api);
+    await open(page, `${MANAGERS_PATH}?view=chef`);
+    await pressCard(card(page, 'button', REPORT.title));
+    const dialog = dialogOf(page, REPORT.title);
+    await expect(dialog.getByText('Avvikelsesystemet', { exact: true })).toBeVisible();
+    // Nästa with the required answer missing says so on its field.
+    await dialog.getByRole('button', { name: 'Nästa' }).click();
+    const what = dialog.getByRole('textbox', { name: /^Vad hände/ });
+    await expect(what).toBeFocused();
+    await what.fill('En elev halkade i trappan.');
+    await dialog.getByRole('button', { name: 'Nästa' }).click();
+    await expect(dialog.getByRole('heading', { name: `När du trycker ${REPORT.title}` })).toBeFocused();
+    await expect(dialog.getByRole('list', { name: 'Det här händer' })).toContainText(REPORT.description);
+    await dialog.getByRole('button', { name: REPORT.title, exact: true }).click();
+    await expect(dialog).toBeHidden();
+    expect(entrances.started).toEqual([
+      { capability: REPORT.capability, values: { what: 'En elev halkade i trappan.' } },
+    ]);
+    expect(entrances.decided).toEqual([]);
+    await expect(page).toHaveURL(
+      `/items/action-incidents-reportNearMiss-1?from=${encodeURIComponent(`${MANAGERS_PATH}?view=chef`)}`,
+    );
+    await expect(page.getByRole('heading', { level: 1, name: REPORT.title })).toBeVisible();
+  });
+});
+
+test.describe('an audience entrance on a narrow screen', () => {
+  test('on a phone the view control stands under the title at the column’s width, and the cards are one column', async ({
+    page,
+    api,
+  }) => {
+    given(api);
+    await page.setViewportSize(phone);
+    await open(page, MANAGERS_PATH);
+    const title = (await page.getByRole('heading', { level: 1, name: 'Chef', exact: true }).boundingBox())!;
+    const control = (await views(page).boundingBox())!;
+    expect(control.y).toBeGreaterThan(title.y + title.height);
+    const [a, b] = [
+      (await main(page).getByText('Verktyg · Telefonboken').boundingBox())!,
+      (await main(page).getByText('Verktyg · IT-tjänster').boundingBox())!,
+    ];
+    expect(b.y).toBeGreaterThan(a.y);
+    expect(Math.abs(b.x - a.x)).toBeLessThan(2);
+    expect(await reflowProblems(page)).toEqual([]);
+    await expectNoAxeViolations(page);
+  });
+
+  test('reflows at 320 px with nothing cut, the figures one under the other', async ({ page, api }) => {
+    given(api);
+    await page.setViewportSize(narrow);
+    await open(page, MANAGERS_PATH);
+    await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Vägledning']);
+    expect(await reflowProblems(page)).toEqual([]);
+    const [sick, budget] = [
+      (await card(page, 'link', 'Sjukfrånvaro 6,2 %, Bevaka').locator('..').boundingBox())!,
+      (await main(page)
+        .getByRole('group', { name: /^Utfall mot budget/ })
+        .boundingBox())!,
+    ];
+    expect(budget.y).toBeGreaterThan(sick.y);
+    await expectNoAxeViolations(page);
+    // A click, whose choice the router draws in a transition: the state is read once it has been drawn.
+    await views(page).getByRole('radio', { name: 'Ny som chef' }).click();
+    await expect(views(page).getByRole('radio', { name: 'Ny som chef' })).toBeChecked();
+    await expect(sectionHeadings(page)).toHaveText(['Din första tid']);
+    expect(await reflowProblems(page)).toEqual([]);
+  });
+});

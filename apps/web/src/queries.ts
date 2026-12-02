@@ -129,6 +129,35 @@ export const standaloneActionsQuery = queryOptions({
   queryFn: () => api.actions.list(),
 });
 /**
+ * Audience entrances (D165): the published ones the reader may read, by name (what a page opened from one names its way
+ * back by), and one entrance resolved for the reader. An entrance the reader may not read answers 404, the page's own
+ * "finns inte", the same for one outside its audience, one not published and one nobody made.
+ */
+export const entrancesQuery = queryOptions({ queryKey: keys.entrances.list, queryFn: () => api.entrances.list() });
+export const entranceQuery = (slug: string) =>
+  queryOptions({ queryKey: keys.entrances.one(slug), queryFn: () => api.entrances.read(slug) });
+/**
+ * One placed figure's value, read after the entrance's first answer, one request per figure (the system design for
+ * entrances, section 6): a system that is slow or does not answer costs its own tile and never the page. Not retried, as
+ * Hem's extras are not: the tile says that the system does not answer.
+ */
+export const entranceFigureQuery = (slug: string, key: string) =>
+  queryOptions({
+    queryKey: keys.entrances.figure(slug, key),
+    queryFn: () => api.entrances.figure(slug, key),
+    retry: false,
+  });
+/**
+ * The entrance's assistants the reader may ask (D128), asked of their sources after the first answer; the server keeps
+ * the answer for a short time. Not retried: an assistant that cannot be listed now is simply not drawn.
+ */
+export const entranceAssistantsQuery = (slug: string) =>
+  queryOptions({
+    queryKey: keys.entrances.assistants(slug),
+    queryFn: () => api.entrances.assistants(slug),
+    retry: false,
+  });
+/**
  * Utvecklingssamtal (D96): the round, and action points. `null` means the person has no talks system (the capability is
  * refused, not offered): nothing to show and no error. Any other failure stays an error the page shows with Försök igen.
  * Not retried, as the staff and errand reads are not.
@@ -478,6 +507,12 @@ export const adminQueries = {
   usersPage: (query: UsersAdminQueryType) =>
     queryOptions({ queryKey: keys.admin.usersPage(query), queryFn: () => api.admin.usersPage(query) }),
   appearance: queryOptions({ queryKey: keys.admin.appearance, queryFn: () => api.admin.appearance() }),
+  /** Ingångar (D165): the entrances the person keeps, one draft, and what they may place in it. */
+  entrances: queryOptions({ queryKey: keys.admin.entranceList, queryFn: () => api.admin.entrances() }),
+  entrance: (slug: string) =>
+    queryOptions({ queryKey: keys.admin.entrance(slug), queryFn: () => api.admin.entrance(slug) }),
+  entranceOffers: (slug: string) =>
+    queryOptions({ queryKey: keys.admin.entranceOffers(slug), queryFn: () => api.admin.entranceOffers(slug) }),
   connector: (id: string) =>
     queryOptions({ queryKey: keys.admin.connector(id), queryFn: () => api.admin.connector(id) }),
   preview: (id: string, role: Role) =>

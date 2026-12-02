@@ -154,6 +154,8 @@ import {
 import { errandsOutput, errandsSpec, smErrandOutput, smErrandSpec } from './errands';
 import { deskRequestOutput, deskRequestSpec, requestsOutput, requestsSpec } from './requests';
 import { BoardingMock, boardingOff, equipmentAnswer, orderReceipt } from './boarding';
+import { EntrancesAdminMock } from './entrances-admin';
+import type { EntranceMock } from './entrances';
 import { manifestReference } from '../../packages/connectors/src/reference';
 import { previewManifest } from '../../packages/connectors/src/preview';
 import { parseManifest } from '../../packages/connectors/src/remote';
@@ -632,6 +634,13 @@ export class MockApi {
    * every route is refused as the server's guard refuses it, and the system is not among the person's.
    */
   boarding: BoardingMock | null = null;
+  /**
+   * Administration › Ingångar (D165): the entrances and what the person keeps of them (`entrances-admin.ts`). None by
+   * default, so the list every page asks for an editor without a capability answers empty.
+   */
+  entrancesAdmin = new EntrancesAdminMock({ empty: true });
+  /** Audience entrances (D165) and the actions that stand by themselves (`entrances.ts`). Null: a spec has none. */
+  entrances: EntranceMock | null = null;
   /** Utvecklingssamtal (D96). False: the person has no talks system, so both reads are refused as the registry refuses them. */
   talksOffered = true;
   /** False: another system answers the profile; the reads are read-only (no `id`, a `link` on every row) and the writes refused. */
@@ -1029,6 +1038,9 @@ export class MockApi {
             json: { error: 'Sidan Personal är för den som är chef.', code: 'denied' },
           })
         : json(this.staff);
+    // Ingångar (D165) answers an entrance's editor too, who holds no capability: the routes decide who may do what.
+    if (path === '/admin/entrances' || path.startsWith('/admin/entrances/'))
+      return this.entrancesAdmin.handle(route, path, this.admin && this.capabilities.includes('admin.entrances'));
     if (path.startsWith('/admin/')) {
       if (!this.admin)
         return route.fulfill({ status: 403, json: { error: 'Du saknar behörighet för åtgärden.', code: 'denied' } });
@@ -2124,6 +2136,13 @@ export class MockApi {
       return this.competenceTypes
         ? json({ output: this.competenceHoldings, source: 'Kompetens', view: holdingsSpec })
         : route.fulfill({ status: 404, json: { error: 'Okänd förmåga.' } });
+    // Audience entrances (D165) and the actions that stand by themselves (`entrances.ts`), when a spec gives the reader
+    // them. With none, the list the header's Verktyg reads on every page is empty, and any other such read fails the
+    // test as unmocked.
+    if (this.entrances) {
+      const answered = await this.entrances.handle(route, path, this);
+      if (answered !== null) return answered;
+    } else if (path === '/entrances' && !post) return json({ entrances: [] });
     // Introduktion och avslut (D124): the module's own routes, refused while it is off; the layers are an
     // administrator's with `admin.boarding` alone.
     if (path.startsWith('/boarding/')) {

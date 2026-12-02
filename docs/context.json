@@ -4031,6 +4031,17 @@
       ]
     },
     {
+      "path": "docs/reference/status/entrances.md",
+      "title": "Implementation status: audience entrances",
+      "category": "integrator-guide",
+      "headings": [
+        "Entrances on the server",
+        "What an editor is told",
+        "The pages",
+        "The managers' entrance in the development stack"
+      ]
+    },
+    {
       "path": "docs/reference/status/identity.md",
       "title": "Implementation status: identity and access",
       "category": "integrator-guide",

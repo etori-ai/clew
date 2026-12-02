@@ -42,6 +42,7 @@ import { forgetShown } from './conversation-shown';
 import { CalendarPage } from './pages/calendar';
 import { ToolPage } from './pages/tool';
 import { ToolsPage } from './pages/tools';
+import { EntrancePage } from './pages/entrance';
 import { NewsPage } from './pages/news';
 import { LoginPage } from './pages/login';
 import { ManifestReferencePage } from './pages/protocol';
@@ -61,7 +62,10 @@ import { UnitsPage } from './pages/units';
 import { ConversationsPage } from './pages/conversations';
 import { AdminModelPage } from './pages/admin/model';
 import { AdminProviderPage } from './pages/admin/provider';
-import { AdminIndexPage, NotAdmin } from './pages/admin/shell';
+import { AdminIndexPage, AdminOrKeeper, NotAdmin } from './pages/admin/shell';
+import { AdminEntrancesPage } from './pages/admin/entrances';
+import { AdminEntrancePage } from './pages/admin/entrance';
+import { AdminEntranceOffersPage } from './pages/admin/entrance-offers';
 import { AdminAppearancePage } from './pages/admin/appearance';
 import { AdminCompetencePage } from './pages/admin/competence';
 import { AdminCompetenceSourcesPage } from './pages/admin/competence-sources';
@@ -351,6 +355,10 @@ function App() {
   const admin = (page: (shell: Shell) => React.ReactNode) => (
     <Protected>{shell => (shell.admin ? page(shell) : <NotAdmin />)}</Protected>
   );
+  // `/admin` and Ingångar also for an entrance's editor, who holds no capability (D165 item 6, `AdminOrKeeper`).
+  const keeper = (page: (shell: Shell) => React.ReactNode) => (
+    <Protected>{shell => <AdminOrKeeper admin={shell.admin}>{page(shell)}</AdminOrKeeper>}</Protected>
+  );
   return (
     <Routes>
       <Route path="/login" element={<LoginPage returnTo="/" />} />
@@ -390,6 +398,11 @@ function App() {
             )}
           </Protected>
         }
+      />
+      {/* An audience entrance (D165 item 8): a board as Start is, at its address name; `view` is the view shown. */}
+      <Route
+        path="/entrances/:slug"
+        element={<Protected>{shell => <EntrancePage user={shell.user} admin={shell.admin} />}</Protected>}
       />
       {/* Alla verktyg (D126 rule 7): every tool the person may open, where the rail's first few end. */}
       <Route
@@ -444,8 +457,34 @@ function App() {
       />
       <Route
         path="/admin"
-        element={admin(shell => (
+        element={keeper(shell => (
           <AdminIndexPage user={shell.user} />
+        ))}
+      />
+      {/* Ingångar (D165): the entrances, one entrance's views and sections with its settings as its second tab, and
+          what an editor may place from connected systems, a page of its own since that list grows with every system. */}
+      <Route
+        path="/admin/entrances"
+        element={keeper(shell => (
+          <AdminEntrancesPage user={shell.user} />
+        ))}
+      />
+      <Route
+        path="/admin/entrances/:slug"
+        element={keeper(shell => (
+          <AdminEntrancePage user={shell.user} tab="content" />
+        ))}
+      />
+      <Route
+        path="/admin/entrances/:slug/settings"
+        element={keeper(shell => (
+          <AdminEntrancePage user={shell.user} tab="settings" />
+        ))}
+      />
+      <Route
+        path="/admin/entrances/:slug/add"
+        element={keeper(shell => (
+          <AdminEntranceOffersPage user={shell.user} />
         ))}
       />
       <Route

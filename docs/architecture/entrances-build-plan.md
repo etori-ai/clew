@@ -2,9 +2,11 @@
 
 Date: 2026-12-02
 
-Status: nothing is built. The decisions are provisional and on the branch `audience-entrances`, not yet on `main`.
-This page is the order of work and what each step is done against. It is a plan: when a step is built, what works
-goes to [implementation status](../reference/status.md) and this page keeps only what is left.
+Status: step 1 is built on the branch `entrances-step-1`, cut from `audience-entrances`, where the decisions are
+provisional; neither is on `main` yet. What works is in
+[implementation status](../reference/status/entrances.md). This page is the order of work and what each step is
+done against. It is a plan: when a step is built, what works goes to implementation status and this page keeps only
+what is left.
 
 For a maintainer, or a session, that is about to build audience entrances ("ingångar") and was not part of the
 exploration that designed them.
@@ -37,12 +39,10 @@ change.
 
 ## Before the first step
 
-| What | State on 2026-12-02 |
-|---|---|
-| The pull request [etori-ai/clew#177](https://github.com/etori-ai/clew/pull/177) is on `main`: an audience that names a unit reaches everyone who belongs to it or leads it. D165 item 5 builds on that rule | Open |
-| The branch `audience-entrances` is on `main`, so that D161, D164 and D165 have their numbers from the index | Local, not pushed |
-
-Nothing else is waited for. Step 1 needs nothing from Eneo.
+Settled. The pull request [etori-ai/clew#177](https://github.com/etori-ai/clew/pull/177) is on `main`, so an audience
+that names a unit reaches everyone who belongs to it or leads it (D160), the rule D165 item 5 builds on. Step 1 is
+built on `entrances-step-1`, a branch cut from `audience-entrances`; D161, D164 and D165 take their numbers from the
+index when that branch lands on `main`. Step 1 needs nothing from Eneo.
 
 ## The three steps
 
@@ -54,17 +54,12 @@ Each step is shown running before the next begins, and each slice within a step 
 Boards 10, 11, 13 (the reader's page), 14, 15, 16 and 30 (Administration), 18 and 19 (the managers' entrance, on
 assumed content).
 
-| Slice | What | Done when |
-|---|---|---|
-| 1a | The module `apps/server/src/modules/entrances/`, shaped as `modules/appearance/` is: the document's schema in `@clew/contracts`, `domain.ts`, `ports.ts` (a `store` and a `catalogue`), `usecases.ts` (`list`, `read`, `offers`, `change`, `publish`, `remove`), a memory and a Postgres adapter, one table with a draft and a published document, and `apps/server/src/composition/` binding the catalogue to the registry. The capability `admin.entrances` joins `CAPABILITIES` with the check that enforces it | A scenario test per use case asserts its audit row; the store's contract runs on both adapters; `bun run deps` and `bun run purity` pass |
-| 1b | The reader's page `/entrances/<name>`: views, headings, cards for views and links, the view that opens first by audience, and the way back from a view's page | A reader outside the audience gets what an unknown address gives; an item that resolves to nothing is not drawn; specs in `tests/a11y` for the page at desktop width and at 320 px |
-| 1c | Administration › Ingångar: the list, what a view holds, adding from connected systems, and publishing | An editor is offered only what they may use themselves; a draft is not readable by a reader; specs in `tests/a11y` |
-| 1d | Figures and assistants as items, fetched after the page's first answer | A slow system costs one tile and not the page |
-| 1e | Actions: a way to start a propose or an execute that is about nobody, and the rule for which may be placed (the system design, section 3) | The action's dialog opens from a card and makes a work item, as from every other place |
-| 1f | Editors per entrance, publishing kept to fewer, the column "Erbjuds", and the warning when a connector's changed manifest would break a placed item | The count names nobody; a thing of Eneo's says "Avgörs i Eneo" |
+Every slice is built, and the managers' entrance is seeded in the development stack by `bun run dev:connectors`.
+The menu under Verktyg lists a person's entrances, which the product owner asked for on 2026-12-02 when the reader's
+page had no way in.
 
-Step 1 is finished when a managers' entrance can be made, published and read in the development stack from the
-fixture connectors, and has been shown to the product owner. It is accepted, in D165's sense, when a real
+Left before the step is finished: it is shown to the product owner; the pages are compared with the boards side by
+side in the running stack; a manual pass with a screen reader. It is accepted, in D165's sense, when a real
 administration has published one.
 
 ### Step 2 · Guidance pages

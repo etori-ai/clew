@@ -33,6 +33,23 @@ const wording = {
     all: 'Alla kan välja modellen i frågerutan när den är på.',
     selected: 'En person som inte är med ser inte modellen och får standardmodellen i stället.',
   },
+  // Ingångar (D165): who may read an entrance, whom one of its views opens first for, and who keeps it.
+  entrance: {
+    label: 'Vem får läsa ingången',
+    all: 'Alla som är inloggade kan öppna ingången när den är publicerad.',
+    selected: 'För en person som inte är med finns ingången inte: adressen svarar som en adress som ingen har skapat.',
+  },
+  view: {
+    label: 'Visas först för',
+    all: 'Vyn öppnas först för den som ingen vy ovanför den öppnas för.',
+    selected:
+      'Vyn öppnas först för den som är med, om ingen vy ovanför den gör det. Alla som får läsa ingången kan välja vyn.',
+  },
+  editors: {
+    label: 'Vilka får ändra ingången',
+    all: 'Alla som är inloggade får ändra ingångens utkast.',
+    selected: 'Den som är med får ändra utkastet, och publicera om inte publiceringen är förbehållen en administratör.',
+  },
 };
 /**
  * "Vem ser det" (D23): everyone, or a selection of roles, units and provisioned groups (D68). Any of the three lists admits a

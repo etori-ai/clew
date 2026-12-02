@@ -48,7 +48,10 @@ sections 1 to 12, and the canvas it names.
 8. **Where things are.** A reader's page is `/entrances/<name>`, a board as Start is; a guidance page is a page of
    its own under it; a thing opens where it already lives, with the entrance as the way back
    ([D126](D126-one-page-per-thing-one-astryx-template-per-page-type.md)). Administration gets one section,
-   "Ingångar". The menu under Verktyg is unchanged.
+   "Ingångar". The menu under Verktyg also lists the entrances a person may read, under the heading "Ingångar",
+   after the tools and before "Alla verktyg", each by its name and leading to its page; on a phone they are rows of
+   "Meny" with the tools (product owner, 2026-12-02). It is the same for every entrance: there is no setting of where
+   one shows, and nothing on Start. The views an administrator chose for the menu are unchanged.
 9. **It holds nothing about people.** Editors are groups and units. A contact person is a role read from the
    directory when the entrance is read. A checklist's ticks stay in the reader's browser.
 10. **Built in three steps.** First the entrance with items of connected systems, assistants and links, with

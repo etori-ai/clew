@@ -36,6 +36,8 @@ export { ProgressBar } from '@astryxdesign/core/ProgressBar';
 export { Token } from '@astryxdesign/core/Token';
 export { ToggleButton, ToggleButtonGroup } from '@astryxdesign/core/ToggleButton';
 export { List, ListItem } from '@astryxdesign/core/List';
+// A List's rows moved by their handle, by the keys in its reorder mode or by a drag (Ingångar, D165): never by drag alone.
+export { createReorderable } from '@astryxdesign/core';
 export { CheckboxList, CheckboxListItem } from '@astryxdesign/core/CheckboxList';
 export { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 export { Collapsible, CollapsibleGroup } from '@astryxdesign/core/Collapsible';
@@ -203,6 +205,7 @@ export {
   PlusIcon,
   SparklesIcon,
   Squares2X2Icon,
+  TrashIcon,
   UserCircleIcon,
   UsersIcon,
   XMarkIcon,

@@ -1,0 +1,207 @@
+import type { AreaFigure, ViewEntry } from '@clew/contracts';
+import type {
+  EntranceFigureValue,
+  EntranceListing,
+  EntranceReadAssistant,
+  EntranceReadItem,
+  EntranceReading,
+  EntranceReadView,
+} from '@clew/contracts/entrances';
+import { insideClew, wayBack } from './person-address';
+import { declaredPage, offersView, viewPageHref } from './view-address';
+import { DOT } from './dot';
+
+/**
+ * Where an audience entrance is and what its page draws (D165 items 2, 5 and 8; the system design for entrances,
+ * sections 4 and 6). An entrance is a page of its own, `/entrances/<slug>`, a board as Start is; the view the reader
+ * looks at is in the address (`view`, D43), so a reload and the way back from what a card opened show the same view.
+ * Pure: no React, no request.
+ */
+export const ENTRANCE_VIEW_PARAM = 'view';
+const ENTRANCES = '/entrances/';
+
+/** The entrance's page at a view; without one, at the view that opens first for the reader. */
+export function entranceHref(slug: string, view?: string | null): string {
+  const path = ENTRANCES + encodeURIComponent(slug);
+  return view ? `${path}?${ENTRANCE_VIEW_PARAM}=${encodeURIComponent(view)}` : path;
+}
+
+/** The entrance an address is the page of (`/entrances/<slug>`, with or without a view), or null for any other. */
+export function entranceOf(path: string | null | undefined): string | null {
+  const slug = path ? /^\/entrances\/([^/?#]+)\/?(?:[?#]|$)/.exec(path)?.[1] : undefined;
+  if (!slug) return null;
+  try {
+    return decodeURIComponent(slug);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The view the page shows: the one the address names when the entrance has it, else the one the server says opens first
+ * for the reader (by the views' audiences, D165 item 5), else the first. A view the address names that is gone (the
+ * entrance was changed since the link was made) is no error: the page opens as it would without it.
+ */
+export function shownView(reading: Pick<EntranceReading, 'views' | 'opensFirst'>, named: string | null) {
+  const { views, opensFirst } = reading;
+  return views.find(v => v.key === named) ?? views.find(v => v.key === opensFirst) ?? views[0]!;
+}
+
+/**
+ * The page a card opens inside Clew, with the entrance at the view shown as its way back (`from`, D116): the page the
+ * server resolved for the item, its own query kept. A view's own page (`/tools/<capability>`) is also given the name the
+ * card showed (`title`, the name it was opened under, `viewPageHref`), so the page is called what the card called it.
+ * A path that is not inside Clew is not followed: null.
+ */
+export function withFrom(path: string, from: string, title?: string): string | null {
+  const inside = insideClew(path);
+  if (!inside) return null;
+  const hash = inside.indexOf('#');
+  const bare = hash < 0 ? inside : inside.slice(0, hash);
+  const at = bare.indexOf('?');
+  const q = new URLSearchParams(at < 0 ? '' : bare.slice(at + 1));
+  if (title && bare.startsWith('/tools/') && !q.has('title')) q.set('title', title);
+  const back = wayBack(from);
+  if (back) q.set('from', back);
+  const query = q.toString();
+  return `${at < 0 ? bare : bare.slice(0, at)}${query ? `?${query}` : ''}${hash < 0 ? '' : inside.slice(hash)}`;
+}
+
+/** An entrance among Clew's pages in the header (`ShellNav.pages`), so the one that is open is the one marked. */
+export const entrancePageId = (slug: string) => 'entrance:' + slug;
+/**
+ * The entrances the person may read as pages of the header under Verktyg (D165 item 8 as amended by the product owner,
+ * 2026-12-02), in the listing's order, each by its name and leading to its page. They are `more`: on a wide window the
+ * Verktyg menu holds them, and on a phone the header's "Meny" lists them with the other pages. None for a person with
+ * no entrance.
+ */
+export function entrancePages(
+  entrances: Pick<EntranceListing, 'entrances'>['entrances'],
+): Array<{ id: string; label: string; href: string; more: true }> {
+  return entrances.map(e => ({ id: entrancePageId(e.slug), label: e.name, href: entranceHref(e.slug), more: true }));
+}
+
+/** Where a page was opened from, named as its way back: an entrance by its name, as the reader's listing gives it. */
+export function entranceOrigin(
+  from: string | null,
+  listing: Pick<EntranceListing, 'entrances'> | undefined,
+): { label: string; href: string } | null {
+  const slug = entranceOf(from);
+  const name = slug ? listing?.entrances.find(e => e.slug === slug)?.name : undefined;
+  return name && from ? { label: name, href: from } : null;
+}
+
+/** One card of a section: an item resolved for the reader, or an assistant the reader may ask, which arrives later. */
+export type EntranceCard = EntranceReadItem | EntranceReadAssistant;
+export interface EntranceSectionShown {
+  key: string;
+  heading: string;
+  line?: string | undefined;
+  items: EntranceCard[];
+}
+
+/**
+ * A view's sections as the page draws them (the system design, section 6): each section's items in their stored order,
+ * the assistants the reader may ask put in at theirs once that answer is here, and an item the page has found resolves
+ * to nothing (`gone`: a figure whose system answered none) left out. A section with nothing to draw is not drawn: one
+ * that holds only an assistant appears once the assistant does.
+ */
+export function sectionsOf(
+  view: EntranceReadView,
+  assistants: readonly EntranceReadAssistant[] | undefined,
+  gone: (item: EntranceCard) => boolean = () => false,
+): EntranceSectionShown[] {
+  return view.sections.flatMap(section => {
+    const arrived = (assistants ?? []).filter(a => a.view === view.key && a.section === section.key);
+    const items = [...section.items, ...arrived].filter(item => !gone(item)).sort((a, b) => a.order - b.order);
+    return items.length
+      ? [{ key: section.key, heading: section.heading, ...(section.line ? { line: section.line } : {}), items }]
+      : [];
+  });
+}
+
+/**
+ * A section's items in runs, in their order: the figures that stand next to each other as one row of tiles (board 18,
+ * Hem's row), every other item as a card in the section's grid.
+ */
+export function runsOf(items: readonly EntranceCard[]): Array<{ figures: boolean; items: EntranceCard[] }> {
+  const runs: Array<{ figures: boolean; items: EntranceCard[] }> = [];
+  for (const item of items) {
+    const figures = item.kind === 'figure';
+    const last = runs.at(-1);
+    if (last && last.figures === figures) last.items.push(item);
+    else runs.push({ figures, items: [item] });
+  }
+  return runs;
+}
+
+/** The host a link leads to, as a reader knows a site ("kompetens.sundsvall.se"), or null for an address it cannot read. */
+export function linkHost(address: string): string | null {
+  try {
+    const host = new URL(address).hostname;
+    return host.replace(/^www\./, '') || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What a card leads to and where the thing is from, in small capitals over its name (boards 10 and 18): a view or an
+ * action of a connected system is a tool of that system ("Verktyg · Personalsystemet"), another system's assistant an
+ * assistant of it, and a link the site it leaves for. A figure is a tile and says its system in its foot.
+ */
+export function kindLine(item: EntranceCard): string {
+  switch (item.kind) {
+    case 'view':
+    case 'action':
+      return `Verktyg${DOT}${item.source}`;
+    case 'assistant':
+      return `Assistent${DOT}${item.source}`;
+    case 'link': {
+      const host = linkHost(item.address);
+      return host ? `Länk${DOT}${host}` : 'Länk';
+    }
+    case 'figure':
+      return item.source;
+  }
+}
+
+/**
+ * A placed figure as its tile draws it (D54; the system design, section 6): its value is read after the page's first
+ * answer, one request per figure, so a system that is slow or does not answer costs one tile and never the page.
+ * `loading` until its answer is here; `gone` when the system answered no figure for the reader, or the figure is no
+ * longer on the entrance (an item that resolves to nothing is not drawn); `silent` when the system did not answer or
+ * the read failed; else the figure.
+ */
+export type FigureState =
+  | { kind: 'loading' }
+  | { kind: 'gone' }
+  | { kind: 'silent'; observedAt?: string | undefined }
+  | { kind: 'shown'; figure: AreaFigure };
+export function figureState(
+  answer: EntranceFigureValue | undefined,
+  failure: 'missing' | 'failed' | null,
+): FigureState {
+  if (failure === 'missing') return { kind: 'gone' };
+  if (failure === 'failed') return { kind: 'silent' };
+  if (!answer) return { kind: 'loading' };
+  const { figure } = answer;
+  if (!figure) return { kind: 'gone' };
+  if (figure.unavailable) return { kind: 'silent', ...(figure.observedAt ? { observedAt: figure.observedAt } : {}) };
+  return { kind: 'shown', figure };
+}
+
+/**
+ * Where a figure's tile leads (board 18: "each is the way to the view it comes from"): the view the figure opens, as the
+ * server resolved it for the reader, on the page Clew's own read declares for its rows, else on its own page with the
+ * entrance as the way back. None while the reader's reads are not known, and none for a view they may not open.
+ */
+export function figureOpensHref(
+  figure: Pick<AreaFigure, 'opens'>,
+  catalogue: { views?: ViewEntry[] | undefined } | undefined,
+  from: string,
+): string | null {
+  const opens = figure.opens;
+  if (!opens || !catalogue || !offersView(catalogue.views, opens.capability)) return null;
+  return declaredPage(catalogue.views, opens.capability) ?? viewPageHref(opens, from);
+}

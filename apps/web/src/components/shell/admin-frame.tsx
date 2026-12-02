@@ -16,7 +16,7 @@ import { useHeldCapabilities } from '../../capabilities';
 import { areasQuery } from '../../queries';
 import { mobileQuery } from '../../media';
 import { PageFrame } from './page-frame';
-import { ADMIN_ROWS, type AdminSection } from './nav';
+import { ADMIN_ROWS, useEntranceKeeper, type AdminSection } from './nav';
 
 export type { AdminSection } from './nav';
 /**
@@ -38,13 +38,15 @@ export function useAdminSections(current?: AdminSection): {
 } {
   const held = useHeldCapabilities();
   const areas = useQuery(areasQuery);
+  const keeper = useEntranceKeeper();
   const systems = areas.data?.systems;
   const sections = ADMIN_ROWS.filter(
     r =>
-      held.includes(r.capability) &&
-      (!r.system || r.section === current || !!systems?.some(s => s.connector === r.system)),
+      (held.includes(r.capability) &&
+        (!r.system || r.section === current || !!systems?.some(s => s.connector === r.system))) ||
+      (!!r.keepers && (keeper.keeps || r.section === current)),
   );
-  return { sections, settled: systems !== undefined || areas.isError };
+  return { sections, settled: (systems !== undefined || areas.isError) && keeper.settled };
 }
 
 /**
@@ -120,6 +122,8 @@ export interface AdminThing {
   meta?: ReactNode;
   /** The thing's actions, directly under the title (the `work-item-detail` composition). */
   actions?: ReactNode;
+  /** The thing's tabs (`ThingTabs`), each a link with its own address, at the foot of the head (D126 rule 9). */
+  tabs?: ReactNode;
 }
 
 /**
@@ -189,6 +193,7 @@ export function AdminFrame({
           </HStack>
         ) : undefined
       }
+      tabs={thing?.tabs}
       label={label}
       // A section's column may hold nothing that takes the focus (a table of plain cells, its list on a phone), so
       // wherever it scrolls under a pinned head it is a tab stop of its own (2.1.1). The section scrolls as one page
