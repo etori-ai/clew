@@ -68,18 +68,30 @@ export async function readGroups(personId: string): Promise<string[]> {
 }
 /**
  * What a connector's audience is decided on (D23, `inAudience` in `@clew/connectors`) for a batch of people: each active
- * person with an access grant, with the grant's role and unit and the external ids of their provisioned groups. A person
- * who is deactivated or has no grant is left out, as `readAccess` leaves them out of a session.
+ * person with an access grant, with the grant's role, the unit they act as, every unit they belong to or lead where
+ * that is more than the one (`assignments`, D160) and the external ids of their provisioned groups. A person who is
+ * deactivated or has no grant is left out, as `readAccess` leaves them out of a session.
  */
-export async function readAudienceFacts(
-  personIds: readonly string[],
-): Promise<Array<{ personId: string; role: 'manager' | 'employee'; unitId: string; groups: string[] }>> {
+export async function readAudienceFacts(personIds: readonly string[]): Promise<
+  Array<{
+    personId: string;
+    role: 'manager' | 'employee';
+    unitId: string;
+    assignments: Array<{ unitId: string; unitLabel: string; role: 'manager' | 'employee' }>;
+    groups: string[];
+  }>
+> {
   const facts = [];
   const ids = [...new Set(personIds)];
   for (let i = 0; i < ids.length; i += 1000) {
     const slice = ids.slice(i, i + 1000);
     const granted = await database()
-      .select({ personId: accessGrants.personId, role: accessGrants.role, unitId: accessGrants.unitId })
+      .select({
+        personId: accessGrants.personId,
+        role: accessGrants.role,
+        unitId: accessGrants.unitId,
+        assignments: accessGrants.assignments,
+      })
       .from(accessGrants)
       .innerJoin(people, eq(people.id, accessGrants.personId))
       .where(and(inArray(accessGrants.personId, slice), eq(people.enabled, true)));
@@ -105,15 +117,23 @@ export async function readAudienceFacts(
 }
 /**
  * Whether an organisation has an active person with an access grant inside every one of these audiences: the same
- * rule as `inAudience` over `readAudienceFacts` (a role, the grant's unit or a group's external id, any of them; `all`
- * admits everyone), asked as one query.
+ * rule as `inAudience` over `readAudienceFacts` (a role, a unit the person belongs to or leads, or a group's external
+ * id, any of them; `all` admits everyone), asked as one query. A person's units are the grant's own and those its
+ * `assignments` hold (D160).
  */
 export async function organisationInAudiences(organisationId: string, audiences: readonly ConnectorAudience[]) {
   const inside = (audience: ConnectorAudience) => {
     if (audience.mode === 'all') return sql`true`;
     const any = [
       ...(audience.roles?.length ? [inArray(accessGrants.role, audience.roles)] : []),
-      ...(audience.units?.length ? [inArray(accessGrants.unitId, audience.units)] : []),
+      ...(audience.units?.length
+        ? [
+            or(
+              inArray(accessGrants.unitId, audience.units),
+              sql`exists (select 1 from jsonb_array_elements(${accessGrants.assignments}) as held where ${inArray(sql`held->>'unitId'`, audience.units)})`,
+            )!,
+          ]
+        : []),
       ...(audience.groups?.length
         ? [
             sql`exists (select 1 from ${groupMembers} join ${groups} on ${groups.id} = ${groupMembers.groupId} where ${groupMembers.personId} = ${people.id} and ${inArray(groups.externalId, audience.groups)})`,
