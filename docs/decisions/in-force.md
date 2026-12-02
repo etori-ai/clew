@@ -4,7 +4,7 @@
 
 Which decisions bind work today, one line each. This page is drawn from the first word of every record's status; the [full index](README.md) lists every record with its complete status, and each record holds the reasoning.
 
-**161 in force**: 99 accepted and 62 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 8 no longer in force.
+**162 in force**: 99 accepted and 63 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 8 no longer in force.
 
 In force does not mean built: [implementation status](../reference/status.md) says what works. "Read with" names the later decisions that a record's status says refine, amend or replace part of it.
 
@@ -21,7 +21,7 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D78 · Work items, cards and proposals have distinct meanings](D78-work-items-cards-and-proposals-have-distinct-meanings.md) | 2026-11-08 | accepted |  |
 | [D84 · A model's reasoning is its own setting, and the model test settles it](D84-a-models-reasoning-is-its-own-setting.md) | 2026-11-07, revised 2026-11-09 | accepted |  |
 | [D94 · A manager has a Personal section that lists the people on the units they manage](D94-a-manager-has-a-personal-section-listing-the-people-on-their-units.md) | 2026-11-09 | accepted | [D99](README.md), [D147](D147-an-employment-is-a-row-of-its-own-and-names-the-person-it-reports-to.md) |
-| [D95 · Clew may own a domain by choice, decided per domain with the core-or-connector checklist](D95-clew-may-own-a-domain-by-choice-decided-with-the-core-or-connector-checklist.md) | 2026-11-10 | accepted |  |
+| [D95 · Clew may own a domain by choice, decided per domain with the core-or-connector checklist](D95-clew-may-own-a-domain-by-choice-decided-with-the-core-or-connector-checklist.md) | 2026-11-10 | accepted | [D165](D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md) |
 | [D96 · Talks is Clew's first owned domain: the round and action points, behind a profile a connector can answer](D96-talks-is-the-first-owned-domain-the-round-and-action-points-behind-a-profile.md) | 2026-11-10 | accepted | [D99](README.md), [D111](D111-where-something-opens-is-decided-by-what-it-is.md), [D122](README.md), [D132](D132-when-a-talk-is-booked-is-the-talks-own-record-and-the-calendar-holds-a-copy-of-the-invitation.md) |
 | [D100 · The vision is narrowed to what Clew can keep today: the open page, adapters as the norm, a closed view catalogue](D100-the-vision-is-narrowed-to-what-clew-can-keep-today.md) | 2026-11-10 | accepted | [D101](README.md) |
 | [D101 · The first real integration is Nextcloud's Approval app, and new surface waits until its loop works](D101-the-first-real-integration-is-nextclouds-approval-app-and-new-surface-waits-for-it.md) | 2026-11-10 | provisional |  |
@@ -37,6 +37,7 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D134 · A booked talk reminds its manager to prepare, and asks afterwards whether it was held](D134-a-booked-talk-reminds-its-manager-to-prepare-and-asks-afterwards-whether-it-was-held.md) | 2026-11-20 | provisional |  |
 | [D161 · Clew's base runs without Eneo, and Eneo is where its superpowers come from](D161-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md) | 2026-12-02 | provisional | [D164](D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md) |
 | [D164 · A tool is built and run in Eneo; Clew places it on an entrance and draws it](D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md) | 2026-12-02 | provisional |  |
+| [D165 · An entrance is a page per profession that its department keeps, made of closed kinds of item and of block](D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md) | 2026-12-02 | provisional |  |
 
 ## Integrations
 

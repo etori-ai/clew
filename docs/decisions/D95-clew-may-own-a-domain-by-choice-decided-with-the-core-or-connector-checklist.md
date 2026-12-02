@@ -1,6 +1,6 @@
 # D95 · Clew may own a domain by choice, decided per domain with the core-or-connector checklist
 
-**Status:** accepted, nothing built · **Date:** 2026-11-10 · **Area:** product, integrations
+**Status:** accepted, nothing built; refined by [D165](D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md) (2026-12-02, provisional: an owned thing may be the installation's own content and not a workflow, and Part 1 of the checklist names the audience entrance as its one exception) · **Date:** 2026-11-10 · **Area:** product, integrations
 
 **Decision.** Part of Clew's purpose is to remove third-party systems an organisation would otherwise buy and
 integrate. Clew may therefore be the system of record for a domain by choice, not only where no system exists.

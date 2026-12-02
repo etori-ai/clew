@@ -1134,7 +1134,7 @@
       "number": 95,
       "path": "docs/decisions/D95-clew-may-own-a-domain-by-choice-decided-with-the-core-or-connector-checklist.md",
       "title": "D95 · Clew may own a domain by choice, decided per domain with the core-or-connector checklist",
-      "status": "accepted, nothing built",
+      "status": "accepted, nothing built; refined by [D165](D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md) (2026-12-02, provisional: an owned thing may be the installation's own content and not a workflow, and Part 1 of the checklist names the audience entrance as its one exception)",
       "date": "2026-11-10",
       "area": "product, integrations"
     },
@@ -1848,6 +1848,15 @@
       "status": "provisional (product owner, 2026-12-02; nothing is built; accepted when a person in an installation has opened a tool of Eneo's from an entrance, filled it in and had its result back, as themselves)",
       "date": "2026-12-02",
       "area": "product, integrations"
+    },
+    {
+      "key": "D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block",
+      "number": 165,
+      "path": "docs/decisions/D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md",
+      "title": "D165 · An entrance is a page per profession that its department keeps, made of closed kinds of item and of block",
+      "status": "provisional (product owner, 2026-12-02; nothing is built; accepted when two entrances are published in an installation by their own departments: one for managers, made of things of connected systems, and the communication department's guide moved in with its pages)",
+      "date": "2026-12-02",
+      "area": "product, ui"
     }
   ],
   "documents": [
@@ -2891,6 +2900,12 @@
     {
       "path": "docs/decisions/D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md",
       "title": "D164 · A tool is built and run in Eneo; Clew places it on an entrance and draws it",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md",
+      "title": "D165 · An entrance is a page per profession that its department keeps, made of closed kinds of item and of block",
       "category": "decision-history",
       "headings": []
     },
