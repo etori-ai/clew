@@ -15,6 +15,7 @@ import {
   List,
   ListItem,
   MoreMenu,
+  Pagination,
   PersonAvatar,
   pixel,
   proportional,
@@ -49,15 +50,15 @@ import {
   columnValue,
   type lensSummary,
   marksFor,
-  pageAsked,
   peopleLine,
   rowOf,
   silentText,
+  sizeAsked,
   STAFF_PAGE_SIZES,
   STAFF_SIZE,
   viewFields,
   type Answer,
-  type PagePart,
+  type UnitPage,
   type Row,
   type Silent,
 } from './staff-model';
@@ -222,37 +223,89 @@ interface TableRow extends Record<string, unknown> {
   entity: EntityRef;
 }
 type Group = EntityList['groups'][number];
-/** The part of a unit a page draws (`pageOf`): the unit, its people on this page and the first one's place in it. */
-type Part = PagePart<Group>;
+/** The page of a unit that is drawn (`pageOf`): the unit, its people on this page and the first one's place in it. */
+type Part = UnitPage<Group>;
 /**
- * A table that draws a part of its unit says where its rows stand in the whole of it, so a screen reader reads "row 21
+ * A table that draws a page of its unit says where its rows stand in the whole of it, so a screen reader reads "row 21
  * of 268" (Astryx's `rowIndexStart` and `rowCount`). A unit drawn whole needs neither.
  */
 const partRows = ({ group, people, first }: Part) =>
   people.length < group.entities.length ? { rowIndexStart: first, rowCount: group.entities.length } : {};
+/** A unit's people with its pager under them, where it has one. */
+const withFoot = (people: ReactNode, foot: ReactNode) =>
+  foot ? (
+    <VStack gap={4}>
+      {people}
+      {foot}
+    </VStack>
+  ) : (
+    people
+  );
+/** The heading of a unit's card: what its region is named by, and what a step to another of its pages brings into view. */
+export const unitHeadingId = (unitId: string) => `enhet-${unitId}`;
+/**
+ * A unit's pages, under its people, where the unit holds more than the smallest page: numbered, with how many a page
+ * draws; on a phone the compact pager alone (the users' list on Administration has the same two). Every unit is stepped
+ * through on its own, so each of the reader's units stands on the page with its first people. The size is the
+ * register's: chosen under one unit, it holds for all of them.
+ */
+export function UnitPager({
+  part,
+  single,
+  size,
+  mobile,
+  onTurn,
+  onSize,
+}: {
+  part: Part;
+  single: boolean;
+  size: number;
+  mobile: boolean;
+  onTurn: (unitId: string, page: number) => void;
+  onSize: (size: number) => void;
+}) {
+  const { group, page } = part;
+  if (group.entities.length <= STAFF_PAGE_SIZES[0]) return null;
+  return (
+    <HStack hAlign="center">
+      <Pagination
+        label={single ? 'Sidor med medarbetare' : `Sidor med medarbetare på ${group.label}`}
+        size="sm"
+        variant={mobile ? 'compact' : 'pages'}
+        page={page}
+        totalItems={group.entities.length}
+        pageSize={size}
+        onChange={next => onTurn(group.id, next)}
+        {...(mobile ? {} : { pageSizeOptions: [...STAFF_PAGE_SIZES], onPageSizeChange: onSize })}
+      />
+    </HStack>
+  );
+}
 /**
  * A unit's people (D130 item 16), as the startsidan prototype draws its register: one card with its heading inside,
  * "Medarbetare" and how many, what searches it under the heading (`tools`), and the table inside the card's inset, so
  * its first column stands under the heading (measured in the prototype: the table starts where the heading does).
  * With several units each is such a card under its own name. A unit with nobody else on it says so. The count is the
- * unit's, also on a page that draws a part of it (`pageOf`).
+ * unit's, also where the card draws one page of it, and `foot` is what steps through its pages, under its people.
  */
 function UnitCard({
   group,
   single,
   tools,
   empty,
+  foot,
   children,
 }: {
   group: Group;
   single: boolean;
   tools?: ReactNode;
   empty?: ReactNode;
+  foot?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <BoardCard
-      id={`enhet-${group.id}`}
+      id={unitHeadingId(group.id)}
       title={single ? 'Medarbetare' : group.label}
       headingIcon={<Icon icon={BuildingOfficeIcon} color="secondary" size="sm" />}
       count={group.entities.length}
@@ -261,7 +314,7 @@ function UnitCard({
       tools={tools}
     >
       {group.entities.length > 0
-        ? children
+        ? withFoot(children, foot)
         : (empty ?? (
             <EmptyState
               isCompact
@@ -400,10 +453,12 @@ const menuColumn = (ctx: Context, lens?: EntitySource) => ({
 /**
  * A unit on "Medarbetare" (artboard A2, board Personal): Namn, one column per field an administrator chose, each from its
  * source, "Just nu" and the row's menu. `narrow` (on a phone, and where the table does not fit) the same people as rows:
- * the name, the columns' words and the marks, the menu. It draws the people of the page (`part.people`).
+ * the name, the columns' words and the marks, the menu. It draws the people of the unit's page (`part.people`), with
+ * what steps through its pages under them (`pager`).
  */
 export function AllUnit({
   part,
+  pager,
   single,
   ctx,
   narrow,
@@ -412,6 +467,7 @@ export function AllUnit({
   empty,
 }: {
   part: Part;
+  pager?: ReactNode;
   single: boolean;
   ctx: Context;
   narrow: boolean;
@@ -423,7 +479,7 @@ export function AllUnit({
   const location = useLocation();
   const { group, people } = part;
   return (
-    <UnitCard group={group} single={single} tools={tools} empty={empty}>
+    <UnitCard group={group} single={single} tools={tools} empty={empty} foot={pager}>
       {narrow ? (
         <List aria-label={group.label} hasDividers animatedLayout={animatedLayout}>
           {people.map(e => {
@@ -503,11 +559,12 @@ function LensCell({ group, row }: { group: FieldGroup; row: Row }) {
  * A unit under a lens (artboard B, a tab of the register since D126): Namn, one column per cell of the lens's view (a
  * field and what it puts beside it, the compact one left out, D97), and the row's menu; the people sorted by need, those
  * the source has no row for last with nothing in its columns. The page sorts the unit before it cuts its pages
- * (`byNeed`, then `pageOf`), so `part.people` are already in that order. `narrow` (on a phone, and where the table does
- * not fit) the same rows with the badges and the words under the name.
+ * (`byNeed`, then `pageOf`), so `part.people` are already in that order, and `pager` steps through them. `narrow` (on
+ * a phone, and where the table does not fit) the same rows with the badges and the words under the name.
  */
 export function LensUnit({
   part,
+  pager,
   single,
   lens,
   ctx,
@@ -515,6 +572,7 @@ export function LensUnit({
   animatedLayout,
 }: {
   part: Part;
+  pager?: ReactNode;
   single: boolean;
   lens: EntitySource;
   ctx: Context;
@@ -525,7 +583,7 @@ export function LensUnit({
   const answer = ctx.answers.get(lens.capability);
   const groups = rowGroups(viewFields(lens.view));
   return (
-    <UnitCard group={group} single={single}>
+    <UnitCard group={group} single={single} foot={pager}>
       {narrow ? (
         <List aria-label={group.label} hasDividers animatedLayout={animatedLayout}>
           {people.map(e => {
@@ -617,8 +675,9 @@ export const ALL_TAB = 'all';
 export const COMPETENCE_TAB = 'competence';
 export const BOARDING_TAB = 'boarding';
 /**
- * Personal's address at a tab: "Medarbetare" without `show`, a lens with its capability as `show` (D43). A tab opens at
- * its first page and keeps how many the reader chose to see on one (`size`), which is theirs across the register's tabs.
+ * Personal's address at a tab: "Medarbetare" without `show`, a lens with its capability as `show` (D43). A tab opens
+ * every unit at its first page and keeps how many the reader chose to see on one (`size`), which is theirs across the
+ * register's tabs.
  */
 export const SHOW = 'show';
 export const STAFF_UNIT = 'unit';
@@ -684,7 +743,7 @@ export function PersonalFrame({
   const short = useMediaQuery(shortQuery);
   const manager = user.role === 'manager';
   const nav = useNav({ current: { surface: 'staff' }, admin, manager });
-  const { size } = pageAsked(new URLSearchParams(useLocation().search));
+  const size = sizeAsked(new URLSearchParams(useLocation().search));
   const list = useQuery({ ...entityListQuery('person'), enabled: manager }).data;
   const systems = useQuery(areasQuery).data?.systems;
   // A place whose system the person cannot see is not drawn (D23); until `/api/areas` answers, the tab is drawn.
