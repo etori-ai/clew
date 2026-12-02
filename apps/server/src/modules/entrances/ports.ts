@@ -1,5 +1,5 @@
 import type { AreaFigure, AuthenticatedContext, ConnectorAudience } from '@clew/contracts';
-import type { EntranceDocument } from '@clew/contracts/entrances';
+import type { EntranceContactPerson, EntranceContactRole, EntranceDocument } from '@clew/contracts/entrances';
 
 /**
  * The ports of the entrances module (D165, D25): the store of the documents, the catalogue of what connected systems
@@ -55,9 +55,18 @@ export interface EntranceStore {
    * every session answer, without reading a draft.
    */
   editors(): Promise<Array<Pick<EntranceRecord, 'id' | 'slug' | 'editors'>>>;
+  /**
+   * Every entrance by address name with what a reader's list of entrances needs of its published document (its name,
+   * line and audience), and nothing else of it: a document with its guidance pages may weigh up to two megabytes, and
+   * the list is read wherever entrances are reached from. Null for one not published.
+   */
+  listing(): Promise<Array<{ id: string; slug: string; published: EntranceListed | null }>>;
   read(slug: string): Promise<EntranceRecord | undefined>;
   transaction<T>(fn: (tx: EntranceTx) => Promise<T>): Promise<T>;
 }
+
+/** What a reader's list of entrances reads of a published document. */
+export type EntranceListed = Pick<EntranceDocument, 'name' | 'line' | 'audience'>;
 
 /** A read with a view that opens without input, which the person may call: what a view item points at. */
 export interface CatalogueView {
@@ -152,6 +161,14 @@ export interface EntranceNamesPort {
     groups: Record<string, string>;
   }>;
 }
+/**
+ * The directory as a contact block reads it (D165 item 9): who holds a role for one reader now, as the directory gives
+ * a colleague to them (name, title, unit, photo, how to reach them), or undefined when nobody does. Asked when a page is
+ * read; nothing of the answer is kept in the entrance.
+ */
+export interface EntranceDirectory {
+  contact(persona: AuthenticatedContext, role: EntranceContactRole): Promise<EntranceContactPerson | undefined>;
+}
 /** A line in the server's log (D91): a message in English and ids, never a name or a line. */
 export type EntranceLog = (message: string, ...details: unknown[]) => void;
 export interface EntranceDeps {
@@ -160,6 +177,8 @@ export interface EntranceDeps {
   names?: EntranceNamesPort;
   /** The count under "Erbjuds" and an item that resolves for nobody; without it neither is said. */
   reach?: EntranceReach;
+  /** Who holds a contact block's role for a reader; without it no contact person is drawn. */
+  directory?: EntranceDirectory;
   clock: () => Date;
   ids: () => string;
   log?: EntranceLog;

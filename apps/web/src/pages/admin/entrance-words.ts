@@ -26,6 +26,7 @@ export const KIND_WORD: Record<EntranceItemKind, string> = {
   assistant: 'Assistent',
   action: 'Verktyg',
   link: 'Länk',
+  page: 'Sida',
 };
 /** The kinds as the offers' filter "Sort" chooses among them: a tool is a view or an action. */
 export const SORTS = [
@@ -151,6 +152,8 @@ export function referenceText(item: EntranceItem): string {
       return item.id;
     case 'link':
       return item.address;
+    case 'page':
+      return item.page;
   }
 }
 /** An item's name: a link's own, else its source's, else what it points at. */

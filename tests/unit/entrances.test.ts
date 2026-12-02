@@ -1012,7 +1012,7 @@ describe('an editor', () => {
         publishedAt: null,
         name: 'Chef',
         views: [],
-        counts: { view: 0, figure: 0, assistant: 0, action: 0, link: 0 },
+        counts: { view: 0, figure: 0, assistant: 0, action: 0, link: 0, page: 0 },
       },
       {
         id: 'e1',
@@ -1026,7 +1026,7 @@ describe('an editor', () => {
         name: 'Kommunikation',
         line: 'Verktyg och vägledning när du ska kommunicera.',
         views: ['Medarbetare'],
-        counts: { view: 1, figure: 0, assistant: 0, action: 0, link: 1 },
+        counts: { view: 1, figure: 0, assistant: 0, action: 0, link: 1, page: 0 },
       },
     ]);
     expect(all.names).toEqual({ units: { 'unit-kommunikation': 'Enheten unit-kommunikation' }, groups: {} });

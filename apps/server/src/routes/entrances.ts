@@ -5,11 +5,11 @@ import { UnknownEntranceError, type EntranceUsecases } from '../modules/entrance
 /**
  * A reader's audience entrances (D165), mounted at `/api/entrances` behind the session guard: the published entrances
  * the reader may read, one entrance's page resolved for them, and what is read after its first answer, one figure's
- * value at a time and the entrance's assistants. Thin: each route calls one use case, which decides what the reader
+ * value at a time and the entrance's assistants, and its guidance pages, one at a time. Thin: each route calls one use case, which decides what the reader
  * may see. An entrance the reader is outside the audience of, a draft, and a name nobody made all answer the same 404.
  */
 export interface EntranceRouteDeps {
-  entrances: Pick<EntranceUsecases, 'entrances' | 'read' | 'figure' | 'assistants'>;
+  entrances: Pick<EntranceUsecases, 'entrances' | 'read' | 'figure' | 'assistants' | 'page'>;
   /** The session guard; a test passes its own. */
   guard?: MiddlewareHandler<Env>;
 }
@@ -31,6 +31,10 @@ export function entranceRoutes({ entrances, guard = protectedRoute() }: Entrance
   routes.get('/:slug/assistants', async c => {
     const assistants = await entrances.assistants(c.get('session').context, c.req.param('slug'));
     return assistants ? c.json(assistants) : unknown(c);
+  });
+  routes.get('/:slug/pages/:page', async c => {
+    const page = await entrances.page(c.get('session').context, c.req.param('slug'), c.req.param('page'));
+    return page ? c.json(page) : unknown(c);
   });
   return routes;
 }

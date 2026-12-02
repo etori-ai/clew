@@ -46,7 +46,7 @@ async function body<T>(request: Request, validate: (value: unknown) => value is 
 export function entranceAdminRoutes(
   entrances: Pick<
     EntranceUsecases,
-    'list' | 'draft' | 'offers' | 'create' | 'change' | 'publish' | 'setEditors' | 'remove'
+    'list' | 'draft' | 'offers' | 'create' | 'change' | 'publish' | 'setEditors' | 'remove' | 'exported'
   >,
   /** Who is signed in, for a test: the administration mounts these routes behind its own session guard. */
   guard?: MiddlewareHandler<Env>,
@@ -59,11 +59,25 @@ export function entranceAdminRoutes(
     return failure(c, error);
   });
   routes.get('/', async c => c.json(await entrances.list(c.get('session').context)));
+  // A new entrance, or one taken in from a document (D165, answer 8), which may be as large as a draft.
   routes.post('/', async c =>
-    c.json(await entrances.create(c.get('session').context, await body(c.req.raw, validators.create)), 201),
+    c.json(
+      await entrances.create(c.get('session').context, await body(c.req.raw, validators.create, ENTRANCE_BODY_MAX)),
+      201,
+    ),
   );
   routes.get('/:slug', async c => c.json(await entrances.draft(c.get('session').context, c.req.param('slug'))));
   routes.get('/:slug/offers', async c => c.json(await entrances.offers(c.get('session').context, c.req.param('slug'))));
+  // The draft as a file to keep or hand to another installation, which `POST /` takes in as `document`.
+  routes.get('/:slug/export', async c => {
+    const slug = c.req.param('slug');
+    const document = await entrances.exported(c.get('session').context, slug);
+    return c.body(JSON.stringify(document, null, 2) + '\n', 200, {
+      ...privateHeaders,
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${slug}.entrance.json"`,
+    });
+  });
   routes.put('/:slug/draft', async c =>
     c.json(
       await entrances.change(

@@ -22,6 +22,21 @@ export function memoryEntranceStore(): MemoryEntranceStore {
         .sort((a, b) => (a.slug < b.slug ? -1 : 1))
         .map(r => ({ id: r.id, slug: r.slug, editors: structuredClone(r.editors) }));
     },
+    async listing() {
+      return [...records.values()]
+        .sort((a, b) => (a.slug < b.slug ? -1 : 1))
+        .map(r => ({
+          id: r.id,
+          slug: r.slug,
+          published: r.published
+            ? {
+                name: r.published.name,
+                ...(r.published.line !== undefined ? { line: r.published.line } : {}),
+                audience: structuredClone(r.published.audience),
+              }
+            : null,
+        }));
+    },
     async read(slug) {
       const found = bySlug(slug);
       return found && structuredClone(found);

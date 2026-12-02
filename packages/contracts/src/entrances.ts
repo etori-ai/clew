@@ -20,8 +20,11 @@ import { HandoverAssistantSchema } from './handover';
 const object = <T extends Record<string, TSchema>>(properties: T, description?: string) =>
   Type.Object(properties, { additionalProperties: false, ...(description ? { description } : {}) });
 
-/** The kinds of item an entrance holds in its first step (D165 items 2 and 10). A tool and a guidance page come later. */
-export const ENTRANCE_ITEM_KINDS = ['view', 'figure', 'assistant', 'action', 'link'] as const;
+/**
+ * The kinds of item an entrance holds (D165 items 2 and 10): those of connected systems, a link, and since step 2 a
+ * guidance page of the entrance's own. A tool comes with step 3.
+ */
+export const ENTRANCE_ITEM_KINDS = ['view', 'figure', 'assistant', 'action', 'link', 'page'] as const;
 export type EntranceItemKind = (typeof ENTRANCE_ITEM_KINDS)[number];
 
 export const ENTRANCE_SLUG_MAX = 60;
@@ -40,8 +43,42 @@ export const ENTRANCE_SECTION_ITEMS_MAX = 40;
 export const ENTRANCE_ITEMS_MAX = 200;
 /** Figures one view shows, as Hem shows at most four (D54, D126). */
 export const ENTRANCE_VIEW_FIGURES_MAX = 4;
-/** The longest body a change of the draft may be: the largest document, with room for escaped characters. */
-export const ENTRANCE_BODY_MAX = 400_000;
+/**
+ * The largest document, in characters of its JSON as it is kept (`JSON.stringify` of the trimmed document), guidance
+ * pages included. The communication department's guide, twenty-five pages of mostly text, lists, checklists and
+ * choosers, is estimated at about 450 000 characters with its entrance; this is four times that, and a draft is held
+ * twice (draft and published) in one row.
+ */
+export const ENTRANCE_DOCUMENT_MAX = 2_000_000;
+/** The longest body a change of the draft, or a document taken in, may be: the largest document with room for escapes. */
+export const ENTRANCE_BODY_MAX = 3_000_000;
+/** Guidance pages in one entrance. The communication guide has twenty-five. */
+export const ENTRANCE_PAGES_MAX = 40;
+/** Entries of one page: its parts and its blocks. The fullest page of the guide has about forty. */
+export const ENTRANCE_PAGE_BLOCKS_MAX = 80;
+/** Cards in pages that point at something (`EntrancePageCard` with `item`), every page counted. */
+export const ENTRANCE_PAGE_REFERENCES_MAX = 200;
+export const ENTRANCE_PAGE_TITLE_MAX = 120;
+/** The short name of a part in the page's own menu (the guide review, section 5; board 17b). */
+export const ENTRANCE_PART_SHORT_MAX = 24;
+/** The longest Markdown of a text block. */
+export const ENTRANCE_TEXT_MAX = 12_000;
+/** The longest Markdown of any other block's text: a notice's, a card's, a column's, a choice's, an explanation's. */
+export const ENTRANCE_BLOCK_TEXT_MAX = 4000;
+/** The longest title or label inside a block. */
+export const ENTRANCE_BLOCK_TITLE_MAX = 200;
+/** The longest text to copy. */
+export const ENTRANCE_COPY_MAX = 4000;
+export const ENTRANCE_CARDS_MAX = 24;
+/** The figure a card may show, a value and its unit drawn large: "70 %", "3 av 4". */
+export const ENTRANCE_CARD_FIGURE_MAX = 24;
+export const ENTRANCE_CHECKLIST_GROUPS_MAX = 12;
+export const ENTRANCE_CHECKLIST_ITEMS_MAX = 40;
+export const ENTRANCE_CHOICES_MAX = 20;
+export const ENTRANCE_QUESTIONS_MAX = 30;
+export const ENTRANCE_ANSWERS_MAX = 8;
+export const ENTRANCE_OUTCOMES_MAX = 10;
+export const ENTRANCE_FILES_MAX = 40;
 
 const key = Type.String({
   minLength: 1,
@@ -101,6 +138,15 @@ export const EntranceLinkItemSchema = object(
   },
   'An address outside Clew. The only item that stores its own name.',
 );
+export const EntrancePageItemSchema = object(
+  {
+    kind: Type.Literal('page'),
+    key,
+    page: { ...key, description: "The `key` of a guidance page of the same document. Named by the page's title." },
+    line,
+  },
+  "A guidance page of the entrance's own (D165 item 8). Resolves for every reader of the entrance while the page is in the published document.",
+);
 /** One item of a section: a closed union by `kind` (D165 item 2). */
 export const EntranceItemSchema = Type.Union([
   EntranceViewItemSchema,
@@ -108,6 +154,7 @@ export const EntranceItemSchema = Type.Union([
   EntranceAssistantItemSchema,
   EntranceActionItemSchema,
   EntranceLinkItemSchema,
+  EntrancePageItemSchema,
 ]);
 export type EntranceItem = Static<typeof EntranceItemSchema>;
 export const EntranceSectionSchema = object({
@@ -128,9 +175,350 @@ export const EntranceViewSchema = object({
   sections: Type.Array(EntranceSectionSchema, { maxItems: ENTRANCE_SECTIONS_MAX }),
 });
 export type EntranceView = Static<typeof EntranceViewSchema>;
+
+// --- Guidance pages (D165 items 3 and 8; the system design, section 16) ---------------------------------------------
+
+/**
+ * The kinds of block a guidance page is made of (D165 item 3): the eleven the communication department's guide was found
+ * to need, page by page (the review of 2026-12-01). A new kind is a numbered decision. A figure, steps and a fold-out
+ * are options of a block, not kinds: a card may show a figure, and a group of cards may be drawn as steps or as
+ * fold-outs. A page's division into parts (`part`) is no block: it is the page's own menu, drawn by the page frame.
+ */
+export const ENTRANCE_BLOCK_KINDS = [
+  'text',
+  'notice',
+  'cards',
+  'comparison',
+  'checklist',
+  'chooser',
+  'questions',
+  'copy',
+  'files',
+  'contact',
+  'assistant',
+] as const;
+export type EntranceBlockKind = (typeof ENTRANCE_BLOCK_KINDS)[number];
+/**
+ * Kinds of block the format holds and no draft may use yet, each for a question not settled (D165, "Not established"):
+ * where a file or a picture is kept, and whether a published page's text may be given to an assistant.
+ */
+export const ENTRANCE_BLOCKS_NOT_YET: readonly EntranceBlockKind[] = ['files', 'assistant'];
+/**
+ * Markdown, as the page draws it (CommonMark, with GitHub's tables and strikethrough). What is not kept: raw HTML of
+ * any kind; a picture (`![…](…)`); a heading of the first or second level, since a page's parts are
+ * made by `part` alone; and a link that leads anywhere but `https:`, `http:`, `mailto:` or a path inside Clew (`/…`,
+ * never `//…`). The server checks these by their spelling when the draft is saved; the page draws the Markdown without
+ * raw HTML and with the same rule for every address, whatever it was given.
+ */
+const markdown = (maxLength: number, description: string) =>
+  Type.String({ maxLength, description: `Swedish, Markdown. ${description}` });
+const id = Type.String({
+  minLength: 1,
+  maxLength: 40,
+  pattern: '^[a-z0-9][a-z0-9-]*$',
+  description:
+    'Chosen by the editor that writes the page, unique within the page across its parts, blocks and everything inside them: what a checklist keeps its ticks by in the browser, and what an edit names. Never shown.',
+});
+const blockTitle = (description: string) => text(ENTRANCE_BLOCK_TITLE_MAX, `Swedish. ${description}`);
+/** The address name of a page inside its entrance: its page is `/entrances/<entrance>/<page>`. */
+export const EntrancePageSlugSchema = Type.String({
+  minLength: 1,
+  maxLength: ENTRANCE_SLUG_MAX,
+  pattern: '^[a-z0-9]+(-[a-z0-9]+)*$',
+});
+export const EntrancePartSchema = object(
+  {
+    kind: Type.Literal('part'),
+    id,
+    heading: text(
+      ENTRANCE_HEADING_MAX,
+      'Swedish. The part\'s heading, of the second level: "Tre grupper behöver olika information".',
+    ),
+    short: text(
+      ENTRANCE_PART_SHORT_MAX,
+      'Swedish. Its name in the page\'s own menu, written by the editor: "Vem du når".',
+    ),
+  },
+  'Starts a part of the page ("Ny del"). Everything after it until the next is the part\'s. The page\'s own menu lists the parts by their short names.',
+);
+export const EntranceTextBlockSchema = object(
+  {
+    kind: Type.Literal('text'),
+    id,
+    text: markdown(ENTRANCE_TEXT_MAX, 'Paragraphs, lists, sub-headings, quotations, tables.'),
+  },
+  'Text.',
+);
+export const EntranceNoticeBlockSchema = object(
+  {
+    kind: Type.Literal('notice'),
+    id,
+    tone: Type.Union([Type.Literal('info'), Type.Literal('tip'), Type.Literal('warning')], {
+      description: '"Viktigt att veta", "Tips" or "Varning".',
+    }),
+    title: blockTitle('The notice\'s heading: "Informera dem som påverkas".'),
+    text: Type.Optional(markdown(ENTRANCE_BLOCK_TEXT_MAX, 'What it says under its heading.')),
+  },
+  'A notice: something important to know, a tip or a warning.',
+);
+const pageCardItem = Type.Union([
+  EntranceViewItemSchema,
+  EntranceActionItemSchema,
+  EntranceLinkItemSchema,
+  EntrancePageItemSchema,
+]);
+export const EntrancePageCardSchema = Type.Union([
+  object(
+    {
+      id,
+      title: blockTitle("The card's title."),
+      text: Type.Optional(markdown(ENTRANCE_BLOCK_TEXT_MAX, 'What it says: often a short list.')),
+      figure: Type.Optional(
+        text(ENTRANCE_CARD_FIGURE_MAX, 'Swedish. A figure drawn large above the text, which is its sentence: "70 %".'),
+      ),
+    },
+    'A card written on the page.',
+  ),
+  object(
+    {
+      id,
+      item: {
+        ...pageCardItem,
+        description:
+          "What the card leads to: a view, an action, a link or another page of the entrance, stored as an entrance's item is (its `key` unique in the whole document) and resolved for each reader as one, so a card that resolves to nothing is not drawn.",
+      },
+    },
+    "A card that leads to something, drawn as an entrance's card is.",
+  ),
+]);
+export type EntrancePageCard = Static<typeof EntrancePageCardSchema>;
+export const EntranceCardsBlockSchema = object(
+  {
+    kind: Type.Literal('cards'),
+    id,
+    layout: Type.Optional(
+      Type.Union([Type.Literal('grid'), Type.Literal('steps'), Type.Literal('folds')], {
+        description:
+          'How the cards are drawn: side by side (the default), as numbered steps of a sequence, or as fold-outs whose title opens the text.',
+      }),
+    ),
+    cards: Type.Array(EntrancePageCardSchema, { minItems: 1, maxItems: ENTRANCE_CARDS_MAX }),
+  },
+  'A group of cards, written or leading somewhere.',
+);
+const column = object({
+  title: text(80, 'Swedish. The column\'s title: "Gör så här", "Undvik", "Före", "Efter".'),
+  mark: Type.Optional(
+    Type.Union([Type.Literal('good'), Type.Literal('bad')], {
+      description: 'A mark beside the title, when it has one.',
+    }),
+  ),
+  text: markdown(ENTRANCE_BLOCK_TEXT_MAX, 'What the column says, often a list.'),
+});
+export const EntranceComparisonBlockSchema = object(
+  { kind: Type.Literal('comparison'), id, columns: Type.Array(column, { minItems: 2, maxItems: 2 }) },
+  'Two titled columns side by side: do and avoid, allowed and not, before and after.',
+);
+export const EntranceChecklistBlockSchema = object(
+  {
+    kind: Type.Literal('checklist'),
+    id,
+    groups: Type.Array(
+      object({
+        id,
+        title: blockTitle('The group\'s heading: "Före evenemanget".'),
+        items: Type.Array(
+          object({
+            id,
+            label: blockTitle('What is ticked: "Vad, var och när står först".'),
+            description: Type.Optional(text(500, 'Swedish. A line under it.')),
+          }),
+          { minItems: 1, maxItems: ENTRANCE_CHECKLIST_ITEMS_MAX },
+        ),
+      }),
+      { minItems: 1, maxItems: ENTRANCE_CHECKLIST_GROUPS_MAX },
+    ),
+  },
+  "A checklist in groups under headings, with a count and a reset. The ticks stay in the reader's browser (D165 item 9).",
+);
+export const EntranceChooserBlockSchema = object(
+  {
+    kind: Type.Literal('chooser'),
+    id,
+    question: blockTitle('What the reader chooses: "Hur stort är evenemanget?".'),
+    as: Type.Optional(
+      Type.Union([Type.Literal('list'), Type.Literal('tabs')], {
+        description: 'Drawn as a list of choices (the default) or as tabs.',
+      }),
+    ),
+    options: Type.Array(
+      object({
+        id,
+        label: blockTitle('The choice.'),
+        title: Type.Optional(blockTitle('The heading of what holds for it.')),
+        text: markdown(ENTRANCE_BLOCK_TEXT_MAX, 'What holds for this choice.'),
+      }),
+      { minItems: 2, maxItems: ENTRANCE_CHOICES_MAX },
+    ),
+  },
+  'A chooser: the reader picks a situation and reads what holds for it.',
+);
+export const EntranceQuestionsBlockSchema = object(
+  {
+    kind: Type.Literal('questions'),
+    id,
+    title: Type.Optional(blockTitle("The block's heading.")),
+    scoring: Type.Union([Type.Literal('correct'), Type.Literal('points')], {
+      description:
+        '`correct`: a test, one right answer a question, the result the number right. `points`: each answer gives points and the outcome is the one whose range the sum falls in, unless an answer leads to an outcome of its own, which decides (a decision path).',
+    }),
+    questions: Type.Array(
+      object({
+        id,
+        text: text(500, 'Swedish. The question.'),
+        answers: Type.Array(
+          object({
+            id,
+            label: blockTitle('The answer.'),
+            correct: Type.Optional(Type.Boolean({ description: 'With `correct`: the right answer.' })),
+            points: Type.Optional(
+              Type.Integer({ minimum: -100, maximum: 100, description: 'With `points`: what it gives; 0 if absent.' }),
+            ),
+            outcome: Type.Optional({
+              ...id,
+              description: 'With `points`: the outcome this answer leads to, whatever the sum.',
+            }),
+            explanation: Type.Optional(markdown(ENTRANCE_BLOCK_TEXT_MAX, 'Said once it is answered.')),
+          }),
+          { minItems: 2, maxItems: ENTRANCE_ANSWERS_MAX },
+        ),
+      }),
+      { minItems: 1, maxItems: ENTRANCE_QUESTIONS_MAX },
+    ),
+    outcomes: Type.Array(
+      object({
+        id,
+        title: blockTitle('The outcome.'),
+        text: Type.Optional(markdown(ENTRANCE_BLOCK_TEXT_MAX, 'What it means.')),
+        min: Type.Optional(Type.Integer({ description: 'The least sum (or number right) it is for.' })),
+        max: Type.Optional(Type.Integer({ description: 'The greatest sum (or number right) it is for.' })),
+      }),
+      { maxItems: ENTRANCE_OUTCOMES_MAX },
+    ),
+  },
+  'Questions with an outcome: a test with right answers, a level guide by points, or a decision path.',
+);
+export const EntranceCopyBlockSchema = object(
+  {
+    kind: Type.Literal('copy'),
+    id,
+    title: Type.Optional(blockTitle('What the text is.')),
+    text: text(ENTRANCE_COPY_MAX, 'Swedish. Plain text, copied as it stands: a sentence or a prompt.'),
+  },
+  'A text to copy.',
+);
+export const EntranceFilesBlockSchema = object(
+  {
+    kind: Type.Literal('files'),
+    id,
+    files: Type.Array(
+      object({
+        id,
+        name: blockTitle("The file's name as the reader sees it."),
+        description: Type.Optional(text(500, 'Swedish. A line under it.')),
+        file: Type.String({
+          minLength: 1,
+          maxLength: 200,
+          description:
+            'Where the file is kept. Not settled (D165, "Not established"), so no draft may hold this block yet.',
+        }),
+      }),
+      { minItems: 1, maxItems: ENTRANCE_FILES_MAX },
+    ),
+  },
+  'Files to take: templates and documents. Not usable yet.',
+);
+/**
+ * Who a contact person is, as a role read from the directory when the page is read, never a person (D165 item 9):
+ * `position`, the holder of a position the directory pushes (`position:<code>`, D108 item 5) nearest the reader in the
+ * organisation's tree; `manager`, whoever leads the reader's own unit, or the nearest unit above it that someone other
+ * than the reader leads.
+ */
+export const EntranceContactRoleSchema = Type.Union([
+  object({ kind: Type.Literal('position'), code: Type.String({ minLength: 1, maxLength: 200 }) }),
+  object({ kind: Type.Literal('manager') }),
+]);
+export type EntranceContactRole = Static<typeof EntranceContactRoleSchema>;
+export const EntranceContactBlockSchema = object(
+  {
+    kind: Type.Literal('contact'),
+    id,
+    role: EntranceContactRoleSchema,
+    line: Type.Optional(
+      text(
+        ENTRANCE_LINE_MAX,
+        'Swedish. What the person is to the reader: "Kommunikationsansvarig för din förvaltning".',
+      ),
+    ),
+  },
+  'A contact person by role. Not drawn for a reader for whom nobody holds the role.',
+);
+export const EntranceAssistantBlockSchema = object(
+  { kind: Type.Literal('assistant'), id, assistant: assistantId, line },
+  "An assistant with the page's knowledge. Not usable yet.",
+);
+/** One block of a page: a closed union by `kind` (D165 item 3). */
+export const EntranceBlockSchema = Type.Union([
+  EntranceTextBlockSchema,
+  EntranceNoticeBlockSchema,
+  EntranceCardsBlockSchema,
+  EntranceComparisonBlockSchema,
+  EntranceChecklistBlockSchema,
+  EntranceChooserBlockSchema,
+  EntranceQuestionsBlockSchema,
+  EntranceCopyBlockSchema,
+  EntranceFilesBlockSchema,
+  EntranceContactBlockSchema,
+  EntranceAssistantBlockSchema,
+]);
+export type EntranceBlock = Static<typeof EntranceBlockSchema>;
+export type EntrancePart = Static<typeof EntrancePartSchema>;
+/**
+ * A guidance page (D165 item 8): one JSON document of blocks inside the entrance's document, written in Clew. Its
+ * entries are in the order drawn: blocks, and the parts that divide them, every block after a part being that part's.
+ */
+export const EntrancePageSchema = object({
+  key: {
+    ...key,
+    description: 'Unique in the document across views, sections, items and pages: what a `page` item names.',
+  },
+  slug: EntrancePageSlugSchema,
+  title: text(ENTRANCE_PAGE_TITLE_MAX, 'Swedish. The page\'s title: "Kommunicera evenemang".'),
+  line: Type.Optional(text(ENTRANCE_LINE_MAX, 'Swedish. The line under the title.')),
+  blocks: Type.Array(
+    Type.Union([
+      EntrancePartSchema,
+      EntranceTextBlockSchema,
+      EntranceNoticeBlockSchema,
+      EntranceCardsBlockSchema,
+      EntranceComparisonBlockSchema,
+      EntranceChecklistBlockSchema,
+      EntranceChooserBlockSchema,
+      EntranceQuestionsBlockSchema,
+      EntranceCopyBlockSchema,
+      EntranceFilesBlockSchema,
+      EntranceContactBlockSchema,
+      EntranceAssistantBlockSchema,
+    ]),
+    { maxItems: ENTRANCE_PAGE_BLOCKS_MAX },
+  ),
+});
+export type EntrancePage = Static<typeof EntrancePageSchema>;
+export type EntrancePageEntry = EntrancePage['blocks'][number];
 /**
  * The entrance's document (D165 item 4): what the draft and the published entrance each are. Views, sections and items
- * are in the order they are drawn. A draft may have no view yet; one is needed to publish.
+ * are in the order they are drawn. A draft may have no view yet; one is needed to publish. Its guidance pages are in
+ * it, so publishing is still one write and an export is one file.
  */
 export const EntranceDocumentSchema = object({
   name: text(ENTRANCE_NAME_MAX, 'Swedish. The entrance\'s name, its page\'s title: "Kommunikation".'),
@@ -141,8 +529,32 @@ export const EntranceDocumentSchema = object({
       'Who may read the entrance, tested by the one rule for audiences (D160). Anyone outside it is answered as for an address nobody made.',
   },
   views: Type.Array(EntranceViewSchema, { maxItems: ENTRANCE_VIEWS_MAX }),
+  pages: Type.Optional(
+    Type.Array(EntrancePageSchema, {
+      maxItems: ENTRANCE_PAGES_MAX,
+      description: 'The guidance pages, in no order of their own: the entrance places them with `page` items.',
+    }),
+  ),
 });
 export type EntranceDocument = Static<typeof EntranceDocumentSchema>;
+/**
+ * The entrance's document as JSON Schema (draft 2020-12): what an export is and an import must be, and what one
+ * installation hands another (D165, answer 8). Published as `docs/protocol/entrance-document.schema.json`, generated
+ * from this contract by `bun run docs:generate`. What the schema cannot say, the server holds a document to when it is
+ * saved: keys and ids unique, a `page` item naming a page there is, no two pages at one address, no more than four
+ * figures in a view, the Markdown rule (`markdown` above), the rules of questions with an outcome, and the two kinds of
+ * block not usable yet.
+ */
+export function entranceDocumentSchema(): Record<string, unknown> {
+  return {
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    $id: 'https://clew.dev/entrances/1/entrance-document.schema.json',
+    title: 'Clew entrance document',
+    description:
+      "An audience entrance of Clew (D165): its name, who reads it, its views with sections of items, and its guidance pages made of blocks. Text is Swedish; a block's text is Markdown without raw HTML, pictures or headings of the first two levels, and with links to https:, http:, mailto: or a path inside Clew only. An item stores what it points at and nothing of it: in another installation a reference that does not resolve is kept and not drawn.",
+    ...EntranceDocumentSchema,
+  };
+}
 
 /** What an item points at, without its key and line: an item, or an offer that would become one. */
 export type EntranceItemTarget =
@@ -150,11 +562,12 @@ export type EntranceItemTarget =
   | { kind: 'figure'; connector: string; area: string }
   | { kind: 'assistant'; id: string }
   | { kind: 'action'; capability: string }
-  | { kind: 'link'; address: string };
+  | { kind: 'link'; address: string }
+  | { kind: 'page'; page: string };
 /**
  * What an item points at, as one string: `view:<capability>`, `figure:<connector>/<area>`, `assistant:<connector>:<ref>`,
- * `action:<capability>`, `link:<address>`. Two items with the same reference point at the same thing. What an offer is
- * matched to an item by (`EntranceOffer.ref`).
+ * `action:<capability>`, `link:<address>`, `page:<page key>`. Two items with the same reference point at the same
+ * thing. What an offer is matched to an item by (`EntranceOffer.ref`).
  */
 export const entranceItemRef = (item: EntranceItemTarget): string => {
   switch (item.kind) {
@@ -168,6 +581,8 @@ export const entranceItemRef = (item: EntranceItemTarget): string => {
       return `action:${item.capability}`;
     case 'link':
       return `link:${item.address}`;
+    case 'page':
+      return `page:${item.page}`;
   }
 };
 
@@ -223,12 +638,24 @@ export const EntranceReadLinkItemSchema = object({
   name: text(ENTRANCE_LINK_NAME_MAX, "Swedish. The link's name, the editor's."),
   line,
 });
+const pagePath = Type.String({ description: "The page's address in Clew: `/entrances/<entrance>/<page>`." });
+export const EntranceReadPageItemSchema = object({
+  kind: Type.Literal('page'),
+  key,
+  order,
+  page: key,
+  slug: EntrancePageSlugSchema,
+  name: text(ENTRANCE_PAGE_TITLE_MAX, "The page's title."),
+  line,
+  path: pagePath,
+});
 /** An item resolved for one reader. Assistants are not among them: they come from `EntranceAssistants`. */
 export const EntranceReadItemSchema = Type.Union([
   EntranceReadViewItemSchema,
   EntranceReadFigureItemSchema,
   EntranceReadActionItemSchema,
   EntranceReadLinkItemSchema,
+  EntranceReadPageItemSchema,
 ]);
 export type EntranceReadItem = Static<typeof EntranceReadItemSchema>;
 export const EntranceReadSectionSchema = object(
@@ -291,6 +718,92 @@ export type EntranceReadAssistant = Static<typeof EntranceReadAssistantSchema>;
  */
 export const EntranceAssistantsSchema = object({ assistants: Type.Array(EntranceReadAssistantSchema) });
 export type EntranceAssistants = Static<typeof EntranceAssistantsSchema>;
+/**
+ * The person who holds a contact block's role for one reader, as the directory gives a colleague to them (their page,
+ * `/people/<id>`, says the same): the name, what they are called, the unit of their main employment, and how to reach
+ * them. Read when the page is read; nothing of it is kept in the entrance.
+ */
+export const EntranceContactPersonSchema = object({
+  id: Type.String({ description: "Clew's id of the person: their page is `/people/<id>`." }),
+  name: Type.String(),
+  title: Type.Optional(Type.String()),
+  unit: Type.Optional(Type.String({ description: 'The label of the unit of their main employment.' })),
+  hasPhoto: Type.Optional(Type.Literal(true)),
+  email: Type.Optional(Type.String()),
+  phones: Type.Optional(Type.Array(object({ type: Type.String(), value: Type.String() }))),
+});
+export type EntranceContactPerson = Static<typeof EntranceContactPersonSchema>;
+/** A card of a page as a reader gets it: as written, or what it leads to resolved as an entrance's item is. */
+export const EntranceReadPageCardSchema = Type.Union([
+  object({
+    id,
+    title: Type.String(),
+    text: Type.Optional(Type.String()),
+    figure: Type.Optional(Type.String()),
+  }),
+  object({
+    id,
+    item: Type.Union([
+      EntranceReadViewItemSchema,
+      EntranceReadActionItemSchema,
+      EntranceReadLinkItemSchema,
+      EntranceReadPageItemSchema,
+    ]),
+  }),
+]);
+export type EntranceReadPageCard = Static<typeof EntranceReadPageCardSchema>;
+/**
+ * A block as a reader gets it: as stored, except a group of cards, whose cards that lead to nothing for the reader are
+ * left out (and the block with them when none is left), and a contact person, resolved for the reader or left out. A
+ * block of a kind not usable yet is never in it.
+ */
+export const EntranceReadBlockSchema = Type.Union([
+  EntrancePartSchema,
+  EntranceTextBlockSchema,
+  EntranceNoticeBlockSchema,
+  object({
+    kind: Type.Literal('cards'),
+    id,
+    layout: EntranceCardsBlockSchema.properties.layout,
+    cards: Type.Array(EntranceReadPageCardSchema, { minItems: 1, maxItems: ENTRANCE_CARDS_MAX }),
+  }),
+  EntranceComparisonBlockSchema,
+  EntranceChecklistBlockSchema,
+  EntranceChooserBlockSchema,
+  EntranceQuestionsBlockSchema,
+  EntranceCopyBlockSchema,
+  object({
+    kind: Type.Literal('contact'),
+    id,
+    line: Type.Optional(Type.String()),
+    person: EntranceContactPersonSchema,
+  }),
+]);
+export type EntranceReadBlock = Static<typeof EntranceReadBlockSchema>;
+/** A page of the entrance in the page's menu of pages: every page of the entrance, in the order the entrance places them. */
+export const EntranceReadPageRefSchema = object({
+  key,
+  slug: EntrancePageSlugSchema,
+  title: Type.String(),
+  path: pagePath,
+});
+/**
+ * `GET /api/entrances/<slug>/pages/<page>`: one published guidance page resolved for the reader. `entrance` is the way
+ * back; `pages` every page of the entrance, this one included, in the order the entrance places them (by its views,
+ * sections and items, then those it places nowhere); `blocks` the page's parts and blocks in order. Never the draft:
+ * outside the entrance's audience, unpublished and unknown answer the same 404 as the entrance does.
+ */
+export const EntrancePageReadingSchema = object({
+  entrance: object({ slug: EntranceSlugSchema, name: Type.String(), path: Type.String() }),
+  key,
+  slug: EntrancePageSlugSchema,
+  title: Type.String(),
+  line: Type.Optional(Type.String()),
+  path: pagePath,
+  pages: Type.Array(EntranceReadPageRefSchema, { maxItems: ENTRANCE_PAGES_MAX }),
+  blocks: Type.Array(EntranceReadBlockSchema, { maxItems: ENTRANCE_PAGE_BLOCKS_MAX }),
+});
+export type EntrancePageReading = Static<typeof EntrancePageReadingSchema>;
 
 // --- What an editor gets ------------------------------------------------------------------------------------------
 
@@ -414,10 +927,15 @@ export type EntranceOffers = Static<typeof EntranceOffersSchema>;
 
 // --- What an editor sends -----------------------------------------------------------------------------------------
 
-/** `POST /api/admin/entrances`: a new entrance, with no view yet and nobody but `admin.entrances` to keep it. */
+/**
+ * `POST /api/admin/entrances`: a new entrance, kept by nobody but `admin.entrances` until its editors are set. Without a
+ * document it has no view yet; with one it is that document taken in, as `GET /api/admin/entrances/<slug>/export` gives
+ * it (D165, answer 8), under `name`, as a draft.
+ */
 export const EntranceCreateInput = object({
   slug: EntranceSlugSchema,
-  name: text(ENTRANCE_NAME_MAX, "Swedish. The entrance's name."),
+  name: text(ENTRANCE_NAME_MAX, "Swedish. The entrance's name; a document taken in is given this name."),
+  document: Type.Optional(EntranceDocumentSchema),
 });
 export type EntranceCreateInputType = Static<typeof EntranceCreateInput>;
 const revision = Type.Integer({ minimum: 1, description: "The draft's revision the change was made against." });

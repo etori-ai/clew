@@ -1,4 +1,5 @@
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
+import type { ConnectorAudience } from '@clew/contracts';
 import { database, schema, type Database, type Transaction } from '@clew/db';
 import { writeAudit } from '@clew/db/threads';
 import type { EntranceRecord, EntranceStore } from '../ports';
@@ -49,6 +50,27 @@ export function postgresEntranceStore(): EntranceStore {
         .select({ id: table.id, slug: table.slug, editors: table.editors })
         .from(table)
         .orderBy(asc(table.slug)),
+    // The three fields of the published document a reader's list needs, read in the database, not the document whole.
+    listing: async () =>
+      (
+        await database()
+          .select({
+            id: table.id,
+            slug: table.slug,
+            name: sql<string | null>`${table.published}->>'name'`,
+            line: sql<string | null>`${table.published}->>'line'`,
+            audience: sql<ConnectorAudience | null>`${table.published}->'audience'`,
+          })
+          .from(table)
+          .orderBy(asc(table.slug))
+      ).map(row => ({
+        id: row.id,
+        slug: row.slug,
+        published:
+          row.name !== null && row.audience !== null
+            ? { name: row.name, ...(row.line !== null ? { line: row.line } : {}), audience: row.audience }
+            : null,
+      })),
     read: slug => read(database(), slug),
     transaction: fn =>
       database().transaction(async tx =>

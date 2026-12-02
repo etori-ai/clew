@@ -224,6 +224,8 @@ export function kindLine(item: EntranceCard, here?: { origin: string; site: stri
     }
     case 'figure':
       return item.source;
+    case 'page':
+      return 'Vägledning';
   }
 }
 

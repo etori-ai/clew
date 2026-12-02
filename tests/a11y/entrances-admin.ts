@@ -247,7 +247,7 @@ export class EntrancesAdminMock {
     };
   }
   private counts(document: EntranceDocument): Record<EntranceItemKind, number> {
-    const counts = { view: 0, figure: 0, assistant: 0, action: 0, link: 0 };
+    const counts = { view: 0, figure: 0, assistant: 0, action: 0, link: 0, page: 0 };
     for (const item of itemsOf(document)) counts[item.kind]++;
     return counts;
   }

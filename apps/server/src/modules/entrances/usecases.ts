@@ -3,6 +3,8 @@ import {
   EntranceDocumentSchema,
   EntranceSlugSchema,
   entranceItemRef,
+  type EntranceContactPerson,
+  type EntrancePageReading,
   type EntranceAdminList,
   type EntranceAdminRow,
   type EntranceAdminView,
@@ -26,17 +28,22 @@ import {
   audienceIds,
   canonical,
   changeSummary,
+  contactBlocks,
   documentAudiences,
+  everyItem,
   documentProblem,
   itemChecks,
   itemCounts,
   normalizeDocument,
+  pageCardItems,
   placedAnew,
   placedItems,
+  placements,
   publishProblem,
   reachTarget,
   sayable,
   resolveAssistants,
+  resolvePage,
   resolveReading,
   unresolved,
   type CatalogueAnswer,
@@ -61,6 +68,14 @@ import type { CatalogueAssistant, EntranceDeps, EntranceRecord, ReachTarget } fr
  *   audience Clew would offer it to (D165 item 7), and an item that resolves for the editor and for nobody in the
  *   audience says so, both from the reach port, as sums that name nobody, and only over an audience of at least
  *   `ENTRANCE_REACH_FLOOR` people.
+ * - A guidance page is the entrance's own (D165 item 8): it is kept in the entrance's document, read only from the
+ *   published one by a reader in its audience, and a `page` item or a card that names it resolves for every such
+ *   reader. Its cards that lead somewhere are placements like an entrance's items, resolved and checked as they are. A
+ *   contact person is a role the directory is asked about when the page is read, never a person kept (item 9). Two kinds
+ *   of block are not usable yet, files and an assistant, and no draft holds them.
+ * - An entrance is exported as its draft document and taken in as a new one by `admin.entrances` (D165, answer 8). Its
+ *   references are kept as they are, those that do not resolve there marked so, as one placed by another editor is: the
+ *   check that an editor places only what they may use is for an editor's own placements, not a document handed over.
  * - The governance is read once per answer, before its reads. A reader's assistants are kept a short time by the
  *   person, their authority's version and their groups, and never when a source failed.
  * - Every change is one transaction with its audit row (`entrance.create`, `entrance.change`, `entrance.publish`,
@@ -221,7 +236,7 @@ export function entranceUsecases(deps: EntranceDeps) {
     const [answer, names] = await Promise.all([
       tolerated<CatalogueAnswer | undefined>(
         'checks',
-        () => answerFor(persona, kindsOf(placedItems(record.draft).map(p => p.item)), 'kept'),
+        () => answerFor(persona, kindsOf(everyItem(record.draft)), 'kept'),
         undefined,
       ),
       tolerated('names', () => namesOf([record]), { units: {}, groups: {} }),
@@ -248,7 +263,7 @@ export function entranceUsecases(deps: EntranceDeps) {
   async function forNobody(document: EntranceDocument, checks: Record<string, EntranceItemCheck>) {
     if (!deps.reach) return checks;
     const asked = new Map<string, { target: ReachTarget; keys: string[] }>();
-    for (const { item } of placedItems(document)) {
+    for (const { item } of placements(document)) {
       const target = reachTarget(item);
       if (!target || !checks[item.key]?.resolves) continue;
       const ref = entranceItemRef(item);
@@ -322,12 +337,15 @@ export function entranceUsecases(deps: EntranceDeps) {
   return {
     /** The published entrances the reader may read, by name: where entrances are reached from. */
     async entrances(persona: AuthenticatedContext): Promise<EntranceListing> {
-      const entrances = (await store.list()).flatMap(record => {
-        const published = publishedOf(record);
-        return published && catalogue.inAudience(published.audience, persona)
-          ? [{ slug: record.slug, name: published.name, ...(published.line ? { line: published.line } : {}) }]
-          : [];
-      });
+      // Each published document's name, line and audience, read without the documents themselves.
+      const entrances = (await store.listing()).flatMap(({ slug, published }) =>
+        published &&
+        typeof published.name === 'string' &&
+        checkContract(EntranceDocumentSchema.properties.audience, published.audience) &&
+        catalogue.inAudience(published.audience, persona)
+          ? [{ slug, name: published.name, ...(published.line ? { line: published.line } : {}) }]
+          : [],
+      );
       return { entrances: entrances.sort((a, b) => a.name.localeCompare(b.name, 'sv') || (a.slug < b.slug ? -1 : 1)) };
     },
     /** A reader's page: the published entrance resolved for them, or undefined, as for a name nobody made. */
@@ -356,6 +374,33 @@ export function entranceUsecases(deps: EntranceDeps) {
       if (!found) return undefined;
       if (!has(found.record, 'assistant', found.published)) return { assistants: [] };
       return { assistants: resolveAssistants(found.published, await assistantsOf(persona)) };
+    },
+    /**
+     * One guidance page of the published entrance, resolved for the reader (D165 item 8): its cards that lead somewhere
+     * resolved as items are, its contact people asked of the directory for this reader, and every page of the entrance
+     * for its menu. Undefined, as for a name nobody made, outside the audience, before it is published, and for a page
+     * the published document does not hold.
+     */
+    async page(
+      persona: AuthenticatedContext,
+      slug: string,
+      pageSlug: string,
+    ): Promise<EntrancePageReading | undefined> {
+      const found = await readable(persona, slug);
+      const page = found && isSlug(pageSlug) ? found.published.pages?.find(p => p.slug === pageSlug) : undefined;
+      if (!found || !page) return undefined;
+      const cards = pageCardItems({ ...found.published, pages: [page] }).map(p => p.item);
+      const directory = deps.directory;
+      const [answer, contacts] = await Promise.all([
+        answerFor(persona, kindsOf(cards)),
+        Promise.all(
+          contactBlocks(page).map(async (block): Promise<[string, EntranceContactPerson | undefined]> => [
+            block.id,
+            directory ? await directory.contact(persona, block.role) : undefined,
+          ]),
+        ),
+      ]);
+      return resolvePage(found.record.slug, found.published, page, answer, new Map(contacts));
     },
 
     /**
@@ -443,13 +488,23 @@ export function entranceUsecases(deps: EntranceDeps) {
       const name = input.name.trim();
       if (!isSlug(input.slug)) throw new InputError('Adressen får bara ha små bokstäver a–z, siffror och bindestreck.');
       if (!name) throw new InputError('Ge ingången ett namn.');
+      // A document taken in (D165, answer 8) is held to every rule a saved draft is, under the name given. What it
+      // points at is not asked: an entrance handed over keeps its references, and those that do not resolve here are
+      // marked so on the draft, as one placed by another editor is.
+      let imported: EntranceDocument | undefined;
+      if (input.document) {
+        if (!checkContract(EntranceDocumentSchema, input.document)) throw new InputError('Ogiltig förfrågan.');
+        imported = normalizeDocument({ ...input.document, name });
+        const problem = documentProblem(imported);
+        if (problem) throw new InputError(problem);
+      }
       await persona.authorize();
       const record = await store.transaction(async tx => {
         const at = deps.clock().toISOString();
         const made: EntranceRecord = {
           id: deps.ids(),
           slug: input.slug,
-          draft: { name, audience: { mode: 'all' }, views: [] },
+          draft: imported ?? { name, audience: { mode: 'all' }, views: [] },
           draftRevision: 1,
           published: null,
           publishedRevision: null,
@@ -464,11 +519,22 @@ export function entranceUsecases(deps: EntranceDeps) {
           actor: actorOf(persona),
           action: 'entrance.create',
           subject: subjectOf(made),
-          details: { slug: made.slug, revision: made.draftRevision },
+          details: {
+            slug: made.slug,
+            revision: made.draftRevision,
+            ...(imported ? { imported: true, ...changeSummary(null, imported) } : {}),
+          },
         });
         return made;
       });
       return adminView(persona, record, true);
+    },
+    /**
+     * The draft as a document (D165, answer 8): what one installation hands another, and what `create` takes in. Its
+     * references are kept as they are. For whoever keeps the entrance; unknown to anyone else.
+     */
+    async exported(persona: AuthenticatedContext, slug: string): Promise<EntranceDocument> {
+      return (await editable(persona, slug)).draft;
     },
     /**
      * The draft replaced by the editor's, made against the draft revision they had. Every placement they make, an item
@@ -487,8 +553,9 @@ export function entranceUsecases(deps: EntranceDeps) {
       if (problem) throw new InputError(problem);
       if (record.draftRevision !== input.revision) throw new EntranceConflictError();
       // What the editor places must be something they may use themselves, placement by placement; a link points at
-      // nothing of Clew's to check. An assistant is asked of its source afresh, not from what was kept.
-      const added = placedAnew(record.draft, document).filter(item => item.kind !== 'link');
+      // nothing of Clew's to check, and a page is the entrance's own. An assistant is asked of its source afresh, not
+      // from what was kept.
+      const added = placedAnew(record.draft, document).filter(item => item.kind !== 'link' && item.kind !== 'page');
       if (added.length && unresolved(added, await answerFor(persona, kindsOf(added), 'fresh')).length)
         throw new InputError(NOT_OFFERED);
       const saved = await change(

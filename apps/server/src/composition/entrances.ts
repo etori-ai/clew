@@ -9,13 +9,16 @@ import { entranceUsecases } from '../modules/entrances/usecases';
 import { clock, ids } from './ambient';
 import { registryCatalogue } from './entrance-catalogue';
 import { directoryPeople, keptPeople, registryReach } from './entrance-reach';
+import { colleagueOf, directoryContacts, postgresContactReads } from './entrance-contacts';
+import { staff } from './people';
 import { entranceKeeping } from '../session-entry-points';
 
 /**
  * Audience entrances (D165): their documents in Postgres, what they point at answered by the connector registry for each
  * person (`registryCatalogue`), how many of an audience Clew would offer a thing counted over the people the directory
- * has pushed (`registryReach`), and the names of the units and groups their audiences name from the directory Clew has
- * been pushed (D68), which the editors' pages show.
+ * has pushed (`registryReach`), the names of the units and groups their audiences name from the directory Clew has
+ * been pushed (D68), which the editors' pages show, and who holds a page's contact role for a reader
+ * (`directoryContacts`).
  */
 const units = postgresUnits();
 const groups = postgresGroups();
@@ -40,6 +43,7 @@ export const entrances = entranceUsecases({
   catalogue: registryCatalogue(registry),
   names,
   reach: registryReach(registry, keptPeople(directoryPeople, clock, PEOPLE_KEPT_MS)),
+  directory: directoryContacts(postgresContactReads(colleagueOf(staff.person))),
   clock,
   ids,
   log: logPort('entrances', 'warn'),

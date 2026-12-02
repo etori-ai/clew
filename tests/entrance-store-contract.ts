@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { EntranceDocument } from '@clew/contracts/entrances';
 import type { EntranceRecord, EntranceStore } from '../apps/server/src/modules/entrances/ports';
+import { everyBlockPage } from './entrance-page-fixture';
 
 /**
  * The entrance store contract (D25, D165): one suite, two adapters. `tests/unit/entrance-store.test.ts` runs it against
@@ -194,6 +195,71 @@ export function entranceStoreContract(name: string, make: () => Promise<Entrance
       for (const row of await mine()) expect(Object.keys(row).sort()).toEqual(['editors', 'id', 'slug']);
       await store.transaction(tx => tx.write({ ...kept, editors: { mode: 'selected', units: ['unit-hr'] } }));
       expect((await mine()).find(r => r.id === own('h1'))?.editors).toEqual({ mode: 'selected', units: ['unit-hr'] });
+    });
+
+    test('a document with guidance pages, every kind of block and a page item included, is read back as written', async () => {
+      const { store, own } = await make();
+      const page = everyBlockPage();
+      const withPages: EntranceDocument = {
+        ...full,
+        views: [
+          ...full.views,
+          {
+            key: 'sidor',
+            name: 'Sidor',
+            opensFirstFor: { mode: 'all' },
+            sections: [
+              {
+                key: 'vagledning',
+                heading: 'Vägledning',
+                items: [{ kind: 'page', key: 'till-sidan', page: page.key }],
+              },
+            ],
+          },
+        ],
+        pages: [page],
+      };
+      const made = record(own('p'), own('sidor'), {
+        draft: withPages,
+        published: withPages,
+        publishedRevision: 1,
+        publishedAt: T,
+      });
+      await store.transaction(tx => tx.insert(made));
+      expect(await store.read(made.slug)).toEqual(made);
+      expect((await store.list()).find(r => r.id === made.id)).toEqual(made);
+    });
+
+    test("a reader's listing reads the published name, line and audience alone, and null for one not published", async () => {
+      const { store, own } = await make();
+      const { line: _line, ...unlined } = full;
+      await store.transaction(async tx => {
+        await tx.insert(record(own('l1'), own('l-utkast')));
+        await tx.insert(
+          record(own('l2'), own('l-publicerad'), {
+            published: { ...full, pages: [everyBlockPage()] },
+            publishedRevision: 1,
+            publishedAt: T,
+          }),
+        );
+        await tx.insert(
+          record(own('l3'), own('l-utan-rad'), {
+            published: { ...unlined, name: 'Chef' },
+            publishedRevision: 1,
+            publishedAt: T,
+          }),
+        );
+      });
+      const mine = (await store.listing()).filter(r => [own('l1'), own('l2'), own('l3')].includes(r.id));
+      expect(mine).toEqual([
+        {
+          id: own('l2'),
+          slug: own('l-publicerad'),
+          published: { name: full.name, line: full.line, audience: full.audience },
+        },
+        { id: own('l3'), slug: own('l-utan-rad'), published: { name: 'Chef', audience: full.audience } },
+        { id: own('l1'), slug: own('l-utkast'), published: null },
+      ]);
     });
 
     test('the list holds every entrance, by address name', async () => {

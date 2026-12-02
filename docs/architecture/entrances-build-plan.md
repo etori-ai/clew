@@ -2,8 +2,8 @@
 
 Date: 2026-12-02
 
-Status: step 1 is built on the branch `entrances-step-1`, cut from `audience-entrances`, where the decisions are
-provisional; neither is on `main` yet. What works is in
+Status: step 1, and the server's part of step 2, are built on the branch `entrances-step-1`, cut from
+`audience-entrances`, where the decisions are provisional; neither is on `main` yet. What works is in
 [implementation status](../reference/status/entrances.md). This page is the order of work and what each step is
 done against. It is a plan: when a step is built, what works goes to implementation status and this page keeps only
 what is left.
@@ -73,9 +73,13 @@ Settled before it begins:
   [D130](../decisions/D130-clews-look-and-layout-are-the-startsidan-prototypes-built-with-astryx.md), or the editor
   waits for Astryx.
 
-Then: the page's document as one JSON document of blocks, the reader's page with its menu (Astryx's `Outline`), the
-editor on the `editor` template, and the blocks in the order the guide needs them: text, notice, cards, checklist,
-chooser and comparison first, then questions with an outcome, text to copy, files, contact person and assistant.
+The server's part is built ([status](../reference/status/entrances.md#guidance-pages-on-the-server)): the page as
+part of the entrance's document, all eleven kinds of block in the contract and its JSON Schema, files and an assistant
+refused until the two questions are settled, the reader's read of a page, contact people by role, and export and
+import. What is left: the reader's page with its menu (Astryx's `Outline`), the editor on the `editor` template with
+the blocks in the order the guide needs them (text, notice, cards, checklist, chooser and comparison first, then
+questions with an outcome, text to copy and contact person), and files and the assistant once their questions are
+settled.
 
 Step 2 is finished when the communication department's guide is moved in and published by its own editors.
 
