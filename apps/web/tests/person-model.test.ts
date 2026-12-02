@@ -1,11 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import type { ReportingLine } from '@clew/contracts';
+import type { LinePerson, ReportingLine } from '@clew/contracts';
 import {
-  chainRows,
+  employmentChain,
   employmentLabel,
   employmentPercent,
   employmentTitles,
   gapText,
+  higherText,
   reportsText,
 } from '../src/pages/person-model';
 
@@ -45,68 +46,66 @@ describe('a profile', () => {
   });
 });
 
-/** The reporting chain of a person's page (D155): the rows it draws and the words it says. */
-describe('a reporting chain', () => {
-  const lisa = { key: 'lisa', name: 'Lisa Frisk', title: 'Enhetschef' };
-  const line = (values: Partial<ReportingLine> = {}): ReportingLine => ({
-    above: [
-      [{ key: 'otto', name: 'Otto Vik', title: 'Verksamhetschef', opens: true }],
-      [{ key: 'lovisa', name: 'Lovisa Udd', opens: true }],
-      [{ key: 'axel', name: 'Axel Svan', title: 'Kommundirektör' }],
-    ],
-    leads: [],
-    reports: 0,
-    ...values,
+/** Whom an employment reports to on a person's page (D155): the rows it draws and the words it says. */
+describe("an employment's reporting line", () => {
+  const above = (): LinePerson[][] => [
+    [{ key: 'otto', name: 'Otto Vik', title: 'verksamhetschef', opens: true }],
+    [{ key: 'lovisa', name: 'Lovisa Udd', opens: true }],
+    [{ key: 'axel', name: 'Axel Svan', title: 'Kommundirektör' }],
+  ];
+  const line = (values: Partial<ReportingLine> = {}): ReportingLine => ({ leads: [], reports: 0, ...values });
+  test('the manager the employment names stands alone, and everyone above them follows nearest first', () => {
+    expect(employmentChain(above(), 'someone')).toEqual({
+      // A title starts with a capital, however the directory wrote it.
+      managers: [{ person: above()[0]![0]!, line: 'Verksamhetschef', you: false, joins: false }],
+      higher: [
+        // No title: the row has the name alone. It reports to the row after it, so an arrow points down from it.
+        { person: above()[1]![0]!, you: false, joins: true },
+        // Nobody stands above the last row, so no arrow leaves it.
+        { person: above()[2]![0]!, line: 'Kommundirektör', you: false, joins: false },
+      ],
+    });
   });
-  test('the rows run from the top of the organisation down to the person, who is last and the current one', () => {
-    expect(chainRows(line(), lisa, 'someone')).toEqual([
-      { person: line().above[2]![0]!, line: 'Kommundirektör', you: false, current: false, joins: true },
-      // No title: the row has the name alone.
-      { person: line().above[1]![0]!, you: false, current: false, joins: true },
-      {
-        person: line().above[0]![0]!,
-        line: 'Verksamhetschef · närmaste chef',
-        you: false,
-        current: false,
-        joins: true,
-      },
-      // Nothing reports to the last row, so no arrow leads up to it.
-      { person: lisa, line: 'Enhetschef', you: false, current: true, joins: false },
-    ]);
-  });
-  test('two nearest managers are two rows in the order given, each said to be the nearest; one without a title says only that', () => {
-    const two = line({
-      above: [
+  test('a manager with two managers of their own has both above them, with an arrow from the last of the two only', () => {
+    const chain = employmentChain(
+      [
+        [{ key: 'hillevi', name: 'Hillevi Berg', title: 'Rektor' }],
         [
-          { key: 'hillevi', name: 'Hillevi Berg', title: 'Rektor' },
           { key: 'omar', name: 'Omar Ali' },
+          { key: 'otto', name: 'Otto Vik' },
         ],
         [{ key: 'axel', name: 'Axel Svan' }],
       ],
-    });
-    const rows = chainRows(two, lisa, 'someone');
-    expect(rows.map(row => [row.person.name, row.line])).toEqual([
-      ['Axel Svan', undefined],
-      ['Hillevi Berg', 'Rektor · närmaste chef'],
-      ['Omar Ali', 'Närmaste chef'],
-      ['Lisa Frisk', 'Enhetschef'],
+      'someone',
+    )!;
+    expect(chain.managers.map(row => row.person.name)).toEqual(['Hillevi Berg']);
+    expect(chain.higher.map(row => [row.person.name, row.joins])).toEqual([
+      ['Omar Ali', false],
+      ['Otto Vik', true],
+      ['Axel Svan', false],
     ]);
-    // An arrow leads up to a step from the one below: none between the two who stand on the same step.
-    expect(rows.map(row => row.joins)).toEqual([true, false, true, false]);
   });
-  test('the reader is told which row is theirs, wherever on the chain; never on their own page, where they are the last row', () => {
-    expect(chainRows(line(), lisa, 'lovisa').map(row => row.you)).toEqual([false, true, false, false]);
-    expect(chainRows(line(), lisa, 'lisa').map(row => row.you)).toEqual([false, false, false, false]);
+  test('the reader is told which row is theirs, as the manager or further up', () => {
+    expect(employmentChain(above(), 'otto')!.managers.map(row => row.you)).toEqual([true]);
+    expect(employmentChain(above(), 'lovisa')!.higher.map(row => row.you)).toEqual([true, false]);
   });
-  test('someone who reports to nobody has no rows and the reason in words, as Administration › Organisation says it', () => {
-    expect(chainRows(line({ above: [], gap: 'none' }), lisa, 'someone')).toEqual([]);
+  test('an employment that reports to nobody has no chain, and a manager with nobody above has nothing folded', () => {
+    expect(employmentChain(undefined, 'someone')).toBeNull();
+    expect(employmentChain([], 'someone')).toBeNull();
+    expect(employmentChain([above()[0]!], 'someone')!.higher).toEqual([]);
+  });
+  test('the fold over the people above a manager says how many they are', () => {
+    expect(higherText(1)).toBe('Ledet uppåt · 1 chef');
+    expect(higherText(4)).toBe('Ledet uppåt · 4 chefer');
+  });
+  test('someone who reports to nobody has the reason in words, as Administration › Organisation says it', () => {
+    // Somebody an employment gives a manager has no reason to tell: the employment says to whom.
     expect(gapText(line())).toBeNull();
-    expect(gapText(line({ above: [], gap: 'none' }))).toBe('Ingen chef angiven.');
-    expect(gapText(line({ above: [], gap: 'inactive' }))).toBe('Chefen är avstängd.');
+    expect(gapText(line({ gap: 'none' }))).toBe('Ingen chef angiven.');
+    expect(gapText(line({ gap: 'inactive' }))).toBe('Chefen är avstängd.');
     expect(
       gapText(
         line({
-          above: [],
           gap: 'round',
           circle: [
             { key: 'otto', name: 'Otto Vik' },
@@ -115,8 +114,8 @@ describe('a reporting chain', () => {
         }),
       ),
     ).toBe('Rapporterar i cirkel med Otto Vik och Axel Svan.');
-    // A line with nobody above and no reason given still says something true.
-    expect(gapText(line({ above: [] }))).toBe('Ingen chef angiven.');
+    // A circle without anybody named in it still says something true.
+    expect(gapText(line({ gap: 'round' }))).toBe('Ingen chef angiven.');
   });
   test('how many report to the person: one, several, to the reader on their own page, and nothing for nobody', () => {
     expect(reportsText(0, 'Lisa Frisk', false)).toBeNull();

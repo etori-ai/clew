@@ -27,55 +27,56 @@ export const employmentTitles = (employments: readonly Employment[]): string | n
   return titles.length ? titles.join(', ') : null;
 };
 
-/** One row of the reporting chain a person's page draws: a person above them, or the person themself, last. */
+/** One person of an employment's reporting line as the page draws them. */
 export interface ChainRow {
   person: LinePerson;
-  /** Under the name: the person's title, and that they are the nearest manager. Absent when there is neither. */
+  /** Under the name: the person's title, its first letter a capital. Absent when they have none. */
   line?: string;
-  /** The reader's own row, said after the name ("du"). Never the page's own person, who is the last row. */
+  /** The reader's own row, said after the name ("du"). */
   you: boolean;
-  /** The person the page is about: the row the chain ends in. */
-  current: boolean;
   /**
-   * The row below reports to this one, so an arrow is drawn from it up to this row: the last row of its step. Two
-   * people of one step stand under each other with none between them, and nothing reports to the last row.
+   * This row reports to the row after it, so an arrow points down from it: the last row of a step that has a step
+   * after it. Two people of one step stand under each other with none between them.
    */
   joins: boolean;
 }
-/**
- * The reporting chain as the page draws it (D155): from the top of the organisation down to the person, who is the
- * last row. The line gives the steps nearest first, so they are turned; a step with several people (two employments
- * under two managers, D147 item 8) is that many rows, in the line's own order. The people the person reports to
- * themself are marked as the nearest manager, since a list read row by row has no line between two rows to show it.
- * No rows when the person reports to nobody: the page then says why (`gapText`).
- */
-export function chainRows(line: ReportingLine, subject: LinePerson, readerId: string): ChainRow[] {
-  if (!line.above.length) return [];
-  const said = (title: string | undefined, nearest: boolean) => {
-    const parts = [title, nearest ? 'närmaste chef' : undefined].filter((part): part is string => !!part),
-      text = parts.join(' · ');
-    return text ? text.charAt(0).toLocaleUpperCase('sv-SE') + text.slice(1) : undefined;
-  };
-  const row = (person: LinePerson, nearest: boolean, current: boolean, joins: boolean): ChainRow => {
-    const under = said(person.title, nearest);
-    return { person, ...(under ? { line: under } : {}), you: !current && person.key === readerId, current, joins };
-  };
-  return [
-    ...[...line.above]
-      .reverse()
-      .flatMap((step, at, steps) =>
-        step.map((person, i) => row(person, at === steps.length - 1, false, i === step.length - 1)),
-      ),
-    row(subject, false, true, false),
-  ];
+/** Whom an employment reports to as the page draws it: the manager it names, and everyone above them. */
+export interface EmploymentChain {
+  /** The first step: the person the employment names as manager. */
+  managers: ChainRow[];
+  /** The steps above the manager, nearest first, as one run of rows: the fold under the manager holds them. */
+  higher: ChainRow[];
 }
+/**
+ * An employment's reporting line as the page draws it (D155): the manager it names, who stands under the employment,
+ * and the people above that manager nearest first, so that the rows read as the words do (reports to, who reports
+ * to). A step with several people (a manager with two employments under two managers) is that many rows, in the
+ * line's own order. Null for an employment that reports to nobody.
+ */
+export function employmentChain(above: Employment['above'], readerId: string): EmploymentChain | null {
+  const [first, ...rest] = above ?? [];
+  if (!first) return null;
+  const row = (person: LinePerson, joins: boolean): ChainRow => {
+    const title = person.title && person.title.charAt(0).toLocaleUpperCase('sv-SE') + person.title.slice(1);
+    return { person, ...(title ? { line: title } : {}), you: person.key === readerId, joins };
+  };
+  return {
+    managers: first.map(person => row(person, false)),
+    higher: rest.flatMap((step, at) =>
+      step.map((person, i) => row(person, at < rest.length - 1 && i === step.length - 1)),
+    ),
+  };
+}
+/** "Ledet uppåt · 1 chef", "Ledet uppåt · 4 chefer": the name of the fold that holds the people above a manager. */
+export const higherText = (count: number) => `Ledet uppåt · ${count} ${count === 1 ? 'chef' : 'chefer'}`;
 const and = new Intl.ListFormat('sv', { type: 'conjunction' });
 /**
  * Why a person reports to nobody, as Administration › Organisation says it of them (D147): no employment names a
- * manager, the one named is deactivated, or the two name each other. Null for someone who reports to somebody.
+ * manager, the one named is deactivated, or the two name each other. Null for someone who reports to somebody, whose
+ * employments then say to whom.
  */
 export function gapText(line: ReportingLine): string | null {
-  if (line.above.length) return null;
+  if (!line.gap) return null;
   if (line.gap === 'inactive') return 'Chefen är avstängd.';
   if (line.gap === 'round' && line.circle?.length)
     return `Rapporterar i cirkel med ${and.format(line.circle.map(person => person.name))}.`;
