@@ -52,6 +52,12 @@ export const registry = new Registry({
   relations: relations.relate,
   stands: relations.stands,
 });
+/**
+ * How long Clew waits for a connector that needs more than the protocol's ten seconds, by its id. The service desk reads
+ * a manager's cost centres from POB one at a time, nine to thirteen seconds for three units, and answers with what it
+ * has after twenty; every other connector keeps ten.
+ */
+export const CONNECTOR_CALL_MS: Readonly<Record<string, number>> = { servicedesk: 25_000 };
 /** The composite search (D26) lists its sources from the registry at call time, so a connector enabled by an administrator is searched from the next question on. */
 const search = searchUsecases({
   sources: (actor, options) => registry.searchSources(actor, options),

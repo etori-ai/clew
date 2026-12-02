@@ -1,6 +1,6 @@
 # D149 · A manager is who leads a unit or is reported to
 
-**Status:** provisional (Max Eriksson, product owner, 2026-11-27, with the four answers under "Decided"; accepted once a provisioner has pushed a real directory and the people it makes managers have used Personal and a unit's page) · **Date:** 2026-11-27 · **Area:** identity, integrations
+**Status:** provisional (Max Eriksson, product owner, 2026-11-27, with the four answers under "Decided"; accepted once a provisioner has pushed a real directory and the people it makes managers have used Personal and a unit's page); the third answer refined by [D159](D159-an-employment-carries-the-directorys-id-and-its-mark-on-the-main-one.md) (2026-12-02, provisional): the main employment is the one the directory marks, and the first it sends where it marks none · **Date:** 2026-11-27 · **Area:** identity, integrations
 
 **Decision.** Three facts about a person and the organisation are kept in two places, and none is worked out from
 another. An employment says which unit the person belongs to and whom they report to. A row of its own says which unit

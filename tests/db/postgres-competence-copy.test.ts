@@ -364,35 +364,103 @@ describe('the audience asked of the database', () => {
       .insert(schema.groups)
       .values({ id: group, organisationId: w.org, externalId: group + ':x', label: 'Grupp' });
     await db.insert(schema.groupMembers).values({ groupId: group, personId: w.bo });
+    const unit = w.p + '-unit',
+      second = w.p + '-second',
+      led = w.p + '-led',
+      office = w.p + '-office',
+      ghost = w.p + '-ghost';
+    // D160: Dan acts as the unit and has a second employment on another; Eva is employed at the office and leads a
+    // unit she is not employed on. The grant holds every one of their units beside the one they act as.
+    const dan = w.p + '-dan',
+      eva = w.p + '-eva',
+      twoUnits = [
+        { unitId: second, unitLabel: 'Andra', role: 'employee' as const },
+        { unitId: unit, unitLabel: 'Enhet', role: 'employee' as const },
+      ],
+      leadsOne = [
+        { unitId: led, unitLabel: 'Ledd', role: 'manager' as const },
+        { unitId: office, unitLabel: 'Kansli', role: 'employee' as const },
+      ];
     const cia = w.p + '-cia';
-    await db.insert(schema.people).values({ id: cia, organisationId: w.org, name: 'Synthetic', enabled: false });
-    const facts = await readAudienceFacts([w.anna, w.bo, cia, w.p + '-nobody']);
-    expect(facts.map(f => [f.personId, f.role, f.unitId, f.groups]).sort()).toEqual(
+    await db.insert(schema.people).values([
+      { id: dan, organisationId: w.org, name: 'Synthetic' },
+      { id: eva, organisationId: w.org, name: 'Synthetic' },
+      { id: cia, organisationId: w.org, name: 'Synthetic', enabled: false },
+    ]);
+    await db.insert(schema.accessGrants).values([
+      { personId: dan, unitId: unit, unitLabel: 'Enhet', role: 'employee', capabilities: [], assignments: twoUnits },
+      { personId: eva, unitId: office, unitLabel: 'Kansli', role: 'manager', capabilities: [], assignments: leadsOne },
+      // A deactivated person's grant reaches nobody, whatever units it holds.
+      {
+        personId: cia,
+        unitId: ghost,
+        unitLabel: 'Borta',
+        role: 'employee',
+        capabilities: [],
+        assignments: [{ unitId: ghost, unitLabel: 'Borta', role: 'manager' }],
+      },
+    ]);
+    const facts = await readAudienceFacts([w.anna, w.bo, dan, eva, cia, w.p + '-nobody']);
+    expect(facts.map(f => [f.personId, f.role, f.unitId, f.assignments, f.groups]).sort()).toEqual(
       [
-        [w.anna, 'employee', w.p + '-unit', []],
-        [w.bo, 'employee', w.p + '-unit', [group + ':x']],
+        [w.anna, 'employee', unit, [], []],
+        [w.bo, 'employee', unit, [], [group + ':x']],
+        [dan, 'employee', unit, twoUnits, []],
+        [eva, 'manager', office, leadsOne, []],
       ].sort(),
     );
+    const units = (...ids: string[]): ConnectorAudience => ({ mode: 'selected', units: ids });
     const audiences: ConnectorAudience[] = [
       { mode: 'all' },
       { mode: 'selected', groups: [group + ':x'] },
-      { mode: 'selected', units: [w.p + '-unit'] },
+      units(unit),
+      units(second),
+      units(led),
+      units(office),
+      units(ghost),
+      units(w.p + '-none', led),
+      units(w.p + '-none'),
+      { mode: 'selected', units: [] },
       { mode: 'selected', roles: ['manager'] },
       { mode: 'selected' },
     ];
-    for (const audience of audiences) {
-      const inside = facts.filter(f =>
-        inAudience(audience, {
-          id: f.personId,
-          name: '',
-          unitId: f.unitId,
-          unitLabel: '',
-          role: f.role,
-          groups: f.groups,
-        }),
-      );
-      expect(await organisationInAudiences(w.org, [audience])).toBe(inside.length > 0);
-    }
+    const admitted = (asked: readonly ConnectorAudience[]) =>
+      facts
+        .filter(f =>
+          asked.every(audience =>
+            inAudience(audience, {
+              id: f.personId,
+              name: '',
+              unitId: f.unitId,
+              unitLabel: '',
+              role: f.role,
+              assignments: f.assignments,
+              groups: f.groups,
+            }),
+          ),
+        )
+        .map(f => f.personId);
+    for (const audience of audiences)
+      expect([audience, await organisationInAudiences(w.org, [audience])]).toEqual([
+        audience,
+        admitted([audience]).length > 0,
+      ]);
+    // The rule itself, said out: a unit reaches the people who act as it, who have another employment on it and who
+    // lead it; a unit only a deactivated person holds, and a unit nobody holds, reach nobody.
+    expect(admitted([units(second)])).toEqual([dan]);
+    expect(admitted([units(led)])).toEqual([eva]);
+    expect(await organisationInAudiences(w.org, [units(second)])).toBe(true);
+    expect(await organisationInAudiences(w.org, [units(led)])).toBe(true);
+    expect(await organisationInAudiences(w.org, [units(ghost)])).toBe(false);
+    // Every audience must hold for one and the same person.
+    for (const both of [
+      [units(led), { mode: 'selected', roles: ['manager'] }],
+      [units(second), { mode: 'selected', roles: ['manager'] }],
+      [units(second), units(unit)],
+      [units(second), units(led)],
+    ] as ConnectorAudience[][])
+      expect([both, await organisationInAudiences(w.org, both)]).toEqual([both, admitted(both).length > 0]);
+    expect(await organisationInAudiences(w.org, [units(second), units(led)])).toBe(false);
     expect(await organisationInAudiences(w.org, [{ mode: 'selected', groups: [group + ':x'] }, { mode: 'all' }])).toBe(
       true,
     );

@@ -112,10 +112,10 @@ export function fieldMap(overrides = {}) {
  * (`DOMAIN\account`); with it set, a record under another domain is not the person. listLimit: the most agreements one
  * person's list holds; more than that is a list that was cut. unitListLimit: the same for one cost centre; POB answers
  * about eighty agreements a second, so a larger cap needs a longer `timeoutMs`. timeoutMs: how long one call may take,
- * thirty seconds unless the installation says otherwise. It is longer than a page waits (the connector answers a page
- * with what it has after seven seconds): a read the page gave up on goes on and is kept, so the page asked again has
- * it, where a call cut off at ten seconds was thrown away and asked for again from the start, for as long as POB was
- * slower than that. today: the day, for leaving out agreements that have ended.
+ * fifteen seconds unless the installation says otherwise. The slowest of 193 answered calls took seven, and a POB that
+ * had not answered by then did not answer in 110 either, so a longer wait only keeps every other call waiting. A page
+ * is answered with what there is after twenty seconds: a read it gave up on goes on and is kept, so the page asked
+ * again has it. today: the day, for leaving out agreements that have ended.
  */
 export function createPobServices({
   url,
@@ -124,7 +124,7 @@ export function createPobServices({
   accountDomain,
   listLimit = 200,
   unitListLimit = 700,
-  timeoutMs = 30_000,
+  timeoutMs = 15_000,
   inFlight = 1,
   maxWaiting = 60,
   trace = false,

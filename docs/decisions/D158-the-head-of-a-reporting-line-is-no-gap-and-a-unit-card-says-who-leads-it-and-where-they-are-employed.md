@@ -1,6 +1,6 @@
 # D158 · The head of a reporting line is no gap, and a unit's card says who leads it and where they are employed
 
-**Status:** provisional (Max Eriksson, 2026-12-01, after reading the organisation of a real directory in Administration › Organisation, masked: a company's head was shown with the warning of a missing manager, and somebody who leads two units was read as employed on both; built with unit tests, the store contract on both adapters and the accessibility suite; accepted when an administrator of a real installation has used the page to find what the directory left wrong) · **Date:** 2026-12-01 · **Area:** identity, ui
+**Status:** provisional (Max Eriksson, 2026-12-01, after reading the organisation of a real directory in Administration › Organisation, masked: a company's head was shown with the warning of a missing manager, and somebody who leads two units was read as employed on both; built with unit tests, the store contract on both adapters and the accessibility suite; accepted when an administrator of a real installation has used the page to find what the directory left wrong); amended 2026-12-02 (product owner): on a unit, a person is called and reports by the employment there · **Date:** 2026-12-01 · **Area:** identity, ui
 
 **Decision.** Six things on Organisation and Administration › Organisation, the unit tree and the reporting chart alike.
 
@@ -69,6 +69,28 @@
 
 The person's own page and Personal are unchanged: a head's page still says "Ingen chef angiven.", which is what the
 directory says, and `scripts/provisioner/check.ts` keeps its own reading of who heads the organisation, from the tree.
+
+**Amended 2026-12-02 (product owner): on a unit, a person is read by the employment there.** Somebody with two
+employments on two units had the titles of both on each unit ("Lärare, Fritidsledare") and stood under both managers
+on each ("Rapporterar till Anna och Bertil"), so a unit's page said of a person what is true of them on another unit.
+
+7. **The title is that of the employment on the unit.** On a unit's page, in both views and both reads, and for a
+   leader named on a unit's card, a person is called by the titles of their employments on that unit, each once in the
+   directory's order, and by the directory's own title where none of those carries one (`titleOnUnit`). Somebody with
+   no employment on the unit, placed there by its group or leading it from another, is called what they are called
+   everywhere, as before.
+8. **Whom they report to is whom the employment on the unit names.** Of the people who manage a person as the
+   reporting line reads it, a unit's page lists those the employments on that unit name (`managersOnUnit`; the store's
+   `unitPeople` carries `managerIds`). Where they name none of them (no employment there, none that names a manager,
+   or only somebody deactivated or who names the person back) the page lists everybody who manages the person. That
+   somebody reports to nobody stays a fact of the person and not of an employment: the warning, its reason, the counts
+   and "Överst i rapporteringen" are as before, since both managers stand in the same relation to the person
+   ([D147](D147-an-employment-is-a-row-of-its-own-and-names-the-person-it-reports-to.md) item 8) and a unit's page
+   must not call somebody unmanaged whom another employment gives a manager.
+
+The person's own page is where both employments are read together: every title under the name, each employment with
+its unit, form, start and share under "Anställning", and the whole reporting line. Personal, the search and
+Administration › Användare still read every title of a person.
 
 **Why.** [D147](D147-an-employment-is-a-row-of-its-own-and-names-the-person-it-reports-to.md) counted the
 organisation's own head with the people whom a gap in the directory leaves without a manager, as a known limit. In a

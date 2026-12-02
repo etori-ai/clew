@@ -6,7 +6,7 @@ import type { Capability } from '../../packages/contracts/src/scim-group-key';
  * `unit-manager:` groups; may work in or manage further units; may be in plain directory groups, which mean nothing in
  * Clew until an administrator maps one to a capability (D85) or names it in an audience (D23); and may hold Clew
  * capabilities that become `capability:` groups; may hold positions from the source's own list, which become
- * `position:` groups and grant nothing (D108 item 5); and may have several current employments, each with its own unit and title (D114). Two hundred and fifty people in forty-eight
+ * `position:` groups and grant nothing (D108 item 5); and may have several current employments, each with its own unit and title (D114), the source's id for it and a mark on the main one (D159). Two hundred and fifty people in forty-eight
  * units: four personas with a Keycloak account (`login`), seven written by hand for the names a real directory
  * holds, and the rest generated deterministically, one of them with an account too (`GENERATED_LOGINS`), so every manager has a team, the users page has something to page
  * and a group has anything from no members to eighty.
@@ -36,6 +36,17 @@ export interface DirectoryPhone {
 export interface Employment {
   /** The unit's id: what follows `unit:` in the `externalId` of its group. */
   unitId: string;
+  /**
+   * D159: the source's own id for this employment, where it has one that stays with the employment: the same id when
+   * the title, the extent, the unit or the manager changes, and never given to another employment. One id is one
+   * employment of the person, so two that otherwise say the same are two.
+   */
+  externalId?: string;
+  /**
+   * D159: set on the person's main employment, on one at most. Clew holds that one first, and its unit is the unit the
+   * person acts as. Where none is marked the first one sent is the main one.
+   */
+  primary?: true;
   title?: string;
   employmentType?: string;
   /** `YYYY-MM-DD`. */
@@ -262,12 +273,20 @@ const TREE_UNITS = new Set(UNITS.slice(UNITS.findIndex(u => u.id === ROOT)).map(
  * department, so the stack has someone who signs in with two units. Her person row keeps the id provisioning gave her.
  */
 const GENERATED_LOGINS = new Set(['sara.nystrom']);
-/** The second generated person in each of these units holds another employment and is assigned to both units. */
+/**
+ * The second generated person in each of these units holds another employment and is assigned to both units. Each is
+ * written with the source's id for it (D159), as every employment beside a person's first is.
+ */
 const SECOND_EMPLOYMENT: Partial<Record<string, Employment>> = {
-  'unit-bibliotek': { unitId: 'unit-kommunikation', title: 'Webbredaktör' },
-  'unit-skola-haga': { unitId: 'unit-skola-nacksta', title: 'Lärare' },
-  'unit-omsorg': { unitId: 'unit-omsorg-norr', title: 'Samordnare' },
+  'unit-bibliotek': { unitId: 'unit-kommunikation', externalId: 'dev:job:2702', title: 'Webbredaktör' },
+  'unit-skola-haga': { unitId: 'unit-skola-nacksta', externalId: 'dev:job:2703', title: 'Lärare' },
+  'unit-omsorg': { unitId: 'unit-omsorg-norr', externalId: 'dev:job:2704', title: 'Samordnare' },
 };
+/**
+ * D159: on this unit the source lists that person's other employment before the main one, as a source does that
+ * sorts its rows by anything but which is main. The mark says which one it is, and Clew holds that one first.
+ */
+const OTHER_EMPLOYMENT_LISTED_FIRST = 'unit-omsorg';
 /**
  * D149: somebody people report to who leads no unit. On Gata och park a project leader leads the work of the two who
  * build, and their employments name the project leader: a manager to Clew, with those two in Personal, who answers for
@@ -490,6 +509,7 @@ const personas: DirectoryPerson[] = [
     employments: [
       {
         unitId: 'unit-it',
+        externalId: 'dev:job:1904',
         title: 'Systemförvaltare',
         employmentType: 'Tillsvidare',
         startDate: '2019-02-01',
@@ -497,6 +517,7 @@ const personas: DirectoryPerson[] = [
       },
       {
         unitId: 'unit-it',
+        externalId: 'dev:job:2617',
         title: 'Projektsamordnare',
         employmentType: 'Vikariat',
         startDate: '2026-09-01',
@@ -744,6 +765,38 @@ const withPositions = (p: DirectoryPerson): DirectoryPerson => {
     positions = [...new Set([...byTitle, ...(p.positions ?? [])])];
   return positions.length ? { ...p, positions } : p;
 };
+/**
+ * D159: every employment with the source's own id for it, and the mark on the main one: the first on the person's
+ * own unit.
+ *
+ * An id is the employment's for as long as it lasts, so none is worked out from where a row stands or from the
+ * account name: either would hand an ended employment's id to the one that remains, or change every id at a rename.
+ * A row written with an id keeps it. The one employment a person is generated with has the id the source made when it
+ * hired them, which this directory writes from the person's own id, the one thing about them that never changes. A
+ * further employment without an id of its own is a mistake in this file, and is refused when the directory is built.
+ */
+export const withEmploymentIds = (p: DirectoryPerson): DirectoryPerson => {
+  if (!p.employments?.length) return p;
+  const unnamed = p.employments.filter(job => job.externalId === undefined);
+  if (unnamed.length > 1 || (unnamed.length === 1 && p.employments.length > 1 && unnamed[0] !== p.employments[0]))
+    throw new Error(
+      `The development directory gives ${p.externalId} an employment without an id beside another. Write its 'externalId' on the row: an id is never worked out from where a row stands (D159).`,
+    );
+  const main = Math.max(
+      0,
+      p.employments.findIndex(job => job.unitId === p.department),
+    ),
+    jobs = p.employments.map((job, n): DirectoryEmployment => ({
+      ...job,
+      externalId: job.externalId ?? 'dev:job:hired:' + p.externalId.slice(developmentScope.userPrefix.length),
+      ...(n === main ? { primary: true } : {}),
+    }));
+  return {
+    ...p,
+    employments:
+      jobs.length > 1 && p.department === OTHER_EMPLOYMENT_LISTED_FIRST ? [...jobs.slice(1), jobs[0]!] : jobs,
+  };
+};
 /** A unit that names no unit above it stands under its administration. */
 const parentOf = (unit: UnitPlan) =>
   unit.parent ?? (unit.area && unit.id !== areaUnit(unit.area) ? areaUnit(unit.area) : undefined);
@@ -846,6 +899,8 @@ export const developmentDirectory: Directory = {
   }),
   groups: GROUPS,
   positions: POSITIONS,
-  people: withManagers([...handwritten, ...generated(), newHire()].map(inArea).map(withPositions)),
+  people: withManagers([...handwritten, ...generated(), newHire()].map(inArea).map(withPositions)).map(
+    withEmploymentIds,
+  ),
 };
 export const fullName = (p: DirectoryPerson) => `${p.givenName} ${p.familyName}`;

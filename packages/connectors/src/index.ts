@@ -779,11 +779,28 @@ export interface ScanObservation {
     tombstones?: Array<{ key: string; period: string }>;
   };
 }
-/** A person is in the audience by role, by unit or by group (any of). Groups are the provisioned groups' external ids (D68). */
+/**
+ * Every unit a person belongs to or leads (D160): the unit they act as and the units of their assignments, which the
+ * grant holds whenever they say more than that one unit and its role (D135, D149). `leads` is read too, so that an
+ * actor that was handed what it leads and not its assignments says the same.
+ */
+export const unitsOf = (actor: Pick<Actor, 'unitId' | 'assignments' | 'leads'>): string[] => [
+  ...new Set([
+    actor.unitId,
+    ...(actor.assignments ?? []).map(a => a.unitId),
+    ...(actor.leads ?? []).map(u => u.unitId),
+  ]),
+];
+/**
+ * A person is in the audience by role, by unit or by group (any of). By unit is by any unit they belong to or lead
+ * (D160), not only the one they act as: an audience that names a unit reaches the people on it, their second
+ * employment there and the manager who is employed elsewhere included. Groups are the provisioned groups' external
+ * ids (D68). `organisationInAudiences` in `@clew/db/auth` asks the same of the stored grants.
+ */
 export const inAudience = (audience: ConnectorAudience, actor: AudiencedActor) =>
   audience.mode === 'all' ||
   !!audience.roles?.includes(actor.role) ||
-  !!audience.units?.includes(actor.unitId) ||
+  (!!audience.units?.length && unitsOf(actor).some(unit => audience.units!.includes(unit))) ||
   !!audience.groups?.some(g => actor.groups?.includes(g));
 /** Everything the person may not reach reads like "unknown", so a hidden connector cannot be probed (D23). */
 export const UNKNOWN = 'Okänd förmåga.';

@@ -127,7 +127,7 @@ export function createConnector({
   audience = DEFAULT_AUDIENCE,
   accountClaim = 'preferred_username',
   log,
-  budgetMs = 7000,
+  budgetMs = 20_000,
 } = {}) {
   if (!FAULTS.includes(fault)) throw new Error(`FIXTURE_FAULT must be one of ${FAULTS.filter(Boolean).join(', ')}`);
   const verify = createVerifier({ secret, jwks, clewUrl, fetch: fetchImpl }, CONNECTOR);
@@ -183,7 +183,7 @@ export function createConnector({
   /**
    * What each of the units pays for, as far as the desk answers within `budgetMs`: the desk's answer, or PENDING for a
    * unit whose cost centre is still being read. The read goes on and is kept by the desk, so the page asked again
-   * finds it. Clew waits ten seconds for a read; a cost centre can take five, and they are read one at a time.
+   * finds it. Clew waits twenty-five seconds for this connector; a cost centre can take five, and they are read one at a time.
    *
    * The units are read one after another, each whole before the next begins, in as many lanes as the desk reads at
    * once (`parallel`; all at once for a desk that does not say). A unit is several calls to the desk, and asked for all

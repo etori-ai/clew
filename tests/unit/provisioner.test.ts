@@ -23,6 +23,7 @@ import {
   type DirectoryPerson,
   type DirectoryPhone,
   type Employment,
+  withEmploymentIds,
 } from '../../scripts/provisioner/directory';
 import { plan, planOrganisation, push as reconcile, type PushOptions } from '../../scripts/provisioner/push';
 import { unitsHeld } from '../held-units';
@@ -71,11 +72,16 @@ function stack() {
 /** Clew's id for the person the directory knows by `externalId`. */
 const ekonomiId = (store: ReturnType<typeof stack>['store'], externalId: string) =>
   [...store.state.users.values()].find(u => u.externalId === externalId)!.id;
-/** A person's employments as Clew holds them after a push: each manager by the id Clew gave them (D147). */
-const heldJobs = (store: ReturnType<typeof stack>['store'], person: DirectoryPerson) =>
-  (person.employments ?? []).map(({ manager, ...job }) =>
+/**
+ * A person's employments as Clew holds them after a push: each manager by the id Clew gave them (D147), and the one
+ * the directory marks as the main one first, wherever the directory lists it (D159).
+ */
+const heldJobs = (store: ReturnType<typeof stack>['store'], person: DirectoryPerson) => {
+  const jobs = (person.employments ?? []).map(({ manager, ...job }) =>
     manager ? { ...job, managerId: ekonomiId(store, manager) } : job,
   );
+  return [...jobs.filter(job => job.primary), ...jobs.filter(job => !job.primary)];
+};
 describe('the synthetic provisioner', () => {
   test('a directory can publish and withdraw its portrait in successive runs', async () => {
     const { store, client } = stack();
@@ -2582,6 +2588,64 @@ describe('the synthetic provisioner', () => {
     await reconcile(client, { ...directory, groups: [] }, source, { force: true });
     expect((await client.request('GET', '/Groups/' + foreign.id)).body).toEqual(foreign);
   });
+  test("the check says what it saw of ids and marks (D159): both counts when a directory sends either, on the active users' employments, and nothing when it sends neither", async () => {
+    const lineOf = async (employmentsOf: (p: DirectoryPerson) => DirectoryPerson['employments']) => {
+      const { client, app } = stack();
+      await push(client, {
+        ...developmentDirectory,
+        people: developmentDirectory.people.map(p => ({ ...p, employments: employmentsOf(p) })),
+      });
+      const found = await checkProvisioning('http://clew.local', client, (input, init) => app.request(input, init));
+      return found.filter(f => f.text.startsWith("The directory's id")).map(f => [f.level, f.text]);
+    };
+    // Ids and no mark: the main employment is the first one sent, for everybody.
+    expect(await lineOf(p => p.employments?.map(({ primary: _primary, ...job }) => job))).toEqual([
+      [
+        'ok',
+        "The directory's id on 255 of the active users' 255 employments. A main employment is marked for 0 of the 251 active users with an employment, 0 of the 4 with several; where none is marked it is the first one sent.",
+      ],
+    ]);
+    // Marks and no id, one employment each: the line says the marks arrived, and not only that no id did.
+    expect(
+      await lineOf(p => p.employments?.filter(job => job.primary).map(({ externalId: _externalId, ...job }) => job)),
+    ).toEqual([
+      [
+        'ok',
+        "The directory's id on 0 of the active users' 251 employments. A main employment is marked for 251 of the 251 active users with an employment; where none is marked it is the first one sent.",
+      ],
+    ]);
+    // Neither: a directory that has no ids and marks nothing is told nothing of them.
+    expect(
+      await lineOf(p => p.employments?.map(({ externalId: _externalId, primary: _primary, ...job }) => job)),
+    ).toEqual([]);
+  });
+  test("the development directory's ids stay with their employments (D159): one written on a row is kept, the one a person was hired with follows the person's own id, and a further row without one is refused", () => {
+    const people = developmentDirectory.people,
+      mikael = people.find(p => p.userName === 'mikael')!,
+      [first, second] = mikael.employments!;
+    expect([first!.externalId, second!.externalId]).toEqual(['dev:job:1904', 'dev:job:2617']);
+    // No id twice in the directory, and none missing.
+    const ids = people.flatMap(p => (p.employments ?? []).map(job => job.externalId));
+    expect(ids.every(id => typeof id === 'string' && id.length > 0)).toBe(true);
+    expect(new Set(ids).size).toBe(ids.length);
+    // The next day's snapshot: Mikael's first job has ended and his account has another name. The job that remains
+    // is the one it was, with its own id, and it is his main one now.
+    const { primary: _primary, ...remaining } = second!;
+    expect(withEmploymentIds({ ...mikael, userName: 'mikael.lund', employments: [remaining] }).employments).toEqual([
+      { ...remaining, primary: true },
+    ]);
+    // Someone with the one employment they were hired with: its id follows the person's own id, not the account name.
+    const hassan = people.find(p => p.userName === 'hassan')!,
+      { externalId: _hired, primary: _main, ...hired } = hassan.employments![0]!;
+    expect(hassan.employments![0]!.externalId).toBe('dev:job:hired:hassan');
+    expect(withEmploymentIds({ ...hassan, userName: 'hassan.ali', employments: [hired] }).employments).toEqual(
+      hassan.employments,
+    );
+    // A row beside another needs its own id on it: nothing numbers the rows.
+    expect(() =>
+      withEmploymentIds({ ...mikael, employments: [first!, { unitId: 'unit-it', title: 'Arkivarie' }] }),
+    ).toThrow('gives dev:mikael an employment without an id beside another');
+  });
   test('the check reads what the installation holds: counts when the push did what it meant, and names who is left without a unit', async () => {
     const { client, app, store } = stack();
     const anonymous = (input: string, init?: RequestInit) => app.request(input, init);
@@ -2607,6 +2671,9 @@ describe('the synthetic provisioner', () => {
       '250 of 251 active users have a title.',
       // D114: what Clew cannot read of a number or an employment is left out, so the counts are where that shows.
       'Phone numbers on 3 of 251 active users, employments on 251.',
+      // D159: the directory's id and its mark on the main employment are optional, so a mapping that means to send
+      // them and does not shows here. The development directory sends both: 255 employments, 4 people with several.
+      "The directory's id on 255 of the active users' 255 employments. A main employment is marked for 251 of the 251 active users with an employment, 4 of the 4 with several; where none is marked it is the first one sent.",
       // D108 item 5: a position gives no access, so a mapping that sends none shows here.
       'Positions on 101 of 251 active users, from 9 positions.',
       // D147: whom a person reports to is the manager an employment of theirs names. The head of an organisation
@@ -3143,10 +3210,12 @@ test('the profile guide changes one of two work numbers and one of two employmen
   await client.request('POST', '/Groups', { externalId: 'unit:9540', displayName: 'Utveckling' });
   const created = await client.request('POST', '/Users', createPerson);
   const path = '/Users/' + created.body.id;
+  // The example creates the person with the source's id on each employment and the mark on the main one (D159).
   expect(created.body[SCIM_EMPLOYMENT_SCHEMA].employments).toMatchObject([
-    { employmentPercentage: 60 },
-    { employmentPercentage: 40 },
+    { externalId: 'emp-2001', primary: true, employmentPercentage: 60 },
+    { externalId: 'emp-2002', employmentPercentage: 40 },
   ]);
+  expect(created.body[SCIM_EMPLOYMENT_SCHEMA].employments[1]).not.toHaveProperty('primary');
   await client.request('PATCH', path, {
     schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'],
     Operations: [{ op: 'replace', value: phones }],
@@ -3164,9 +3233,12 @@ test('the profile guide changes one of two work numbers and one of two employmen
     { type: 'work', value: '070-174 06 08' },
     { type: 'Jour', value: '070-174 06 07' },
   ]);
+  // D159: each entry keeps the source's id for it, so the first is the same employment with another percentage.
   expect(body[SCIM_EMPLOYMENT_SCHEMA].employments).toEqual([
     {
       unitId: '9540',
+      externalId: 'emp-2001',
+      primary: true,
       title: 'Systemförvaltare',
       employmentType: 'Tillsvidare',
       startDate: '2019-02-01',
@@ -3174,6 +3246,7 @@ test('the profile guide changes one of two work numbers and one of two employmen
     },
     {
       unitId: '9540',
+      externalId: 'emp-2002',
       title: 'Projektsamordnare',
       employmentType: 'Vikariat',
       startDate: '2026-09-01',

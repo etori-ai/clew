@@ -2574,9 +2574,14 @@ export const EntityCardSchema = object({
 });
 export type EntityCard = Static<typeof EntityCardSchema>;
 /**
- * A person's current employments. Unit memberships remain the authority for access, and the unit, the title and the
- * other details only describe the job. `managerId` is a fact of its own (D147): the id of the person this employment
- * reports to, as the directory says it, stored and not yet read by anything that decides who reports to whom.
+ * A person's current employments. An employment places the person on its unit (D149): they belong to the unit of
+ * each, and act as the unit of the main one. It gives no capability and says nothing of who leads the unit. The
+ * title and the other details describe the job. `managerId` is the id of the person this employment reports to, as
+ * the directory says it, and the reporting line is read from it (D147, D149).
+ *
+ * D159: `externalId` is the directory's own id for the employment, and `primary` its mark on the person's main one.
+ * The list is held with the main employment first, so the first entry is the main one whether the directory marks
+ * one or not, and `primary` is only ever set on the first.
  */
 export const SCIM_EMPLOYMENT_SCHEMA = 'urn:clew:params:scim:schemas:extension:employment:2.0:User';
 const DirectoryPhoneSchema = object({ type: Type.String(), value: Type.String() });
@@ -2585,6 +2590,16 @@ export type DirectoryPhone = Static<typeof DirectoryPhoneSchema>;
 export type DirectoryPhoto = { type: 'photo' | 'thumbnail'; value: string };
 export const EmploymentSchema = object({
   unitId: Type.String(),
+  /**
+   * The directory's id for this employment, as it sent it. One id is one employment in a person's list, so two that
+   * otherwise say the same are two. A provisioner is required to keep it the same for as long as the employment lasts,
+   * through a change of title, extent, unit or manager, and never to give it to another employment, also after this
+   * one has ended (D159 item 1); nothing here checks that. Absent for a directory that has none, or none that stays:
+   * its entries are told apart by what they say.
+   */
+  externalId: Type.Optional(Type.String()),
+  /** Set on the employment the directory marks as the person's main one, and on no other. */
+  primary: Type.Optional(Type.Literal(true)),
   title: Type.Optional(Type.String()),
   employmentType: Type.Optional(Type.String()),
   // PostgreSQL's date starts the common era at year 0001.
@@ -2594,20 +2609,7 @@ export const EmploymentSchema = object({
   managerId: Type.Optional(Type.String()),
 });
 export type Employment = Static<typeof EmploymentSchema>;
-const { managerId: _employmentManager, ...shownEmployment } = EmploymentSchema.properties;
-const PersonProfileSchema = object({
-  email: Type.Union([Type.String(), Type.Null()]),
-  phoneNumbers: Type.Array(DirectoryPhoneSchema),
-  /**
-   * `unitLabel` is absent when the unit has been removed since the directory sent the employment. SCIM returns the
-   * manager to the organisation's provisioners. A person's profile omits it (D147): whom the person reports to is the
-   * page's `line`, read as the reporting line reads it (D155).
-   */
-  employments: Type.Array(object({ ...shownEmployment, unitLabel: Type.Optional(Type.String()) })),
-  title: Type.Union([Type.String(), Type.Null()]),
-});
-export type PersonProfile = Static<typeof PersonProfileSchema>;
-/** How many steps of a reporting line a person's page is given; the walk upwards stops there. */
+/** How many steps of a reporting line a person's page is given for one employment; the walk upwards stops there. */
 export const REPORTING_LINE_MAX = 12;
 /**
  * One person of a reporting line: Clew's key, the name, whether the directory published a portrait of them (D153) and
@@ -2622,18 +2624,47 @@ const LinePersonSchema = object({
   opens: Type.Optional(Type.Literal(true)),
 });
 export type LinePerson = Static<typeof LinePersonSchema>;
+// A profile shows what a job is called, where it is and whom it reports to. The manager's id is the directory's and
+// stays out (D147): the profile names the people above the employment instead (`above`). The directory's id for the
+// employment is the directory's, and which one is the main one is said by the order.
+const {
+  managerId: _employmentManager,
+  externalId: _employmentKey,
+  primary: _employmentMain,
+  ...shownEmployment
+} = EmploymentSchema.properties;
+const PersonProfileSchema = object({
+  email: Type.Union([Type.String(), Type.Null()]),
+  phoneNumbers: Type.Array(DirectoryPhoneSchema),
+  /**
+   * `unitLabel` is absent when the unit has been removed since the directory sent the employment. SCIM returns the
+   * manager to the organisation's provisioners; a person's profile never carries the id (D147). `above` is whom the
+   * employment reports to (D155), read as the reporting line reads it and never from the tree: its first step is the
+   * person the employment names as manager, alone, and each step after it is the people the step before reports to,
+   * by name in Swedish order, each person once at the step nearest the employment. Absent when the employment names
+   * nobody, a deactivated person or someone who names the person back (D147 item 7). The walk stops at a person it
+   * has passed, the person the profile is of among them, and after `REPORTING_LINE_MAX` steps.
+   */
+  employments: Type.Array(
+    object({
+      ...shownEmployment,
+      unitLabel: Type.Optional(Type.String()),
+      above: Type.Optional(
+        Type.Array(Type.Array(LinePersonSchema, { minItems: 1 }), { minItems: 1, maxItems: REPORTING_LINE_MAX }),
+      ),
+    }),
+  ),
+  title: Type.Union([Type.String(), Type.Null()]),
+});
+export type PersonProfile = Static<typeof PersonProfileSchema>;
 /**
- * A person's reporting line as their page draws it (D147, D155), read from the employments and never from the tree.
- * `above` is whom they report to, nearest first: each step is the people the step before reports to, by name in
- * Swedish order, each person once at the step nearest the person the page is about. A step is the active people the
- * employments name without anyone who names the person back; the walk stops at a person it has passed and after
- * `REPORTING_LINE_MAX` steps. `gap` says why the person reports to nobody and `circle` whom they name who names them
- * back, as Administration › Organisation says it of them. `leads` is the units the person leads, by label in Swedish
- * order, `opens` where the reader may open the unit's page (D117), and `reports` how many active people report to
- * them.
+ * What a person's page says of their reporting beside the employments (D147, D155). Whom they report to stands on each
+ * employment of their profile (`above`). `gap` says why the person reports to nobody, where no employment has anybody
+ * above it, and `circle` whom they name who names them back, as Administration › Organisation says it of them. `leads`
+ * is the units the person leads, by label in Swedish order, `opens` where the reader may open the unit's page (D117),
+ * and `reports` how many active people report to them.
  */
 export const ReportingLineSchema = object({
-  above: Type.Array(Type.Array(LinePersonSchema, { minItems: 1 }), { maxItems: REPORTING_LINE_MAX }),
   circle: Type.Optional(Type.Array(LinePersonSchema, { minItems: 1 })),
   gap: Type.Optional(Type.Union([Type.Literal('none'), Type.Literal('inactive'), Type.Literal('round')])),
   leads: Type.Array(object({ id: Type.String(), label: Type.String(), opens: Type.Optional(Type.Literal(true)) })),
@@ -2643,7 +2674,7 @@ export type ReportingLine = Static<typeof ReportingLineSchema>;
 /** `GET /api/entities/:kind/:key`: the opened entity, how the reader stands to it, its actions, one section per source and the cards about it. */
 export const EntityDetailSchema = object({
   profile: Type.Optional(PersonProfileSchema),
-  /** For a person: whom they report to, what they lead and how many report to them (D155). Absent on a unit. */
+  /** For a person: why they report to nobody where that is so, what they lead and how many report to them (D155). Absent on a unit. */
   line: Type.Optional(ReportingLineSchema),
   entity: object({
     ...EntityRefSchema.properties,

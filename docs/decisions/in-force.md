@@ -4,7 +4,7 @@
 
 Which decisions bind work today, one line each. This page is drawn from the first word of every record's status; the [full index](README.md) lists every record with its complete status, and each record holds the reasoning.
 
-**160 in force**: 99 accepted and 61 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 6 no longer in force.
+**162 in force**: 99 accepted and 63 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 6 no longer in force.
 
 In force does not mean built: [implementation status](../reference/status.md) says what works. "Read with" names the later decisions that a record's status says refine, amend or replace part of it.
 
@@ -88,21 +88,23 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D109 · A provisioner sends a change when it happens, and reconciles the whole source at least daily](D109-a-provisioner-sends-a-change-when-it-happens-and-reconciles-the-whole-source-daily.md) | 2026-11-11 | provisional |  |
 | [D110 · A person's title is pushed as SCIM's `title` and kept apart from the role](D110-a-persons-title-is-pushed-as-scims-title-and-kept-apart-from-the-role.md) | 2026-11-11 | provisional | [D114](D114-person-profiles-show-employments-and-categorised-phone-numbers.md) |
 | [D113 · A deactivation is never refused for what stands beside it, and the SCIM server says no to what it did not do](D113-a-deactivation-is-never-refused-for-what-stands-beside-it.md) | 2026-11-11 | provisional |  |
-| [D114 · Person profiles show current employments and categorised phone numbers](D114-person-profiles-show-employments-and-categorised-phone-numbers.md) | 2026-11-12 | provisional | [D147](D147-an-employment-is-a-row-of-its-own-and-names-the-person-it-reports-to.md) |
+| [D114 · Person profiles show current employments and categorised phone numbers](D114-person-profiles-show-employments-and-categorised-phone-numbers.md) | 2026-11-12 | provisional | [D147](D147-an-employment-is-a-row-of-its-own-and-names-the-person-it-reports-to.md), [D159](D159-an-employment-carries-the-directorys-id-and-its-mark-on-the-main-one.md) |
 | [D118 · An administrator's capability is no relation to a person: Användare and Personal list the same people, and what is shown about one follows the relation](D118-an-administrators-capability-is-no-relation-to-a-person.md) | 2026-11-12 | accepted |  |
 | [D121 · A registrar reads competence across the organisation through a relation of its own, and every such read is logged](D121-a-registrar-reads-competence-across-the-organisation-through-a-relation-of-its-own.md) | 2026-11-12 | provisional |  |
 | [D121 · A sign-in follows the identity provider's session, and a sign-out there ends Clew's](D121-a-sign-in-follows-the-identity-providers-session.md) | 2026-11-12 | provisional |  |
 | [D122 · Clew keys its own records about a person by the person's id](D122-clew-keys-its-own-records-about-a-person-by-the-persons-id.md) | 2026-11-12 | provisional |  |
 | [D123 · Clew empties expired sign-in data itself, and a leaver's retention is the organisation's decision](D123-clew-empties-expired-sign-in-data-itself-and-a-leavers-retention-is-the-organisations-decision.md) | 2026-11-12 | provisional |  |
-| [D135 · A person with several assignments sees the work of all of them, and a source is told every one](D135-a-person-with-several-assignments-sees-the-work-of-all-of-them.md) | 2026-11-20 | provisional | [D149](D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md) |
-| [D147 · An employment is a row of its own and names the person it reports to](D147-an-employment-is-a-row-of-its-own-and-names-the-person-it-reports-to.md) | 2026-11-25 | provisional | [D149](D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md), [D155](D155-a-persons-page-shows-whom-they-report-to-all-the-way-up.md), [D158](D158-the-head-of-a-reporting-line-is-no-gap-and-a-unit-card-says-who-leads-it-and-where-they-are-employed.md) |
+| [D135 · A person with several assignments sees the work of all of them, and a source is told every one](D135-a-person-with-several-assignments-sees-the-work-of-all-of-them.md) | 2026-11-20 | provisional | [D149](D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md), [D160](D160-an-audience-that-names-a-unit-reaches-everyone-who-belongs-to-it-or-leads-it.md) |
+| [D147 · An employment is a row of its own and names the person it reports to](D147-an-employment-is-a-row-of-its-own-and-names-the-person-it-reports-to.md) | 2026-11-25 | provisional | [D149](D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md), [D155](D155-a-persons-page-shows-whom-they-report-to-all-the-way-up.md), [D158](D158-the-head-of-a-reporting-line-is-no-gap-and-a-unit-card-says-who-leads-it-and-where-they-are-employed.md), [D159](D159-an-employment-carries-the-directorys-id-and-its-mark-on-the-main-one.md) |
 | [D148 · A unit carries the identifiers other systems know it by](D148-a-unit-carries-the-identifiers-other-systems-know-it-by.md) | 2026-11-27 | provisional |  |
-| [D149 · A manager is who leads a unit or is reported to](D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md) | 2026-11-27 | provisional |  |
+| [D149 · A manager is who leads a unit or is reported to](D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md) | 2026-11-27 | provisional | [D159](D159-an-employment-carries-the-directorys-id-and-its-mark-on-the-main-one.md) |
 | [D150 · A saved answer is shown while the reader may still be asked about whom it is about](D150-a-saved-answer-is-shown-while-the-reader-may-still-be-asked-about-whom-it-is-about.md) | 2026-11-27 | provisional |  |
 | [D153 · The directory publishes optional employee portraits](D153-the-directory-publishes-optional-employee-portraits.md) | 2026-11-30 | provisional |  |
 | [D154 · A person links an account once where a system issues its own credential, and Clew holds the token](D154-a-person-links-an-account-once-where-a-system-issues-its-own-credential.md) | 2026-11-25 | provisional |  |
 | [D155 · A person's page shows whom they report to, all the way up](D155-a-persons-page-shows-whom-they-report-to-all-the-way-up.md) | 2026-11-30 | provisional |  |
 | [D158 · The head of a reporting line is no gap, and a unit's card says who leads it and where they are employed](D158-the-head-of-a-reporting-line-is-no-gap-and-a-unit-card-says-who-leads-it-and-where-they-are-employed.md) | 2026-12-01 | provisional |  |
+| [D159 · An employment carries the directory's id and its mark on the main one](D159-an-employment-carries-the-directorys-id-and-its-mark-on-the-main-one.md) | 2026-12-02 | provisional | [D160](D160-an-audience-that-names-a-unit-reaches-everyone-who-belongs-to-it-or-leads-it.md) |
+| [D160 · An audience that names a unit reaches everyone who belongs to it or leads it](D160-an-audience-that-names-a-unit-reaches-everyone-who-belongs-to-it-or-leads-it.md) | 2026-12-02 | provisional |  |
 
 ## Platform
 

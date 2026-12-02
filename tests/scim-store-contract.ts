@@ -155,6 +155,63 @@ export function scimStoreContract(name: string, make: () => Promise<ScimStoreHar
         await verify(false, false);
       });
     });
+    test('a person on several units is read on each by the employment there: its title, and whom it names as manager', async () => {
+      const { store, prefix: p } = await make();
+      const org = p + '-org',
+        [school, centre, led] = [p + '-school', p + '-centre', p + '-led'],
+        [head, lead, person] = [p + '-head', p + '-lead', p + '-person'];
+      await store.transaction(async tx => {
+        await tx.writeUnits(org, [
+          { id: school, label: 'School' },
+          { id: centre, label: 'Centre' },
+          { id: led, label: 'Led' },
+        ]);
+        await tx.insertUser(userRow(head, org));
+        await tx.insertUser(userRow(lead, org));
+        await tx.insertUser(
+          userRow(person, org, {
+            title: 'Directory title',
+            // In the directory's order, which is kept on each unit; two entries on one unit that name the same manager.
+            employments: [
+              { unitId: school, title: 'Teacher', managerId: head },
+              { unitId: centre, managerId: lead },
+              { unitId: school, title: 'Mentor', managerId: head },
+              { unitId: school, title: 'Teacher' },
+            ],
+          }),
+        );
+        // They lead the school, where they are employed, and a unit they have no employment on.
+        await tx.replaceUnits(person, { belongs: [school, centre], leads: [school, led] });
+        const read = await tx.unitPeople([school, centre, led], org);
+        expect(read[school]).toEqual([
+          expect.objectContaining({
+            id: person,
+            role: 'manager',
+            belongs: true,
+            title: 'Teacher, Mentor',
+            managerIds: [head],
+          }),
+        ]);
+        // An employment without a title of its own: the directory's title, never the title of another unit's.
+        expect(read[centre]).toEqual([
+          expect.objectContaining({ id: person, role: 'employee', title: 'Directory title', managerIds: [lead] }),
+        ]);
+        // No employment on the unit: what they are called everywhere, and nobody named there.
+        expect(read[led]).toEqual([
+          expect.objectContaining({ id: person, role: 'manager', belongs: false, title: 'Teacher, Mentor' }),
+        ]);
+        expect(read[led]![0]).not.toHaveProperty('managerIds');
+        // The tree's card of a unit names its leader by the same title; a unit they only belong to carries none.
+        const placed = (await tx.placements(org)).filter(row => row.personId === person);
+        expect(placed.map(row => [row.unitId, row.role, row.title])).toEqual(
+          [
+            [centre, 'employee', undefined],
+            [led, 'manager', 'Teacher, Mentor'],
+            [school, 'manager', 'Teacher, Mentor'],
+          ].sort(([a], [b]) => (a! < b! ? -1 : 1)),
+        );
+      });
+    });
     test('users are found, filtered and paged within their organisation only, and updated by field', async () => {
       const { store, prefix: p } = await make();
       const work = { type: 'work', value: '010-100 00 01' };
@@ -253,6 +310,26 @@ export function scimStoreContract(name: string, make: () => Promise<ScimStoreHar
         expect((await tx.readUser(p + '-org', a))?.employments).toEqual(detailed);
         expect((await tx.listUsers(p + '-org', { startIndex: 1, count: 1 })).rows[0]?.employments).toEqual(detailed);
         expect((await tx.readUser(p + '-org', b))?.employments).toEqual([]);
+        // D159: the directory's id for an employment and its mark on the main one, which stands first, are read as
+        // they were written, on every read of the person. Two that say the same are two with two ids, and an
+        // employment that carries neither reads without them.
+        const named = [
+          { unitId: 'school', title: 'Lärare', externalId: 'job-1', primary: true as const, managerId: b },
+          { unitId: 'school', title: 'Lärare', externalId: 'job-2', managerId: b },
+          { unitId: 'office' },
+        ];
+        await tx.updateUser(a, { employments: named, updatedAt: '2026-11-09T10:40:00.000Z' });
+        expect((await tx.readUser(p + '-org', a))?.employments).toEqual(named);
+        expect((await tx.findUser('externalId', 'ext:' + a))?.employments).toEqual(named);
+        expect((await tx.listUsers(p + '-org', { startIndex: 1, count: 1 })).rows[0]?.employments).toEqual(named);
+        // The same ids on another person are that person's own: an id names an employment of one person.
+        await tx.updateUser(b, { employments: [named[2]!, { unitId: 'office', externalId: 'job-1' }], updatedAt: T });
+        expect((await tx.readUser(p + '-org', b))?.employments).toEqual([
+          { unitId: 'office' },
+          { unitId: 'office', externalId: 'job-1' },
+        ]);
+        expect((await tx.readUser(p + '-org', a))?.employments).toEqual(named);
+        await tx.updateUser(b, { employments: [], updatedAt: T });
         await tx.updateUser(a, { employments: [], updatedAt: '2026-11-09T11:00:00.000Z' });
         expect((await tx.readUser(p + '-org', a))?.employments).toEqual([]);
       });
@@ -261,6 +338,30 @@ export function scimStoreContract(name: string, make: () => Promise<ScimStoreHar
         store.transaction(tx => tx.insertUser(userRow(p + '-dup', p + '-org', { userName: ('u:' + b).toUpperCase() }))),
       ).rejects.toBeDefined();
       expect(await store.transaction(tx => tx.readUser(p + '-org', p + '-dup'))).toBeUndefined();
+      // D159: the store is handed a list the domain has settled, and holds its two rules itself. One row of a person
+      // at most carries a given id, and the mark stands on the first row only: a list that breaks either is refused
+      // by both adapters, by the rule's own name, and what was held stays.
+      const settled = [{ unitId: 'school', externalId: 'job-1', primary: true as const }, { unitId: 'office' }];
+      await store.transaction(tx => tx.updateUser(a, { employments: settled, updatedAt: T }));
+      const refusedBy = (employments: UserRecord['employments']) =>
+        store
+          .transaction(tx => tx.updateUser(a, { employments, updatedAt: T }))
+          .then(
+            () => 'stored',
+            (error: { constraint_name?: string; cause?: { constraint_name?: string } }) =>
+              error.constraint_name ?? error.cause?.constraint_name ?? String(error),
+          );
+      expect(
+        await refusedBy([
+          { unitId: 'school', externalId: 'job-1' },
+          { unitId: 'office', externalId: 'job-1' },
+        ]),
+      ).toBe('auth_employment_external_id');
+      expect(await refusedBy([{ unitId: 'school' }, { unitId: 'office', primary: true }])).toBe(
+        'auth_employment_primary_first',
+      );
+      expect((await store.transaction(tx => tx.readUser(p + '-org', a)))?.employments).toEqual(settled);
+      await store.transaction(tx => tx.updateUser(a, { employments: [], updatedAt: T }));
     });
     test('groups hold members, members list their groups, and removing a group removes the memberships', async () => {
       const { store, prefix: p } = await make();

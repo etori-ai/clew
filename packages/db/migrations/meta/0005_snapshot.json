@@ -1,5 +1,5 @@
 {
-  "id": "e0e65c9b-797b-4333-8272-af00fc306cd8",
+  "id": "d5b4b72f-3020-4577-9576-50f940ca5c18",
   "prevId": "b05ed1eb-e75e-42e8-a01c-5d2699081664",
   "version": "7",
   "dialect": "postgresql",
@@ -3505,6 +3505,19 @@
           "primaryKey": false,
           "notNull": true
         },
+        "external_id": {
+          "name": "external_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "is_primary": {
+          "name": "is_primary",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "manager_id": {
           "name": "manager_id",
           "type": "text",
@@ -3548,6 +3561,28 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "auth_employment_external_id": {
+          "name": "auth_employment_external_id",
+          "columns": [
+            {
+              "expression": "person_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "external_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"auth_employment\".\"external_id\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -3596,6 +3631,14 @@
         "auth_employment_not_own_manager": {
           "name": "auth_employment_not_own_manager",
           "value": "\"auth_employment\".\"manager_id\" IS DISTINCT FROM \"auth_employment\".\"person_id\""
+        },
+        "auth_employment_position_from_zero": {
+          "name": "auth_employment_position_from_zero",
+          "value": "\"auth_employment\".\"position\" >= 0"
+        },
+        "auth_employment_primary_first": {
+          "name": "auth_employment_primary_first",
+          "value": "NOT \"auth_employment\".\"is_primary\" OR \"auth_employment\".\"position\" = 0"
         }
       },
       "isRLSEnabled": false
@@ -4737,462 +4780,6 @@
         "job_status": {
           "name": "job_status",
           "value": "\"job\".\"status\" IN ('due', 'running', 'done', 'failed', 'temporal', 'dispatched', 'executing', 'legacy-running')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.linked_account_client": {
-      "name": "linked_account_client",
-      "schema": "",
-      "columns": {
-        "connector_id": {
-          "name": "connector_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "issuer": {
-          "name": "issuer",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "client_id": {
-          "name": "client_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "secret": {
-          "name": "secret",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "linked_account_client_connector_id_connector_id_fk": {
-          "name": "linked_account_client_connector_id_connector_id_fk",
-          "tableFrom": "linked_account_client",
-          "tableTo": "connector",
-          "columnsFrom": [
-            "connector_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "linked_account_client_connector_id_issuer_pk": {
-          "name": "linked_account_client_connector_id_issuer_pk",
-          "columns": [
-            "connector_id",
-            "issuer"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.linked_account_later": {
-      "name": "linked_account_later",
-      "schema": "",
-      "columns": {
-        "person_id": {
-          "name": "person_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "connector_id": {
-          "name": "connector_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "at": {
-          "name": "at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "linked_account_later_connector_id_connector_id_fk": {
-          "name": "linked_account_later_connector_id_connector_id_fk",
-          "tableFrom": "linked_account_later",
-          "tableTo": "connector",
-          "columnsFrom": [
-            "connector_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "linked_account_later_person_id_connector_id_pk": {
-          "name": "linked_account_later_person_id_connector_id_pk",
-          "columns": [
-            "person_id",
-            "connector_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.linked_account_pending": {
-      "name": "linked_account_pending",
-      "schema": "",
-      "columns": {
-        "state": {
-          "name": "state",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "verifier": {
-          "name": "verifier",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "person_id": {
-          "name": "person_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "connector_id": {
-          "name": "connector_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "issuer": {
-          "name": "issuer",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "return_to": {
-          "name": "return_to",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "linked_account_pending_expires": {
-          "name": "linked_account_pending_expires",
-          "columns": [
-            {
-              "expression": "expires_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "linked_account_pending_connector_id_connector_id_fk": {
-          "name": "linked_account_pending_connector_id_connector_id_fk",
-          "tableFrom": "linked_account_pending",
-          "tableTo": "connector",
-          "columnsFrom": [
-            "connector_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.linked_account_server": {
-      "name": "linked_account_server",
-      "schema": "",
-      "columns": {
-        "connector_id": {
-          "name": "connector_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "resource": {
-          "name": "resource",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "origin": {
-          "name": "origin",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "issuer": {
-          "name": "issuer",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "authorization_endpoint": {
-          "name": "authorization_endpoint",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "token_endpoint": {
-          "name": "token_endpoint",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "revocation_endpoint": {
-          "name": "revocation_endpoint",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "registration_endpoint": {
-          "name": "registration_endpoint",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pkce": {
-          "name": "pkce",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "issuer_on_return": {
-          "name": "issuer_on_return",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "client_documents": {
-          "name": "client_documents",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "client_id": {
-          "name": "client_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "client_secret": {
-          "name": "client_secret",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "approved_by": {
-          "name": "approved_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "approved_at": {
-          "name": "approved_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "linked_account_server_connector_id_connector_id_fk": {
-          "name": "linked_account_server_connector_id_connector_id_fk",
-          "tableFrom": "linked_account_server",
-          "tableTo": "connector",
-          "columnsFrom": [
-            "connector_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "linked_account_server_origin": {
-          "name": "linked_account_server_origin",
-          "value": "\"linked_account_server\".\"origin\" IN ('discovered', 'entered')"
-        },
-        "linked_account_server_client": {
-          "name": "linked_account_server_client",
-          "value": "\"linked_account_server\".\"client_secret\" IS NULL OR \"linked_account_server\".\"client_id\" IS NOT NULL"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.linked_account": {
-      "name": "linked_account",
-      "schema": "",
-      "columns": {
-        "person_id": {
-          "name": "person_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "connector_id": {
-          "name": "connector_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "issuer": {
-          "name": "issuer",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "resource": {
-          "name": "resource",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "scopes": {
-          "name": "scopes",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "state": {
-          "name": "state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tokens": {
-          "name": "tokens",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_error": {
-          "name": "last_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "lost_at": {
-          "name": "lost_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "linked_at": {
-          "name": "linked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "linked_account_connector": {
-          "name": "linked_account_connector",
-          "columns": [
-            {
-              "expression": "connector_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "linked_account_connector_id_connector_id_fk": {
-          "name": "linked_account_connector_id_connector_id_fk",
-          "tableFrom": "linked_account",
-          "tableTo": "connector",
-          "columnsFrom": [
-            "connector_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "linked_account_person_id_connector_id_pk": {
-          "name": "linked_account_person_id_connector_id_pk",
-          "columns": [
-            "person_id",
-            "connector_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "linked_account_state": {
-          "name": "linked_account_state",
-          "value": "\"linked_account\".\"state\" IN ('linked', 'needs-link')"
-        },
-        "linked_account_tokens": {
-          "name": "linked_account_tokens",
-          "value": "(\"linked_account\".\"state\" = 'linked') = (\"linked_account\".\"tokens\" IS NOT NULL)"
         }
       },
       "isRLSEnabled": false

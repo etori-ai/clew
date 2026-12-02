@@ -5,9 +5,9 @@ import { readFileSync } from 'node:fs';
  * The documents that describe the person page name what the page draws of its own, in the order it draws it (O1 of the
  * review of users and the organisation; D126 rule 1, board Person): its own tabs ("Översikt" first, a source's tab
  * between them is the source's own name), the overview's own section ("Behöver dig") before the sources' rows, and the
- * facts of the end panel ("Anställning", "Kontakt", "Enhet", D114, D124 item 6, then "Rapporterar till" and "Leder",
- * D155). A tab, section or fact the page gains or
- * renames fails here until the documents say so too. How the page itself draws them is the person scenarios'
+ * facts of the end panel ("Anställning", "Kontakt", "Enhet", D114, D124 item 6, then "Leder", D155; whom a person
+ * reports to is no part of its own, it stands under Anställning). A tab, section or fact the page gains or renames
+ * fails here until the documents say so too. How the page itself draws them is the person scenarios'
  * (tests/a11y/person.spec.ts).
  */
 const read = (path: string) => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');

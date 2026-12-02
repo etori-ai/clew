@@ -28,10 +28,18 @@ import { fromCardsBeside, fromPersonBeside, insideClew, overlayRedirect, sourceT
 import { peopleReadHref } from '../view-address';
 import {
   answerOf,
+  byNeed,
   lensSummary,
+  pageAsked,
+  pageOf,
+  pageSet,
   peopleCount,
   silentOf,
+  sizeAsked,
   sourcesRead,
+  STAFF_PAGE,
+  STAFF_PAGE_SIZES,
+  STAFF_SIZE,
   staffReads,
   valueCounts,
   type Answer,
@@ -45,9 +53,11 @@ import {
   SHOW,
   SilentSources,
   STAFF_UNIT,
+  UnitPager,
   type Context,
   type Openers,
   lensHref,
+  unitHeadingId,
   usePeopleReads,
 } from './staff-parts';
 
@@ -129,12 +139,36 @@ function matching(groups: EntityList['groups'], words: string, keepEmptyCard: bo
  * and never in its address, which an access log and the browser's history keep, nor in the way back (`from`) a person's
  * page is given: they are a person's name (D100 item 5). A reload, or a visit to a person and back, forgets them.
  *
+ * A unit is drawn a page at a time, twenty people unless the reader chooses fifty or a hundred (`pageOf`, Astryx's
+ * `Pagination` under the unit's people; product owner, 2026-12-02, after a masked directory gave one person 1 701
+ * reports and the page drew every row). Each unit is stepped through on its own, so every unit of the reader stands on
+ * the page with its first people and none waits behind the pages of a larger one. The whole list is in the browser, so
+ * the search, the unit filter, the key figures and a lens's order are over everybody and the pages are cut from what
+ * they leave: a search never looks in one page alone. A unit's page and the size are in the address (`?page=`,
+ * `?size=`, D43), so Back and a person's way back return to the pages the reader was on; new words, another unit,
+ * another tab or another size start every unit from its first page.
+ *
  * Someone who manages nobody gets an empty list from the server, and the page says whom it is for. On a phone the people
  * are rows, so the page never scrolls sideways (1.4.10).
  */
 function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
   const mobile = useMediaQuery(mobileQuery);
   const [search, setSearch] = useSearchParams();
+  // The address as the last change left it: two changes in one event (Astryx's pager asks for page 1 right after a new
+  // page size) build on each other instead of each starting from the address as it was drawn.
+  const address = useRef(search);
+  address.current = search;
+  const size = sizeAsked(search);
+  /** Changes the address. A change that leaves it as it is writes nothing, so Back never has a step that did nothing. */
+  const go = (change: (next: URLSearchParams) => void, replace = false) => {
+    const next = new URLSearchParams(address.current);
+    change(next);
+    if (next.toString() === address.current.toString()) return;
+    address.current = next;
+    setSearch(next, { preventScrollReset: true, replace });
+  };
+  /** Anything but a step to another page of a unit is another list: every unit starts again from its first page. */
+  const restart = (next: URLSearchParams) => next.delete(STAFF_PAGE);
   const listQ = useQuery(entityListQuery('person'));
   const list = listQ.data;
   const directoryGroups = list?.groups;
@@ -151,12 +185,25 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
   const answers = new Map<string, Answer>(read.map((c, i) => [c, answerOf(rowsQs[i]?.data, !!rowsQs[i]?.isError)]));
   const lens = list?.lenses.find(l => l.capability === search.get(SHOW));
   const inCard = !lens && single;
+  // One unit on the page, the reader's only one or the one they chose: its page is the number alone in the address.
+  // The search does not decide this, so the address keeps its form while the reader types.
+  const alone = single || !!selectedUnit;
   // The people are rows on a phone; wider, the table, which scrolls sideways within its card where its columns do not
   // fit (a data table's exception in 1.4.10), as it did before the panel left the page.
   const narrow = mobile;
-  const [words, type] = useState('');
+  const [words, setWords] = useState('');
+  // New words are a new list, read from its first page; the step replaces the address, so typing leaves nothing in Back.
+  const type = (next: string) => {
+    setWords(next);
+    go(restart, true);
+  };
   const groups = useMemo(() => matching(selectedGroups, words, inCard), [selectedGroups, words, inCard]);
   const found = groups.some(g => g.entities.length > 0);
+  // A lens lists a unit by need (D97). The order is the whole unit's, so it is made before the unit's pages are cut.
+  const lensAnswer = lens ? answers.get(lens.capability) : undefined;
+  const parts = (lens ? groups.map(g => ({ ...g, entities: byNeed(g.entities, lens, lensAnswer) })) : groups).map(g =>
+    pageOf(g, pageAsked(search, g.id, alone), size),
+  );
   const total = peopleCount(selectedGroups);
   const action = useEntityAction();
   usePageTitle(lens ? `${lens.title} · Personal` : 'Personal');
@@ -184,7 +231,18 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
   // The list glides when a lens reorders it or the search narrows it (Astryx's useAnimatedLayout), within the page.
   const root = useRef<HTMLDivElement>(null);
   const animatedLayout = useAnimatedLayout({ containerRef: root });
-  const lensAnswer = lens ? answers.get(lens.capability) : undefined;
+  // A step to another page of a unit is taken at the foot of its card and read from its head, so the unit's heading
+  // comes back into view. Focus stays on the pager, where the next step is taken.
+  const turn = (unitId: string, page: number) => {
+    go(next => pageSet(next, unitId, alone, page));
+    document.getElementById(unitHeadingId(unitId))?.scrollIntoView({ block: 'start' });
+  };
+  const resize = (chosen: number) =>
+    go(next => {
+      restart(next);
+      if (chosen === STAFF_PAGE_SIZES[0]) next.delete(STAFF_SIZE);
+      else next.set(STAFF_SIZE, String(chosen));
+    });
   const lensSilent = !!lens && lensAnswer?.status !== 'ok' && lensAnswer?.status !== 'pending';
   const silentLine = <SilentSources silent={silent} retrying={retrying} onRetry={retry} />;
   const summaries = new Map(
@@ -257,12 +315,13 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
           { value: ALL_UNITS, label: 'Alla enheter' },
           ...directoryGroups.map(g => ({ value: g.id, label: g.label })),
         ]}
-        onChange={value => {
-          const next = new URLSearchParams(search);
-          if (value === ALL_UNITS) next.delete(STAFF_UNIT);
-          else next.set(STAFF_UNIT, value);
-          setSearch(next, { preventScrollReset: true });
-        }}
+        onChange={value =>
+          go(next => {
+            restart(next);
+            if (value === ALL_UNITS) next.delete(STAFF_UNIT);
+            else next.set(STAFF_UNIT, value);
+          })
+        }
         presentation="adaptive"
         width={mobile ? '100%' : 224}
       />
@@ -284,6 +343,9 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
         />
       }
     />
+  );
+  const pagerOf = (part: (typeof parts)[number]) => (
+    <UnitPager part={part} single={single} size={size} mobile={mobile} onTurn={turn} onSize={resize} />
   );
   // The unit's key figures over the register (D130 item 16), as the reference opens Personal: how many people it
   // lists, and the source coverage and marked people for each lens.
@@ -311,7 +373,7 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
               tone={summary.tone === 'alert' ? 'error' : summary.tone === 'warn' ? 'warning' : undefined}
               line={measure}
               foot={`${coverage} · ${l.own ? 'Clew' : l.source}`}
-              href={lensHref(l.capability, selectedUnit?.id)}
+              href={lensHref(l.capability, selectedUnit?.id, size)}
               name={[l.title, covered && `${summary.marked} med varningsmarkering`, coverage]
                 .filter(Boolean)
                 .join(', ')}
@@ -371,10 +433,11 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
             ) : ctx && lens ? (
               // A lens whose source did not answer has nothing to list: the sentence above takes the table's place.
               lensSilent ? null : (
-                groups.map(g => (
+                parts.map(part => (
                   <LensUnit
-                    key={g.id}
-                    group={g}
+                    key={part.group.id}
+                    part={part}
+                    pager={pagerOf(part)}
                     single={single}
                     lens={lens}
                     ctx={ctx}
@@ -384,10 +447,11 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
                 ))
               )
             ) : ctx ? (
-              groups.map(g => (
+              parts.map(part => (
                 <AllUnit
-                  key={g.id}
-                  group={g}
+                  key={part.group.id}
+                  part={part}
+                  pager={pagerOf(part)}
                   single={single}
                   ctx={ctx}
                   narrow={narrow}

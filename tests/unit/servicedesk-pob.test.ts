@@ -544,8 +544,8 @@ describe('the service desk over POB', () => {
     // Opened again at once: POB is not asked.
     await expect(services.person('anna')).rejects.toThrow('waiting before the next try');
     expect(calls).toBe(1);
-    // A call has thirty seconds, longer than a page waits, so a slow read can end and be kept.
-    expect(lines).toEqual(['POB did not answer /customer within 30000 ms; it is not asked again for 15 s.']);
+    // A call has fifteen seconds: more than twice the slowest answer seen, and less than a page waits.
+    expect(lines).toEqual(['POB did not answer /customer within 15000 ms; it is not asked again for 15 s.']);
     // After the pause it is asked once more. It was reached and is only slow, so the pause does not grow: a slow POB
     // answers the next call or the one after, and its pages are not kept away for minutes.
     for (const asked of [2, 3, 4, 5]) {

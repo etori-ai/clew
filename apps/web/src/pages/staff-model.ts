@@ -238,6 +238,75 @@ export function peopleCount(groups: EntityList['groups']): number {
   return new Set(groups.flatMap(group => group.entities.map(person => person.key))).size;
 }
 
+/** How many people of a unit a page draws: twenty unless the reader chooses another of these. */
+export const STAFF_PAGE_SIZES = [20, 50, 100] as const;
+/**
+ * A unit's page and how many a page draws, in the register's address (D43); the first page of twenty is said by
+ * neither. Each unit is stepped through on its own, so `page` names the unit where the register shows several, once per
+ * unit that is past its first page (`?page=unit-a:3&page=unit-b:2`), and is the number alone where it shows one unit
+ * (`?page=2`).
+ */
+export const STAFF_PAGE = 'page';
+export const STAFF_SIZE = 'size';
+/** One `page` of the address: the unit it names, if any, and the page. A page it cannot mean is the first. */
+function pageValue(value: string): { unitId: string | null; page: number } {
+  const at = value.lastIndexOf(':');
+  const page = Number(at < 0 ? value : value.slice(at + 1));
+  return { unitId: at < 0 ? null : value.slice(0, at), page: Number.isInteger(page) && page > 1 ? page : 1 };
+}
+/** How many a page draws, as the address asks. Anything it cannot mean is twenty. */
+export function sizeAsked(params: URLSearchParams): number {
+  const size = Number(params.get(STAFF_SIZE));
+  return STAFF_PAGE_SIZES.find(n => n === size) ?? STAFF_PAGE_SIZES[0];
+}
+/**
+ * The page of one unit that the address asks for. `alone` where the register shows that unit only, whose page the
+ * number alone names. Anything the address cannot mean is the first page: an address never empties a list.
+ */
+export function pageAsked(params: URLSearchParams, unitId: string, alone: boolean): number {
+  for (const value of params.getAll(STAFF_PAGE)) {
+    const asked = pageValue(value);
+    if (asked.unitId === null ? alone : asked.unitId === unitId) return asked.page;
+  }
+  return 1;
+}
+/**
+ * Writes one unit's page into the address and leaves the other units where they are. The first page is not written,
+ * and a unit shown alone is written as the number alone, with no other unit's page beside it.
+ */
+export function pageSet(params: URLSearchParams, unitId: string, alone: boolean, page: number): void {
+  const others = alone
+    ? []
+    : params.getAll(STAFF_PAGE).filter(value => {
+        const named = pageValue(value).unitId;
+        return named !== null && named !== unitId;
+      });
+  params.delete(STAFF_PAGE);
+  for (const value of others) params.append(STAFF_PAGE, value);
+  if (page > 1) params.append(STAFF_PAGE, alone ? String(page) : `${unitId}:${page}`);
+}
+/** The page of a unit that is drawn: the unit as the register holds it, and its people on this page. */
+export interface UnitPage<G> {
+  group: G;
+  people: EntityRef[];
+  /** The place in the unit of the first person drawn, from 1, so a table can say "row 21 of 268". */
+  first: number;
+  page: number;
+  pages: number;
+}
+/**
+ * One page of a unit: `size` of its people, from where the page asked for begins. The page is brought inside what
+ * there is, so a search that leaves fewer pages shows the last one and never an empty page. The search and a lens's
+ * order are applied before this: a page is cut from the whole unit, never searched by itself. Every unit of the
+ * register is cut on its own, so each stands on the page with its first people whatever the size of the others.
+ */
+export function pageOf<G extends { entities: EntityRef[] }>(group: G, asked: number, size: number): UnitPage<G> {
+  const pages = Math.max(1, Math.ceil(group.entities.length / size));
+  const page = Math.min(Math.max(1, asked), pages);
+  const from = (page - 1) * size;
+  return { group, people: group.entities.slice(from, from + size), first: from + 1, page, pages };
+}
+
 /** The line under the title (board Personal): "Bergsåkers skola · 5 medarbetare", or how many units when there are several. */
 export function peopleLine(groups: EntityList['groups']): string {
   const people = peopleCount(groups);

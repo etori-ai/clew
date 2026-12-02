@@ -24,7 +24,7 @@ import {
 import { applyAllRows, syncBundledRows, watchConnectors } from './connectors/reconcile';
 import { connectorRoutes } from './routes/connectors';
 import { mountProtocol } from './routes/protocol';
-import { registry } from './connectors/registry';
+import { CONNECTOR_CALL_MS, registry } from './connectors/registry';
 import { loadConnectors } from './connectors/remote';
 import { startAssistantProbe } from './composition';
 import { startDurableRuntime } from './dbos/runtime';
@@ -84,7 +84,7 @@ const startup = startupReadiness({
     startCompetenceCopy();
     startAssistantProbe();
     startRefresh();
-    void loadConnectors(registry)
+    void loadConnectors(registry, { callTimeouts: CONNECTOR_CALL_MS })
       .then(() => applyAllRows(connectorReconcile))
       .catch(error => logger.error({ scope: 'connectors', error }, 'loading connectors failed'));
   },

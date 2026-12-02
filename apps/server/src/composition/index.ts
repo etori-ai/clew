@@ -5,6 +5,7 @@ import {
   bundledIds,
   holdingsReader,
   internalIds,
+  CONNECTOR_CALL_MS,
   offAtFirstBoot,
   registry,
   runCapability,
@@ -328,7 +329,16 @@ holdingsPort.admitted = async (connectorId, personIds) => {
   return new Set(
     facts
       .filter(f => {
-        const actor = { id: f.personId, name: '', unitId: f.unitId, unitLabel: '', role: f.role, groups: f.groups };
+        // With every unit the person belongs to or leads: an audience by unit is decided on all of them (D160).
+        const actor = {
+          id: f.personId,
+          name: '',
+          unitId: f.unitId,
+          unitLabel: '',
+          role: f.role,
+          groups: f.groups,
+          assignments: f.assignments,
+        };
         return audiences.every(audience => inAudience(audience, actor));
       })
       .map(f => f.personId),
@@ -400,7 +410,8 @@ const connectorSecrets: Secrets = {
   open: (sealed, id) => openSecret(sealed, secretPurpose(id)),
 };
 const connectorLive: LiveRegistration = {
-  register: (source, manifest) => registerConnector(registry, source, manifest),
+  register: (source, manifest) =>
+    registerConnector(registry, source, manifest, undefined, undefined, CONNECTOR_CALL_MS),
   unregister: id => unregisterConnector(registry, id),
 };
 const sign = (secret: string, audience: string) => (actor: { id: string }) =>

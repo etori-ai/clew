@@ -13,13 +13,23 @@ import {
   type EntityRef,
   type EntitySource,
   type LinePerson,
+  type PersonProfile,
   type PersonRelation,
   type ProtocolPersonRelation,
   type ReportingLine,
   type UnitRelation,
   type View,
 } from '@clew/contracts';
-import type { DirectoryLine, DirectoryPerson, DirectoryUnit, LineStep, NamedCard, Reach, ReachPerson } from './model';
+import type {
+  DirectoryLine,
+  DirectoryPerson,
+  DirectoryProfile,
+  DirectoryUnit,
+  LineStep,
+  NamedCard,
+  Reach,
+  ReachPerson,
+} from './model';
 
 /**
  * The pure part of the entities module (D97): who may be asked about, which keys a source is sent, and what of its
@@ -62,21 +72,31 @@ export const personRef = (person: DirectoryPerson & { userName: string }, unit: 
   id: person.id,
 });
 /**
- * A reporting line as a person's page draws it (D155). Each person of it by Clew's key, with `opens` where they have a
- * page of their own, which is that a source can be asked about them (`personKey`); each unit the person leads with
- * `opens` where the reader may open its page, as `opensUnit` says.
+ * One person of a reporting line as a page draws them (D155): by Clew's key, with `opens` where they have a page of
+ * their own, which is that a source can be asked about them (`personKey`).
+ */
+const linePerson = (step: LineStep): LinePerson => ({
+  key: step.id,
+  name: step.name,
+  ...(step.hasPhoto && { hasPhoto: true }),
+  ...(step.title ? { title: step.title } : {}),
+  ...(personKey({ ...step, enabled: true }) ? { opens: true as const } : {}),
+});
+/** A person's profile as their page draws it: each employment with whom it reports to (`linePerson`). */
+export const pageProfile = (profile: DirectoryProfile): PersonProfile => ({
+  ...profile,
+  employments: profile.employments.map(({ above, ...employment }) => ({
+    ...employment,
+    ...(above ? { above: above.map(step => step.map(linePerson)) } : {}),
+  })),
+});
+/**
+ * What a person's page says of their reporting beside the employments (D155): each unit the person leads with `opens`
+ * where the reader may open its page, as `opensUnit` says.
  */
 export function pageLine(line: DirectoryLine, opensUnit: (unitId: string) => boolean): ReportingLine {
-  const person = (step: LineStep): LinePerson => ({
-    key: step.id,
-    name: step.name,
-    ...(step.hasPhoto && { hasPhoto: true }),
-    ...(step.title ? { title: step.title } : {}),
-    ...(personKey({ ...step, enabled: true }) ? { opens: true as const } : {}),
-  });
   return {
-    above: line.above.map(step => step.map(person)),
-    ...(line.circle?.length ? { circle: line.circle.map(person) } : {}),
+    ...(line.circle?.length ? { circle: line.circle.map(linePerson) } : {}),
     ...(line.gap ? { gap: line.gap } : {}),
     leads: line.leads.map(unit => ({
       id: unit.unitId,

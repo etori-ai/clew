@@ -1151,3 +1151,32 @@ test('remote registration cannot replace core user capabilities', () => {
   ).toThrow('cannot replace Clew core');
   expect(registry.connector('people')?.source).toBe('Användare');
 });
+
+test('a call is given up after the time its connector is given, and only that connector is given it', async () => {
+  const registry = new Registry();
+  const authority = await testAuthority();
+  const asked: number[] = [];
+  const started = Date.now();
+  // A service that never answers: the call ends when Clew gives it up.
+  const silent: FetchLike = (_input, init) =>
+    new Promise((_resolve, reject) =>
+      init!.signal!.addEventListener('abort', () => {
+        asked.push(Date.now() - started);
+        reject(init!.signal!.reason);
+      }),
+    );
+  const manifest = parseManifest(helloManifest, 'hello');
+  const source = { id: 'hello', url: 'http://hello', secret, manifest };
+  registerConnector(registry, source, manifest, silent, authority, { hello: 30 });
+  await expect(registry.run(hassan, 'hello.greeting', {})).rejects.toThrow('Hello svarar inte just nu.');
+  expect(asked).toHaveLength(1);
+  // Another connector's time is not this one's: the call is still waiting when the first had been given up.
+  registerConnector(registry, source, manifest, silent, authority, { other: 30 });
+  const answer = registry.run(hassan, 'hello.greeting', {}).then(
+    () => 'answered',
+    () => 'given up',
+  );
+  expect(await Promise.race([answer, new Promise(resolve => setTimeout(() => resolve('waiting'), 150))])).toBe(
+    'waiting',
+  );
+});
