@@ -338,6 +338,30 @@ export function scimStoreContract(name: string, make: () => Promise<ScimStoreHar
         store.transaction(tx => tx.insertUser(userRow(p + '-dup', p + '-org', { userName: ('u:' + b).toUpperCase() }))),
       ).rejects.toBeDefined();
       expect(await store.transaction(tx => tx.readUser(p + '-org', p + '-dup'))).toBeUndefined();
+      // D159: the store is handed a list the domain has settled, and holds its two rules itself. One row of a person
+      // at most carries a given id, and the mark stands on the first row only: a list that breaks either is refused
+      // by both adapters, by the rule's own name, and what was held stays.
+      const settled = [{ unitId: 'school', externalId: 'job-1', primary: true as const }, { unitId: 'office' }];
+      await store.transaction(tx => tx.updateUser(a, { employments: settled, updatedAt: T }));
+      const refusedBy = (employments: UserRecord['employments']) =>
+        store
+          .transaction(tx => tx.updateUser(a, { employments, updatedAt: T }))
+          .then(
+            () => 'stored',
+            (error: { constraint_name?: string; cause?: { constraint_name?: string } }) =>
+              error.constraint_name ?? error.cause?.constraint_name ?? String(error),
+          );
+      expect(
+        await refusedBy([
+          { unitId: 'school', externalId: 'job-1' },
+          { unitId: 'office', externalId: 'job-1' },
+        ]),
+      ).toBe('auth_employment_external_id');
+      expect(await refusedBy([{ unitId: 'school' }, { unitId: 'office', primary: true }])).toBe(
+        'auth_employment_primary_first',
+      );
+      expect((await store.transaction(tx => tx.readUser(p + '-org', a)))?.employments).toEqual(settled);
+      await store.transaction(tx => tx.updateUser(a, { employments: [], updatedAt: T }));
     });
     test('groups hold members, members list their groups, and removing a group removes the memberships', async () => {
       const { store, prefix: p } = await make();

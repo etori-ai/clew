@@ -273,11 +273,14 @@ const TREE_UNITS = new Set(UNITS.slice(UNITS.findIndex(u => u.id === ROOT)).map(
  * department, so the stack has someone who signs in with two units. Her person row keeps the id provisioning gave her.
  */
 const GENERATED_LOGINS = new Set(['sara.nystrom']);
-/** The second generated person in each of these units holds another employment and is assigned to both units. */
+/**
+ * The second generated person in each of these units holds another employment and is assigned to both units. Each is
+ * written with the source's id for it (D159), as every employment beside a person's first is.
+ */
 const SECOND_EMPLOYMENT: Partial<Record<string, Employment>> = {
-  'unit-bibliotek': { unitId: 'unit-kommunikation', title: 'Webbredaktör' },
-  'unit-skola-haga': { unitId: 'unit-skola-nacksta', title: 'Lärare' },
-  'unit-omsorg': { unitId: 'unit-omsorg-norr', title: 'Samordnare' },
+  'unit-bibliotek': { unitId: 'unit-kommunikation', externalId: 'dev:job:2702', title: 'Webbredaktör' },
+  'unit-skola-haga': { unitId: 'unit-skola-nacksta', externalId: 'dev:job:2703', title: 'Lärare' },
+  'unit-omsorg': { unitId: 'unit-omsorg-norr', externalId: 'dev:job:2704', title: 'Samordnare' },
 };
 /**
  * D159: on this unit the source lists that person's other employment before the main one, as a source does that
@@ -506,6 +509,7 @@ const personas: DirectoryPerson[] = [
     employments: [
       {
         unitId: 'unit-it',
+        externalId: 'dev:job:1904',
         title: 'Systemförvaltare',
         employmentType: 'Tillsvidare',
         startDate: '2019-02-01',
@@ -513,6 +517,7 @@ const personas: DirectoryPerson[] = [
       },
       {
         unitId: 'unit-it',
+        externalId: 'dev:job:2617',
         title: 'Projektsamordnare',
         employmentType: 'Vikariat',
         startDate: '2026-09-01',
@@ -762,18 +767,28 @@ const withPositions = (p: DirectoryPerson): DirectoryPerson => {
 };
 /**
  * D159: every employment with the source's own id for it, and the mark on the main one: the first on the person's
- * own unit. A person's rows are numbered as the source holds them, so an id stays with its employment whatever order
- * the rows are sent in.
+ * own unit.
+ *
+ * An id is the employment's for as long as it lasts, so none is worked out from where a row stands or from the
+ * account name: either would hand an ended employment's id to the one that remains, or change every id at a rename.
+ * A row written with an id keeps it. The one employment a person is generated with has the id the source made when it
+ * hired them, which this directory writes from the person's own id, the one thing about them that never changes. A
+ * further employment without an id of its own is a mistake in this file, and is refused when the directory is built.
  */
-const withEmploymentIds = (p: DirectoryPerson): DirectoryPerson => {
+export const withEmploymentIds = (p: DirectoryPerson): DirectoryPerson => {
   if (!p.employments?.length) return p;
+  const unnamed = p.employments.filter(job => job.externalId === undefined);
+  if (unnamed.length > 1 || (unnamed.length === 1 && p.employments.length > 1 && unnamed[0] !== p.employments[0]))
+    throw new Error(
+      `The development directory gives ${p.externalId} an employment without an id beside another. Write its 'externalId' on the row: an id is never worked out from where a row stands (D159).`,
+    );
   const main = Math.max(
       0,
       p.employments.findIndex(job => job.unitId === p.department),
     ),
     jobs = p.employments.map((job, n): DirectoryEmployment => ({
       ...job,
-      externalId: `dev:job:${p.userName}:${n + 1}`,
+      externalId: job.externalId ?? 'dev:job:hired:' + p.externalId.slice(developmentScope.userPrefix.length),
       ...(n === main ? { primary: true } : {}),
     }));
   return {

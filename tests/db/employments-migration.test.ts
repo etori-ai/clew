@@ -78,3 +78,56 @@ test('the employment migration preserves each person’s ordered jobs and omits 
     await own.drop();
   }
 }, 60_000);
+
+test('the id and mark migration (D159) takes a populated table as it is: no row gains an id or a mark, the order stands, and the rules hold from then on', async () => {
+  const own = await upgradeDatabase();
+  try {
+    const entries = await journal();
+    // Found by its name, so that it is still found when the migration is numbered again behind another change.
+    const target = entries.find(entry => entry.tag.endsWith('_employment_id_and_main_mark'))!;
+    const previous = entries.filter(entry => entry.idx < target.idx);
+    await own.migrate(previous);
+    await own.db.execute(sql`insert into auth_person (id, organisation_id, name) values ('anna', 'org', 'Anna')`);
+    // Two rows that say the same, as a list from before the ids could hold, and one that says only its unit.
+    await own.db.execute(sql`
+      insert into auth_employment (person_id, position, unit_id, title) values
+        ('anna', 0, 'school', 'Teacher'),
+        ('anna', 1, 'school', 'Teacher'),
+        ('anna', 2, 'office', null)`);
+    await own.migrate([...previous, target]);
+
+    const rows = await own.db
+      .select({
+        position: employments.position,
+        unitId: employments.unitId,
+        title: employments.title,
+        externalId: employments.externalId,
+        primary: employments.primary,
+      })
+      .from(employments)
+      .orderBy(employments.position);
+    expect(rows).toEqual([
+      { position: 0, unitId: 'school', title: 'Teacher', externalId: null, primary: false },
+      { position: 1, unitId: 'school', title: 'Teacher', externalId: null, primary: false },
+      { position: 2, unitId: 'office', title: null, externalId: null, primary: false },
+    ]);
+    const refusedBy = (statement: ReturnType<typeof sql>) =>
+      own.db.execute(statement).then(
+        () => 'stored',
+        (error: { constraint_name?: string; cause?: { constraint_name?: string } }) =>
+          error.constraint_name ?? error.cause?.constraint_name ?? String(error),
+      );
+    expect(
+      await refusedBy(sql`update auth_employment set is_primary = true where person_id = 'anna' and position = 1`),
+    ).toBe('auth_employment_primary_first');
+    expect(
+      await refusedBy(sql`insert into auth_employment (person_id, position, unit_id) values ('anna', -1, 'school')`),
+    ).toBe('auth_employment_position_from_zero');
+    expect(
+      await refusedBy(sql`update auth_employment set external_id = 'job-1' where person_id = 'anna' and position < 2`),
+    ).toBe('auth_employment_external_id');
+    expect(await refusedBy(sql`update auth_employment set is_primary = true where position = 0`)).toBe('stored');
+  } finally {
+    await own.drop();
+  }
+}, 60_000);

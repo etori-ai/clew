@@ -153,7 +153,7 @@ export const units = pgTable('auth_unit', {
  * D159: `externalId` is the directory's own id for the employment, where it sends one: one row of the person at most
  * carries a given id, and Clew does not look for it on anybody else. `primary` is the directory's mark on the person's
  * main employment. The list is written with that one first, so the first row is the main one for every reader, marked
- * or not, and the mark stands only there.
+ * or not, and the mark stands only there: on position 0, below which no row stands.
  */
 export const employments = pgTable(
   'auth_employment',
@@ -182,6 +182,8 @@ export const employments = pgTable(
       .on(t.personId, t.externalId)
       .where(sql`${t.externalId} IS NOT NULL`),
     check('auth_employment_not_own_manager', sql`${t.managerId} IS DISTINCT FROM ${t.personId}`),
+    // Positions count from 0, so the row at 0 is the first one read and the only one the mark may stand on.
+    check('auth_employment_position_from_zero', sql`${t.position} >= 0`),
     check('auth_employment_primary_first', sql`NOT ${t.primary} OR ${t.position} = 0`),
   ],
 );
