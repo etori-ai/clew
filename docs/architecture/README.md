@@ -29,6 +29,8 @@ Use the [connector guides](../guides/README.md) and the [current protocol refere
 
 ## Plans, evidence and history
 
+The [build plan for audience entrances](entrances-build-plan.md) is the order of work for a feature that is decided and not built: what to read first, the three steps and what each is done against.
+
 The [reliability and authorization plan](reliability-and-authorization-plan.md) retains phased acceptance criteria; its implementation checkpoint does not close unrun release gates. Use [implementation status](../reference/status.md) and [reliability acceptance](../reference/reliability-acceptance.md) to distinguish current mechanisms from real-source evidence.
 
 [Decision records](../decisions/README.md) and [dated reviews](../reviews/README.md) preserve the earlier designs and their rationale. Historical references to in-process vendor integrations, MCP hosts or connector-rendered apps are not instructions for a new connector.

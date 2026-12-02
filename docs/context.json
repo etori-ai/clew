@@ -2216,6 +2216,19 @@
       ]
     },
     {
+      "path": "docs/architecture/entrances-build-plan.md",
+      "title": "Audience entrances: the build plan",
+      "category": "architecture-guide",
+      "headings": [
+        "What is being built",
+        "Read first, in this order",
+        "Before the first step",
+        "The three steps",
+        "What no step builds",
+        "Open, and who it waits for"
+      ]
+    },
+    {
       "path": "docs/architecture/identity.md",
       "title": "Identity and authorization",
       "category": "architecture-guide",

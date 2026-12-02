@@ -53,7 +53,8 @@ sections 1 to 12, and the canvas it names.
    directory when the entrance is read. A checklist's ticks stay in the reader's browser.
 10. **Built in three steps.** First the entrance with items of connected systems, assistants and links, with
     actions through a way of their own to start. Then guidance pages and their editor. Then tools, when Eneo
-    serves them (D164). Each step is shown before the next.
+    serves them (D164). Each step is shown before the next. The slices of each step, and what each is done
+    against, are in [the build plan](../architecture/entrances-build-plan.md).
 
 **The answers [D95](D95-clew-may-own-a-domain-by-choice-decided-with-the-core-or-connector-checklist.md) asks for.**
 The checklist's Part 1 said no twice, to authoring editorial content and to letting an operator compose pages; both
