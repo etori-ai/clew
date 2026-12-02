@@ -3,15 +3,23 @@ import {
   ENTITY_COLUMNS_MAX,
   ENTITY_KEY_MAX,
   ENTITY_KEYS_MAX,
+  ENTITY_PAGE_SIZES,
+  ENTITY_VALUES_MAX,
+  fieldTone,
   foldSourceKey,
+  markFields,
+  needsPerson,
   viewRows,
   type EntityAction,
   type EntityAttention,
   type EntityColumn,
+  type EntityGroup,
   type EntityKind,
-  type EntityList,
   type EntityRef,
+  type EntitySelect,
   type EntitySource,
+  type EntitySummary,
+  type EntityValueCount,
   type LinePerson,
   type PersonProfile,
   type PersonRelation,
@@ -19,6 +27,7 @@ import {
   type ReportingLine,
   type UnitRelation,
   type View,
+  type ViewField,
 } from '@clew/contracts';
 import type {
   DirectoryLine,
@@ -181,8 +190,14 @@ export function followedUnits(reach: Reach): DirectoryUnit[] {
   const under = unitsBelow(reach, new Set(managed.map(u => u.unitId)));
   return [...managed, ...under.map(({ unitId, unitLabel }) => ({ unitId, unitLabel }))];
 }
-/** The groups of `GET /api/entities/:kind`: for a person one per unit the reader manages (none for an employee), for a unit the reader's own and the ones below. */
-export function groupsOf(kind: EntityKind, reach: Reach): EntityList['groups'] {
+/** A group of the list with everybody in it, in the directory's order, before anything narrows it. */
+export interface Roster {
+  id: string;
+  label: string;
+  entities: EntityRef[];
+}
+/** The groups of the list, whole: for a person one per unit the reader manages (none for an employee), for a unit the reader's own and the ones below. */
+export function groupsOf(kind: EntityKind, reach: Reach): Roster[] {
   if (kind === 'unit') {
     const units = readerUnits(reach),
       below = unitsBelow(reach);
@@ -196,6 +211,181 @@ export function groupsOf(kind: EntityKind, reach: Reach): EntityList['groups'] {
     label: unit.unitLabel,
     entities: unit.people.filter(askable).map(p => personRef(p, unit)),
   }));
+}
+/**
+ * The groups a selection draws (D161): the one it names, where that is a group of the reader's, else all of them. A
+ * group it names that the reader has not narrows nothing, so an address never empties the list.
+ */
+export function shownGroups(roster: Roster[], group: string | undefined): Roster[] {
+  const one = group === undefined ? undefined : roster.find(g => g.id === group);
+  return one ? [one] : roster;
+}
+/** The entities of these groups, each once by Clew's key, in the groups' order: someone listed under two units is one. */
+export function distinctOf(groups: readonly Roster[]): EntityRef[] {
+  const found = new Map<string, EntityRef>();
+  for (const group of groups) for (const e of group.entities) if (!found.has(e.key)) found.set(e.key, e);
+  return [...found.values()];
+}
+/**
+ * The words of a search as the terms a name must hold (D161): lower-cased as Swedish and split at blanks. A name
+ * matches when it holds every term, wherever in it, so "an lind" finds Anna Lindqvist and the order typed is no matter.
+ */
+export const searchTerms = (words: string | undefined): string[] =>
+  (words ?? '').toLocaleLowerCase('sv-SE').split(/\s+/).filter(Boolean);
+export function nameHolds(name: string, terms: readonly string[]): boolean {
+  const folded = name.toLocaleLowerCase('sv-SE');
+  return terms.every(t => folded.includes(t));
+}
+/**
+ * A page of each group, `size` entities at a time (D161, `pageSizeOf`). Every group is narrowed by the search over
+ * everybody in it, put in `order` where a lens gives one, and only then cut: a page is a piece of the whole answer,
+ * never searched or sorted by itself. Each group is
+ * cut on its own, at the page the selection names for it (`pages`, or `page` where one group is drawn alone), so every
+ * group stands in the answer with its first entities whatever the size of the others. A page past the last is the
+ * last, so a search that leaves fewer pages never answers an empty one. `count` is everybody of the group, `total` how
+ * many the search leaves.
+ */
+export function pagesOf(
+  groups: readonly Roster[],
+  select: Pick<EntitySelect, 'words' | 'page' | 'pages'>,
+  size: number,
+  order?: (entities: EntityRef[]) => EntityRef[],
+): EntityGroup[] {
+  const terms = searchTerms(select.words);
+  const asked = new Map((select.pages ?? []).map(p => [p.group, p.page]));
+  // A page named without its group is the page of the one group drawn, and of none where several are.
+  const alone = groups.length === 1 ? select.page : undefined;
+  return groups.map(group => {
+    const left = terms.length ? group.entities.filter(e => nameHolds(e.name, terms)) : group.entities;
+    const listed = order ? order(left) : left;
+    const pages = Math.max(1, Math.ceil(listed.length / size));
+    const page = Math.min(Math.max(1, asked.get(group.id) ?? alone ?? 1), pages);
+    return {
+      id: group.id,
+      label: group.label,
+      count: group.entities.length,
+      total: listed.length,
+      page,
+      entities: listed.slice((page - 1) * size, page * size),
+    };
+  });
+}
+/**
+ * How many of a group a page draws (D161): for people the size the selection asks for, twenty unless it says another.
+ * A list of units is answered whole, whatever the selection says: Läget's register and the menu of the units a manager
+ * follows up draw every unit, ordered by what they hold, so a group of units is one page.
+ */
+export const pageSizeOf = (kind: EntityKind, select: Pick<EntitySelect, 'size'>): number =>
+  kind === 'unit' ? Number.POSITIVE_INFINITY : (select.size ?? ENTITY_PAGE_SIZES[0]);
+/** A row a source answered about an entity, as Clew kept it (`checkRows`). */
+export type SourceRow = Record<string, unknown>;
+/** The source's row for each entity, by the entity's source key compared as Clew compares one (`foldSourceKey`). */
+export function rowsByEntity(
+  kind: EntityKind,
+  rows: readonly SourceRow[],
+): (entity: { sourceKey: string }) => SourceRow | undefined {
+  const found = new Map<string, SourceRow>();
+  for (const row of rows) if (typeof row.key === 'string') found.set(foldSourceKey(kind, row.key), row);
+  return entity => found.get(foldSourceKey(kind, entity.sourceKey));
+}
+/** The field that names a row of the view: on a source about a person it is the row's state ("Samtal"). */
+const titleField = (view: View): ViewField | undefined =>
+  view.kind === 'table' || view.kind === 'list' ? view.fields.find(f => f.key === view.title) : undefined;
+/** The fields a lens draws that can need the reader: the marking fields of its whole row, the compact one left out (D97). */
+const lensMarks = (view: View): ViewField[] => markFields(view).filter(f => !f.compact);
+/** The most a row needs the reader: `alert` over `warn`; null when nothing in it does. */
+function needOf(fields: readonly ViewField[], row: SourceRow | undefined): 'alert' | 'warn' | null {
+  if (!row) return null;
+  let need: 'alert' | 'warn' | null = null;
+  for (const f of fields) {
+    const tone = fieldTone(f, row[f.key]);
+    if (!needsPerson(tone)) continue;
+    if (tone === 'alert') return 'alert';
+    need = 'warn';
+  }
+  return need;
+}
+/**
+ * The entities under a lens, sorted by need (D97, artboard B): first a row whose title value needs the reader (`alert`,
+ * then `warn`: "Saknas"), then a row where another field the lens draws does ("2 försenade"), then the rest, and last
+ * those the source has no row for. Inside each the directory's order stands.
+ */
+export function byNeed(
+  entities: readonly EntityRef[],
+  view: View,
+  rowOf: (entity: EntityRef) => SourceRow | undefined,
+): EntityRef[] {
+  const title = titleField(view);
+  const others = lensMarks(view).filter(f => f.key !== title?.key);
+  const rank = (e: EntityRef) => {
+    const row = rowOf(e);
+    if (!row) return 4;
+    const own = title ? fieldTone(title, row[title.key]) : 'none';
+    if (own === 'alert') return 0;
+    if (own === 'warn') return 1;
+    return needOf(others, row) ? 2 : 3;
+  };
+  return entities
+    .map((e, i) => ({ e, i, r: rank(e) }))
+    .sort((a, b) => a.r - b.r || a.i - b.i)
+    .map(x => x.e);
+}
+/**
+ * A lens over these entities as numbers (D161): how many the source has a row for, how many of those rows need the
+ * reader and the strongest tone among them, and how many have each value of the title field where it is a status, in
+ * the order the values first appear, for at most `ENTITY_VALUES_MAX` distinct values.
+ */
+export function summaryOf(
+  view: View,
+  entities: readonly EntityRef[],
+  rowOf: (entity: EntityRef) => SourceRow | undefined,
+): Pick<EntitySummary, 'of' | 'covered' | 'marked' | 'tone' | 'values'> {
+  const fields = lensMarks(view);
+  const title = titleField(view);
+  const counted = title?.format === 'status' ? title : undefined;
+  const values = new Map<string, number>();
+  let covered = 0,
+    marked = 0,
+    tone: 'warn' | 'alert' | undefined;
+  for (const entity of entities) {
+    const row = rowOf(entity);
+    if (!row) continue;
+    covered++;
+    const need = needOf(fields, row);
+    if (need) {
+      marked++;
+      if (tone !== 'alert') tone = need;
+    }
+    const value = counted ? row[counted.key] : undefined;
+    if (value === undefined || value === null || value === '') continue;
+    const name = String(value);
+    if (values.has(name) || values.size < ENTITY_VALUES_MAX) values.set(name, (values.get(name) ?? 0) + 1);
+  }
+  return {
+    of: entities.length,
+    covered,
+    marked,
+    ...(tone ? { tone } : {}),
+    values: [...values].map(([value, count]): EntityValueCount => ({ value, count })),
+  };
+}
+/** A summary of a source that gave no rows: nobody covered, nothing counted. */
+export const noSummary = (of: number): Pick<EntitySummary, 'of' | 'covered' | 'marked' | 'values'> => ({
+  of,
+  covered: 0,
+  marked: 0,
+  values: [],
+});
+/**
+ * The entity whose row holds these values, each compared as text (D161): what a view's `open` took from the row it was
+ * opened from. A field the row lacks matches nothing.
+ */
+export function matchedRow(
+  rows: readonly SourceRow[],
+  fields: Readonly<Record<string, string>>,
+): SourceRow | undefined {
+  const wanted = Object.entries(fields);
+  return rows.find(row => wanted.every(([field, value]) => row[field] !== undefined && String(row[field]) === value));
 }
 /** A person on the reader's list as `people.reports` gives them: no key but the user name another read takes. */
 export interface ReportRow {
@@ -520,3 +710,5 @@ export function attentionOf(keys: readonly string[], cards: readonly NamedCard[]
 /** A read the list may call over every entity: one an administrator placed as a lens or a column. Nobody's choice, no call. */
 export const placed = (reads: AboutRead[], capability: string) =>
   reads.find(r => r.name === capability && (r.lens || columnsOf(reads).some(c => c.capability === capability)));
+/** A lens an administrator offers, by its capability: what a list is ordered and summed by (D161). */
+export const lensOf = (reads: AboutRead[], capability: string) => reads.find(r => r.name === capability && r.lens);

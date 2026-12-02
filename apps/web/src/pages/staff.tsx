@@ -1,7 +1,7 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Navigate, useLocation, useParams, useSearchParams } from 'react-router';
 import { useQueries, useQuery } from '@tanstack/react-query';
-import type { EntityList, SessionUser } from '@clew/contracts';
+import type { EntityList, EntityPageSize, EntitySummary, SessionUser } from '@clew/contracts';
 import {
   Button,
   EmptyState,
@@ -13,10 +13,11 @@ import {
   Text,
   TextInput,
   useAnimatedLayout,
+  useAnnounce,
   useMediaQuery,
   VStack,
 } from '@clew/ui';
-import { areasQuery, entityListQuery, entityRowsQuery } from '../queries';
+import { areasQuery, entityListQuery, entityPagesQuery, entityRowsQuery, entitySummaryQuery } from '../queries';
 import { errorMessage } from '../query-policy';
 import { usePageTitle } from '../page-title';
 import { mobileQuery } from '../components/shell/shell';
@@ -28,12 +29,8 @@ import { fromCardsBeside, fromPersonBeside, insideClew, overlayRedirect, sourceT
 import { peopleReadHref } from '../view-address';
 import {
   answerOf,
-  byNeed,
-  lensSummary,
-  pageAsked,
-  pageOf,
   pageSet,
-  peopleCount,
+  selectOf,
   silentOf,
   sizeAsked,
   sourcesRead,
@@ -41,8 +38,11 @@ import {
   STAFF_PAGE_SIZES,
   STAFF_SIZE,
   staffReads,
+  unitPage,
   valueCounts,
+  wordsAsked,
   type Answer,
+  type UnitPage,
 } from './staff-model';
 import {
   ALL_TAB,
@@ -98,33 +98,40 @@ export function PeopleReadRoute({ user, children }: { user: SessionUser; childre
   const [search] = useSearchParams();
   const manager = user.role === 'manager';
   const listQ = useQuery({ ...entityListQuery('person'), enabled: manager });
-  const reads = usePeopleReads(capability, manager);
+  const input = search.get('input');
+  const view = useMemo(() => ({ capability, input: parseInput(input) }), [capability, input]);
+  const reads = usePeopleReads(view, manager);
   if (!manager || listQ.isError) return <>{children}</>;
   if (!reads) return null;
-  const href = peopleReadHref(
-    { capability, input: parseInput(search.get('input')) },
-    reads,
-    insideClew(search.get('from')),
-  );
+  const href = peopleReadHref(view, reads, insideClew(search.get('from')));
   if (href === undefined) return null;
   return href ? <Navigate replace to={href} /> : <>{children}</>;
 }
 
 const ALL_UNITS = '*';
-
-/** The people of a group whose name holds every word of the search, in the directory's order. */
-function matching(groups: EntityList['groups'], words: string, keepEmptyCard: boolean): EntityList['groups'] {
-  const terms = words.toLocaleLowerCase('sv-SE').split(/\s+/).filter(Boolean);
-  if (!terms.length) return groups;
-  const matches = groups.map(g => ({
-    ...g,
-    entities: g.entities.filter(e => {
-      const name = e.name.toLocaleLowerCase('sv-SE');
-      return terms.every(t => name.includes(t));
-    }),
-  }));
-  // A single unit keeps the card that owns the search field and its empty state.
-  return keepEmptyCard ? matches : matches.filter(g => g.entities.length > 0);
+/** How long the words of a search stand still before the server is asked: a name is one request, not one per letter. */
+const SEARCH_PAUSE_MS = 250;
+/** A value once it has stood still for `ms`. */
+function useSettled<T>(value: T, ms: number): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), ms);
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+  return settled;
+}
+/** A lens's numbers, where its source answered. */
+const answered = (summary: EntitySummary | undefined) => (summary?.status === 'ok' ? summary : undefined);
+/**
+ * What the page draws: the server's answer to one selection with the answers of the sources it shows, and what it was
+ * asked with, so the heading, the figures and the rows always say the same list.
+ */
+interface Drawn {
+  list: EntityList;
+  answers: Map<string, Answer>;
+  show: string | null;
+  words: string;
+  size: EntityPageSize;
 }
 
 /**
@@ -139,14 +146,17 @@ function matching(groups: EntityList['groups'], words: string, keepEmptyCard: bo
  * and never in its address, which an access log and the browser's history keep, nor in the way back (`from`) a person's
  * page is given: they are a person's name (D100 item 5). A reload, or a visit to a person and back, forgets them.
  *
- * A unit is drawn a page at a time, twenty people unless the reader chooses fifty or a hundred (`pageOf`, Astryx's
- * `Pagination` under the unit's people; product owner, 2026-12-02, after a masked directory gave one person 1 701
- * reports and the page drew every row). Each unit is stepped through on its own, so every unit of the reader stands on
- * the page with its first people and none waits behind the pages of a larger one. The whole list is in the browser, so
- * the search, the unit filter, the key figures and a lens's order are over everybody and the pages are cut from what
- * they leave: a search never looks in one page alone. A unit's page and the size are in the address (`?page=`,
- * `?size=`, D43), so Back and a person's way back return to the pages the reader was on; new words, another unit,
- * another tab or another size start every unit from its first page.
+ * A unit is drawn a page at a time, twenty people unless the reader chooses fifty or a hundred (Astryx's `Pagination`
+ * under the unit's people; product owner, 2026-12-02, after a masked directory gave one person 1 701 reports and the
+ * page drew every row). Each unit is stepped through on its own, so every unit of the reader stands on the page with
+ * its first people and none waits behind the pages of a larger one. The pages are the server's (D161): the browser
+ * holds the people it draws and asks each source about them alone. The search, the unit filter and a lens's order are
+ * applied by the server to everybody and the pages cut from what they leave, so a search never looks in one page
+ * alone; the key figures and a tab's count are the server's numbers over everybody. A unit's page and the size are in
+ * the address (`?page=`, `?size=`, D43), so Back and a person's way back return to the pages the reader was on; new
+ * words, another unit, another tab or another size start every unit from its first page. While the next answer is on
+ * its way the one before stands, so a step or a letter never empties the list, and the answer to a search is said
+ * aloud once it is there (4.1.3).
  *
  * Someone who manages nobody gets an empty list from the server, and the page says whom it is for. On a phone the people
  * are rows, so the page never scrolls sideways (1.4.10).
@@ -169,21 +179,47 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
   };
   /** Anything but a step to another page of a unit is another list: every unit starts again from its first page. */
   const restart = (next: URLSearchParams) => next.delete(STAFF_PAGE);
-  const listQ = useQuery(entityListQuery('person'));
-  const list = listQ.data;
-  const directoryGroups = list?.groups;
-  const multiUnit = (directoryGroups?.length ?? 0) > 1;
-  const single = directoryGroups?.length === 1;
-  const unitId = search.get(STAFF_UNIT);
-  const selectedUnit = multiUnit ? directoryGroups?.find(group => group.id === unitId) : undefined;
-  const selectedGroups = useMemo(
-    () => (selectedUnit ? [selectedUnit] : (directoryGroups ?? [])),
-    [directoryGroups, selectedUnit],
+  const [words, setWords] = useState('');
+  // New words are a new list, read from its first page; the step replaces the address, so typing leaves nothing in Back.
+  const type = (next: string) => {
+    setWords(next);
+    go(restart, true);
+  };
+  // The server is asked with the words once they have stood still, and with what the address says of the list.
+  const settled = useSettled(wordsAsked(words), SEARCH_PAUSE_MS);
+  const show = search.get(SHOW);
+  const select = useMemo(() => selectOf(search, settled), [search, settled]);
+  const pagesQ = useQuery(entityPagesQuery('person', select));
+  const fresh = pagesQ.data;
+  const freshLens = fresh?.lenses.find(l => l.capability === show);
+  // On Medarbetare every chosen source is asked about the people the pages draw; under a lens its rows came with the list.
+  const read = useMemo(() => (fresh && !freshLens ? sourcesRead(fresh) : []), [fresh, freshLens]);
+  const keysDrawn = useMemo(
+    () => (fresh ? [...new Set(fresh.groups.flatMap(g => g.entities.map(e => e.key)))] : []),
+    [fresh],
   );
-  const read = useMemo(() => (list ? sourcesRead(list) : []), [list]);
-  const rowsQs = useQueries({ queries: read.map(c => entityRowsQuery('person', c)) });
-  const answers = new Map<string, Answer>(read.map((c, i) => [c, answerOf(rowsQs[i]?.data, !!rowsQs[i]?.isError)]));
-  const lens = list?.lenses.find(l => l.capability === search.get(SHOW));
+  const rowsQs = useQueries({ queries: read.map(c => entityRowsQuery('person', c, keysDrawn)) });
+  const freshAnswers = new Map<string, Answer>(
+    fresh && freshLens
+      ? // A lens taken back while its source answered comes without its rows: a source that did not answer.
+        [[freshLens.capability, fresh.lens ? answerOf(fresh.lens, false) : { status: 'failed' }]]
+      : read.map((c, i) => [c, answerOf(rowsQs[i]?.data, !!rowsQs[i]?.isError)]),
+  );
+  // The answer to this selection is drawn once the sources it shows have answered; until then the one before stands,
+  // so a step to another page, or another letter, never empties the list. Another tab is another list and waits for
+  // its own.
+  const complete = !!fresh && [...freshAnswers.values()].every(a => a.status !== 'pending');
+  const kept = useRef<Drawn | null>(null);
+  if (fresh && complete) kept.current = { list: fresh, answers: freshAnswers, show, words: settled, size };
+  const drawn = kept.current?.show === show ? kept.current : null;
+  const list = drawn?.list;
+  const answers = drawn?.answers ?? new Map<string, Answer>();
+  const allGroups = list?.allGroups;
+  const multiUnit = (allGroups?.length ?? 0) > 1;
+  const single = allGroups?.length === 1;
+  const unitId = search.get(STAFF_UNIT);
+  const selectedUnit = multiUnit ? allGroups?.find(group => group.id === unitId) : undefined;
+  const lens = list?.lenses.find(l => l.capability === show);
   const inCard = !lens && single;
   // One unit on the page, the reader's only one or the one they chose: its page is the number alone in the address.
   // The search does not decide this, so the address keeps its form while the reader types.
@@ -191,20 +227,25 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
   // The people are rows on a phone; wider, the table, which scrolls sideways within its card where its columns do not
   // fit (a data table's exception in 1.4.10), as it did before the panel left the page.
   const narrow = mobile;
-  const [words, setWords] = useState('');
-  // New words are a new list, read from its first page; the step replaces the address, so typing leaves nothing in Back.
-  const type = (next: string) => {
-    setWords(next);
-    go(restart, true);
-  };
-  const groups = useMemo(() => matching(selectedGroups, words, inCard), [selectedGroups, words, inCard]);
-  const found = groups.some(g => g.entities.length > 0);
-  // A lens lists a unit by need (D97). The order is the whole unit's, so it is made before the unit's pages are cut.
-  const lensAnswer = lens ? answers.get(lens.capability) : undefined;
-  const parts = (lens ? groups.map(g => ({ ...g, entities: byNeed(g.entities, lens, lensAnswer) })) : groups).map(g =>
-    pageOf(g, pageAsked(search, g.id, alone), size),
-  );
-  const total = peopleCount(selectedGroups);
+  const searching = !!drawn?.words;
+  // Several units under a search: one nobody matches on is left out. A single unit keeps the card that owns the
+  // search field and its empty state.
+  const groups = (list?.groups ?? []).filter(g => !searching || inCard || g.total > 0);
+  // How many people the search leaves, each once whatever number of units they are on.
+  const hits = list?.found ?? 0;
+  const found = hits > 0;
+  const parts = groups.map(g => unitPage(g, drawn?.size ?? size));
+  // Everybody of the units drawn, each once, before the search.
+  const total = list?.people ?? 0;
+  // The answer to a search comes after the letters, so how many it found is said once it is there (4.1.3). Nobody
+  // found is said by the empty state that takes the rows' place, which speaks for itself.
+  const announce = useAnnounce();
+  const said = useRef('');
+  useEffect(() => {
+    const now = drawn?.words ?? '';
+    if (now && now !== said.current && hits) announce(`${hits} ${hits === 1 ? 'träff' : 'träffar'} bland medarbetarna`);
+    said.current = now;
+  }, [drawn?.words, hits, announce]);
   const action = useEntityAction();
   usePageTitle(lens ? `${lens.title} · Personal` : 'Personal');
 
@@ -218,14 +259,41 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
     },
     [],
   );
-  // What the page draws waits for: the list, and the sources it shows (all of them on Medarbetare, the lens under a lens).
-  const shown = lens ? [lens.capability] : read;
-  const pending = listQ.isPending || shown.some(c => answers.get(c)?.status === 'pending');
-  const silent = list ? silentOf(list, answers, shown) : [];
-  // Försök igen asks again only the sources on the page that did not answer; the others stand as they are.
-  const unanswered = read.flatMap((c, i) => (shown.includes(c) && answers.get(c)?.status !== 'ok' ? [rowsQs[i]] : []));
-  const retry = () => unanswered.forEach(q => void q?.refetch());
-  const retrying = unanswered.some(q => q?.isFetching);
+  // A lens over everybody as numbers: a tab's count and a key figure. The lens of the tab came with its list.
+  const lenses = list?.lenses ?? [];
+  const summaryQs = useQueries({
+    queries: lenses.map(l => ({
+      ...entitySummaryQuery('person', l.capability, selectedUnit?.id),
+      enabled: l.capability !== lens?.capability,
+    })),
+  });
+  const summaries = new Map(
+    lenses.map((l, i) => [
+      l.capability,
+      answered(l.capability === lens?.capability ? list?.lens?.summary : summaryQs[i]?.data),
+    ]),
+  );
+  // What did not answer, of what the page shows: under a lens its source; on Medarbetare each chosen source, for the
+  // people drawn or for the numbers over everybody.
+  const shown = lens ? [lens.capability] : list ? sourcesRead(list) : [];
+  const heard = new Map(answers);
+  if (!lens)
+    lenses.forEach((l, i) => {
+      const q = summaryQs[i];
+      const status = q?.isError ? 'failed' : q?.data && q.data.status !== 'ok' ? q.data.status : undefined;
+      if (status && heard.get(l.capability)?.status === 'ok') heard.set(l.capability, { status });
+    });
+  const pending = !drawn && !pagesQ.isError;
+  const silent = list ? silentOf(list, heard, shown) : [];
+  // Försök igen asks again only what did not answer; the rest stands as it is.
+  const unanswered = lens
+    ? [pagesQ]
+    : [
+        ...rowsQs.filter(q => q.isError || (q.data && q.data.status !== 'ok')),
+        ...summaryQs.filter(q => q.isError || (q.data && q.data.status !== 'ok')),
+      ];
+  const retry = () => unanswered.forEach(q => void q.refetch());
+  const retrying = unanswered.some(q => q.isFetching);
   const ctx: Context | null = list ? { list, answers, openers, start: action.start } : null;
 
   // The list glides when a lens reorders it or the search narrows it (Astryx's useAnimatedLayout), within the page.
@@ -243,25 +311,24 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
       if (chosen === STAFF_PAGE_SIZES[0]) next.delete(STAFF_SIZE);
       else next.set(STAFF_SIZE, String(chosen));
     });
+  const lensAnswer = lens ? answers.get(lens.capability) : undefined;
   const lensSilent = !!lens && lensAnswer?.status !== 'ok' && lensAnswer?.status !== 'pending';
   const silentLine = <SilentSources silent={silent} retrying={retrying} onRetry={retry} />;
-  const summaries = new Map(
-    list?.lenses.map(l => [l.capability, lensSummary(l, answers.get(l.capability), selectedGroups)]),
-  );
   const badges = new Map(
     (list?.lenses ?? []).map(l => [
       l.capability,
       <LensBadge key={l.capability} summary={summaries.get(l.capability)} />,
     ]),
   );
-  const searching = !!words.trim();
   // A lens's own line (artboard B): its heading, its note, its counts and its source, before its table.
   const lensLine =
     lens && !searching
       ? [
           lensAnswer?.status === 'ok' ? lensAnswer.heading : undefined,
           lensAnswer?.status === 'ok' ? lensAnswer.note : undefined,
-          lensAnswer?.status === 'ok' ? valueCounts(lens.view, summaries.get(lens.capability)?.rows ?? []) : undefined,
+          lensAnswer?.status === 'ok'
+            ? valueCounts(lens.view, summaries.get(lens.capability)?.values ?? [])
+            : undefined,
           // Clew's own domain is named as Clew (artboard B), any other source by its name.
           lens.own ? 'Clew' : lens.source,
         ]
@@ -279,7 +346,7 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
         views,
         search: `?lens=${encodeURIComponent(lens.capability)}`,
       })
-    : list || listQ.isError
+    : list || pagesQ.isError
       ? pageSubject({
           key: 'staff',
           title: 'Medarbetare',
@@ -299,13 +366,15 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
         placeholder="Sök medarbetare"
         value={words}
         onChange={type}
+        // The list on the page is the one before until the server has answered the words typed.
+        isLoading={wordsAsked(words) !== (drawn?.words ?? '') && !pagesQ.isError}
         hasClear
         autoComplete="off"
         size={inCard ? 'lg' : 'md'}
         width={mobile ? '100%' : inCard ? 480 : 260}
       />
     ) : undefined;
-  const filters = multiUnit && directoryGroups && (
+  const filters = multiUnit && allGroups && (
     <HStack gap={2} vAlign="center" wrap="wrap">
       <Selector
         label="Enhet"
@@ -313,7 +382,7 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
         value={selectedUnit?.id ?? ALL_UNITS}
         options={[
           { value: ALL_UNITS, label: 'Alla enheter' },
-          ...directoryGroups.map(g => ({ value: g.id, label: g.label })),
+          ...allGroups.map(g => ({ value: g.id, label: g.label })),
         ]}
         onChange={value =>
           go(next => {
@@ -344,8 +413,26 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
       }
     />
   );
-  const pagerOf = (part: (typeof parts)[number]) => (
-    <UnitPager part={part} single={single} size={size} mobile={mobile} onTurn={turn} onSize={resize} />
+  // The list could not be read, at first or for a new selection: the server's sentence as an alert, and a way to ask again.
+  const failed = pagesQ.isError;
+  const failure = (
+    <VStack gap={2}>
+      <Text as="p" role="alert">
+        {errorMessage(pagesQ.error, 'Listan kunde inte läsas.')}
+      </Text>
+      <HStack>
+        <Button
+          size="sm"
+          variant="secondary"
+          label="Försök igen"
+          isLoading={pagesQ.isFetching}
+          onClick={() => void pagesQ.refetch()}
+        />
+      </HStack>
+    </VStack>
+  );
+  const pagerOf = (part: UnitPage) => (
+    <UnitPager part={part} single={single} size={drawn?.size ?? size} mobile={mobile} onTurn={turn} onSize={resize} />
   );
   // The unit's key figures over the register (D130 item 16), as the reference opens Personal: how many people it
   // lists, and the source coverage and marked people for each lens.
@@ -357,12 +444,12 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
           value={String(total)}
           name={`Medarbetare ${total}`}
           // Where they are: the unit, or how many units. The page's line under its title says the rest.
-          foot={selectedGroups.length === 1 ? selectedGroups[0]!.label : `${selectedGroups.length} enheter`}
+          foot={list.groups.length === 1 ? list.groups[0]!.label : `${list.groups.length} enheter`}
         />
         {list.lenses.map(l => {
           const summary = summaries.get(l.capability);
           if (!summary) return null;
-          const covered = summary.rows.length;
+          const covered = summary.covered;
           const coverage = `Uppgifter för ${covered} av ${total}`;
           const measure = 'Med varningsmarkering';
           return (
@@ -395,33 +482,22 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
       label={lens ? lens.title : 'Medarbetare'}
     >
       <VStack gap={SECTION_GAP} ref={root}>
-        {listQ.isError ? (
-          <VStack gap={2}>
-            <Text as="p" role="alert">
-              {errorMessage(listQ.error, 'Listan kunde inte läsas.')}
-            </Text>
-            <HStack>
-              <Button
-                size="sm"
-                variant="secondary"
-                label="Försök igen"
-                isLoading={listQ.isFetching}
-                onClick={() => void listQ.refetch()}
-              />
-            </HStack>
-          </VStack>
-        ) : (
-          <AsyncContent pending={pending} fallback={<ContentSkeleton />} gap={SECTION_GAP}>
-            {/* A source's refusal of an action from a row's menu is said in its dialog alone (entity-actions.ts). */}
-            {(silent.length > 0 || lensLine) && (
-              <VStack gap={2}>
-                {lensLine && <Text type="supporting">{lensLine}</Text>}
-                {silentLine}
-              </VStack>
-            )}
-            {action.dialog}
-            {found && figures}
-            {ctx && total === 0 && !selectedUnit ? (
+        <AsyncContent pending={pending} fallback={<ContentSkeleton />} gap={SECTION_GAP}>
+          {/* A source's refusal of an action from a row's menu is said in its dialog alone (entity-actions.ts). */}
+          {!failed && (silent.length > 0 || lensLine) && (
+            <VStack gap={2}>
+              {lensLine && <Text type="supporting">{lensLine}</Text>}
+              {silentLine}
+            </VStack>
+          )}
+          {action.dialog}
+          {!failed && found && figures}
+          {
+            // The list could not be read. One unit's card owns the search field, so the card stays and says it where
+            // its rows would stand: the reader can change the words as well as ask again, and the focus is not lost.
+            failed && !(ctx && inCard && total > 0) ? (
+              failure
+            ) : ctx && total === 0 && !selectedUnit ? (
               <EmptyState
                 headingLevel={2}
                 title="Inga medarbetare att visa"
@@ -458,11 +534,12 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
                   animatedLayout={animatedLayout}
                   tools={inCard ? searchField : undefined}
                   empty={searching && !found ? noMatches : undefined}
+                  failed={failed ? failure : undefined}
                 />
               ))
-            ) : null}
-          </AsyncContent>
-        )}
+            ) : null
+          }
+        </AsyncContent>
       </VStack>
       {/* Registrera intyg (D108 item 7) from an address that named it here: a dialog over the register, closed with a replace. */}
       {user.role === 'manager' && <RegisterHolding />}

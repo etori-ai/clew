@@ -509,6 +509,73 @@ test.describe('Personal', () => {
       await expect(rows(fritids)).toHaveCount(5);
     });
 
+    test('the server searches and cuts the pages: the words reach it once and stand in no address, each source is asked about the people drawn alone, and the list before stands until the answer is there and is said', async ({
+      page,
+      api,
+    }) => {
+      // One unit of forty-five: three pages of the directory's order.
+      api.entityList.groups[0]!.entities.push(...more('skola', 'Skolperson', 40));
+      await open(page, '/staff');
+      await expect(rows(page)).toHaveCount(20);
+      // Each chosen source was asked about the twenty people drawn, by Clew's key, and never about the forty-five.
+      const firstPage = api.entityList.groups[0]!.entities.slice(0, 20).map(e => e.key);
+      await expect
+        .poll(() => api.entityRowsAsked.map(a => a.capability).sort())
+        .toEqual([PRESENCE_LENS, TALK_LENS].sort());
+      for (const asked of api.entityRowsAsked) expect(asked.keys).toEqual(firstPage);
+      // The answer to the search is held back: the list before stands, and the field says that it waits.
+      let release!: () => void;
+      api.entityListHold = new Promise<void>(resolve => (release = resolve));
+      const search = page.getByRole('searchbox', { name: 'Sök medarbetare' });
+      await search.fill('Skolperson  4');
+      await expect(search).toHaveAttribute('aria-busy', 'true');
+      await expect.poll(() => api.entitySelects).toEqual([{ words: 'Skolperson 4' }]);
+      await expect(rows(page)).toHaveCount(20);
+      await expect(row(page, 'Anna Lindqvist')).toBeVisible();
+      release();
+      // Five of the forty-five hold both words, on all three pages of the directory's order; none was in the browser.
+      await expect(rows(page)).toHaveText([
+        /Skolperson 04/,
+        /Skolperson 14/,
+        /Skolperson 24/,
+        /Skolperson 34/,
+        /Skolperson 40/,
+      ]);
+      await expect(search).not.toHaveAttribute('aria-busy', 'true');
+      await expect(search).toBeFocused();
+      await expect.poll(() => announcements(page)).toContain('5 träffar bland medarbetarna');
+      // The words are a person's name: asked once, in the request's body, and in no address the mock was read at.
+      expect(api.entitySelects).toEqual([{ words: 'Skolperson 4' }]);
+      await expect(page).toHaveURL('/staff');
+      expect(api.entityReads.filter(read => /skolperson/i.test(read))).toEqual([]);
+      // The sources are asked again about the five that are drawn, and nobody else.
+      const found = ['skola-04', 'skola-14', 'skola-24', 'skola-34', 'skola-40'];
+      expect(api.entityRowsAsked.slice(-2).map(a => a.keys)).toEqual([found, found]);
+      // Nobody found is said too, by the empty state in the rows' place, once.
+      await search.fill('zzz');
+      await expect(page.getByRole('heading', { level: 2, name: 'Ingen medarbetare heter så' })).toBeVisible();
+      await expect
+        .poll(async () => (await announcements(page)).filter(said => said.includes('Ingen medarbetare heter så')))
+        .toEqual(['Ingen medarbetare heter så Sök på en del av förnamnet eller efternamnet.']);
+    });
+
+    test('someone on two of the reader’s units stands under both and is one hit of a search', async ({ page, api }) => {
+      const anna = api.entityList.groups[0]!.entities.find(person => person.key === 'anna')!;
+      api.entityList.groups.push({
+        id: 'unit-fritids',
+        label: 'Fritids',
+        entities: [anna, ...more('fritids', 'Fritidsperson', 3)],
+      });
+      await open(page, '/staff');
+      await expect(page.getByText('2 enheter · 8 medarbetare', { exact: true })).toBeVisible();
+      await page.getByRole('searchbox', { name: 'Sök medarbetare' }).fill('anna');
+      const school = page.getByRole('region', { name: 'Bergsåkers skola', exact: true });
+      const fritids = page.getByRole('region', { name: 'Fritids', exact: true });
+      await expect(rows(school)).toHaveText([/Anna Lindqvist/]);
+      await expect(rows(fritids)).toHaveText([/Anna Lindqvist/]);
+      await expect.poll(() => announcements(page)).toContain('1 träff bland medarbetarna');
+    });
+
     test('a lens orders a whole unit by need before its pages are cut, and a tab opens every unit at its first page', async ({
       page,
       api,

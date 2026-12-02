@@ -2,7 +2,16 @@ import { Fragment, useCallback, useEffect, useRef, type ComponentProps, type Rea
 import { useLocation } from 'react-router';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import type { AnimatedLayout } from '@clew/ui';
-import type { EntityColumn, EntityList, EntityRef, EntitySource, SessionUser, ViewField } from '@clew/contracts';
+import type {
+  EntityColumn,
+  EntityGroup,
+  EntityList,
+  EntityRef,
+  EntitySource,
+  EntitySummary,
+  SessionUser,
+  ViewField,
+} from '@clew/contracts';
 import {
   Badge,
   BoardCard,
@@ -41,21 +50,22 @@ import { NEEDS_YOU, personPageHref, sourceWayHref, wayBack } from '../person-add
 import { itemPageHref } from '../work-items';
 import { MATRIX_PATH, SEARCH_PATH } from '../competence-address';
 import { BOARDING_PATH } from '../boarding-address';
-import { areasQuery, entityListQuery, entityRowsQuery } from '../queries';
-import { lensesOpening, type PeopleReads } from '../view-address';
+import { areasQuery, entityListQuery, entityMatchQuery } from '../queries';
+import { lensesOpening, openFields, type PeopleReads, type ViewTarget } from '../view-address';
 import { useHeldRelations } from '../capabilities';
 import { groupFields, present, rowGroups, type FieldGroup } from '../view-fields';
 import {
   cardLinkTexts,
   columnValue,
-  type lensSummary,
   marksFor,
   peopleLine,
   rowOf,
+  SHOW,
   silentText,
   sizeAsked,
   STAFF_PAGE_SIZES,
   STAFF_SIZE,
+  STAFF_UNIT,
   viewFields,
   type Answer,
   type UnitPage,
@@ -222,15 +232,15 @@ interface TableRow extends Record<string, unknown> {
   id: string;
   entity: EntityRef;
 }
-type Group = EntityList['groups'][number];
-/** The page of a unit that is drawn (`pageOf`): the unit, its people on this page and the first one's place in it. */
-type Part = UnitPage<Group>;
+type Group = EntityGroup;
+/** The page of a unit that is drawn, as the server cut it: the unit, its people on this page and the first one's place in it. */
+type Part = UnitPage;
 /**
  * A table that draws a page of its unit says where its rows stand in the whole of it, so a screen reader reads "row 21
  * of 268" (Astryx's `rowIndexStart` and `rowCount`). A unit drawn whole needs neither.
  */
 const partRows = ({ group, people, first }: Part) =>
-  people.length < group.entities.length ? { rowIndexStart: first, rowCount: group.entities.length } : {};
+  people.length < group.total ? { rowIndexStart: first, rowCount: group.total } : {};
 /** A unit's people with its pager under them, where it has one. */
 const withFoot = (people: ReactNode, foot: ReactNode) =>
   foot ? (
@@ -265,7 +275,7 @@ export function UnitPager({
   onSize: (size: number) => void;
 }) {
   const { group, page } = part;
-  if (group.entities.length <= STAFF_PAGE_SIZES[0]) return null;
+  if (group.total <= STAFF_PAGE_SIZES[0]) return null;
   return (
     <HStack hAlign="center">
       <Pagination
@@ -273,7 +283,7 @@ export function UnitPager({
         size="sm"
         variant={mobile ? 'compact' : 'pages'}
         page={page}
-        totalItems={group.entities.length}
+        totalItems={group.total}
         pageSize={size}
         onChange={next => onTurn(group.id, next)}
         {...(mobile ? {} : { pageSizeOptions: [...STAFF_PAGE_SIZES], onPageSizeChange: onSize })}
@@ -285,14 +295,16 @@ export function UnitPager({
  * A unit's people (D130 item 16), as the startsidan prototype draws its register: one card with its heading inside,
  * "Medarbetare" and how many, what searches it under the heading (`tools`), and the table inside the card's inset, so
  * its first column stands under the heading (measured in the prototype: the table starts where the heading does).
- * With several units each is such a card under its own name. A unit with nobody else on it says so. The count is the
- * unit's, also where the card draws one page of it, and `foot` is what steps through its pages, under its people.
+ * With several units each is such a card under its own name. A unit with nobody else on it says so. The count is how
+ * many of the unit the list holds (`total`: everybody, or those a search leaves), also where the card draws one page
+ * of them, and `foot` is what steps through its pages, under its people.
  */
 function UnitCard({
   group,
   single,
   tools,
   empty,
+  failed,
   foot,
   children,
 }: {
@@ -300,6 +312,8 @@ function UnitCard({
   single: boolean;
   tools?: ReactNode;
   empty?: ReactNode;
+  /** What says that the unit's people could not be read: it takes the place of the rows, under the card's tools. */
+  failed?: ReactNode;
   foot?: ReactNode;
   children: ReactNode;
 }) {
@@ -308,20 +322,21 @@ function UnitCard({
       id={unitHeadingId(group.id)}
       title={single ? 'Medarbetare' : group.label}
       headingIcon={<Icon icon={BuildingOfficeIcon} color="secondary" size="sm" />}
-      count={group.entities.length}
+      count={group.total}
       countLabel="medarbetare"
       showCountLabel
       tools={tools}
     >
-      {group.entities.length > 0
-        ? withFoot(children, foot)
-        : (empty ?? (
-            <EmptyState
-              isCompact
-              title="Ingen medarbetare på enheten"
-              description="Katalogen har inte fört in någon annan än dig på den här enheten."
-            />
-          ))}
+      {failed ??
+        (group.total > 0
+          ? withFoot(children, foot)
+          : (empty ?? (
+              <EmptyState
+                isCompact
+                title="Ingen medarbetare på enheten"
+                description="Katalogen har inte fört in någon annan än dig på den här enheten."
+              />
+            )))}
     </BoardCard>
   );
 }
@@ -465,6 +480,7 @@ export function AllUnit({
   animatedLayout,
   tools,
   empty,
+  failed,
 }: {
   part: Part;
   pager?: ReactNode;
@@ -475,11 +491,13 @@ export function AllUnit({
   /** What searches the register, under the card's heading. */
   tools?: ReactNode;
   empty?: ReactNode;
+  /** The list could not be read: said in the place of the rows, so the search above it stays where the reader types. */
+  failed?: ReactNode;
 }) {
   const location = useLocation();
   const { group, people } = part;
   return (
-    <UnitCard group={group} single={single} tools={tools} empty={empty} foot={pager}>
+    <UnitCard group={group} single={single} tools={tools} empty={empty} failed={failed} foot={pager}>
       {narrow ? (
         <List aria-label={group.label} hasDividers animatedLayout={animatedLayout}>
           {people.map(e => {
@@ -558,8 +576,8 @@ function LensCell({ group, row }: { group: FieldGroup; row: Row }) {
 /**
  * A unit under a lens (artboard B, a tab of the register since D126): Namn, one column per cell of the lens's view (a
  * field and what it puts beside it, the compact one left out, D97), and the row's menu; the people sorted by need, those
- * the source has no row for last with nothing in its columns. The page sorts the unit before it cuts its pages
- * (`byNeed`, then `pageOf`), so `part.people` are already in that order, and `pager` steps through them. `narrow` (on
+ * the source has no row for last with nothing in its columns. The server sorts the whole unit before it cuts its pages
+ * (D161), so `part.people` are already in that order, and `pager` steps through them. `narrow` (on
  * a phone, and where the table does not fit) the same rows with the badges and the words under the name.
  */
 export function LensUnit({
@@ -659,8 +677,11 @@ export function SilentSources({
   );
 }
 
-/** What a lens's tab carries (the Visa menu's count before D126): how many of its rows need the reader, in their tone. */
-export function LensBadge({ summary }: { summary: ReturnType<typeof lensSummary> | undefined }) {
+/**
+ * What a lens's tab carries (the Visa menu's count before D126): how many of its rows need the reader, in their tone,
+ * over everybody the tab lists (the server's summary, D161).
+ */
+export function LensBadge({ summary }: { summary: Pick<EntitySummary, 'marked' | 'tone'> | undefined }) {
   if (!summary?.tone) return null;
   return (
     <HStack gap={0} vAlign="center">
@@ -679,8 +700,7 @@ export const BOARDING_TAB = 'boarding';
  * every unit at its first page and keeps how many the reader chose to see on one (`size`), which is theirs across the
  * register's tabs.
  */
-export const SHOW = 'show';
-export const STAFF_UNIT = 'unit';
+export { SHOW, STAFF_UNIT };
 export function lensHref(capability: string | null, unitId?: string, size?: number) {
   const search = new URLSearchParams();
   if (capability) search.set(SHOW, capability);
@@ -735,7 +755,8 @@ export function PersonalFrame({
   end?: ReactNode;
   /** What a lens's tab carries beside its name: how many have a warning or alert, where the page knows it. */
   badges?: ReadonlyMap<string, ReactNode>;
-  selectedUnit?: Group | undefined;
+  /** The unit the register is narrowed to, with how many people it holds. */
+  selectedUnit?: EntityList['allGroups'][number] | undefined;
   /** What the content is named while it scrolls. */
   label: string;
   children: ReactNode;
@@ -749,7 +770,9 @@ export function PersonalFrame({
   // A place whose system the person cannot see is not drawn (D23); until `/api/areas` answers, the tab is drawn.
   const sees = (connector: string) => !systems || systems.some(s => s.connector === connector);
   const registrar = useHeldRelations().includes('registrar');
-  const groups = selectedUnit ? [selectedUnit] : (list?.groups ?? []);
+  // The line under the title: the unit and its people, or how many units and how many people in all, each person once.
+  const units = selectedUnit ? [selectedUnit] : (list?.allGroups ?? []);
+  const people = selectedUnit ? selectedUnit.count : (list?.people ?? 0);
   const current = useCallback(
     (el: HTMLElement | null) => {
       if (!el || pressedTab !== tab) return;
@@ -765,7 +788,7 @@ export function PersonalFrame({
         cards
         title="Personal"
         titleId={PERSONAL_TITLE_ID}
-        meta={groups.length > 0 ? peopleLine(groups) : undefined}
+        meta={units.length > 0 ? peopleLine(units, people) : undefined}
         actions={end}
         label={label}
         tabs={
@@ -808,20 +831,26 @@ export function PersonalFrame({
 }
 
 /**
- * What Clew knows of the reader's people for `peopleReadHref` (`view-address.ts`): the lenses and the people from the
- * list, and the rows of each lens whose fuller read is `capability`, so a person's row can be found by what the read is
- * asked with. Null while the list is on its way; a manager's only, as the lenses are.
+ * What Clew knows of the reader's people for `peopleReadHref` (`view-address.ts`): the lenses from the list, and, for
+ * each lens whose fuller read is the one opened, which person the row it was opened from is about. The server finds
+ * that person among everybody the reader may ask about (`POST /api/entities/person/match`, D161), so the browser holds
+ * neither every person nor every row. Null while the list is on its way; a manager's only, as the lenses are.
  */
-export function usePeopleReads(capability: string | null, enabled: boolean): PeopleReads | null {
+export function usePeopleReads(view: ViewTarget | null, enabled: boolean): PeopleReads | null {
   const list = useQuery({ ...entityListQuery('person'), enabled }).data;
-  const opening = list && capability ? lensesOpening(list, capability) : [];
-  const rowsQs = useQueries({ queries: opening.map(l => ({ ...entityRowsQuery('person', l.capability), enabled })) });
+  const asked = (list && view ? lensesOpening(list, view.capability) : []).flatMap(lens => {
+    const fields = openFields(lens.view, view?.input);
+    return fields ? [{ lens: lens.capability, fields }] : [];
+  });
+  const matchQs = useQueries({
+    queries: asked.map(a => ({ ...entityMatchQuery('person', a.lens, a.fields), enabled })),
+  });
   if (!list) return null;
-  const rows = new Map(
-    opening.map((l, i) => {
-      const q = rowsQs[i];
-      return [l.capability, q?.data ? (q.data.status === 'ok' ? q.data.rows : []) : q?.isError ? [] : undefined];
+  const named = new Map(
+    asked.map((a, i) => {
+      const q = matchQs[i];
+      return [a.lens, q?.data ? (q.data.key ?? null) : q?.isError ? null : undefined];
     }),
   );
-  return { lenses: list.lenses, people: list.groups.flatMap(g => g.entities), rows: c => rows.get(c) };
+  return { lenses: list.lenses, named: lens => named.get(lens) };
 }

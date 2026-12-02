@@ -1,23 +1,22 @@
 import { describe, expect, test } from 'bun:test';
-import type { EntityList, EntityRef, EntityRows, EntitySource, View, ViewField } from '@clew/contracts';
+import type { EntityGroup, EntityList, EntityRef, EntityRows, EntitySource, View, ViewField } from '@clew/contracts';
 import {
   answerOf,
-  byNeed,
   cardLinkTexts,
-  lensSummary,
   markText,
   marksFor,
-  pageAsked,
-  pageOf,
   pageSet,
   peopleLine,
   rowOf,
+  selectOf,
   silentOf,
   silentText,
   sizeAsked,
   sourcesRead,
   staffReads,
+  unitPage,
   valueCounts,
+  wordsAsked,
   type Answer,
 } from '../src/pages/staff-model';
 import { compactField, groupFields, rowGroups, wholeRow } from '../src/view-fields';
@@ -79,7 +78,19 @@ const rows: EntityRows = {
 const list: EntityList = {
   kind: 'person',
   attention: [],
-  groups: [{ id: 'unit-skola', label: 'Bergsåkers skola', entities: people }],
+  people: people.length,
+  found: people.length,
+  allGroups: [{ id: 'unit-skola', label: 'Bergsåkers skola', count: people.length }],
+  groups: [
+    {
+      id: 'unit-skola',
+      label: 'Bergsåkers skola',
+      count: people.length,
+      total: people.length,
+      page: 1,
+      entities: people,
+    },
+  ],
   columns: [
     { capability: presence.capability, source: presence.source, title: presence.title, field: presenceField },
     { capability: lens.capability, source: lens.source, title: lens.title, field: next! },
@@ -105,58 +116,23 @@ describe('Personal (D97)', () => {
   test('the page reads every lens and every column once, lenses first', () => {
     expect(sourcesRead(list)).toEqual(['talks.person', 'hr.person']);
   });
-  test('under a lens a state that needs the reader comes first, then another field that does, then the rest, then nobody the source knows', () => {
-    // Karin's talk is missing; Erik's risk and Johan's late points need the reader in another field; directory order within.
-    // A source's row is found by the person's user name, whatever their id.
-    expect(byNeed(people, lens, answerOf(rows, false)).map(p => p.sourceKey)).toEqual([
-      'karin',
-      'erik',
-      'johan',
-      'anna',
-      'maria',
-      'omar',
-    ]);
-    // An alert in the state goes before a warning in it.
-    const alarmed: View = {
-      ...view,
-      fields: [{ ...state!, tones: { ...state!.tones, Akut: 'alert' } }, ...view.fields.slice(1)],
-    };
-    const akut = { ...rows, rows: [...rows.rows.filter(r => r.key !== 'maria'), { key: 'maria', state: 'Akut' }] };
-    expect(
-      byNeed(people, { ...lens, view: alarmed }, answerOf(akut, false))
-        .map(p => p.sourceKey)
-        .slice(0, 2),
-    ).toEqual(['maria', 'karin']);
-    // The compact field is not drawn under the lens, so it does not sort a row up by itself.
-    const onlyNext = {
-      ...rows,
-      rows: [
-        { key: 'anna', state: 'Bokat', next: 'Inte bokat' },
-        { key: 'erik', state: 'Bokat' },
-      ],
-    };
-    expect(byNeed(people.slice(0, 2), lens, answerOf(onlyNext, false)).map(p => p.sourceKey)).toEqual(['anna', 'erik']);
-  });
-  test('a lens counts only people it covers, once across units, keeping unknown distinct from no warnings', () => {
-    const groups = [...list.groups, { ...list.groups[0]!, entities: [people[1]!] }];
-    const data = { ...rows, rows: [...rows.rows, { key: 'outside', risk: 'Hög' }] };
-    const summary = lensSummary(lens, answerOf(data, false), groups);
-    expect(summary?.rows).toEqual(rows.rows);
-    expect(summary).toMatchObject({ marked: 3, tone: 'alert' });
-    const calm = { ...rows, rows: rows.rows.filter(r => r.key === 'maria') };
-    expect(lensSummary(lens, answerOf(calm, false), groups)).toEqual({ rows: calm.rows, marked: 0, tone: null });
-    expect(lensSummary(lens, answerOf({ ...rows, rows: [] }, false), groups)?.rows).toEqual([]);
-    expect(lensSummary(lens, answerOf({ ...rows, status: 'unavailable', rows: [] }, false), groups)).toBeNull();
-  });
   test('the counts per state put what is done first, then the plain, then what needs the reader, and leave out what no row has', () => {
-    expect(valueCounts(view, rows.rows)).toBe('1 hållet, 3 bokat, 1 saknas');
-    expect(
-      valueCounts(
-        view,
-        rows.rows.filter(r => r.state === 'Bokat'),
-      ),
-    ).toBe('3 bokat');
-    expect(valueCounts(presence.view, [{ key: 'a', presence: 'I tjänst' }])).toBe('1 i tjänst');
+    // The counts are the server's, over everybody (D161), in the order the source's rows came; the wording is the page's.
+    const counted = [
+      { value: 'Bokat', count: 3 },
+      { value: 'Saknas', count: 1 },
+      { value: 'Hållet', count: 1 },
+    ];
+    expect(valueCounts(view, counted)).toBe('1 hållet, 3 bokat, 1 saknas');
+    expect(valueCounts(view, [{ value: 'Bokat', count: 1465 }])).toBe('1465 bokat');
+    // A value the view names no tone for stands with the plain ones, after those it names.
+    expect(valueCounts(view, [...counted, { value: 'Flyttat', count: 2 }])).toBe(
+      '1 hållet, 3 bokat, 2 flyttat, 1 saknas',
+    );
+    expect(valueCounts(presence.view, [{ value: 'I tjänst', count: 1 }])).toBe('1 i tjänst');
+    expect(valueCounts(view, [])).toBe('');
+    // A title that is no status is not counted in words.
+    expect(valueCounts({ ...view, title: 'open' }, [{ value: 'Inga', count: 2 }])).toBe('');
   });
   test('a mark of the title field carries its label; any other is the source’s words', () => {
     expect(markText(view, state!, 'Saknas')).toBe('Samtal saknas');
@@ -217,31 +193,29 @@ describe('Personal (D97)', () => {
     expect(cardLinkTexts(withCards, 'p-anna')).toEqual([]);
   });
   test('the count line names the unit, or how many units there are', () => {
-    // Board Personal: the unit first, then how many.
-    expect(peopleLine(list.groups)).toBe('Bergsåkers skola\u00a0· 6 medarbetare');
+    // Board Personal: the unit first, then how many. The number is the server's: everybody, each once (D161).
+    expect(peopleLine(list.allGroups, list.people)).toBe('Bergsåkers skola\u00a0· 6 medarbetare');
     // Anna is assigned to both units but remains one person in the register.
-    expect(
-      peopleLine([...list.groups, { id: 'u2', label: 'Fritids', entities: [person('anna'), person('lena')] }]),
-    ).toBe('2 enheter\u00a0· 7 medarbetare');
+    expect(peopleLine([...list.allGroups, { label: 'Fritids' }], 7)).toBe('2 enheter\u00a0· 7 medarbetare');
   });
 });
 
-describe('the pages of a unit', () => {
-  /** A unit of `n` people, named by the unit and their place in it. */
-  const unit = (id: string, n: number) => ({
-    id,
-    label: id,
-    entities: Array.from({ length: n }, (_, i) => person(`${id}-${i + 1}`)),
-  });
-  const range = (id: string, from: number, to: number) =>
-    Array.from({ length: to - from + 1 }, (_, i) => `${id}-${from + i}`);
-  const keys = (page: { people: Array<{ sourceKey: string }> }) => page.people.map(p => p.sourceKey);
-  const asked = (query: string, unitId: string, alone: boolean) => pageAsked(new URLSearchParams(query), unitId, alone);
+describe('what the address asks the server for (D161)', () => {
+  const select = (query: string, words = '') => selectOf(new URLSearchParams(query), words);
   const written = (query: string, unitId: string, alone: boolean, page: number) => {
     const params = new URLSearchParams(query);
     pageSet(params, unitId, alone, page);
     return params.toString();
   };
+  /** A unit's page as the server answers it: `total` people after the search, this page's people in `entities`. */
+  const group = (page: number, entities: number, total: number): EntityGroup => ({
+    id: 'a',
+    label: 'A',
+    count: 268,
+    total,
+    page,
+    entities: Array.from({ length: entities }, (_, i) => person(`a-${i + 1}`)),
+  });
 
   test('the size is twenty unless the address asks for fifty or a hundred', () => {
     const size = (query: string) => sizeAsked(new URLSearchParams(query));
@@ -250,23 +224,38 @@ describe('the pages of a unit', () => {
     expect(size('size=100')).toBe(100);
     for (const value of ['7', '0', '21', 'all', '']) expect(size(`size=${value}`)).toBe(20);
   });
-  test('one unit on the page is asked for by the number alone', () => {
-    expect(asked('', 'a', true)).toBe(1);
-    expect(asked('page=3', 'a', true)).toBe(3);
-    // Named, it is still the unit's page; another unit's is not.
-    expect(asked('page=a:4', 'a', true)).toBe(4);
-    expect(asked('page=b:4', 'a', true)).toBe(1);
-    for (const page of ['0', '-2', '1.5', 'abc', '']) expect(asked(`page=${page}`, 'a', true)).toBe(1);
+  test('an address that narrows nothing asks for nothing: the first twenty of every unit', () => {
+    expect(select('')).toEqual({});
+    // The first page, twenty at a time and no words are what the server answers unasked.
+    expect(select('page=1&size=20', '   ')).toEqual({});
+    expect(select('size=7&page=0&page=a:1&page=abc')).toEqual({});
   });
-  test('among several units each is asked for by its own name, and the number alone is nobody’s', () => {
-    const query = 'page=a:3&page=b:2';
-    expect(asked(query, 'a', false)).toBe(3);
-    expect(asked(query, 'b', false)).toBe(2);
-    expect(asked(query, 'c', false)).toBe(1);
-    expect(asked('page=3', 'a', false)).toBe(1);
-    // A unit's id may hold a colon: the page is what follows the last one.
-    expect(asked('page=org:7:2', 'org:7', false)).toBe(2);
-    for (const page of ['a:0', 'a:x', 'a:', 'a:1.5']) expect(asked(`page=${page}`, 'a', false)).toBe(1);
+  test('the tab, the unit, the size and the pages are asked for as the address says them', () => {
+    expect(select('show=talks.person&unit=a&size=50&page=3')).toEqual({
+      lens: 'talks.person',
+      group: 'a',
+      size: 50,
+      page: 3,
+    });
+    // Each unit past its first page by its own name; a unit's id may hold a colon, the page follows the last one.
+    expect(select('page=a:3&page=org:7:2&page=b:1')).toEqual({
+      pages: [
+        { group: 'a', page: 3 },
+        { group: 'org:7', page: 2 },
+      ],
+    });
+    // A unit named twice is asked for once, as its first mention says; so is the number alone.
+    expect(select('page=a:3&page=a:5&page=2&page=4')).toEqual({ page: 2, pages: [{ group: 'a', page: 3 }] });
+    for (const page of ['a:0', 'a:x', 'a:', 'a:1.5', '-2', '1.5']) expect(select(`page=${page}`)).toEqual({});
+  });
+  test('the words of a search go to the server with the rest, so it looks through everybody and not through a page', () => {
+    expect(select('page=3&size=50', '  Anna   Lind ')).toEqual({ words: 'Anna Lind', size: 50, page: 3 });
+    expect(wordsAsked('  anna\t lind\n')).toBe('anna lind');
+    expect(wordsAsked('   ')).toBe('');
+    // Never more than the server takes.
+    expect(wordsAsked('a'.repeat(300))).toHaveLength(100);
+    // The same list is asked for the same way, however the words were typed: one request, one cached answer.
+    expect(select('', 'anna  lind')).toEqual(select('', ' anna lind '));
   });
   test('a step writes that unit’s page and leaves the others where they are; the first page is not written', () => {
     expect(written('', 'a', true, 2)).toBe('page=2');
@@ -280,45 +269,19 @@ describe('the pages of a unit', () => {
     // A unit shown alone has no other unit's page beside it.
     expect(written('unit=a&page=b%3A2', 'a', true, 3)).toBe('unit=a&page=3');
   });
-  test('a page is twenty of the unit’s people, and says where its first stands in the unit', () => {
-    const a = unit('a', 45);
-    const first = pageOf(a, 1, 20);
-    expect({ page: first.page, pages: first.pages, first: first.first }).toEqual({ page: 1, pages: 3, first: 1 });
-    expect(keys(first)).toEqual(range('a', 1, 20));
-    const last = pageOf(a, 3, 20);
-    expect({ page: last.page, first: last.first }).toEqual({ page: 3, first: 41 });
-    expect(keys(last)).toEqual(range('a', 41, 45));
-    // The unit a page belongs to is the unit as the register holds it, so its card still counts everybody on it.
-    expect(last.group.entities).toHaveLength(45);
-    // A larger page draws the unit whole.
-    expect(keys(pageOf(a, 1, 50))).toEqual(range('a', 1, 45));
-    expect(pageOf(a, 1, 50).pages).toBe(1);
-  });
-  test('every unit is cut on its own: a small one stands whole beside a large one on its tenth page', () => {
-    const [small, large] = [unit('small', 3), unit('large', 400)];
-    expect(keys(pageOf(small, asked('page=large:10', 'small', false), 20))).toEqual(range('small', 1, 3));
-    expect(keys(pageOf(large, asked('page=large:10', 'large', false), 20))).toEqual(range('large', 181, 200));
-  });
-  test('a page that is not there is the nearest one that is, never an empty page', () => {
-    const a = unit('a', 45);
-    expect(pageOf(a, 9, 20).page).toBe(3);
-    expect(keys(pageOf(a, 9, 20))).toEqual(range('a', 41, 45));
-    expect(pageOf(a, 0, 20).page).toBe(1);
-    // A search that leaves three people is read from its one page, whatever page the address still names.
-    expect(keys(pageOf(unit('a', 3), 3, 20))).toEqual(range('a', 1, 3));
-    // A unit with nobody on it is one page with nobody: its card says so.
-    expect(pageOf(unit('empty', 0), 2, 20)).toMatchObject({ page: 1, pages: 1, people: [], first: 1 });
-  });
-  test('a lens orders the whole unit before its pages are cut, so the first page holds who needs the reader most', () => {
-    // In the directory's order Karin is fourth; her missing talk puts her first under the lens, on the first page.
-    const school = {
-      id: 'unit-skola',
-      label: 'Bergsåkers skola',
-      entities: byNeed(people, lens, answerOf(rows, false)),
-    };
-    expect(keys(pageOf(school, 1, 2))).toEqual(['karin', 'erik']);
-    expect(keys(pageOf(school, 3, 2))).toEqual(['maria', 'omar']);
-    expect(pageOf(school, 3, 2).first).toBe(5);
+  test('a page is drawn as the server cut it, and says where its first person stands among those the search leaves', () => {
+    const first = unitPage(group(1, 20, 268), 20);
+    expect({ page: first.page, first: first.first, people: first.people.length }).toEqual({
+      page: 1,
+      first: 1,
+      people: 20,
+    });
+    // The fourteenth page of twenty is the last eight of 268; of fifty, the page starts at 101.
+    expect(unitPage(group(14, 8, 268), 20)).toMatchObject({ page: 14, first: 261 });
+    expect(unitPage(group(3, 50, 268), 50).first).toBe(101);
+    // The unit keeps what it holds and what the search leaves, so its card and its pager count from the server's numbers.
+    const searched = unitPage(group(1, 3, 3), 20);
+    expect([searched.group.count, searched.group.total, searched.people.length]).toEqual([268, 3, 3]);
   });
 });
 

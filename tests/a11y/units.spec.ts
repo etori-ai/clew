@@ -1,3 +1,4 @@
+import type { EntityList } from '@clew/contracts';
 import type { Locator, Page } from '@playwright/test';
 import { expect, expectNoAxeViolations, heading, open, reflowProblems, test } from './support';
 import { ENTITY_UNIT } from './data';
@@ -81,7 +82,19 @@ test.describe('Läget’s register, the units side by side', () => {
     await page.route(
       url => url.pathname === '/api/entities/unit',
       route =>
-        route.fulfill({ json: { kind: 'unit', groups: [], lenses: [], columns: [], actions: [], attention: [] } }),
+        route.fulfill({
+          json: {
+            kind: 'unit',
+            people: 0,
+            found: 0,
+            allGroups: [],
+            groups: [],
+            lenses: [],
+            columns: [],
+            actions: [],
+            attention: [],
+          } satisfies EntityList,
+        }),
     );
     await open(page, '/units');
     await expect(heading(page, 2, 'Du följer inte upp någon enhet')).toBeVisible();

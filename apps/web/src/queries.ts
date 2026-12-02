@@ -10,6 +10,7 @@ import type {
   Role,
   DocumentRequest,
   EntityKind,
+  EntitySelect,
   OrganisationDirectoryUnit,
   OrganisationOverview,
   OrganisationUnitPeople,
@@ -83,10 +84,38 @@ export const staffQuery = queryOptions({ queryKey: keys.staff, queryFn: () => ap
  */
 export const entityListQuery = (kind: EntityKind) =>
   queryOptions({ queryKey: keys.entities.list(kind), queryFn: () => api.entities.list(kind), retry: false });
-export const entityRowsQuery = (kind: EntityKind, capability: string) =>
+/**
+ * The list as a selection narrowed it (D161): a page of each group, searched and ordered on the server over everybody.
+ * The page that draws it keeps the answer before on the screen while this one is on its way (`staff.tsx`).
+ */
+export const entityPagesQuery = (kind: EntityKind, select: EntitySelect) => {
+  // A selection that narrows nothing is the list as every other page reads it (`entityListQuery`): one answer, kept once.
+  const narrows = Object.keys(select).length > 0;
+  return queryOptions({
+    queryKey: narrows ? keys.entities.pages(kind, select) : keys.entities.list(kind),
+    queryFn: () => api.entities.list(kind, narrows ? select : undefined),
+    retry: false,
+  });
+};
+/** One source about the entities a page draws, by Clew's key (D161). */
+export const entityRowsQuery = (kind: EntityKind, capability: string, entityKeys: readonly string[]) =>
   queryOptions({
-    queryKey: keys.entities.rows(kind, capability),
-    queryFn: () => api.entities.rows(kind, capability),
+    queryKey: keys.entities.rows(kind, capability, entityKeys),
+    queryFn: () => api.entities.rows(kind, capability, entityKeys),
+    retry: false,
+  });
+/** A lens over everybody of the list, or of one group, as numbers (D161): a key figure and a tab's count. */
+export const entitySummaryQuery = (kind: EntityKind, capability: string, group?: string) =>
+  queryOptions({
+    queryKey: keys.entities.summary(kind, capability, group ?? null),
+    queryFn: () => api.entities.summary(kind, capability, group),
+    retry: false,
+  });
+/** The entity of the reader's list whose row in a lens holds these values (D161). */
+export const entityMatchQuery = (kind: EntityKind, capability: string, fields: Record<string, string>) =>
+  queryOptions({
+    queryKey: keys.entities.match(kind, capability, fields),
+    queryFn: () => api.entities.match(kind, capability, fields),
     retry: false,
   });
 export const entityDetailQuery = (kind: EntityKind, key: string) =>

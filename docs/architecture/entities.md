@@ -29,7 +29,34 @@ A capability declares `about: { entity }` on a read, or `about: { entity, param 
 
 The opened entity starts with its overview, the tab Översikt ([D126](../decisions/D126-one-page-per-thing-one-astryx-template-per-page-type.md) rule 1, board Person): "Behöver dig" when the reader has work items about it, then one row in short per source with "Visa allt" to that source's tab, Clew's own domain first, badged "Clew", then the others by source name. Each source with a row has a tab of its own, its row and its fuller read; the talks source's tab on a person and the dialogue's on a unit are the talk and the dialogue themselves, which were drawers over the page before D126. On the reader's own page two more tabs are theirs alone: Kompetens, their own competences, and Introduktion, their own plan while they have one. Ärenden lists every work item of the reader's about the entity. Each tab is a link with its address (`?section=`), drawn only when the reader may see it and data backs it. On a person the directory's facts are the end panel, not a source's tab, so none has a badge ([D114](../decisions/D114-person-profiles-show-employments-and-categorised-phone-numbers.md), [D124](../decisions/D124-a-unit-is-walked-one-step-up-and-one-step-down-and-the-people-pages-follow-their-canvas.md) item 6): Anställning, one part per current employment, each with whom it reports to: the manager it names and, folded under that manager, everyone above them, read from the employments; Kontakt, the e-mail address, every phone number with its category and the user name; Enhet, the person's unit; and Leder, the units they lead and how many report to them ([D155](../decisions/D155-a-persons-page-shows-whom-they-report-to-all-the-way-up.md)). Every active person of the organisation who opens the person sees them, a colleague as well as their manager, and each appears only when the directory sent something for it. A unit's page has neither the directory's parts nor the reader's own tabs; its overview also holds Läget, every figure of the reader's own unit. Its facts say the reader's role on the unit from how they stand to it (`relation`: "Chef" only of a unit they lead, [D149](../decisions/D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md)) and Clew's own count of the reader's people on it, said as the unit's staff where they lead it and as the people who report to them where they do not. Each source is read on its own. A source that did not answer says so in its own place with "Försök igen" and the rest stand; a source that answered without a row for this entity has no tab and no row, since no row means "none" or "not allowed".
 
-The code: the [entities module](../../apps/server/src/modules/entities/) and its [routes](../../apps/server/src/routes/entities.ts) (`GET /api/entities/:kind`, `/:kind/rows?capability=`, `/:kind/:key`, `/:kind/:key/section?capability=`, `POST /:kind/:key/actions` and `/:kind/:key/effect`, where `:key` is Clew's key, and `POST /names`, the directory's names for at most 200 subjects in the body, each by the opened entity's rule and the rest absent, for the lists that show whom a row is about), wired in [composition](../../apps/server/src/composition/entities.ts). The registry lists the reads and actions about a kind that a person may call (`aboutReads`, `aboutActions` in [the registry](../../packages/connectors/src/index.ts)).
+The code: the [entities module](../../apps/server/src/modules/entities/) and its [routes](../../apps/server/src/routes/entities.ts) (`GET /api/entities/:kind`, `POST /:kind/list`, `/:kind/rows`, `/:kind/summary` and `/:kind/match`, described under [The list, a page at a time](#the-list-a-page-at-a-time), `GET /:kind/:key`, `/:kind/:key/section?capability=`, `POST /:kind/:key/actions` and `/:kind/:key/effect`, where `:key` is Clew's key, and `POST /names`, the directory's names for at most 200 subjects in the body, each by the opened entity's rule and the rest absent, for the lists that show whom a row is about), wired in [composition](../../apps/server/src/composition/entities.ts). The registry lists the reads and actions about a kind that a person may call (`aboutReads`, `aboutActions` in [the registry](../../packages/connectors/src/index.ts)).
+
+## The list, a page at a time
+
+The list of a kind is answered a page of each group at a time ([D161](../decisions/D161-the-server-cuts-the-pages-of-a-list-of-people-and-searches-everybody.md)). For a person a group is a unit the reader manages or has reports on; for a unit it is the reader's own units and the units below.
+
+| Read | Asked with | Answers |
+|---|---|---|
+| `GET /api/entities/:kind` | Nothing | The first twenty people of every group, or every unit, with the columns, the lenses and the actions |
+| `POST /api/entities/:kind/list` | `EntitySelect`: `words`, `group`, `size` (20, 50 or 100), `page`, or `pages` per group, and `lens` | The same list as the selection narrows it |
+| `POST /api/entities/:kind/rows` | A capability and Clew's keys of the entities a page draws, at most 1 000 | That source's rows for those of them on the reader's list |
+| `POST /api/entities/:kind/summary` | A lens and, optionally, one group | The lens over everybody as numbers (`EntitySummary`) |
+| `POST /api/entities/:kind/match` | A lens and the values of a row's fields | Clew's key of the entity whose row holds them |
+
+The order is fixed: a group is narrowed by the search over everybody in it, put in the lens's order of need where the selection names one, and then cut (`pagesOf` in [domain.ts](../../apps/server/src/modules/entities/domain.ts)). A page is never searched or sorted by itself. A name matches when it holds every word, anywhere in it, compared as Swedish text without regard to case. Each group is cut on its own, so a small unit stands whole beside a large one on its tenth page. The pages are a list of people's: a list of units is answered whole (`pageSizeOf`), since Läget's register and the menu of the units followed up draw every unit.
+
+A group in the answer carries `count`, everybody in it, `total`, how many the search leaves, the `page` drawn and that page's entities. The answer carries `people` and `found`, the same two numbers over the groups drawn with someone on two units counted once, and `allGroups`, every group of the reader's whatever the selection. A page past the last is the last, and a group or a lens the reader has not narrows nothing, so an address never empties a list.
+
+The words of a search are a person's name as often as not. They are posted and stand in no address; the page, the size, the unit and the tab are in the page's own address.
+
+What is asked about everybody and what about a page:
+
+| Asked | About |
+|---|---|
+| The reader's reach, from the directory | Everybody, on every request: it is also the access check |
+| A source shown as a column, and "Just nu" | The entities the pages draw |
+| A lens's rows in its table | The entities the pages draw |
+| A lens's order of need, its tab's count and its key figure | Everybody of the groups drawn: the order and the numbers need every row |
 
 ## Who may be asked about
 

@@ -1,13 +1,23 @@
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { Value } from 'typebox/value';
+import type { TSchema } from 'typebox';
 import {
   AskValuesSchema,
+  EntityMatchInputSchema,
   EntityNamesInputSchema,
+  EntityRowsInputSchema,
+  EntitySelectSchema,
+  EntitySummaryInputSchema,
   isEntityKind,
   type AskValues,
   type EntityActionInput,
   type EntityKind,
+  type EntityMatchInput,
   type EntityNames,
+  type EntityNamesInput,
+  type EntityRowsInput,
+  type EntitySelect,
+  type EntitySummaryInput,
 } from '@clew/contracts';
 import { failure, InputError, privateHeaders, protectedRoute, type Env } from '../context';
 import type { EntityUsecases } from '../modules/entities/usecases';
@@ -15,16 +25,19 @@ import type { EntityActions } from '../modules/entities/actions';
 import { textOfAtMost } from '../bounded-body';
 
 /**
- * Entities (D97): a person or a unit and what the sources about it say, for the web. Four reads, each parsing the
- * address, calling one use case and answering what it returns, and the names of a list's subjects. A kind Clew does not have, a key outside the rule and a
- * source the reader may not use (or that nobody placed, for the list) all answer the same 404 as an unknown address, so
- * the answer never tells which. A person who manages nobody gets a list without groups, not a refusal: the web decides
- * what to draw. Two writes: an action from the entity's menu becomes a card (D8), and an execute sent from its dialog
- * becomes its card and its decision at once (D126 item 7); the same 404 answers an action the entity does not offer the
- * reader. Its effect (D112) is a read of what the action would write, with the same 404.
+ * Entities (D97): a person or a unit and what the sources about it say, for the web. The reads each parse the address
+ * or the body, call one use case and answer what it returns: the list, a page of each group (D161), the opened entity
+ * and one source's section on it by address; and, posted because what they are asked with names people, the list as
+ * the reader narrowed it (the words of a search), one source's rows for the entities a page draws, a lens as numbers
+ * over everybody, the entity a lens's row is about, and the names of a list's subjects. A kind Clew does not have, a
+ * key outside the rule and a source the reader may not use (or that nobody placed, for the list) all answer the same
+ * 404 as an unknown address, so the answer never tells which. A person who manages nobody gets a list without groups,
+ * not a refusal: the web decides what to draw. Two writes: an action from the entity's menu becomes a card (D8), and an
+ * execute sent from its dialog becomes its card and its decision at once (D126 item 7); the same 404 answers an action
+ * the entity does not offer the reader. Its effect (D112) is a read of what the action would write, with the same 404.
  */
 export interface EntityRouteDeps {
-  entities: Pick<EntityUsecases, 'list' | 'rows' | 'detail' | 'section' | 'names'>;
+  entities: Pick<EntityUsecases, 'list' | 'rows' | 'summary' | 'match' | 'detail' | 'section' | 'names'>;
   /** Starting an action about an entity, deciding an execute, and what it would write; without it the routes only read. */
   actions?: Pick<EntityActions, 'start' | 'effect'> & Partial<Pick<EntityActions, 'decide'>>;
   /** The session guard; a test passes its own. */
@@ -61,6 +74,19 @@ async function actionInput(request: Request): Promise<EntityActionInput> {
   };
 }
 
+/** The body of a posted read, as its schema says it and no longer than `limit`; anything else is an invalid request. */
+async function posted<T>(request: Request, schema: TSchema, limit: number): Promise<T> {
+  const text = await textOfAtMost(request, limit);
+  let value: unknown;
+  try {
+    value = text !== undefined ? JSON.parse(text) : undefined;
+  } catch {
+    value = undefined;
+  }
+  if (!Value.Check(schema, value)) throw new InputError('Ogiltig förfrågan.');
+  return value as T;
+}
+
 export function entityRoutes(deps: EntityRouteDeps) {
   const { entities } = deps;
   const routes = new Hono<Env>();
@@ -75,13 +101,36 @@ export function entityRoutes(deps: EntityRouteDeps) {
     const kind = kindOf(c);
     return kind ? c.json(await entities.list(c.get('session').context, kind)) : notFound(c);
   });
-  routes.get('/:kind/rows', async c => {
+  /**
+   * The list as the reader narrowed it (D161): the same read as the address above, with the selection in the body, so
+   * the words of a search, a person's name, stand in no address.
+   */
+  routes.post('/:kind/list', async c => {
     const kind = kindOf(c);
     if (!kind) return notFound(c);
-    const capability = c.req.query('capability');
-    // A person's key is their id (D122), which may be "rows": asked for without a source, this address opens that person.
-    if (capability === undefined) return answer(c, await entities.detail(c.get('session').context, kind, 'rows'));
-    return answer(c, await entities.rows(c.get('session').context, kind, capabilityOf(capability)));
+    const select = await posted<EntitySelect>(c.req.raw, EntitySelectSchema, 16_000);
+    return c.json(await entities.list(c.get('session').context, kind, select));
+  });
+  /** One source about the entities a page draws, by Clew's key, the keys in the body (D161). */
+  routes.post('/:kind/rows', async c => {
+    const kind = kindOf(c);
+    if (!kind) return notFound(c);
+    const { capability, keys } = await posted<EntityRowsInput>(c.req.raw, EntityRowsInputSchema, 400_000);
+    return answer(c, await entities.rows(c.get('session').context, kind, capabilityOf(capability), keys));
+  });
+  /** A lens over everybody of the list, or of one group, as numbers (D161). */
+  routes.post('/:kind/summary', async c => {
+    const kind = kindOf(c);
+    if (!kind) return notFound(c);
+    const { capability, group } = await posted<EntitySummaryInput>(c.req.raw, EntitySummaryInputSchema, 4_000);
+    return answer(c, await entities.summary(c.get('session').context, kind, capabilityOf(capability), group));
+  });
+  /** The entity a lens's row is about, by the values the row holds (D161). */
+  routes.post('/:kind/match', async c => {
+    const kind = kindOf(c);
+    if (!kind) return notFound(c);
+    const { capability, fields } = await posted<EntityMatchInput>(c.req.raw, EntityMatchInputSchema, 16_000);
+    return answer(c, await entities.match(c.get('session').context, kind, capabilityOf(capability), fields));
   });
   routes.get('/:kind/:key', async c => {
     const kind = kindOf(c);
@@ -93,15 +142,8 @@ export function entityRoutes(deps: EntityRouteDeps) {
    * body. A read, posted so that no key stands in an address; one the reader may not open is absent from the answer.
    */
   routes.post('/names', async c => {
-    const text = await textOfAtMost(c.req.raw, 64_000);
-    let value: unknown;
-    try {
-      value = text !== undefined ? JSON.parse(text) : undefined;
-    } catch {
-      value = undefined;
-    }
-    if (!Value.Check(EntityNamesInputSchema, value)) throw new InputError('Ogiltig förfrågan.');
-    return c.json({ names: await entities.names(c.get('session').context, value.subjects) } satisfies EntityNames);
+    const { subjects } = await posted<EntityNamesInput>(c.req.raw, EntityNamesInputSchema, 64_000);
+    return c.json({ names: await entities.names(c.get('session').context, subjects) } satisfies EntityNames);
   });
   routes.get('/:kind/:key/section', async c => {
     const kind = kindOf(c);

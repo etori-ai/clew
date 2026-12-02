@@ -1337,7 +1337,9 @@ describe('every other path into the registry', () => {
       [],
     ]);
     // The list's lens over Personal: the co-managers and the director are listed, but the source hears only reports.
-    await entities.rows(w.people.persona('hillevi'), 'person', 'src.team').catch(() => undefined);
+    await entities
+      .rows(w.people.persona('hillevi'), 'person', 'src.team', [...w.people.state.users.keys()])
+      .catch(() => undefined);
     expect(w.seen.map(s => [s.name, s.input])).toEqual([
       ['src.directory', { keys: ['karin'] }],
       ['src.team', { keys: ['Erik.S'] }],

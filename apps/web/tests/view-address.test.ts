@@ -4,6 +4,7 @@ import {
   declaredPage,
   figureHref,
   lensesOpening,
+  openFields,
   openedAsPage,
   opensAsPage,
   peopleReadHref,
@@ -232,48 +233,59 @@ describe('a read about the reader’s people is Personal’s tab or the person�
     fields: [{ key: 'presence', label: 'Närvaro' }],
     open: { capability: 'sys.pattern', title: 'Mönster', params: { ref: 'ref' } },
   };
-  const reads = (rows?: Array<Record<string, unknown>>): PeopleReads => ({
+  /**
+   * What the server answers when it is asked who a row of the lens is about (D161): Clew's key of the person, null for
+   * nobody among the reader's people, and undefined while the answer is on its way.
+   */
+  const reads = (named?: string | null): PeopleReads => ({
     lenses: [{ capability: 'sys.person', view: presence, overviews: ['sys.overview'] }],
-    people: [
-      { key: 'p-anna', sourceKey: 'anna' },
-      { key: 'p-erik', sourceKey: 'erik' },
-    ],
-    rows: capability => (capability === 'sys.person' ? rows : undefined),
+    named: lens => (lens === 'sys.person' ? named : undefined),
   });
-  const rows = [
-    { key: 'Anna', ref: 'emp:1', presence: 'I tjänst' },
-    { key: 'erik', ref: 'emp:2', presence: 'Sjuk' },
-  ];
   test('a lens is Personal’s tab for it, which names no way back', () => {
-    expect(peopleReadHref({ capability: 'sys.person' }, reads(rows), '/')).toBe('/staff?show=sys.person');
+    expect(peopleReadHref({ capability: 'sys.person' }, reads('p-anna'), '/')).toBe('/staff?show=sys.person');
+  });
+  test('the row a fuller read was opened from is said by the fields its parameters were taken from, as text', () => {
+    expect(openFields(presence, { ref: 'emp:1' })).toEqual({ ref: 'emp:1' });
+    // The parameter's name is the read's, the field's name the row's; a number is asked for as the text it reads as.
+    const numbered: View = { ...presence, open: { capability: 'sys.pattern', title: 'Mönster', params: { id: 'no' } } };
+    expect(openFields(numbered, { id: 7, other: 'x' })).toEqual({ no: '7' });
+    // Without every parameter no row can be named; a view that opens nothing, or opens without parameters, names none.
+    expect(openFields(presence, {})).toBeNull();
+    expect(openFields(presence, undefined)).toBeNull();
+    expect(openFields(presence, { ref: null })).toBeNull();
+    const bare: View = { ...presence, open: { capability: 'sys.pattern', title: 'Mönster', params: {} } };
+    expect(openFields(bare, { ref: 'x' })).toBeNull();
+    expect(openFields({ kind: 'document', body: 'text' }, { ref: 'x' })).toBeNull();
   });
   test('a lens’s fuller read about one person is that person’s page at the lens’s tab, found by the row it opens from', () => {
     expect(
-      peopleReadHref({ capability: 'sys.pattern', input: { ref: 'emp:1' } }, reads(rows), '/tools/x?from=%2F'),
+      peopleReadHref({ capability: 'sys.pattern', input: { ref: 'emp:1' } }, reads('p-anna'), '/tools/x?from=%2F'),
     ).toBe('/people/p-anna?section=sys.person&from=%2Ftools%2Fx');
-    expect(peopleReadHref({ capability: 'sys.pattern', input: { ref: 'emp:2' } }, reads(rows))).toBe(
+    expect(peopleReadHref({ capability: 'sys.pattern', input: { ref: 'emp:2' } }, reads('p-erik'))).toBe(
       '/people/p-erik?section=sys.person',
     );
   });
   test('a read that answers the lens’s rows without keys (byKey, D127) is the lens’s tab too: Hem’s “Frånvaro per person”', () => {
-    expect(peopleReadHref({ capability: 'sys.overview' }, reads(rows), '/')).toBe('/staff?show=sys.person');
+    expect(peopleReadHref({ capability: 'sys.overview' }, reads('p-anna'), '/')).toBe('/staff?show=sys.person');
     expect(peopleReadHref({ capability: 'sys.overview', input: {} }, reads(undefined))).toBe('/staff?show=sys.person');
     // Read with an input it is its own page; without the lens offered, its own page too.
-    expect(peopleReadHref({ capability: 'sys.overview', input: { q: 'anna' } }, reads(rows))).toBeNull();
-    expect(peopleReadHref({ capability: 'sys.overview' }, { ...reads(rows), lenses: [] })).toBeNull();
+    expect(peopleReadHref({ capability: 'sys.overview', input: { q: 'anna' } }, reads('p-anna'))).toBeNull();
+    expect(peopleReadHref({ capability: 'sys.overview' }, { ...reads('p-anna'), lenses: [] })).toBeNull();
   });
   test('the whole path: the tile’s read is Personal’s tab, and a row’s fuller read from there is the person’s tab', () => {
     // Hem's tile names the overview; from Personal's tab a person's fuller read is their page at the lens's tab.
-    const tab = peopleReadHref({ capability: 'sys.overview', title: 'Frånvaro per person' }, reads(rows), '/');
+    const tab = peopleReadHref({ capability: 'sys.overview', title: 'Frånvaro per person' }, reads('p-erik'), '/');
     expect(tab).toBe('/staff?show=sys.person');
-    expect(lensesOpening(reads(rows), 'sys.pattern').map(l => l.capability)).toEqual(['sys.person']);
-    expect(peopleReadHref({ capability: 'sys.pattern', input: { ref: 'emp:2' } }, reads(rows), tab)).toBe(
+    expect(lensesOpening(reads('p-erik'), 'sys.pattern').map(l => l.capability)).toEqual(['sys.person']);
+    expect(peopleReadHref({ capability: 'sys.pattern', input: { ref: 'emp:2' } }, reads('p-erik'), tab)).toBe(
       '/people/p-erik?section=sys.person&from=%2Fstaff%3Fshow%3Dsys.person',
     );
   });
-  test('while the lens’s rows are on their way it is not known yet; a row nobody here is, and any other read, keep their page', () => {
+  test('while the server’s answer is on its way it is not known yet; a row nobody here is, and any other read, keep their page', () => {
     expect(peopleReadHref({ capability: 'sys.pattern', input: { ref: 'emp:1' } }, reads(undefined))).toBeUndefined();
-    expect(peopleReadHref({ capability: 'sys.pattern', input: { ref: 'emp:9' } }, reads(rows))).toBeNull();
-    expect(peopleReadHref({ capability: 'sys.other' }, reads(rows))).toBeNull();
+    expect(peopleReadHref({ capability: 'sys.pattern', input: { ref: 'emp:9' } }, reads(null))).toBeNull();
+    // Opened without the parameter that names the row, nobody is asked for and the read keeps its page.
+    expect(peopleReadHref({ capability: 'sys.pattern' }, reads(undefined))).toBeNull();
+    expect(peopleReadHref({ capability: 'sys.other' }, reads('p-anna'))).toBeNull();
   });
 });

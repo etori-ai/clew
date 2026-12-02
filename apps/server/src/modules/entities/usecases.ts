@@ -5,23 +5,38 @@ import {
   type EntityDetail,
   type EntityKind,
   type EntityList,
+  type EntityMatch,
   type EntityName,
   type EntityRows,
   type EntitySection,
+  type EntitySelect,
+  type EntitySummary,
   type Subject,
 } from '@clew/contracts';
 import { InputError } from '../../context';
 import {
   actionOf,
   attentionOf,
+  byNeed,
   checkRows,
   chunk,
   columnsOf,
   combine,
+  distinctOf,
   groupsOf,
   isKey,
+  lensOf,
   lensesOf,
   listedKeys,
+  matchedRow,
+  nameHolds,
+  noSummary,
+  pageSizeOf,
+  pagesOf,
+  rowsByEntity,
+  searchTerms,
+  shownGroups,
+  summaryOf,
   belowUnit,
   memberUnit,
   unitsBelow,
@@ -193,18 +208,38 @@ export function entityUsecases(deps: EntityDeps) {
   }
 
   /**
-   * The reader's people or units in groups, with the administrator's columns and lenses, the actions, and "Just nu": the
-   * reader's cards about each entity of the list, from one read of the index for the whole list (D97 item 5).
+   * The reader's people or units, a page of each group as the selection narrows them (D161), with the administrator's
+   * columns and lenses, the actions, and "Just nu" for the entities drawn: the reader's cards about each, from one read
+   * of the index (D97 item 5). The search and a lens's order are over everybody of the groups drawn, and the pages are
+   * cut from what they leave. Under a lens its source is asked about everybody of those groups, since the order is the
+   * whole group's; its rows reach the browser for the entities drawn alone, with its summary. A lens the reader may not
+   * use, or one taken back while its source answered, orders nothing and releases nothing: the list is the directory's.
    */
-  async function list(persona: AuthenticatedContext, kind: EntityKind): Promise<EntityList> {
+  async function list(persona: AuthenticatedContext, kind: EntityKind, select: EntitySelect = {}): Promise<EntityList> {
     const actor = audiencedActorOf(persona);
     const [reach, reads, actions] = await Promise.all([
       deps.directory.reach(persona),
       deps.sources.reads(actor, kind),
       deps.sources.actions(actor, kind),
     ]);
+    const roster = groupsOf(kind, reach);
+    const shown = shownGroups(roster, select.group);
+    const everyone = distinctOf(shown);
+    const lensRead = select.lens === undefined ? undefined : lensOf(reads, select.lens);
+    const asked = lensRead ? await about(persona, kind, lensRead, everyone) : undefined;
+    const lensAnswer =
+      lensRead && asked && (await stillAllowed(persona, kind, now => lensOf(now, lensRead.name))) ? asked : undefined;
+    const rowOf = lensAnswer?.status === 'ok' ? rowsByEntity(kind, lensAnswer.rows) : undefined;
+    const groups = pagesOf(
+      shown,
+      select,
+      pageSizeOf(kind, select),
+      lensRead && rowOf ? entities => byNeed(entities, lensRead.view, rowOf) : undefined,
+    );
+    const drawn = distinctOf(groups);
+    const terms = searchTerms(select.words);
     // "Just nu" is by Clew's key (D122): a card's rows name a person by id.
-    const keys = listedKeys(kind, reach).map(e => e.key);
+    const keys = drawn.map(e => e.key);
     const cards =
       deps.cardsNaming && keys.length
         ? await deps.cardsNaming(
@@ -214,44 +249,135 @@ export function entityUsecases(deps: EntityDeps) {
         : [];
     return {
       kind,
-      groups: groupsOf(kind, reach),
+      people: everyone.length,
+      // Someone under two units is one hit, as they are one person.
+      found: terms.length ? everyone.filter(e => nameHolds(e.name, terms)).length : everyone.length,
+      allGroups: roster.map(g => ({ id: g.id, label: g.label, count: g.entities.length })),
+      groups,
       columns: columnsOf(reads),
       lenses: lensesOf(reads),
       // A row's menu is on the reader's people or units (D117): a person's action that admits no report is not offered
       // there; each row's own page says exactly which actions it offers.
       actions: actions.filter(a => kind === 'unit' || a.admits.includes('managed')).map(actionOf),
       attention: attentionOf(keys, cards),
+      ...(lensRead && lensAnswer
+        ? {
+            lens: {
+              ...rowsAnswer(
+                lensRead.name,
+                lensAnswer,
+                drawn.flatMap(e => {
+                  const row = rowOf?.(e);
+                  return row ? [row] : [];
+                }),
+              ),
+              summary: {
+                capability: lensRead.name,
+                status: lensAnswer.status,
+                ...(rowOf ? summaryOf(lensRead.view, everyone, rowOf) : noSummary(everyone.length)),
+              },
+            },
+          }
+        : {}),
     };
   }
 
-  /** One source over every entity of the list (a lens, a column, the marks); only a source an administrator placed. */
-  async function rows(
+  /**
+   * One source about these entities of the reader's list. The people on the list are the reader's, so a source that
+   * admits no report is not asked; the registry leaves out anyone on it who is not a report (a co-manager) and any unit
+   * the source does not admit (D117). A source is asked with its own key (a person's user name, D96 talks item 8), and
+   * its rows answer with it.
+   */
+  const about = (
     persona: AuthenticatedContext,
     kind: EntityKind,
-    capability: string,
-  ): Promise<EntityRows | undefined> {
-    const read = placed(await deps.sources.reads(audiencedActorOf(persona), kind), capability);
-    if (!read) return undefined;
-    // The people on the list are the reader's, so a source that admits no report is not asked; the registry leaves out
-    // anyone on it who is not a report (a co-manager) and any unit the source does not admit (D117).
-    if (kind === 'person' && !read.admits.includes('managed')) return { capability, status: 'ok', rows: [] };
-    // A source is asked with its own key (a person's user name, D96 talks item 8), and its rows answer with it.
-    const answer = await ask(
-      persona,
-      kind,
-      read,
-      listedKeys(kind, await deps.directory.reach(persona)).map(e => e.sourceKey),
-    );
-    if (!(await stillAllowed(persona, kind, reads => placed(reads, capability)))) return undefined;
-    return answer.status === 'ok'
+    read: AboutRead,
+    entities: ReadonlyArray<{ sourceKey: string }>,
+  ): Promise<Answer> =>
+    kind === 'person' && !read.admits.includes('managed')
+      ? Promise.resolve({ status: 'ok', rows: [] })
+      : ask(
+          persona,
+          kind,
+          read,
+          entities.map(e => e.sourceKey),
+        );
+  /** A source's answer as the browser gets it: these rows of it and its two lines, or why there are none. */
+  const rowsAnswer = (capability: string, answer: Answer, rows: Record<string, unknown>[]): EntityRows =>
+    answer.status === 'ok'
       ? {
           capability,
           status: 'ok',
-          rows: answer.rows,
+          rows,
           ...(answer.heading !== undefined ? { heading: answer.heading } : {}),
           ...(answer.note !== undefined ? { note: answer.note } : {}),
         }
       : { capability, status: answer.status, rows: [] };
+
+  /**
+   * One source about the entities a page draws (a column, the marks), named by Clew's key; only a source an
+   * administrator placed. A key that is not on the reader's list is left out, and the source is asked about the rest
+   * alone, each once (D161): a page of twenty is one call of twenty keys, whatever the size of the list.
+   */
+  async function rows(
+    persona: AuthenticatedContext,
+    kind: EntityKind,
+    capability: string,
+    keys: readonly string[],
+  ): Promise<EntityRows | undefined> {
+    const read = placed(await deps.sources.reads(audiencedActorOf(persona), kind), capability);
+    if (!read) return undefined;
+    const wanted = new Set(keys);
+    const listed = listedKeys(kind, await deps.directory.reach(persona)).filter(e => wanted.has(e.key));
+    const answer = await about(persona, kind, read, listed);
+    if (!(await stillAllowed(persona, kind, reads => placed(reads, capability)))) return undefined;
+    return rowsAnswer(capability, answer, answer.status === 'ok' ? answer.rows : []);
+  }
+
+  /**
+   * A lens over everybody of the list, or of one group of it, as numbers (D161): what a key figure and a tab's count
+   * say. The source is asked about every one of them, since the numbers are about them all; none of its rows leaves
+   * the server. A source that did not answer gives its status and no numbers.
+   */
+  async function summary(
+    persona: AuthenticatedContext,
+    kind: EntityKind,
+    capability: string,
+    group?: string,
+  ): Promise<EntitySummary | undefined> {
+    const read = lensOf(await deps.sources.reads(audiencedActorOf(persona), kind), capability);
+    if (!read) return undefined;
+    const everyone = distinctOf(shownGroups(groupsOf(kind, await deps.directory.reach(persona)), group));
+    const answer = await about(persona, kind, read, everyone);
+    if (!(await stillAllowed(persona, kind, reads => lensOf(reads, capability)))) return undefined;
+    return {
+      capability,
+      status: answer.status,
+      ...(answer.status === 'ok'
+        ? summaryOf(read.view, everyone, rowsByEntity(kind, answer.rows))
+        : noSummary(everyone.length)),
+    };
+  }
+
+  /**
+   * The entity of the reader's list whose row in a lens holds these values (D161): which person a read opened from
+   * such a row is about. The lens's source is asked about everybody on the list, and only the key of the one entity
+   * leaves the server; no row that holds the values, or a source that did not answer, is an answer without a key.
+   */
+  async function match(
+    persona: AuthenticatedContext,
+    kind: EntityKind,
+    capability: string,
+    fields: Readonly<Record<string, string>>,
+  ): Promise<EntityMatch | undefined> {
+    const read = lensOf(await deps.sources.reads(audiencedActorOf(persona), kind), capability);
+    if (!read) return undefined;
+    const listed = listedKeys(kind, await deps.directory.reach(persona));
+    const answer = await about(persona, kind, read, listed);
+    if (!(await stillAllowed(persona, kind, reads => lensOf(reads, capability)))) return undefined;
+    const row = answer.status === 'ok' ? matchedRow(answer.rows, fields) : undefined;
+    const entity = row && listed.find(rowsByEntity(kind, [row]));
+    return entity ? { key: entity.key } : {};
   }
 
   /** The opened entity: how the reader stands to it, its actions, a section per source and the cards about it. */
@@ -340,7 +466,7 @@ export function entityUsecases(deps: EntityDeps) {
     return named.filter(n => n !== undefined);
   }
 
-  return { list, rows, detail, section, names };
+  return { list, rows, summary, match, detail, section, names };
 }
 /**
  * `people.reports` (D141 rule 4): the people Personal lists for the reader, the list `GET /api/entities/person` draws
