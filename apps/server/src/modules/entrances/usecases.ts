@@ -1,0 +1,472 @@
+import { checkContract, type AuthenticatedContext, type Capability } from '@clew/contracts';
+import {
+  EntranceDocumentSchema,
+  EntranceSlugSchema,
+  entranceItemRef,
+  type EntranceAdminList,
+  type EntranceAdminRow,
+  type EntranceAdminView,
+  type EntranceAssistants,
+  type EntranceChangeInputType,
+  type EntranceCreateInputType,
+  type EntranceEditorsInputType,
+  type EntranceFigureValue,
+  type EntranceItemKind,
+  type EntranceListing,
+  type EntranceNames,
+  type EntranceOffer,
+  type EntranceOffers,
+  type EntrancePublishInputType,
+  type EntranceReading,
+} from '@clew/contracts/entrances';
+import { ForbiddenError, InputError } from '../../context';
+import {
+  addedItems,
+  audienceIds,
+  canonical,
+  changeSummary,
+  documentAudiences,
+  documentProblem,
+  itemChecks,
+  itemCounts,
+  normalizeDocument,
+  placedItems,
+  publishProblem,
+  resolveAssistants,
+  resolveReading,
+  unresolved,
+  type CatalogueAnswer,
+} from './domain';
+import type { CatalogueAssistant, EntranceDeps, EntranceRecord } from './ports';
+
+/**
+ * Audience entrances (D165): a page per profession that its department keeps, from items that point at what connected
+ * systems declare. Every use case takes the person first and decides what they may do here, from the capability
+ * `admin.entrances` and the entrance's editors, an audience tested by the one rule for audiences (D160).
+ *
+ * - A reader reads the published document alone, and only while in its audience: anyone else, and anyone asking for a
+ *   name nobody made, is answered the same, undefined, which the route answers 404. A draft is never read here.
+ * - What an item points at is resolved for the reader by the catalogue, and an item that resolves to nothing is not
+ *   drawn. Placing a thing gives no access: nothing here widens an audience or a scope.
+ * - `admin.entrances` makes and removes an entrance and sets its editors. Its editors, and whoever holds the capability,
+ *   change the draft and publish it, unless publishing is kept to the capability (D165 item 6).
+ * - An editor is offered only what they may use themselves (`offers` is the catalogue's answer for them), and may add
+ *   only that: an item placed by someone else that the editor may not use stays where it is (the system design,
+ *   section 7).
+ * - Every change is one transaction with its audit row (`entrance.create`, `entrance.change`, `entrance.publish`,
+ *   `entrance.editors`, `entrance.remove`), naming the entrance, the revision and the kinds and references touched,
+ *   never a text (D165 item 4). A change that changes nothing writes nothing. A change of the draft or a publish is
+ *   made against the draft's revision and refused when another was saved since.
+ */
+export const ENTRANCES_CAPABILITY: Capability = 'admin.entrances';
+/** How long an entrance keeps a reader's assistants (the system design, section 6): asked once, kept for a short time. */
+export const ASSISTANTS_KEPT_MS = 120_000;
+/** The most readers whose assistants are kept at once; the oldest is let go first. */
+const ASSISTANTS_KEPT_MAX = 2000;
+/** A change or a publish made against a draft that has been saved since. The route answers 409. */
+export class EntranceConflictError extends InputError {
+  constructor() {
+    super('Ingången har ändrats sedan du öppnade den. Läs in den igen och gör om ändringen.');
+    this.name = 'EntranceConflictError';
+  }
+}
+/** An entrance the person may not know of, or that nobody made: the same answer for both. The route answers 404. */
+export class UnknownEntranceError extends Error {
+  constructor() {
+    super('Okänd adress.');
+    this.name = 'UnknownEntranceError';
+  }
+}
+export const NOT_OFFERED = 'Du kan bara lägga till sådant som du själv får använda.';
+export const PUBLISH_KEPT = 'Den här ingången publiceras av en administratör.';
+const subjectOf = (record: Pick<EntranceRecord, 'id'>) => 'entrance:' + record.id;
+const actorOf = (persona: AuthenticatedContext) => persona.principal.id;
+const isSlug = (slug: string) => checkContract(EntranceSlugSchema, slug);
+const has = (record: EntranceRecord, kind: EntranceItemKind, document = record.draft) =>
+  placedItems(document).some(p => p.item.kind === kind);
+
+export function entranceUsecases(deps: EntranceDeps) {
+  const { store, catalogue } = deps;
+  const holds = (persona: AuthenticatedContext) => persona.capabilities.includes(ENTRANCES_CAPABILITY);
+  const edits = (persona: AuthenticatedContext, record: EntranceRecord) =>
+    holds(persona) || catalogue.inAudience(record.editors, persona);
+  const publishes = (persona: AuthenticatedContext, record: EntranceRecord) =>
+    holds(persona) || (!record.publishKept && catalogue.inAudience(record.editors, persona));
+  /** The published document, when it still fits the contract; one that does not is said in the log and not drawn. */
+  const publishedOf = (record: EntranceRecord) => {
+    if (!record.published) return undefined;
+    if (checkContract(EntranceDocumentSchema, record.published)) return record.published;
+    deps.log?.('a published entrance does not fit the contract and is not drawn', { entrance: record.id });
+    return undefined;
+  };
+  /** The entrance a reader may read: published, and the reader in its audience. Anything else is unknown. */
+  async function readable(persona: AuthenticatedContext, slug: string) {
+    const record = isSlug(slug) ? await store.read(slug) : undefined;
+    const published = record && publishedOf(record);
+    return record && published && catalogue.inAudience(published.audience, persona) ? { record, published } : undefined;
+  }
+  /** The entrance an editor may work on, or unknown, as for a name nobody made. */
+  async function editable(persona: AuthenticatedContext, slug: string) {
+    const record = isSlug(slug) ? await store.read(slug) : undefined;
+    if (!record || !edits(persona, record)) throw new UnknownEntranceError();
+    return record;
+  }
+  /** One that only `admin.entrances` may change: forbidden to its editors, unknown to anyone else. */
+  async function manageable(persona: AuthenticatedContext, slug: string) {
+    const record = await editable(persona, slug);
+    if (!holds(persona)) throw new ForbiddenError();
+    return record;
+  }
+
+  // A reader's assistants, kept for a short time: the sources are asked once, not on every page.
+  const kept = new Map<string, { until: number; assistants: CatalogueAssistant[] }>();
+  async function assistantsOf(persona: AuthenticatedContext, fresh = false): Promise<CatalogueAssistant[]> {
+    const key = `${persona.id}\u0000${persona.authorizationVersion}`;
+    const now = deps.clock().getTime();
+    const hit = kept.get(key);
+    if (hit && hit.until > now && !fresh) return hit.assistants;
+    const assistants = await catalogue.assistants(persona);
+    kept.delete(key);
+    kept.set(key, { until: now + ASSISTANTS_KEPT_MS, assistants });
+    while (kept.size > ASSISTANTS_KEPT_MAX) kept.delete(kept.keys().next().value!);
+    return assistants;
+  }
+  /** What the catalogue answers for the person, asked only for the kinds the document holds. */
+  async function answerFor(
+    persona: AuthenticatedContext,
+    kinds: ReadonlySet<EntranceItemKind>,
+    assistants: 'skip' | 'kept' | 'fresh' = 'skip',
+  ): Promise<CatalogueAnswer> {
+    const [views, figures, actions, listed] = await Promise.all([
+      kinds.has('view') ? catalogue.views(persona) : [],
+      kinds.has('figure') ? catalogue.figures(persona) : [],
+      kinds.has('action') ? catalogue.actions(persona) : [],
+      kinds.has('assistant') && assistants !== 'skip' ? assistantsOf(persona, assistants === 'fresh') : undefined,
+    ]);
+    return { views, figures, actions, ...(listed ? { assistants: listed } : {}) };
+  }
+  const kindsOf = (items: ReadonlyArray<{ kind: EntranceItemKind }>) => new Set(items.map(i => i.kind));
+  async function namesOf(records: readonly EntranceRecord[]): Promise<EntranceNames> {
+    const ids = audienceIds(records.flatMap(r => [r.editors, ...documentAudiences(r.draft)]));
+    if (!deps.names || (!ids.units.length && !ids.groups.length)) return { units: {}, groups: {} };
+    return deps.names.names(ids);
+  }
+  const recordFields = (record: EntranceRecord) => ({
+    id: record.id,
+    slug: record.slug,
+    editors: record.editors,
+    publishKept: record.publishKept,
+    published: record.published !== null,
+    changed: record.publishedRevision !== record.draftRevision,
+    updatedAt: record.updatedAt,
+    publishedAt: record.publishedAt,
+  });
+  const rowOf = (record: EntranceRecord): EntranceAdminRow => ({
+    ...recordFields(record),
+    name: record.draft.name,
+    ...(record.draft.line ? { line: record.draft.line } : {}),
+    views: record.draft.views.map(view => view.name),
+    counts: itemCounts(record.draft),
+  });
+  async function adminView(persona: AuthenticatedContext, record: EntranceRecord): Promise<EntranceAdminView> {
+    const [answer, names] = await Promise.all([
+      answerFor(persona, kindsOf(placedItems(record.draft).map(p => p.item)), 'kept'),
+      namesOf([record]),
+    ]);
+    return {
+      ...recordFields(record),
+      draft: record.draft,
+      revision: record.draftRevision,
+      publishedRevision: record.publishedRevision,
+      mayPublish: publishes(persona, record),
+      mayManage: holds(persona),
+      items: itemChecks(record.draft, answer),
+      names,
+    };
+  }
+  /**
+   * One audited change of an entrance, in one transaction: the record read again and held, checked with `allowed`, and
+   * the next record from it, or null when nothing would change and nothing is written.
+   */
+  async function change(
+    persona: AuthenticatedContext,
+    slug: string,
+    action: string,
+    allowed: (record: EntranceRecord) => void,
+    next: (current: EntranceRecord, at: string) => { record: EntranceRecord; details: Record<string, unknown> } | null,
+  ): Promise<EntranceRecord> {
+    await persona.authorize();
+    return store.transaction(async tx => {
+      const current = await tx.read(slug);
+      if (!current || !edits(persona, current)) throw new UnknownEntranceError();
+      allowed(current);
+      const changed = next(current, deps.clock().toISOString());
+      if (!changed) return current;
+      await tx.write(changed.record);
+      await tx.audit({ actor: actorOf(persona), action, subject: subjectOf(current), details: changed.details });
+      return changed.record;
+    });
+  }
+
+  return {
+    /** The published entrances the reader may read, by name: where entrances are reached from. */
+    async entrances(persona: AuthenticatedContext): Promise<EntranceListing> {
+      const entrances = (await store.list()).flatMap(record => {
+        const published = publishedOf(record);
+        return published && catalogue.inAudience(published.audience, persona)
+          ? [{ slug: record.slug, name: published.name, ...(published.line ? { line: published.line } : {}) }]
+          : [];
+      });
+      return { entrances: entrances.sort((a, b) => a.name.localeCompare(b.name, 'sv') || (a.slug < b.slug ? -1 : 1)) };
+    },
+    /** A reader's page: the published entrance resolved for them, or undefined, as for a name nobody made. */
+    async read(persona: AuthenticatedContext, slug: string): Promise<EntranceReading | undefined> {
+      const found = await readable(persona, slug);
+      if (!found) return undefined;
+      const answer = await answerFor(persona, kindsOf(placedItems(found.published).map(p => p.item)));
+      return resolveReading(found.record.slug, found.published, answer, audience =>
+        catalogue.inAudience(audience, persona),
+      );
+    },
+    /** One placed figure's value for the reader, read after the page's first answer, with the time Clew read it. */
+    async figure(persona: AuthenticatedContext, slug: string, key: string): Promise<EntranceFigureValue | undefined> {
+      const found = await readable(persona, slug);
+      const item = found && placedItems(found.published).find(p => p.item.key === key)?.item;
+      if (!item || item.kind !== 'figure') return undefined;
+      const figure = await catalogue.figure(persona, item.connector, item.area);
+      if (figure === undefined) return undefined;
+      return {
+        figure: figure && !figure.unavailable ? { ...figure, observedAt: deps.clock().toISOString() } : figure,
+      };
+    },
+    /** The entrance's assistants the reader may ask, each where it is drawn: the sources asked once and kept a while. */
+    async assistants(persona: AuthenticatedContext, slug: string): Promise<EntranceAssistants | undefined> {
+      const found = await readable(persona, slug);
+      if (!found) return undefined;
+      if (!has(found.record, 'assistant', found.published)) return { assistants: [] };
+      return { assistants: resolveAssistants(found.published, await assistantsOf(persona)) };
+    },
+
+    /** Administration › Ingångar: the entrances the person keeps, every one with `admin.entrances`. */
+    async list(persona: AuthenticatedContext): Promise<EntranceAdminList> {
+      const mine = (await store.list()).filter(record => edits(persona, record));
+      return { entrances: mine.map(rowOf), mayCreate: holds(persona), names: await namesOf(mine) };
+    },
+    /** The draft as its editors work on it, each item checked for the editor; unknown to anyone who does not keep it. */
+    async draft(persona: AuthenticatedContext, slug: string): Promise<EntranceAdminView> {
+      return adminView(persona, await editable(persona, slug));
+    },
+    /**
+     * What the editor may place: the catalogue's answer for them as the person they are, so an entrance cannot be used
+     * to learn what exists. An assistant is said to be for its source to decide (D165 item 7); the count of the others
+     * is not made yet.
+     */
+    async offers(persona: AuthenticatedContext, slug: string): Promise<EntranceOffers> {
+      await editable(persona, slug);
+      const [views, figures, actions, assistants] = await Promise.all([
+        catalogue.views(persona),
+        catalogue.figures(persona),
+        catalogue.actions(persona),
+        assistantsOf(persona, true),
+      ]);
+      const described = (description: string | undefined) => (description ? { description } : {});
+      const offers: EntranceOffer[] = [
+        ...views.map((v): EntranceOffer => ({
+          kind: 'view',
+          ref: entranceItemRef({ kind: 'view', capability: v.capability }),
+          capability: v.capability,
+          name: v.name,
+          ...described(v.description),
+          connector: v.connector,
+          source: v.source,
+        })),
+        ...figures.map((f): EntranceOffer => ({
+          kind: 'figure',
+          ref: entranceItemRef({ kind: 'figure', connector: f.connector, area: f.area }),
+          area: f.area,
+          name: f.name,
+          connector: f.connector,
+          source: f.source,
+        })),
+        ...actions.map((a): EntranceOffer => ({
+          kind: 'action',
+          ref: entranceItemRef({ kind: 'action', capability: a.capability }),
+          capability: a.capability,
+          name: a.name,
+          ...described(a.description),
+          connector: a.connector,
+          source: a.source,
+        })),
+        ...assistants.map((a): EntranceOffer => ({
+          kind: 'assistant',
+          ref: entranceItemRef({ kind: 'assistant', id: a.id }),
+          id: a.id,
+          name: a.name,
+          ...described(a.description),
+          connector: a.connector,
+          source: a.source,
+          offered: 'source-decides',
+        })),
+      ];
+      return { offers };
+    },
+    /** A new entrance, by `admin.entrances`: its address name and name, no view yet, kept by nobody else yet. */
+    async create(persona: AuthenticatedContext, input: EntranceCreateInputType): Promise<EntranceAdminView> {
+      if (!holds(persona)) throw new ForbiddenError();
+      const name = input.name.trim();
+      if (!isSlug(input.slug)) throw new InputError('Adressen får bara ha små bokstäver a–z, siffror och bindestreck.');
+      if (!name) throw new InputError('Ge ingången ett namn.');
+      await persona.authorize();
+      const record = await store.transaction(async tx => {
+        const at = deps.clock().toISOString();
+        const made: EntranceRecord = {
+          id: deps.ids(),
+          slug: input.slug,
+          draft: { name, audience: { mode: 'all' }, views: [] },
+          draftRevision: 1,
+          published: null,
+          publishedRevision: null,
+          editors: { mode: 'selected' },
+          publishKept: false,
+          createdAt: at,
+          updatedAt: at,
+          publishedAt: null,
+        };
+        if (!(await tx.insert(made))) throw new InputError('Adressen används redan av en annan ingång.');
+        await tx.audit({
+          actor: actorOf(persona),
+          action: 'entrance.create',
+          subject: subjectOf(made),
+          details: { slug: made.slug, revision: made.draftRevision },
+        });
+        return made;
+      });
+      return adminView(persona, record);
+    },
+    /**
+     * The draft replaced by the editor's, made against the draft revision they had. What they add must be something they
+     * may use themselves; what others placed stays whether the editor may use it or not.
+     */
+    async change(
+      persona: AuthenticatedContext,
+      slug: string,
+      input: EntranceChangeInputType,
+    ): Promise<EntranceAdminView> {
+      const record = await editable(persona, slug);
+      if (!checkContract(EntranceDocumentSchema, input.document)) throw new InputError('Ogiltig förfrågan.');
+      const document = normalizeDocument(input.document);
+      const problem = documentProblem(document);
+      if (problem) throw new InputError(problem);
+      if (record.draftRevision !== input.revision) throw new EntranceConflictError();
+      // What the editor adds must be something they may use themselves; a link points at nothing of Clew's to check.
+      const added = addedItems(record.draft, document).filter(item => item.kind !== 'link');
+      if (added.length && unresolved(added, await answerFor(persona, kindsOf(added), 'kept')).length)
+        throw new InputError(NOT_OFFERED);
+      const saved = await change(
+        persona,
+        slug,
+        'entrance.change',
+        current => {
+          if (current.id !== record.id || current.draftRevision !== input.revision) throw new EntranceConflictError();
+        },
+        (current, at) =>
+          canonical(current.draft) === canonical(document)
+            ? null
+            : {
+                record: { ...current, draft: document, draftRevision: current.draftRevision + 1, updatedAt: at },
+                details: { revision: current.draftRevision + 1, ...changeSummary(current.draft, document) },
+              },
+      );
+      return adminView(persona, saved);
+    },
+    /** The draft published as it stands at the revision the editor saw. Publishing what is published writes nothing. */
+    async publish(
+      persona: AuthenticatedContext,
+      slug: string,
+      input: EntrancePublishInputType,
+    ): Promise<EntranceAdminView> {
+      const record = await editable(persona, slug);
+      if (!publishes(persona, record)) throw new ForbiddenError(PUBLISH_KEPT);
+      if (record.draftRevision !== input.revision) throw new EntranceConflictError();
+      const problem = publishProblem(record.draft);
+      if (problem) throw new InputError(problem);
+      const saved = await change(
+        persona,
+        slug,
+        'entrance.publish',
+        current => {
+          if (current.id !== record.id || current.draftRevision !== input.revision) throw new EntranceConflictError();
+          if (!publishes(persona, current)) throw new ForbiddenError(PUBLISH_KEPT);
+        },
+        (current, at) =>
+          current.publishedRevision === current.draftRevision
+            ? null
+            : {
+                record: {
+                  ...current,
+                  published: current.draft,
+                  publishedRevision: current.draftRevision,
+                  publishedAt: at,
+                  updatedAt: at,
+                },
+                details: {
+                  revision: current.draftRevision,
+                  from: current.publishedRevision,
+                  ...changeSummary(current.published, current.draft),
+                },
+              },
+      );
+      return adminView(persona, saved);
+    },
+    /** Who keeps the entrance, and whether publishing is kept to `admin.entrances`: the capability's alone. */
+    async setEditors(
+      persona: AuthenticatedContext,
+      slug: string,
+      input: EntranceEditorsInputType,
+    ): Promise<EntranceAdminView> {
+      await manageable(persona, slug);
+      const saved = await change(
+        persona,
+        slug,
+        'entrance.editors',
+        () => {
+          if (!holds(persona)) throw new ForbiddenError();
+        },
+        (current, at) =>
+          canonical(current.editors) === canonical(input.editors) && current.publishKept === input.publishKept
+            ? null
+            : {
+                record: { ...current, editors: input.editors, publishKept: input.publishKept, updatedAt: at },
+                details: {
+                  revision: current.draftRevision,
+                  from: { editors: current.editors, publishKept: current.publishKept },
+                  to: { editors: input.editors, publishKept: input.publishKept },
+                },
+              },
+      );
+      return adminView(persona, saved);
+    },
+    /** The entrance gone, draft and published, by `admin.entrances`. Its page is an address nobody made from then on. */
+    async remove(persona: AuthenticatedContext, slug: string): Promise<void> {
+      await manageable(persona, slug);
+      await persona.authorize();
+      await store.transaction(async tx => {
+        const current = await tx.read(slug);
+        if (!current) throw new UnknownEntranceError();
+        await tx.remove(current.id);
+        await tx.audit({
+          actor: actorOf(persona),
+          action: 'entrance.remove',
+          subject: subjectOf(current),
+          details: {
+            slug: current.slug,
+            revision: current.draftRevision,
+            publishedRevision: current.publishedRevision,
+            kinds: [...kindsOf(placedItems(current.draft).map(p => p.item))].sort(),
+          },
+        });
+      });
+    },
+  };
+}
+export type EntranceUsecases = ReturnType<typeof entranceUsecases>;

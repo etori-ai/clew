@@ -16,6 +16,9 @@ export const SHARED_CONTENT = [
   { id: 'model-menu' },
   { id: 'competence-catalogue' },
   { id: 'dialogue-setup' },
+  // The audience entrances (D165): published, removed or given other editors. A reader outside an entrance's audience
+  // hears of it too, and reads that nothing changed for them.
+  { id: 'entrances' },
   // What only the administration pages draw, for those who may open them: every change to a model or its provider
   // (Administration › Modeller, under the connectors' grant), a connector's check and offers, the competence sources,
   // the boarding layers, the appearance, and the organisation a provisioner pushes.

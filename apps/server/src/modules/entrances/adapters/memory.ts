@@ -1,0 +1,59 @@
+import type { EntranceAuditEntry, EntranceRecord, EntranceStore } from '../ports';
+
+/**
+ * The entrance store in memory (D25, D165): the unit tests' adapter, held to Postgres by
+ * `tests/entrance-store-contract.ts`. Transactions run one at a time, as the row lock gives in Postgres, and a throw
+ * rolls the records and their audit rows back.
+ */
+export interface MemoryEntranceStore extends EntranceStore {
+  audit: EntranceAuditEntry[];
+}
+export function memoryEntranceStore(): MemoryEntranceStore {
+  let records = new Map<string, EntranceRecord>();
+  let queue: Promise<unknown> = Promise.resolve();
+  const bySlug = (slug: string) => [...records.values()].find(r => r.slug === slug);
+  const self: MemoryEntranceStore = {
+    audit: [],
+    async list() {
+      return [...records.values()].sort((a, b) => (a.slug < b.slug ? -1 : 1)).map(r => structuredClone(r));
+    },
+    async read(slug) {
+      const found = bySlug(slug);
+      return found && structuredClone(found);
+    },
+    transaction(fn) {
+      const run = queue.then(async () => {
+        const before = { records: new Map(records), audit: self.audit.length };
+        try {
+          return await fn({
+            read: async slug => {
+              const found = bySlug(slug);
+              return found && structuredClone(found);
+            },
+            insert: async record => {
+              if (bySlug(record.slug) || records.has(record.id)) return false;
+              records.set(record.id, structuredClone(record));
+              return true;
+            },
+            write: async record => {
+              if (records.has(record.id)) records.set(record.id, structuredClone(record));
+            },
+            remove: async id => {
+              records.delete(id);
+            },
+            audit: async entry => {
+              self.audit.push(structuredClone(entry));
+            },
+          });
+        } catch (error) {
+          records = before.records;
+          self.audit.length = before.audit;
+          throw error;
+        }
+      });
+      queue = run.catch(() => undefined);
+      return run;
+    },
+  };
+  return self;
+}

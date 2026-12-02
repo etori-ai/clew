@@ -45,6 +45,7 @@ export const capabilityLabel: Record<Capability, string> = {
   'admin.appearance': 'Administrera utseende',
   'admin.competence': 'Administrera kompetenskatalogen',
   'admin.boarding': 'Administrera introduktion och avslut',
+  'admin.entrances': 'Administrera ingångar',
 };
 /**
  * The relations to people a group may give by grant (D121), in the administrator's words: what the grant lets a person

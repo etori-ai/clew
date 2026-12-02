@@ -1,0 +1,36 @@
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
+import { failure, privateHeaders, protectedRoute, type Env } from '../context';
+import { UnknownEntranceError, type EntranceUsecases } from '../modules/entrances/usecases';
+
+/**
+ * A reader's audience entrances (D165), mounted at `/api/entrances` behind the session guard: the published entrances
+ * the reader may read, one entrance's page resolved for them, and what is read after its first answer, one figure's
+ * value at a time and the entrance's assistants. Thin: each route calls one use case, which decides what the reader
+ * may see. An entrance the reader is outside the audience of, a draft, and a name nobody made all answer the same 404.
+ */
+export interface EntranceRouteDeps {
+  entrances: Pick<EntranceUsecases, 'entrances' | 'read' | 'figure' | 'assistants'>;
+  /** The session guard; a test passes its own. */
+  guard?: MiddlewareHandler<Env>;
+}
+export const UNKNOWN_ADDRESS = 'Okänd adress.';
+const unknown = (c: Context) => c.json({ error: UNKNOWN_ADDRESS }, 404, privateHeaders);
+export function entranceRoutes({ entrances, guard = protectedRoute() }: EntranceRouteDeps) {
+  const routes = new Hono<Env>();
+  routes.use('*', guard);
+  routes.onError((error, c) => (error instanceof UnknownEntranceError ? unknown(c) : failure(c, error)));
+  routes.get('/', async c => c.json(await entrances.entrances(c.get('session').context)));
+  routes.get('/:slug', async c => {
+    const reading = await entrances.read(c.get('session').context, c.req.param('slug'));
+    return reading ? c.json(reading) : unknown(c);
+  });
+  routes.get('/:slug/figures/:key', async c => {
+    const value = await entrances.figure(c.get('session').context, c.req.param('slug'), c.req.param('key'));
+    return value ? c.json(value) : unknown(c);
+  });
+  routes.get('/:slug/assistants', async c => {
+    const assistants = await entrances.assistants(c.get('session').context, c.req.param('slug'));
+    return assistants ? c.json(assistants) : unknown(c);
+  });
+  return routes;
+}

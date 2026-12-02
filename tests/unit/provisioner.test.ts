@@ -138,6 +138,7 @@ describe('the synthetic provisioner', () => {
       'capability:admin.boarding',
       'capability:admin.competence',
       'capability:admin.connectors',
+      'capability:admin.entrances',
       'capability:admin.users',
     ]);
     // Plain groups of every size: everyone in an administration, a handful in a team, and one nobody is in yet.
@@ -330,7 +331,7 @@ describe('the synthetic provisioner', () => {
       created: 251,
       replaced: 0,
       deactivated: 0,
-      groupsCreated: 125,
+      groupsCreated: 126,
       groupsReplaced: 0,
       groupsRemoved: 0,
       refused: [],
@@ -346,7 +347,14 @@ describe('the synthetic provisioner', () => {
     expect(grantOf('mikael')).toMatchObject({
       unitId: 'unit-it',
       role: 'employee',
-      capabilities: ['admin.appearance', 'admin.boarding', 'admin.competence', 'admin.connectors', 'admin.users'],
+      capabilities: [
+        'admin.appearance',
+        'admin.boarding',
+        'admin.competence',
+        'admin.connectors',
+        'admin.entrances',
+        'admin.users',
+      ],
     });
     // The manager of two units acts as the lowest unit id; the person in two units as the lowest too.
     const ekonomi = plan(developmentDirectory).groups.find(g => g.externalId === 'unit-manager:unit-ekonomi')!,
@@ -393,7 +401,7 @@ describe('the synthetic provisioner', () => {
       replaced: 251,
       deactivated: 0,
       groupsCreated: 0,
-      groupsReplaced: 125,
+      groupsReplaced: 126,
       groupsRemoved: 0,
       refused: [],
       groupsRefused: [],
@@ -453,9 +461,9 @@ describe('the synthetic provisioner', () => {
         .map(p => (p.userName === 'hillevi' ? { ...p, manager: false } : { ...p, capabilities: ['admin.connectors'] })),
     };
     const summary = await push(client, changed);
-    // The users, appearance, competence and boarding key groups lose their only holder; Hillevi's manager group its
-    // only manager.
-    expect(summary).toMatchObject({ created: 0, replaced: 250, deactivated: 1, groupsRemoved: 5 });
+    // The users, appearance, competence, boarding and entrances key groups lose their only holder; Hillevi's manager
+    // group its only manager.
+    expect(summary).toMatchObject({ created: 0, replaced: 250, deactivated: 1, groupsRemoved: 6 });
     // Hillevi leads no unit any more, and is a manager still: the employments of her school's people name her, and
     // whoever people report to is a manager whether or not they lead a unit (D149). Her grant says both.
     expect(grantOf('hillevi')).toMatchObject({
@@ -1250,7 +1258,7 @@ describe('the synthetic provisioner', () => {
           {
             externalId: 'capability:admin.everything',
             detail:
-              "The key 'capability:admin.everything' names no capability of this installation; the capabilities are admin.connectors, admin.users, admin.appearance, admin.competence, admin.boarding (D96). The group was not stored.",
+              "The key 'capability:admin.everything' names no capability of this installation; the capabilities are admin.connectors, admin.users, admin.appearance, admin.competence, admin.boarding, admin.entrances (D96). The group was not stored.",
           },
         ],
       });
