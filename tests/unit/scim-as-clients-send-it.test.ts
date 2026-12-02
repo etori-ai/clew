@@ -833,10 +833,36 @@ describe('current employments on a SCIM user', () => {
     await json('PUT', path, person(1, { [urn]: { employments: [clerk, teacher] } }));
     expect(await held()).toEqual([clerk, teacher]);
     expect(store.state.grants.get(id)).toMatchObject({ unitId: 'office' });
-    const quiet = store.state.audit.length;
-    await json('PUT', path, person(1, { [urn]: { employments: [clerk, { ...teacher, primary: false }] } }));
-    await json('PUT', path, person(1, { [urn]: { employments: [clerk, { ...teacher, primary: null }] } }));
-    expect(store.state.audit).toHaveLength(quiet);
+    const quiet = store.state.audit.length,
+      put = (employments: unknown[]) => json('PUT', path, person(1, { [urn]: { employments } })),
+      modified = async () => (await json('GET', path)).body.meta.lastModified as string,
+      unmarkedAt = await modified();
+    for (const no of [false, null, 'False', ' false ']) {
+      const answer = await put([clerk, { ...teacher, primary: no }]);
+      expect([no, answer.status, answer.body[urn].employments]).toEqual([no, 200, [clerk, teacher]]);
+    }
+    expect([store.state.audit.length, await modified()]).toEqual([quiet, unmarkedAt]);
+    // The mark alone is a change of the list. On the employment that stands first already it moves no unit: one
+    // audited change, a later time of change and no row about the grant. Sent again it writes nothing.
+    const marked = [{ ...clerk, primary: true }, teacher];
+    expect((await put(marked)).body[urn].employments).toEqual(marked);
+    expect(store.state.audit.slice(quiet)).toMatchObject([
+      { action: 'scim.user.replaced', subject: 'person:' + id, details: { changed: ['employments'] } },
+    ]);
+    const markedAt = await modified();
+    expect(markedAt > unmarkedAt).toBe(true);
+    expect((await put(marked)).status).toBe(200);
+    expect([store.state.audit.length, await modified()]).toEqual([quiet + 1, markedAt]);
+    // So is the id alone: the same employment under another id is a list that changed, and nothing else did.
+    const renamed = [{ ...clerk, externalId: 'job-9', primary: true }, teacher];
+    expect((await put(renamed)).body[urn].employments).toEqual(renamed);
+    expect(store.state.audit.slice(quiet + 1)).toMatchObject([
+      { action: 'scim.user.replaced', subject: 'person:' + id, details: { changed: ['employments'] } },
+    ]);
+    expect((await modified()) > markedAt).toBe(true);
+    expect((await put(renamed)).status).toBe(200);
+    expect(store.state.audit).toHaveLength(quiet + 2);
+    expect(store.state.grants.get(id)).toMatchObject({ unitId: 'office' });
     // An id names one employment. Two that say the same are two with two ids, and one where neither has an id; an
     // empty id is none, and an entry that holds only a mark says nothing of a job.
     const alike = { unitId: 'school', title: 'Lärare' };
@@ -895,8 +921,10 @@ describe('current employments on a SCIM user', () => {
     expect(await held()).toEqual(before);
     expect(store.state.audit).toHaveLength(audited);
     expect((await json('GET', '/Users?filter=' + encodeURIComponent('externalId eq "e-9"'))).body.totalResults).toBe(0);
-    // Beside a deactivation each of them waits: the person is deactivated and the list is left as it was (D113).
+    // Beside a deactivation each of them waits: the person is deactivated, which is audited, and the refused
+    // operation leaves the list as it was (D113). The person comes back with the same list.
     for (const [employments] of refusals) {
+      const count = store.state.audit.length;
       expect(
         await patch(
           path,
@@ -904,56 +932,275 @@ describe('current employments on a SCIM user', () => {
           { op: 'replace', path: 'active', value: false },
         ),
       ).toMatchObject({ status: 200, body: { active: false, [urn]: { employments: before } } });
-      await patch(path, { op: 'replace', path: 'active', value: true });
+      expect(await patch(path, { op: 'replace', path: 'active', value: true })).toMatchObject({
+        status: 200,
+        body: { active: true, [urn]: { employments: before } },
+      });
+      expect(store.state.audit.slice(count).map(row => row.action)).toEqual([
+        'scim.user.deactivated',
+        'grant.derived',
+        'scim.user.reactivated',
+        'grant.derived',
+      ]);
     }
   });
-  test('an add reads the ids (D159): an entry with an id the person holds is that employment as it reads now, one sent again adds nothing, and one added as the main one takes the mark and the unit', async () => {
+  test('an add reads the ids (D159): an entry with an id the person holds is that employment as it reads now, whole and where it stands; one sent again adds nothing; and one added as the main one takes the mark and the unit', async () => {
     const { create, patch, group, store } = app();
     await units(group);
+    const boss = await create(2, { [urn]: { employments: [{ unitId: 'office' }] } });
     const teacher = { unitId: 'school', title: 'Lärare', externalId: 'job-1' },
-      clerk = { unitId: 'office', title: 'Registrator', externalId: 'job-2' };
-    const id = await create(1, { [urn]: { employments: [{ ...teacher, primary: true }, clerk] } }),
+      clerk = { unitId: 'office', title: 'Registrator', externalId: 'job-2' },
+      mentor = { unitId: 'school', title: 'Mentor', externalId: 'job-3' },
+      main = { ...teacher, primary: true, managerId: boss };
+    const id = await create(1, { [urn]: { employments: [main, clerk, mentor] } }),
       path = '/Users/' + id,
       add = async (...value: unknown[]) => (await patch(path, { op: 'add', path: field, value })).body[urn].employments;
     expect(store.state.grants.get(id)).toMatchObject({ unitId: 'school' });
-    // The employment the directory knows as job-2 has another title now: it is changed where it stands, not added.
+    expect(store.state.grants.get(boss)).toMatchObject({ unitId: 'office', role: 'manager' });
+    // The employment the directory knows as job-2, the middle one of three, has another title now: it is changed
+    // where it stands, not taken out and added last.
     let count = store.state.audit.length;
     const archivist = { ...clerk, title: 'Arkivarie' };
-    expect(await add(archivist)).toEqual([{ ...teacher, primary: true }, archivist]);
+    expect(await add(archivist)).toEqual([main, archivist, mentor]);
     expect(store.state.audit.slice(count)).toMatchObject([
       { action: 'scim.user.patched', subject: 'person:' + id, details: { changed: ['employments'] } },
     ]);
     // Sent again it adds nothing and writes no row, as an add that is retried must not.
-    expect(await add(archivist)).toEqual([{ ...teacher, primary: true }, archivist]);
+    expect(await add(archivist)).toEqual([main, archivist, mentor]);
     expect(store.state.audit).toHaveLength(count + 1);
-    // One added as the main one takes the mark from the one that held it (RFC 7644 §3.5.2), stands first, and its
-    // unit is the one the person acts as from that write on.
+    // An entry is whole. The main employment sent with another title and nothing more keeps its place, so its unit
+    // is still the one the person acts as, and holds nothing the entry leaves out: not the mark, and not the manager,
+    // who is nobody's manager from that write on.
     count = store.state.audit.length;
-    const lead = { unitId: 'office', title: 'Samordnare', externalId: 'job-3', primary: true };
-    expect(await add(lead)).toEqual([lead, teacher, archivist]);
+    const senior = { ...teacher, title: 'Förstelärare' };
+    expect(await add(senior)).toEqual([senior, archivist, mentor]);
+    expect(store.state.users.get(id)?.employments[0]).toEqual(senior);
+    expect(store.state.grants.get(id)).toMatchObject({ unitId: 'school' });
+    expect(store.state.grants.get(boss)).toMatchObject({ unitId: 'office', role: 'employee' });
+    expect(store.state.audit.slice(count).map(row => [row.action, row.subject])).toEqual([
+      ['scim.user.patched', 'person:' + id],
+      ['grant.derived', 'person:' + boss],
+    ]);
+    // One added as the main one takes the mark from the one that held it (RFC 7644 §3.5.2), stands first, and its
+    // unit is the one the person acts as from that write on. The others keep the order they were held in.
+    count = store.state.audit.length;
+    const lead = { unitId: 'office', title: 'Samordnare', externalId: 'job-4', primary: true };
+    expect(await add(lead)).toEqual([lead, senior, archivist, mentor]);
     expect(store.state.audit.slice(count)).toMatchObject([
       { action: 'scim.user.patched', subject: 'person:' + id, details: { changed: ['employments'] } },
       { action: 'grant.derived', subject: 'person:' + id, details: { unitId: 'office' } },
     ]);
     // Entries without an id are told apart by what they say, as before: the same again is one, another is another.
-    const plain = { unitId: 'school', title: 'Vikarie' };
-    expect(await add(plain, plain)).toEqual([lead, teacher, archivist, plain]);
-    expect(await add(plain, { ...plain, title: 'Mentor' })).toEqual([
+    const plain = { unitId: 'school', title: 'Vikarie' },
+      other = { ...plain, title: 'Timvikarie' };
+    expect(await add(plain, plain)).toEqual([lead, senior, archivist, mentor, plain]);
+    expect(await add(plain, other)).toEqual([lead, senior, archivist, mentor, plain, other]);
+    // An entry with an id is never the entry held without one, so a directory that begins to send ids replaces the
+    // list: added, the employment would stand twice.
+    expect(await add({ ...plain, externalId: 'job-5' })).toEqual([
       lead,
-      teacher,
+      senior,
       archivist,
+      mentor,
       plain,
-      { ...plain, title: 'Mentor' },
+      other,
+      { ...plain, externalId: 'job-5' },
     ]);
+    // Without ids the same holds for the mark: the main employment added again without it gives the mark up and
+    // stays first, which is one change, and added once more it is none.
+    const marked = [{ unitId: 'school', title: 'Lärare', primary: true }, { unitId: 'office' }],
+      unmarked = [{ unitId: 'school', title: 'Lärare' }, { unitId: 'office' }];
+    const second = await create(3, { [urn]: { employments: marked } }),
+      addTo = (...value: unknown[]) => patch('/Users/' + second, { op: 'add', path: field, value });
+    count = store.state.audit.length;
+    expect((await addTo(marked[0])).body[urn].employments).toEqual(marked);
+    expect(store.state.audit).toHaveLength(count);
+    expect((await addTo(unmarked[0])).body[urn].employments).toEqual(unmarked);
+    expect((await addTo(unmarked[0])).body[urn].employments).toEqual(unmarked);
+    expect(store.state.audit.slice(count)).toMatchObject([
+      { action: 'scim.user.patched', subject: 'person:' + second, details: { changed: ['employments'] } },
+    ]);
+    expect(store.state.grants.get(second)).toMatchObject({ unitId: 'school' });
+  });
+  test('one list is read at a time, and the operations of a PATCH in order (D159): where the marked entry stands in what is sent makes no difference, the same entry twice is one even when both are marked, and a later operation moves the mark or changes the employment again', async () => {
+    const { json, create, patch, person, group, store } = app();
+    await units(group);
+    const a = { unitId: 'school', title: 'Lärare', externalId: 'a' },
+      b = { unitId: 'office', title: 'Registrator', externalId: 'b' },
+      c = { unitId: 'school', title: 'Mentor', externalId: 'c' },
+      top = (job: object) => ({ ...job, primary: true });
+    const id = await create(1, { [urn]: { employments: [a, top(b), c] } }),
+      path = '/Users/' + id,
+      put = (employments: unknown[]) => json('PUT', path, person(1, { [urn]: { employments } })),
+      held = async () => (await json('GET', path)).body[urn].employments;
+    expect(await held()).toEqual([top(b), a, c]);
+    // Clew holds the marked entry first wherever it is sent, so the same employments with it sent first are the
+    // same list: nothing is written.
+    const quiet = store.state.audit.length;
+    expect((await put([top(b), a, c])).status).toBe(200);
+    expect(store.state.audit).toHaveLength(quiet);
+    // The order of the others is the list's: sent in another order they are a change, audited as one.
+    expect((await put([c, top(b), a])).body[urn].employments).toEqual([top(b), c, a]);
+    expect(store.state.audit.slice(quiet)).toMatchObject([
+      { action: 'scim.user.replaced', subject: 'person:' + id, details: { changed: ['employments'] } },
+    ]);
+    await put([a, top(b), c]);
+    // An add that moves the mark keeps the others in the order they were held in, and a list replaced whole says
+    // their order itself: the same three employments with the same main one, in two orders.
+    expect((await patch(path, { op: 'add', path: field, value: [top(c)] })).body[urn].employments).toEqual([
+      top(c),
+      b,
+      a,
+    ]);
+    expect((await put([a, b, top(c)])).body[urn].employments).toEqual([top(c), a, b]);
+    // The same entry twice in one list is one, whether one of the two is marked or both are.
+    expect((await put([a, top(b), top(b), c])).body[urn].employments).toEqual([top(b), a, c]);
+    expect((await put([a, b, top(b), c])).body[urn].employments).toEqual([top(b), a, c]);
+    // Each operation of a PATCH is a list of its own, read against what the one before left. Two that each mark an
+    // employment move the mark twice and the last one stands, where one list with both marks is refused. Two that
+    // change one employment change it twice.
+    const count = store.state.audit.length;
+    const inOrder = await patch(
+      path,
+      { op: 'add', path: field, value: [top(a)] },
+      { op: 'add', path: field, value: [top(c)] },
+      { op: 'add', path: field, value: [{ ...b, title: 'Arkivarie' }] },
+      { op: 'add', path: field, value: [{ ...b, title: 'Stadsarkivarie' }] },
+    );
+    const archivist = { ...b, title: 'Stadsarkivarie' };
+    expect([inOrder.status, inOrder.body[urn].employments]).toEqual([200, [top(c), a, archivist]]);
+    expect(store.state.audit.slice(count)).toMatchObject([
+      { action: 'scim.user.patched', subject: 'person:' + id, details: { changed: ['employments'] } },
+      { action: 'grant.derived', subject: 'person:' + id, details: { unitId: 'school' } },
+    ]);
+    // A refused operation fails the whole PATCH, and nothing of the one before it is stored.
+    const both = [top(a), top(b)],
+      promoted = { ...a, title: 'Förstelärare' };
+    expect(
+      await patch(path, { op: 'add', path: field, value: [promoted] }, { op: 'add', path: field, value: both }),
+    ).toMatchObject({ status: 400, body: { scimType: 'invalidValue' } });
+    expect(await held()).toEqual([top(c), a, archivist]);
+    // Beside a deactivation the refused operation alone is left out (D113): the person is deactivated, the title of
+    // the operation before it is stored, and the two marks are not.
+    expect(
+      await patch(
+        path,
+        { op: 'add', path: field, value: [promoted] },
+        { op: 'add', path: field, value: both },
+        { op: 'replace', path: 'active', value: false },
+      ),
+    ).toMatchObject({ status: 200, body: { active: false, [urn]: { employments: [top(c), promoted, archivist] } } });
+  });
+  test('a person holds at most fifty employments (D114, D159): a list is refused at its fifty-first without the rest being read against it, while an entry sent again or one that changes an employment held is no further one', async () => {
+    const { json, create, patch, person, group, store } = app();
+    await units(group);
+    const job = (n: number) => ({ unitId: 'school', title: 'Uppdrag ' + n }),
+      named = (n: number) => ({ ...job(n), externalId: 'job-' + n }),
+      many = (count: number, of = job) => Array.from({ length: count }, (_, n) => of(n)),
+      refusal = [400, 'invalidValue', `Attribute '${field}' carries at most 50 entries.`];
+    const id = await create(1, { [urn]: { employments: many(50) } }),
+      path = '/Users/' + id,
+      keyed = '/Users/' + (await create(2, { [urn]: { employments: many(50, named) } })),
+      listOf = async (at: string) => (await json('GET', at)).body[urn].employments;
+    expect([(await listOf(path)).length, (await listOf(keyed)).length]).toEqual([50, 50]);
+    // A list of tens of thousands of entries is refused as one of fifty-one is: Clew stops at the first entry past
+    // the limit, where reading each entry against all the others would hold the process for the whole body.
+    const body = many(20_000);
+    for (const refused of [
+      await json('PUT', path, person(1, { [urn]: { employments: many(51) } })),
+      await json('PUT', path, person(1, { [urn]: { employments: body } })),
+      await json('PUT', keyed, person(2, { [urn]: { employments: many(20_000, named) } })),
+      await patch(path, { op: 'replace', path: field, value: body }),
+      await patch(path, { op: 'add', path: field, value: body }),
+      await patch(path, { op: 'add', path: field, value: [job(50)] }),
+      await patch(keyed, { op: 'add', path: field, value: [named(50)] }),
+    ])
+      expect([refused.status, refused.body.scimType, refused.body.detail]).toEqual(refusal);
+    // At fifty, an entry sent again is the one held, and an id the person holds is that employment with what it
+    // says now: neither is a fifty-first.
+    expect((await patch(path, { op: 'add', path: field, value: [job(7), job(7)] })).body[urn].employments).toEqual(
+      many(50),
+    );
+    const changed = { ...named(7), title: 'Uppdrag sju' };
+    expect((await patch(keyed, { op: 'add', path: field, value: [changed] })).body[urn].employments).toEqual(
+      many(50, n => (n === 7 ? changed : named(n))),
+    );
+    // Rows from before the ids could say the same twice. An add reads such a pair as the one employment it is, as
+    // it did, so a list of fifty rows that holds one still takes another employment.
+    store.state.users.get(id)!.employments = [...many(49), job(0)];
+    const added = await patch(path, { op: 'add', path: field, value: [job(77)] });
+    expect([added.status, added.body[urn].employments]).toEqual([200, [...many(49), job(77)]]);
+  });
+  test('the id and the mark as they are written (D159): an id is text compared exactly and measured as every key is, the mark is a boolean or the word for one, and null or nothing is neither', async () => {
+    const { json, create, person, group } = app();
+    await units(group);
+    const id = await create(1),
+      path = '/Users/' + id,
+      put = (employments: unknown[]) => json('PUT', path, person(1, { [urn]: { employments } })),
+      on = (more: object) => ({ unitId: 'school', ...more });
+    // Text of at most 512 UTF-16 code units, as a key is measured: a character outside the Basic Multilingual Plane
+    // counts as two. Compared exactly, so two ids that differ in case are two employments.
+    const longest = 'k'.repeat(512),
+      astral = '\u{1D518}';
+    for (const externalId of [longest, astral.repeat(256), ' job 1 ']) {
+      const answer = await put([on({ externalId })]);
+      expect([answer.status, answer.body[urn].employments]).toEqual([200, [on({ externalId })]]);
+    }
+    expect((await put([on({ externalId: 'Job-1' }), on({ externalId: 'job-1' })])).body[urn].employments).toEqual([
+      on({ externalId: 'Job-1' }),
+      on({ externalId: 'job-1' }),
+    ]);
+    for (const externalId of [longest + 'k', astral.repeat(257), '   ', 7, true, {}, ['job-1']])
+      expect(await put([on({ externalId })])).toMatchObject({
+        status: 400,
+        body: {
+          scimType: 'invalidValue',
+          detail: `Attribute '${field}.externalId' needs a non-empty string of at most 512 characters.`,
+        },
+      });
+    // No id: left out, empty or null.
+    expect(
+      (await put([on({ title: 'A' }), on({ title: 'B', externalId: '' }), on({ title: 'C', externalId: null })])).body[
+        urn
+      ].employments,
+    ).toEqual([on({ title: 'A' }), on({ title: 'B' }), on({ title: 'C' })]);
+    // The mark: a boolean, or the word for one in any case with or without space around it.
+    for (const primary of [true, 'true', 'True', ' TRUE '])
+      expect((await put([on({ title: 'A' }), on({ title: 'B', primary })])).body[urn].employments).toEqual([
+        on({ title: 'B', primary: true }),
+        on({ title: 'A' }),
+      ]);
+    for (const primary of [false, 'false', 'False', ' false ', null])
+      expect((await put([on({ title: 'A' }), on({ title: 'B', primary })])).body[urn].employments).toEqual([
+        on({ title: 'A' }),
+        on({ title: 'B' }),
+      ]);
+    for (const primary of ['yes', '', 1, 0, {}, []])
+      expect(await put([on({ title: 'A', primary })])).toMatchObject({
+        status: 400,
+        body: { scimType: 'invalidValue', detail: `Attribute '${field}.primary' needs a boolean.` },
+      });
   });
   test("'employments' without the extension's URN is refused and says how it is written, where it once answered 200 and stored nothing", async () => {
     const { json, create, patch, person, group } = app();
     await units(group);
     const path = '/Users/' + (await create(1, { [urn]: { employments: [jobs[0]] } }));
     const detail = `Use '${field}' for a person's employments.`;
+    // A resource body says where the list goes in a body. The name the PATCH path has is no attribute of a body: it
+    // is what the refusal used to point at, and a PUT that followed it answered 200 and emptied the person's list.
+    const inBody = `In a resource body a person's employments are the 'employments' attribute of the object '${urn}': {"${urn}": {"employments": [...]}}. '${field}' is the path of a PATCH operation.`;
     for (const refused of [
       await json('POST', '/Users', person(2, { employments: jobs })),
       await json('PUT', path, person(1, { Employments: jobs })),
+      await json('POST', '/Users', person(2, { [field]: jobs })),
+      await json('PUT', path, person(1, { [field]: jobs })),
+      await json('PUT', path, person(1, { [field.toUpperCase()]: jobs })),
+      await json('PUT', path, person(1, { [field + '[unitId eq "school"]']: jobs })),
+    ])
+      expect(refused).toMatchObject({ status: 400, body: { scimType: 'invalidSyntax', detail: inBody } });
+    expect((await json('GET', path)).body[urn].employments).toEqual([jobs[0]]);
+    expect((await json('GET', '/Users?filter=' + encodeURIComponent('externalId eq "e-2"'))).body.totalResults).toBe(0);
+    for (const refused of [
       await patch(path, { op: 'replace', path: 'employments', value: jobs }),
       await patch(path, { op: 'replace', path: 'employments[unitId eq "school"].title', value: 'Rektor' }),
       await patch(path, { op: 'remove', path: 'employments' }),

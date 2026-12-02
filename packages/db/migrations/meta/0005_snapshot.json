@@ -1,5 +1,5 @@
 {
-  "id": "6b523015-30a1-416b-b7ba-da279705f57d",
+  "id": "d5b4b72f-3020-4577-9576-50f940ca5c18",
   "prevId": "b05ed1eb-e75e-42e8-a01c-5d2699081664",
   "version": "7",
   "dialect": "postgresql",
@@ -3631,6 +3631,10 @@
         "auth_employment_not_own_manager": {
           "name": "auth_employment_not_own_manager",
           "value": "\"auth_employment\".\"manager_id\" IS DISTINCT FROM \"auth_employment\".\"person_id\""
+        },
+        "auth_employment_position_from_zero": {
+          "name": "auth_employment_position_from_zero",
+          "value": "\"auth_employment\".\"position\" >= 0"
         },
         "auth_employment_primary_first": {
           "name": "auth_employment_primary_first",

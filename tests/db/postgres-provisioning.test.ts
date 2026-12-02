@@ -313,8 +313,18 @@ test('auth_employment holds an id of the directory once for a person, and the ma
   await row(anna, 1);
   await row(anna, 2);
   await row(bo, 0, { externalId: 'job-1' });
-  await expect(row(anna, 3, { externalId: 'job-1' })).rejects.toThrow();
-  await expect(row(anna, 3, { primary: true })).rejects.toThrow();
+  // Each refusal is the named rule's. Bo holds no mark, so a mark on his second row is refused for where it stands
+  // and not for being a second mark; and no row stands below position 0, where it would be read before the marked one.
+  const refusedBy = (attempt: Promise<unknown>) =>
+    attempt.then(
+      () => 'stored',
+      (error: { constraint_name?: string; cause?: { constraint_name?: string } }) =>
+        error.constraint_name ?? error.cause?.constraint_name ?? String(error),
+    );
+  expect(await refusedBy(row(anna, 3, { externalId: 'job-1' }))).toBe('auth_employment_external_id');
+  expect(await refusedBy(row(anna, 3, { primary: true }))).toBe('auth_employment_primary_first');
+  expect(await refusedBy(row(bo, 1, { primary: true }))).toBe('auth_employment_primary_first');
+  expect(await refusedBy(row(bo, -1))).toBe('auth_employment_position_from_zero');
   const held = await db
     .select({
       position: schema.employments.position,
