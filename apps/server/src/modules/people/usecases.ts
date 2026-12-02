@@ -78,6 +78,7 @@ import {
   unitGroupOf,
   unitOfKey,
   saysInactive,
+  managersOnUnit,
   titleLabelOf,
   userFields,
   userFilter,
@@ -1980,7 +1981,11 @@ export function organisationUsecases(deps: { store: ProvisionStore }) {
         heads.add(p.id);
     const listed = (ids: readonly string[]) =>
       ids.map(id => managers.get(id)!).sort((a, b) => bySwedish(a.name, b.name) || a.id.localeCompare(b.id));
-    return { named, managers, reporting, heads, listed };
+    // Whom a person on the unit reports to there: the managers the employment on the unit names, of those who manage
+    // them (`managersOnUnit`). Someone with a second employment elsewhere is not listed under that one's manager too.
+    const listedHere = (person: { id: string; managerIds?: readonly string[] }) =>
+      listed(managersOnUnit(reporting(person.id).managers, person.managerIds));
+    return { named, managers, reporting, heads, listed, listedHere };
   }
   return {
     async directoryOverview(persona: AuthenticatedContext): Promise<{ units: OrganisationUnitSummary[] }> {
@@ -2016,7 +2021,7 @@ export function organisationUsecases(deps: { store: ProvisionStore }) {
         );
         // Whom each of them reports to, as their own page tells every reader of the organisation (D155). Why somebody
         // reports to nobody is not said here: that is the administrator's read (`unit`).
-        const { reporting, heads, listed } = await linesOf(tx, persona.organisationId, people);
+        const { heads, listedHere } = await linesOf(tx, persona.organisationId, people);
         return {
           unitId,
           unitLabel: node.label,
@@ -2028,7 +2033,7 @@ export function organisationUsecases(deps: { store: ProvisionStore }) {
             ...(person.hasPhoto && { hasPhoto: true }),
             ...(person.title && { title: person.title }),
             ...(person.belongs ? {} : { elsewhere: true as const }),
-            managers: listed(reporting(person.id).managers),
+            managers: listedHere(person),
             ...(heads.has(person.id) ? { top: true as const } : {}),
           })),
         };
@@ -2090,7 +2095,7 @@ export function organisationUsecases(deps: { store: ProvisionStore }) {
         const [node] = await tx.unitTree(organisationId, [unitId]),
           people = (await tx.unitPeople([unitId], organisationId))[unitId] ?? [];
         if (!node && !people.length) throw new InputError('Enheten finns inte.');
-        const { named, managers, reporting, heads, listed } = await linesOf(tx, organisationId, people);
+        const { named, managers, reporting, heads, listed, listedHere } = await linesOf(tx, organisationId, people);
         // Who reports to those who lead the unit from elsewhere: each once, under the units they lead, else under the
         // units of the employments that name the leader.
         const here = new Set(people.map(p => p.id)),
@@ -2119,13 +2124,13 @@ export function organisationUsecases(deps: { store: ProvisionStore }) {
         return {
           unitId,
           unitLabel: node?.label ?? (await tx.unitLabels([unitId], organisationId))[unitId] ?? unitId,
-          people: people.sort(byName).map(({ belongs, ...p }) => {
+          people: people.sort(byName).map(({ belongs, managerIds, ...p }) => {
             const line = reporting(p.id);
             return {
               ...p,
               // D149: someone who leads the unit and is employed on another is its manager, not one of its people.
               ...(belongs ? {} : { elsewhere: true as const }),
-              managers: listed(line.managers),
+              managers: listedHere({ id: p.id, managerIds }),
               ...(line.round.length ? { circle: listed(line.round) } : {}),
               // A deactivated person reports to nobody anyway: the gap is said of those who work here.
               ...(p.enabled && line.gap ? { gap: line.gap } : {}),

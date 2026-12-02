@@ -6,10 +6,12 @@ import { UNIT_KEY } from '@clew/contracts/scim-group-key';
 import type { Employment } from '@clew/contracts';
 import {
   ERASED,
-  titleLabelOf,
+  managersNamedOnUnit,
+  titleOnUnit,
   unitGroupOf,
   type GroupRecord,
   type ReportingPerson,
+  type UnitJob,
   type UserRecord,
   type UserSearch,
 } from '../domain';
@@ -103,11 +105,18 @@ const employmentsOf = sql<Employment[]>`coalesce((
   from auth_employment job
   where job.person_id = auth_person.id
 ), '[]'::jsonb)`;
-/** Organisation cards only need the title from each employment, in the directory's order. */
-const employmentTitles = sql`coalesce((
-  select jsonb_agg(jsonb_build_object('title', job.title) order by job.position)
+/**
+ * A unit's list reads where each employment is, what it is called and whom it names, in the directory's order: a person
+ * on two units has the title and the manager of the employment on each (`titleOnUnit`, `managersNamedOnUnit`).
+ */
+const unitJobs = sql`coalesce((
+  select jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+      'unitId', job.unit_id,
+      'title', job.title,
+      'managerId', job.manager_id
+    )) order by job.position)
   from auth_employment job
-  where job.person_id = person.id and job.title is not null
+  where job.person_id = person.id
 ), '[]'::jsonb)`;
 /** Replaces the person's employments with the list as sent, in its order. */
 const writeEmployments = async (tx: Transaction, personId: string, list: readonly Employment[]) => {
@@ -1006,10 +1015,10 @@ export function postgresProvisionStore(options: ProvisionStoreOptions = {}): Pro
         enabled: boolean;
         hasPhoto: boolean;
         title: string | null;
-        employments: Array<Pick<Employment, 'title'>>;
+        employments: UnitJob[];
       }>(sql`
         select held.unit_id as "unitId", person.id, person.name, person.user_name as "userName", person.email,
-          ${personRowHasPhoto} as "hasPhoto", person.title, ${employmentTitles} as employments,
+          ${personRowHasPhoto} as "hasPhoto", person.title, ${unitJobs} as employments,
           case when bool_or(held.leads) then 'manager' else 'employee' end as role,
           bool_or(not held.leads) as belongs, person.enabled
         from (${heldUnits}) held
@@ -1020,8 +1029,14 @@ export function postgresProvisionStore(options: ProvisionStoreOptions = {}): Pro
         order by person.id`);
       const byUnit: Awaited<ReturnType<ProvisionTx['unitPeople']>> = {};
       for (const { unitId, hasPhoto, title: coreTitle, employments, ...person } of rows) {
-        const title = titleLabelOf({ title: coreTitle, employments });
-        (byUnit[unitId] ??= []).push({ ...person, ...(hasPhoto && { hasPhoto }), ...(title && { title }) });
+        const title = titleOnUnit({ title: coreTitle, employments }, unitId),
+          managerIds = managersNamedOnUnit(employments, unitId);
+        (byUnit[unitId] ??= []).push({
+          ...person,
+          ...(hasPhoto && { hasPhoto }),
+          ...(title && { title }),
+          ...(managerIds.length > 0 && { managerIds }),
+        });
       }
       return byUnit;
     },
@@ -1086,12 +1101,12 @@ export function postgresProvisionStore(options: ProvisionStoreOptions = {}): Pro
         belongs: boolean;
         homeUnitId: string | null;
         title: string | null;
-        employments: Array<Pick<Employment, 'title'>> | null;
+        employments: UnitJob[] | null;
       }>(sql`
           select person.id as "personId", person.name, person.enabled, held.unit_id as "unitId",
             (select g.unit_id from auth_access_grant g where g.person_id = person.id) as "homeUnitId",
             ${personRowHasPhoto} as "hasPhoto",
-            person.title, case when person.enabled and bool_or(held.leads) then ${employmentTitles} end as employments,
+            person.title, case when person.enabled and bool_or(held.leads) then ${unitJobs} end as employments,
             case when held.unit_id is null then null when bool_or(held.leads) then 'manager' else 'employee' end as role,
             coalesce(bool_or(not held.leads), false) as belongs
           from auth_person person
@@ -1100,7 +1115,9 @@ export function postgresProvisionStore(options: ProvisionStoreOptions = {}): Pro
           group by person.id, held.unit_id
           order by person.id, held.unit_id`);
       return rows.map(({ hasPhoto, title: coreTitle, employments, ...row }) => {
-        const title = employments && titleLabelOf({ title: coreTitle, employments });
+        // A leader's title on the unit's card is that of their employment there, where they have one.
+        const title =
+          employments && row.unitId !== null ? titleOnUnit({ title: coreTitle, employments }, row.unitId) : null;
         return { ...row, ...(hasPhoto && { hasPhoto }), ...(title && { title }) };
       });
     },
