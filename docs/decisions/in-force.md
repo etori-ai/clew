@@ -4,7 +4,7 @@
 
 Which decisions bind work today, one line each. This page is drawn from the first word of every record's status; the [full index](README.md) lists every record with its complete status, and each record holds the reasoning.
 
-**161 in force**: 99 accepted and 62 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 6 no longer in force.
+**162 in force**: 99 accepted and 63 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 6 no longer in force.
 
 In force does not mean built: [implementation status](../reference/status.md) says what works. "Read with" names the later decisions that a record's status says refine, amend or replace part of it.
 
@@ -190,6 +190,7 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D152 · An administrator may move a view of the menu to the row under the header](D152-an-administrator-may-move-a-view-of-the-menu-to-the-row-under-the-header.md) | 2026-11-30 | provisional |  |
 | [D156 · A view's choice may take its options from the answer, and a record may have one](D156-a-views-choice-may-take-its-options-from-the-answer-and-a-record-may-have-one.md) | 2026-11-30 | provisional |  |
 | [D157 · A source's key figure may lead to the read that lists what it counts](D157-a-sources-key-figure-may-lead-to-the-read-that-lists-what-it-counts.md) | 2026-11-30 | provisional |  |
+| [D162 · The unit tree has a canvas beside its cards, and React Flow draws its surface](D162-the-unit-tree-has-a-canvas-beside-its-cards-and-react-flow-draws-its-surface.md) | 2026-12-02 | provisional |  |
 
 ## Assistant
 

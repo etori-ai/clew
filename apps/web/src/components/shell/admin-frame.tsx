@@ -141,6 +141,7 @@ export function AdminFrame({
   action,
   thing,
   label,
+  fill = false,
   children,
 }: {
   section: AdminSection;
@@ -154,6 +155,8 @@ export function AdminFrame({
   thing?: AdminThing | undefined;
   /** What the content is named while it scrolls: the page's title. */
   label: string;
+  /** The content fills the column and is its own frame (`PageFrame`'s `bleed`). */
+  fill?: boolean;
   children: ReactNode;
 }) {
   const mobile = useMediaQuery(mobileQuery);
@@ -194,6 +197,7 @@ export function AdminFrame({
       // wherever it scrolls under a pinned head it is a tab stop of its own (2.1.1). The section scrolls as one page
       // (D130 item 8 as amended 2026-11-21), so that is only when the frame is told to pin.
       scrollTabStop
+      bleed={fill}
       start={mobile ? undefined : <SectionsPanel current={section} />}
     >
       {children}

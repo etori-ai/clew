@@ -29,7 +29,8 @@ gone through against the prototype.
 | What | Where | Why it is not here |
 |---|---|---|
 | The theme, and every value it adds to an Astryx component | `../theme.ts`, typed in `../theme-variants.ts` | A look, not a component. `theme-variants.ts` is the only file that augments an Astryx module |
-| The calendar family | `../calendar.tsx`, `../calendar-embeds.tsx`, `../week-agenda.tsx`, `../calendar-theme.css` | The one sanctioned second library (FullCalendar, D27), kept in its own files |
+| The calendar family | `../calendar.tsx`, `../calendar-embeds.tsx`, `../week-agenda.tsx`, `../calendar-theme.css` | A sanctioned second library (FullCalendar, D27), kept in its own files |
+| The tree canvas | `../tree-canvas.tsx`, `../tree-layout.ts`, `../tree-canvas-theme.css` | The other sanctioned second library (React Flow, D162): the surface, its lines and its overview. What stands on it is Astryx, and the layout is Clew's own pure function |
 | The document reader | `../document.tsx`, `../document.css` | Draws PDF pages and office files with their own libraries |
 | The shared header | `packages/site-header` | A package of its own: the intranet embeds it without the web app |
 | The shell, the page frame, the navigation, the floating "Fråga AI" | `apps/web/src/components/shell` | They read the session, the address and queries |
@@ -43,6 +44,7 @@ Each is an exception a decision records. A new one needs its own line in a decis
 | One inline `style` that places the floating button in the window's corner | `apps/web/src/components/shell/assistant-corner.tsx` | D130, Astryx gaps |
 | The installation's logo as a native `img` with its measure | `apps/web/src/components/shell/shell.tsx`, `packages/site-header/src/site-header.tsx` | D37, D38, D39 |
 | The calendar's stylesheet, in Astryx tokens only | `../calendar-theme.css` | D27 |
+| The tree canvas's stylesheet, in Astryx tokens only | `../tree-canvas-theme.css` | D162 |
 | The document reader's stylesheet and class names | `../document.css`, `../document.tsx` | D79 |
 | Page basics: the root's height and the body's ground | `../styles.css` | D31 |
 

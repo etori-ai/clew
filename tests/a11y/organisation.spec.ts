@@ -19,6 +19,21 @@ const reportingView = '/admin/organisation';
 /** The unit tree, the page's second view, and a unit opened in it. */
 const overview = reportingView + '?view=units';
 const unitUrl = (id: string) => overview + '&unit=' + id;
+/** The unit tree as one surface, the page's third view where the window has the room for it (D162). */
+const canvasView = reportingView + '?view=canvas';
+/** A unit's card on the surface: a group named by the unit, the unit it is under and what the card says. */
+const card = (page: Page, unit: string) => page.getByRole('group', { name: new RegExp('^' + unit + '[.,]') });
+const shownUnits = (page: Page) => page.getByRole('status').filter({ hasText: 'visas' });
+/** Whether the control with the keyboard focus is wholly inside the surface, and null where it is not on it at all. */
+const focusOnSurface = (page: Page) =>
+  page.evaluate(() => {
+    const active = document.activeElement;
+    const surface = active?.closest('[role="application"]');
+    if (!active || !surface) return null;
+    const a = active.getBoundingClientRect();
+    const s = surface.getBoundingClientRect();
+    return a.left >= s.left && a.right <= s.right && a.top >= s.top && a.bottom <= s.bottom;
+  });
 const h1 = (page: Page, name: string) => page.getByRole('heading', { name, exact: true, level: 1 });
 const region = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
 const members = (page: Page, unit: string) => page.getByRole('list', { name: 'Medarbetare · ' + unit });
@@ -800,6 +815,208 @@ test.describe('organisation', () => {
     expect(await reflowProblems(page)).toEqual([]);
     await group.getByRole('link', { name: 'Bergsåkers skola' }).first().click();
     await expect(members(page, 'Bergsåkers skola')).toBeVisible();
+    expect(await reflowProblems(page)).toEqual([]);
+  });
+
+  test('the canvas draws the company from the left, starts at the reader’s unit and shows all of a unit’s units or none (D162)', async ({
+    page,
+  }) => {
+    await page.setViewportSize(desktop);
+    await open(page, canvasView);
+    await expect(h1(page, 'Organisation')).toBeVisible();
+    await expect(page.getByText('8 enheter', { exact: true })).toBeVisible();
+    const views = page.getByRole('radiogroup', { name: 'Organisationsvy' });
+    await expect(views.getByRole('radio')).toHaveText(['Rapportering', 'Enhetsträd', 'Karta']);
+    await expect(views.getByRole('radio', { name: 'Karta' })).toBeChecked();
+    const surface = page.getByRole('application', { name: 'Karta över Kommunen' });
+    await expect(surface).toBeVisible();
+    // The surface is the page's frame, as Kalender's grid is: it takes the height the window has left, beside the
+    // administration's sections too, and the page does not scroll.
+    const frame = await surface.evaluate(node => {
+      const box = node.getBoundingClientRect();
+      return {
+        height: box.height,
+        inWindow: box.bottom <= innerHeight,
+        pageScrolls: document.documentElement.scrollHeight > innerHeight,
+      };
+    });
+    expect(frame.height).toBeGreaterThan(300);
+    expect(frame).toMatchObject({ inWindow: true, pageScrolls: false });
+
+    // The way down to the reader's own unit is open, and every unit beside the way stands with it: nothing is left out.
+    await expect(shownUnits(page)).toHaveText('6 av 8 enheter visas');
+    await expect(card(page, 'Kommunen')).toHaveAccessibleName('Kommunen. Chef: Yusuf Lundgren. 1 person på enheten');
+    await expect(card(page, 'Vård och omsorg')).toHaveAccessibleName(
+      'Vård och omsorg, under Kommunen. Chef: Amir Sjöberg. 1 person på enheten',
+    );
+    const school = card(page, 'Bergsåkers skola');
+    await expect(school).toHaveAccessibleName(
+      'Bergsåkers skola, under Grundskola. Chefer: Hillevi Berg, Karin Åberg. 3 personer på enheten',
+    );
+    await expect(school.getByText('Din enhet', { exact: true })).toBeVisible();
+    await expect(school.getByText('Chefer', { exact: true })).toBeVisible();
+    await expect(card(page, 'Hagaskolan').getByText('Ingen chef', { exact: true })).toBeVisible();
+    await expect(card(page, 'Hemtjänst')).toHaveCount(0);
+    // A unit's name leads to its page in the unit tree.
+    await expect(card(page, 'Grundskola').getByRole('link', { name: 'Grundskola', exact: true })).toHaveAttribute(
+      'href',
+      unitUrl('unit-grundskola'),
+    );
+
+    // A card's button says how many units it has and draws every one; the focus stays on it.
+    const care = card(page, 'Vård och omsorg');
+    await care.getByRole('button', { name: 'Visa 1 underenhet', exact: true }).press('Enter');
+    await expect(care.getByRole('button', { name: 'Dölj 1 underenhet', exact: true })).toBeFocused();
+    await expect(shownUnits(page)).toHaveText('7 av 8 enheter visas');
+    // A unit that only holds other units names its branch, and is not said to lack a manager.
+    const homeCare = card(page, 'Hemtjänst');
+    await expect(homeCare).toHaveAccessibleName('Hemtjänst, under Vård och omsorg. 4 personer i hela grenen');
+    await expect(homeCare).not.toContainText('Ingen chef');
+    await expect(homeCare).not.toContainText('0 personer');
+    await care.getByRole('button', { name: 'Dölj 1 underenhet', exact: true }).press('Enter');
+    await expect(homeCare).toHaveCount(0);
+    await expect(shownUnits(page)).toHaveText('6 av 8 enheter visas');
+
+    const all = page.getByRole('button', { name: 'Visa alla enheter', exact: true });
+    const fold = page.getByRole('button', { name: 'Fäll ihop alla', exact: true });
+    await all.press('Enter');
+    await expect(shownUnits(page)).toHaveText('8 av 8 enheter visas');
+    await expect(all).toBeDisabled();
+    await expect(all).toBeFocused();
+    await expect(card(page, 'Hemtjänst Centrum')).toHaveAccessibleName(
+      'Hemtjänst Centrum, under Hemtjänst. Chef: Sara Pettersson. 4 personer på enheten',
+    );
+    await expectNoAxeViolations(page);
+
+    // Every card's link and button is reached with Tab, in reading order, and the surface follows the focus: the
+    // whole company is wider than the window, and no stop is left outside what is seen (2.4.11).
+    await fold.focus();
+    const stops: string[] = [];
+    for (let stop = 0; stop < 13; stop++) {
+      await page.keyboard.press('Tab');
+      await expect.poll(() => focusOnSurface(page)).toBe(true);
+      stops.push(await page.evaluate(() => document.activeElement?.textContent ?? ''));
+    }
+    expect(stops).toEqual([
+      'Kommunen',
+      'Dölj 2 underenheter',
+      'Barn och utbildning',
+      'Dölj 1 underenhet',
+      'Grundskola',
+      'Dölj 2 underenheter',
+      'Bergsåkers skola',
+      'Hagaskolan',
+      'Vård och omsorg',
+      'Dölj 1 underenhet',
+      'Hemtjänst',
+      'Dölj 1 underenhet',
+      'Hemtjänst Centrum',
+    ]);
+    // The surface's own buttons come after the cards.
+    await page.keyboard.press('Tab');
+    await expect(surface.getByRole('button', { name: 'Zooma in', exact: true })).toBeFocused();
+
+    await fold.press('Enter');
+    await expect(shownUnits(page)).toHaveText('3 av 8 enheter visas');
+    await expect(fold).toBeDisabled();
+    await expect(card(page, 'Grundskola')).toHaveCount(0);
+  });
+
+  test('the canvas goes to a unit asked for by name, moves the focus to its card and keeps the unit between the views', async ({
+    page,
+  }) => {
+    await page.setViewportSize(desktop);
+    await open(page, canvasView);
+    await expect(shownUnits(page)).toHaveText('6 av 8 enheter visas');
+    const go = page.getByRole('combobox', { name: 'Gå till enhet' });
+    await go.fill('Hemtjänst C');
+    await page.getByRole('option', { name: /Hemtjänst Centrum/ }).click();
+    await expect(page).toHaveURL(canvasView + '&unit=unit-omsorg-centrum');
+    // The page is the same one: the surface has moved, and the way down to the unit is open.
+    await expect(h1(page, 'Organisation')).toBeVisible();
+    await expect(shownUnits(page)).toHaveText('8 av 8 enheter visas');
+    const chosen = card(page, 'Hemtjänst Centrum');
+    await expect(chosen.getByRole('link', { name: 'Hemtjänst Centrum', exact: true })).toBeFocused();
+    await expect.poll(() => focusOnSurface(page)).toBe(true);
+    await expect(chosen.getByText('Vald', { exact: true })).toBeVisible();
+    await expect(card(page, 'Bergsåkers skola').getByText('Din enhet', { exact: true })).toBeVisible();
+    await expectNoAxeViolations(page);
+
+    // The unit tree opens the same unit's page, and the canvas stands at it again.
+    const views = page.getByRole('radiogroup', { name: 'Organisationsvy' });
+    await views.getByRole('radio', { name: 'Karta' }).focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(page).toHaveURL(unitUrl('unit-omsorg-centrum'));
+    await expect(h1(page, 'Hemtjänst Centrum')).toBeVisible();
+    await page.keyboard.press('ArrowRight');
+    await expect(page).toHaveURL(canvasView + '&unit=unit-omsorg-centrum');
+    await expect(card(page, 'Hemtjänst Centrum').getByText('Vald', { exact: true })).toBeVisible();
+
+    // A unit that is not in the organisation is said to be gone, and the surface starts at the reader's own.
+    await open(page, canvasView + '&unit=unit-nedlagd');
+    await expect(page.getByText('Enheten finns inte i organisationen.', { exact: true })).toBeVisible();
+    await expect(card(page, 'Bergsåkers skola').getByText('Din enhet', { exact: true })).toBeVisible();
+  });
+
+  test('every reader has the canvas, and another company is another surface with the focus kept on the picker', async ({
+    page,
+    api,
+  }) => {
+    api.admin = false;
+    await page.setViewportSize(desktop);
+    await open(page, '/organisation?view=canvas');
+    await expect(page.getByRole('application', { name: 'Karta över Kommunen' })).toBeVisible();
+    await expect(card(page, 'Bergsåkers skola').getByText('Din enhet', { exact: true })).toBeVisible();
+    await expect(card(page, 'Grundskola').getByRole('link', { name: 'Grundskola', exact: true })).toHaveAttribute(
+      'href',
+      '/organisation?view=units&unit=unit-grundskola',
+    );
+    await expectNoAxeViolations(page);
+
+    const company = page.getByRole('combobox', { name: 'Företag' });
+    await company.press('Enter');
+    await page.getByRole('option', { name: 'Kultur och fritid' }).click();
+    await expect(page).toHaveURL('/organisation?view=canvas&company=unit-kultur');
+    await expect(company).toBeFocused();
+    await expect(page.getByRole('application', { name: 'Karta över Kultur och fritid' })).toBeVisible();
+    await expect(shownUnits(page)).toHaveText('2 av 2 enheter visas');
+    await expect(card(page, 'Arkivet')).toBeVisible();
+    await expect(card(page, 'Kommunen')).toHaveCount(0);
+  });
+
+  test('a reader whose own unit is in no company chooses one for the canvas', async ({ page, api }) => {
+    api.admin = false;
+    api.organisation.units = api.organisation.units.filter(unit => unit.unitId !== 'unit-skola');
+    await page.setViewportSize(desktop);
+    await open(page, '/organisation?view=canvas');
+    await expect(page.getByRole('heading', { name: 'Välj företag för att visa kartan' })).toBeVisible();
+    await expect(page.getByRole('application')).toHaveCount(0);
+    await expectNoAxeViolations(page);
+    const company = page.getByRole('combobox', { name: 'Företag' });
+    await company.press('Enter');
+    await page.getByRole('option', { name: 'Kommunen' }).click();
+    await expect(company).toBeFocused();
+    await expect(page.getByRole('application', { name: 'Karta över Kommunen' })).toBeVisible();
+    // No unit is the reader's own here: the company stands with the units directly under it.
+    await expect(shownUnits(page)).toHaveText('3 av 7 enheter visas');
+  });
+
+  test('on a phone the canvas is not offered and its address draws the unit tree’s cards', async ({ page }) => {
+    await page.setViewportSize(phone);
+    await open(page, canvasView);
+    const views = page.getByRole('radiogroup', { name: 'Organisationsvy' });
+    await expect(views.getByRole('radio')).toHaveText(['Rapportering', 'Enhetsträd']);
+    await expect(views.getByRole('radio', { name: 'Enhetsträd' })).toBeChecked();
+    await expect(page.getByRole('application')).toHaveCount(0);
+    await expect(
+      region(page, 'Organisationsschema').getByRole('link', { name: 'Kommunen', exact: true }),
+    ).toBeVisible();
+    expect(await reflowProblems(page)).toEqual([]);
+    await expectNoAxeViolations(page);
+    // A unit in the address is that unit's page, as in the unit tree.
+    await page.setViewportSize(narrow);
+    await open(page, canvasView + '&unit=unit-grundskola');
+    await expect(h1(page, 'Grundskola')).toBeVisible();
     expect(await reflowProblems(page)).toEqual([]);
   });
 });

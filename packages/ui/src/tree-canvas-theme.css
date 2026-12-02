@@ -1,0 +1,45 @@
+/*
+  Clew's theme for the tree canvas (D162). React Flow's `base.css` does the structural layout; this file gives the
+  surface its colours and measures, and every value is an Astryx token or a multiple of one: no hex and no px. The
+  colours are the semantic tokens, so dark mode follows the theme. What stands on the surface (the cards, the buttons)
+  is Astryx components and is styled by nothing here.
+*/
+
+.clew-tree-canvas {
+  --xy-background-color: var(--color-background-muted);
+  --xy-background-pattern-dots-color: var(--color-border-emphasized);
+  --xy-edge-stroke: var(--color-border-emphasized);
+  --xy-edge-stroke-selected: var(--color-border-emphasized);
+  --xy-node-color: var(--color-text-primary);
+  --xy-minimap-background-color: var(--color-background-surface);
+  --xy-minimap-mask-background-color: color-mix(in srgb, var(--color-background-muted) 70%, transparent);
+  --xy-minimap-node-background-color: var(--color-border-emphasized);
+  --xy-attribution-background-color: var(--color-background-surface);
+  font-family: var(--font-family-body);
+  font-size: var(--font-size-base);
+  color: var(--color-text-primary);
+}
+
+/*
+  A line leaves an item and reaches the next at the height of the item's name, so the line to the first item under
+  another is straight. The points the lines hang on are React Flow's and nobody's to press, so they are not drawn.
+*/
+.clew-tree-canvas .react-flow__handle {
+  top: var(--spacing-6);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.clew-tree-canvas .react-flow__minimap {
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-container);
+  overflow: hidden;
+}
+
+.clew-tree-canvas .react-flow__attribution {
+  border-top-left-radius: var(--radius-inner);
+  font-size: var(--font-size-sm);
+}
+.clew-tree-canvas .react-flow__attribution a {
+  color: var(--color-text-secondary);
+}

@@ -1830,6 +1830,15 @@
       "status": "provisional (Max Eriksson, product owner, 2026-12-02, who asked whether an audience ought to count every unit a person is a manager of or answers for, where it counted the unit of their main employment alone; built with unit tests of the rule, of a connector, a model and a job binding under it, a scenario from a directory's push to the audience, and the same rule asked of PostgreSQL; accepted once an administrator on a real installation has set an audience by unit, and a person with a second employment on that unit and a manager of it who is employed elsewhere have both reached what it opens)",
       "date": "2026-12-02",
       "area": "identity, integrations"
+    },
+    {
+      "key": "D162-the-unit-tree-has-a-canvas-beside-its-cards-and-react-flow-draws-its-surface",
+      "number": 162,
+      "path": "docs/decisions/D162-the-unit-tree-has-a-canvas-beside-its-cards-and-react-flow-draws-its-surface.md",
+      "title": "D162 · The unit tree has a canvas beside its cards, and React Flow draws its surface",
+      "status": "provisional (product owner, 2026-12-02, after comparing four drawings of the unit tree on a real directory, masked: the canvas was the one worth having, as an alternative beside today's views, the two kept in parallel until one is retired or both are kept; built with a unit test of the layout and the accessibility suite on the fixture organisation; accepted when people of a real installation have used both drawings, the product owner has said which stays, and a manual pass with a screen reader has been made)",
+      "date": "2026-12-02",
+      "area": "ui"
     }
   ],
   "documents": [
@@ -2861,6 +2870,12 @@
     {
       "path": "docs/decisions/D160-an-audience-that-names-a-unit-reaches-everyone-who-belongs-to-it-or-leads-it.md",
       "title": "D160 · An audience that names a unit reaches everyone who belongs to it or leads it",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D162-the-unit-tree-has-a-canvas-beside-its-cards-and-react-flow-draws-its-surface.md",
+      "title": "D162 · The unit tree has a canvas beside its cards, and React Flow draws its surface",
       "category": "decision-history",
       "headings": []
     },
@@ -5185,6 +5200,16 @@
       "title": "Review of directory-published employee portraits",
       "category": "review-history",
       "headings": []
+    },
+    {
+      "path": "docs/reviews/2026-12-02-organisation-tree-variants.md",
+      "title": "Four drawings of the organisation tree, compared on a real directory",
+      "category": "review-history",
+      "headings": [
+        "The shape a drawing has to hold",
+        "The four",
+        "What was chosen"
+      ]
     },
     {
       "path": "docs/reviews/README.md",

@@ -36,6 +36,7 @@ export function AdminShell({
   thing,
   pending = false,
   name,
+  fill = false,
   children,
 }: {
   user: SessionUser;
@@ -53,6 +54,8 @@ export function AdminShell({
    * own name is known (`ContentSkeleton`'s `name`).
    */
   name?: string;
+  /** The content is the section's own frame and takes the height the window has left (Organisation's surface). */
+  fill?: boolean;
   children: ReactNode;
 }) {
   // Only an administrator reaches this shell: `main.tsx` draws NotAdmin for anyone else.
@@ -68,10 +71,15 @@ export function AdminShell({
         action={action}
         thing={thing}
         label={title ?? own.label}
+        fill={fill}
       >
-        <AsyncContent pending={pending} fallback={<ContentSkeleton heading={false} name={name} />} gap={5}>
-          {children}
-        </AsyncContent>
+        {fill ? (
+          children
+        ) : (
+          <AsyncContent pending={pending} fallback={<ContentSkeleton heading={false} name={name} />} gap={5}>
+            {children}
+          </AsyncContent>
+        )}
       </AdminFrame>
     </Shell>
   );

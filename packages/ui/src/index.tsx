@@ -225,6 +225,7 @@ export { AreaChip, AreaGlyph, AreaLine, AreaMark, SystemSwatch, clewIcon, swatch
 export { hueOf, hueWord, ordinalWord, systemHues, type SystemHue } from './system-hues';
 export { WeekAgenda, type AgendaItem } from './week-agenda';
 export { EventCalendar, type CalendarView } from './calendar';
+export { TreeCanvas, type TreeCanvasItem } from './tree-canvas';
 // The calendar family (D32): the page's grid, the embedded day and list, the date picker, and the one item mapping.
 export { DayStrip, EventList, DatePicker } from './calendar-embeds';
 export { agendaItems, CHOSEN_ID, entryOf, inviteeName, PROPOSAL_MARK } from './agenda-items';
