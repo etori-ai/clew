@@ -1,7 +1,9 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { resolve } from 'node:path';
+import type { EntityRef } from '@clew/contracts';
 import {
   SITE,
+  type MockApi,
   announcements,
   desktop,
   expect,
@@ -31,6 +33,29 @@ import { PRESENCE_LENS, TALK_LENS } from './data';
 const LENS = `/staff?show=${TALK_LENS}`;
 const row = (page: Page, name: string) => page.getByRole('row').filter({ hasText: name });
 const tabs = (page: Page) => page.getByRole('navigation', { name: 'Personal' });
+const pager = (page: Page) => page.getByRole('navigation', { name: 'Sidor med medarbetare' });
+const rows = (within: Page | Locator) => within.locator('tbody tr');
+/** `n` more people of a unit, named by the unit and their number: "Skolperson 07" is `skola-07`, `skola.07` to a source. */
+const more = (unit: string, label: string, n: number): EntityRef[] =>
+  Array.from({ length: n }, (_, i) => {
+    const no = String(i + 1).padStart(2, '0');
+    return {
+      kind: 'person',
+      key: `${unit}-${no}`,
+      sourceKey: `${unit}.${no}`,
+      name: `${label} ${no}`,
+      detail: 'Lärare',
+      id: `${unit}-${no}`,
+    };
+  });
+/**
+ * A register longer than a page (the pages are twenty people unless the reader chooses otherwise): the school with its
+ * five and twenty more, then thirty at Fritids. Fifty-five places are three pages, and the school ends on the second.
+ */
+function crowd(api: MockApi) {
+  api.entityList.groups[0]!.entities.push(...more('skola', 'Skolperson', 20));
+  api.entityList.groups.push({ id: 'unit-fritids', label: 'Fritids', entities: more('fritids', 'Fritidsperson', 30) });
+}
 
 test.describe('Personal', () => {
   for (const [layout, viewport] of [
@@ -120,6 +145,8 @@ test.describe('Personal', () => {
         '/items/samtal-svar?from=%2Fstaff',
       );
       await expect(row(page, 'Johan Byström').getByText('2 försenade', { exact: true })).toBeVisible();
+      // Five people are one page: there is nothing to step through.
+      await expect(pager(page)).toHaveCount(0);
     });
 
     test('a lens is a tab with its own address: Back returns to Medarbetare, and the list is its view, sorted by need', async ({
@@ -301,6 +328,142 @@ test.describe('Personal', () => {
       await expect(fritids).toBeVisible();
     });
 
+    test('a long register comes twenty people at a time across its units: the pager steps through them, a unit continues on the next page, and the page size is chosen', async ({
+      page,
+      api,
+    }) => {
+      crowd(api);
+      await open(page, '/staff');
+      const school = page.getByRole('region', { name: 'Bergsåkers skola', exact: true });
+      const fritids = page.getByRole('region', { name: 'Fritids', exact: true });
+      await expect(page.getByText('2 enheter · 55 medarbetare', { exact: true })).toBeVisible();
+      await expect(rows(page)).toHaveCount(20);
+      // The first page is the school's first twenty. Its card counts everybody on the unit, not the rows drawn.
+      await expect(school.getByText('25 medarbetare', { exact: true })).toBeVisible();
+      await expect(fritids).toHaveCount(0);
+      await expect(pager(page).getByRole('button', { name: 'Gå till sida 1' })).toHaveAttribute('aria-current', 'page');
+      const next = pager(page).getByRole('button', { name: 'Gå till nästa sida' });
+      await next.focus();
+      await page.keyboard.press('Enter');
+      await expect(page).toHaveURL('/staff?page=2');
+      await expect(pager(page).getByRole('button', { name: 'Gå till sida 2' })).toHaveAttribute('aria-current', 'page');
+      // The school continues under its own heading, then the next unit begins: twenty rows in all.
+      await expect(rows(school)).toHaveCount(5);
+      await expect(rows(fritids)).toHaveCount(15);
+      await expect(school.getByText('25 medarbetare', { exact: true })).toBeVisible();
+      await expect(rows(school).first()).toContainText('Skolperson 16');
+      // Each row says where it stands in its unit, not on the page.
+      await expect(school.getByRole('table')).toHaveAttribute('aria-rowcount', '25');
+      await expect(rows(school).first()).toHaveAttribute('aria-rowindex', '21');
+      await expect(fritids.getByRole('table')).toHaveAttribute('aria-rowcount', '30');
+      await expect(rows(fritids).first()).toHaveAttribute('aria-rowindex', '1');
+      // The step is taken at the foot of the list and read from its head: the head is in view, the focus where it was.
+      await expect(page.getByRole('group', { name: 'Medarbetare 55', exact: true })).toBeInViewport();
+      await expect(next).toBeFocused();
+      await expectNoAxeViolations(page);
+      // A person's way back is the page they were listed on.
+      await expect(page.getByRole('link', { name: 'Fritidsperson 01', exact: true })).toHaveAttribute(
+        'href',
+        '/people/fritids-01?from=%2Fstaff%3Fpage%3D2',
+      );
+      // More on a page, by choice: that too is in the address, from the first page, and the tabs keep it.
+      const size = pager(page).getByRole('combobox', { name: 'Objekt per sida' });
+      await size.focus();
+      await page.keyboard.press('Enter');
+      await page.getByRole('option', { name: '50', exact: true }).click();
+      await expect(page).toHaveURL('/staff?size=50');
+      await expect(rows(page)).toHaveCount(50);
+      await expect(rows(school)).toHaveCount(25);
+      await expect(pager(page).getByRole('button', { name: 'Gå till sida 3' })).toHaveCount(0);
+      await expect(tabs(page).getByRole('link', { name: /^Utvecklingssamtal/ })).toHaveAttribute(
+        'href',
+        `${LENS}&size=50`,
+      );
+      // One choice is one step back, though the pager asks for the first page as well.
+      await page.goBack();
+      await expect(page).toHaveURL('/staff?page=2');
+      await expect(rows(page)).toHaveCount(20);
+      // Another unit is another list, from its first page.
+      await page.getByRole('combobox', { name: 'Enhet' }).click();
+      await page.getByRole('option', { name: 'Fritids', exact: true }).click();
+      await expect(page).toHaveURL('/staff?unit=unit-fritids');
+      await expect(rows(fritids)).toHaveCount(20);
+      await expect(pager(page).getByRole('button', { name: 'Gå till sida 2' })).toBeVisible();
+      await expect(pager(page).getByRole('button', { name: 'Gå till sida 3' })).toHaveCount(0);
+      // A page past the end, which an old link may name, shows the last one; an address that means nothing, the first.
+      await open(page, '/staff?page=9');
+      await expect(rows(page)).toHaveCount(15);
+      await expect(pager(page).getByRole('button', { name: 'Gå till sida 3' })).toHaveAttribute('aria-current', 'page');
+      await open(page, '/staff?page=x&size=7');
+      await expect(rows(page)).toHaveCount(20);
+      await expect(pager(page).getByRole('button', { name: 'Gå till sida 1' })).toHaveAttribute('aria-current', 'page');
+    });
+
+    test('the search looks through everybody, never one page, and what it finds starts from the first page', async ({
+      page,
+      api,
+    }) => {
+      // One unit, where the search field stands in the unit's card: forty-five people, three pages.
+      api.entityList.groups[0]!.entities.push(...more('skola', 'Skolperson', 40));
+      await open(page, '/staff?page=3');
+      await expect(page.getByText('Bergsåkers skola · 45 medarbetare', { exact: true })).toBeVisible();
+      await expect(rows(page)).toHaveCount(5);
+      // Karin is on the first page. The words find her from the third, and the address forgets the page, never holds them.
+      await expect(row(page, 'Karin Lindqvist')).toHaveCount(0);
+      const search = page.getByRole('searchbox', { name: 'Sök medarbetare' });
+      await search.pressSequentially('karin');
+      await expect(row(page, 'Karin Lindqvist')).toBeVisible();
+      await expect(rows(page)).toHaveCount(1);
+      await expect(page).toHaveURL('/staff');
+      await expect(search).toBeFocused();
+      // What fits one page has no pager.
+      await expect(pager(page)).toHaveCount(0);
+      // Words that leave more than a page are paged themselves, and a step to the next page keeps them.
+      await search.fill('skolperson');
+      await expect(rows(page)).toHaveCount(20);
+      await expect(pager(page).getByRole('button', { name: 'Gå till sida 3' })).toHaveCount(0);
+      await pager(page).getByRole('button', { name: 'Gå till sida 2' }).click();
+      await expect(page).toHaveURL('/staff?page=2');
+      await expect(search).toHaveValue('skolperson');
+      await expect(rows(page)).toHaveCount(20);
+      await expect(row(page, 'Skolperson 40')).toBeVisible();
+      // New words on a later page are read from the first one.
+      await search.fill('skolperson 0');
+      await expect(page).toHaveURL('/staff');
+      await expect(rows(page)).toHaveCount(13);
+      // Nobody found: the unit's card says so, with nothing to step through.
+      await search.fill('zzz');
+      await expect(page.getByRole('heading', { level: 2, name: 'Ingen medarbetare heter så' })).toBeVisible();
+      await expect(pager(page)).toHaveCount(0);
+      await expectNoAxeViolations(page);
+      await page.getByRole('button', { name: 'Visa alla' }).click();
+      await expect(rows(page)).toHaveCount(20);
+      await expect(pager(page).getByRole('button', { name: 'Gå till sida 3' })).toBeVisible();
+      await expect(search).toBeFocused();
+    });
+
+    test('a lens orders everybody by need before its pages are cut, and a tab opens at its first page', async ({
+      page,
+      api,
+    }) => {
+      crowd(api);
+      // The school's last person in the directory's order has no talk booked: by need they stand beside Karin.
+      api.entityRows[TALK_LENS]!.rows.push({ key: 'skola.20', state: 'Saknas', next: 'Inte bokat', open: 'Inga' });
+      await open(page, LENS);
+      await expect(rows(page)).toHaveCount(20);
+      await expect(rows(page).nth(0)).toContainText('Karin Lindqvist');
+      await expect(rows(page).nth(1)).toContainText('Skolperson 20');
+      // Those the source has no row for come last, so the school's nineteenth is on the next page.
+      await expect(row(page, 'Skolperson 19')).toHaveCount(0);
+      await pager(page).getByRole('button', { name: 'Gå till nästa sida' }).click();
+      await expect(page).toHaveURL(`${LENS}&page=2`);
+      await expect(row(page, 'Skolperson 19')).toBeVisible();
+      await expectNoAxeViolations(page);
+      await tabs(page).getByRole('link', { name: 'Medarbetare', exact: true }).click();
+      await expect(page).toHaveURL('/staff');
+      await expect(pager(page).getByRole('button', { name: 'Gå till sida 1' })).toHaveAttribute('aria-current', 'page');
+    });
+
     test("the row's menu is named for the person and grouped by source, and its talk leads to the person's talk tab", async ({
       page,
       api: _,
@@ -439,6 +602,28 @@ test.describe('Personal', () => {
         '/items/samtal-svar?from=%2Fstaff',
       );
       await expect(johan.getByRole('button', { name: 'Åtgärder för Johan Byström' })).toBeVisible();
+      await expect(pager(page)).toHaveCount(0);
+    });
+
+    test('a long register is stepped through with the compact pager, which says where the list stands', async ({
+      page,
+      api,
+    }) => {
+      crowd(api);
+      await open(page, '/staff');
+      const people = (unit: string) =>
+        page.getByRole('list', { name: unit }).getByRole('link', { name: /person \d\d$/ });
+      await expect(people('Bergsåkers skola')).toHaveCount(15);
+      await expect(page.getByRole('list', { name: 'Fritids' })).toHaveCount(0);
+      // The numbered pages and the page size do not fit the width: the pager says the page in words.
+      await expect(pager(page)).toContainText('Sida 1 av 3');
+      await expect(pager(page).getByRole('combobox', { name: 'Objekt per sida' })).toHaveCount(0);
+      await pager(page).getByRole('button', { name: 'Gå till nästa sida' }).click();
+      await expect(page).toHaveURL('/staff?page=2');
+      await expect(pager(page)).toContainText('Sida 2 av 3');
+      await expect(people('Bergsåkers skola')).toHaveCount(5);
+      await expect(people('Fritids')).toHaveCount(15);
+      await expectNoAxeViolations(page);
     });
   });
 
@@ -453,5 +638,13 @@ test.describe('Personal', () => {
         await expect(page.getByRole('list', { name: 'Bergsåkers skola' })).toBeVisible();
         expect(await reflowProblems(page)).toEqual([]);
       });
+    test('a register with a pager under it reflows at 320 px', async ({ page, api }) => {
+      crowd(api);
+      await page.setViewportSize(narrow);
+      await open(page, '/staff?page=2');
+      await expect(page.getByRole('list', { name: 'Fritids' })).toBeVisible();
+      await expect(pager(page)).toContainText('Sida 2 av 3');
+      expect(await reflowProblems(page)).toEqual([]);
+    });
   });
 });

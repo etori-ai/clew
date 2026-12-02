@@ -238,6 +238,58 @@ export function peopleCount(groups: EntityList['groups']): number {
   return new Set(groups.flatMap(group => group.entities.map(person => person.key))).size;
 }
 
+/** How many people a page of the register draws: twenty unless the reader chooses another of these. */
+export const STAFF_PAGE_SIZES = [20, 50, 100] as const;
+/** The register's page and how many it draws, in its address (D43): the first page of twenty is said by neither. */
+export const STAFF_PAGE = 'page';
+export const STAFF_SIZE = 'size';
+/** What the address asks for. Anything it cannot mean is the first page of twenty: an address never empties the list. */
+export function pageAsked(params: URLSearchParams): { page: number; size: number } {
+  const page = Number(params.get(STAFF_PAGE)),
+    size = Number(params.get(STAFF_SIZE));
+  return {
+    page: Number.isInteger(page) && page > 1 ? page : 1,
+    size: STAFF_PAGE_SIZES.find(n => n === size) ?? STAFF_PAGE_SIZES[0],
+  };
+}
+/** The part of a unit that one page draws: the unit as the register holds it, and its people on this page. */
+export interface PagePart<G> {
+  group: G;
+  people: EntityRef[];
+  /** The place in the unit of the first person drawn, from 1, so a table can say "row 21 of 268". */
+  first: number;
+}
+/**
+ * One page of the register. The units stand in the list's order with their people under them, and a page is `size`
+ * places of that one sequence, so a unit larger than a page continues on the next under the same heading. A person
+ * listed on two units has a place in each, as they have a row in each. A unit with nobody on it is one place: its
+ * card, which says so. The page asked for is brought inside what there is, so a search or a unit that leaves fewer
+ * pages shows its last one and never an empty page. The search and a lens's order are applied before this: a page is
+ * cut from the whole list, never searched by itself.
+ */
+export function pageOf<G extends { entities: EntityRef[] }>(
+  groups: readonly G[],
+  asked: number,
+  size: number,
+): { page: number; pages: number; places: number; parts: Array<PagePart<G>> } {
+  const places = groups.reduce((n, g) => n + Math.max(1, g.entities.length), 0);
+  const pages = Math.max(1, Math.ceil(places / size));
+  const page = Math.min(Math.max(1, asked), pages);
+  const from = (page - 1) * size,
+    to = from + size;
+  const parts: Array<PagePart<G>> = [];
+  let at = 0;
+  for (const group of groups) {
+    const held = Math.max(1, group.entities.length);
+    const start = Math.max(from, at),
+      end = Math.min(to, at + held);
+    if (start < end) parts.push({ group, people: group.entities.slice(start - at, end - at), first: start - at + 1 });
+    at += held;
+    if (at >= to) break;
+  }
+  return { page, pages, places, parts };
+}
+
 /** The line under the title (board Personal): "Bergsåkers skola · 5 medarbetare", or how many units when there are several. */
 export function peopleLine(groups: EntityList['groups']): string {
   const people = peopleCount(groups);

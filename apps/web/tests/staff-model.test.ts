@@ -7,6 +7,8 @@ import {
   lensSummary,
   markText,
   marksFor,
+  pageAsked,
+  pageOf,
   peopleLine,
   rowOf,
   silentOf,
@@ -219,6 +221,88 @@ describe('Personal (D97)', () => {
     expect(
       peopleLine([...list.groups, { id: 'u2', label: 'Fritids', entities: [person('anna'), person('lena')] }]),
     ).toBe('2 enheter\u00a0· 7 medarbetare');
+  });
+});
+
+describe('the pages of the register', () => {
+  /** A unit of `n` people, named by the unit and their place in it. */
+  const unit = (id: string, n: number) => ({
+    id,
+    label: id,
+    entities: Array.from({ length: n }, (_, i) => person(`${id}-${i + 1}`)),
+  });
+  const drawn = (page: ReturnType<typeof pageOf<ReturnType<typeof unit>>>) =>
+    page.parts.map(part => [part.group.id, part.first, part.people.map(p => p.sourceKey)] as const);
+  const range = (id: string, from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, i) => `${id}-${from + i}`);
+
+  test('the address asks for a page and a size, and anything it cannot mean is the first page of twenty', () => {
+    const asked = (query: string) => pageAsked(new URLSearchParams(query));
+    expect(asked('')).toEqual({ page: 1, size: 20 });
+    expect(asked('page=3&size=50')).toEqual({ page: 3, size: 50 });
+    expect(asked('size=100&unit=u1')).toEqual({ page: 1, size: 100 });
+    for (const page of ['0', '-2', '1.5', 'abc', '']) expect(asked(`page=${page}`).page).toBe(1);
+    for (const size of ['7', '0', '21', 'all', '']) expect(asked(`size=${size}`).size).toBe(20);
+  });
+  test('a page is twenty places of the one list, and a unit larger than a page continues on the next', () => {
+    const groups = [unit('a', 25), unit('b', 30)];
+    const first = pageOf(groups, 1, 20);
+    expect({ page: first.page, pages: first.pages, places: first.places }).toEqual({ page: 1, pages: 3, places: 55 });
+    expect(drawn(first)).toEqual([['a', 1, range('a', 1, 20)]]);
+    // The rest of the first unit, then the next unit under its own heading, each saying where its rows stand in it.
+    expect(drawn(pageOf(groups, 2, 20))).toEqual([
+      ['a', 21, range('a', 21, 25)],
+      ['b', 1, range('b', 1, 15)],
+    ]);
+    expect(drawn(pageOf(groups, 3, 20))).toEqual([['b', 16, range('b', 16, 30)]]);
+    // The unit a part belongs to is the unit as the register holds it, so its card still counts everybody on it.
+    expect(pageOf(groups, 3, 20).parts[0]!.group.entities).toHaveLength(30);
+    // A larger page draws both units whole.
+    expect(drawn(pageOf(groups, 1, 100))).toEqual([
+      ['a', 1, range('a', 1, 25)],
+      ['b', 1, range('b', 1, 30)],
+    ]);
+  });
+  test('a list that fits a page is one page, drawn as it is', () => {
+    const groups = [unit('a', 3), unit('b', 2)];
+    const page = pageOf(groups, 1, 20);
+    expect({ page: page.page, pages: page.pages, places: page.places }).toEqual({ page: 1, pages: 1, places: 5 });
+    expect(page.parts.map(part => part.people)).toEqual(groups.map(g => g.entities));
+    expect(pageOf([], 1, 20)).toEqual({ page: 1, pages: 1, places: 0, parts: [] });
+  });
+  test('a page that is not there is the nearest one that is, never an empty page', () => {
+    const groups = [unit('a', 45)];
+    expect(pageOf(groups, 9, 20).page).toBe(3);
+    expect(drawn(pageOf(groups, 9, 20))).toEqual([['a', 41, range('a', 41, 45)]]);
+    expect(pageOf(groups, 0, 20).page).toBe(1);
+    // A search that leaves three people is read from its one page, whatever page the address still names.
+    expect(drawn(pageOf([unit('a', 3)], 3, 20))).toEqual([['a', 1, range('a', 1, 3)]]);
+  });
+  test('a unit with nobody on it is one place, so its card is drawn once, where the unit stands', () => {
+    const groups = [unit('a', 2), unit('empty', 0), unit('b', 2)];
+    expect(pageOf(groups, 1, 2).places).toBe(5);
+    expect(drawn(pageOf(groups, 1, 2))).toEqual([['a', 1, ['a-1', 'a-2']]]);
+    expect(drawn(pageOf(groups, 2, 2))).toEqual([
+      ['empty', 1, []],
+      ['b', 1, ['b-1']],
+    ]);
+    expect(drawn(pageOf(groups, 3, 2))).toEqual([['b', 2, ['b-2']]]);
+  });
+  test('a person listed on two units has a place in each, as they have a row in each', () => {
+    const groups = [
+      { id: 'a', label: 'a', entities: [person('anna')] },
+      { id: 'b', label: 'b', entities: [person('anna'), person('lena')] },
+    ];
+    expect(pageOf(groups, 1, 20).places).toBe(3);
+    expect(drawn(pageOf(groups, 2, 2))).toEqual([['b', 2, ['lena']]]);
+  });
+  test('a lens orders the whole unit before its pages are cut, so the first page holds who needs the reader most', () => {
+    // In the directory's order Karin is fourth; her missing talk puts her first under the lens, on the first page.
+    const byneed = [
+      { id: 'unit-skola', label: 'Bergsåkers skola', entities: byNeed(people, lens, answerOf(rows, false)) },
+    ];
+    expect(drawn(pageOf(byneed, 1, 2))).toEqual([['unit-skola', 1, ['karin', 'erik']]]);
+    expect(drawn(pageOf(byneed, 3, 2))).toEqual([['unit-skola', 5, ['maria', 'omar']]]);
   });
 });
 

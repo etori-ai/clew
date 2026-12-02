@@ -45,16 +45,19 @@ import { lensesOpening, type PeopleReads } from '../view-address';
 import { useHeldRelations } from '../capabilities';
 import { groupFields, present, rowGroups, type FieldGroup } from '../view-fields';
 import {
-  byNeed,
   cardLinkTexts,
   columnValue,
   type lensSummary,
   marksFor,
+  pageAsked,
   peopleLine,
   rowOf,
   silentText,
+  STAFF_PAGE_SIZES,
+  STAFF_SIZE,
   viewFields,
   type Answer,
+  type PagePart,
   type Row,
   type Silent,
 } from './staff-model';
@@ -219,11 +222,20 @@ interface TableRow extends Record<string, unknown> {
   entity: EntityRef;
 }
 type Group = EntityList['groups'][number];
+/** The part of a unit a page draws (`pageOf`): the unit, its people on this page and the first one's place in it. */
+type Part = PagePart<Group>;
+/**
+ * A table that draws a part of its unit says where its rows stand in the whole of it, so a screen reader reads "row 21
+ * of 268" (Astryx's `rowIndexStart` and `rowCount`). A unit drawn whole needs neither.
+ */
+const partRows = ({ group, people, first }: Part) =>
+  people.length < group.entities.length ? { rowIndexStart: first, rowCount: group.entities.length } : {};
 /**
  * A unit's people (D130 item 16), as the startsidan prototype draws its register: one card with its heading inside,
  * "Medarbetare" and how many, what searches it under the heading (`tools`), and the table inside the card's inset, so
  * its first column stands under the heading (measured in the prototype: the table starts where the heading does).
- * With several units each is such a card under its own name. A unit with nobody else on it says so.
+ * With several units each is such a card under its own name. A unit with nobody else on it says so. The count is the
+ * unit's, also on a page that draws a part of it (`pageOf`).
  */
 function UnitCard({
   group,
@@ -388,10 +400,10 @@ const menuColumn = (ctx: Context, lens?: EntitySource) => ({
 /**
  * A unit on "Medarbetare" (artboard A2, board Personal): Namn, one column per field an administrator chose, each from its
  * source, "Just nu" and the row's menu. `narrow` (on a phone, and where the table does not fit) the same people as rows:
- * the name, the columns' words and the marks, the menu.
+ * the name, the columns' words and the marks, the menu. It draws the people of the page (`part.people`).
  */
 export function AllUnit({
-  group,
+  part,
   single,
   ctx,
   narrow,
@@ -399,7 +411,7 @@ export function AllUnit({
   tools,
   empty,
 }: {
-  group: Group;
+  part: Part;
   single: boolean;
   ctx: Context;
   narrow: boolean;
@@ -409,11 +421,12 @@ export function AllUnit({
   empty?: ReactNode;
 }) {
   const location = useLocation();
+  const { group, people } = part;
   return (
     <UnitCard group={group} single={single} tools={tools} empty={empty}>
       {narrow ? (
         <List aria-label={group.label} hasDividers animatedLayout={animatedLayout}>
-          {group.entities.map(e => {
+          {people.map(e => {
             const values = ctx.list.columns
               .map(c => ({ c, value: columnValue(c, ctx.answers, e.sourceKey) }))
               .filter(({ value }) => present(value));
@@ -440,8 +453,9 @@ export function AllUnit({
         </List>
       ) : (
         <Table<TableRow>
-          data={group.entities.map(entity => ({ id: entity.key, entity }))}
+          data={people.map(entity => ({ id: entity.key, entity }))}
           idKey="id"
+          {...partRows(part)}
           columns={[
             personColumn(ctx, group.label),
             ...ctx.list.columns.map(c => ({
@@ -488,27 +502,28 @@ function LensCell({ group, row }: { group: FieldGroup; row: Row }) {
 /**
  * A unit under a lens (artboard B, a tab of the register since D126): Namn, one column per cell of the lens's view (a
  * field and what it puts beside it, the compact one left out, D97), and the row's menu; the people sorted by need, those
- * the source has no row for last with nothing in its columns. `narrow` (on a phone, and where the table does not fit)
- * the same rows with the badges and the words under the name.
+ * the source has no row for last with nothing in its columns. The page sorts the unit before it cuts its pages
+ * (`byNeed`, then `pageOf`), so `part.people` are already in that order. `narrow` (on a phone, and where the table does
+ * not fit) the same rows with the badges and the words under the name.
  */
 export function LensUnit({
-  group,
+  part,
   single,
   lens,
   ctx,
   narrow,
   animatedLayout,
 }: {
-  group: Group;
+  part: Part;
   single: boolean;
   lens: EntitySource;
   ctx: Context;
   narrow: boolean;
   animatedLayout: AnimatedLayout;
 }) {
+  const { group, people } = part;
   const answer = ctx.answers.get(lens.capability);
   const groups = rowGroups(viewFields(lens.view));
-  const people = byNeed(group.entities, lens, answer);
   return (
     <UnitCard group={group} single={single}>
       {narrow ? (
@@ -535,6 +550,7 @@ export function LensUnit({
         <Table<TableRow>
           data={people.map(entity => ({ id: entity.key, entity }))}
           idKey="id"
+          {...partRows(part)}
           columns={[
             personColumn(ctx, group.label, lens.capability),
             ...groups.map(g => ({
@@ -600,13 +616,17 @@ export function LensBadge({ summary }: { summary: ReturnType<typeof lensSummary>
 export const ALL_TAB = 'all';
 export const COMPETENCE_TAB = 'competence';
 export const BOARDING_TAB = 'boarding';
-/** Personal's address at a tab: "Medarbetare" without `show`, a lens with its capability as `show` (D43). */
+/**
+ * Personal's address at a tab: "Medarbetare" without `show`, a lens with its capability as `show` (D43). A tab opens at
+ * its first page and keeps how many the reader chose to see on one (`size`), which is theirs across the register's tabs.
+ */
 export const SHOW = 'show';
 export const STAFF_UNIT = 'unit';
-export function lensHref(capability: string | null, unitId?: string) {
+export function lensHref(capability: string | null, unitId?: string, size?: number) {
   const search = new URLSearchParams();
   if (capability) search.set(SHOW, capability);
   if (unitId) search.set(STAFF_UNIT, unitId);
+  if (size && size !== STAFF_PAGE_SIZES[0]) search.set(STAFF_SIZE, String(size));
   return search.size ? `/staff?${search}` : '/staff';
 }
 /** The register's heading, which takes the focus back where nothing else on the page can (D83 rule 7). */
@@ -664,6 +684,7 @@ export function PersonalFrame({
   const short = useMediaQuery(shortQuery);
   const manager = user.role === 'manager';
   const nav = useNav({ current: { surface: 'staff' }, admin, manager });
+  const { size } = pageAsked(new URLSearchParams(useLocation().search));
   const list = useQuery({ ...entityListQuery('person'), enabled: manager }).data;
   const systems = useQuery(areasQuery).data?.systems;
   // A place whose system the person cannot see is not drawn (D23); until `/api/areas` answers, the tab is drawn.
@@ -697,14 +718,16 @@ export function PersonalFrame({
             }}
             tabRef={current}
             tabs={[
-              ...(manager ? [{ value: ALL_TAB, label: 'Medarbetare', href: lensHref(null, selectedUnit?.id) }] : []),
+              ...(manager
+                ? [{ value: ALL_TAB, label: 'Medarbetare', href: lensHref(null, selectedUnit?.id, size) }]
+                : []),
               ...(manager
                 ? (list?.lenses ?? []).map(l => {
                     const badge = badges?.get(l.capability);
                     return {
                       value: l.capability,
                       label: l.title,
-                      href: lensHref(l.capability, selectedUnit?.id),
+                      href: lensHref(l.capability, selectedUnit?.id, size),
                       ...(badge ? { badge } : {}),
                     };
                   })
