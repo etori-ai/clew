@@ -352,6 +352,12 @@ export const EntranceItemCheckSchema = object({
   resolves: Type.Boolean(),
   name: Type.Optional(Type.String()),
   source: Type.Optional(Type.String()),
+  nobody: Type.Optional(
+    Type.Literal(true, {
+      description:
+        "The item resolves for the editor and for none of the people in the draft's audience: Clew would offer it to nobody who reads the entrance (D165 item 7, a count of 0). Said only of a view, a figure or an action that resolves for the editor, so it tells nothing of a thing the editor may not know of.",
+    }),
+  ),
 });
 export type EntranceItemCheck = Static<typeof EntranceItemCheckSchema>;
 /** `GET /api/admin/entrances/<slug>` and every change's answer: the draft as its editors work on it. */

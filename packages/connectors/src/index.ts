@@ -800,6 +800,13 @@ export const inAudience = (audience: ConnectorAudience, actor: AudiencedActor) =
   !!audience.roles?.includes(actor.role) ||
   (!!audience.units?.length && unitsOf(actor).some(unit => audience.units!.includes(unit))) ||
   !!audience.groups?.some(g => actor.groups?.includes(g));
+/**
+ * Whether a capability of a connector is one a person may start by themselves, about nobody, as far as its declaration
+ * goes (the system design for entrances, section 3): its declaration passes `standsAlone`, and it is not of Clew's own
+ * search connector. Whether the person may call it is the registry's (`standaloneActions`, `standaloneAction`).
+ */
+const startsAlone = (connector: Pick<Connector, 'id'>, capability: Capability) =>
+  connector.id !== SEARCH_CONNECTOR && standsAlone(capability);
 /** Everything the person may not reach reads like "unknown", so a hidden connector cannot be probed (D23). */
 export const UNKNOWN = 'Okänd förmåga.';
 /** The refusal of a capability the person may not know of, the same as of one nobody registered: `not-found`. */
@@ -1375,13 +1382,7 @@ export class Registry implements HoldingsReader {
     await options.authorize?.();
     await this.refresh();
     return entries.flatMap(({ connector, area }, i) => {
-      if (
-        this.connectors.get(connector.id) !== connector ||
-        !this.visible(actor, connector.id) ||
-        !area.roles.includes(actor.role) ||
-        (area.offered && !area.offered(actor))
-      )
-        return [];
+      if (this.connectors.get(connector.id) !== connector || !this.areaOffered(actor, connector.id, area)) return [];
       const figure = wantsFigure({ connector, area }) ? figures[i]! : null;
       return [
         {
@@ -1400,6 +1401,20 @@ export class Registry implements HoldingsReader {
         },
       ];
     });
+  }
+  /** Whether an area exists for this person, the rule `areas` answers by: its connector visible to them, their role among the area's, and, for Clew's own, the area offered to them. */
+  private areaOffered(actor: Actor, connectorId: string, area: AreaDefinition) {
+    return (
+      this.visible(actor, connectorId) && area.roles.includes(actor.role) && (!area.offered || area.offered(actor))
+    );
+  }
+  /**
+   * One area of a connector when it exists for this person, by the rule `areas` lists them by, without reading a figure
+   * or the governance again: for a count over many people (an audience entrance's "Erbjuds", D165 item 7).
+   */
+  areaFor(actor: Actor, connectorId: string, areaId: string): AreaDefinition | undefined {
+    const area = this.connectors.get(connectorId)?.areas.find(a => a.id === areaId);
+    return area && this.areaOffered(actor, connectorId, area) ? area : undefined;
   }
   private unavailableFigure(connector: Connector): AreaFigure {
     return { label: `${connector.source} svarar inte.`, tone: 'warn', unavailable: true };
@@ -2166,7 +2181,7 @@ export class Registry implements HoldingsReader {
    */
   standaloneActions(actor: Actor): StandaloneAction[] {
     return this.capabilitiesFor(actor)
-      .filter(({ connector, capability }) => connector.id !== SEARCH_CONNECTOR && standsAlone(capability))
+      .filter(({ connector, capability }) => startsAlone(connector, capability))
       .sort((a, b) => compare(a.connector.id, b.connector.id) || compare(a.capability.name, b.capability.name))
       .map(({ connector, capability }) => ({
         capability: capability.name,
@@ -2178,6 +2193,14 @@ export class Registry implements HoldingsReader {
         path: pathOf(capability, [])!,
         ...(connector.kind === 'core' ? { own: true as const } : {}),
       }));
+  }
+  /**
+   * Whether one capability is among `standaloneActions` for this person, by the same rule, without listing the rest: for
+   * a count over many people (an audience entrance's "Erbjuds", D165 item 7).
+   */
+  standaloneAction(actor: Actor, name: string): boolean {
+    const found = this.allowed(actor, name);
+    return !!found && startsAlone(found.connector, found.capability);
   }
   /**
    * Whether the administrator lets the model have what a connector holds (D122 item 4): its assistant switch on

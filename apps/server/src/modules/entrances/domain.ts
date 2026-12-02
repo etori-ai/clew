@@ -1,4 +1,4 @@
-import type { ConnectorAudience } from '@clew/contracts';
+import type { ConnectorAudience, ManifestBreak, ManifestLoss } from '@clew/contracts';
 import {
   ENTRANCE_ITEMS_MAX,
   ENTRANCE_ITEM_KINDS,
@@ -8,12 +8,20 @@ import {
   type EntranceItem,
   type EntranceItemCheck,
   type EntranceItemKind,
+  type EntranceItemTarget,
   type EntranceReadAssistant,
   type EntranceReadItem,
   type EntranceReading,
   type EntranceView,
 } from '@clew/contracts/entrances';
-import type { CatalogueAction, CatalogueAssistant, CatalogueFigure, CatalogueView } from './ports';
+import type {
+  CatalogueAction,
+  CatalogueAssistant,
+  CatalogueFigure,
+  CatalogueView,
+  EntranceRecord,
+  ReachTarget,
+} from './ports';
 
 /**
  * The entrances module's pure rules (D165): what a document must be, how it is resolved for one reader against what
@@ -386,3 +394,65 @@ export const documentAudiences = (document: EntranceDocument): ConnectorAudience
   document.audience,
   ...document.views.map(view => view.opensFirstFor),
 ];
+/**
+ * What a count asks about an item or an offer (D165 item 7): a view, an action or a figure, which Clew narrows by what
+ * it holds. An assistant is for its source to decide and a link points at nothing of Clew's, so neither is counted.
+ */
+export const reachTarget = (item: EntranceItemTarget): ReachTarget | undefined =>
+  item.kind === 'view' || item.kind === 'action'
+    ? { kind: item.kind, capability: item.capability }
+    : item.kind === 'figure'
+      ? { kind: 'figure', connector: item.connector, area: item.area }
+      : undefined;
+/** Whether an item of an entrance points at a thing a connector's changed manifest takes away, and why. */
+function lostBy(item: EntranceItem, connector: string, losses: readonly ManifestLoss[]) {
+  for (const loss of losses) {
+    if (loss.kind === 'assistant') {
+      if (item.kind === 'assistant' && item.id.startsWith(connector + ':')) return loss.reason;
+    } else if (loss.kind === 'figure') {
+      if (item.kind === 'figure' && item.connector === connector && item.area === loss.area) return loss.reason;
+    } else if (item.kind === loss.kind && item.capability === loss.capability) return loss.reason;
+  }
+  return undefined;
+}
+/**
+ * The items of every entrance, draft and published, that a connector's changed manifest would break (the system design,
+ * section 4: the editor is told): one per entrance and thing pointed at, with the documents it is placed in and why. By
+ * the entrance's address name, then the reference. Nothing about a person, and nothing is repaired.
+ */
+export function brokenPlacements(
+  records: ReadonlyArray<Pick<EntranceRecord, 'slug' | 'draft' | 'published'>>,
+  connector: string,
+  losses: readonly ManifestLoss[],
+): ManifestBreak[] {
+  if (!losses.length) return [];
+  const found = new Map<string, ManifestBreak>();
+  for (const record of records)
+    for (const [place, document] of [
+      ['draft', record.draft],
+      ['published', record.published],
+    ] as const) {
+      if (!document) continue;
+      for (const { item } of placedItems(document)) {
+        if (item.kind === 'link') continue;
+        const reason = lostBy(item, connector, losses);
+        if (!reason) continue;
+        const ref = entranceItemRef(item);
+        const key = `${record.slug}\u0000${ref}`;
+        const known = found.get(key);
+        if (known) {
+          if (!known.placed.includes(place)) known.placed.push(place);
+        } else
+          found.set(key, {
+            entrance: { slug: record.slug, name: record.draft.name },
+            placed: [place],
+            kind: item.kind,
+            ref,
+            reason,
+          });
+      }
+    }
+  return [...found.values()].sort((a, b) =>
+    a.entrance.slug !== b.entrance.slug ? (a.entrance.slug < b.entrance.slug ? -1 : 1) : a.ref < b.ref ? -1 : 1,
+  );
+}

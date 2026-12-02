@@ -1,15 +1,19 @@
+import type { ManifestBreak, ManifestLoss } from '@clew/contracts';
 import { postgresGroups, postgresUnits } from '../connectors/adapters/postgres';
 import { registry } from '../connectors/registry';
 import { logPort } from '../logging';
 import { postgresEntranceStore } from '../modules/entrances/adapters/postgres';
+import { brokenPlacements } from '../modules/entrances/domain';
 import type { EntranceNamesPort } from '../modules/entrances/ports';
 import { entranceUsecases } from '../modules/entrances/usecases';
 import { clock, ids } from './ambient';
 import { registryCatalogue } from './entrance-catalogue';
+import { directoryPeople, keptPeople, registryReach } from './entrance-reach';
 
 /**
  * Audience entrances (D165): their documents in Postgres, what they point at answered by the connector registry for each
- * person (`registryCatalogue`), and the names of the units and groups their audiences name from the directory Clew has
+ * person (`registryCatalogue`), how many of an audience Clew would offer a thing counted over the people the directory
+ * has pushed (`registryReach`), and the names of the units and groups their audiences name from the directory Clew has
  * been pushed (D68), which the editors' pages show.
  */
 const units = postgresUnits();
@@ -27,11 +31,25 @@ const names: EntranceNamesPort = {
     return { units: pick(unitRows, wanted.units), groups: pick(groupRows, wanted.groups) };
   },
 };
+/** How long the people of the directory are kept for the count: a page's read and the save after it read them once. */
+const PEOPLE_KEPT_MS = 30_000;
+const store = postgresEntranceStore();
 export const entrances = entranceUsecases({
-  store: postgresEntranceStore(),
+  store,
   catalogue: registryCatalogue(registry),
   names,
+  reach: registryReach(registry, keptPeople(directoryPeople, clock, PEOPLE_KEPT_MS)),
   clock,
   ids,
   log: logPort('entrances', 'warn'),
 });
+/**
+ * The items of every entrance, draft and published, that a connector's changed manifest would break (the system design
+ * for entrances, section 4): what the connectors' administration shows beside the offered change, after it has checked
+ * `admin.connectors`. The connectors' administration imports no module; this is the port it is handed
+ * (`AdminDeps.placements`).
+ */
+export const entrancePlacements = async (
+  connector: string,
+  losses: readonly ManifestLoss[],
+): Promise<ManifestBreak[]> => (losses.length ? brokenPlacements(await store.list(), connector, losses) : []);

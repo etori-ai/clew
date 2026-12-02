@@ -2,9 +2,10 @@ import type { AreaFigure, AuthenticatedContext, ConnectorAudience } from '@clew/
 import type { EntranceDocument } from '@clew/contracts/entrances';
 
 /**
- * The ports of the entrances module (D165, D25): the store of the documents, and the catalogue of what connected
- * systems declare, answered for one person. The module never imports the registry: `composition/entrances.ts` binds the
- * catalogue to it, and the unit tests to a catalogue of their own.
+ * The ports of the entrances module (D165, D25): the store of the documents, the catalogue of what connected systems
+ * declare, answered for one person, and the reach of a thing over the people of an audience, answered as sums. The
+ * module never imports the registry: `composition/entrances.ts` binds the catalogue and the reach to it, and the unit
+ * tests to ones of their own.
  */
 
 /**
@@ -106,6 +107,22 @@ export interface EntranceCatalogue {
   /** The one rule for audiences (D160): by role, by any unit the person belongs to or leads, or by group. */
   inAudience(audience: ConnectorAudience, persona: AuthenticatedContext): boolean;
 }
+/** What a count asks about: a view, an action or a figure, by what an item of it points at. */
+export type ReachTarget =
+  { kind: 'view' | 'action'; capability: string } | { kind: 'figure'; connector: string; area: string };
+/**
+ * How many people Clew would offer a thing (D165 item 7; the system design, section 6): of the enabled people the
+ * directory has pushed who are in an audience (the one rule for audiences, D160), how many there are and how many of
+ * them each thing would be offered to, by the checks that resolve an item for a reader (the connector's audience and
+ * state, the capability's switch and scope, an area's roles). It says who may be offered a thing, not who has access in
+ * the source. Sums only: the answer names nobody, and nothing of who is kept, logged or audited.
+ */
+export interface EntranceReach {
+  /** Of the people in `audience`, how many there are (`of`) and, for each target in order, how many it is offered to. */
+  count(audience: ConnectorAudience, targets: readonly ReachTarget[]): Promise<{ of: number; counts: number[] }>;
+  /** For each target in order, whether anybody in `audience` is offered it: `count` that stops at the first. */
+  anyone(audience: ConnectorAudience, targets: readonly ReachTarget[]): Promise<boolean[]>;
+}
 /** The names of units and provisioned groups, by id, for the audiences an editor reads. */
 export interface EntranceNamesPort {
   names(ids: { units: readonly string[]; groups: readonly string[] }): Promise<{
@@ -119,6 +136,8 @@ export interface EntranceDeps {
   store: EntranceStore;
   catalogue: EntranceCatalogue;
   names?: EntranceNamesPort;
+  /** The count under "Erbjuds" and an item that resolves for nobody; without it neither is said. */
+  reach?: EntranceReach;
   clock: () => Date;
   ids: () => string;
   log?: EntranceLog;

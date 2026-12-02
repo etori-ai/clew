@@ -2,11 +2,12 @@ import { Registry } from '../registry';
 import { describe, expect, spyOn, test } from 'bun:test';
 import { SignJWT } from 'jose';
 import { assertionFor, testJwks } from '../connector-authority';
-import type { AuthenticatedContext } from '../../packages/contracts/src/index';
+import type { AuthenticatedContext, ManifestBreak, ManifestLoss } from '../../packages/contracts/src/index';
+import type { EntranceDocument, EntranceItem } from '../../packages/contracts/src/entrances';
 import { audiencedActorOf, type Actor, type Connector } from '../../packages/connectors/src/index';
 import { remoteConnector, type FetchLike } from '../../packages/connectors/src/remote';
 import type { ConnectorManifest } from '../../packages/connectors/src/protocol';
-import { createConnector } from '../../connectors/hello/connector.mjs';
+import { createConnector, manifest as helloManifest } from '../../connectors/hello/connector.mjs';
 import { memoryConnectorStore } from '../../apps/server/src/connectors/adapters/memory';
 import { serviceTransport } from '../../apps/server/src/connectors/adapters/transport';
 import {
@@ -17,6 +18,8 @@ import {
   type AdminDeps,
 } from '../../apps/server/src/connectors/usecases/admin';
 import { describeBundled } from '../../apps/server/src/connectors/describe';
+import { manifestLosses } from '../../apps/server/src/connectors/manifests';
+import { brokenPlacements } from '../../apps/server/src/modules/entrances/domain';
 import {
   applyAllRows,
   applyRow,
@@ -123,7 +126,14 @@ const users = (): Connector => ({
   ],
 });
 
-function world(options: { helloUp?: boolean; users?: boolean } = {}) {
+function world(
+  options: {
+    helloUp?: boolean;
+    users?: boolean;
+    placements?: AdminDeps['placements'];
+    readsAudiences?: AdminDeps['readsAudiences'];
+  } = {},
+) {
   const registry = new Registry();
   registry.register(bundledFinance());
   if (options.users) registry.register(users());
@@ -196,6 +206,8 @@ function world(options: { helloUp?: boolean; users?: boolean } = {}) {
       fetch: helloFetch,
       log: (message, ...details) => logged.push({ message, details }),
     }),
+    ...(options.placements ? { placements: options.placements } : {}),
+    ...(options.readsAudiences ? { readsAudiences: options.readsAudiences } : {}),
   };
   const admin = connectorUsecases(deps);
   const reconcile: ReconcileDeps = {
@@ -1357,5 +1369,193 @@ describe('the shared header is given by one chosen connector (D88)', () => {
     expect((await admin.list(mikael)).filter(c => c.header)).toEqual([]);
     await expect(admin.update(mikael, 'finance', { header: true })).rejects.toThrow('kan inte ge sidhuvudet');
     expect(actions(store, 'finance')).toEqual([]);
+  });
+});
+
+describe('what an offered manifest would break of what audience entrances place (D165)', () => {
+  const object = (properties: Record<string, unknown> = {}, required: string[] = []) => ({
+    type: 'object',
+    properties,
+    required,
+    additionalProperties: false,
+  });
+  const rows = object({ rows: { type: 'array', items: object({ label: { type: 'string' } }) } }, ['rows']);
+  const list = { kind: 'list', title: 'label', fields: [{ key: 'label', label: 'Rad' }] };
+  /** A read with a view that opens without input, an action its asks fill, and both broken in each way there is. */
+  const extra = {
+    board: {
+      name: 'hello.board',
+      kind: 'read',
+      title: 'Tavlan',
+      description: 'Tavlan.',
+      model: false,
+      input: object(),
+      output: rows,
+      scope: {},
+      view: list,
+    },
+    gone: {
+      name: 'hello.gone',
+      kind: 'read',
+      title: 'Borta',
+      description: 'Borta.',
+      model: false,
+      input: object(),
+      output: rows,
+      scope: {},
+      view: list,
+    },
+    report: {
+      name: 'hello.report',
+      kind: 'propose',
+      title: 'Rapportera',
+      description: 'Rapportera något.',
+      model: false,
+      input: object({ text: { type: 'string' } }, ['text']),
+      output: object(),
+      scope: {},
+      asks: [{ property: 'text', kind: 'text', label: 'Vad hände?', required: true }],
+    },
+  };
+  const approved = (m: ConnectorManifest) =>
+    ({ ...m, capabilities: [...m.capabilities, extra.board, extra.gone, extra.report] }) as ConnectorManifest;
+  test('only what could be placed before and cannot now is lost, each with its reason', () => {
+    const before = approved(structuredClone(helloManifest) as ConnectorManifest);
+    const { assistants: _assistants, ...plain } = before;
+    const after = {
+      ...plain,
+      areas: before.areas.map(({ figure: _figure, ...a }) => a),
+      capabilities: [
+        ...before.capabilities.filter(c => !['hello.board', 'hello.gone', 'hello.report'].includes(c.name)),
+        // The view now needs input; the action no longer asks what it requires.
+        { ...extra.board, input: object({ unit: { type: 'string' } }, ['unit']) },
+        { ...extra.report, asks: [] },
+      ],
+    } as ConnectorManifest;
+    expect(manifestLosses(before, after)).toEqual([
+      { kind: 'view', capability: 'hello.board', reason: 'not-a-view' },
+      { kind: 'view', capability: 'hello.gone', reason: 'removed' },
+      { kind: 'action', capability: 'hello.report', reason: 'not-standalone' },
+      { kind: 'figure', area: 'hello', reason: 'no-figure' },
+      { kind: 'assistant', reason: 'removed' },
+    ]);
+    // An area that goes is removed; a narrower scope or roles breaks nothing; nothing approved, nothing lost.
+    expect(manifestLosses(before, { ...before, areas: [] })).toEqual([
+      { kind: 'figure', area: 'hello', reason: 'removed' },
+    ]);
+    expect(
+      manifestLosses(before, {
+        ...before,
+        capabilities: before.capabilities.map(c => ({ ...c, scope: { roles: ['manager'] } })),
+        areas: before.areas.map(a => ({ ...a, roles: ['manager'] })),
+      } as ConnectorManifest),
+    ).toEqual([]);
+    expect(manifestLosses(undefined, after)).toEqual([]);
+  });
+  test('the offer names each placed item it would break, by entrance, place and reason, and accepting is still allowed', async () => {
+    const view = (key: string, capability: string) => ({ kind: 'view' as const, key, capability });
+    const document = (name: string, items: EntranceItem[]): EntranceDocument => ({
+      name,
+      audience: { mode: 'all' },
+      views: [
+        { key: 'v', name: 'Vy', opensFirstFor: { mode: 'all' }, sections: [{ key: 's', heading: 'Avsnitt', items }] },
+      ],
+    });
+    const figure = { kind: 'figure' as const, key: 'f', connector: 'hello', area: 'hello' };
+    const guide = { kind: 'assistant' as const, key: 'a', id: 'hello:guide' };
+    const records = [
+      {
+        slug: 'chef',
+        draft: document('Chef', [
+          figure,
+          guide,
+          view('t', 'hello.board'),
+          { kind: 'link', key: 'l', address: 'https://example.org', name: 'Länk' },
+        ]),
+        published: document('Chef', [figure]),
+      },
+      // Another connector's things with the same names, and a draft nobody published.
+      {
+        slug: 'annan',
+        draft: document('Annan', [
+          { ...figure, connector: 'finance' },
+          { ...guide, id: 'eneo:guide' },
+        ]),
+        published: null,
+      },
+    ];
+    const asked: Array<{ connector: string; losses: readonly ManifestLoss[] }> = [];
+    const { admin, transport, store } = world({
+      placements: async (connector, losses) => {
+        asked.push({ connector, losses });
+        return brokenPlacements(records, connector, losses);
+      },
+    });
+    await admin.add(mikael, { id: 'hello', url: 'http://hello', secret: SECRET });
+    // Nothing offered yet, and an offer that takes nothing away names nothing and asks nothing.
+    expect((await admin.read(mikael, 'hello')).offered).toBeNull();
+    serving(transport, m => ({ ...m, source: 'Hello 2' }));
+    expect((await admin.refreshManifest(mikael, 'hello', {})).connector.offered).not.toHaveProperty('breaks');
+    expect(asked).toEqual([]);
+    serving(transport, m => {
+      const { assistants: _assistants, ...rest } = m;
+      return { ...rest, areas: m.areas.map(({ figure: _figure, ...a }) => a) };
+    });
+    const review = await admin.refreshManifest(mikael, 'hello', {});
+    const breaks: ManifestBreak[] = [
+      {
+        entrance: { slug: 'chef', name: 'Chef' },
+        placed: ['draft'],
+        kind: 'assistant',
+        ref: 'assistant:hello:guide',
+        reason: 'removed',
+      },
+      {
+        entrance: { slug: 'chef', name: 'Chef' },
+        placed: ['draft', 'published'],
+        kind: 'figure',
+        ref: 'figure:hello/hello',
+        reason: 'no-figure',
+      },
+    ];
+    expect(review.connector.offered!.breaks).toEqual(breaks);
+    expect((await admin.read(mikael, 'hello')).offered!.breaks).toEqual(breaks);
+    expect(asked.at(-1)).toEqual({
+      connector: 'hello',
+      losses: [
+        { kind: 'figure', area: 'hello', reason: 'no-figure' },
+        { kind: 'assistant', reason: 'removed' },
+      ],
+    });
+    // The administrator may still take the change in; nothing of the entrances is touched and the audit row is the diff.
+    const applied = await admin.refreshManifest(mikael, 'hello', {
+      apply: true,
+      offered: review.connector.offered!.revision,
+    });
+    expect(applied.connector.offered).toBeNull();
+    expect(store.audit.at(-1)).toMatchObject({
+      action: 'connector.manifest',
+      details: { areasChanged: [{ id: 'hello' }] },
+    });
+    expect(store.audit.at(-1)!.details).not.toHaveProperty('breaks');
+  });
+});
+
+describe('who may read the units and groups an audience names', () => {
+  test('admin.connectors and whoever keeps an audience entrance read them; anyone else is refused', async () => {
+    const keeps = new Set(['karin']);
+    const { admin } = world({ readsAudiences: async persona => keeps.has(persona.id) });
+    const karin = persona('karin', 'employee');
+    expect(await admin.listUnits(mikael)).toEqual([{ id: 'unit-skola', label: 'Bergsåkers skola' }]);
+    expect(await admin.listUnits(karin)).toEqual([{ id: 'unit-skola', label: 'Bergsåkers skola' }]);
+    expect(await admin.listGroups(karin)).toEqual([{ id: 'S-1-5-21-it-staff', label: 'IT staff' }]);
+    await expect(admin.listUnits(hassan)).rejects.toThrow(/behörighet/);
+    await expect(admin.listGroups(hillevi)).rejects.toThrow(/behörighet/);
+    // Nothing else of the administration is opened to them.
+    await expect(admin.list(karin)).rejects.toThrow(/behörighet/);
+    // Without the port only admin.connectors reads them.
+    const { admin: alone } = world();
+    await expect(alone.listUnits(karin)).rejects.toThrow(/behörighet/);
+    expect(await alone.listGroups(mikael)).toHaveLength(1);
   });
 });

@@ -1,4 +1,4 @@
-import { checkContract, type AuthenticatedContext, type Capability } from '@clew/contracts';
+import { checkContract, type AuthenticatedContext, type Capability, type ConnectorAudience } from '@clew/contracts';
 import {
   EntranceDocumentSchema,
   EntranceSlugSchema,
@@ -9,8 +9,10 @@ import {
   type EntranceAssistants,
   type EntranceChangeInputType,
   type EntranceCreateInputType,
+  type EntranceDocument,
   type EntranceEditorsInputType,
   type EntranceFigureValue,
+  type EntranceItemCheck,
   type EntranceItemKind,
   type EntranceListing,
   type EntranceNames,
@@ -32,12 +34,13 @@ import {
   normalizeDocument,
   placedItems,
   publishProblem,
+  reachTarget,
   resolveAssistants,
   resolveReading,
   unresolved,
   type CatalogueAnswer,
 } from './domain';
-import type { CatalogueAssistant, EntranceDeps, EntranceRecord } from './ports';
+import type { CatalogueAssistant, EntranceDeps, EntranceRecord, ReachTarget } from './ports';
 
 /**
  * Audience entrances (D165): a page per profession that its department keeps, from items that point at what connected
@@ -52,7 +55,8 @@ import type { CatalogueAssistant, EntranceDeps, EntranceRecord } from './ports';
  *   change the draft and publish it, unless publishing is kept to the capability (D165 item 6).
  * - An editor is offered only what they may use themselves (`offers` is the catalogue's answer for them), and may add
  *   only that: an item placed by someone else that the editor may not use stays where it is (the system design,
- *   section 7).
+ *   section 7). Each offer says how many of the draft's audience Clew would offer it to (D165 item 7), and an item that
+ *   resolves for the editor and for nobody in the audience says so, both from the reach port, as sums that name nobody.
  * - Every change is one transaction with its audit row (`entrance.create`, `entrance.change`, `entrance.publish`,
  *   `entrance.editors`, `entrance.remove`), naming the entrance, the revision and the kinds and references touched,
  *   never a text (D165 item 4). A change that changes nothing writes nothing. A change of the draft or a publish is
@@ -180,9 +184,62 @@ export function entranceUsecases(deps: EntranceDeps) {
       publishedRevision: record.publishedRevision,
       mayPublish: publishes(persona, record),
       mayManage: holds(persona),
-      items: itemChecks(record.draft, answer),
+      items: await forNobody(record.draft, itemChecks(record.draft, answer)),
       names,
     };
+  }
+  /**
+   * The checks with an item that resolves for nobody said so (the system design, section 4): a view, a figure or an
+   * action that resolves for the editor and that Clew would offer to none of the people in the draft's audience. Asked
+   * only of what resolves for the editor, so it tells nothing of a thing they may not know of; each thing asked once,
+   * the count stopping at the first person it is offered to.
+   */
+  async function forNobody(document: EntranceDocument, checks: Record<string, EntranceItemCheck>) {
+    if (!deps.reach) return checks;
+    const asked = new Map<string, { target: ReachTarget; keys: string[] }>();
+    for (const { item } of placedItems(document)) {
+      const target = reachTarget(item);
+      if (!target || !checks[item.key]?.resolves) continue;
+      const ref = entranceItemRef(item);
+      asked.set(ref, { target, keys: [...(asked.get(ref)?.keys ?? []), item.key] });
+    }
+    if (!asked.size) return checks;
+    const things = [...asked.values()];
+    const anyone = await deps.reach.anyone(
+      document.audience,
+      things.map(t => t.target),
+    );
+    const said = { ...checks };
+    things.forEach((thing, i) => {
+      if (!anyone[i]) for (const key of thing.keys) said[key] = { ...said[key]!, nobody: true };
+    });
+    return said;
+  }
+  /**
+   * The offers with the count under "Erbjuds" filled in for every view, figure and action: how many of the people in the
+   * audience Clew would offer it to, of how many there are. One pass over the people for all of them.
+   */
+  async function counted(audience: ConnectorAudience, offers: EntranceOffer[]): Promise<EntranceOffer[]> {
+    const asked = offers.flatMap((offer, i) => {
+      const target =
+        offer.kind === 'view' || offer.kind === 'action'
+          ? reachTarget({ kind: offer.kind, capability: offer.capability })
+          : offer.kind === 'figure'
+            ? reachTarget({ kind: 'figure', connector: offer.connector, area: offer.area })
+            : undefined;
+      return target ? [{ i, target }] : [];
+    });
+    if (!deps.reach || !asked.length) return offers;
+    const { of, counts } = await deps.reach.count(
+      audience,
+      asked.map(a => a.target),
+    );
+    const out = [...offers];
+    asked.forEach(({ i }, j) => {
+      const offer = out[i]!;
+      if (offer.kind !== 'assistant') out[i] = { ...offer, offered: { count: counts[j] ?? 0, of } };
+    });
+    return out;
   }
   /**
    * One audited change of an entrance, in one transaction: the record read again and held, checked with `allowed`, and
@@ -258,11 +315,12 @@ export function entranceUsecases(deps: EntranceDeps) {
     },
     /**
      * What the editor may place: the catalogue's answer for them as the person they are, so an entrance cannot be used
-     * to learn what exists. An assistant is said to be for its source to decide (D165 item 7); the count of the others
-     * is not made yet.
+     * to learn what exists. Each view, figure and action says how many of the people in the draft's audience Clew would
+     * offer it to (D165 item 7, "Erbjuds"), a sum over the directory that names nobody; an assistant says that its
+     * source decides, since only the source can tell, asked as each reader.
      */
     async offers(persona: AuthenticatedContext, slug: string): Promise<EntranceOffers> {
-      await editable(persona, slug);
+      const record = await editable(persona, slug);
       const [views, figures, actions, assistants] = await Promise.all([
         catalogue.views(persona),
         catalogue.figures(persona),
@@ -308,7 +366,14 @@ export function entranceUsecases(deps: EntranceDeps) {
           offered: 'source-decides',
         })),
       ];
-      return { offers };
+      return { offers: await counted(record.draft.audience, offers) };
+    },
+    /**
+     * Whether the person keeps any entrance: holds `admin.entrances`, or is among the editors of at least one. What lets
+     * them read the units and groups of the directory, to choose an audience and editors (D165 item 6).
+     */
+    async keeps(persona: AuthenticatedContext): Promise<boolean> {
+      return holds(persona) || (await store.list()).some(record => catalogue.inAudience(record.editors, persona));
     },
     /** A new entrance, by `admin.entrances`: its address name and name, no view yet, kept by nobody else yet. */
     async create(persona: AuthenticatedContext, input: EntranceCreateInputType): Promise<EntranceAdminView> {

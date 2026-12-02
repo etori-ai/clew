@@ -1,4 +1,11 @@
-import { audiencedActorOf, inAudience, menuEligible, menuRowOf, type Registry } from '@clew/connectors';
+import {
+  audiencedActorOf,
+  inAudience,
+  menuEligible,
+  menuRowOf,
+  type Capability,
+  type Registry,
+} from '@clew/connectors';
 import type { EntranceCatalogue } from '../modules/entrances/ports';
 
 /**
@@ -14,14 +21,25 @@ import type { EntranceCatalogue } from '../modules/entrances/ports';
  *   by an administrator (D54). Its value is read as Hem reads one, with its `opens` resolved for the person.
  * - An action is one that stands by itself (`Registry.standaloneActions`), after the governance is read again.
  * - An assistant is one the sources list for the person, each asked within the registry's budget.
+ *
+ * The count under "Erbjuds" asks the same of every person of an audience (`composition/entrance-reach.ts`), through the
+ * two rules below and the registry's own.
  */
+
+/** A capability as a view an entrance may place: its menu row, when it is a read with a view that opens without input. */
+export const placeableView = (capability: Capability) => (menuEligible(capability) ? menuRowOf(capability) : undefined);
+/** Whether an area's figure is one a person who has the area is shown: declared, and not switched off on Hem (D54). */
+export const figureShown = (registry: Registry, connector: string, area: string) =>
+  !!registry.connector(connector)?.areas.find(a => a.id === area)?.figure &&
+  registry.governance(connector).areas?.[area]?.figure !== false;
+
 export function registryCatalogue(registry: Registry): EntranceCatalogue {
   return {
     async views(persona) {
       const actor = audiencedActorOf(persona);
       const pages = new Map(registry.views(actor).map(view => [view.capability, view.page]));
       return registry.capabilitiesFor(actor).flatMap(({ connector, capability }) => {
-        const row = menuEligible(capability) ? menuRowOf(capability) : undefined;
+        const row = placeableView(capability);
         if (!row) return [];
         const page = pages.get(capability.name);
         return [
@@ -38,13 +56,11 @@ export function registryCatalogue(registry: Registry): EntranceCatalogue {
     },
     async figures(persona) {
       const areas = await registry.areas(audiencedActorOf(persona), { figures: false });
-      return areas.flatMap(area => {
-        const declared = registry.connector(area.connector)?.areas.find(a => a.id === area.id);
-        const shown = registry.governance(area.connector).areas?.[area.id]?.figure !== false;
-        return declared?.figure && shown
+      return areas.flatMap(area =>
+        figureShown(registry, area.connector, area.id)
           ? [{ connector: area.connector, area: area.id, name: area.title, source: area.source }]
-          : [];
-      });
+          : [],
+      );
     },
     async figure(persona, connector, area) {
       const areas = await registry.areas(audiencedActorOf(persona), {
@@ -53,11 +69,8 @@ export function registryCatalogue(registry: Registry): EntranceCatalogue {
       });
       const found = areas.find(a => a.id === area);
       if (!found) return undefined;
-      const declared = registry.connector(connector)?.areas.find(a => a.id === area);
       // An area the person has whose figure is not declared, or switched off, is not a figure they may be shown.
-      return declared?.figure && registry.governance(connector).areas?.[area]?.figure !== false
-        ? found.figure
-        : undefined;
+      return figureShown(registry, connector, area) ? found.figure : undefined;
     },
     async actions(persona) {
       await registry.refreshGovernance();

@@ -23,6 +23,7 @@ import { connectorUsecases } from '../connectors/usecases/admin';
 import type { LiveRegistration, Secrets } from '../connectors/model';
 import type { ReconcileDeps as ConnectorReconcileDeps } from '../connectors/reconcile';
 import { applyAllRows } from '../connectors/reconcile';
+import { entrancePlacements, entrances } from './entrances';
 import { openSecret, sealSecret } from '../auth-crypto';
 import { SignJWT } from 'jose';
 import { openAICompatibleWire } from '../assistant/adapters/openai-compatible';
@@ -431,6 +432,10 @@ export const connectorAdmin = connectorUsecases({
   units: postgresUnits(),
   groups: postgresGroups(),
   clock,
+  // Audience entrances (D165): what an offered manifest would break of their items, and who keeps one, who may read the
+  // units and groups to choose an audience and editors. The connectors' administration imports no module.
+  placements: entrancePlacements,
+  readsAudiences: persona => entrances.keeps(persona),
   transport: serviceTransport({
     assert: (id, uses) => assertionFor(id, uses),
     assertForeign: id => sign('wrong-secret-wrong-secret-' + id, id),
