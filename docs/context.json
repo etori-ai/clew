@@ -1341,7 +1341,7 @@
       "number": 114,
       "path": "docs/decisions/D114-person-profiles-show-employments-and-categorised-phone-numbers.md",
       "title": "D114 · Person profiles show current employments and categorised phone numbers",
-      "status": "provisional (product owner, 2026-11-12, who directed the build against the freeze on new surface of [D101](D101-the-first-real-integration-is-nextclouds-approval-app-and-new-surface-waits-for-it.md) and settled items 3, 5 and 6 after the [review of the same day](../reviews/2026-11-12-scim-and-the-guides-before-the-handover.md)); implemented with the synthetic provisioner; accepted once a real directory has sent employments and numbers; no manual screen-reader pass yet; item 3 amended 2026-11-12 in the fixes of the review of users and the organisation (S8, Q2): blank addresses are left out before one is chosen, and the primary work address is taken before the first; the section on work placements, first written the same day with [the note on municipal employment](../reviews/2026-11-12-municipal-employment-and-work-placements.md), which names nobody who chose it, was settled in the same fixes, whose open decisions the product owner asked the work to take (X4, X5): a work placement is not a placement in the sense of [D99](D99-units-form-a-tree-pushed-over-scim-and-a-manager-works-with-their-direct-reports.md), is not sent today and gives no access or reporting line, and a person who must act at another unit gets a `unit:` membership there; item 2 refined by [D147](D147-an-employment-is-a-row-of-its-own-and-names-the-person-it-reports-to.md) (2026-11-25, provisional): an employment is a row of its own and may name its manager, which decides who the person reports to and gives no access",
+      "status": "provisional (product owner, 2026-11-12, who directed the build against the freeze on new surface of [D101](D101-the-first-real-integration-is-nextclouds-approval-app-and-new-surface-waits-for-it.md) and settled items 3, 5 and 6 after the [review of the same day](../reviews/2026-11-12-scim-and-the-guides-before-the-handover.md)); implemented with the synthetic provisioner; accepted once a real directory has sent employments and numbers; no manual screen-reader pass yet; item 1 refined by [D159](D159-an-employment-carries-the-directorys-id-and-its-mark-on-the-main-one.md) (2026-12-02, provisional): an entry may carry the directory's id for the employment, by which two that say the same are two, and its mark on the main one; item 3 amended 2026-11-12 in the fixes of the review of users and the organisation (S8, Q2): blank addresses are left out before one is chosen, and the primary work address is taken before the first; the section on work placements, first written the same day with [the note on municipal employment](../reviews/2026-11-12-municipal-employment-and-work-placements.md), which names nobody who chose it, was settled in the same fixes, whose open decisions the product owner asked the work to take (X4, X5): a work placement is not a placement in the sense of [D99](D99-units-form-a-tree-pushed-over-scim-and-a-manager-works-with-their-direct-reports.md), is not sent today and gives no access or reporting line, and a person who must act at another unit gets a `unit:` membership there; item 2 refined by [D147](D147-an-employment-is-a-row-of-its-own-and-names-the-person-it-reports-to.md) (2026-11-25, provisional): an employment is a row of its own and may name its manager, which decides who the person reports to and gives no access",
       "date": "2026-11-12",
       "area": "identity, ui"
     },
@@ -1611,7 +1611,7 @@
       "number": 135,
       "path": "docs/decisions/D135-a-person-with-several-assignments-sees-the-work-of-all-of-them.md",
       "title": "D135 · A person with several assignments sees the work of all of them, and a source is told every one",
-      "status": "provisional (Oliver Borgström, 2026-11-20; accepted once a real directory has pushed people with more than one assignment and one connector that was not written for Clew answers for each of them); amended 2026-11-24 in the fixes of the review of batch 9 of the review of 2026-11-23: the time fixture declares `assignments: true` too and answers for every unit a person manages, as the HR fixture does, so \"Only the HR fixture\" under the build's limits reads \"Only the HR and time fixtures\"; amended 2026-11-27 by [D149](D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md): the unit a person acts as is the one they are employed on, so item 1 holds only for someone the directory sends no employment for; an assignment's role is `manager` where the person leads the unit, and the person's own role says that they are a manager, which they are too when people report to them; and the grant, the fingerprint, the context and the actor carry the assignments whenever they say more than the unit and the role, where items 2 to 5 say \"more than one\"",
+      "status": "provisional (Oliver Borgström, 2026-11-20; accepted once a real directory has pushed people with more than one assignment and one connector that was not written for Clew answers for each of them); amended 2026-11-24 in the fixes of the review of batch 9 of the review of 2026-11-23: the time fixture declares `assignments: true` too and answers for every unit a person manages, as the HR fixture does, so \"Only the HR fixture\" under the build's limits reads \"Only the HR and time fixtures\"; amended 2026-11-27 by [D149](D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md): the unit a person acts as is the one they are employed on, so item 1 holds only for someone the directory sends no employment for; an assignment's role is `manager` where the person leads the unit, and the person's own role says that they are a manager, which they are too when people report to them; and the grant, the fingerprint, the context and the actor carry the assignments whenever they say more than the unit and the role, where items 2 to 5 say \"more than one\"; amended 2026-12-02 by [D160](D160-an-audience-that-names-a-unit-reaches-everyone-who-belongs-to-it-or-leads-it.md) (provisional): an audience that names a unit is decided on every unit the person belongs to or leads, so the audience half of item 6 and the first known limit no longer hold, and in \"Why\" the sentence \"Audience and scope stay on the primary assignment\" holds for a scope's role alone",
       "date": "2026-11-20",
       "area": "identity, integrations"
     },
@@ -1719,7 +1719,7 @@
       "number": 147,
       "path": "docs/decisions/D147-an-employment-is-a-row-of-its-own-and-names-the-person-it-reports-to.md",
       "title": "D147 · An employment is a row of its own and names the person it reports to",
-      "status": "provisional (Max Eriksson, 2026-11-25: build the storage first, then the line that reads it; accepted once a provisioner has pushed managers from a real directory and the people it names have used Personal); items 1 to 8 are built; item 9 was decided on 2026-11-27 and is built as [D149](D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md); item 5 amended by [D155](D155-a-persons-page-shows-whom-they-report-to-all-the-way-up.md) (2026-11-30, provisional: a person's page shows the reporting line to whoever may open it); the first known limit amended by [D158](D158-the-head-of-a-reporting-line-is-no-gap-and-a-unit-card-says-who-leads-it-and-where-they-are-employed.md) (2026-12-01, provisional: Administration › Organisation counts somebody at the top of a reporting line apart from those who report to nobody)",
+      "status": "provisional (Max Eriksson, 2026-11-25: build the storage first, then the line that reads it; accepted once a provisioner has pushed managers from a real directory and the people it names have used Personal); items 1 to 8 are built; item 9 was decided on 2026-11-27 and is built as [D149](D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md); item 5 amended by [D155](D155-a-persons-page-shows-whom-they-report-to-all-the-way-up.md) (2026-11-30, provisional: a person's page shows the reporting line to whoever may open it); the first known limit amended by [D158](D158-the-head-of-a-reporting-line-is-no-gap-and-a-unit-card-says-who-leads-it-and-where-they-are-employed.md) (2026-12-01, provisional: Administration › Organisation counts somebody at the top of a reporting line apart from those who report to nobody); item 1 refined by [D159](D159-an-employment-carries-the-directorys-id-and-its-mark-on-the-main-one.md) (2026-12-02, provisional): an employment may carry the directory's id for it, and the list is held with the employment the directory marks as the main one first, so a record reads as it was written but for that",
       "date": "2026-11-25",
       "area": "identity"
     },
@@ -1737,7 +1737,7 @@
       "number": 149,
       "path": "docs/decisions/D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md",
       "title": "D149 · A manager is who leads a unit or is reported to",
-      "status": "provisional (Max Eriksson, product owner, 2026-11-27, with the four answers under \"Decided\"; accepted once a provisioner has pushed a real directory and the people it makes managers have used Personal and a unit's page)",
+      "status": "provisional (Max Eriksson, product owner, 2026-11-27, with the four answers under \"Decided\"; accepted once a provisioner has pushed a real directory and the people it makes managers have used Personal and a unit's page); the third answer refined by [D159](D159-an-employment-carries-the-directorys-id-and-its-mark-on-the-main-one.md) (2026-12-02, provisional): the main employment is the one the directory marks, and the first it sends where it marks none",
       "date": "2026-11-27",
       "area": "identity, integrations"
     },
@@ -1782,7 +1782,7 @@
       "number": 155,
       "path": "docs/decisions/D155-a-persons-page-shows-whom-they-report-to-all-the-way-up.md",
       "title": "D155 · A person's page shows whom they report to, all the way up",
-      "status": "provisional (Max Eriksson, product owner, 2026-11-30: the chain in the facts beside the page, chosen from two sketches; built with unit tests and the person page's browser scenarios, and read against a masked copy of a real directory; not read with a screen reader; accepted when the people of a real directory have used it to find who answers for somebody)",
+      "status": "provisional (Max Eriksson, product owner, 2026-11-30: the chain in the facts beside the page, chosen from two sketches; amended by the product owner on 2026-12-02 after reading it on a person with two employments: the manager under the employment that names them, and everyone above the manager folded under them; built with unit tests and the person page's browser scenarios; not read with a screen reader; accepted when the people of a real directory have used it to find who answers for somebody)",
       "date": "2026-11-30",
       "area": "identity, ui"
     },
@@ -1809,9 +1809,27 @@
       "number": 158,
       "path": "docs/decisions/D158-the-head-of-a-reporting-line-is-no-gap-and-a-unit-card-says-who-leads-it-and-where-they-are-employed.md",
       "title": "D158 · The head of a reporting line is no gap, and a unit's card says who leads it and where they are employed",
-      "status": "provisional (Max Eriksson, 2026-12-01, after reading the organisation of a real directory in Administration › Organisation, masked: a company's head was shown with the warning of a missing manager, and somebody who leads two units was read as employed on both; built with unit tests, the store contract on both adapters and the accessibility suite; accepted when an administrator of a real installation has used the page to find what the directory left wrong)",
+      "status": "provisional (Max Eriksson, 2026-12-01, after reading the organisation of a real directory in Administration › Organisation, masked: a company's head was shown with the warning of a missing manager, and somebody who leads two units was read as employed on both; built with unit tests, the store contract on both adapters and the accessibility suite; accepted when an administrator of a real installation has used the page to find what the directory left wrong); amended 2026-12-02 (product owner): on a unit, a person is called and reports by the employment there",
       "date": "2026-12-01",
       "area": "identity, ui"
+    },
+    {
+      "key": "D159-an-employment-carries-the-directorys-id-and-its-mark-on-the-main-one",
+      "number": 159,
+      "path": "docs/decisions/D159-an-employment-carries-the-directorys-id-and-its-mark-on-the-main-one.md",
+      "title": "D159 · An employment carries the directory's id and its mark on the main one",
+      "status": "provisional (Max Eriksson, product owner, 2026-12-02, after a masked copy of a real directory was loaded with every current employment: 298 of 11 562 people had several, 279 of them on several units, the directory marked a main employment for 11 317, and one pair of employments differed in nothing but the directory's id for them; built with scenario tests, the store contract on both adapters and the provisioner's suite; accepted once a provisioner has sent ids and marks from a real directory, that directory's owner has confirmed that its id stays with an employment as item 1 requires, and a person with two employments has signed in as the unit of the marked one); amended 2026-12-02 by [D160](D160-an-audience-that-names-a-unit-reaches-everyone-who-belongs-to-it-or-leads-it.md) (provisional): an audience that names a unit reaches everyone who belongs to the unit or leads it, so in item 6 the main employment no longer decides whom such an audience reaches, and moving the mark takes no connected system away and gives none; the rest of item 6 stands",
+      "date": "2026-12-02",
+      "area": "identity, integrations"
+    },
+    {
+      "key": "D160-an-audience-that-names-a-unit-reaches-everyone-who-belongs-to-it-or-leads-it",
+      "number": 160,
+      "path": "docs/decisions/D160-an-audience-that-names-a-unit-reaches-everyone-who-belongs-to-it-or-leads-it.md",
+      "title": "D160 · An audience that names a unit reaches everyone who belongs to it or leads it",
+      "status": "provisional (Max Eriksson, product owner, 2026-12-02, who asked whether an audience ought to count every unit a person is a manager of or answers for, where it counted the unit of their main employment alone; built with unit tests of the rule, of a connector, a model and a job binding under it, a scenario from a directory's push to the audience, and the same rule asked of PostgreSQL; accepted once an administrator on a real installation has set an audience by unit, and a person with a second employment on that unit and a manager of it who is employed elsewhere have both reached what it opens)",
+      "date": "2026-12-02",
+      "area": "identity, integrations"
     },
     {
       "key": "D161-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from",
@@ -2887,8 +2905,20 @@
       "headings": []
     },
     {
+      "path": "docs/decisions/D159-an-employment-carries-the-directorys-id-and-its-mark-on-the-main-one.md",
+      "title": "D159 · An employment carries the directory's id and its mark on the main one",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
       "path": "docs/decisions/D16-node-is-the-server-runtime.md",
       "title": "D16 · Node is the server runtime; Bun stays the toolchain",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D160-an-audience-that-names-a-unit-reaches-everyone-who-belongs-to-it-or-leads-it.md",
+      "title": "D160 · An audience that names a unit reaches everyone who belongs to it or leads it",
       "category": "decision-history",
       "headings": []
     },

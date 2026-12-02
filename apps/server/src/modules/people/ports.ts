@@ -385,7 +385,9 @@ export interface ProvisionTx {
   /**
    * Administration › Organisation (D99): everyone who belongs to or leads each of the units, under the unit's id, with
    * their role on it and whether they belong to it (`HeldUnit`), by person id; a unit with nobody is absent. With
-   * `organisationId`, that organisation's people only. The use case sorts.
+   * `organisationId`, that organisation's people only. The use case sorts. `title` is what the person is called on that
+   * unit (`titleOnUnit`) and `managerIds` whom their employments on it name as manager, as stored and in the
+   * directory's order, absent where they name nobody: someone on two units is read on each by the employment there.
    */
   unitPeople(
     unitIds: readonly string[],
@@ -401,6 +403,7 @@ export interface ProvisionTx {
         role: Assignment['role'];
         hasPhoto?: boolean;
         title?: string;
+        managerIds?: string[];
         belongs: boolean;
         enabled: boolean;
       }>
@@ -419,7 +422,8 @@ export interface ProvisionTx {
   unitIdentifiers(organisationId: string, unitIds: readonly string[]): Promise<Map<string, UnitIdentifier[]>>;
   /**
    * Every person of the organisation with each unit they belong to or lead, by person id and then unit id; a person
-   * with none is one row with `unitId` and `role` null.
+   * with none is one row with `unitId` and `role` null. An active person's row on a unit they lead carries what they
+   * are called on that unit (`titleOnUnit`).
    */
   placements(organisationId: string): Promise<Placement[]>;
   /** Whether an identity binding exists for the person, with any issuer. */

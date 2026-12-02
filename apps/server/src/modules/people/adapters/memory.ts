@@ -4,7 +4,8 @@ import {
   photoPresence,
   bySwedish,
   ERASED,
-  titleLabelOf,
+  managersNamedOnUnit,
+  titleOnUnit,
   unitGroupOf,
   type Grant,
   type GroupCapabilityRule,
@@ -174,6 +175,20 @@ function transactionOver(state: MemoryProvisionState, options: MemoryProvisionOp
       code: '23505',
       constraint_name: constraint,
     });
+  /**
+   * The rules `auth_employment` holds for a person's list (D159), so a list the domain did not settle fails here as it
+   * does on Postgres: one row at most carries a given id, and the mark stands on the first row only.
+   */
+  const assertEmployments = (jobs: UserRecord['employments'] | undefined) => {
+    if (!jobs) return;
+    const ids = jobs.flatMap(job => (job.externalId === undefined ? [] : [job.externalId]));
+    if (new Set(ids).size < ids.length) throw duplicateKey('auth_employment_external_id');
+    if (jobs.some((job, position) => job.primary && position > 0))
+      throw Object.assign(new Error('new row violates check constraint'), {
+        code: '23514',
+        constraint_name: 'auth_employment_primary_first',
+      });
+  };
   /** The unique indexes of `auth_person`, so a race the use case did not catch fails here as it does on Postgres. */
   const assertUnique = (record: Pick<UserRecord, 'userName' | 'externalId'>, selfId: string) => {
     for (const u of state.users.values()) {
@@ -425,6 +440,7 @@ function transactionOver(state: MemoryProvisionState, options: MemoryProvisionOp
     async insertUser(record) {
       if (state.users.has(record.id)) throw new Error('duplicate user id');
       assertUnique(record, record.id);
+      assertEmployments(record.employments);
       state.users.set(record.id, { ...record });
     },
     async updateUser(id, fields) {
@@ -432,6 +448,7 @@ function transactionOver(state: MemoryProvisionState, options: MemoryProvisionOp
       if (!u) return;
       const next = { ...u, ...fields };
       assertUnique(next, id);
+      assertEmployments(fields.employments);
       state.users.set(id, next);
       if (fields.name !== undefined && fields.name !== u.name) state.namesChanged.set(id, fields.updatedAt);
     },
@@ -590,7 +607,6 @@ function transactionOver(state: MemoryProvisionState, options: MemoryProvisionOp
       for (const personId of people) {
         const u = state.users.get(personId);
         if (!u || (organisationId !== undefined && u.organisationId !== organisationId)) continue;
-        const title = titleLabelOf(u);
         const person = {
           id: u.id,
           name: u.name,
@@ -598,11 +614,19 @@ function transactionOver(state: MemoryProvisionState, options: MemoryProvisionOp
           email: u.email,
           enabled: u.enabled,
           ...photoPresence(u),
-          ...(title && { title }),
         };
-        for (const a of heldBy(personId))
-          if (unitIds.includes(a.unitId))
-            (byUnit[a.unitId] ??= []).push({ ...person, role: a.role, belongs: a.belongs });
+        for (const a of heldBy(personId)) {
+          if (!unitIds.includes(a.unitId)) continue;
+          const title = titleOnUnit(u, a.unitId),
+            managerIds = managersNamedOnUnit(u.employments, a.unitId);
+          (byUnit[a.unitId] ??= []).push({
+            ...person,
+            ...(title && { title }),
+            ...(managerIds.length > 0 && { managerIds }),
+            role: a.role,
+            belongs: a.belongs,
+          });
+        }
       }
       return byUnit;
     },
@@ -644,9 +668,14 @@ function transactionOver(state: MemoryProvisionState, options: MemoryProvisionOp
               ...photoPresence(u),
             },
             held = heldBy(u.id),
-            title = u.enabled && held.some(a => a.role === 'manager') ? titleLabelOf(u) : null;
+            // A leader's title on the unit's card is that of their employment there, where they have one.
+            titleOn = (a: (typeof held)[number]) =>
+              u.enabled && a.role === 'manager' ? titleOnUnit(u, a.unitId) : null;
           return held.length
-            ? held.map(a => ({ ...person, ...a, ...(a.role === 'manager' && title ? { title } : {}) }))
+            ? held.map(a => {
+                const title = titleOn(a);
+                return { ...person, ...a, ...(title ? { title } : {}) };
+              })
             : [{ ...person, unitId: null, role: null, belongs: false }];
         });
     },
