@@ -2393,7 +2393,7 @@ export const schemaDocuments = (base: string) => [
           }),
           attribute('primary', 'boolean', {
             description:
-              "True on the user's main employment, on at most one employment of a list. Clew returns the list with that employment first. Where none is marked, the first entry sent is the main one. The main employment's unit is the unit the user acts as, which an audience that names units and an approval follow; the user still belongs to the unit of every employment and leads every unit whose manager group they are in.",
+              "True on the user's main employment, on at most one employment of a list. Clew returns the list with that employment first. Where none is marked, the first entry sent is the main one. The main employment's unit is the unit the user acts as, which an approval follows; the user still belongs to the unit of every employment and leads every unit whose manager group they are in, and what is opened to a unit reaches them through each.",
           }),
           attribute('title', 'string'),
           attribute('employmentType', 'string', { description: "The source's label for the form of employment." }),

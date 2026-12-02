@@ -17,7 +17,7 @@ The [database schema](../../packages/db/src/schema.ts) and [connector store](../
 | Control | Effect |
 |---|---|
 | Enabled state | Whether the managed connector may be used. |
-| Audience | All eligible users, or selected roles/units/groups. Selected lists use any-of membership, not intersection. Current sessions do not have a provisioned SCIM group feed. |
+| Audience | All eligible users, or selected roles/units/groups. Selected lists use any-of membership, not intersection. A unit admits every person who belongs to it or leads it, whichever unit they act as ([D160](../decisions/D160-an-audience-that-names-a-unit-reaches-everyone-who-belongs-to-it-or-leads-it.md)). Current sessions do not have a provisioned SCIM group feed. |
 | Capability switches | Disable individual operations; cannot enable an undeclared capability. |
 | Model/tool switches | Narrow which `model: true` reads/proposals the assistant receives; cannot make an execute a tool. |
 | Scan/figure switches | Control discovery and area figures. |
