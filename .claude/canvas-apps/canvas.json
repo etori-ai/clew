@@ -1,0 +1,496 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-01T16:30:00Z"
+ },
+ "title": "Clew · audience entrances and their tools (the communication guide)",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1600,
+   "h": 1180,
+   "title": "1 · A tool: the form and its document"
+  },
+  "Block.dc.html": {
+   "x": 1680,
+   "y": 0,
+   "w": 1600,
+   "h": 1180,
+   "title": "2 · The blocks, a repeated group"
+  },
+  "Saknas.dc.html": {
+   "x": 3360,
+   "y": 0,
+   "w": 1600,
+   "h": 1180,
+   "title": "3 · Skapa PDF pressed too early"
+  },
+  "Assistent.dc.html": {
+   "x": 0,
+   "y": 2080,
+   "w": 1600,
+   "h": 1180,
+   "title": "4 · Filled in by the assistant"
+  },
+  "Telefon.dc.html": {
+   "x": 1680,
+   "y": 2080,
+   "w": 390,
+   "h": 1500,
+   "title": "5 · On a phone"
+  },
+  "IngMedarbetare.dc.html": {
+   "x": 0,
+   "y": 4700,
+   "w": 1600,
+   "h": 1800,
+   "title": "10 · The entrance, as everyone sees it"
+  },
+  "IngKommunikator.dc.html": {
+   "x": 1680,
+   "y": 4700,
+   "w": 1600,
+   "h": 1100,
+   "title": "11 · The same entrance, the profession's view"
+  },
+  "IngSida.dc.html": {
+   "x": 3360,
+   "y": 4700,
+   "w": 1600,
+   "h": 2200,
+   "title": "12 · A guidance page written in Clew"
+  },
+  "IngMobil.dc.html": {
+   "x": 5040,
+   "y": 4700,
+   "w": 390,
+   "h": 1500,
+   "title": "13 · The entrance on a phone"
+  },
+  "AdmLista.dc.html": {
+   "x": 0,
+   "y": 7700,
+   "w": 1600,
+   "h": 700,
+   "title": "14 · Administration: the entrances"
+  },
+  "AdmInnehall.dc.html": {
+   "x": 1680,
+   "y": 7700,
+   "w": 1600,
+   "h": 1500,
+   "title": "15 · What a view holds"
+  },
+  "AdmInstallningar.dc.html": {
+   "x": 3360,
+   "y": 7700,
+   "w": 1600,
+   "h": 1500,
+   "title": "16 · Views, audiences, editors, assistant"
+  },
+  "AdmSida.dc.html": {
+   "x": 5040,
+   "y": 7700,
+   "w": 1600,
+   "h": 2640,
+   "title": "17 · Writing a page: a block selected on the canvas"
+  },
+  "Chef.dc.html": {
+   "x": 0,
+   "y": 10400,
+   "w": 1600,
+   "h": 1420,
+   "title": "18 · A second entrance: managers (assumed content)"
+  },
+  "ChefMobil.dc.html": {
+   "x": 1680,
+   "y": 10400,
+   "w": 390,
+   "h": 1500,
+   "title": "19 · The managers entrance on a phone"
+  },
+  "GranskaStart.dc.html": {
+   "x": 0,
+   "y": 13000,
+   "w": 1600,
+   "h": 1220,
+   "title": "20 · A tool that takes a file: Granska avtal"
+  },
+  "GranskaFynd.dc.html": {
+   "x": 1680,
+   "y": 13000,
+   "w": 1600,
+   "h": 1960,
+   "title": "21 · The findings beside the contract"
+  },
+  "GranskaAssistent.dc.html": {
+   "x": 3360,
+   "y": 13000,
+   "w": 1600,
+   "h": 1960,
+   "title": "22 · Asked about the open contract"
+  },
+  "GranskaMobil.dc.html": {
+   "x": 5040,
+   "y": 13000,
+   "w": 390,
+   "h": 1500,
+   "title": "23 · The findings on a phone"
+  },
+  "IngSidaMobil.dc.html": {
+   "x": 7560,
+   "y": 4700,
+   "w": 390,
+   "h": 3050,
+   "title": "29 · The guidance page on a phone"
+  },
+  "AdmValj.dc.html": {
+   "x": 8040,
+   "y": 7700,
+   "w": 1600,
+   "h": 1280,
+   "title": "30 · Choosing things of connected systems"
+  },
+  "System.dc.html": {
+   "x": 0,
+   "y": -1900,
+   "w": 1800,
+   "h": 1180,
+   "title": "0 · How the parts hang together"
+  },
+  "Mina.dc.html": {
+   "x": 5040,
+   "y": 15800,
+   "w": 1600,
+   "h": 640,
+   "title": "32 · Mina verktyg: the person's own tools in Eneo, shown as an entrance"
+  },
+  "AdmSidaBlock.dc.html": {
+   "x": 9720,
+   "y": 7700,
+   "w": 1600,
+   "h": 2640,
+   "title": "17b · Writing a page: adding and ordering blocks"
+  },
+  "SamtalGranskning.dc.html": {
+   "x": 0,
+   "y": 15800,
+   "w": 1600,
+   "h": 1100,
+   "title": "33 · A file in the conversation is handed to Eneo"
+  },
+  "SamtalUtkast.dc.html": {
+   "x": 1680,
+   "y": 15800,
+   "w": 1600,
+   "h": 1500,
+   "title": "34 · Making a tool of it, in Eneo's pane"
+  },
+  "SamtalVerktyg.dc.html": {
+   "x": 3360,
+   "y": 15800,
+   "w": 1600,
+   "h": 1100,
+   "title": "35 · Clew's assistant opens a tool that exists"
+  }
+ },
+ "order": [
+  "System.dc.html",
+  "Main.dc.html",
+  "Block.dc.html",
+  "Saknas.dc.html",
+  "Assistent.dc.html",
+  "Telefon.dc.html",
+  "IngMedarbetare.dc.html",
+  "IngKommunikator.dc.html",
+  "IngSida.dc.html",
+  "IngMobil.dc.html",
+  "IngSidaMobil.dc.html",
+  "AdmLista.dc.html",
+  "AdmInnehall.dc.html",
+  "AdmInstallningar.dc.html",
+  "AdmSida.dc.html",
+  "AdmSidaBlock.dc.html",
+  "AdmValj.dc.html",
+  "Chef.dc.html",
+  "ChefMobil.dc.html",
+  "GranskaStart.dc.html",
+  "GranskaFynd.dc.html",
+  "GranskaAssistent.dc.html",
+  "GranskaMobil.dc.html",
+  "Mina.dc.html",
+  "SamtalGranskning.dc.html",
+  "SamtalUtkast.dc.html",
+  "SamtalVerktyg.dc.html"
+ ],
+ "notes": {
+  "t0": {
+   "x": 0,
+   "y": -300,
+   "text": "A tool as Clew draws it: a form from a schema, and the document that comes back",
+   "kind": "title1",
+   "maxW": 4960
+  },
+  "t1": {
+   "x": 0,
+   "y": 1780,
+   "text": "Filled in by the assistant, and on a phone",
+   "kind": "title1",
+   "maxW": 2070
+  },
+  "t3": {
+   "x": 0,
+   "y": 4400,
+   "text": "The entrance: one page per audience, with pages, tools, assistants and links",
+   "kind": "title1",
+   "maxW": 5430
+  },
+  "t4": {
+   "x": 0,
+   "y": 7400,
+   "text": "How an entrance is made and kept, by the department that owns it",
+   "kind": "title1",
+   "maxW": 6640
+  },
+  "n1": {
+   "x": 0,
+   "y": 1220,
+   "w": 760,
+   "text": "A TOOL IS A PAGE OF A NEW PAGE TYPE (proposal, 2026-12-01; the mailing of kommunikation.sundsvall.dev/informationsutskick). Astryx's form-two-column template inside the page frame: the form in the column, the document in the end panel, which stays while the form scrolls. Clew draws the form from the app's field schema, so nothing on this page is written for this app. The document is what the underlying function returns (a PDF from a layout template and the form's values), shown in Clew's own reader (DocumentSurface, D79). 'Skapa PDF' is the page's one primary action: the file is streamed back and nothing is stored (decided 2026-12-02: Eneo is to have a run that is not kept; a Flow's run is stored there today, see the note at board 20). The way back names the entrance the app was opened from. Since 2026-12-02 the tool is built and run in Eneo; Clew draws this page from what Eneo's connector declares, and 'app' in these notes is the earlier word for a tool."
+  },
+  "n1b": {
+   "x": 800,
+   "y": 1220,
+   "w": 760,
+   "fill": "gray",
+   "text": "HOW THIS IS DRAWN. Every part is Clew's and Astryx's own components, rendered from boards in the repository (.claude/canvas-apps/app/boards, on the branch audience-entrances), which are the reference for a build. One thing is a stand-in: the A4 page itself, written by hand as the layout template would give it, printed to a real PDF and shown by the real reader. Left out on purpose from the guide's version: the switch 'Skapa manuellt / Skapa med AI' (the assistant is asked beside the page, as on every page) and 'Visa ett exempel'."
+  },
+  "n2": {
+   "x": 1680,
+   "y": 1220,
+   "w": 760,
+   "text": "A REPEATED GROUP. The one new shape beside single fields: a list of blocks, each with a heading, a text and whether it is a list. A block is a card with its own moves, by buttons and never by dragging alone. Today's five kinds of field a proposal may ask for (meeting, text, long text, date, choice) do not hold this page: it needs a repeated group, a picture with its description, a phone number and a web address."
+  },
+  "n3": {
+   "x": 3360,
+   "y": 1220,
+   "w": 760,
+   "text": "PRESSED TOO EARLY. The button is never disabled: a press says what is missing, in a notice under the title and on each field. What is required comes from the schema, and 'ryms på en sida' from the page count the function answers with, so neither is logic of this page. Before there is a heading and a preamble the panel says why it is empty."
+  },
+  "n4": {
+   "x": 0,
+   "y": 3300,
+   "w": 760,
+   "text": "FILLED IN BY THE ASSISTANT. The same pane as beside every page (D138, D141). The app's field schema is what the model fills, so no app carries code for it; the answer says what it filled and what it left empty, and the notice offers to undo. The person creates the PDF themselves. This is the guide's 'Skapa med AI', as a general mechanism."
+  },
+  "n5": {
+   "x": 1680,
+   "y": 3620,
+   "w": 760,
+   "text": "ON A PHONE. One column. The form and the document take turns behind a segmented control, since the document does not fit beside the form (1.4.10). The primary action stays under the title."
+  },
+  "n6x": {
+   "x": 4200,
+   "y": 1220,
+   "w": 760,
+   "text": "A TOOL IS A FLOW. Since D164 a tool in Clew is a published Flow of Eneo's, so the line this note once drew, between a tool made in Clew and a Flow, is gone. What is left is two ways of running one. A person who fills in a form and waits for the document needs a run that answers at once and is not kept; a Flow's run is queued and stored today. The product owner decided on 2026-12-02 that Eneo is to have a run that is not kept; it is the one new thing a first tool asks of Flows themselves. A Flow that is a long job comes to Att göra when it is done, as before.",
+   "fill": "gray"
+  },
+  "n10": {
+   "x": 0,
+   "y": 6540,
+   "w": 760,
+   "text": "THE ENTRANCE IS ONE PAGE (a board, as Start is: cards on the ground). Sections with cards, and each card says what it leads to: a guidance page written in Clew, a tool built in Eneo, a thing of another connected system, another system's assistant, a link, a test, files. The guide's 'Fråga guiden' is the page's own 'Fråga AI', which knows which entrance is open. The contact person is read from the directory for the reader's own administration, not written on the page. An item the reader may not reach is not drawn: the entrance never widens access."
+  },
+  "n11": {
+   "x": 1680,
+   "y": 5840,
+   "w": 760,
+   "text": "A VIEW PER AUDIENCE. The same entrance with other sections for the profession. Which view opens first follows the reader's groups from the directory; the control lets anyone look at the other, as in the guide, where every page is reachable in both. Only what exists is shown: the guide's cards marked 'Planerad' are drafts and stay in Administration."
+  },
+  "n12": {
+   "x": 3360,
+   "y": 6940,
+   "w": 760,
+   "text": "A GUIDANCE PAGE, WRITTEN IN CLEW (redrawn 2026-12-02, after the guide was checked page by page). The page is 'Kommunicera evenemang', a typical one, and it holds eight of the eleven kinds of block: text, cards, a notice in two tones, a chooser, a comparison, a checklist in groups, a card that leads to an app, and the contact person from the directory. Each is drawn by an Astryx component: Markdown, cards in a grid, a banner, a radio list with its answer under it, two cards side by side, a checkbox list per group. The checklist keeps its ticks in the browser, as in the guide."
+  },
+  "n13": {
+   "x": 5040,
+   "y": 6240,
+   "w": 760,
+   "text": "ON A PHONE. The cards in one column; the view control under the title."
+  },
+  "n14": {
+   "x": 0,
+   "y": 8440,
+   "w": 760,
+   "text": "INGÅNGAR, A NEW SECTION OF ADMINISTRATION. One row per entrance: its views, how much it holds, who edits it, and whether it is published. A new entrance for another profession (here Utveckling, a draft) is made here, without code. It is the only section for this. Pages are written inside an entrance; tools are built in Eneo and placed here (the product owner, 2026-12-02)."
+  },
+  "n15": {
+   "x": 1680,
+   "y": 9240,
+   "w": 760,
+   "text": "WHAT A VIEW HOLDS. Sections in order, items in order, moved and removed by buttons. 'Lägg till' offers three things: a new page, something a connected system offers (board 30), and a link. A tool is not made here: it is built in Eneo and chosen like any other thing of a connected system. An item that is still a draft says that it is not shown. This replaces what D40 and D152 say an administrator may not choose: order, heading and group."
+  },
+  "n16": {
+   "x": 3360,
+   "y": 9240,
+   "w": 760,
+   "text": "VIEWS, AUDIENCES, EDITORS, ASSISTANT. A view names the group it opens first for (a group the directory pushes, as D110 points to). Editors are a unit or a group, so the department owns its entrance without being system administrators; publishing can be kept to fewer. The assistant with the entrance's knowledge is chosen among those Eneo offers and is kept in Eneo. Where the entrance is reached from is a choice between Clew's fixed places."
+  },
+  "n17": {
+   "x": 6720,
+   "y": 7700,
+   "w": 760,
+   "text": "WRITING A PAGE, ON ASTRYX'S EDITOR (redrawn 2026-12-02; first drawn as a list of forms beside a catalogue, before the template was found). The page stands on the canvas as its reader meets it, block by block. A click selects a block and opens its fields in the second tab: here a notice, with its tone, heading and text. A section says the short name it has in the page's own menu. The page is one JSON document: a list of blocks, each with a kind from the closed list and the fields of that kind. Text in a block is Markdown; an editor that hides the Markdown is a later step.",
+   "fill": "gray"
+  },
+  "t5": {
+   "x": 0,
+   "y": 10100,
+   "text": "A second entrance, on assumed content: managers. Mostly items of connected systems",
+   "kind": "title1",
+   "maxW": 5430
+  },
+  "t6": {
+   "x": 0,
+   "y": 12700,
+   "text": "A tool that is not a form: 'Granska avtal', a file in and findings out",
+   "kind": "title1",
+   "maxW": 5430
+  },
+  "n18": {
+   "x": 0,
+   "y": 11860,
+   "w": 760,
+   "text": "A SECOND ENTRANCE, ON ASSUMED CONTENT. The product owner said on 2026-12-01 that the guide is one entrance of several (development, water and waste, managers) and that the goal is an interface that holds them all; there was no material for the others, so this content is assumed. It is the same record as the communication entrance: views, sections, items. What differs is what it holds. Most items come from connected systems, and four of them show their figure for the reader's own unit, as an area's figure does on Start; each is the way to the view it comes from. A card says what it is and where it is from: an app, a tool of a system, a Flow of Eneo's (whose result arrives in Att göra when the job is done), an assistant, a guidance page.  Since D164 a tool and a Flow are the same thing in Eneo: the card says 'Verktyg' when the person waits for the answer on the page and 'Flöde' when the result comes to Att göra. What waits for the manager is not here: it stays in Att göra. Nothing on this page is written for managers in Clew's code."
+  },
+  "n18b": {
+   "x": 800,
+   "y": 11860,
+   "w": 760,
+   "fill": "gray",
+   "text": "WHAT THE OTHER ENTRANCES WOULD TEST (review, section 12; all assumed). Development: results that are text to copy, and reach from a developer's own tools. Water and waste: a map, which no kind of view is; a place and a photograph as what an app takes in; a checklist that must be kept, which belongs to the system that keeps it and not to a block in Clew. In three of four entrances most of the content is items of connected systems, so the entrance in its narrow form is worth building before pages and blocks."
+  },
+  "n19": {
+   "x": 1680,
+   "y": 11940,
+   "w": 760,
+   "text": "ON A PHONE. The figures in one column, then the cards. The view control under the title."
+  },
+  "n20": {
+   "x": 0,
+   "y": 14260,
+   "w": 760,
+   "text": "AN APP THAT IS NOT A FORM (the product owner, 2026-12-01: an app can be different things, made of several parts, as a skill packages things). The same page type as the mailing in boards 1 to 5: what the app takes in on the left, the document in the end panel in Clew's own reader. Here it takes in a file, a choice among the organisation's checklists (reference material, kept where it lives) and one free line. 'Så går granskningen till' says in facts what will happen, for a reader who is not used to AI: who reads it, against what, what comes back, and that nothing is kept. The parts of this app: a description, a file in, instructions, the functions that read the file and write the report, and the checklist. The product owner confirmed this direction on 2026-12-01. Since 2026-12-02 those parts are put together in Eneo, and 'app' here is the earlier word for a tool."
+  },
+  "n20b": {
+   "x": 800,
+   "y": 14260,
+   "w": 760,
+   "fill": "gray",
+   "text": "WHERE THE WORK IS DONE. The tool is a Flow built and run in Eneo (D164). Clew draws the form, hands the file over as the person, and shows the answer as findings beside the contract; a Flow can answer with a value that follows a schema, which is what findings need. NOTHING IS SAVED, AND ENEO IS TO KEEP THAT PROMISE. The board says 'Sparas: Varken avtalet eller granskningen'. Every run of a Flow is stored in Eneo today, with its input and its result. Asked which should give way, the product owner answered on 2026-12-02: a run that is not kept. So the page stays as drawn, the run is Eneo's to build, and no tool is offered with this line before Eneo has it (D164 item 9). The contract is a stand-in with invented parties, printed to a real PDF and shown by the real reader."
+  },
+  "n21": {
+   "x": 1680,
+   "y": 15000,
+   "w": 760,
+   "text": "FINDINGS BESIDE THE DOCUMENT: a second kind of result, beside 'a document'. Grouped by what the person has to do. Each finding says where it stands, which point of the checklist it is about and the words it concerns, and its button turns the reader to that page. The passage is not marked in the page: Clew's reader shows a page, and marking it would be new. The notice says the review is made by AI and what it does not replace. 'Hämta rapporten' gives the review as a file. The last finding answers the free line the person wrote."
+  },
+  "n22": {
+   "x": 3360,
+   "y": 15000,
+   "w": 760,
+   "text": "ASKED ABOUT THE OPEN CONTRACT. The same pane as beside every page. It knows which contract and which findings are open, and answers with the clause and the page."
+  },
+  "n23": {
+   "x": 5040,
+   "y": 14540,
+   "w": 760,
+   "text": "ON A PHONE. The findings and the contract take turns behind a segmented control, as the form and the document do in board 5."
+  },
+  "n12b": {
+   "x": 4160,
+   "y": 6940,
+   "w": 760,
+   "fill": "gray",
+   "text": "THE PAGE'S OWN MENU OF ITS PARTS (added 2026-12-02). The guide has it on every guidance page: a strip of six short names that stays at the top while the page scrolls. Here it is Astryx's Outline, the component for navigation within one page, in a panel before the column, where Administration has its sections; the part in view is marked. Every second-level heading starts a part, whatever block it stands in, so the menu is drawn by the page frame and no editor arranges it. Its labels are the parts' short names, as in the guide ('Vem du når' for 'Tre grupper behöver olika information'): the headings themselves were cut off in the panel. The product owner decided on 2026-12-02 that the editor writes the short name; board 17 shows where."
+  },
+  "n29": {
+   "x": 8030,
+   "y": 4700,
+   "w": 560,
+   "text": "THE PAGE ON A PHONE. One column. The menu of the page's parts is a button under the title that opens the list. It does not stay in view while the page scrolls, as the guide's strip does: letting it stick would be a new job for the page frame's sticking row, and a decision."
+  },
+  "n17b": {
+   "x": 9720,
+   "y": 10380,
+   "w": 760,
+   "text": "ADDING AND ORDERING. The first tab: what can be added (a new section and eleven kinds of block), and the page's blocks in order, moved and removed by buttons, never by dragging alone. A section holds a heading and the short name the editor writes for the page's menu, at most 24 characters. Optional kinds that are not in the list: a figure, steps, questions that fold out."
+  },
+  "n30": {
+   "x": 8040,
+   "y": 9020,
+   "w": 760,
+   "text": "CHOOSING THINGS OF CONNECTED SYSTEMS (2026-12-02, when the product owner asked how an editor uses connected Eneo assistants and other connectors in an entrance). Reached from 'Lägg till' in board 15. An action that is about nobody, such as an order, may be started from an entrance: the product owner decided on 2026-12-02 that it gets a way to start, which it has lacked since 2026-11-13. A page of its own, since the list grows with every connected system. One row per thing a connected system declares: a view, an action, an assistant, a Flow, a figure, and the tools built in Eneo. The editor sees what they may use themselves and nothing else, so an entrance cannot be used to find out what exists. 'Erbjuds ingångens läsare' says how many of the entrance's audience Clew would offer the thing to, counted from the connector's audience and the capability's scope. It is not who has access in the source system, and for what Eneo lists per person (an assistant, a Flow) Clew cannot count it at all: 'Avgörs i Eneo'. Placing a thing gives nobody access, and a reader who is not offered it does not get the card. The design behind this board: docs/reviews/2026-12-02-a-system-design-for-entrances-of-connected-systems.md, on the branch audience-entrances."
+  },
+  "tS": {
+   "x": 0,
+   "y": -2200,
+   "text": "The system: Clew, its connectors and Eneo",
+   "kind": "title1",
+   "maxW": 4960
+  },
+  "n0": {
+   "x": 1880,
+   "y": -1900,
+   "w": 760,
+   "text": "HOW THE PARTS HANG TOGETHER (2026-12-02, asked for by the product owner; redrawn the same day after the direction below). Read it from the left: a reader opens an entrance; the entrance holds references and no copies; the registry answers what this reader may use; each item opens where the thing already lives. Filled boxes are proposed and do not exist yet. THREE WAYS A THING IS MADE. Written in Clew by an editor: entrances and guidance pages. Built and run in Eneo: tools, assistants, Skills, Flows, and whatever else a model or a template touches. Brought by a separate connector: the things of other systems. Clew draws a tool that a connected system declares, with its form, its file and its result; it builds none."
+  },
+  "n0b": {
+   "x": 2680,
+   "y": -1900,
+   "w": 760,
+   "fill": "gray",
+   "text": "THE DIRECTION (the product owner, 2026-12-02, asked to reason afresh after an honest review found that tools with instructions, a person's own tools and a file in the conversation were Eneo's Apps, personal space and personal chat under other names). Eneo is where AI is made and run, under its rules for models and documents. Clew is where it is found, filled in and seen among the rest of the work. Clew's own assistant is about Clew's things and uses Eneo's model endpoint where Eneo is installed. Guidance is written once, in Clew, and Eneo reads the published pages as knowledge. WHAT IT COSTS: an installation without Eneo has entrances, guidance, connected systems and its own assistant, and no tools. A TOOL IS A PUBLISHED FLOW OF ENEO'S (D164, provisional; the product owner said the same day that Flows come into Eneo very shortly and are to be taken as in place). A Flow already has a form of several fields, files, an answer as text, as a value with a schema or as a PDF or Word file, and steps with no model. WHAT ENEO HAS TO BUILD: its draft that serves Eneo as a connector (eneo-ai/eneo#1438) finished, and on top of it the tools on the connector routes, a file in and a document out through the connector, a run that answers at once and is not kept, a file with a question to an assistant, a Flow made from a conversation, and Clew's pages as knowledge. WHAT CLEW HAS TO BUILD: a tools profile in the connector protocol and the page that draws a tool from it. Record: docs/decisions/D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md, on the branch audience-entrances."
+  },
+  "n32": {
+   "x": 5040,
+   "y": 16480,
+   "w": 760,
+   "text": "MINA VERKTYG, A PERSONAL ENTRANCE. The person's own tools are made and kept in Eneo, in their personal space there. Clew lists them for the one reader and draws each when it is opened. Nothing of them is stored in Clew, so Clew has nothing to erase when the person leaves: Eneo's rules hold. Eneo's listing of Flows already holds the personal space and says what the person may run; what is new is that listing on the connector routes."
+  },
+  "t8": {
+   "x": 0,
+   "y": 15500,
+   "text": "In the conversation, and a person's own tools: Eneo does the work, Clew is where it is met",
+   "kind": "title1",
+   "maxW": 6640
+  },
+  "n33": {
+   "x": 0,
+   "y": 16940,
+   "w": 760,
+   "text": "A FILE IN THE CONVERSATION IS HANDED TO ENEO (the direction of 2026-12-02: Eneo makes and runs everything a model or a template touches, and Clew is where it is found). Clew's own assistant is about Clew's things and reads no file. Asked about a document it says so and offers an assistant of Eneo's, which answers beside the conversation with a box of its own, as another system's assistant already does (D125, D128), under Eneo's rules for models and documents. 'Lämna tillbaka' returns to Clew's assistant. New in Eneo: its draft for other systems takes a question and attached text, and no file."
+  },
+  "n34": {
+   "x": 1680,
+   "y": 17340,
+   "w": 760,
+   "text": "MAKING A TOOL OF IT IS ENEO'S TO OFFER. 'Gör till verktyg' is an action of Eneo's assistant, drawn here in its pane: a file to take in, the person's own words as instructions, text as the result, and nothing of the file or the answer. The tool is saved in the person's own space in Eneo and then shows under Mina verktyg (board 32). Eneo has no such action today: its authoring chat edits a Flow that exists. It is one of the seven things D164 asks of Eneo."
+  },
+  "n35": {
+   "x": 3360,
+   "y": 16940,
+   "w": 760,
+   "text": "CLEW'S ASSISTANT OPENS A TOOL THAT EXISTS. Asked for something a tool does, it says which tool and which entrance shows it, and opens it beside the conversation with the conversation's file filled in. The tool is built and run in Eneo; what stands here is Clew's drawing of it, from what Eneo's connector declares. The assistant does not run it: 'Granska' is the person's to press."
+  }
+ },
+ "designSystems": []
+}

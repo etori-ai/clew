@@ -1,0 +1,197 @@
+<!doctype html>
+<!-- A stand-in for what the document function would return for the mailing template:
+     the same parts in the same order as the mailing on the communication guide (name and date, picture, heading,
+     preamble, blocks in two columns, sender plate). Printed to PDF by make-pdf.mjs. -->
+<html lang="sv">
+  <head>
+    <meta charset="utf-8" />
+    <title>Informationsutskick: Musikfest i centrum</title>
+    <style>
+      @font-face {
+        font-family: 'Raleway';
+        font-weight: 100 900;
+        src: url('file:///workspace/packages/ui/node_modules/@fontsource-variable/raleway/files/raleway-latin-wght-normal.woff2')
+          format('woff2-variations');
+      }
+      @page {
+        size: A4;
+        margin: 0;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+      }
+      body {
+        font-family: 'Raleway', Arial, sans-serif;
+        font-size: 10.5pt;
+        line-height: 1.45;
+        color: #1d1d1f;
+      }
+      .page {
+        width: 210mm;
+        height: 297mm;
+        padding: 16mm 18mm 0;
+        display: flex;
+        flex-direction: column;
+      }
+      .top {
+        display: flex;
+        justify-content: space-between;
+        font-size: 9pt;
+        font-weight: 700;
+        color: #005595;
+        border-bottom: 0.6pt solid #005595;
+        padding-bottom: 2.5mm;
+      }
+      .top span:last-child {
+        font-weight: 500;
+        color: #4b4b4b;
+      }
+      figure {
+        margin: 6mm 0 0;
+      }
+      figure svg {
+        display: block;
+        width: 100%;
+        height: 62mm;
+      }
+      figcaption {
+        font-size: 8pt;
+        color: #4b4b4b;
+        margin-top: 1.5mm;
+      }
+      h1 {
+        font-size: 22pt;
+        line-height: 1.15;
+        font-weight: 800;
+        margin: 7mm 0 0;
+        color: #005595;
+      }
+      .lead {
+        font-size: 12pt;
+        font-weight: 600;
+        margin: 3.5mm 0 0;
+      }
+      .blocks {
+        columns: 2;
+        column-gap: 9mm;
+        margin-top: 6mm;
+      }
+      .blocks section {
+        break-inside: avoid;
+        margin-bottom: 4.5mm;
+      }
+      h2 {
+        font-size: 11pt;
+        font-weight: 800;
+        margin: 0 0 1mm;
+      }
+      p {
+        margin: 0;
+      }
+      ul {
+        margin: 0;
+        padding-left: 4.5mm;
+      }
+      .plate {
+        margin: auto -18mm 0;
+        padding: 8mm 18mm 9mm;
+        background: #005595;
+        color: #fff;
+        display: flex;
+        justify-content: space-between;
+        gap: 10mm;
+      }
+      .plate strong {
+        display: block;
+        font-size: 13pt;
+        font-weight: 800;
+      }
+      .plate div {
+        white-space: nowrap;
+      }
+      .plate div:last-child {
+        text-align: right;
+      }
+    </style>
+  </head>
+  <body>
+    <script>
+      // ?ai: what the assistant could fill in, with no picture and nobody named to ask.
+      addEventListener('DOMContentLoaded', () => {
+        if (!location.search.includes('ai')) return;
+        document.querySelector('figure').hidden = true;
+        document.querySelector('.plate div:last-child').hidden = true;
+      });
+    </script>
+    <div class="page">
+      <div class="top"><span>Musikfest i centrum</span><span>2026-09-01</span></div>
+      <figure>
+        <svg viewBox="0 0 696 248" role="img" aria-label="Karta över centrum där Storgatan är markerad som avstängd mellan Esplanaden och Nybrogatan.">
+          <rect width="696" height="248" fill="#ecf2ee" />
+          <path d="M0 196 C150 176 320 214 696 184 L696 248 L0 248 Z" fill="#cfe3ee" />
+          <g fill="#dfe6df">
+            <rect x="44" y="28" width="118" height="54" /><rect x="186" y="28" width="150" height="54" />
+            <rect x="360" y="28" width="132" height="54" /><rect x="516" y="28" width="136" height="54" />
+            <rect x="44" y="118" width="118" height="50" /><rect x="186" y="118" width="150" height="50" />
+            <rect x="360" y="118" width="132" height="50" /><rect x="516" y="118" width="136" height="50" />
+          </g>
+          <g stroke="#fff" stroke-width="12">
+            <path d="M0 100 H696" /><path d="M174 0 V190" /><path d="M348 0 V196" /><path d="M504 0 V190" /><path d="M0 16 H696" />
+          </g>
+          <path d="M174 100 H504" stroke="#a90074" stroke-width="12" />
+          <g font-family="Raleway, Arial" font-size="12" fill="#1d1d1f">
+            <rect x="186" y="110" width="186" height="20" rx="3" fill="#a90074" /><text x="194" y="124" font-weight="800" fill="#fff">Storgatan, avstängd 10–23</text>
+            <text x="182" y="186" transform="rotate(-90 182 186)">Esplanaden</text>
+            <text x="512" y="186" transform="rotate(-90 512 186)">Nybrogatan</text>
+            <text x="560" y="228" fill="#005595">Selångersån</text>
+          </g>
+          <g>
+            <circle cx="440" cy="143" r="11" fill="#005595" /><text x="440" y="147.5" text-anchor="middle" font-family="Raleway, Arial" font-size="12" font-weight="800" fill="#fff">P</text>
+            <circle cx="426" cy="55" r="11" fill="#00733b" /><text x="426" y="59.5" text-anchor="middle" font-family="Raleway, Arial" font-size="12" font-weight="800" fill="#fff">H</text>
+          </g>
+        </svg>
+        <figcaption>Storgatan är avstängd mellan Esplanaden och Nybrogatan. P: parkering under dagen. H: tillfällig hållplats. Karta: Stadsbyggnadskontoret.</figcaption>
+      </figure>
+      <h1>Lördag 12 september stängs Storgatan för en musikfest</h1>
+      <p class="lead">
+        Mellan klockan 10 och 23 är Storgatan avstängd för trafik mellan Esplanaden och Nybrogatan. Du som bor eller har
+        verksamhet längs gatan kommer fram till fots hela dagen.
+      </p>
+      <div class="blocks">
+        <section>
+          <h2>Vad händer?</h2>
+          <p>Musikfest i centrum arrangeras på Storgatan och Stora torget, med två scener och servering längs gatan.</p>
+        </section>
+        <section>
+          <h2>Varför?</h2>
+          <p>Gatan stängs för att besökare, artister och personal ska kunna röra sig säkert.</p>
+        </section>
+        <section>
+          <h2>När?</h2>
+          <p>Lördag 12 september klockan 10–23. Scenerna byggs från klockan 7 och musiken slutar klockan 22.</p>
+        </section>
+        <section>
+          <h2>Hur påverkas jag?</h2>
+          <ul>
+            <li>Du kan inte köra in på eller ut från Storgatan under dagen.</li>
+            <li>Parkera på Esplanaden eller i parkeringshuset Nybrogatan.</li>
+            <li>Buss 1 och 4 stannar på en tillfällig hållplats vid Köpmangatan.</li>
+            <li>Det kan höras musik fram till klockan 22.</li>
+          </ul>
+        </section>
+        <section>
+          <h2>Vem är ansvarig?</h2>
+          <p>Kultur- och fritidsförvaltningen arrangerar festen tillsammans med stadens näringsidkare.</p>
+        </section>
+      </div>
+      <div class="plate">
+        <div><strong>Kultur- och fritidsförvaltningen</strong>www.sundsvall.se/musikfest</div>
+        <div><strong>Vid frågor</strong>Karin Lindqvist, evenemangssamordnare<br />070-174 06 15</div>
+      </div>
+    </div>
+  </body>
+</html>
