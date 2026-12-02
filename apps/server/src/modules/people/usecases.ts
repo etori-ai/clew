@@ -1784,9 +1784,10 @@ export function staffUsecases(deps: { store: ProvisionStore }) {
               // The core title where no employment carries one; the employments say their own.
               title: found.employments.some(row => row.title) ? null : found.title,
               // A removed unit has no name to show. Keep any employment details that still describe the job.
-              // D147: who an employment reports to is not part of a profile.
+              // D147: who an employment reports to is not part of a profile. D159: nor is the directory's id for it,
+              // and the main one is the first.
               employments: found.employments.flatMap(
-                ({ managerId: _manager, ...row }): PersonProfile['employments'] => {
+                ({ managerId: _manager, externalId: _key, primary: _main, ...row }): PersonProfile['employments'] => {
                   const unitLabel = labels.get(row.unitId);
                   if (unitLabel !== undefined) return [{ ...row, unitLabel }];
                   return row.title || row.employmentType || row.startDate || row.employmentPercentage !== undefined

@@ -2574,9 +2574,14 @@ export const EntityCardSchema = object({
 });
 export type EntityCard = Static<typeof EntityCardSchema>;
 /**
- * A person's current employments. Unit memberships remain the authority for access, and the unit, the title and the
- * other details only describe the job. `managerId` is a fact of its own (D147): the id of the person this employment
- * reports to, as the directory says it, stored and not yet read by anything that decides who reports to whom.
+ * A person's current employments. An employment places the person on its unit (D149): they belong to the unit of
+ * each, and act as the unit of the main one. It gives no capability and says nothing of who leads the unit. The
+ * title and the other details describe the job. `managerId` is the id of the person this employment reports to, as
+ * the directory says it, and the reporting line is read from it (D147, D149).
+ *
+ * D159: `externalId` is the directory's own id for the employment, and `primary` its mark on the person's main one.
+ * The list is held with the main employment first, so the first entry is the main one whether the directory marks
+ * one or not, and `primary` is only ever set on the first.
  */
 export const SCIM_EMPLOYMENT_SCHEMA = 'urn:clew:params:scim:schemas:extension:employment:2.0:User';
 const DirectoryPhoneSchema = object({ type: Type.String(), value: Type.String() });
@@ -2585,6 +2590,16 @@ export type DirectoryPhone = Static<typeof DirectoryPhoneSchema>;
 export type DirectoryPhoto = { type: 'photo' | 'thumbnail'; value: string };
 export const EmploymentSchema = object({
   unitId: Type.String(),
+  /**
+   * The directory's id for this employment, as it sent it. One id is one employment in a person's list, so two that
+   * otherwise say the same are two. A provisioner is required to keep it the same for as long as the employment lasts,
+   * through a change of title, extent, unit or manager, and never to give it to another employment, also after this
+   * one has ended (D159 item 1); nothing here checks that. Absent for a directory that has none, or none that stays:
+   * its entries are told apart by what they say.
+   */
+  externalId: Type.Optional(Type.String()),
+  /** Set on the employment the directory marks as the person's main one, and on no other. */
+  primary: Type.Optional(Type.Literal(true)),
   title: Type.Optional(Type.String()),
   employmentType: Type.Optional(Type.String()),
   // PostgreSQL's date starts the common era at year 0001.
@@ -2594,7 +2609,14 @@ export const EmploymentSchema = object({
   managerId: Type.Optional(Type.String()),
 });
 export type Employment = Static<typeof EmploymentSchema>;
-const { managerId: _employmentManager, ...shownEmployment } = EmploymentSchema.properties;
+// A profile shows what a job is called and where it is. Whom it reports to is the page's `line`, the directory's id
+// for it is the directory's, and which one is the main one is said by the order.
+const {
+  managerId: _employmentManager,
+  externalId: _employmentKey,
+  primary: _employmentMain,
+  ...shownEmployment
+} = EmploymentSchema.properties;
 const PersonProfileSchema = object({
   email: Type.Union([Type.String(), Type.Null()]),
   phoneNumbers: Type.Array(DirectoryPhoneSchema),

@@ -175,6 +175,20 @@ function transactionOver(state: MemoryProvisionState, options: MemoryProvisionOp
       code: '23505',
       constraint_name: constraint,
     });
+  /**
+   * The rules `auth_employment` holds for a person's list (D159), so a list the domain did not settle fails here as it
+   * does on Postgres: one row at most carries a given id, and the mark stands on the first row only.
+   */
+  const assertEmployments = (jobs: UserRecord['employments'] | undefined) => {
+    if (!jobs) return;
+    const ids = jobs.flatMap(job => (job.externalId === undefined ? [] : [job.externalId]));
+    if (new Set(ids).size < ids.length) throw duplicateKey('auth_employment_external_id');
+    if (jobs.some((job, position) => job.primary && position > 0))
+      throw Object.assign(new Error('new row violates check constraint'), {
+        code: '23514',
+        constraint_name: 'auth_employment_primary_first',
+      });
+  };
   /** The unique indexes of `auth_person`, so a race the use case did not catch fails here as it does on Postgres. */
   const assertUnique = (record: Pick<UserRecord, 'userName' | 'externalId'>, selfId: string) => {
     for (const u of state.users.values()) {
@@ -426,6 +440,7 @@ function transactionOver(state: MemoryProvisionState, options: MemoryProvisionOp
     async insertUser(record) {
       if (state.users.has(record.id)) throw new Error('duplicate user id');
       assertUnique(record, record.id);
+      assertEmployments(record.employments);
       state.users.set(record.id, { ...record });
     },
     async updateUser(id, fields) {
@@ -433,6 +448,7 @@ function transactionOver(state: MemoryProvisionState, options: MemoryProvisionOp
       if (!u) return;
       const next = { ...u, ...fields };
       assertUnique(next, id);
+      assertEmployments(fields.employments);
       state.users.set(id, next);
       if (fields.name !== undefined && fields.name !== u.name) state.namesChanged.set(id, fields.updatedAt);
     },

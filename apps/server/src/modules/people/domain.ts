@@ -737,6 +737,8 @@ type Names = { readonly [name: string]: Names | true };
 const CONTACT_NAMES: Names = { value: true, type: true, primary: true, display: true },
   EMPLOYMENT_NAMES: Names = {
     unitId: true,
+    externalId: true,
+    primary: true,
     title: true,
     employmentType: true,
     startDate: true,
@@ -804,7 +806,8 @@ const asResource = (body: unknown, names: Names, what: string): Record<string, u
 /**
  * A text attribute Clew stores: not empty, not only space, at most 512 characters, and nothing PostgreSQL cannot hold.
  * The limit is a provisioned key's (`PROVISIONED_KEY_LENGTH`), which the administration fields that name a key take, so
- * a key stored here is never refused where an administrator picks it (A6).
+ * a key stored here is never refused where an administrator picks it (A6). It is counted as those fields count it,
+ * in UTF-16 code units: a character outside the Basic Multilingual Plane is two of the 512.
  */
 const asString = (value: unknown, path: string): string => {
   if (typeof value !== 'string' || !value.trim() || value.length > PROVISIONED_KEY_LENGTH)
@@ -925,9 +928,10 @@ export function workEmail(emails: readonly Email[], whole: boolean): string | un
  * or `replace` without a value and a `remove` of a whole list that carries a value.
  */
 const DETAIL_LIMIT = 50;
+const pastLimit = (attribute: string) =>
+  new ScimError(400, `Attribute '${attribute}' carries at most ${DETAIL_LIMIT} entries.`, 'invalidValue');
 function within<T>(rows: T[], attribute: string): T[] {
-  if (rows.length > DETAIL_LIMIT)
-    throw new ScimError(400, `Attribute '${attribute}' carries at most ${DETAIL_LIMIT} entries.`, 'invalidValue');
+  if (rows.length > DETAIL_LIMIT) throw pastLimit(attribute);
   return rows;
 }
 /** Text as it is shown: a control character or half a surrogate pair becomes a space, cut at `length` characters. */
@@ -1025,7 +1029,11 @@ const phoneKey = (row: DirectoryPhone) => JSON.stringify([row.type.toLowerCase()
 const employmentKey = (row: Employment) =>
   JSON.stringify([row.unitId, row.title, row.employmentType, row.startDate, row.employmentPercentage, row.managerId]);
 const EMPLOYMENTS = SCIM.employment + ':employments';
-/** The employments of a body or of a patch value: a list, or the one entry by itself. */
+/**
+ * The employments of a body or of a patch value: a list, or the one entry by itself. D159: an entry may carry the
+ * directory's id for the employment and its mark on the main one. Both decide something, which entry is which and
+ * which unit the person acts as, so one Clew cannot read is refused and never left out as a detail is.
+ */
 function employmentList(value: unknown): Employment[] {
   if (value === undefined || value === null) return [];
   return (Array.isArray(value) ? value : [value]).flatMap(item => {
@@ -1042,9 +1050,20 @@ function employmentList(value: unknown): Employment[] {
       managerId =
         row.managerId === undefined || row.managerId === null || row.managerId === ''
           ? undefined
-          : asString(row.managerId, EMPLOYMENTS + '.managerId');
+          : asString(row.managerId, EMPLOYMENTS + '.managerId'),
+      externalId = optional(row.externalId, EMPLOYMENTS + '.externalId'),
+      primary = row.primary !== undefined && asBoolean(row.primary, EMPLOYMENTS + '.primary');
     if (row.unitId === undefined || row.unitId === '') {
-      if (!title && !employmentType && !startDate && employmentPercentage === undefined && !managerId) return [];
+      // An entry that says nothing is left out; a mark alone says nothing of a job.
+      if (
+        !title &&
+        !employmentType &&
+        !startDate &&
+        employmentPercentage === undefined &&
+        !managerId &&
+        externalId === undefined
+      )
+        return [];
       throw new ScimError(
         400,
         `An employment needs a 'unitId': the id of the unit, which is what follows '${UNIT_KEY}' in the externalId of its group. A title that belongs to no unit is sent as the user's 'title'.`,
@@ -1054,6 +1073,8 @@ function employmentList(value: unknown): Employment[] {
     return [
       {
         unitId: asString(row.unitId, EMPLOYMENTS + '.unitId'),
+        ...(externalId !== undefined ? { externalId } : {}),
+        ...(primary ? { primary } : {}),
         ...(title ? { title } : {}),
         ...(employmentType ? { employmentType } : {}),
         ...(startDate ? { startDate } : {}),
@@ -1062,6 +1083,74 @@ function employmentList(value: unknown): Employment[] {
       },
     ];
   });
+}
+/**
+ * A person's employments as Clew holds them (D159): those held before (`kept`: none where the list is sent whole)
+ * and those one list sends (a body's, or the value of one PATCH operation), in the directory's order with the main
+ * one first.
+ *
+ * Which entry is which. An entry that carries the directory's id is the employment with that id, and one without is
+ * told apart by what it says, as before (D114). So an entry that names one already in the list is that employment as
+ * it reads now, whole, and stands in its place: an `add` sent again adds nothing, and an `add` of an id the person
+ * holds changes that employment, which keeps nothing the entry leaves out. Two entries of one list with one id that
+ * say different things are refused, since either could be the employment; the same entry twice is one, and the main
+ * one if either says so.
+ *
+ * Which one is the main one. At most one employment of a list is marked `primary` (RFC 7643 §2.4), and one added so
+ * takes the mark from those held (RFC 7644 §3.5.2). The marked one is moved to the front, so that the first entry is
+ * the main one for every reader, marked or not: without a mark the directory's order says it, as before (D149). The
+ * others keep the order they stand in: the order sent, after those held where the list is added to.
+ *
+ * Every entry is placed by a key looked up once, and the list stops at the first employment past `DETAIL_LIMIT`: a
+ * body of four megabytes holds hundreds of thousands of entries, and a scan of the list for each would hold the
+ * process for all of them before the refusal. An entry sent again, or one that changes an employment held, is no
+ * further employment, so a list of fifty is still written to.
+ */
+function employmentsHeld(kept: readonly Employment[], sent: readonly Employment[]): Employment[] {
+  const rows: Employment[] = [],
+    places = new Map<string, number>(),
+    placeOf = (job: Employment) =>
+      job.externalId === undefined ? 'says:' + employmentKey(job) : 'id:' + job.externalId,
+    // The places this list has written, so that it is told what it says twice from what was held before it.
+    written = new Set<number>();
+  // What is held is one employment each already. Rows from before the ids could say the same twice, where a detail
+  // Clew could not read was left out of one of them: the first of those stands, as it did.
+  for (const job of kept) {
+    const place = placeOf(job);
+    if (!places.has(place)) places.set(place, rows.push(job) - 1);
+  }
+  for (const job of sent) {
+    const place = placeOf(job),
+      at = places.get(place);
+    if (at === undefined) {
+      if (rows.length >= DETAIL_LIMIT) throw pastLimit(EMPLOYMENTS);
+      places.set(place, rows.push(job) - 1);
+      written.add(rows.length - 1);
+    } else if (!written.has(at)) {
+      rows[at] = job;
+      written.add(at);
+    } else if (employmentKey(rows[at]!) !== employmentKey(job))
+      throw new ScimError(
+        400,
+        `Attribute '${EMPLOYMENTS}' carries the externalId '${job.externalId}' on two employments that differ. An externalId names one employment of the person.`,
+        'invalidValue',
+      );
+    else if (job.primary) rows[at] = job;
+  }
+  const marked = [...written].filter(at => rows[at]!.primary);
+  if (marked.length > 1)
+    throw new ScimError(
+      400,
+      `Attribute '${EMPLOYMENTS}' marks more than one employment as 'primary'. A person has one main employment: mark that one, or none and send it first.`,
+      'invalidValue',
+    );
+  const main = marked.length ? marked[0]! : rows.findIndex(job => job.primary);
+  if (main < 0) return within(rows, EMPLOYMENTS);
+  const unmarked = ({ primary: _primary, ...job }: Employment): Employment => job;
+  return within(
+    [rows[main]!, ...rows.slice(0, main).map(unmarked), ...rows.slice(main + 1).map(unmarked)],
+    EMPLOYMENTS,
+  );
 }
 function extensionEmployments(value: unknown): unknown {
   if (value === undefined || value === null) return [];
@@ -1074,6 +1163,26 @@ function extensionEmployments(value: unknown): unknown {
 const isBareEmployments = (name: string) => /^employments(?:[.[]|$)/.test(name.trim().toLowerCase());
 const bareEmployments = () =>
   beside(new ScimError(400, `Use '${EMPLOYMENTS}' for a person's employments.`, 'invalidPath'));
+/**
+ * The same in a resource body (POST, PUT), where the list is the `employments` attribute of the extension's object.
+ * The path a PATCH takes, `…:User:employments`, is no attribute of a body: read as one Clew does not hold, it
+ * answered 200 and emptied the person's list, and it is what the refusal of a bare name pointed a writer at. Both
+ * are refused here, with how a body says it.
+ */
+const isEmploymentsOutsideExtension = (name: string) =>
+  isBareEmployments(name) ||
+  name
+    .trim()
+    .toLowerCase()
+    .startsWith(SCIM.employment.toLowerCase() + ':');
+const employmentsOutsideExtension = () =>
+  beside(
+    new ScimError(
+      400,
+      `In a resource body a person's employments are the 'employments' attribute of the object '${SCIM.employment}': {"${SCIM.employment}": {"employments": [...]}}. '${EMPLOYMENTS}' is the path of a PATCH operation.`,
+      'invalidSyntax',
+    ),
+  );
 type PersonTitleSource = { title: string | null; employments: readonly Pick<Employment, 'title'>[] };
 
 /**
@@ -1185,11 +1294,8 @@ export function userFields(body: unknown, current?: UserFields): UserFields {
       within(distinctEntries(phoneList(input.phoneNumbers), phoneKey), 'phoneNumbers'),
     ),
     employments: read(kept?.employments, () => {
-      if (Object.keys(input).some(isBareEmployments)) throw bareEmployments();
-      return within(
-        distinctEntries(employmentList(extensionEmployments(input[SCIM.employment])), employmentKey),
-        EMPLOYMENTS,
-      );
+      if (Object.keys(input).some(isEmploymentsOutsideExtension)) throw employmentsOutsideExtension();
+      return employmentsHeld([], employmentList(extensionEmployments(input[SCIM.employment])));
     }),
     title: titleOf(input.title),
     enabled,
@@ -1741,10 +1847,11 @@ function patchPhones(next: UserFields, path: string, op: 'add' | 'replace' | 're
 }
 const employmentUrn = SCIM.employment.toLowerCase();
 /**
- * The employments are replaced, added to or taken away as a list: an entry has no id to be picked by. Named by the
- * extension, the value is the extension's object, whose one attribute is read without regard to case: `null` there
- * takes the list away, as it does by the attribute's own path, and an object that leaves the attribute out is an
- * operation without a value (RFC 7644 §3.5.2), which once emptied the list with a 200.
+ * The employments are replaced, added to or taken away as a list: no path picks one entry, also where the entries
+ * carry the directory's id (D159), which an `add` reads (`employmentsHeld`). Named by the extension, the value is the
+ * extension's object, whose one attribute is read without regard to case: `null` there takes the list away, as it does
+ * by the attribute's own path, and an object that leaves the attribute out is an operation without a value (RFC 7644
+ * §3.5.2), which once emptied the list with a 200.
  */
 function patchEmployment(
   next: UserFields,
@@ -1768,10 +1875,7 @@ function patchEmployment(
     list = extension.employments;
   }
   const sent = op === 'remove' || list === null ? [] : employmentList(list);
-  next.employments = within(
-    distinctEntries([...(op === 'add' && list !== null ? next.employments : []), ...sent], employmentKey),
-    EMPLOYMENTS,
-  );
+  next.employments = employmentsHeld(op === 'add' && list !== null ? next.employments : [], sent);
 }
 /** Only whole-list edits are supported for photos. Refuse a selector instead of clearing or replacing the wrong image. */
 function targetsPhotos(key: string): boolean {
@@ -2282,6 +2386,15 @@ export const schemaDocuments = (base: string) => [
         multiValued: true,
         subAttributes: [
           attribute('unitId', 'string', { required: true, caseExact: true }),
+          attribute('externalId', 'string', {
+            caseExact: true,
+            description:
+              "The directory's own id for this employment, where it has one that stays with the employment: the same id when the title, the extent, the unit or the manager changes, and never given to another employment, also after this one has ended. A directory whose id does not stay sends none. Text of at most 512 UTF-16 code units, compared exactly. An id names one employment of the user: two entries that otherwise say the same are then two, and an 'add' of an id the user holds changes that employment, whole: what the entry leaves out the employment no longer has. An entry with an id is never the entry held without one, so ids are first sent with the whole list. Without ids, entries that say the same are one.",
+          }),
+          attribute('primary', 'boolean', {
+            description:
+              "True on the user's main employment, on at most one employment of a list. Clew returns the list with that employment first. Where none is marked, the first entry sent is the main one. The main employment's unit is the unit the user acts as, which an audience that names units and an approval follow; the user still belongs to the unit of every employment and leads every unit whose manager group they are in.",
+          }),
           attribute('title', 'string'),
           attribute('employmentType', 'string', { description: "The source's label for the form of employment." }),
           attribute('startDate', 'string', {
