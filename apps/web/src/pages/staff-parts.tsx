@@ -738,6 +738,7 @@ export function PersonalFrame({
   subject,
   end,
   badges,
+  register,
   selectedUnit,
   label,
   children,
@@ -755,6 +756,8 @@ export function PersonalFrame({
   end?: ReactNode;
   /** What a lens's tab carries beside its name: how many have a warning or alert, where the page knows it. */
   badges?: ReadonlyMap<string, ReactNode>;
+  /** The register supplies its current selection. Other surfaces read the default list for their header. */
+  register?: EntityList | null;
   /** The unit the register is narrowed to, with how many people it holds. */
   selectedUnit?: EntityList['allGroups'][number] | undefined;
   /** What the content is named while it scrolls. */
@@ -765,7 +768,8 @@ export function PersonalFrame({
   const manager = user.role === 'manager';
   const nav = useNav({ current: { surface: 'staff' }, admin, manager });
   const size = sizeAsked(new URLSearchParams(useLocation().search));
-  const list = useQuery({ ...entityListQuery('person'), enabled: manager }).data;
+  const defaultList = useQuery({ ...entityListQuery('person'), enabled: manager && register === undefined }).data;
+  const list = register === undefined ? defaultList : register;
   const systems = useQuery(areasQuery).data?.systems;
   // A place whose system the person cannot see is not drawn (D23); until `/api/areas` answers, the tab is drawn.
   const sees = (connector: string) => !systems || systems.some(s => s.connector === connector);

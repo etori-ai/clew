@@ -364,7 +364,8 @@ function worded(schema: TSchema, errors: ReturnType<typeof Value.Errors>, value:
   }
   return problems;
 }
-const id = Type.String({ minLength: 1, maxLength: 80 });
+export const ID_MAX_LENGTH = 80;
+const id = Type.String({ minLength: 1, maxLength: ID_MAX_LENGTH });
 
 /** A calendar occurrence as the browser sees it. Participant names stay inside the calendar surface. */
 export const CalendarEventSchema = object({
@@ -2550,8 +2551,10 @@ export type EntityPageSize = (typeof ENTITY_PAGE_SIZES)[number];
 export const ENTITY_WORDS_MAX = 100;
 /** The most groups one selection names a page for; a group it does not name is at its first page. */
 export const ENTITY_PAGES_MAX = 200;
+export const ENTITY_PAGE_MAX = 1_000_000;
+export const ENTITY_CAPABILITY_MAX = 121;
 /** A capability's name as an address or a body names it: `<connector id>.<verb>`. */
-const capabilityName = Type.String({ minLength: 3, maxLength: 121 });
+const capabilityName = Type.String({ minLength: 3, maxLength: ENTITY_CAPABILITY_MAX });
 /**
  * What the reader narrowed a list to (`POST /api/entities/:kind/list`, D161): the words of a search, one group, how many
  * a page holds, the page of each group that is past its first (`pages`, or `page` where one group is drawn alone), and
@@ -2564,14 +2567,16 @@ const capabilityName = Type.String({ minLength: 3, maxLength: 121 });
 export const EntitySelectSchema = object({
   words: Type.Optional(Type.String({ maxLength: ENTITY_WORDS_MAX })),
   group: Type.Optional(Type.String({ minLength: 1, maxLength: ENTITY_KEY_MAX })),
+  /** Fetch rows for just this unit while retaining the selected scope for counts and lens ordering. */
+  pageUnit: Type.Optional(Type.String({ minLength: 1, maxLength: ENTITY_KEY_MAX })),
   size: Type.Optional(Type.Union([Type.Literal(20), Type.Literal(50), Type.Literal(100)])),
   /** The page of the group, where the answer draws one group alone: the reader's only one, or the one `group` names. */
-  page: Type.Optional(Type.Integer({ minimum: 1, maximum: 1_000_000 })),
+  page: Type.Optional(Type.Integer({ minimum: 1, maximum: ENTITY_PAGE_MAX })),
   pages: Type.Optional(
     Type.Array(
       object({
         group: Type.String({ minLength: 1, maxLength: ENTITY_KEY_MAX }),
-        page: Type.Integer({ minimum: 1, maximum: 1_000_000 }),
+        page: Type.Integer({ minimum: 1, maximum: ENTITY_PAGE_MAX }),
       }),
       { maxItems: ENTITY_PAGES_MAX },
     ),
@@ -2579,6 +2584,8 @@ export const EntitySelectSchema = object({
   lens: Type.Optional(capabilityName),
 });
 export type EntitySelect = Static<typeof EntitySelectSchema>;
+export const entitySearchTerms = (words: string | undefined) =>
+  (words ?? '').normalize('NFC').toLocaleLowerCase('sv-SE').split(/\s+/).filter(Boolean);
 /** One value of a lens's title field and how many of the entities asked about have it ("Bokat", 3). */
 export const EntityValueCountSchema = object({ value: Type.String(), count: Type.Integer({ minimum: 0 }) });
 export type EntityValueCount = Static<typeof EntityValueCountSchema>;

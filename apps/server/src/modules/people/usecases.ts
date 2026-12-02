@@ -1,6 +1,10 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
   CAPABILITIES,
+  ENTITY_PAGE_SIZES,
+  entitySearchTerms,
+  type EntitySelect,
+  type EntityGroup,
   RELATION_GRANTS,
   contractProblems,
   isCapability,
@@ -94,7 +98,7 @@ import {
   type UserRecord,
   type UserSearch,
 } from './domain';
-import type { Provisioner, ProvisionStore, ProvisionTx } from './ports';
+import type { Provisioner, ProvisionStore, ProvisionTx, ReportFilter } from './ports';
 
 /**
  * One organisation's capability and relation mappings as a group write read them, once, after any change it made
@@ -1745,10 +1749,11 @@ export function staffUsecases(deps: { store: ProvisionStore }) {
     persona: AuthenticatedContext,
     led: Array<{ unitId: string; unitLabel: string }>,
     above: readonly string[],
+    filter?: ReportFilter,
   ): Promise<StaffUnit[]> {
     // Within the reader's organisation, as the tree is: a unit id names nobody elsewhere (D101, a unit belongs to one
     // organisation).
-    const rows = (await tx.reportsTo(persona.organisationId, persona.id)).filter(
+    const rows = (await tx.reportsTo(persona.organisationId, persona.id, filter)).filter(
         p => p.id !== persona.id && !above.includes(p.id),
       ),
       labels = new Map(led.map(u => [u.unitId, u.unitLabel]));
@@ -1777,6 +1782,78 @@ export function staffUsecases(deps: { store: ProvisionStore }) {
     return [...units.values()].map(unit => ({ ...unit, people: unit.people.sort(byName) })).sort(byLabel);
   }
   return {
+    async peoplePage(
+      persona: AuthenticatedContext,
+      select: EntitySelect,
+      {
+        ranks = new Map(),
+        fingerprint = false,
+        countsOnly = false,
+        includeLensMembers = false,
+      }: {
+        ranks?: ReadonlyMap<string, number>;
+        fingerprint?: boolean;
+        countsOnly?: boolean;
+        includeLensMembers?: boolean;
+      } = {},
+    ) {
+      return deps.store.transaction(
+        async tx => {
+          const { organisationId, id: managerId } = persona;
+          const scope = { organisationId, managerId, above: await managersOf(tx, organisationId, managerId) };
+          const terms = entitySearchTerms(select.words);
+          const counts = await tx.reportCounts(scope, terms, fingerprint);
+          const byUnit = new Map(counts.map(c => [c.unitId, c]));
+          const led = (await tx.assignmentsOf(managerId)).filter(a => a.role === 'manager');
+          const labels = new Map(led.map(a => [a.unitId, a.unitLabel]));
+          const others = counts.flatMap(c => (c.unitId !== null && !labels.has(c.unitId) ? [c.unitId] : []));
+          const names = await unitNames(tx, organisationId, others);
+          for (const id of others) labels.set(id, names.get(id) ?? id);
+          const allGroups = [...labels]
+            .map(([id, label]) => ({ id, label, count: byUnit.get(id)?.count ?? 0 }))
+            .sort((a, b) => bySwedish(a.label, b.label) || a.id.localeCompare(b.id));
+          const group = select.group && labels.has(select.group) ? select.group : null;
+          const totals = byUnit.get(group);
+          const shown = allGroups.filter(g => group === null || g.id === group);
+          const requested = new Map(select.pages?.map(p => [p.group, p.page]));
+          const size = select.size ?? ENTITY_PAGE_SIZES[0];
+          const groups: EntityGroup[] = shown
+            .filter(g => select.pageUnit === undefined || g.id === select.pageUnit)
+            .map(g => {
+              const total = byUnit.get(g.id)?.total ?? 0;
+              const asked = requested.get(g.id) ?? (shown.length === 1 ? select.page : undefined) ?? 1;
+              return { ...g, total, page: Math.min(asked, Math.max(1, Math.ceil(total / size))), entities: [] };
+            });
+          if (!countsOnly) {
+            const windows = groups.filter(g => g.total).map(g => ({ unit: g.id, offset: (g.page - 1) * size }));
+            const map = new Map(groups.map(g => [g.id, g]));
+            for (const row of await tx.reportPageRows(scope, terms, windows, size, ranks)) {
+              const g = map.get(row.unit)!;
+              g.entities.push({
+                kind: 'person',
+                id: row.id,
+                key: row.id,
+                sourceKey: row.userName,
+                name: row.name,
+                detail: g.label,
+                ...(row.hasPhoto && { hasPhoto: true }),
+              });
+            }
+          }
+          return {
+            list: { people: totals?.count ?? 0, found: totals?.total ?? 0, groups, allGroups },
+            membership: totals?.membership ?? '',
+            members: includeLensMembers
+              ? await tx.reportLensMembers(
+                  scope,
+                  shown.map(g => g.id),
+                )
+              : [],
+          };
+        },
+        { snapshot: true },
+      );
+    },
     overview: (persona: AuthenticatedContext): Promise<StaffOverview> =>
       deps.store.transaction(async tx => {
         const led = (await tx.assignmentsOf(persona.id)).filter(a => a.role === 'manager'),
@@ -1795,6 +1872,7 @@ export function staffUsecases(deps: { store: ProvisionStore }) {
      */
     reach: (
       persona: AuthenticatedContext,
+      filter?: ReportFilter,
     ): Promise<{
       units: Array<{ unitId: string; unitLabel: string; role: Role }>;
       managed: StaffUnit[];
@@ -1814,6 +1892,7 @@ export function staffUsecases(deps: { store: ProvisionStore }) {
             persona,
             units.filter(a => a.role === 'manager'),
             above,
+            filter,
           ),
           above,
         };

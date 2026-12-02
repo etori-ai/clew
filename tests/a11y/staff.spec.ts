@@ -31,7 +31,7 @@ import { PRESENCE_LENS, TALK_LENS } from './data';
  * and Registrera frånvaro as actions; a work item for Erik and for Johan to act on and a proposal for Karin.
  */
 const LENS = `/staff?show=${TALK_LENS}`;
-const row = (page: Page, name: string) => page.getByRole('row').filter({ hasText: name });
+const row = (page: Page | Locator, name: string) => page.getByRole('row').filter({ hasText: name });
 const tabs = (page: Page) => page.getByRole('navigation', { name: 'Personal' });
 /** A unit's pager: named for the unit where the reader has several, plainly where the register is one unit. */
 const pager = (page: Page, unit?: string) =>
@@ -431,6 +431,90 @@ test.describe('Personal', () => {
       await expect(rows(fritids).first()).toContainText('Fritidsperson 01');
     });
 
+    test('turning Fritids fetches only Fritids and changing the unit hides the old unit actions while waiting', async ({
+      page,
+      api,
+    }) => {
+      crowd(api);
+      await open(page, '/staff');
+      const school = page.getByRole('region', { name: 'Bergsåkers skola', exact: true });
+      const fritids = page.getByRole('region', { name: 'Fritids', exact: true });
+      await expect(rows(school)).toHaveCount(20);
+      const initialKeys = api.entityList.groups.flatMap(g => g.entities.slice(0, 20).map(e => e.key));
+      expect(api.entityRowsAsked.map(q => q.keys)).toEqual([initialKeys, initialKeys]);
+      const before = api.entityRowsAsked.length;
+      await pager(page, 'Fritids').getByRole('button', { name: 'Gå till nästa sida' }).click();
+      await expect(rows(fritids).first()).toContainText('Fritidsperson 21');
+      expect(api.entitySelects).toEqual([{ pageUnit: 'unit-fritids', pages: [{ group: 'unit-fritids', page: 2 }] }]);
+      expect(api.entityRowsAsked.slice(before).map(q => q.keys)).toEqual(
+        [1, 2].map(() => api.entityList.groups[1]!.entities.slice(20, 40).map(e => e.key)),
+      );
+      let release!: () => void;
+      api.entityListHold = new Promise<void>(resolve => {
+        release = resolve;
+      });
+      try {
+        await page.getByRole('combobox', { name: 'Enhet' }).click();
+        await page.getByRole('option', { name: 'Fritids', exact: true }).click();
+        await expect.poll(() => api.entitySelects.at(-1)?.group).toBe('unit-fritids');
+        await expect(school).toHaveCount(0);
+        await expect(page.getByRole('combobox', { name: 'Enhet' })).toContainText('Fritids');
+      } finally {
+        release();
+      }
+      await expect(rows(fritids)).toHaveCount(20);
+    });
+    test('a bookmark reads the requested unit pages directly and can turn one back to its first page', async ({
+      page,
+      api,
+    }) => {
+      crowd(api);
+      await open(page, '/staff?page=unit-fritids:2&page=unit-skola:2');
+      const fritids = page.getByRole('region', { name: 'Fritids', exact: true });
+      const school = page.getByRole('region', { name: 'Bergsåkers skola', exact: true });
+      await expect(rows(fritids).first()).toContainText('Fritidsperson 21');
+      await expect(rows(school)).toHaveCount(5);
+      expect(api.entitySelects).toEqual([
+        {
+          pages: [
+            { group: 'unit-fritids', page: 2 },
+            { group: 'unit-skola', page: 2 },
+          ],
+        },
+      ]);
+      expect(api.entityRowsAsked.map(r => r.keys.length)).toEqual([25, 25]);
+      await pager(page, 'Fritids').getByRole('button', { name: 'Gå till föregående sida' }).click();
+      await expect(rows(fritids).first()).toContainText('Fritidsperson 01');
+      expect(api.entitySelects.at(-1)).toEqual({
+        pageUnit: 'unit-fritids',
+        pages: [{ group: 'unit-fritids', page: 1 }],
+      });
+      await expect(rows(school)).toHaveCount(5);
+    });
+    test('a membership change between unit requests refreshes the counts and visible rows together', async ({
+      page,
+      api,
+    }) => {
+      crowd(api);
+      await open(page, '/staff');
+      const school = page.getByRole('region', { name: 'Bergsåkers skola', exact: true });
+      const removed = api.entityList.groups[0]!.entities[0]!;
+      await expect(row(school, removed.name)).toBeVisible();
+      api.entityList.groups[0]!.entities.shift();
+      await pager(page, 'Fritids').getByRole('button', { name: 'Gå till nästa sida' }).click();
+      await expect(page.getByText('2 enheter · 69 medarbetare', { exact: true })).toBeVisible();
+      await expect(row(school, removed.name)).toHaveCount(0);
+      await expect(rows(page.getByRole('region', { name: 'Fritids', exact: true })).first()).toContainText(
+        'Fritidsperson 21',
+      );
+      expect(api.entitySelects.at(-1)).toEqual({ pages: [{ group: 'unit-fritids', page: 2 }] });
+      await pager(page, 'Fritids').getByRole('button', { name: 'Gå till föregående sida' }).click();
+      await expect(rows(page.getByRole('region', { name: 'Fritids', exact: true })).first()).toContainText(
+        'Fritidsperson 01',
+      );
+      await expect(row(school, removed.name)).toHaveCount(0);
+      await expect(page.getByText('2 enheter · 69 medarbetare', { exact: true })).toBeVisible();
+    });
     test('the search looks through everybody, never one page, and what it finds starts from the first page', async ({
       page,
       api,

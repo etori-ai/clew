@@ -78,8 +78,8 @@ export const keys = {
     pages: (kind: string, select: unknown) => ['entities', kind, 'list', 'pages', select] as const,
     rows: (kind: string, capability: string, entityKeys: readonly string[]) =>
       ['entities', kind, 'rows', capability, entityKeys] as const,
-    summary: (kind: string, capability: string, group: string | null) =>
-      ['entities', kind, 'summary', capability, group] as const,
+    summary: (kind: string, capability: string, group: string | null, people: number) =>
+      ['entities', kind, 'summary', capability, group, people] as const,
     match: (kind: string, capability: string, fields: unknown) =>
       ['entities', kind, 'match', capability, fields] as const,
     detail: (kind: string, key: string) => ['entities', kind, 'detail', key] as const,

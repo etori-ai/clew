@@ -824,6 +824,86 @@ describe('a page of each unit, cut by the server from everybody (D161)', () => {
     ]);
     expect([searched.groups[0]!.total, searched.lens!.summary.of, searched.lens!.summary.marked]).toEqual([9, 48, 2]);
   });
+  test('paging or searching a warm lens only asks for visible people, and a membership change rebuilds its order', async () => {
+    const calls: string[][] = [];
+    const w = twoUnits([connector('hr', 'HR', [aboutRead('hr.status', 'Status', { calls })])]);
+    w.choose('hr', { 'hr.status': { lens: true } });
+    const actor = w.people.persona('hillevi');
+    const select = { lens: 'hr.status' };
+    const first = await w.entities.list(actor, 'person', select);
+    expect(calls.flat()).toHaveLength(first.people);
+    calls.length = 0;
+    const second = await w.entities.list(actor, 'person', {
+      ...select,
+      pageUnit: 'unit-skola',
+      pages: [{ group: 'unit-skola', page: 2 }],
+    });
+    expect(second.groups.map(g => [g.id, g.page])).toEqual([['unit-skola', 2]]);
+    expect(calls.flat()).toEqual(second.groups[0]!.entities.map(e => e.sourceKey));
+    calls.length = 0;
+    const searched = await w.entities.list(actor, 'person', { ...select, words: 'Person 44' });
+    expect(searched.found).toBe(1);
+    expect(calls).toEqual([['p44']]);
+    calls.length = 0;
+    w.people.state.users.get('p44')!.enabled = false;
+    const updated = await w.entities.list(actor, 'person', { ...select, words: 'Person 44' });
+    expect(updated.found).toBe(0);
+    expect(updated.lens?.summary.of).toBe(first.people - 1);
+    expect(calls.flat()).toHaveLength(first.people - 1);
+    expect(calls.flat()).not.toContain('p44');
+  });
+  test('a changed priority in a visible source row rebuilds the order before returning the page', async () => {
+    let overdue = false;
+    const calls: string[][] = [];
+    const source = aboutRead('hr.status', 'Status', {
+      calls,
+      answer: keys => ({
+        rows: keys.map(key => ({ key, state: overdue && key === 'p44' ? 'Försenat' : 'Bokat' })),
+      }),
+    });
+    const w = twoUnits([connector('hr', 'HR', [source])]);
+    w.choose('hr', { 'hr.status': { lens: true } });
+    const actor = w.people.persona('hillevi');
+    const select = { lens: 'hr.status', group: 'unit-skola' };
+    const first = await w.entities.list(actor, 'person', select);
+    expect(first.lens!.summary.marked).toBe(0);
+    overdue = true;
+    calls.length = 0;
+    const last = await w.entities.list(actor, 'person', { ...select, page: 3 });
+    expect(last.lens!.summary.marked).toBe(1);
+    expect(last.groups[0]!.entities.map(e => e.id)).not.toContain('p44');
+    expect(calls.map(keys => keys.length)).toEqual([8, 48]);
+    const updated = await w.entities.list(actor, 'person', select);
+    expect(updated.groups[0]!.entities[0]!.id).toBe('p44');
+  });
+  test('a warm lens discards its order and summary if a visible read fails or membership changes during the call', async () => {
+    const source: SourceOptions = {};
+    const w = twoUnits([connector('hr', 'HR', [aboutRead('hr.status', 'Status', source)])]);
+    w.choose('hr', { 'hr.status': { lens: true } });
+    const actor = w.people.persona('hillevi');
+    const select = { lens: 'hr.status', words: 'Person 44' };
+    const first = await w.entities.list(actor, 'person', select);
+    expect(first.lens!.summary.covered).toBe(first.people);
+    source.fail = true;
+    const failed = await w.entities.list(actor, 'person', select);
+    expect(failed.lens).toMatchObject({
+      status: 'unavailable',
+      rows: [],
+      summary: { status: 'unavailable', covered: 0 },
+    });
+    source.fail = false;
+    await w.entities.list(actor, 'person', select);
+    source.during = () => {
+      w.people.state.users.get('p44')!.enabled = false;
+    };
+    const changed = await w.entities.list(actor, 'person', select);
+    expect(changed.found).toBe(0);
+    expect(changed.lens).toMatchObject({
+      status: 'unavailable',
+      rows: [],
+      summary: { of: first.people - 1, covered: 0 },
+    });
+  });
   test("a lens nobody offers orders nothing and calls nothing; one that does not answer says so and the directory's order stands", async () => {
     const calls: string[][] = [];
     const w = world(

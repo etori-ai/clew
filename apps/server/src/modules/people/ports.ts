@@ -16,6 +16,35 @@ import type {
   UserSearch,
 } from './domain';
 
+/** Bound an existing directory lookup to these ids or folded source names, or to one unit. */
+export interface ReportFilter {
+  ids?: readonly string[];
+  names?: readonly string[];
+  unit?: string;
+  leadersOnly?: boolean;
+}
+export interface ReportScope {
+  organisationId: string;
+  managerId: string;
+  above: readonly string[];
+}
+export interface ReportCount {
+  unitId: string | null;
+  count: number;
+  total: number;
+  membership: string;
+}
+export interface ReportWindow {
+  unit: string;
+  offset: number;
+}
+export interface ReportPageRow {
+  unit: string;
+  id: string;
+  name: string;
+  userName: string;
+  hasPhoto: boolean;
+}
 /** Clew's own user records; identity and unit are always taken from the authenticated actor. */
 export interface UserReads {
   capabilities(personId: string): Promise<string[]>;
@@ -362,6 +391,17 @@ export interface ProvisionTx {
     organisationId: string,
     personIds?: readonly string[],
   ): Promise<Array<{ personId: string; managerId: string }>>;
+  /** Distinct eligible people per unit and for the whole scope. Lens reads also request a membership fingerprint. */
+  reportCounts(scope: ReportScope, terms: readonly string[], fingerprint: boolean): Promise<ReportCount[]>;
+  /** The two keys a cold lens needs, once per person in directory order across the selected units. */
+  reportLensMembers(scope: ReportScope, units: readonly string[]): Promise<Array<{ key: string; sourceKey: string }>>;
+  reportPageRows(
+    scope: ReportScope,
+    terms: readonly string[],
+    windows: readonly ReportWindow[],
+    size: number,
+    ranks: ReadonlyMap<string, number>,
+  ): Promise<ReportPageRow[]>;
   /**
    * D147: the people of the organisation with a current employment that names `managerId`, by person id, each once:
    * with the units of those employments in the employments' order, each once, and the units they lead themselves, by
@@ -370,6 +410,7 @@ export interface ProvisionTx {
   reportsTo(
     organisationId: string,
     managerId: string,
+    filter?: ReportFilter,
   ): Promise<
     Array<{
       id: string;

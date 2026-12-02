@@ -1,7 +1,9 @@
 import type { AboutAction, AboutRead } from '@clew/connectors';
 import {
+  entitySearchTerms as searchTerms,
   ENTITY_COLUMNS_MAX,
   ENTITY_KEY_MAX,
+  ID_MAX_LENGTH,
   ENTITY_KEYS_MAX,
   ENTITY_PAGE_SIZES,
   ENTITY_VALUES_MAX,
@@ -49,8 +51,6 @@ import type {
  * with: a person's user name (D96 talks item 8), compared without regard to case, and a unit's id.
  */
 
-/** The longest person key: Clew's ids (`id` in `@clew/contracts`). */
-const PERSON_KEY_MAX = 80;
 /**
  * A key that can name an entity of this kind in Clew: never a NUL, which names nothing anywhere in Clew (PostgreSQL
  * refuses to compare one), and no longer than the kind's key, counted as the schema counts it: a person's id, a unit's
@@ -59,7 +59,7 @@ const PERSON_KEY_MAX = 80;
 export const isKey = (kind: EntityKind, value: string) =>
   value.length >= 1 &&
   !value.includes('\u0000') &&
-  [...value].length <= (kind === 'person' ? PERSON_KEY_MAX : ENTITY_KEY_MAX);
+  [...value].length <= (kind === 'person' ? ID_MAX_LENGTH : ENTITY_KEY_MAX);
 /** A source's key that fits on the wire (`SubjectSchema`), its length counted as the schema counts it. */
 const fitsWire = (value: string) => value.length >= 1 && [...value].length <= ENTITY_KEY_MAX;
 
@@ -235,10 +235,7 @@ const foldedName = (text: string) => text.normalize('NFC').toLocaleLowerCase('sv
  * The words of a search as the terms a name must hold (D161): folded and split at blanks. A name matches when it holds
  * every term, wherever in it, so "an lind" finds Anna Lindqvist and the order typed is no matter.
  */
-export const searchTerms = (words: string | undefined): string[] =>
-  foldedName(words ?? '')
-    .split(/\s+/)
-    .filter(Boolean);
+export { searchTerms };
 export function nameHolds(name: string, terms: readonly string[]): boolean {
   const folded = foldedName(name);
   return terms.every(t => folded.includes(t));
@@ -312,6 +309,17 @@ function needOf(fields: readonly ViewField[], row: SourceRow | undefined): 'aler
   }
   return need;
 }
+export function needRank(view: View) {
+  const title = titleField(view);
+  const others = lensMarks(view).filter(f => f.key !== title?.key);
+  return (row: SourceRow | undefined) => {
+    if (!row) return 4;
+    const own = title ? fieldTone(title, row[title.key]) : 'none';
+    if (own === 'alert') return 0;
+    if (own === 'warn') return 1;
+    return needOf(others, row) ? 2 : 3;
+  };
+}
 /**
  * The entities under a lens, sorted by need (D97, artboard B): first a row whose title value needs the reader (`alert`,
  * then `warn`: "Saknas"), then a row where another field the lens draws does ("2 försenade"), then the rest, and last
@@ -322,18 +330,9 @@ export function byNeed(
   view: View,
   rowOf: (entity: EntityRef) => SourceRow | undefined,
 ): EntityRef[] {
-  const title = titleField(view);
-  const others = lensMarks(view).filter(f => f.key !== title?.key);
-  const rank = (e: EntityRef) => {
-    const row = rowOf(e);
-    if (!row) return 4;
-    const own = title ? fieldTone(title, row[title.key]) : 'none';
-    if (own === 'alert') return 0;
-    if (own === 'warn') return 1;
-    return needOf(others, row) ? 2 : 3;
-  };
+  const rank = needRank(view);
   return entities
-    .map((e, i) => ({ e, i, r: rank(e) }))
+    .map((e, i) => ({ e, i, r: rank(rowOf(e)) }))
     .sort((a, b) => a.r - b.r || a.i - b.i)
     .map(x => x.e);
 }
@@ -342,10 +341,10 @@ export function byNeed(
  * reader and the strongest tone among them, and how many have each value of the title field where it is a status, in
  * the order the values first appear, for at most `ENTITY_VALUES_MAX` distinct values.
  */
-export function summaryOf(
+export function summaryOf<T extends { sourceKey: string }>(
   view: View,
-  entities: readonly EntityRef[],
-  rowOf: (entity: EntityRef) => SourceRow | undefined,
+  entities: readonly T[],
+  rowOf: (entity: T) => SourceRow | undefined,
 ): Pick<EntitySummary, 'of' | 'covered' | 'marked' | 'tone' | 'values'> {
   const fields = lensMarks(view);
   const title = titleField(view);

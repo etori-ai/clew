@@ -1,7 +1,12 @@
 import {
   ENTITY_PAGE_SIZES,
+  ENTITY_KEY_MAX,
+  ENTITY_PAGES_MAX,
+  ENTITY_PAGE_MAX,
+  ENTITY_CAPABILITY_MAX,
   ENTITY_WORDS_MAX,
   fieldTone,
+  foldSourceKey,
   markFields,
   needsPerson,
   type EntityCard,
@@ -50,7 +55,7 @@ export interface Mark {
  * A source's row names its person by the source's key, the user name, compared without regard to case (D97); the page
  * finds a person's row by `EntityRef.sourceKey`, and everything Clew keeps by `EntityRef.key`, the person's id (D122).
  */
-const keyOf = (key: unknown) => (typeof key === 'string' ? key.toLowerCase() : '');
+const keyOf = (key: unknown) => (typeof key === 'string' ? foldSourceKey('person', key) : '');
 /** One source's answer as the page uses it; a request that failed is a source that did not answer. */
 export function answerOf(rows: EntityRows | undefined, failed: boolean): Answer {
   if (failed) return { status: 'failed' };
@@ -63,6 +68,56 @@ export function answerOf(rows: EntityRows | undefined, failed: boolean): Answer 
     ...(rows.note ? { note: rows.note } : {}),
   };
 }
+/** Combine independent unit pages of a column, preserving a failed or pending source. */
+export function unitAnswers(parts: Answer[]): Answer {
+  const pending = parts.find(p => p.status === 'pending');
+  if (pending) return pending;
+  const rows = new Map<string, Row>();
+  for (const part of parts) {
+    if (part.status !== 'ok') return part;
+    for (const [key, row] of part.rows) rows.set(key, row);
+  }
+  return { status: 'ok', rows };
+}
+
+export const staffKeys = (list: EntityList) => [...new Set(list.groups.flatMap(g => g.entities.map(e => e.key)))];
+
+/** Independent reads can straddle a directory or governance change. Ask for the complete selection if they disagree. */
+function scopeOf(list: EntityList) {
+  return JSON.stringify([
+    list.allGroups,
+    list.people,
+    list.found,
+    list.columns,
+    list.lenses,
+    list.actions,
+    list.lens?.summary,
+  ]);
+}
+
+export function staffPages(base: EntityList, replacements: ReadonlyMap<string, EntityList>): EntityList | undefined {
+  if (!replacements.size) return base;
+  const scope = scopeOf(base);
+  if ([...replacements.values()].some(list => scopeOf(list) !== scope)) return undefined;
+  const groups = base.groups.map(g => replacements.get(g.id)?.groups[0] ?? g);
+  const attention = new Map<string, EntityList['attention'][number]>();
+  const lensRows = new Map<string, Row>();
+  // The baseline contains the old page of every replaced unit. Only retain data for its remaining visible rows.
+  for (const source of [base, ...replacements.values()]) {
+    const visible = source === base ? base.groups.filter(g => !replacements.has(g.id)) : source.groups;
+    const ids = new Set(visible.flatMap(g => g.entities.map(e => e.key)));
+    const names = new Set(visible.flatMap(g => g.entities.map(e => keyOf(e.sourceKey))));
+    for (const a of source.attention) if (ids.has(a.key)) attention.set(a.key, a);
+    for (const row of source.lens?.rows ?? []) if (names.has(keyOf(row.key))) lensRows.set(keyOf(row.key), row);
+  }
+  return {
+    ...base,
+    groups,
+    attention: [...attention.values()],
+    ...(base.lens && { lens: { ...base.lens, rows: [...lensRows.values()] } }),
+  };
+}
+
 /** The person's row in a source's answer by their source key (`EntityRef.sourceKey`), if the source answered and knows them. */
 export const rowOf = (answer: Answer | undefined, key: string): Row | undefined =>
   answer?.status === 'ok' ? answer.rows.get(keyOf(key)) : undefined;
@@ -193,7 +248,10 @@ export const STAFF_SIZE = 'size';
 function pageValue(value: string): { unitId: string | null; page: number } {
   const at = value.lastIndexOf(':');
   const page = Number(at < 0 ? value : value.slice(at + 1));
-  return { unitId: at < 0 ? null : value.slice(0, at), page: Number.isInteger(page) && page > 1 ? page : 1 };
+  return {
+    unitId: at < 0 ? null : value.slice(0, at),
+    page: Number.isInteger(page) && page > 1 ? Math.min(page, ENTITY_PAGE_MAX) : 1,
+  };
 }
 /** How many a page draws, as the address asks. Anything it cannot mean is twenty. */
 export function sizeAsked(params: URLSearchParams): EntityPageSize {
@@ -212,6 +270,8 @@ export function selectOf(params: URLSearchParams, words: string): EntitySelect {
   const asked = wordsAsked(words);
   const group = params.get(STAFF_UNIT);
   const lens = params.get(SHOW);
+  const validUnit = (id: string | null): id is string =>
+    !!id && !id.includes('\u0000') && [...id].length <= ENTITY_KEY_MAX;
   const size = sizeAsked(params);
   let page: number | undefined;
   const pages: NonNullable<EntitySelect['pages']> = [];
@@ -219,15 +279,16 @@ export function selectOf(params: URLSearchParams, words: string): EntitySelect {
     const named = pageValue(value);
     if (named.page === 1) continue;
     if (named.unitId === null) page ??= named.page;
-    else if (!pages.some(p => p.group === named.unitId)) pages.push({ group: named.unitId, page: named.page });
+    else if (validUnit(named.unitId) && pages.length < ENTITY_PAGES_MAX && !pages.some(p => p.group === named.unitId))
+      pages.push({ group: named.unitId, page: named.page });
   }
   return {
     ...(asked ? { words: asked } : {}),
-    ...(group ? { group } : {}),
+    ...(validUnit(group) ? { group } : {}),
     ...(size !== STAFF_PAGE_SIZES[0] ? { size } : {}),
     ...(page ? { page } : {}),
     ...(pages.length ? { pages } : {}),
-    ...(lens ? { lens } : {}),
+    ...(lens && lens.length >= 3 && lens.length <= ENTITY_CAPABILITY_MAX ? { lens } : {}),
   };
 }
 /**

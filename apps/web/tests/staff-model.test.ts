@@ -229,6 +229,8 @@ describe('what the address asks the server for (D161)', () => {
     // The first page, twenty at a time and no words are what the server answers unasked.
     expect(select('page=1&size=20', '   ')).toEqual({});
     expect(select('size=7&page=0&page=a:1&page=abc')).toEqual({});
+    expect(select('show=x&page=:2&unit=' + 'a'.repeat(257))).toEqual({});
+    expect(select('page=1000001')).toEqual({ page: 1_000_000 });
   });
   test('the tab, the unit, the size and the pages are asked for as the address says them', () => {
     expect(select('show=talks.person&unit=a&size=50&page=3')).toEqual({

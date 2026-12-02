@@ -105,9 +105,9 @@ export const entityRowsQuery = (kind: EntityKind, capability: string, entityKeys
     retry: false,
   });
 /** A lens over everybody of the list, or of one group, as numbers (D161): a key figure and a tab's count. */
-export const entitySummaryQuery = (kind: EntityKind, capability: string, group?: string) =>
+export const entitySummaryQuery = (kind: EntityKind, capability: string, people: number, group?: string) =>
   queryOptions({
-    queryKey: keys.entities.summary(kind, capability, group ?? null),
+    queryKey: keys.entities.summary(kind, capability, group ?? null, people),
     queryFn: () => api.entities.summary(kind, capability, group),
     retry: false,
   });

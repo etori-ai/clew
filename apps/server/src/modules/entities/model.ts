@@ -3,6 +3,8 @@ import type {
   AuthenticatedContext,
   EntityCard,
   EntityKind,
+  EntityList,
+  EntitySelect,
   ManagerGap,
   PersonIdentity,
   PersonProfile,
@@ -11,9 +13,7 @@ import type {
 } from '@clew/contracts';
 
 /**
- * The ports of the entities module (D25, D97). Nothing here stores anything about a person: the directory, the sources
- * and the cards are read on every call, so a change of unit, an administrator's choice or a revoked grant shows from the
- * next read on.
+ * The ports of the entities module (D25, D97). Access is checked against the directory and source governance on each read.
  */
 
 /** A person as the directory holds them: Clew's id, the name, and the user name another system knows them by. */
@@ -77,7 +77,24 @@ export interface DirectoryLine {
  * for the same people.
  */
 export interface Directory {
-  reach(persona: AuthenticatedContext): Promise<Reach>;
+  reach(
+    persona: AuthenticatedContext,
+    filter?: { ids?: readonly string[]; names?: readonly string[]; unit?: string; leadersOnly?: boolean },
+  ): Promise<Reach>;
+  peoplePage(
+    persona: AuthenticatedContext,
+    select: EntitySelect,
+    options?: {
+      ranks?: ReadonlyMap<string, number>;
+      fingerprint?: boolean;
+      countsOnly?: boolean;
+      includeLensMembers?: boolean;
+    },
+  ): Promise<{
+    list: Pick<EntityList, 'people' | 'found' | 'groups' | 'allGroups'>;
+    membership: string;
+    members: Array<{ key: string; sourceKey: string }>;
+  }>;
   person(
     persona: AuthenticatedContext,
     id: string,
@@ -151,6 +168,8 @@ export interface EntityDeps {
   /** Absent: the list counts no cards (`attention` is empty). */
   cardsNaming?: CardsNaming;
   budget?: Partial<EntityBudget>;
+  /** Changed content and connector policy invalidate a session's short-lived lens order. */
+  lensRevision?: (persona: AuthenticatedContext) => Promise<string>;
   /** A source that failed or answered out of shape, by capability and outcome; never a key or a row. */
   log?: (message: string, ...details: unknown[]) => void;
 }

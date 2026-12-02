@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Navigate, useLocation, useParams, useSearchParams } from 'react-router';
 import { useQueries, useQuery } from '@tanstack/react-query';
-import type { EntityList, EntityPageSize, EntitySummary, SessionUser } from '@clew/contracts';
+import type { EntityList, EntityPageSize, EntitySelect, EntitySummary, SessionUser } from '@clew/contracts';
 import {
   Button,
   EmptyState,
@@ -29,6 +29,9 @@ import { fromCardsBeside, fromPersonBeside, insideClew, overlayRedirect, sourceT
 import { peopleReadHref } from '../view-address';
 import {
   answerOf,
+  unitAnswers,
+  staffPages,
+  staffKeys,
   pageSet,
   selectOf,
   silentOf,
@@ -130,8 +133,86 @@ interface Drawn {
   list: EntityList;
   answers: Map<string, Answer>;
   show: string | null;
+  group: string | undefined;
   words: string;
   size: EntityPageSize;
+}
+
+/** The register and its columns share a baseline page set. Paging one unit keeps the other requests mounted. */
+function useStaffPages(select: EntitySelect, show: string | null, size: EntityPageSize, words: string) {
+  const { pages: requestedPages, ...scope } = select;
+  // A bookmark opens directly at its requested pages. Subsequent turns replace the units that moved from that selection.
+  const scopeKey = JSON.stringify(scope);
+  const [initial, setInitial] = useState<{ scopeKey: string; select: EntitySelect }>({ scopeKey, select });
+  const baseline = initial.scopeKey === scopeKey ? initial.select : select;
+  if (initial.scopeKey !== scopeKey) setInitial({ scopeKey, select });
+  const baseQ = useQuery(entityPagesQuery('person', baseline));
+  const base = baseQ.data;
+  const initialPages = new Map(baseline.pages?.map(p => [p.group, p.page]));
+  const wanted = new Map(requestedPages?.map(p => [p.group, p.page]));
+  const requested = (base?.groups ?? []).flatMap(g => {
+    const defaultPage = base?.groups.length === 1 ? (scope.page ?? 1) : 1;
+    const page = wanted.get(g.id) ?? defaultPage;
+    return page === (initialPages.get(g.id) ?? defaultPage) ? [] : [{ group: g.id, page }];
+  });
+  const unitQs = useQueries({
+    queries: requested.map(p => entityPagesQuery('person', { ...scope, pageUnit: p.group, pages: [p] })),
+  });
+  const replacements = new Map<string, EntityList>();
+  unitQs.forEach((q, i) => {
+    if (q.data) replacements.set(requested[i]!.group, q.data);
+  });
+  const ready = !!base && replacements.size === requested.length;
+  const combined = ready ? staffPages(base, replacements) : undefined;
+  const changedScope = ready && !combined;
+  const fullQ = useQuery({ ...entityPagesQuery('person', select), enabled: changedScope });
+  useEffect(() => {
+    if (changedScope && fullQ.isSuccess && !fullQ.isFetching) setInitial({ scopeKey, select });
+  }, [changedScope, fullQ.isSuccess, fullQ.isFetching, scopeKey, select]);
+  const fresh = changedScope ? fullQ.data : combined;
+  const pageReads = changedScope ? [fullQ] : [baseQ, ...unitQs];
+  const failedPage = pageReads.find(q => q.isError);
+  const pagesQ = {
+    isError: !!failedPage,
+    error: failedPage?.error,
+    isFetching: pageReads.some(q => q.isFetching),
+    refetch: () => Promise.all((failedPage ? pageReads.filter(q => q.isError) : pageReads).map(q => q.refetch())),
+  };
+  const directory = changedScope ? fresh : base;
+  const freshLens = directory?.lenses.find(l => l.capability === show);
+  const read = directory && !freshLens ? sourcesRead(directory) : [];
+  // One initial batch per column across units. Keep that batch mounted and fetch only each changed unit's new keys.
+  const sourceLists = changedScope ? (fresh ? [fresh] : []) : [...(base ? [base] : []), ...replacements.values()];
+  const batches = [
+    ...new Map(
+      sourceLists.map(list => {
+        const keys = staffKeys(list);
+        return [JSON.stringify(keys), keys] as const;
+      }),
+    ).values(),
+  ];
+  const rowsQs = useQueries({ queries: read.flatMap(c => batches.map(keys => entityRowsQuery('person', c, keys))) });
+  const freshAnswers = new Map<string, Answer>(
+    fresh && freshLens
+      ? [[freshLens.capability, fresh.lens ? answerOf(fresh.lens, false) : { status: 'failed' }]]
+      : read.map((c, i) => [
+          c,
+          unitAnswers(rowsQs.slice(i * batches.length, (i + 1) * batches.length).map(q => answerOf(q.data, q.isError))),
+        ]),
+  );
+  // The answer to this selection is drawn once the sources it shows have answered; until then the one before stands,
+  // so a step to another page, or another letter, never empties the list. Another tab is another list and waits for
+  // its own.
+  const complete = !!fresh && [...freshAnswers.values()].every(a => a.status !== 'pending');
+  const kept = useRef<Drawn | null>(null);
+  if (fresh && complete) kept.current = { list: fresh, answers: freshAnswers, show, group: select.group, words, size };
+  const drawn =
+    (!changedScope || complete) && kept.current?.show === show && kept.current.group === select.group
+      ? kept.current
+      : null;
+  const list = drawn?.list;
+  const allGroups = list?.allGroups ?? directory?.allGroups ?? kept.current?.list.allGroups;
+  return { drawn, allGroups, directory, pagesQ, rowsQs };
 }
 
 /**
@@ -189,32 +270,9 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
   const settled = useSettled(wordsAsked(words), SEARCH_PAUSE_MS);
   const show = search.get(SHOW);
   const select = useMemo(() => selectOf(search, settled), [search, settled]);
-  const pagesQ = useQuery(entityPagesQuery('person', select));
-  const fresh = pagesQ.data;
-  const freshLens = fresh?.lenses.find(l => l.capability === show);
-  // On Medarbetare every chosen source is asked about the people the pages draw; under a lens its rows came with the list.
-  const read = useMemo(() => (fresh && !freshLens ? sourcesRead(fresh) : []), [fresh, freshLens]);
-  const keysDrawn = useMemo(
-    () => (fresh ? [...new Set(fresh.groups.flatMap(g => g.entities.map(e => e.key)))] : []),
-    [fresh],
-  );
-  const rowsQs = useQueries({ queries: read.map(c => entityRowsQuery('person', c, keysDrawn)) });
-  const freshAnswers = new Map<string, Answer>(
-    fresh && freshLens
-      ? // A lens taken back while its source answered comes without its rows: a source that did not answer.
-        [[freshLens.capability, fresh.lens ? answerOf(fresh.lens, false) : { status: 'failed' }]]
-      : read.map((c, i) => [c, answerOf(rowsQs[i]?.data, !!rowsQs[i]?.isError)]),
-  );
-  // The answer to this selection is drawn once the sources it shows have answered; until then the one before stands,
-  // so a step to another page, or another letter, never empties the list. Another tab is another list and waits for
-  // its own.
-  const complete = !!fresh && [...freshAnswers.values()].every(a => a.status !== 'pending');
-  const kept = useRef<Drawn | null>(null);
-  if (fresh && complete) kept.current = { list: fresh, answers: freshAnswers, show, words: settled, size };
-  const drawn = kept.current?.show === show ? kept.current : null;
+  const { drawn, allGroups, directory, pagesQ, rowsQs } = useStaffPages(select, show, size, settled);
   const list = drawn?.list;
   const answers = drawn?.answers ?? new Map<string, Answer>();
-  const allGroups = list?.allGroups;
   const multiUnit = (allGroups?.length ?? 0) > 1;
   const single = allGroups?.length === 1;
   const unitId = search.get(STAFF_UNIT);
@@ -263,7 +321,7 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
   const lenses = list?.lenses ?? [];
   const summaryQs = useQueries({
     queries: lenses.map(l => ({
-      ...entitySummaryQuery('person', l.capability, selectedUnit?.id),
+      ...entitySummaryQuery('person', l.capability, total, selectedUnit?.id),
       enabled: l.capability !== lens?.capability,
     })),
   });
@@ -478,6 +536,7 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
       subject={subject}
       end={inCard ? null : filters || searchField}
       badges={badges}
+      register={list ?? directory ?? null}
       selectedUnit={selectedUnit}
       label={lens ? lens.title : 'Medarbetare'}
     >

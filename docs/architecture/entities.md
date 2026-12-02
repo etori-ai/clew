@@ -37,13 +37,13 @@ The list of a kind is answered a page of each group at a time ([D161](../decisio
 
 | Read | Asked with | Answers |
 |---|---|---|
-| `GET /api/entities/:kind` | Nothing | The first twenty people of every group, or every unit, with the columns, the lenses and the actions |
-| `POST /api/entities/:kind/list` | `EntitySelect`: `words`, `group`, `size` (20, 50 or 100), `page`, or `pages` per group, and `lens` | The same list as the selection narrows it |
+| `GET /api/entities/person?v=2` or `GET /api/entities/unit` | Default selection | The first twenty people of every group, or every unit, with the columns, the lenses and the actions |
+| `POST /api/entities/:kind/list` | `EntitySelect`: `words`, `group`, `size` (20, 50 or 100), `page` or `pages` per group, `pageUnit` to return just that unit, and `lens` | The same list as the selection narrows it |
 | `POST /api/entities/:kind/rows` | A capability and Clew's keys of the entities a page draws, at most 1 000 | That source's rows for those of them on the reader's list |
 | `POST /api/entities/:kind/summary` | A lens and, optionally, one group | The lens over everybody as numbers (`EntitySummary`) |
 | `POST /api/entities/:kind/match` | A lens and the values of a row's fields | Clew's key of the entity whose row holds them |
 
-The order is fixed: a group is narrowed by the search over everybody in it, put in the lens's order of need where the selection names one, and then cut (`pagesOf` in [domain.ts](../../apps/server/src/modules/entities/domain.ts)). A page is never searched or sorted by itself. A name matches when it holds every word, anywhere in it, compared as Swedish text in NFC without regard to case. Each group is cut on its own, so a small unit stands whole beside a large one on its tenth page. The pages are a list of people's: a list of units is answered whole (`pageSizeOf`), since Läget's register and the menu of the units followed up draw every unit.
+The order is fixed: a group is narrowed by the search over everybody in it, put in the lens's order of need where the selection names one, and then cut. For people the directory reads counts and page windows in one repeatable-read transaction, with person id as the tie-breaker within each unit. A page is never searched or sorted by itself. A name matches when it holds every word, anywhere in it, compared as Swedish text in NFC without regard to case. Each group is cut on its own, so a small unit stands whole beside a large one on its tenth page. The pages are a list of people's: a list of units is answered whole (`pageSizeOf`), since Läget's register and the menu of the units followed up draw every unit.
 
 A group in the answer carries `count`, everybody in it, `total`, how many the search leaves, the `page` drawn and that page's entities. The answer carries `people` and `found`, the same two numbers over the groups drawn with someone on two units counted once, and `allGroups`, every group of the reader's whatever the selection. A page past the last is the last, and a group or a lens the reader has not narrows nothing, so an address never empties a list.
 
@@ -53,10 +53,10 @@ What is asked about everybody and what about a page:
 
 | Asked | About |
 |---|---|
-| The reader's reach, from the directory | Everybody, on every request: it is also the access check |
+| Directory | Counts over the manager's scope, person records for the requested pages, and permission checks scoped to requested keys |
 | A source shown as a column, and "Just nu" | The entities the pages draw |
 | A lens's rows in its table | The entities the pages draw |
-| A lens's order of need, its tab's count and its key figure | Everybody of the groups drawn: the order and the numbers need every row |
+| A lens's order of need, its tab's count and its key figure | All selected employees on a cold read. Priorities and counts can be reused within the same session and scope for 30 seconds while membership, governance and source revision agree |
 
 ## Who may be asked about
 

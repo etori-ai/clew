@@ -18,6 +18,7 @@ import {
   actionOf,
   attentionOf,
   byNeed,
+  needRank,
   checkRows,
   chunk,
   columnsOf,
@@ -65,8 +66,8 @@ type Found = Pick<EntityDetail, 'entity' | 'relation' | 'profile' | 'below' | 'a
  * again on every call against what the source admits (D117, `relations.ts`); a source is then sent only those keys, at
  * most what one of its calls takes, and may narrow further as the person. A read runs as the figure batch does (D75): one
  * budget per source, a cap on calls at once, what still runs cancelled when the budget ends, the person's authority
- * checked again afterwards, nothing stored. A source that fails or does not answer in time gives its status and no
- * rows; it never fails the request. Every read answers undefined for what the reader may not reach (a key outside the
+ * checked again afterwards. Person lenses can retain a short-lived order and summary. A source that fails or times out
+ * gives its status and no rows. Every read answers undefined for what the reader may not reach (a key outside the
  * rule, a source not theirs or, for the list, not placed), which the route answers 404 without telling which.
  */
 export function entityUsecases(deps: EntityDeps) {
@@ -211,17 +212,37 @@ export function entityUsecases(deps: EntityDeps) {
    * The reader's people or units, a page of each group as the selection narrows them (D161), with the administrator's
    * columns and lenses, the actions, and "Just nu" for the entities drawn: the reader's cards about each, from one read
    * of the index (D97 item 5). The search and a lens's order are over everybody of the groups drawn, and the pages are
-   * cut from what they leave. Under a lens its source is asked about everybody of those groups, since the order is the
-   * whole group's; its rows reach the browser for the entities drawn alone, with its summary. A lens the reader may not
+   * cut from what they leave. A cold lens reads everybody of those groups to build its order. Its rows reach the browser
+   * for the entities drawn alone, with its summary. A lens the reader may not
    * use, or one taken back while its source answered, orders nothing and releases nothing: the list is the directory's.
    */
   async function list(persona: AuthenticatedContext, kind: EntityKind, select: EntitySelect = {}): Promise<EntityList> {
     const actor = audiencedActorOf(persona);
-    const [reach, reads, actions] = await Promise.all([
-      deps.directory.reach(persona),
-      deps.sources.reads(actor, kind),
-      deps.sources.actions(actor, kind),
-    ]);
+    const [reads, actions] = await Promise.all([deps.sources.reads(actor, kind), deps.sources.actions(actor, kind)]);
+    const read = select.lens && lensOf(reads, select.lens);
+    const result =
+      kind === 'person' ? await personList(persona, select, read || undefined) : await unitList(persona, select, reads);
+    const keys = distinctOf(result.groups).map(e => e.key);
+    const cards =
+      deps.cardsNaming && keys.length
+        ? await deps.cardsNaming(
+            persona,
+            keys.map(key => ({ entity: kind, key })),
+          )
+        : [];
+    return {
+      kind,
+      ...result,
+      columns: columnsOf(reads),
+      lenses: lensesOf(reads),
+      actions: actions.filter(a => kind === 'unit' || a.admits.includes('managed')).map(actionOf),
+      attention: attentionOf(keys, cards),
+    };
+  }
+
+  async function unitList(persona: AuthenticatedContext, select: EntitySelect, reads: AboutRead[]) {
+    const kind = 'unit';
+    const reach = await deps.directory.reach(persona, { leadersOnly: true });
     const roster = groupsOf(kind, reach);
     const shown = shownGroups(roster, select.group);
     const everyone = distinctOf(shown);
@@ -238,28 +259,12 @@ export function entityUsecases(deps: EntityDeps) {
     );
     const drawn = distinctOf(groups);
     const terms = searchTerms(select.words);
-    // "Just nu" is by Clew's key (D122): a card's rows name a person by id.
-    const keys = drawn.map(e => e.key);
-    const cards =
-      deps.cardsNaming && keys.length
-        ? await deps.cardsNaming(
-            persona,
-            keys.map(key => ({ entity: kind, key })),
-          )
-        : [];
     return {
-      kind,
       people: everyone.length,
       // Someone under two units is one hit, as they are one person.
       found: terms.length ? everyone.filter(e => nameHolds(e.name, terms)).length : everyone.length,
       allGroups: roster.map(g => ({ id: g.id, label: g.label, count: g.entities.length })),
       groups,
-      columns: columnsOf(reads),
-      lenses: lensesOf(reads),
-      // A row's menu is on the reader's people or units (D117): a person's action that admits no report is not offered
-      // there; each row's own page says exactly which actions it offers.
-      actions: actions.filter(a => kind === 'unit' || a.admits.includes('managed')).map(actionOf),
-      attention: attentionOf(keys, cards),
       ...(lensRead && lensAnswer
         ? {
             lens: {
@@ -280,6 +285,134 @@ export function entityUsecases(deps: EntityDeps) {
           }
         : {}),
     };
+  }
+
+  // Keep only priorities and counts. Source rows are released after the request and a later
+  // page reads its own rows under the current grant. A server restart simply rebuilds the order.
+  interface LensOrder {
+    membership: string;
+    ranks: ReadonlyMap<string, number>;
+    summary: EntitySummary;
+    expires: ReturnType<typeof setTimeout>;
+  }
+  const orders = new Map<string, LensOrder>();
+  const maxOrders = 16;
+  const maxOrderPeople = 25_000;
+  const orderLifetimeMs = 30_000;
+  function forgetOrder(key: string) {
+    const entry = orders.get(key);
+    if (entry) clearTimeout(entry.expires);
+    orders.delete(key);
+  }
+  type PageResult = Pick<EntityList, 'people' | 'found' | 'allGroups' | 'groups' | 'lens'>;
+  async function personList(
+    persona: AuthenticatedContext,
+    select: EntitySelect,
+    read?: AboutRead,
+    countsOnly = false,
+  ): Promise<PageResult> {
+    const page = (options: Parameters<typeof deps.directory.peoplePage>[2] = {}) =>
+      deps.directory.peoplePage(persona, select, { countsOnly, ...options });
+    const plain = async () => (await page()).list;
+    if (!read) return plain();
+    const revision = await deps.lensRevision?.(persona);
+    const key = JSON.stringify([
+      persona.organisationId,
+      persona.id,
+      persona.sessionBinding,
+      persona.authorizationVersion,
+      audiencedActorOf(persona),
+      persona.relationGrants,
+      read,
+      select.group ?? null,
+      revision,
+    ]);
+    const cached = orders.get(key);
+    const initial = await page({
+      ranks: cached?.ranks,
+      fingerprint: true,
+      countsOnly: !cached || countsOnly,
+      includeLensMembers: !cached,
+    });
+    let snapshot = initial;
+    let orderMembership = initial.membership;
+    let summary: EntitySummary;
+    let answer: Answer;
+    let newRanks: Map<string, number> | undefined;
+    const visible = cached && initial.membership === cached.membership ? distinctOf(initial.list.groups) : undefined;
+    const visibleAnswer = visible ? await about(persona, 'person', read, visible) : undefined;
+    const ranksMatch = () => {
+      if (!cached || !visible || visibleAnswer?.status !== 'ok') return true;
+      const rowOf = rowsByEntity('person', visibleAnswer.rows);
+      const rank = needRank(read.view);
+      return visible.every(e => rank(rowOf(e)) === (cached.ranks.get(e.key) ?? 4));
+    };
+    const warm = cached && visibleAnswer && ranksMatch();
+    if (warm) {
+      summary = cached.summary;
+      answer = visibleAnswer;
+    } else {
+      const sourceScope = cached
+        ? await page({ fingerprint: true, countsOnly: true, includeLensMembers: true })
+        : initial;
+      const everyone = sourceScope.members;
+      orderMembership = sourceScope.membership;
+      answer = await about(persona, 'person', read, everyone);
+      const rowOf = answer.status === 'ok' ? rowsByEntity('person', answer.rows) : undefined;
+      newRanks = new Map();
+      if (rowOf) {
+        const rank = needRank(read.view);
+        for (const entity of everyone) {
+          const priority = rank(rowOf(entity));
+          if (priority < 4) newRanks.set(entity.key, priority);
+        }
+      }
+      summary = {
+        capability: read.name,
+        status: answer.status,
+        ...(rowOf ? summaryOf(read.view, everyone, rowOf) : noSummary(everyone.length)),
+      };
+      snapshot = await page({ ranks: newRanks, fingerprint: true });
+    }
+    const allowed = await stillAllowed(persona, 'person', now =>
+      now.find(r => r.lens && JSON.stringify(r) === JSON.stringify(read)),
+    );
+    if (!allowed) {
+      forgetOrder(key);
+      return plain();
+    }
+    // A report can leave while the connector answers. Recheck the membership and the source's
+    // policy/content revision before releasing either its rows or a previously computed count.
+    const membership =
+      warm && !countsOnly ? (await page({ fingerprint: true, countsOnly: true })).membership : snapshot.membership;
+    if (answer.status !== 'ok' || membership !== orderMembership || revision !== (await deps.lensRevision?.(persona))) {
+      const status = answer.status === 'ok' ? 'unavailable' : answer.status;
+      forgetOrder(key);
+      const current = await plain();
+      return {
+        ...current,
+        lens: {
+          capability: read.name,
+          status,
+          rows: [],
+          summary: { capability: read.name, status, ...noSummary(current.people) },
+        },
+      };
+    }
+    const list = snapshot.list;
+    if (newRanks && list.people <= maxOrderPeople) {
+      forgetOrder(key);
+      if (orders.size >= maxOrders) forgetOrder(orders.keys().next().value!);
+      const expires = setTimeout(() => forgetOrder(key), orderLifetimeMs);
+      expires.unref();
+      orders.set(key, { membership: snapshot.membership, ranks: newRanks, summary, expires });
+    }
+    const rowOf = rowsByEntity('person', answer.rows);
+    const visibleRows = distinctOf(list.groups).flatMap(e => {
+      const row = rowOf(e);
+      return row ? [row] : [];
+    });
+    return { ...list, lens: { ...rowsAnswer(read.name, answer, visibleRows), summary } };
   }
 
   /**
@@ -328,7 +461,11 @@ export function entityUsecases(deps: EntityDeps) {
     const read = placed(await deps.sources.reads(audiencedActorOf(persona), kind), capability);
     if (!read) return undefined;
     const wanted = new Set(keys);
-    const listed = listedKeys(kind, await deps.directory.reach(persona)).filter(e => wanted.has(e.key));
+    const reach = await deps.directory.reach(
+      persona,
+      kind === 'person' ? { ids: keys.filter(key => isKey('person', key)) } : { leadersOnly: true },
+    );
+    const listed = listedKeys(kind, reach).filter(e => wanted.has(e.key));
     const answer = await about(persona, kind, read, listed);
     if (!(await stillAllowed(persona, kind, reads => placed(reads, capability)))) return undefined;
     return rowsAnswer(capability, answer, answer.status === 'ok' ? answer.rows : []);
@@ -347,7 +484,11 @@ export function entityUsecases(deps: EntityDeps) {
   ): Promise<EntitySummary | undefined> {
     const read = lensOf(await deps.sources.reads(audiencedActorOf(persona), kind), capability);
     if (!read) return undefined;
-    const everyone = distinctOf(shownGroups(groupsOf(kind, await deps.directory.reach(persona)), group));
+    if (kind === 'person')
+      return (await personList(persona, group === undefined ? {} : { group }, read, true)).lens?.summary;
+    const everyone = distinctOf(
+      shownGroups(groupsOf(kind, await deps.directory.reach(persona, { leadersOnly: true })), group),
+    );
     const answer = await about(persona, kind, read, everyone);
     if (!(await stillAllowed(persona, kind, reads => lensOf(reads, capability)))) return undefined;
     return {
