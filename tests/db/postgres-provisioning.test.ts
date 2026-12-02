@@ -293,3 +293,45 @@ test('auth_person holds a source key unique where one is set, and a user name un
   expect(defined.auth_person_user_name).toContain('UNIQUE INDEX auth_person_user_name');
   expect(defined.auth_person_user_name).toEndWith('(lower((user_name COLLATE "und-x-icu")))');
 });
+/**
+ * D159: what the SCIM reading promises of a person's employments, held by the table too: one row of a person at most
+ * carries a given id of the directory's, and the mark on the main employment stands on the first row only.
+ */
+test('auth_employment holds an id of the directory once for a person, and the mark on the main employment on the first row only (D159)', async () => {
+  const db = database(),
+    prefix = 'test-prov-' + randomUUID().slice(0, 8),
+    [anna, bo] = [prefix + '-anna', prefix + '-bo'] as const;
+  prefixes.push(prefix);
+  await db.insert(schema.people).values([anna, bo].map(id => ({ id, organisationId: prefix + '-org', name: id })));
+  const row = (personId: string, position: number, more: { externalId?: string; primary?: boolean } = {}) =>
+    db
+      .insert(schema.employments)
+      .values({ personId, position, unitId: 'school', ...more })
+      .execute();
+  await row(anna, 0, { externalId: 'job-1', primary: true });
+  // Rows without an id are as many as the directory sends, and the same id on somebody else is theirs.
+  await row(anna, 1);
+  await row(anna, 2);
+  await row(bo, 0, { externalId: 'job-1' });
+  await expect(row(anna, 3, { externalId: 'job-1' })).rejects.toThrow();
+  await expect(row(anna, 3, { primary: true })).rejects.toThrow();
+  const held = await db
+    .select({
+      position: schema.employments.position,
+      externalId: schema.employments.externalId,
+      primary: schema.employments.primary,
+    })
+    .from(schema.employments)
+    .where(eq(schema.employments.personId, anna))
+    .orderBy(schema.employments.position);
+  expect(held).toEqual([
+    { position: 0, externalId: 'job-1', primary: true },
+    { position: 1, externalId: null, primary: false },
+    { position: 2, externalId: null, primary: false },
+  ]);
+  const [index] = await db.execute<{ indexdef: string }>(
+    sql`select indexdef from pg_indexes where tablename = 'auth_employment' and indexname = 'auth_employment_external_id'`,
+  );
+  expect(index?.indexdef).toContain('UNIQUE INDEX auth_employment_external_id');
+  expect(index?.indexdef).toEndWith('(person_id, external_id) WHERE (external_id IS NOT NULL)');
+});

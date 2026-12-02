@@ -27,7 +27,20 @@ test('the employment migration preserves each person’s ordered jobs and omits 
         'ALTER TABLE auth_employment ADD COLUMN probe boolean;\n--> statement-breakpoint\nALTER TABLE auth_person ADD COLUMN probe boolean;',
     });
 
-    const rows = await own.db.select().from(employments).orderBy(employments.personId, employments.position);
+    // The columns this migration made: the table has more since (D159), which a database stopped here does not hold.
+    const rows = await own.db
+      .select({
+        personId: employments.personId,
+        position: employments.position,
+        unitId: employments.unitId,
+        managerId: employments.managerId,
+        title: employments.title,
+        employmentType: employments.employmentType,
+        startDate: employments.startDate,
+        employmentPercentage: employments.employmentPercentage,
+      })
+      .from(employments)
+      .orderBy(employments.personId, employments.position);
     const emptyDetails = {
       managerId: null,
       title: null,

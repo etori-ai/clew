@@ -310,6 +310,26 @@ export function scimStoreContract(name: string, make: () => Promise<ScimStoreHar
         expect((await tx.readUser(p + '-org', a))?.employments).toEqual(detailed);
         expect((await tx.listUsers(p + '-org', { startIndex: 1, count: 1 })).rows[0]?.employments).toEqual(detailed);
         expect((await tx.readUser(p + '-org', b))?.employments).toEqual([]);
+        // D159: the directory's id for an employment and its mark on the main one, which stands first, are read as
+        // they were written, on every read of the person. Two that say the same are two with two ids, and an
+        // employment that carries neither reads without them.
+        const named = [
+          { unitId: 'school', title: 'Lärare', externalId: 'job-1', primary: true as const, managerId: b },
+          { unitId: 'school', title: 'Lärare', externalId: 'job-2', managerId: b },
+          { unitId: 'office' },
+        ];
+        await tx.updateUser(a, { employments: named, updatedAt: '2026-11-09T10:40:00.000Z' });
+        expect((await tx.readUser(p + '-org', a))?.employments).toEqual(named);
+        expect((await tx.findUser('externalId', 'ext:' + a))?.employments).toEqual(named);
+        expect((await tx.listUsers(p + '-org', { startIndex: 1, count: 1 })).rows[0]?.employments).toEqual(named);
+        // The same ids on another person are that person's own: an id names an employment of one person.
+        await tx.updateUser(b, { employments: [named[2]!, { unitId: 'office', externalId: 'job-1' }], updatedAt: T });
+        expect((await tx.readUser(p + '-org', b))?.employments).toEqual([
+          { unitId: 'office' },
+          { unitId: 'office', externalId: 'job-1' },
+        ]);
+        expect((await tx.readUser(p + '-org', a))?.employments).toEqual(named);
+        await tx.updateUser(b, { employments: [], updatedAt: T });
         await tx.updateUser(a, { employments: [], updatedAt: '2026-11-09T11:00:00.000Z' });
         expect((await tx.readUser(p + '-org', a))?.employments).toEqual([]);
       });

@@ -737,6 +737,8 @@ type Names = { readonly [name: string]: Names | true };
 const CONTACT_NAMES: Names = { value: true, type: true, primary: true, display: true },
   EMPLOYMENT_NAMES: Names = {
     unitId: true,
+    externalId: true,
+    primary: true,
     title: true,
     employmentType: true,
     startDate: true,
@@ -1025,7 +1027,11 @@ const phoneKey = (row: DirectoryPhone) => JSON.stringify([row.type.toLowerCase()
 const employmentKey = (row: Employment) =>
   JSON.stringify([row.unitId, row.title, row.employmentType, row.startDate, row.employmentPercentage, row.managerId]);
 const EMPLOYMENTS = SCIM.employment + ':employments';
-/** The employments of a body or of a patch value: a list, or the one entry by itself. */
+/**
+ * The employments of a body or of a patch value: a list, or the one entry by itself. D159: an entry may carry the
+ * directory's id for the employment and its mark on the main one. Both decide something, which entry is which and
+ * which unit the person acts as, so one Clew cannot read is refused and never left out as a detail is.
+ */
 function employmentList(value: unknown): Employment[] {
   if (value === undefined || value === null) return [];
   return (Array.isArray(value) ? value : [value]).flatMap(item => {
@@ -1042,9 +1048,20 @@ function employmentList(value: unknown): Employment[] {
       managerId =
         row.managerId === undefined || row.managerId === null || row.managerId === ''
           ? undefined
-          : asString(row.managerId, EMPLOYMENTS + '.managerId');
+          : asString(row.managerId, EMPLOYMENTS + '.managerId'),
+      externalId = optional(row.externalId, EMPLOYMENTS + '.externalId'),
+      primary = row.primary !== undefined && asBoolean(row.primary, EMPLOYMENTS + '.primary');
     if (row.unitId === undefined || row.unitId === '') {
-      if (!title && !employmentType && !startDate && employmentPercentage === undefined && !managerId) return [];
+      // An entry that says nothing is left out; a mark alone says nothing of a job.
+      if (
+        !title &&
+        !employmentType &&
+        !startDate &&
+        employmentPercentage === undefined &&
+        !managerId &&
+        externalId === undefined
+      )
+        return [];
       throw new ScimError(
         400,
         `An employment needs a 'unitId': the id of the unit, which is what follows '${UNIT_KEY}' in the externalId of its group. A title that belongs to no unit is sent as the user's 'title'.`,
@@ -1054,6 +1071,8 @@ function employmentList(value: unknown): Employment[] {
     return [
       {
         unitId: asString(row.unitId, EMPLOYMENTS + '.unitId'),
+        ...(externalId !== undefined ? { externalId } : {}),
+        ...(primary ? { primary } : {}),
         ...(title ? { title } : {}),
         ...(employmentType ? { employmentType } : {}),
         ...(startDate ? { startDate } : {}),
@@ -1062,6 +1081,54 @@ function employmentList(value: unknown): Employment[] {
       },
     ];
   });
+}
+/**
+ * A person's employments as Clew holds them (D159): those held before (`kept`: none where the list is sent whole)
+ * and those a request sends, in the directory's order with the main one first.
+ *
+ * Which entry is which. An entry that carries the directory's id is the employment with that id, and one without is
+ * told apart by what it says, as before (D114). So an entry that names one already in the list is that employment as
+ * it reads now and stands in its place: an `add` sent again adds nothing, and an `add` of an id the person holds
+ * changes that employment. Two entries of one request with one id that say different things are refused, since
+ * either could be the employment.
+ *
+ * Which one is the main one. At most one entry of a request is marked `primary` (RFC 7643 §2.4), and one added so
+ * takes the mark from those held (RFC 7644 §3.5.2). The marked one is moved to the front, so that the first entry is
+ * the main one for every reader, marked or not: without a mark the directory's order says it, as before (D149).
+ */
+function employmentsHeld(kept: readonly Employment[], sent: readonly Employment[]): Employment[] {
+  if (sent.filter(job => job.primary).length > 1)
+    throw new ScimError(
+      400,
+      `Attribute '${EMPLOYMENTS}' marks more than one employment as 'primary'. A person has one main employment: mark that one, or none and send it first.`,
+      'invalidValue',
+    );
+  const unmarked = ({ primary: _primary, ...job }: Employment): Employment => job,
+    moves = sent.some(job => job.primary),
+    rows = kept.map(job => (moves ? unmarked(job) : job)),
+    // The places this request has written, so that it is told what it says twice from what was held before it.
+    written = new Set<number>();
+  for (const job of sent) {
+    const at = rows.findIndex(row =>
+      job.externalId === undefined
+        ? row.externalId === undefined && employmentKey(row) === employmentKey(job)
+        : row.externalId === job.externalId,
+    );
+    if (at < 0) written.add(rows.push(job) - 1);
+    else if (!written.has(at)) {
+      rows[at] = job;
+      written.add(at);
+    } else if (employmentKey(rows[at]!) !== employmentKey(job))
+      throw new ScimError(
+        400,
+        `Attribute '${EMPLOYMENTS}' carries the externalId '${job.externalId}' on two employments that differ. An externalId names one employment of the person.`,
+        'invalidValue',
+      );
+    // The same entry twice in one request is one, and the main one if either says so.
+    else if (job.primary) rows[at] = job;
+  }
+  const main = rows.findIndex(job => job.primary);
+  return within(main > 0 ? [rows[main]!, ...rows.slice(0, main), ...rows.slice(main + 1)] : rows, EMPLOYMENTS);
 }
 function extensionEmployments(value: unknown): unknown {
   if (value === undefined || value === null) return [];
@@ -1186,10 +1253,7 @@ export function userFields(body: unknown, current?: UserFields): UserFields {
     ),
     employments: read(kept?.employments, () => {
       if (Object.keys(input).some(isBareEmployments)) throw bareEmployments();
-      return within(
-        distinctEntries(employmentList(extensionEmployments(input[SCIM.employment])), employmentKey),
-        EMPLOYMENTS,
-      );
+      return employmentsHeld([], employmentList(extensionEmployments(input[SCIM.employment])));
     }),
     title: titleOf(input.title),
     enabled,
@@ -1741,10 +1805,11 @@ function patchPhones(next: UserFields, path: string, op: 'add' | 'replace' | 're
 }
 const employmentUrn = SCIM.employment.toLowerCase();
 /**
- * The employments are replaced, added to or taken away as a list: an entry has no id to be picked by. Named by the
- * extension, the value is the extension's object, whose one attribute is read without regard to case: `null` there
- * takes the list away, as it does by the attribute's own path, and an object that leaves the attribute out is an
- * operation without a value (RFC 7644 §3.5.2), which once emptied the list with a 200.
+ * The employments are replaced, added to or taken away as a list: no path picks one entry, also where the entries
+ * carry the directory's id (D159), which an `add` reads (`employmentsHeld`). Named by the extension, the value is the
+ * extension's object, whose one attribute is read without regard to case: `null` there takes the list away, as it does
+ * by the attribute's own path, and an object that leaves the attribute out is an operation without a value (RFC 7644
+ * §3.5.2), which once emptied the list with a 200.
  */
 function patchEmployment(
   next: UserFields,
@@ -1768,10 +1833,7 @@ function patchEmployment(
     list = extension.employments;
   }
   const sent = op === 'remove' || list === null ? [] : employmentList(list);
-  next.employments = within(
-    distinctEntries([...(op === 'add' && list !== null ? next.employments : []), ...sent], employmentKey),
-    EMPLOYMENTS,
-  );
+  next.employments = employmentsHeld(op === 'add' && list !== null ? next.employments : [], sent);
 }
 /** Only whole-list edits are supported for photos. Refuse a selector instead of clearing or replacing the wrong image. */
 function targetsPhotos(key: string): boolean {
@@ -2282,6 +2344,15 @@ export const schemaDocuments = (base: string) => [
         multiValued: true,
         subAttributes: [
           attribute('unitId', 'string', { required: true, caseExact: true }),
+          attribute('externalId', 'string', {
+            caseExact: true,
+            description:
+              "The directory's own id for this employment, where it has one. An id names one employment of the user: two entries that otherwise say the same are then two, and an 'add' of an id the user holds changes that employment. Without ids, entries that say the same are one.",
+          }),
+          attribute('primary', 'boolean', {
+            description:
+              "True on the user's main employment, on at most one entry. Clew returns the list with that employment first. Where none is marked, the first entry sent is the main one. The main employment's unit is the unit the user acts as; the user still belongs to the unit of every employment and leads every unit whose manager group they are in.",
+          }),
           attribute('title', 'string'),
           attribute('employmentType', 'string', { description: "The source's label for the form of employment." }),
           attribute('startDate', 'string', {

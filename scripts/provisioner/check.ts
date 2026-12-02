@@ -29,7 +29,9 @@ interface UserRow {
   active: boolean;
   title?: string;
   phoneNumbers?: Array<{ value: string }>;
-  [EMPLOYMENT_EXTENSION]?: { employments?: Array<{ unitId: string; title?: string; managerId?: string }> };
+  [EMPLOYMENT_EXTENSION]?: {
+    employments?: Array<{ unitId: string; externalId?: string; primary?: boolean; title?: string; managerId?: string }>;
+  };
   groups?: Array<{ value: string }>;
 }
 /** D114: the extension a user's current employments travel in, written out here rather than read from Clew's contracts. */
@@ -185,6 +187,19 @@ export async function checkProvisioning(
     say(
       'ok',
       `Phone numbers on ${active.filter(u => u.phoneNumbers?.length).length} of ${plural(active.length, 'active user', 'active users')}, employments on ${active.filter(u => jobsOf(u).length).length}.`,
+    );
+  // D159: an employment may carry the directory's id for it and its mark on the main one. Neither is required, so a
+  // mapping that means to send them and does not shows here; a directory that sends neither is told nothing of it.
+  const jobs = active.flatMap(jobsOf),
+    several = active.filter(u => jobsOf(u).length > 1);
+  if (jobs.some(job => job.externalId !== undefined || job.primary))
+    say(
+      'ok',
+      `The directory's id on ${jobs.filter(job => job.externalId !== undefined).length} of ${plural(jobs.length, 'employment', 'employments')}.${
+        several.length
+          ? ` A main employment is marked for ${several.filter(u => jobsOf(u).some(job => job.primary)).length} of ${plural(several.length, 'active user', 'active users')} with several; for the others it is the first one sent.`
+          : ''
+      }`,
     );
   // D108 item 5: a position is membership of a `position:` group and gives no access, so a mapping that sends none
   // shows here and nowhere else.

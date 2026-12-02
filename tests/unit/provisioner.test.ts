@@ -71,11 +71,16 @@ function stack() {
 /** Clew's id for the person the directory knows by `externalId`. */
 const ekonomiId = (store: ReturnType<typeof stack>['store'], externalId: string) =>
   [...store.state.users.values()].find(u => u.externalId === externalId)!.id;
-/** A person's employments as Clew holds them after a push: each manager by the id Clew gave them (D147). */
-const heldJobs = (store: ReturnType<typeof stack>['store'], person: DirectoryPerson) =>
-  (person.employments ?? []).map(({ manager, ...job }) =>
+/**
+ * A person's employments as Clew holds them after a push: each manager by the id Clew gave them (D147), and the one
+ * the directory marks as the main one first, wherever the directory lists it (D159).
+ */
+const heldJobs = (store: ReturnType<typeof stack>['store'], person: DirectoryPerson) => {
+  const jobs = (person.employments ?? []).map(({ manager, ...job }) =>
     manager ? { ...job, managerId: ekonomiId(store, manager) } : job,
   );
+  return [...jobs.filter(job => job.primary), ...jobs.filter(job => !job.primary)];
+};
 describe('the synthetic provisioner', () => {
   test('a directory can publish and withdraw its portrait in successive runs', async () => {
     const { store, client } = stack();
@@ -2607,6 +2612,9 @@ describe('the synthetic provisioner', () => {
       '250 of 251 active users have a title.',
       // D114: what Clew cannot read of a number or an employment is left out, so the counts are where that shows.
       'Phone numbers on 3 of 251 active users, employments on 251.',
+      // D159: the directory's id and its mark on the main employment are optional, so a mapping that means to send
+      // them and does not shows here. The development directory sends both: 255 employments, 4 people with several.
+      "The directory's id on 255 of 255 employments. A main employment is marked for 4 of 4 active users with several; for the others it is the first one sent.",
       // D108 item 5: a position gives no access, so a mapping that sends none shows here.
       'Positions on 101 of 251 active users, from 9 positions.',
       // D147: whom a person reports to is the manager an employment of theirs names. The head of an organisation
@@ -3164,9 +3172,12 @@ test('the profile guide changes one of two work numbers and one of two employmen
     { type: 'work', value: '070-174 06 08' },
     { type: 'Jour', value: '070-174 06 07' },
   ]);
+  // D159: each entry keeps the source's id for it, so the first is the same employment with another percentage.
   expect(body[SCIM_EMPLOYMENT_SCHEMA].employments).toEqual([
     {
       unitId: '9540',
+      externalId: 'emp-2001',
+      primary: true,
       title: 'Systemförvaltare',
       employmentType: 'Tillsvidare',
       startDate: '2019-02-01',
@@ -3174,6 +3185,7 @@ test('the profile guide changes one of two work numbers and one of two employmen
     },
     {
       unitId: '9540',
+      externalId: 'emp-2002',
       title: 'Projektsamordnare',
       employmentType: 'Vikariat',
       startDate: '2026-09-01',

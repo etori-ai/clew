@@ -96,6 +96,8 @@ const employmentsOf = sql<Employment[]>`coalesce((
   select jsonb_agg(
     jsonb_strip_nulls(jsonb_build_object(
       'unitId', job.unit_id,
+      'externalId', job.external_id,
+      'primary', case when job.is_primary then true end,
       'title', job.title,
       'employmentType', job.employment_type,
       'startDate', job.start_date,
@@ -127,6 +129,8 @@ const writeEmployments = async (tx: Transaction, personId: string, list: readonl
       personId,
       position,
       unitId: job.unitId,
+      externalId: job.externalId ?? null,
+      primary: job.primary === true,
       managerId: job.managerId ?? null,
       title: job.title ?? null,
       employmentType: job.employmentType ?? null,

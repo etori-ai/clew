@@ -55,7 +55,7 @@ Then send a second `POST /Groups` for Utbildning. Its unit extension identifies 
 
 Give each person a permanent source ID (`externalId`). Keep it through account renames, transfers and returns, and never reassign it to someone else. Send it in `POST /Users` with the unique account name (`userName`), the person’s name and an email address approved for publication to colleagues. Send the source's current `active` value explicitly. Clew defaults it to `true` on creation and full replacement. The account name must match the configured ID token claim at first sign-in. [User fields and accepted name formats](writing-a-provisioner.md#users)
 
-Send one entry per current employment, the main one first:
+Send one entry per current employment. Mark the main one with `"primary": true`, or send it first:
 
 ```json
 {
@@ -73,7 +73,8 @@ Send one entry per current employment, the main one first:
 
 - **The employment places Anna on Utbildning.** She belongs to the unit of each current employment, and no group membership is needed for that. With it she can sign in.
 - **`unitId` is the unit's bare ID**, `110` and not `unit:110`. The unit is sent before an employment names it.
-- **The first employment is the main one.** Its unit is the one the person acts as when they have several.
+- **One employment is the main one**: the one marked `primary`, or the first where none is marked. Its unit is the one the person acts as when they have several. They still belong to the unit of each employment and lead every unit whose manager group they are in.
+- **An employment may carry the source's own ID for it** as `externalId`. Two employments of one person that otherwise say the same are then kept as two. [The main employment and the ID](writing-a-provisioner.md#current-employments)
 - **An employment may carry more**: employment type, start date and percentage of full-time hours. [Current employments](writing-a-provisioner.md#current-employments)
 
 Create Lena Holm with the same request format, using `e-1003`, `lena.holm`, `Lena Holm`, `lena.holm@example.org` and the title `Lärare`. Keep the `id` from each successful create response: Clew's ID for the person, which the next steps use. If the response is lost, look up the resource by `externalId` before retrying. The optional profile fields include [phone numbers](writing-a-provisioner.md#phone-numbers) and a title for a source that has no employments.

@@ -6,7 +6,7 @@ import type { Capability } from '../../packages/contracts/src/scim-group-key';
  * `unit-manager:` groups; may work in or manage further units; may be in plain directory groups, which mean nothing in
  * Clew until an administrator maps one to a capability (D85) or names it in an audience (D23); and may hold Clew
  * capabilities that become `capability:` groups; may hold positions from the source's own list, which become
- * `position:` groups and grant nothing (D108 item 5); and may have several current employments, each with its own unit and title (D114). Two hundred and fifty people in forty-eight
+ * `position:` groups and grant nothing (D108 item 5); and may have several current employments, each with its own unit and title (D114), the source's id for it and a mark on the main one (D159). Two hundred and fifty people in forty-eight
  * units: four personas with a Keycloak account (`login`), seven written by hand for the names a real directory
  * holds, and the rest generated deterministically, one of them with an account too (`GENERATED_LOGINS`), so every manager has a team, the users page has something to page
  * and a group has anything from no members to eighty.
@@ -36,6 +36,16 @@ export interface DirectoryPhone {
 export interface Employment {
   /** The unit's id: what follows `unit:` in the `externalId` of its group. */
   unitId: string;
+  /**
+   * D159: the source's own id for this employment, where it has one. One id is one employment of the person, so two
+   * that otherwise say the same are two.
+   */
+  externalId?: string;
+  /**
+   * D159: set on the person's main employment, on one at most. Clew holds that one first, and its unit is the unit the
+   * person acts as. Where none is marked the first one sent is the main one.
+   */
+  primary?: true;
   title?: string;
   employmentType?: string;
   /** `YYYY-MM-DD`. */
@@ -268,6 +278,11 @@ const SECOND_EMPLOYMENT: Partial<Record<string, Employment>> = {
   'unit-skola-haga': { unitId: 'unit-skola-nacksta', title: 'Lärare' },
   'unit-omsorg': { unitId: 'unit-omsorg-norr', title: 'Samordnare' },
 };
+/**
+ * D159: on this unit the source lists that person's other employment before the main one, as a source does that
+ * sorts its rows by anything but which is main. The mark says which one it is, and Clew holds that one first.
+ */
+const OTHER_EMPLOYMENT_LISTED_FIRST = 'unit-omsorg';
 /**
  * D149: somebody people report to who leads no unit. On Gata och park a project leader leads the work of the two who
  * build, and their employments name the project leader: a manager to Clew, with those two in Personal, who answers for
@@ -744,6 +759,28 @@ const withPositions = (p: DirectoryPerson): DirectoryPerson => {
     positions = [...new Set([...byTitle, ...(p.positions ?? [])])];
   return positions.length ? { ...p, positions } : p;
 };
+/**
+ * D159: every employment with the source's own id for it, and the mark on the main one: the first on the person's
+ * own unit. A person's rows are numbered as the source holds them, so an id stays with its employment whatever order
+ * the rows are sent in.
+ */
+const withEmploymentIds = (p: DirectoryPerson): DirectoryPerson => {
+  if (!p.employments?.length) return p;
+  const main = Math.max(
+      0,
+      p.employments.findIndex(job => job.unitId === p.department),
+    ),
+    jobs = p.employments.map((job, n): DirectoryEmployment => ({
+      ...job,
+      externalId: `dev:job:${p.userName}:${n + 1}`,
+      ...(n === main ? { primary: true } : {}),
+    }));
+  return {
+    ...p,
+    employments:
+      jobs.length > 1 && p.department === OTHER_EMPLOYMENT_LISTED_FIRST ? [...jobs.slice(1), jobs[0]!] : jobs,
+  };
+};
 /** A unit that names no unit above it stands under its administration. */
 const parentOf = (unit: UnitPlan) =>
   unit.parent ?? (unit.area && unit.id !== areaUnit(unit.area) ? areaUnit(unit.area) : undefined);
@@ -846,6 +883,8 @@ export const developmentDirectory: Directory = {
   }),
   groups: GROUPS,
   positions: POSITIONS,
-  people: withManagers([...handwritten, ...generated(), newHire()].map(inArea).map(withPositions)),
+  people: withManagers([...handwritten, ...generated(), newHire()].map(inArea).map(withPositions)).map(
+    withEmploymentIds,
+  ),
 };
 export const fullName = (p: DirectoryPerson) => `${p.givenName} ${p.familyName}`;

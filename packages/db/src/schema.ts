@@ -149,6 +149,11 @@ export const units = pgTable('auth_unit', {
  * afterwards, and a unit nobody is placed on has no row in `auth_unit`, so it is no foreign key. `managerId` is the
  * person the employment reports to: a person of the same organisation and never the person themselves, checked when
  * the list is written. A manager who is deactivated or erased afterwards is still named, as other records name them.
+ *
+ * D159: `externalId` is the directory's own id for the employment, where it sends one: one row of the person at most
+ * carries a given id, and Clew does not look for it on anybody else. `primary` is the directory's mark on the person's
+ * main employment. The list is written with that one first, so the first row is the main one for every reader, marked
+ * or not, and the mark stands only there.
  */
 export const employments = pgTable(
   'auth_employment',
@@ -160,6 +165,8 @@ export const employments = pgTable(
       .references(() => people.id, { onDelete: 'cascade' }),
     position: integer('position').notNull(),
     unitId: text('unit_id').notNull(),
+    externalId: text('external_id'),
+    primary: boolean('is_primary').notNull().default(false),
     managerId: text('manager_id').references(() => people.id, { onDelete: 'set null' }),
     title: text('title'),
     employmentType: text('employment_type'),
@@ -170,7 +177,12 @@ export const employments = pgTable(
     primaryKey({ columns: [t.personId, t.position] }),
     // Who reports to a person is asked by the manager's id.
     index('auth_employment_manager').on(t.managerId),
+    // An id names one employment of the person. Most directories send none, and a row without one is no part of it.
+    uniqueIndex('auth_employment_external_id')
+      .on(t.personId, t.externalId)
+      .where(sql`${t.externalId} IS NOT NULL`),
     check('auth_employment_not_own_manager', sql`${t.managerId} IS DISTINCT FROM ${t.personId}`),
+    check('auth_employment_primary_first', sql`NOT ${t.primary} OR ${t.position} = 0`),
   ],
 );
 /**
