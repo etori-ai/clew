@@ -26,6 +26,7 @@ import {
   memberUnit,
   unitsBelow,
   pageLine,
+  pageProfile,
   personKey,
   personRef,
   managedPerson,
@@ -187,7 +188,7 @@ export function entityUsecases(deps: EntityDeps) {
           : {}),
       },
       relation,
-      ...(person.profile ? { profile: person.profile } : {}),
+      ...(person.profile ? { profile: pageProfile(person.profile) } : {}),
     };
   }
 
@@ -276,10 +277,11 @@ export function entityUsecases(deps: EntityDeps) {
   }
 
   /**
-   * A person's reporting line as their page draws it (D155): whom they report to all the way up, what they lead and
-   * how many report to them, for whoever may open the page. A unit they lead opens for the reader as a person's own
-   * unit does (D117): the reader's own always, else one the reader manages, belongs to or follows up from above.
-   * Undefined when the directory no longer holds the person as active.
+   * What a person's page says of their reporting beside the employments, which carry whom they report to (D155): why
+   * they report to nobody where that is so, what they lead and how many report to them, for whoever may open the page.
+   * A unit they lead opens for the reader as a person's own unit does (D117): the reader's own always, else one the
+   * reader manages, belongs to or follows up from above. Undefined when the directory no longer holds the person as
+   * active.
    */
   async function lineOf(persona: AuthenticatedContext, key: string, reachOf: () => Promise<Reach>) {
     const line = await deps.directory.line(persona, key);

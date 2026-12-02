@@ -193,12 +193,17 @@ test('only active colleagues share a published portrait, and list reads expose o
   expect(reads).toEqual([thumb]);
 });
 /**
- * A person's reporting line as their page draws it (D155): whom they report to all the way up, read from the
- * employments as Personal reads it (D147), what they lead and how many report to them.
+ * A person's reporting as their page draws it (D155): whom each employment reports to all the way up, read from the
+ * employments as Personal reads it (D147) and carried by the profile, and beside it why they report to nobody, what
+ * they lead and how many report to them.
  */
 describe("A person's reporting line (D155)", () => {
   const step = (id: string, name: string, title?: string) => ({ id, name, userName: id, ...(title ? { title } : {}) });
-  test('whom a person reports to, nearest first, each with the title their page shows; any reader of the organisation is told', async () => {
+  type Staff = ReturnType<typeof stack>['staff'];
+  /** Whom each employment of a person's profile reports to, in the order of the employments. */
+  const above = async (staff: Staff, reader: Parameters<Staff['person']>[0], id: string) =>
+    (await staff.person(reader, id, true))!.profile!.employments.map(employment => employment.above);
+  test('whom an employment reports to, nearest first, each with the title their page shows; any reader of the organisation is told', async () => {
     const { staff, persona, state } = stack();
     // Anna reports to Hillevi (the fixture), Hillevi to Petra and Petra to Karin. An employment's titles are the
     // person's title, each once; the directory's own title stands in where no employment carries one.
@@ -224,25 +229,31 @@ describe("A person's reporting line (D155)", () => {
       ...state.users.get('petra')!,
       photos: [{ type: 'photo' as const, value: 'https://portraits.example/petra.jpg' }],
     });
-    const line = await staff.line(persona('mikael', 'employee', 'unit-it'), 'anna');
-    expect(JSON.stringify(line)).not.toContain('portraits.example');
-    expect(line!.above[1]![0]).toHaveProperty('hasPhoto', true);
-    expect(line).toEqual({
-      above: [
-        [step('hillevi', 'Hillevi Berg', 'Rektor')],
-        [{ ...step('petra', 'Petra Nyström', 'Ekonomichef'), hasPhoto: true }],
-        [step('karin', 'Karin Åberg')],
-      ],
-      leads: [],
-      reports: 0,
-    });
+    const reader = persona('mikael', 'employee', 'unit-it');
+    const person = await staff.person(reader, 'anna', true);
+    expect(JSON.stringify(person)).not.toContain('portraits.example');
+    // The profile names the people above the employment and never the id the directory sent for its manager (D147).
+    expect(person!.profile!.employments).toEqual([
+      {
+        unitId: 'unit-skola',
+        unitLabel: 'Bergsåkers skola',
+        title: 'Lärare',
+        above: [
+          [step('hillevi', 'Hillevi Berg', 'Rektor')],
+          [{ ...step('petra', 'Petra Nyström', 'Ekonomichef'), hasPhoto: true }],
+          [step('karin', 'Karin Åberg')],
+        ],
+      },
+    ]);
+    expect(await staff.line(reader, 'anna')).toEqual({ leads: [], reports: 0 });
+    // Asked for without the profile, the person carries no line: only the page reads it.
+    expect(await staff.person(reader, 'anna', false)).not.toHaveProperty('profile');
   });
   test('what a person leads, by label in Swedish order, and how many active people report to them', async () => {
     const { staff, persona, employ } = stack();
     const reader = persona('mikael', 'employee', 'unit-it');
     // Bo is deactivated: a deactivated person is nobody's report (D149).
     expect(await staff.line(reader, 'hillevi')).toEqual({
-      above: [],
       gap: 'none',
       leads: [{ unitId: 'unit-skola', unitLabel: 'Bergsåkers skola' }],
       reports: 3,
@@ -253,61 +264,77 @@ describe("A person's reporting line (D155)", () => {
     ]);
     // Leading a unit is not what makes a report (D147): Mikael leads none and has one once an employment names him.
     employ('nils', 'unit-hr', 'mikael');
-    expect(await staff.line(reader, 'mikael')).toEqual({ above: [], gap: 'none', leads: [], reports: 1 });
+    expect(await staff.line(reader, 'mikael')).toEqual({ gap: 'none', leads: [], reports: 1 });
   });
-  test('two employments under two managers are two people on the first step, in Swedish order, and nobody stands on two steps', async () => {
+  test('two employments under two managers are two lines, each with its own employment, and nobody stands on two steps of one', async () => {
     const { staff, persona, state, employ } = stack();
-    // Anna has a manager per employment (D147 item 8). Zara reports to Örjan, who is thereby on the first step and
-    // not again on the second; both report on to Hillevi, who stands once.
+    // Anna has a manager per employment (D147 item 8). Zara reports to Örjan, so the line of the employment under
+    // Zara passes Örjan on its way to Hillevi, and the line of the one under Örjan starts with him: the two are never
+    // laid together, so a reader sees which manager answers for which employment.
     state.users.set('anna', {
       ...state.users.get('anna')!,
       employments: [
         { unitId: 'unit-skola', managerId: 'orjan' },
         { unitId: 'unit-hr', managerId: 'zara' },
+        { unitId: 'unit-it' },
       ],
     });
     employ('zara', 'unit-skola', 'orjan');
-    const line = await staff.line(persona('mikael', 'employee', 'unit-it'), 'anna');
-    // Z before Ö: the Swedish alphabet.
-    expect(line!.above).toEqual([
-      [step('zara', 'Zara Lind'), step('orjan', 'Örjan Dahl')],
-      [step('hillevi', 'Hillevi Berg')],
+    expect(await above(staff, persona('mikael', 'employee', 'unit-it'), 'anna')).toEqual([
+      [[step('orjan', 'Örjan Dahl')], [step('hillevi', 'Hillevi Berg')]],
+      [[step('zara', 'Zara Lind')], [step('orjan', 'Örjan Dahl')], [step('hillevi', 'Hillevi Berg')]],
+      // An employment that names nobody reports to nobody, and the person still has managers: no gap is said.
+      undefined,
+    ]);
+    expect(await staff.line(persona('mikael', 'employee', 'unit-it'), 'anna')).not.toHaveProperty('gap');
+  });
+  test('a manager with two managers of their own has both on the step above them, in Swedish order', async () => {
+    const { staff, persona, state } = stack();
+    state.users.set('hillevi', {
+      ...state.users.get('hillevi')!,
+      employments: [
+        { unitId: 'unit-skola', managerId: 'petra' },
+        { unitId: 'unit-skola', managerId: 'karin' },
+      ],
+    });
+    // Anna's one employment names Hillevi, whose two name Petra and Karin: both stand on the step above her.
+    expect(await above(staff, persona('mikael', 'employee', 'unit-it'), 'anna')).toEqual([
+      [[step('hillevi', 'Hillevi Berg')], [step('karin', 'Karin Åberg'), step('petra', 'Petra Nyström')]],
     ]);
   });
   test('why a person reports to nobody: no manager named, the one named deactivated, or the two name each other', async () => {
     const { staff, persona, employ } = stack();
     const reader = persona('petra', 'manager', 'unit-ekonomi');
-    expect(await staff.line(reader, 'mikael')).toMatchObject({ above: [], gap: 'none' });
+    expect(await staff.line(reader, 'mikael')).toMatchObject({ gap: 'none' });
     employ('mikael', 'unit-it', 'bo');
-    expect(await staff.line(reader, 'mikael')).toEqual({ above: [], gap: 'inactive', leads: [], reports: 0 });
+    expect(await staff.line(reader, 'mikael')).toEqual({ gap: 'inactive', leads: [], reports: 0 });
+    expect(await above(staff, reader, 'mikael')).toEqual([undefined]);
     // Each names the other: neither is the other's manager or report (D147 item 7), and the page says whom with.
     employ('mikael', 'unit-it', 'nils');
     employ('nils', 'unit-hr', 'mikael');
     expect(await staff.line(reader, 'mikael')).toEqual({
-      above: [],
       circle: [step('nils', 'Nils Öberg')],
       gap: 'round',
       leads: [],
       reports: 0,
     });
+    expect(await above(staff, reader, 'mikael')).toEqual([undefined]);
   });
   test('a line ends at a deactivated manager, at a person it has passed, and after the steps a page is given', async () => {
     const { staff, persona, employ, add, state } = stack();
     const reader = persona('mikael', 'employee', 'unit-it');
+    const ids = async (id: string) =>
+      (await above(staff, reader, id)).map(line => line?.map(people => people.map(p => p.id)));
     // Anna, Hillevi and Petra name each other in a ring of three: the walk stops when it comes back to Anna.
     employ('hillevi', 'unit-skola', 'petra');
     employ('petra', 'unit-ekonomi', 'anna');
-    expect((await staff.line(reader, 'anna'))!.above).toEqual([
-      [step('hillevi', 'Hillevi Berg')],
-      [step('petra', 'Petra Nyström')],
+    expect(await above(staff, reader, 'anna')).toEqual([
+      [[step('hillevi', 'Hillevi Berg')], [step('petra', 'Petra Nyström')]],
     ]);
     // Petra reports to Bo, who is deactivated and so nobody's manager: Anna's line ends at Petra.
     employ('petra', 'unit-ekonomi', 'bo');
-    expect((await staff.line(reader, 'anna'))!.above.map(people => people.map(p => p.id))).toEqual([
-      ['hillevi'],
-      ['petra'],
-    ]);
-    // A line longer than a page is given is cut at that many steps.
+    expect(await ids('anna')).toEqual([[['hillevi'], ['petra']]]);
+    // A line longer than a page is given is cut at that many steps, the manager's own among them.
     const chain = Array.from({ length: REPORTING_LINE_MAX + 3 }, (_, i) => `chef-${String(i).padStart(2, '0')}`);
     chain.forEach(id => add(id, `Chef ${id}`));
     chain.forEach((id, i) => {
@@ -317,10 +344,7 @@ describe("A person's reporting line (D155)", () => {
           employments: [{ unitId: 'unit-it', managerId: chain[i + 1]! }],
         });
     });
-    const long = await staff.line(reader, chain[0]!);
-    expect(long!.above.map(people => people.map(p => p.id))).toEqual(
-      chain.slice(1, REPORTING_LINE_MAX + 1).map(id => [id]),
-    );
+    expect(await ids(chain[0]!)).toEqual([chain.slice(1, REPORTING_LINE_MAX + 1).map(id => [id])]);
   });
   test('nobody has a line who has no page: a deactivated person, a person of another organisation, an id that names nobody', async () => {
     const { staff, persona, state } = stack();
@@ -335,6 +359,7 @@ describe("A person's reporting line (D155)", () => {
       ...state.users.get('zara')!,
       employments: [{ unitId: 'unit-skola', managerId: 'anna' }],
     });
-    expect(await staff.line(reader, 'zara')).toMatchObject({ above: [], gap: 'inactive' });
+    expect(await staff.line(reader, 'zara')).toMatchObject({ gap: 'inactive' });
+    expect(await above(staff, reader, 'zara')).toEqual([undefined]);
   });
 });

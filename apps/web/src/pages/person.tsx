@@ -6,6 +6,8 @@ import {
   PersonAvatar,
   Badge,
   Button,
+  Collapsible,
+  Divider,
   EmptyState,
   HStack,
   Heading,
@@ -69,7 +71,17 @@ import {
 } from '../components/people/entity-sections';
 import { OwnCompetence } from './competence';
 import { PlanTab } from './boarding';
-import { chainRows, employmentLabel, employmentPercent, employmentTitles, gapText, reportsText } from './person-model';
+import {
+  employmentChain,
+  employmentLabel,
+  employmentPercent,
+  employmentTitles,
+  gapText,
+  higherText,
+  reportsText,
+  type ChainRow,
+  type EmploymentChain,
+} from './person-model';
 import { PageFrame } from '../components/shell/page-frame';
 import { entityPageSubject } from '../components/conversation/page-conversation';
 
@@ -101,7 +113,7 @@ const phoneLabel = new Map([
   ['pager', 'Personsökare'],
   ['other', 'Övrigt'],
 ]);
-/** The avatars of the reporting chain: between the 24 px of a list's row and the 36 px of a row with two lines. */
+/** The avatars of a reporting line: between the 24 px of a list's row and the 36 px of a row with two lines. */
 const CHAIN_AVATAR = 32;
 /**
  * A person's title as their page says it: the titles of their employments (D124 item 6), else the directory's own title
@@ -122,81 +134,98 @@ export function nameLine(detail: EntityDetail): string | undefined {
 /**
  * The facts of a person's page (board Person: Anställning, Kontakt), the end panel beside the read and above it where
  * the window is narrow. Anställning: each employment's title where there are several, its unit, form, start and share
- * of full time with its bar. Kontakt: how the person is reached and the user name the directory knows them by
- * (D124 item 7: in code type). Enhet: their unit, a link to its page where the server says the reader may open it
- * (D117). Then whom they report to and what they lead (`ReportingChain`, D155),
- * which is also where a reader who is the person's manager finds themself, so Anställning no longer says "Chef: Du".
- * Nothing the directory has not given is drawn.
+ * of full time with its bar, and under them whom the employment reports to (`EmploymentManager`, D155), so that
+ * somebody with two employments under two managers has each manager with the employment it belongs to; a reader who
+ * is the person's manager finds themself there. Someone who reports to nobody has the reason after the employments, in
+ * the words Administration › Organisation uses. Kontakt: how the person is reached and the user name the directory
+ * knows them by (D124 item 7: in code type). Enhet: their unit, a link to its page where the server says the reader
+ * may open it (D117). Leder: the units the person leads and how many report to them (`Leads`). Nothing the directory
+ * has not given is drawn.
  */
 function PersonFacts({ detail, from, readerId }: { detail: EntityDetail; from: string | null; readerId: string }) {
   const mobile = useMediaQuery(mobileQuery);
-  const { entity, profile } = detail;
+  const { entity, profile, line } = detail;
   // An employment with nothing more than its title (which the name's line already says) has no facts to list.
   const employments = (profile?.employments ?? []).filter(
     (e, _, all) =>
       (all.length > 1 && !!employmentLabel(e)) ||
       !!e.employmentType ||
       !!e.startDate ||
-      e.employmentPercentage !== undefined,
+      e.employmentPercentage !== undefined ||
+      !!e.above,
   );
+  const several = employments.length > 1;
   const unit = entity.unit;
   const here = personPageHref(entity.key, { from });
+  const gap = line ? gapText(line) : null;
   return (
     <VStack gap={8}>
-      {employments.length > 0 && (
+      {(employments.length > 0 || gap) && (
         <RailSection title="Anställning">
-          <VStack gap={4}>
-            {employments.map((employment, index) => (
-              <MetadataList key={index} label={SECTION_LABELS}>
-                {employments.length > 1 && (
-                  <MetadataListItem label="Befattning">
-                    <Text>{employmentLabel(employment)}</Text>
-                  </MetadataListItem>
-                )}
-                {employment.employmentType && (
-                  <MetadataListItem label="Anställningsform">
-                    <Text>{employment.employmentType}</Text>
-                  </MetadataListItem>
-                )}
-                {employment.startDate && (
-                  <MetadataListItem label="Startdatum">
-                    {/* A day, not an instant: written as the same day in every time zone. */}
-                    <Timestamp value={employment.startDate} format="date_long" timezoneID="UTC" type="inherit" />
-                  </MetadataListItem>
-                )}
-                {employment.employmentPercentage !== undefined && (
-                  <MetadataListItem label="Omfattning">
-                    {/* The share is said in words; the bar under it is for the eye. */}
-                    <VStack gap={1}>
-                      <Text hasTabularNumbers>{employmentPercent(employment.employmentPercentage)}</Text>
-                      <VStack width={SHARE_WIDTH} maxWidth="100%" aria-hidden>
-                        <ProgressBar
-                          label="Sysselsättningsgrad"
-                          isLabelHidden
-                          value={Math.max(0, Math.min(100, employment.employmentPercentage))}
-                        />
-                      </VStack>
-                    </VStack>
-                  </MetadataListItem>
-                )}
-              </MetadataList>
-            ))}
+          <VStack gap={6}>
+            {employments.map((employment, index) => {
+              const chain = employmentChain(employment.above, readerId);
+              const facts =
+                several ||
+                !!employment.employmentType ||
+                !!employment.startDate ||
+                employment.employmentPercentage !== undefined;
+              return (
+                <VStack key={index} gap={3}>
+                  {/* Between two employments, so that an opened line is seen to end where the next one starts. */}
+                  {index > 0 && <Divider />}
+                  {facts && (
+                    <MetadataList label={SECTION_LABELS}>
+                      {several && (
+                        <MetadataListItem label="Befattning">
+                          <Text>{employmentLabel(employment)}</Text>
+                        </MetadataListItem>
+                      )}
+                      {employment.employmentType && (
+                        <MetadataListItem label="Anställningsform">
+                          <Text>{employment.employmentType}</Text>
+                        </MetadataListItem>
+                      )}
+                      {employment.startDate && (
+                        <MetadataListItem label="Startdatum">
+                          {/* A day, not an instant: written as the same day in every time zone. */}
+                          <Timestamp value={employment.startDate} format="date_long" timezoneID="UTC" type="inherit" />
+                        </MetadataListItem>
+                      )}
+                      {employment.employmentPercentage !== undefined && (
+                        <MetadataListItem label="Omfattning">
+                          {/* The share is said in words; the bar under it is for the eye. */}
+                          <VStack gap={1}>
+                            <Text hasTabularNumbers>{employmentPercent(employment.employmentPercentage)}</Text>
+                            <VStack width={SHARE_WIDTH} maxWidth="100%" aria-hidden>
+                              <ProgressBar
+                                label="Sysselsättningsgrad"
+                                isLabelHidden
+                                value={Math.max(0, Math.min(100, employment.employmentPercentage))}
+                              />
+                            </VStack>
+                          </VStack>
+                        </MetadataListItem>
+                      )}
+                    </MetadataList>
+                  )}
+                  {chain && <EmploymentManager chain={chain} here={here} />}
+                </VStack>
+              );
+            })}
+            {gap && <Text type="supporting">{gap}</Text>}
           </VStack>
         </RailSection>
       )}
       <RailSection title="Kontakt">
         <MetadataList label={mobile ? LABELS_ABOVE : SECTION_LABELS}>
-          {/* The address is the fact's one link and the number its text, as the board draws Kontakt. */}
           {profile?.email && (
             <MetadataListItem label="E-post">
               <Link href={`mailto:${profile.email}`}>{profile.email}</Link>
             </MetadataListItem>
           )}
-          {profile?.phoneNumbers.map(phone => (
-            <MetadataListItem
-              key={JSON.stringify([phone.type, phone.value])}
-              label={phoneLabel.get(phone.type) ?? phone.type}
-            >
+          {(profile?.phoneNumbers ?? []).map((phone, index) => (
+            <MetadataListItem key={index} label={phoneLabel.get(phone.type) ?? phone.type}>
               <Text>{phone.value.replace(/^tel:/i, '')}</Text>
             </MetadataListItem>
           ))}
@@ -216,80 +245,107 @@ function PersonFacts({ detail, from, readerId }: { detail: EntityDetail; from: s
           )}
         </RailSection>
       )}
-      <ReportingChain detail={detail} from={from} readerId={readerId} />
+      <Leads detail={detail} here={here} />
     </VStack>
   );
 }
 
+/** A person of a reporting line: the name as the way to their page where they have one, and "du" for the reader. */
+function ChainName({ row, here }: { row: ChainRow; here: string }) {
+  const { person, you } = row;
+  return (
+    <Text>
+      {person.opens ? (
+        <Link href={personPageHref(person.key, { from: here })} weight="semibold" hasUnderline>
+          {person.name}
+        </Link>
+      ) : (
+        <Text weight="semibold">{person.name}</Text>
+      )}
+      {you && <Text color="secondary"> (du)</Text>}
+    </Text>
+  );
+}
+const chainAvatar = ({ person }: ChainRow) => (
+  <PersonAvatar
+    person={{ id: person.key, name: person.name, ...(person.hasPhoto && { hasPhoto: true }) }}
+    size={CHAIN_AVATAR}
+  />
+);
+
 /**
- * "Rapporterar till" and "Leder" among a person's facts (D155): the reporting chain from the top of the organisation
- * down to the person, read from the employments (D147) and never from the tree, and the units the person leads. The
- * chain is a list, a row per person: the avatar, the name as the way to that person's page where they have one, and
- * under it their title; the people the person reports to themself are said to be the nearest manager, the reader's own
- * row says "du", and the last row is the person the page is about, marked as the current one. Under the avatar of a
- * row an arrow points up at it from the row below, so the eye reads who reports to whom; it is for the eye only, the
- * order and the words say the same to a screen reader. Someone with two employments under two managers has both above
- * them (D147 item 8), with no arrow between the two, who stand on the same step. Someone who reports to nobody has the reason in
- * place of the chain, in the words Administration › Organisation uses. Under the chain: how many report to the
- * person, where anybody does. The units the person leads are a list of their names, each a link where the server says
- * the reader may open its page (D117), as their own unit is under Enhet.
+ * Whom one employment reports to (D155), under the employment's own facts: "Chef", the person the employment names,
+ * with the avatar, the name and under it the title. Everyone above that manager is folded under them, closed until
+ * asked for ("Ledet uppåt · 3 chefer", Astryx's Collapsible: a button that says whether it is open): the manager is
+ * what a reader most often came for, and the top of the organisation is the same on nearly every page. Opened, it is
+ * a list nearest first, a row per person, so the rows read as the words do: reports to, who reports to. Under the
+ * avatar of a row an arrow points down at the row it reports to; it is for the eye only, the order and the list's name
+ * say the same to a screen reader. Two people of one step stand under each other with no arrow between them.
  */
-function ReportingChain({ detail, from, readerId }: { detail: EntityDetail; from: string | null; readerId: string }) {
+function EmploymentManager({ chain, here }: { chain: EmploymentChain; here: string }) {
+  const { managers, higher } = chain;
+  const names = managers.map(row => row.person.name).join(', ');
+  return (
+    <MetadataList label={LABELS_ABOVE}>
+      <MetadataListItem label="Chef">
+        <VStack gap={1}>
+          {/* A list as the rows above are, so that the manager's avatar stands on their line. */}
+          <List edge="flush">
+            {managers.map(row => (
+              <ListItem
+                key={row.person.key}
+                align="start"
+                startContent={chainAvatar(row)}
+                label={<ChainName row={row} here={here} />}
+                {...(row.line ? { description: <Text type="supporting">{row.line}</Text> } : {})}
+              />
+            ))}
+          </List>
+          {higher.length > 0 && (
+            <Collapsible
+              defaultIsOpen={false}
+              chevronPosition="start"
+              trigger={<Text type="supporting">{higherText(higher.length)}</Text>}
+            >
+              <List aria-label={`Chefer ovanför ${names}, närmaste först`} edge="flush">
+                {higher.map(row => (
+                  <ListItem
+                    key={row.person.key}
+                    align="start"
+                    startContent={
+                      <VStack gap={1} hAlign="center">
+                        {chainAvatar(row)}
+                        {row.joins && <Icon icon="arrowDown" size="md" color="secondary" aria-hidden />}
+                      </VStack>
+                    }
+                    label={<ChainName row={row} here={here} />}
+                    {...(row.line ? { description: <Text type="supporting">{row.line}</Text> } : {})}
+                  />
+                ))}
+              </List>
+            </Collapsible>
+          )}
+        </VStack>
+      </MetadataListItem>
+    </MetadataList>
+  );
+}
+
+/**
+ * "Leder" among a person's facts (D155): the units the person leads, a list of their names, each a link where the
+ * server says the reader may open its page (D117), as their own unit is under Enhet; and under them how many report
+ * to the person, where anybody does. Somebody people report to who leads no unit (D149) has the count alone.
+ */
+function Leads({ detail, here }: { detail: EntityDetail; here: string }) {
   const { entity, line } = detail;
   if (!line) return null;
-  const here = personPageHref(entity.key, { from });
-  const title = titleOf(detail);
-  const rows = chainRows(
-    line,
-    { key: entity.key, name: entity.name, ...(entity.hasPhoto && { hasPhoto: true }), ...(title ? { title } : {}) },
-    readerId,
-  );
   const reports = reportsText(line.reports, entity.name, detail.relation === 'self');
+  if (!line.leads.length && !reports) return null;
   return (
-    <>
-      <RailSection title="Rapporterar till">
-        <VStack gap={3}>
-          {rows.length > 0 ? (
-            <List aria-label={`Rapporteringskedja för ${entity.name}, högsta chefen först`} edge="flush">
-              {rows.map(({ person, line: under, you, current, joins }) => (
-                <ListItem
-                  key={person.key}
-                  isSelected={current}
-                  align="start"
-                  startContent={
-                    <VStack gap={1} hAlign="center">
-                      <PersonAvatar
-                        person={{ id: person.key, name: person.name, ...(person.hasPhoto && { hasPhoto: true }) }}
-                        size={CHAIN_AVATAR}
-                      />
-                      {joins && <Icon icon="arrowUp" size="md" color="secondary" aria-hidden />}
-                    </VStack>
-                  }
-                  label={
-                    <Text>
-                      {person.opens && !current ? (
-                        <Link href={personPageHref(person.key, { from: here })} weight="semibold" hasUnderline>
-                          {person.name}
-                        </Link>
-                      ) : (
-                        <Text weight="semibold">{person.name}</Text>
-                      )}
-                      {you && <Text color="secondary"> (du)</Text>}
-                    </Text>
-                  }
-                  {...(under ? { description: <Text type="supporting">{under}</Text> } : {})}
-                />
-              ))}
-            </List>
-          ) : (
-            <Text type="supporting">{gapText(line)}</Text>
-          )}
-          {reports && <Text type="supporting">{reports}</Text>}
-        </VStack>
-      </RailSection>
-      {line.leads.length > 0 && (
-        <RailSection title="Leder">
-          {/* A list and not a row of tokens: a unit's name is as long as the directory made it, and wraps (1.4.10). */}
+    <RailSection title="Leder">
+      <VStack gap={3}>
+        {line.leads.length > 0 && (
+          // A list and not a row of tokens: a unit's name is as long as the directory made it, and wraps (1.4.10).
           <List aria-label={`Enheter som ${entity.name} leder`} edge="flush" density="compact">
             {line.leads.map(unit => (
               <ListItem
@@ -306,9 +362,10 @@ function ReportingChain({ detail, from, readerId }: { detail: EntityDetail; from
               />
             ))}
           </List>
-        </RailSection>
-      )}
-    </>
+        )}
+        {reports && <Text type="supporting">{reports}</Text>}
+      </VStack>
+    </RailSection>
   );
 }
 

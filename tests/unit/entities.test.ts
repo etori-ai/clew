@@ -752,9 +752,15 @@ describe('the opened person or unit', () => {
         unit: { id: 'unit-skola', label: 'Bergsåkers skola', opens: true },
       },
       relation: 'managed',
-      profile: { email: null, phoneNumbers: [], title: null, employments: [] },
-      // D155: whom she reports to, here the reader, who has a page of their own.
-      line: { above: [[{ key: 'hillevi', name: 'Hillevi Berg', opens: true }]], leads: [], reports: 0 },
+      // D155: whom her employment reports to, here the reader, who has a page of their own. The employment is on a
+      // unit without a name and says nothing else of the job: it is kept for the manager it names.
+      profile: {
+        email: null,
+        phoneNumbers: [],
+        title: null,
+        employments: [{ unitId: 'unit-skola', above: [[{ key: 'hillevi', name: 'Hillevi Berg', opens: true }]] }],
+      },
+      line: { leads: [], reports: 0 },
       actions: [expect.objectContaining({ capability: 'hr.book', param: 'person' })],
       sections: [
         expect.objectContaining({ capability: 'hr.absence', source: 'Personalsystemet' }),
@@ -794,8 +800,10 @@ describe('the opened person or unit', () => {
       { unitId: 'unit-skola', title: 'Samordnare' },
     ];
     // Both employments name Hillevi (D147), so she reads the profile as Anna's manager, Anna as herself and Hassan as a
-    // colleague. Who an employment reports to is not part of a profile.
+    // colleague. The id an employment names as manager is not part of a profile; the person it reports to is, with
+    // everyone above them (D155), on the employment it belongs to.
     row.employments = jobs.map(job => ({ ...job, managerId: 'hillevi' }));
+    const above = [[{ key: 'hillevi', name: 'Hillevi Berg', opens: true as const }]];
     for (const [reader, relation] of [
       ['hillevi', 'managed'],
       ['anna', 'self'],
@@ -807,8 +815,9 @@ describe('the opened person or unit', () => {
         email: row.email,
         title: null,
         phoneNumbers: row.phoneNumbers,
-        employments: jobs.map(job => ({ ...job, unitLabel: 'Skolans nya namn' })),
+        employments: jobs.map(job => ({ ...job, unitLabel: 'Skolans nya namn', above })),
       });
+      expect(JSON.stringify(found?.profile)).not.toContain('managerId');
     }
     row.enabled = false;
     expect(await entities.detail(people.persona('hassan'), 'person', 'anna')).toBeUndefined();
@@ -847,18 +856,19 @@ describe('the opened person or unit', () => {
       opens: true,
     });
   });
-  test("a person's page carries their reporting line for whoever may open it: who is above, what they lead and how many report to them (D155)", async () => {
+  test("a person's page carries their reporting for whoever may open it: who is above each employment, what they lead and how many report to them (D155)", async () => {
     const { entities, people } = standard();
+    const aboveOf = async (reader: string, key: string) =>
+      (await entities.detail(people.persona(reader), 'person', key))?.profile?.employments.map(e => e.above);
     // Anna reports to Hillevi, who leads the school and reports to nobody. Hassan is a colleague on another unit.
+    expect(await aboveOf('hassan', 'anna')).toEqual([[[{ key: 'hillevi', name: 'Hillevi Berg', opens: true }]]]);
     expect((await entities.detail(people.persona('hassan'), 'person', 'anna'))?.line).toEqual({
-      above: [[{ key: 'hillevi', name: 'Hillevi Berg', opens: true }]],
       leads: [],
       reports: 0,
     });
     // The unit Hillevi leads is named for Hassan and opens for nobody who neither manages, belongs to nor follows it.
     // Bo is deactivated and so not among her reports.
     expect((await entities.detail(people.persona('hassan'), 'person', 'hillevi'))?.line).toEqual({
-      above: [],
       gap: 'none',
       leads: [{ id: 'unit-skola', label: 'Bergsåkers skola' }],
       reports: 4,
@@ -872,9 +882,8 @@ describe('the opened person or unit', () => {
     // line goes on above them, to Hillevi, whom they report to.
     const hassan = people.state.users.get('hassan')!;
     people.state.users.set('hassan', { ...hassan, employments: [{ unitId: 'unit-omsorg', managerId: 'nameless' }] });
-    expect((await entities.detail(people.persona('anna'), 'person', 'hassan'))?.line?.above).toEqual([
-      [{ key: 'nameless', name: 'Utan Namn' }],
-      [{ key: 'hillevi', name: 'Hillevi Berg', opens: true }],
+    expect(await aboveOf('anna', 'hassan')).toEqual([
+      [[{ key: 'nameless', name: 'Utan Namn' }], [{ key: 'hillevi', name: 'Hillevi Berg', opens: true }]],
     ]);
     // A unit has no line.
     expect(await entities.detail(people.persona('hillevi'), 'unit', 'unit-skola')).not.toHaveProperty('line');
