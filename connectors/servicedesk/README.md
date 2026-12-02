@@ -146,17 +146,17 @@ bind a choice to `account` with them (D156), so the page has "Alla kostnadsstäl
 under its title. A manager with one cost centre gets no choice. A cost centre of no unit Clew signed the caller as
 manager of is unknown, as a unit that is not theirs is.
 
-**Several cost centres take time.** They are read one at a time, a cost centre can take five seconds and Clew waits ten
-for a read, so "IT-kostnader per enhet" answers after seven seconds with what it has: a unit still being read says "Hämtas
+**Several cost centres take time.** They are read one at a time, a cost centre can take five seconds and Clew waits
+twenty-five for this connector, so a page waits for all of them and answers after twenty seconds with what it has: a unit still being read says "Hämtas
 fortfarande" and the sum is left out. The units are read in turn, each whole (its cost centres, then the records of the
 people on them) before the next begins, in as many lanes as `POB_IN_FLIGHT` allows: asked for all together, every
 unit's first call stood before any unit's last, so no unit was whole until the last cost centre was read and a page
-over three units had nothing to show in its seven seconds. The read goes on and is kept, so the page asked again has it. The pages of
+over three units had nothing to show in the seven seconds it then had. The read goes on and is kept, so the page asked again has it. The pages of
 services show the units that are read and say what is missing: "IT-kostnader" is titled "2 av 3 enheter", names the
 units still being read under "Hämtas fortfarande", and every key figure, the bars and the sum say how many of the units
 they are over; "IT-kostnader per person" has a row for each unit still being read and no sum. With no unit read yet
 they answer that the desk does not answer, since there is nothing to show. A cost centre is read once for everyone who asks within five minutes, since POB answers about
-eighty agreements a second and Clew waits ten seconds for a read; what a person holds is kept as long.
+eighty agreements a second and a page waits for the read; what a person holds is kept as long.
 
 **A group of people is two calls, not two a person.** A page about many people, such as Personal with "IT-tjänster"
 chosen, asks `servicedesk.person` about all of them at once. POB reads several conditions on one field as "any of
@@ -226,9 +226,9 @@ that authority's certificate. Certificate checking is never turned off.
 | `POB_AUTHORIZATION`, or `POB_API_KEY` or `POB_API_KEY_FILE` | The whole `Authorization` value, or the key alone, sent as `POBApi <key>`. A secret of the deployment |
 | `POB_ACCOUNT_DOMAIN` | What stands before the backslash in a customer's account. Optional |
 | `POB_LIST_LIMIT` | The most agreements one person's list holds. Default 200 |
-| `POB_UNIT_LIST_LIMIT` | The most agreements one cost centre holds. Default 700; more needs a longer `POB_TIMEOUT_MS` than Clew waits |
+| `POB_UNIT_LIST_LIMIT` | The most agreements one cost centre holds. Default 700; more needs a longer `POB_TIMEOUT_MS` |
 | `SERVICEDESK_UNIT_ACCOUNTS`, or `SERVICEDESK_UNIT_ACCOUNTS_FILE` | A JSON object, or a file with one: a unit's id to the list of its cost centres' responsibility numbers, digits only (`{"unit-skola":["90010100"]}`). Without it "IT-kostnader" answers that the unit has no cost centre |
-| `POB_TIMEOUT_MS` | How long one call to POB may take. Default 30000, longer than a page waits: a read the page gave up on goes on and is kept for the next time it is asked. A POB that has not answered by then is left alone for 15 seconds; one that cannot be reached at all for 15 seconds, twice as long each time up to two minutes. The connector's log says which |
+| `POB_TIMEOUT_MS` | How long one call to POB may take. Default 15000, below the 20 seconds a page waits and the 25 Clew waits for this connector (`CONNECTOR_CALL_MS` in Clew's connector registry), so deploy the two together. A read the page gave up on goes on and is kept for the next time it is asked. A POB that has not answered by then is left alone for 15 seconds; one that cannot be reached at all for 15 seconds, twice as long each time up to two minutes. The connector's log says which |
 | `POB_IN_FLIGHT` | How many calls to POB may run at once. Default 1; the rest wait, and more than twelve waiting is an outage at once |
 | `POB_TRACE` | `true` logs every call to POB: its path, how many rows and how long. Never a value |
 | `SERVICEDESK_UNIT_ORGANISATIONS`, or `SERVICEDESK_UNIT_ORGANISATIONS_FILE` | A JSON object, or a file with one: a unit's id to the numbers of the organisations POB has its people in (`{"unit-skola":["840"]}`). Without it nobody is marked as belonging to another unit |

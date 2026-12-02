@@ -62,6 +62,8 @@ export interface LoadOptions {
   delayMs?: number;
   log?: (message: string) => void;
   authority?: ConnectorAuthority;
+  /** How long a call to a connector may take, by its id, where that is not the protocol's ten seconds. */
+  callTimeouts?: Readonly<Record<string, number>>;
 }
 /** Put one connector in the live registry from a manifest, replacing an earlier registration with the same id. */
 export function registerConnector(
@@ -70,6 +72,7 @@ export function registerConnector(
   manifest: ConnectorManifest,
   fetchImpl?: FetchLike,
   authority?: ConnectorAuthority,
+  callTimeouts: Readonly<Record<string, number>> = {},
 ) {
   if (registry.connector(source.id)?.kind === 'core')
     throw new Error('A remote connector cannot replace Clew core capabilities.');
@@ -89,6 +92,7 @@ export function registerConnector(
           }
         : {}),
       ...(fetchImpl ? { fetch: fetchImpl } : {}),
+      ...(Object.hasOwn(callTimeouts, source.id) ? { timeoutMs: callTimeouts[source.id] } : {}),
     }),
   );
 }
@@ -120,7 +124,7 @@ export async function loadConnectors(registry: Registry, options: LoadOptions = 
       try {
         if (source.manifest) {
           stored = parseManifest(source.manifest, source.id);
-          registerConnector(registry, source, stored, options.fetch, options.authority);
+          registerConnector(registry, source, stored, options.fetch, options.authority, options.callTimeouts);
         }
       } catch (error) {
         log(`Connector "${source.id}": stored manifest ignored: ${(error as Error).message}`);

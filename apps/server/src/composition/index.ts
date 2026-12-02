@@ -5,6 +5,7 @@ import {
   bundledIds,
   holdingsReader,
   internalIds,
+  CONNECTOR_CALL_MS,
   offAtFirstBoot,
   registry,
   runCapability,
@@ -398,7 +399,8 @@ const connectorSecrets: Secrets = {
   open: (sealed, id) => openSecret(sealed, secretPurpose(id)),
 };
 const connectorLive: LiveRegistration = {
-  register: (source, manifest) => registerConnector(registry, source, manifest),
+  register: (source, manifest) =>
+    registerConnector(registry, source, manifest, undefined, undefined, CONNECTOR_CALL_MS),
   unregister: id => unregisterConnector(registry, id),
 };
 const sign = (secret: string, audience: string) => (actor: { id: string }) =>
