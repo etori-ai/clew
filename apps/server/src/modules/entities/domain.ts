@@ -227,13 +227,20 @@ export function distinctOf(groups: readonly Roster[]): EntityRef[] {
   return [...found.values()];
 }
 /**
- * The words of a search as the terms a name must hold (D161): lower-cased as Swedish and split at blanks. A name
- * matches when it holds every term, wherever in it, so "an lind" finds Anna Lindqvist and the order typed is no matter.
+ * A name or the words of a search as they are compared (D161): composed, so "å" typed as one letter is the "å" a
+ * directory sent as an "a" and a ring, and lower-cased as Swedish.
+ */
+const foldedName = (text: string) => text.normalize('NFC').toLocaleLowerCase('sv-SE');
+/**
+ * The words of a search as the terms a name must hold (D161): folded and split at blanks. A name matches when it holds
+ * every term, wherever in it, so "an lind" finds Anna Lindqvist and the order typed is no matter.
  */
 export const searchTerms = (words: string | undefined): string[] =>
-  (words ?? '').toLocaleLowerCase('sv-SE').split(/\s+/).filter(Boolean);
+  foldedName(words ?? '')
+    .split(/\s+/)
+    .filter(Boolean);
 export function nameHolds(name: string, terms: readonly string[]): boolean {
-  const folded = name.toLocaleLowerCase('sv-SE');
+  const folded = foldedName(name);
   return terms.every(t => folded.includes(t));
 }
 /**

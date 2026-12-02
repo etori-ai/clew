@@ -19,8 +19,10 @@ import {
   isKey,
   listedKeys,
   managedPerson,
+  nameHolds,
   pageSizeOf,
   pagesOf,
+  searchTerms,
 } from '../../apps/server/src/modules/entities/domain';
 import { entityUsecases } from '../../apps/server/src/modules/entities/usecases';
 import { relationUsecases } from '../../apps/server/src/modules/entities/relations';
@@ -668,6 +670,10 @@ describe('a page of each unit, cut by the server from everybody (D161)', () => {
     expect(await of('öst')).toEqual(['Maria Öst']);
     expect(await of('  ')).toHaveLength(25);
     expect(await of('person arkivarie')).toEqual([]);
+    // A letter with dots or a ring is the same letter however it is encoded: the words typed as an "o" and its dots
+    // find the name kept as one letter, and a name a directory sent in pieces is found by the words typed whole.
+    expect(await of('öst')).toEqual(['Maria Öst']);
+    expect(nameHolds('Åsa Ström', searchTerms('ström åsa'))).toBe(true);
     // Forty-five match "person": the pager counts the matches, and their third page holds the last five.
     const many = await w.entities.list(hillevi, 'person', {
       words: 'person',
