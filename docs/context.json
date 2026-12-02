@@ -1809,7 +1809,7 @@
       "number": 158,
       "path": "docs/decisions/D158-the-head-of-a-reporting-line-is-no-gap-and-a-unit-card-says-who-leads-it-and-where-they-are-employed.md",
       "title": "D158 · The head of a reporting line is no gap, and a unit's card says who leads it and where they are employed",
-      "status": "provisional (Max Eriksson, 2026-12-01, after reading the organisation of a real directory in Administration › Organisation, masked: a company's head was shown with the warning of a missing manager, and somebody who leads two units was read as employed on both; built with unit tests, the store contract on both adapters and the accessibility suite; accepted when an administrator of a real installation has used the page to find what the directory left wrong)",
+      "status": "provisional (Max Eriksson, 2026-12-01, after reading the organisation of a real directory in Administration › Organisation, masked: a company's head was shown with the warning of a missing manager, and somebody who leads two units was read as employed on both; built with unit tests, the store contract on both adapters and the accessibility suite; accepted when an administrator of a real installation has used the page to find what the directory left wrong); amended 2026-12-02 (product owner): on a unit, a person is called and reports by the employment there",
       "date": "2026-12-01",
       "area": "identity, ui"
     }

@@ -155,6 +155,63 @@ export function scimStoreContract(name: string, make: () => Promise<ScimStoreHar
         await verify(false, false);
       });
     });
+    test('a person on several units is read on each by the employment there: its title, and whom it names as manager', async () => {
+      const { store, prefix: p } = await make();
+      const org = p + '-org',
+        [school, centre, led] = [p + '-school', p + '-centre', p + '-led'],
+        [head, lead, person] = [p + '-head', p + '-lead', p + '-person'];
+      await store.transaction(async tx => {
+        await tx.writeUnits(org, [
+          { id: school, label: 'School' },
+          { id: centre, label: 'Centre' },
+          { id: led, label: 'Led' },
+        ]);
+        await tx.insertUser(userRow(head, org));
+        await tx.insertUser(userRow(lead, org));
+        await tx.insertUser(
+          userRow(person, org, {
+            title: 'Directory title',
+            // In the directory's order, which is kept on each unit; two entries on one unit that name the same manager.
+            employments: [
+              { unitId: school, title: 'Teacher', managerId: head },
+              { unitId: centre, managerId: lead },
+              { unitId: school, title: 'Mentor', managerId: head },
+              { unitId: school, title: 'Teacher' },
+            ],
+          }),
+        );
+        // They lead the school, where they are employed, and a unit they have no employment on.
+        await tx.replaceUnits(person, { belongs: [school, centre], leads: [school, led] });
+        const read = await tx.unitPeople([school, centre, led], org);
+        expect(read[school]).toEqual([
+          expect.objectContaining({
+            id: person,
+            role: 'manager',
+            belongs: true,
+            title: 'Teacher, Mentor',
+            managerIds: [head],
+          }),
+        ]);
+        // An employment without a title of its own: the directory's title, never the title of another unit's.
+        expect(read[centre]).toEqual([
+          expect.objectContaining({ id: person, role: 'employee', title: 'Directory title', managerIds: [lead] }),
+        ]);
+        // No employment on the unit: what they are called everywhere, and nobody named there.
+        expect(read[led]).toEqual([
+          expect.objectContaining({ id: person, role: 'manager', belongs: false, title: 'Teacher, Mentor' }),
+        ]);
+        expect(read[led]![0]).not.toHaveProperty('managerIds');
+        // The tree's card of a unit names its leader by the same title; a unit they only belong to carries none.
+        const placed = (await tx.placements(org)).filter(row => row.personId === person);
+        expect(placed.map(row => [row.unitId, row.role, row.title])).toEqual(
+          [
+            [centre, 'employee', undefined],
+            [led, 'manager', 'Teacher, Mentor'],
+            [school, 'manager', 'Teacher, Mentor'],
+          ].sort(([a], [b]) => (a! < b! ? -1 : 1)),
+        );
+      });
+    });
     test('users are found, filtered and paged within their organisation only, and updated by field', async () => {
       const { store, prefix: p } = await make();
       const work = { type: 'work', value: '010-100 00 01' };

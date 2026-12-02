@@ -1086,6 +1086,33 @@ export function titlesOf(person: PersonTitleSource): string[] {
 }
 
 export const titleLabelOf = (person: PersonTitleSource): string | null => titlesOf(person).join(', ') || null;
+/** A person's employments as far as one unit's list reads them: where each is, what it is called and whom it names. */
+export type UnitJob = Pick<Employment, 'unitId' | 'title' | 'managerId'>;
+/**
+ * What a person is called on one unit, where its people are listed: the titles of their employments on that unit, each
+ * once in the directory's order, and the core `title` where none of those carries one. Someone with two employments is
+ * a teacher on the school and a leader on the leisure centre, not both on each. Someone with no employment on the unit,
+ * placed there by its group or leading it from another, is called what they are called everywhere (`titleLabelOf`).
+ */
+export function titleOnUnit(person: { title: string | null; employments: readonly UnitJob[] }, unitId: string) {
+  const here = person.employments.filter(job => job.unitId === unitId);
+  return titleLabelOf(here.length ? { title: person.title, employments: here } : person);
+}
+/** Whom a person's employments on one unit name as manager, each once in the directory's order, as stored. */
+export const managersNamedOnUnit = (employments: readonly UnitJob[], unitId: string): string[] => [
+  ...new Set(employments.flatMap(job => (job.unitId === unitId && job.managerId ? [job.managerId] : []))),
+];
+/**
+ * Whom a person reports to on one unit, of `managers`, the people who manage them as the reporting line reads it
+ * (`reportingOf`): those the employments on the unit name (`namedHere`). Where they name none of them, because the
+ * person has no employment there, it names nobody or it names only somebody deactivated or who names them back, the
+ * answer is all of `managers`: that somebody reports to nobody is a fact of the person (D147 item 8), and one unit's
+ * list does not say it of a person another employment gives a manager.
+ */
+export function managersOnUnit(managers: readonly string[], namedHere: readonly string[] = []): string[] {
+  const here = managers.filter(id => namedHere.includes(id));
+  return here.length ? here : [...managers];
+}
 const EMPLOYMENT_LABEL_LENGTH = 512;
 /**
  * D110: a title is kept as sent, less the space around it and whatever is past 512 characters (counted as characters,

@@ -918,6 +918,83 @@ describe('Administration › Organisation (D99, D147)', () => {
       ['Ida', 'Systemutvecklare'],
     ]);
   });
+  test('somebody with two employments is called, and reports, on each unit by the employment there', async () => {
+    const h = await organisation();
+    type Job = { unitId: string; title?: string; managerId?: string };
+    const jobs = (name: string, title: string | null, list: Job[]) =>
+      h.scim.patchUser(
+        h.p,
+        h.id(name),
+        {
+          schemas: [SCIM.patch],
+          Operations: [
+            ...(title ? [{ op: 'replace', path: 'title', value: title }] : []),
+            { op: 'replace', path: SCIM.employment + ':employments', value: list },
+          ],
+        },
+        BASE,
+      );
+    // Ida develops on IT under David and keeps the archive on Kultur och fritid under Hanna.
+    await jobs('ida', 'Katalogtitel', [
+      { unitId: 'it', title: 'Systemutvecklare', managerId: h.id('david') },
+      { unitId: 'fritid', title: 'Arkivarie', managerId: h.id('hanna') },
+    ]);
+    // David leads IT, where he is employed, and Kultur och fritid, where he is not; his second employment is on KSK.
+    await h.managers('fritid', ['david']);
+    await jobs('david', null, [
+      { unitId: 'it', title: 'Enhetschef', managerId: h.id('karin') },
+      { unitId: 'ksk', title: 'Utredare', managerId: h.id('karin') },
+    ]);
+    // Stina's second employment has no title and names nobody: the directory's own title, and her manager all the same.
+    await jobs('stina', 'Handläggare', [
+      { unitId: 'ksk', title: 'Registrator', managerId: h.id('karin') },
+      { unitId: 'fritid' },
+    ]);
+    const admin = h.persona('karin', ['admin.users']);
+    const pick = (people: ReadonlyArray<{ name: string; title?: string; managers: ReadonlyArray<{ name: string }> }>) =>
+      people.map(({ name, title, managers }) => [name, title, managers.map(m => m.name)]);
+    const expected = {
+      it: [
+        ['David', 'Enhetschef', ['Karin']],
+        ['Ida', 'Systemutvecklare', ['David']],
+      ],
+      fritid: [
+        // No employment on the unit he leads: what he is called everywhere, and whom he reports to.
+        ['David', 'Enhetschef, Utredare', ['Karin']],
+        ['Hanna', undefined, []],
+        ['Ida', 'Arkivarie', ['Hanna']],
+        ['Stina', 'Handläggare', ['Karin']],
+      ],
+      ksk: [
+        ['David', 'Utredare', ['Karin']],
+        ['Karin', undefined, []],
+        ['Stina', 'Registrator', ['Karin']],
+      ],
+    };
+    for (const [unitId, people] of Object.entries(expected)) {
+      // The administrator's read lists the deactivated too, who have no employment and are called nothing.
+      const read = (await h.organisation.unit(admin, unitId)).people.filter(person => person.enabled);
+      expect(pick(read)).toEqual(people);
+      expect(pick((await h.organisation.directoryUnit(h.persona('ida'), unitId)).people)).toEqual(people);
+      // Whom the employments on a unit name is the store's to tell the use case, and no reader's.
+      for (const person of read) expect(person).not.toHaveProperty('managerIds');
+    }
+    // That somebody reports to nobody stays a fact of the person: Stina has a manager, on whichever unit she is read.
+    const fritid = (await h.organisation.unit(admin, 'fritid')).people;
+    expect(fritid.find(person => person.name === 'Stina')).not.toHaveProperty('gap');
+    // A unit's card names its leader by the employment there, and by everything they are called where they have none.
+    const { units } = await h.organisation.overview(admin);
+    const leaders = (unitId: string) => units.find(unit => unit.unitId === unitId)?.managers;
+    expect(leaders('it')).toEqual([{ id: h.id('david'), name: 'David', title: 'Enhetschef' }]);
+    expect(leaders('fritid')).toEqual([
+      {
+        id: h.id('david'),
+        name: 'David',
+        title: 'Enhetschef, Utredare',
+        home: { unitId: 'it', unitLabel: 'Digitalisering och IT' },
+      },
+    ]);
+  });
   test('the tree with who leads each unit, how many are placed on it and below it, how many on it report to nobody, and what a push left wrong', async () => {
     const h = await organisation();
     const view = await h.organisation.overview(h.persona('karin', ['admin.users']));

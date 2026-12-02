@@ -4,7 +4,8 @@ import {
   photoPresence,
   bySwedish,
   ERASED,
-  titleLabelOf,
+  managersNamedOnUnit,
+  titleOnUnit,
   unitGroupOf,
   type Grant,
   type GroupCapabilityRule,
@@ -590,7 +591,6 @@ function transactionOver(state: MemoryProvisionState, options: MemoryProvisionOp
       for (const personId of people) {
         const u = state.users.get(personId);
         if (!u || (organisationId !== undefined && u.organisationId !== organisationId)) continue;
-        const title = titleLabelOf(u);
         const person = {
           id: u.id,
           name: u.name,
@@ -598,11 +598,19 @@ function transactionOver(state: MemoryProvisionState, options: MemoryProvisionOp
           email: u.email,
           enabled: u.enabled,
           ...photoPresence(u),
-          ...(title && { title }),
         };
-        for (const a of heldBy(personId))
-          if (unitIds.includes(a.unitId))
-            (byUnit[a.unitId] ??= []).push({ ...person, role: a.role, belongs: a.belongs });
+        for (const a of heldBy(personId)) {
+          if (!unitIds.includes(a.unitId)) continue;
+          const title = titleOnUnit(u, a.unitId),
+            managerIds = managersNamedOnUnit(u.employments, a.unitId);
+          (byUnit[a.unitId] ??= []).push({
+            ...person,
+            ...(title && { title }),
+            ...(managerIds.length > 0 && { managerIds }),
+            role: a.role,
+            belongs: a.belongs,
+          });
+        }
       }
       return byUnit;
     },
@@ -644,9 +652,14 @@ function transactionOver(state: MemoryProvisionState, options: MemoryProvisionOp
               ...photoPresence(u),
             },
             held = heldBy(u.id),
-            title = u.enabled && held.some(a => a.role === 'manager') ? titleLabelOf(u) : null;
+            // A leader's title on the unit's card is that of their employment there, where they have one.
+            titleOn = (a: (typeof held)[number]) =>
+              u.enabled && a.role === 'manager' ? titleOnUnit(u, a.unitId) : null;
           return held.length
-            ? held.map(a => ({ ...person, ...a, ...(a.role === 'manager' && title ? { title } : {}) }))
+            ? held.map(a => {
+                const title = titleOn(a);
+                return { ...person, ...a, ...(title ? { title } : {}) };
+              })
             : [{ ...person, unitId: null, role: null, belongs: false }];
         });
     },
