@@ -1,6 +1,7 @@
 import { Type, type Static, type TSchema } from 'typebox';
 import { AreaFigureSchema, ConnectorAudienceSchema } from './index';
 import { HandoverAssistantSchema } from './handover';
+import { TOOL_REF_MAX, ToolRefSchema } from './tools';
 
 /**
  * Audience entrances ("ingångar", D165): a page per profession or task that gathers what that group needs from every
@@ -21,10 +22,10 @@ const object = <T extends Record<string, TSchema>>(properties: T, description?: 
   Type.Object(properties, { additionalProperties: false, ...(description ? { description } : {}) });
 
 /**
- * The kinds of item an entrance holds (D165 items 2 and 10): those of connected systems, a link, and since step 2 a
- * guidance page of the entrance's own. A tool comes with step 3.
+ * The kinds of item an entrance holds (D165 items 2 and 10): those of connected systems, a link, since step 2 a guidance
+ * page of the entrance's own, and since step 3 a tool (D164, D166).
  */
-export const ENTRANCE_ITEM_KINDS = ['view', 'figure', 'assistant', 'action', 'link', 'page'] as const;
+export const ENTRANCE_ITEM_KINDS = ['view', 'figure', 'assistant', 'action', 'link', 'page', 'tool'] as const;
 export type EntranceItemKind = (typeof ENTRANCE_ITEM_KINDS)[number];
 
 export const ENTRANCE_SLUG_MAX = 60;
@@ -97,6 +98,16 @@ const capability = Type.String({ minLength: 3, maxLength: 120, pattern: '^[a-z][
 const connector = Type.String({ minLength: 1, maxLength: 60, pattern: '^[a-z][a-z0-9-]*$' });
 const area = Type.String({ minLength: 1, maxLength: 80 });
 const assistantId = HandoverAssistantSchema.properties.id;
+/**
+ * A tool, `<connector>:<ref>` (D166): the connector that has it and the source's own key for it, as an assistant's id is
+ * formed. The connector's id holds no `:`, so the id is split at the first one; the ref is opaque and may hold more.
+ */
+const toolId = Type.String({
+  minLength: 3,
+  maxLength: 61 + TOOL_REF_MAX,
+  pattern: '^[a-z][a-z0-9-]*:[A-Za-z0-9][A-Za-z0-9._:-]*$',
+  description: "`<connector>:<ref>`: the connector that has the tool and the tool's `ref` in its source.",
+});
 /** Swedish text an editor writes. Trimmed when saved; an optional one left empty is not kept. */
 const text = (maxLength: number, description: string) => Type.String({ maxLength, description });
 const line = Type.Optional(
@@ -128,6 +139,10 @@ export const EntranceActionItemSchema = object(
   { kind: Type.Literal('action'), key, capability, line },
   'A propose or an execute that stands by itself, about nobody, by its capability name. Started through the action dialog.',
 );
+export const EntranceToolItemSchema = object(
+  { kind: Type.Literal('tool'), key, id: toolId, line },
+  "A tool of a connected system (D164, D166), `<connector>:<ref>`. Its card appears when the source answers its declaration for the reader, as one they may run; it opens on the tool's page.",
+);
 export const EntranceLinkItemSchema = object(
   {
     kind: Type.Literal('link'),
@@ -155,6 +170,7 @@ export const EntranceItemSchema = Type.Union([
   EntranceActionItemSchema,
   EntranceLinkItemSchema,
   EntrancePageItemSchema,
+  EntranceToolItemSchema,
 ]);
 export type EntranceItem = Static<typeof EntranceItemSchema>;
 export const EntranceSectionSchema = object({
@@ -628,11 +644,12 @@ export type EntranceItemTarget =
   | { kind: 'assistant'; id: string }
   | { kind: 'action'; capability: string }
   | { kind: 'link'; address: string }
-  | { kind: 'page'; page: string };
+  | { kind: 'page'; page: string }
+  | { kind: 'tool'; id: string };
 /**
  * What an item points at, as one string: `view:<capability>`, `figure:<connector>/<area>`, `assistant:<connector>:<ref>`,
- * `action:<capability>`, `link:<address>`, `page:<page key>`. Two items with the same reference point at the same
- * thing. What an offer is matched to an item by (`EntranceOffer.ref`).
+ * `action:<capability>`, `link:<address>`, `page:<page key>`, `tool:<connector>:<ref>`. Two items with the same
+ * reference point at the same thing. What an offer is matched to an item by (`EntranceOffer.ref`).
  */
 export const entranceItemRef = (item: EntranceItemTarget): string => {
   switch (item.kind) {
@@ -648,6 +665,8 @@ export const entranceItemRef = (item: EntranceItemTarget): string => {
       return `link:${item.address}`;
     case 'page':
       return `page:${item.page}`;
+    case 'tool':
+      return `tool:${item.id}`;
   }
 };
 
@@ -714,7 +733,10 @@ export const EntranceReadPageItemSchema = object({
   line,
   path: pagePath,
 });
-/** An item resolved for one reader. Assistants are not among them: they come from `EntranceAssistants`. */
+/**
+ * An item resolved for one reader. Assistants and tools are not among them: they come from `EntranceAssistants` and
+ * `EntranceTools`, read after the page's first answer, since each is asked of its source.
+ */
 export const EntranceReadItemSchema = Type.Union([
   EntranceReadViewItemSchema,
   EntranceReadFigureItemSchema,
@@ -730,7 +752,7 @@ export const EntranceReadSectionSchema = object(
     line: Type.Optional(Type.String()),
     items: Type.Array(EntranceReadItemSchema, { maxItems: ENTRANCE_SECTION_ITEMS_MAX }),
   },
-  'A section with what in it resolves for the reader. A section where nothing resolves is left out, unless it holds an assistant: then it is here with what else it has, and the page draws it once it has an item to draw.',
+  'A section with what in it resolves for the reader. A section where nothing resolves is left out, unless it holds an assistant or a tool: then it is here with what else it has, and the page draws it once it has an item to draw.',
 );
 export type EntranceReadSection = Static<typeof EntranceReadSectionSchema>;
 export const EntranceReadViewSchema = object({
@@ -783,6 +805,43 @@ export type EntranceReadAssistant = Static<typeof EntranceReadAssistantSchema>;
  */
 export const EntranceAssistantsSchema = object({ assistants: Type.Array(EntranceReadAssistantSchema) });
 export type EntranceAssistants = Static<typeof EntranceAssistantsSchema>;
+const toolFacts = {
+  model: Type.Boolean({ description: 'Some step of the tool calls a model, as its source declares.' }),
+  kept: Type.Boolean({
+    description:
+      "Whether the source keeps the tool's runs (D166 item 9): `false`, what was handed in and the result are erased once the answer has been given.",
+  }),
+};
+/**
+ * A tool of the entrance the reader may run (D166 item 2), where it is drawn: the view, the section and its place
+ * there, the connector and the tool's `ref` the tool's page is reached by, and what the source's declaration says of it
+ * now, read as the reader.
+ */
+export const EntranceReadToolSchema = object({
+  kind: Type.Literal('tool'),
+  key,
+  view: key,
+  section: key,
+  order,
+  id: toolId,
+  connector,
+  tool: ToolRefSchema,
+  name: { ...name, description: "The tool's name in its source." },
+  description: Type.Optional(
+    Type.String({ description: 'What the tool is for, as its author wrote it in its source.' }),
+  ),
+  ...toolFacts,
+  source,
+  line,
+});
+export type EntranceReadTool = Static<typeof EntranceReadToolSchema>;
+/**
+ * `GET /api/entrances/<slug>/tools`: the entrance's tools the reader may run, each where it is drawn. Each placed tool is
+ * checked with its declaration as the reader (D166 item 2: never looked for in a listing), once per reader and kept for
+ * a short time, as the assistants are; a tool the source does not answer for the reader is left out (D164 item 5).
+ */
+export const EntranceToolsSchema = object({ tools: Type.Array(EntranceReadToolSchema) });
+export type EntranceTools = Static<typeof EntranceToolsSchema>;
 /**
  * The person who holds a contact block's role for one reader, as the directory gives a colleague to them (their page,
  * `/people/<id>`, says the same): the name, what they are called, the unit of their main employment, and how to reach
@@ -962,7 +1021,7 @@ export const EntranceAdminViewSchema = object({
 export type EntranceAdminView = Static<typeof EntranceAdminViewSchema>;
 /**
  * How many of the entrance's readers Clew would offer a thing (D165 item 7), or that only the source can say: for an
- * assistant, "Avgörs i Eneo". A sum, never who. Left out where it is not yet counted.
+ * assistant or a tool, "Avgörs i Eneo". A sum, never who. Left out where it is not yet counted.
  */
 export const EntranceOfferedSchema = Type.Union([
   object({ count: Type.Integer({ minimum: 0 }), of: Type.Integer({ minimum: 0 }) }),
@@ -986,6 +1045,17 @@ export const EntranceOfferSchema = Type.Union([
   object({ kind: Type.Literal('figure'), area, ...offer, offered: Type.Optional(EntranceOfferedSchema) }),
   object({ kind: Type.Literal('assistant'), id: assistantId, ...offer, offered: Type.Literal('source-decides') }),
   object({ kind: Type.Literal('action'), capability, ...offer, offered: Type.Optional(EntranceOfferedSchema) }),
+  object({
+    kind: Type.Literal('tool'),
+    id: toolId,
+    tool: ToolRefSchema,
+    ...offer,
+    ...toolFacts,
+    personal: Type.Boolean({
+      description: "The tool is the editor's own in its source and not shared with them (D164 item 6).",
+    }),
+    offered: Type.Literal('source-decides'),
+  }),
 ]);
 export type EntranceOffer = Static<typeof EntranceOfferSchema>;
 /**

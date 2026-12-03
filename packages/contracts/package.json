@@ -7,7 +7,8 @@
     ".": "./src/index.ts",
     "./scim-group-key": "./src/scim-group-key.ts",
     "./entrances": "./src/entrances.ts",
-    "./tools": "./src/tools.ts"
+    "./tools": "./src/tools.ts",
+    "./tools-api": "./src/tools-api.ts"
   },
   "dependencies": { "typebox": "1.4.6" }
 }

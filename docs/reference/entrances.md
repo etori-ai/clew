@@ -1,6 +1,6 @@
 # Audience entrances: routes, document and limits
 
-The HTTP routes of audience entrances, who may call each and what it answers, the format of an entrance's document with a complete example, every limit, and the audit rows. For a developer calling the routes, an operator reading the audit trail, and anyone writing or reading an exported entrance. What an entrance is and how it is built is [Audience entrances](../architecture/entrances.md); how a department keeps one is the [guide](../guides/keeping-an-entrance.md); what works in this checkout is in [implementation status](status/entrances.md). The decision is [D165](../decisions/D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md).
+The HTTP routes of audience entrances and of the tools an entrance places, who may call each and what it answers, the format of an entrance's document with a complete example, every limit, and the audit rows. For a developer calling the routes, an operator reading the audit trail, and anyone writing or reading an exported entrance. What an entrance is and how it is built is [Audience entrances](../architecture/entrances.md); how a department keeps one is the [guide](../guides/keeping-an-entrance.md); what works in this checkout is in [implementation status](status/entrances.md). The decision is [D165](../decisions/D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md).
 
 Every shape named below is a TypeBox schema in [`packages/contracts/src/entrances.ts`](../../packages/contracts/src/entrances.ts) (`@clew/contracts/entrances`). Every limit is an exported constant there unless the table says otherwise; the numbers in this page were read from them.
 
@@ -11,9 +11,10 @@ Mounted at `/api/entrances` behind the session guard ([routes/entrances.ts](../.
 | Route | Answers | Who gets what |
 |---|---|---|
 | `GET /api/entrances` | `EntranceListing`: the published entrances the reader may read, by name (sorted in Swedish), each with its address name and line | Anyone signed in; an empty list for a person in no entrance's audience |
-| `GET /api/entrances/<name>` | `EntranceReading`: every view of the published entrance with what in it resolves for the reader, and `opensFirst`, the view that opens first for them. Figures carry their names, not their values; assistants are not in it | A reader in the entrance's audience |
+| `GET /api/entrances/<name>` | `EntranceReading`: every view of the published entrance with what in it resolves for the reader, and `opensFirst`, the view that opens first for them. Figures carry their names, not their values; assistants and tools are not in it, and a section that holds one is kept even when nothing else in it resolves | A reader in the entrance's audience |
 | `GET /api/entrances/<name>/figures/<key>` | `EntranceFigureValue`: one placed figure's value for the reader, read from its system then, with the time Clew read it; `unavailable` when the system did not answer, `figure: null` when it answered none | A reader in the audience, for a key that is a figure the reader may be shown |
 | `GET /api/entrances/<name>/assistants` | `EntranceAssistants`: the entrance's assistants the reader may ask, each with the view, section and order it is drawn at. Asked of the sources within four seconds and kept two minutes | A reader in the audience |
+| `GET /api/entrances/<name>/tools` | `EntranceTools`: the entrance's tools the reader may run, each with the view, section and order it is drawn at, `id` (`<connector>:<ref>`), `connector`, `tool` (the ref), `name`, `description`?, `model`, `kept`, `source` and the editor's `line`?. Each placed tool is checked by its declaration as the reader ([D166](../decisions/D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md) item 2), all within four seconds, and the answer kept two minutes unless a source failed; a tool the source does not let the reader run is left out | A reader in the audience |
 | `GET /api/entrances/<name>/pages/<page>` | `EntrancePageReading`: one published guidance page with its cards resolved and its contact people read for the reader, the entrance as the way back, and every page of the entrance in the order it places them | A reader in the audience |
 
 An entrance the reader is outside the audience of, one not yet published, a page the published document does not hold and a name nobody made all answer the same 404, `{ "error": "Okänd adress." }`, so a route never tells which.
@@ -29,7 +30,7 @@ Mounted at `/api/admin/entrances` behind the administration's session guard, whi
 | `GET /api/admin/entrances` | | `EntranceAdminList`: a row per entrance the person keeps, without the documents, whether they may make one (`mayCreate`), and the names of the units and groups the rows name | Anyone signed in; empty for a person who keeps none |
 | `POST /api/admin/entrances` | `EntranceCreateInput`: `slug`, `name`, and optionally `document`, an exported entrance to take in; at most 3 000 000 characters | 201, `EntranceAdminView` | `admin.entrances`; anyone else is refused before the body is read |
 | `GET /api/admin/entrances/<name>` | | `EntranceAdminView`: the draft, its revision, the published revision, whether the person may publish (`mayPublish`) and manage (`mayManage`), each item's check for them (`items`) and the audiences' names | Keepers |
-| `GET /api/admin/entrances/<name>/offers` | | `EntranceOffers`: every view, figure, action and assistant the person may use and so place, each with `offered`, the count under "Erbjuds" | Keepers |
+| `GET /api/admin/entrances/<name>/offers` | | `EntranceOffers`: every view, figure, action, assistant and tool the person may use and so place, each with `offered`, the count under "Erbjuds"; a tool also with `tool`, `model`, `kept` and `personal`, from the sources' listing for the person | Keepers |
 | `GET /api/admin/entrances/<name>/export` | | The draft document as a download, `<name>.entrance.json` | Keepers |
 | `PUT /api/admin/entrances/<name>/draft` | `EntranceChangeInput`: `revision`, the draft revision the change was made against, and the whole `document`; at most 3 000 000 characters | `EntranceAdminView` | Keepers |
 | `POST /api/admin/entrances/<name>/publish` | `EntrancePublishInput`: `revision`, which must still be the draft's | `EntranceAdminView` | `admin.entrances`, and the editors unless publishing is kept |
@@ -38,7 +39,7 @@ Mounted at `/api/admin/entrances` behind the administration's session guard, whi
 
 Two routes of the administration serve keepers as well: `GET /api/admin/units` and `GET /api/admin/groups` list the directory's units and provisioned groups for choosing audiences and editors, for `admin.connectors`, `admin.entrances` and an editor of at least one entrance. `GET /api/auth/session` says `keepsEntrance: true` of whoever holds `admin.entrances` or keeps at least one entrance; it decides only what the browser draws, and every route checks again.
 
-`offered` is `{ "count": n, "of": m }` for a view, a figure or an action: of the `m` enabled people the directory has pushed who are in the draft's audience, Clew would offer the thing to `n`. It is left out when the audience holds fewer than five people (`ENTRANCE_REACH_FLOOR`). An assistant always says `"source-decides"`. An item's check is `{ "resolves": boolean, "name"?, "source"?, "nobody"? }`; `nobody: true` marks a view, a figure or an action that resolves for the person reading and that Clew would offer to none of the draft's audience, under the same floor.
+`offered` is `{ "count": n, "of": m }` for a view, a figure or an action: of the `m` enabled people the directory has pushed who are in the draft's audience, Clew would offer the thing to `n`. It is left out when the audience holds fewer than five people (`ENTRANCE_REACH_FLOOR`). An assistant and a tool always say `"source-decides"`. An item's check is `{ "resolves": boolean, "name"?, "source"?, "nobody"? }`; `nobody: true` marks a view, a figure or an action that resolves for the person reading and that Clew would offer to none of the draft's audience, under the same floor.
 
 ## Status codes and messages
 
@@ -70,7 +71,7 @@ A document that fits the schema and breaks a rule beyond it is refused with the 
 | The document | `name`; `line`?; `audience`, who may read it; `views`, at most six, in order; `pages`?, the guidance pages, in no order of their own |
 | A view | `key`; `name`, as "Visa som" shows it; `opensFirstFor`, an audience; `sections`, in order |
 | A section | `key`; `heading`; `line`?; `items`, in order |
-| An item | `kind` and `key`, the editor's `line`?, and what it points at: `view` and `action` a `capability`; `figure` a `connector` and an `area`; `assistant` an `id`, `<connector>:<ref>`; `link` an `address` (`http://` or `https://`) and its `name`; `page` the `page` key of a guidance page of the document |
+| An item | `kind` and `key`, the editor's `line`?, and what it points at: `view` and `action` a `capability`; `figure` a `connector` and an `area`; `assistant` and `tool` an `id`, `<connector>:<ref>`; `link` an `address` (`http://` or `https://`) and its `name`; `page` the `page` key of a guidance page of the document. A card of a page leads to a `view`, an `action`, a `link` or a `page`, never a tool |
 | A guidance page | `key`; `slug`, its address name; `title`; `line`?; `blocks`, its entries in order |
 | An entry | `kind` and `id`, and the fields of its kind: a `part` (`heading`, `short`) or one of the eleven kinds of block below |
 | An audience | `{ "mode": "all" }`, or `{ "mode": "selected", "roles"?, "units"?, "groups"? }`, roles `manager` and `employee`, units by id and groups by external id |
@@ -259,6 +260,8 @@ The schema also bounds a column's title (80 characters), a checklist point's lin
 |---|---|---|
 | `ENTRANCE_REACH_FLOOR`, [domain.ts](../../apps/server/src/modules/entrances/domain.ts) | 5 | The fewest people an audience must hold for `offered` and `nobody` to be said |
 | `ASSISTANTS_KEPT_MS`, [usecases.ts](../../apps/server/src/modules/entrances/usecases.ts) | 120000 ms | How long a reader's assistants are kept, for at most 2000 readers at once |
+| `TOOLS_KEPT_MS`, [usecases.ts](../../apps/server/src/modules/entrances/usecases.ts) | 120000 ms | How long whether a reader may run each placed tool is kept, for at most 2000 readers at once |
+| `TOOL_DESCRIBE_MS`, [connectors/tools.ts](../../apps/server/src/connectors/tools.ts) | 4000 ms | The budget within which every placed tool's declaration is asked for a reader |
 | `DOCUMENTS_CHECKED_MAX`, [usecases.ts](../../apps/server/src/modules/entrances/usecases.ts) | 1000 | Documents whose check is remembered by entrance and revision |
 | `PEOPLE_KEPT_MS`, [composition/entrances.ts](../../apps/server/src/composition/entrances.ts) | 30000 ms | How long the directory's people are kept for the count |
 | The publish route | 4000 characters | The body of `POST …/publish` |
@@ -305,4 +308,36 @@ The row of a change that added a link to a section and changed a notice on the p
 }
 ```
 
-The link's address was `https://intranat.example.se/rehab/rutin?v=2`; the row keeps its origin.
+The link's address was `https://intranat.example.se/rehab/rutin?v=2`; the row keeps its origin. A tool is named `tool:<connector>:<ref>`.
+
+## Routes for a tool
+
+A tool an entrance places opens on the tool's page, which reads and runs it through Clew's own routes under `/api/tools` ([routes/tools.ts](../../apps/server/src/routes/tools.ts), over the module `apps/server/src/modules/tools/`), as the signed-in person and behind the session guard, which asks a `POST` for the session's origin and its CSRF token. They serve any tool the person may run, placed on an entrance or not. Every shape is a TypeBox schema in [`packages/contracts/src/tools-api.ts`](../../packages/contracts/src/tools-api.ts) (`@clew/contracts/tools-api`), over the profile's own in `@clew/contracts/tools` ([D166](../decisions/D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md)). `<connector>` is the connector's id, `<tool>` the tool's `ref` and `<run>` the run's, both the source's own.
+
+| Route | Body | Answers |
+|---|---|---|
+| `GET /api/tools` | | `ToolsListing`: `tools`, every tool the person may run now across connectors (`ListedTool`), and `complete`, false when a source failed or did not answer within four seconds |
+| `GET /api/tools/<connector>/<tool>` | | `ToolPage`: `declaration`, the tool's form as the person may run it, read now, and `source`, its system's name |
+| `POST /api/tools/<connector>/<tool>/runs` | `ToolRunInput`: `version`, the declaration's the form was drawn from; `values`, the answers by field name; `operationId`, a UUID the browser makes for the press and sends again with a retry of it; at most 4 MiB (`TOOL_RUN_BODY_MAX`) | 200 `ToolRunStarted`: `run` and `state`, `running`, `done` with the `result`, or `failed` with its `code`. 400 `ToolRunRefused`: `error` and the `fields` it is about, each with a Swedish line. 409 `ToolRunChanged`: `error`, `changed: true` and the `declaration` as it is now |
+| `GET /api/tools/<connector>/runs/<run>` | | `ToolRunStateAnswer`: `state`, and `code` when it failed. Ask at most every two seconds and for at most ten minutes from the start |
+| `GET /api/tools/<connector>/<tool>/runs/<run>/result` | | The run's `ToolResult`: `{ text }` (Markdown), `{ value }` or a DocumentBundle whose `ref` is the run, checked against the declaration |
+| `GET /api/tools/<connector>/<tool>/runs/<run>/documents/<document>?revision=…&documentRevision=…` | | The document's bytes, with its media type, `Content-Disposition: attachment` with its file name, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store` and `Content-Security-Policy: default-src 'none'; sandbox`, as the document route serves a document ([D79](../decisions/D79-semantic-views-and-versioned-document-review.md)). The revisions are the result's and the document's |
+| `POST /api/tools/<connector>/runs/<run>/release` | | 204. Asked again, or of a run erased already, still 204. The browser sends it for a tool that is not `kept`, when a text or a value has reached the person, and for documents when they leave the result or start the tool again (D166 item 9) |
+
+A start reads the declaration again first. When its version is not the form's, nothing is sent and the answer is 409. The answers are checked against it, and values that do not fit are 400 with a line at each field, nothing sent. Then the start goes to the source with the operation id, so a repeated press gives the same run; a source's refusal of the values is 400 with the fields it names. Only a person's press starts a run: none of these routes is a tool of Clew's model, and the registry refuses a model's call to any of its tools entry points.
+
+| Code | Message | When |
+|---|---|---|
+| 404 | Okänd adress. | A tool, a run or a connector the person may not reach, or that nobody made: a connector that gives them no tools, a tool the source answers `not-found` or `denied`, another person's run, a run erased, and a document of a tool that answers none |
+| 400 | Formuläret behöver rättas. | A start's values refused, by Clew or by the source, with `fields` |
+| 400 | Ogiltig förfrågan. | A body that is not JSON or not a `ToolRunInput`, a document's query without its revisions, and a refusal without fields (then in the source's words where it gave some) |
+| 400 | För stor förfrågan. | A start's body over 4 MiB |
+| 400 | Underlaget har ändrats. Öppna dokumentet igen. | A document asked for at revisions the result no longer has |
+| 409 | Verktyget har ändrats sedan formuläret öppnades. Formuläret har lästs in på nytt. | A start of a form drawn from another version of the tool |
+| 503 | `<system>` svarar inte just nu. | The source failed, did not answer, or answered out of the profile's shape |
+
+Every answer carries `Cache-Control: no-store`. Nothing of a run is kept in Clew (D166 item 9): no value, file name or result is written to the database, a cache, a log line or a trace. A failure is logged by its route's template and a request's span records the path alone, never a body or a query. The one row written is a start's, after the source answered, in a transaction of its own ([modules/tools/usecases.ts](../../apps/server/src/modules/tools/usecases.ts)). A start whose row is not written answers 503 and hands nothing on, so a retried press writes it; Clew's own refusals before anything is sent, and the reads and the release, write none.
+
+| Action | Subject | `details` |
+|---|---|---|
+| `tool.run` | `tool:<connector>:<ref>` | `connector`; `tool`, the ref; `version`; `operation`, the press's operation id; `outcome`, the run's state (`running`, `done`, `failed`), or `refused`, `changed`, `not-found`, `unavailable` or `error`; `run`, when the source named one; `code`, the protocol's code of a failed run or of a refusal; `fields`, how many fields a refusal named; `ms`, how long the source took |

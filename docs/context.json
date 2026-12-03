@@ -4013,7 +4013,8 @@
         "The document",
         "What a text may hold",
         "Limits",
-        "Audit rows"
+        "Audit rows",
+        "Routes for a tool"
       ]
     },
     {
@@ -4120,6 +4121,7 @@
         "Guidance pages on the server",
         "Guidance pages in the browser",
         "The page editor",
+        "Tools on the server",
         "What an editor is told",
         "The pages",
         "What \"Fråga AI\" is told of an entrance",

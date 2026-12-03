@@ -7,6 +7,7 @@ import {
   type Registry,
 } from '@clew/connectors';
 import type { EntranceCatalogue } from '../modules/entrances/ports';
+import { registryEntranceTools } from '../connectors/tools';
 
 /**
  * The entrances' catalogue over the connector registry (D165, the system design for entrances, sections 3 and 6): what
@@ -22,6 +23,10 @@ import type { EntranceCatalogue } from '../modules/entrances/ports';
  * - An action is one that stands by itself (`Registry.standaloneActions`).
  * - An assistant is one the sources list for the person, each asked within the registry's budget, with whether every
  *   source answered (`Registry.assistantsListed`), so an answer missing a failed source is not kept.
+ * - A tool (D166) is offered from the sources' listing for the person (`Registry.toolsListed`), and a placed one is
+ *   checked by its declaration as the person (`Registry.toolDeclaration`), never looked for in a listing (D166 item 2):
+ *   `not-found`, `denied` and `invalid` say they may not run it; a source that failed or did not answer in time makes
+ *   the answer not complete (`registryEntranceTools`).
  *
  * The governance is read again once per answer (`refresh`), by the use case before its reads, not by each read.
  *
@@ -102,6 +107,7 @@ export function registryCatalogue(registry: Registry): EntranceCatalogue {
         complete: listed.complete,
       };
     },
+    ...registryEntranceTools(registry),
     inAudience: (audience, persona) => inAudience(audience, audiencedActorOf(persona)),
   };
 }

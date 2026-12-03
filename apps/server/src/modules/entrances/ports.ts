@@ -170,9 +170,34 @@ export interface CatalogueAssistants {
   complete: boolean;
 }
 /**
+ * A tool the person may run, `<connector>:<ref>` (D166): what its source's listing or its declaration says of it now,
+ * read as the person. `personal` only where it came from the listing: a declaration does not say it.
+ */
+export interface CatalogueTool {
+  id: string;
+  connector: string;
+  /** The tool's `ref` in its source. */
+  tool: string;
+  name: string;
+  description?: string;
+  model: boolean;
+  kept: boolean;
+  personal?: boolean;
+  source: string;
+}
+/**
+ * Tools answered for one person, and whether every source answered: one that failed or ran out of time answers
+ * nothing, so an answer that is not `complete` may lack tools the person may run, and is not kept.
+ */
+export interface CatalogueTools {
+  tools: CatalogueTool[];
+  complete: boolean;
+}
+/**
  * What connected systems declare, answered for one person by the same checks as everywhere else, so an entrance never
  * widens access and cannot be used to learn what exists (the system design, sections 4 and 7). `views`, `figures` and
- * `actions` are in memory; `figure` reads one connected system and `assistants` asks every source, within a budget.
+ * `actions` are in memory; `figure` reads one connected system, and `assistants`, `tools` and `placedTools` ask the
+ * sources, within a budget.
  */
 export interface EntranceCatalogue {
   /**
@@ -189,6 +214,17 @@ export interface EntranceCatalogue {
   figure(persona: AuthenticatedContext, connector: string, area: string): Promise<AreaFigure | null | undefined>;
   actions(persona: AuthenticatedContext): Promise<CatalogueAction[]>;
   assistants(persona: AuthenticatedContext): Promise<CatalogueAssistants>;
+  /**
+   * The tools the sources list for the person to run now (D166 items 1 and 2): what an editor is offered. Without it no
+   * tool is offered.
+   */
+  tools?(persona: AuthenticatedContext): Promise<CatalogueTools>;
+  /**
+   * The tools of `ids` (`<connector>:<ref>`) the person may run, each checked with its declaration as the person, never
+   * looked for in a listing (D166 item 2): a tool a source answers `not-found` or `denied` for is left out, and one whose
+   * source failed or did not answer in time makes the answer not `complete`. Without it no placed tool resolves.
+   */
+  placedTools?(persona: AuthenticatedContext, ids: readonly string[]): Promise<CatalogueTools>;
   /** The one rule for audiences (D160): by role, by any unit the person belongs to or leads, or by group. */
   inAudience(audience: ConnectorAudience, persona: AuthenticatedContext): boolean;
 }

@@ -110,6 +110,14 @@ then asked about); the page that draws a tool from its declaration; then Mina ve
 
 The mailing is the first tool, since it has no model in it.
 
+Built in Clew, against the communication fixture only, since no real system answers the profile yet: the profile in
+the protocol and the registry, and the server's part
+([status](../reference/status/entrances.md#tools-on-the-server)): Clew's routes under `/api/tools` (what the person
+may run, a tool's form, a start by the person's press with its audit row and nothing else of the run kept, a run's
+state, its result, its documents and its release), and a tool as an entrance's item, offered to an editor from the
+sources' listing and drawn for a reader the source lets run it. Not built: a file handed in, Mina verktyg and tools
+beside a conversation.
+
 ## What no step builds
 
 Set aside by D164 and D165. A session that finds itself building one of these has left the plan.

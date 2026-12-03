@@ -26,6 +26,7 @@ import {
   type EntrancePageReading,
   type EntranceReadAssistant,
   type EntranceReadBlock,
+  type EntranceReadTool,
   type EntranceReadItem,
   type EntranceReadPageCard,
   type EntranceReading,
@@ -35,6 +36,7 @@ import type {
   CatalogueAction,
   CatalogueAssistant,
   CatalogueFigure,
+  CatalogueTool,
   CatalogueView,
   EntranceRecord,
   MarkdownNode,
@@ -53,12 +55,17 @@ export interface PlacedItem {
   order: number;
   item: EntranceItem;
 }
-/** What the catalogue answered for one person, as the resolution reads it. Assistants only where they were asked. */
+/**
+ * What the catalogue answered for one person, as the resolution reads it. Assistants and tools only where they were
+ * asked: the assistants the sources list for them, and of the tools placed those whose declaration the source answered
+ * for them (D166 item 2).
+ */
 export interface CatalogueAnswer {
   views: readonly CatalogueView[];
   figures: readonly CatalogueFigure[];
   actions: readonly CatalogueAction[];
   assistants?: readonly CatalogueAssistant[];
+  tools?: readonly CatalogueTool[];
 }
 
 const trimmed = (value: string | undefined) => {
@@ -89,6 +96,8 @@ function normalizeItem(item: EntranceItem): EntranceItem {
       };
     case 'page':
       return { kind: 'page', key: item.key, page: item.page, ...withLine(item.line) };
+    case 'tool':
+      return { kind: 'tool', key: item.key, id: item.id, ...withLine(item.line) };
   }
 }
 /** An optional text as it is kept: trimmed, and left out when nothing is left. */
@@ -727,14 +736,15 @@ const lookups = (answer: CatalogueAnswer) => ({
   figures: new Map(answer.figures.map(f => [`${f.connector}/${f.area}`, f])),
   actions: new Map(answer.actions.map(a => [a.capability, a])),
   assistants: new Map((answer.assistants ?? []).map(a => [a.id, a])),
+  tools: new Map((answer.tools ?? []).map(t => [t.id, t])),
 });
 /** Clew's page a view opens at: the read's own page where it has one, else its page under `/tools`. */
 export const viewPath = (view: Pick<CatalogueView, 'capability' | 'page'>) =>
   view.page ?? `/tools/${encodeURIComponent(view.capability)}`;
 /**
  * The published document resolved for one reader (the system design, section 6): every item against what the catalogue
- * answered for them, dropped when it resolves to nothing, for whatever reason. Assistants are left for their own read.
- * A section with nothing left is left out unless it holds an assistant, which may still arrive.
+ * answered for them, dropped when it resolves to nothing, for whatever reason. Assistants and tools are left for their
+ * own reads. A section with nothing left is left out unless it holds an assistant or a tool, which may still arrive.
  */
 export function resolveReading(
   slug: string,
@@ -756,7 +766,7 @@ export function resolveReading(
           const resolved = resolve(item, order);
           return resolved ? [resolved] : [];
         });
-        return items.length || section.items.some(item => item.kind === 'assistant')
+        return items.length || section.items.some(item => item.kind === 'assistant' || item.kind === 'tool')
           ? [{ key: section.key, heading: section.heading, ...(section.line ? { line: section.line } : {}), items }]
           : [];
       }),
@@ -833,8 +843,8 @@ export const shownOfPage = (entrance: string, title: string): EntranceShown => (
 });
 /**
  * How one item of a document is resolved for a reader, wherever it is placed: against what the catalogue answered for
- * them, or, for a page, against the document's own pages; undefined when it resolves to nothing. An assistant is left
- * for its own read.
+ * them, or, for a page, against the document's own pages; undefined when it resolves to nothing. An assistant and a
+ * tool are left for their own reads.
  */
 function resolver(slug: string, document: EntranceDocument, answer: CatalogueAnswer) {
   const found = lookups(answer);
@@ -906,6 +916,7 @@ function resolver(slug: string, document: EntranceDocument, answer: CatalogueAns
           : undefined;
       }
       case 'assistant':
+      case 'tool':
         return undefined;
     }
   };
@@ -1003,8 +1014,45 @@ export function resolveAssistants(
   });
 }
 /**
+ * The document's tools the reader may run, each where it is drawn (D166 item 2): those whose declaration the source
+ * answered for them (`answered`, by id), with what it says of the tool now; one it did not answer is left out (D164
+ * item 5).
+ */
+export function resolveTools(document: EntranceDocument, answered: readonly CatalogueTool[]): EntranceReadTool[] {
+  const byId = new Map(answered.map(t => [t.id, t]));
+  return placedItems(document).flatMap(({ view, section, order, item }) => {
+    if (item.kind !== 'tool') return [];
+    const tool = byId.get(item.id);
+    return tool
+      ? [
+          {
+            kind: 'tool' as const,
+            key: item.key,
+            view,
+            section,
+            order,
+            id: tool.id,
+            connector: tool.connector,
+            tool: tool.tool,
+            name: tool.name,
+            ...(tool.description ? { description: tool.description } : {}),
+            model: tool.model,
+            kept: tool.kept,
+            source: tool.source,
+            ...(item.line ? { line: item.line } : {}),
+          },
+        ]
+      : [];
+  });
+}
+/** The ids of the document's tools, each once, in the order they are placed: what is checked with a declaration. */
+export const placedTools = (document: EntranceDocument): string[] => [
+  ...new Set(placements(document).flatMap(({ item }) => (item.kind === 'tool' ? [item.id] : []))),
+];
+/**
  * Each item's check for the editor reading the draft (the system design, section 4): whether it resolves for them, and
- * the source's name and label when it does. A link always resolves; an assistant only where the sources were asked.
+ * the source's name and label when it does. A link always resolves; an assistant and a tool only where the sources
+ * were asked.
  */
 export function itemChecks(document: EntranceDocument, answer: CatalogueAnswer): Record<string, EntranceItemCheck> {
   const check = checker(answer, document);
@@ -1033,7 +1081,9 @@ function checker(answer: CatalogueAnswer, document?: EntranceDocument) {
             ? found.actions.get(item.capability)
             : item.kind === 'assistant'
               ? found.assistants.get(item.id)
-              : undefined;
+              : item.kind === 'tool'
+                ? found.tools.get(item.id)
+                : undefined;
     if (item.kind === 'link') return { resolves: true, name: item.name };
     return thing ? { resolves: true, name: thing.name, source: thing.source } : { resolves: false };
   };
@@ -1214,7 +1264,8 @@ export const ENTRANCE_REACH_FLOOR = 5;
 export const sayable = (of: number) => of >= ENTRANCE_REACH_FLOOR;
 /**
  * What a count asks about an item or an offer (D165 item 7): a view, an action or a figure, which Clew narrows by what
- * it holds. An assistant is for its source to decide and a link points at nothing of Clew's, so neither is counted.
+ * it holds. An assistant and a tool are for their source to decide and a link points at nothing of Clew's, so none of
+ * them is counted.
  */
 export const reachTarget = (item: EntranceItemTarget): ReachTarget | undefined =>
   item.kind === 'view' || item.kind === 'action'
@@ -1225,11 +1276,12 @@ export const reachTarget = (item: EntranceItemTarget): ReachTarget | undefined =
 /** Whether an item of an entrance points at a thing a connector's changed manifest takes away, and why. */
 function lostBy(item: EntranceItem, connector: string, losses: readonly ManifestLoss[]) {
   for (const loss of losses) {
-    if (loss.kind === 'assistant') {
-      if (item.kind === 'assistant' && item.id.startsWith(connector + ':')) return loss.reason;
+    if (loss.kind === 'assistant' || loss.kind === 'tool') {
+      if (item.kind === loss.kind && item.id.startsWith(connector + ':')) return loss.reason;
     } else if (loss.kind === 'figure') {
       if (item.kind === 'figure' && item.connector === connector && item.area === loss.area) return loss.reason;
-    } else if (item.kind === loss.kind && item.capability === loss.capability) return loss.reason;
+    } else if ((item.kind === 'view' || item.kind === 'action') && item.kind === loss.kind)
+      if (item.capability === loss.capability) return loss.reason;
   }
   return undefined;
 }

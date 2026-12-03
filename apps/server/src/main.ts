@@ -56,6 +56,8 @@ import { boardingRoutes } from './routes/boarding';
 import { boarding } from './composition/boarding';
 import { entranceRoutes } from './routes/entrances';
 import { entrances } from './composition/entrances';
+import { toolRoutes } from './routes/tools';
+import { tools } from './composition/tools';
 
 // Local secrets written by `bun run auth:setup`. Never committed, never read by the browser bundle.
 for (const file of ['.env.local']) {
@@ -145,6 +147,9 @@ app.route('/api/competence', competenceRoutes({ competence, writable: competence
 app.route('/api/boarding', boardingRoutes({ boarding, writable: boardingWritable }));
 // Audience entrances (D165): the published entrances a reader may read, and one resolved for them.
 app.route('/api/entrances', entranceRoutes({ entrances }));
+// Tools of connected systems (D166): what the person may run, a tool's form, a run started by their press, its state,
+// result, documents and release. Nothing of a run is kept but its audit row.
+app.route('/api/tools', toolRoutes({ tools }));
 // The shared header (D88): what the person's header connector lists for them.
 app.route('/api/header', headerRoutes);
 app.route('/api', api);
