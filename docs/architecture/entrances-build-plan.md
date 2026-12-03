@@ -96,15 +96,15 @@ It begins when Eneo has what D164 lists, which is work in Eneo's repository:
 |---|---|
 | Flows on `develop` | Still on `feat/flows-core-integration`; `develop` has no Flows package |
 | Eneo served as a connector | The draft [eneo-ai/eneo#1438](https://github.com/eneo-ai/eneo/pull/1438) is to be closed and its code carried to a branch off the Flows branch (`feat/connector-on-flows`, not pushed). It names protocol 1, verifies the assertion's path and operation, accepts each assertion once, and has no hand-back. Clew's conformance check and Eneo's full backend suite are not run. Assistants only |
-| The tools profile on the connector routes, a file in and a document out through the connector | Proposed by Eneo, not built; waits for D166 to leave `proposed` |
+| The tools profile on the connector routes, a file in and a document out through the connector | Not built; Eneo builds it to D166 |
 | A run that is not kept (D164 item 9) | Proposed: an ordinary run, erased when its result has been read and at the latest 15 minutes after it ended. Set by the Flow's author on the Flow, never by the caller. Eneo's audit keeps who, which Flow, when and the outcome, without content |
 
 Eneo's proposal for the profile was handed over on 2026-12-03, and the product owner answered the same day that a
 run erased after its result is read keeps D164 item 9. The profile is drafted from both as
 [D166](../decisions/D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md),
-proposed: Eneo's builder accepted it as drafted the same day, and the product owner has not yet taken it as written.
+which Eneo's builder accepted as drafted and the product owner took as provisional the same day.
 
-And in Clew, in this order: D166 taken by the product owner; the profile in
+And in Clew, in this order: the profile of D166 in
 `packages/connectors/src/protocol.ts` (a form's fields, a file's bytes sent to a connector, a run that is started and
 then asked about); the page that draws a tool from its declaration; then Mina verktyg and the conversation.
 
@@ -128,5 +128,5 @@ settles it.
 |---|---|---|
 | Where a file or a picture on a guidance page is kept | The product owner | Step 2 |
 | May a published page's text be given to Clew's own assistant, which answers beside the page? | The product owner | The assistant on a guidance page |
-| The tools profile of the connector protocol, D166, is proposed; Eneo's builder has accepted it | The product owner | Step 3 |
+| Are two views enough for a tool whose answer is findings beside a document (D166) | The product owner | The second tool |
 | No manual pass with a screen reader has been made | Whoever builds each step | Acceptance of each step |

@@ -25,7 +25,7 @@ where the result is seen, among the rest of a person's work.
    tools the person may run now, what each takes in and gives, a run, and its result. Clew draws the page from that
    declaration with no code for any one tool. Tools are listed per person at the time of asking, as assistants are,
    so a new tool is no change to the manifest. The profile is designed in a record of its own,
-   [D166](D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md) (proposed).
+   [D166](D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md) (provisional).
 5. **An editor places a tool on an entrance** as any thing of a connected system is placed. Who may run it is
    decided in Eneo; Clew does not draw it for a reader who may not, and never widens access.
 6. **"Mina verktyg" lists the person's own Flows**, from their personal space in Eneo, for that one reader. Nothing

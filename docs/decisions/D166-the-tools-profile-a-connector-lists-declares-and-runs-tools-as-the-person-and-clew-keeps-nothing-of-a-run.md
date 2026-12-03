@@ -1,6 +1,6 @@
 # D166 · The tools profile: a connector lists, declares and runs tools as the person, and Clew keeps nothing of a run
 
-**Status:** proposed (drafted on 2026-12-03 from the proposal of the session that builds Eneo's side, after the product owner answered that a run erased once its result is read keeps D164 item 9; the session that builds Eneo's side accepted it as drafted the same day, with the notes now written into items 3, 5, 8 and 9; the product owner has not yet said yes to the record as a whole; nothing is built in Clew or in Eneo) · **Date:** 2026-12-03 · **Area:** integrations
+**Status:** provisional (product owner, 2026-12-03: "yes, set it to provisional"; drafted the same day from the proposal of the session that builds Eneo's side, which accepted it as drafted, with its notes written into items 3, 5, 8 and 9; nothing is built in Clew or in Eneo; accepted when a tool of a real installation has been listed, run and read through it) · **Date:** 2026-12-03 · **Area:** integrations
 
 Written under the working number D166, since `entrances-step-1` already holds D164 and D165; the number is taken from
 the index on the day the record lands on `main`, by
@@ -145,7 +145,6 @@ that is never written down could not.
 
 **Not established.**
 
-- Whether the product owner takes the record as written; until then it is proposed and Eneo builds nothing to it.
 - Whether two views are enough for a tool whose answer is findings beside a document, which the canvas draws.
 - The page that draws a tool, its address, whether it can be reloaded while a run is going, "Mina verktyg" and tools
   beside a conversation: each is its own change, and none is decided here.
