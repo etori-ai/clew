@@ -38,7 +38,7 @@ export const measureOf = (source: EntitySource) => {
 export const toneWeight = (tone: ViewTone) => (tone === 'alert' ? 2 : tone === 'warn' ? 1 : 0);
 
 /**
- * A state in Clew's words (D54): the badge says Lugnt, Bevaka or Behöver dig, as every figure on Hem does, whichever
+ * A state in Clew's words (D54): the badge says Lugnt, Bevaka or Att agera på, as every figure on Hem does, whichever
  * system sent it, and the source's own word ("Mot underskott", "Åtgärd krävs: Verksamhet") follows as supporting text
  * where it says more. A state the view gives no tone is the source's word alone, plain.
  */

@@ -10,6 +10,7 @@ the address or the session lives in the web app (`apps/web/src/components`, grou
 |---|---|---|---|
 | `BoardCard` | `board-card.tsx` | `Card`, `Heading`, `HStack`, `VStack`, `Text`, `Skeleton`, `VisuallyHidden` | A card with its heading inside, how many it holds after it, an action at the end of that line, tools under it and the content. `list`, `flush` and `bare` say how the content is inset; `isHeadingHidden` keeps the heading and the count for a screen reader where what stands over the card already says them in view (Att göra's tab on a phone) |
 | `KeyFigure` | `key-figure.tsx` | `Card` or `ClickableCard`, `Text`, `Icon` | A key figure: the label in small capitals, the value in its status colour, a line and a foot |
+| `ToolCard` | `tool-card.tsx` | `ClickableCard`, `Icon`, `Text`, `Badge`, `VisuallyHidden`, `HStack`, `VStack` | A place or a tool as one link ("Mina verktyg" on Start, D167 item 4): its icon, its name, one line that says what it is, and a count of what waits there as a badge, which the link's name says too. The one service card of D167 item 7 takes its place |
 | `StatusRow` | `status-row.tsx` | `Card` (the theme's `row-*` variants), `Text`, `Link`, `Button` | A row that needs the person: an edge in its status colour, the title, its badge and the button that names the next press ("Öppna", "Granska 3"); where that button runs on the row, the title is the link (D142) |
 | `FigureRow`, `PersonAvatar`, `registerTable`, `SECTION_GAP`, `CARD_GAP`, `CARD_INSET` | `measures.tsx` | `Grid`, `Avatar`, props for `Table` | The measures pages share (`docs/reference/layout-measures.md`) |
 | `FigureTile`, `FigureLine`, `FigureTileSkeleton` | `figure.tsx` | `Card`, `ClickableCard`, `ProgressBar`, `Badge`, `StatusDot` | A figure as a connector declares it, drawn from `figure-items.ts`: with a bar, a silent source or a sentence. The unit's page uses it |
@@ -32,7 +33,7 @@ gone through against the prototype.
 | The calendar family | `../calendar.tsx`, `../calendar-embeds.tsx`, `../week-agenda.tsx`, `../calendar-theme.css` | The one sanctioned second library (FullCalendar, D27), kept in its own files |
 | The document reader | `../document.tsx`, `../document.css` | Draws PDF pages and office files with their own libraries |
 | The shared header | `packages/site-header` | A package of its own: the intranet embeds it without the web app |
-| The shell, the page frame, the navigation, the floating "Fråga AI" | `apps/web/src/components/shell` | They read the session, the address and queries |
+| The shell, the page frame, the band's field "Sök eller fråga" and its palette | `apps/web/src/components/shell` | They read the session, the address and queries |
 
 ## What is written by hand
 
@@ -40,7 +41,6 @@ Each is an exception a decision records. A new one needs its own line in a decis
 
 | What | Where | Decision |
 |---|---|---|
-| One inline `style` that places the floating button in the window's corner | `apps/web/src/components/shell/assistant-corner.tsx` | D130, Astryx gaps |
 | The installation's logo as a native `img` with its measure | `apps/web/src/components/shell/shell.tsx`, `packages/site-header/src/site-header.tsx` | D37, D38, D39 |
 | The calendar's stylesheet, in Astryx tokens only | `../calendar-theme.css` | D27 |
 | The document reader's stylesheet and class names | `../document.css`, `../document.tsx` | D79 |

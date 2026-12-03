@@ -4,12 +4,12 @@ import { dayRhythm, nextStockholmTime, snoozeWhen, stockholmClock } from '@clew/
 /** A tone in Clew's words (D54, artboard 3): the connector sends the tone, never the word, so every system sounds the same. */
 export interface ToneWord {
   variant: 'success' | 'warning' | 'error';
-  word: 'Lugnt' | 'Bevaka' | 'Behöver dig';
+  word: 'Lugnt' | 'Bevaka' | 'Att agera på';
 }
 export const TONE_WORDS: Record<Exclude<FigureTone, 'none'>, ToneWord> = {
   ok: { variant: 'success', word: 'Lugnt' },
   warn: { variant: 'warning', word: 'Bevaka' },
-  alert: { variant: 'error', word: 'Behöver dig' },
+  alert: { variant: 'error', word: 'Att agera på' },
 };
 /** The area a figure belongs to, as its mark draws it (D71): the area's word and icon and the system's name and place. */
 export interface FigureMark {
@@ -26,7 +26,7 @@ export interface FigureMark {
 export interface FigureTile {
   kind: 'value' | 'sentence' | 'silent';
   mark: FigureMark;
-  /** The dot with its word for ok and warn; alert is the "Behöver dig" badge and the red border instead; none is nothing. */
+  /** The dot with its word for ok and warn; alert is the "Att agera på" badge and the red border instead; none is nothing. */
   tone: ToneWord | null;
   alert: boolean;
   label: string;

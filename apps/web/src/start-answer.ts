@@ -73,7 +73,7 @@ export function answerEyebrow(
 }
 
 /**
- * The work items an answer names, as the card draws them, as the rows "Behöver dig" has (D138 item 9): the items it is
+ * The work items an answer names, as the card draws them, as the rows "Att agera på" has (D138 item 9): the items it is
  * about (`MessageMeta.cards`), the work items among the rows of a read it names (`MessageMeta.viewItems`: the rows of
  * Att göra the model's answer is about), the item an action it filled in is on, and the item a proposal answer made
  * (the turn's `forslag`); each once, in that order.

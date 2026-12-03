@@ -1,6 +1,6 @@
 # D167 · The design proposal for the intranet and the start page is the reference for Clew's look and layout
 
-**Status:** provisional (Alexander Andersson, product owner, 2026-12-03, who named the proposal "the truth we work toward" and answered the eleven choices of [the review](../reviews/2026-12-03-the-design-proposal-against-clew-and-a-plan-to-build-it.md) one at a time the same day; item 2 is built with this record, see "As built", and nothing else is; accepted once the proposal's own open points are settled by those who own the graphic profile and a manager outside the team has used the header and Start as items 3 to 5 describe them) · **Date:** 2026-12-03 · **Area:** ui, product
+**Status:** provisional (Alexander Andersson, product owner, 2026-12-03, who named the proposal "the truth we work toward" and answered the eleven choices of [the review](../reviews/2026-12-03-the-design-proposal-against-clew-and-a-plan-to-build-it.md) one at a time the same day; items 2 to 5 are built, see "As built"; accepted once the proposal's own open points are settled by those who own the graphic profile and a manager outside the team has used the header and Start as items 3 to 5 describe them) · **Date:** 2026-12-03 · **Area:** ui, product
 
 **Decision.** Clew is drawn after the design and UX proposal for the intranet and the start page (step 3 of 4 in the
 municipality's design portal, with the intranet's design file beside it). Where the proposal and the startsidan
@@ -26,7 +26,7 @@ said.
    [D152](D152-an-administrator-may-move-a-view-of-the-menu-to-the-row-under-the-header.md)). Its places are reached
    from "Mina verktyg" on Start, from the field and by the trail, which every work page then has; a view an
    administrator moved to the row stands in "Mina verktyg"; Administration is in the person menu; the count Att göra
-   carried is on the reminders. The band holds one field, "Sök eller fråga": it searches what Clew has, and its first
+   carried stands on its card in "Mina verktyg", and the reminders keep their own. The band holds one field, "Sök eller fråga": it searches what Clew has, and its first
    row hands what was typed to the assistant, which answers in a conversation and not in the list. Hits from the
    intranet come when a search connector for it exists. The menu stays the header connector's
    ([D88](D88-the-web-app-draws-the-shared-header-and-an-administrator-owns-its-content.md)); a place in it may lead
@@ -80,12 +80,32 @@ in both appearances; seen signed in on the development stack in the light appear
 - A system's mark (`mark.tsx`) is Astryx's neutral badge, Clew's own systems included: the outlined mark could not be
   told from the grey one without colour. `system-hues.ts`, the swatch and the colour's word on Administration are
   gone; `system-order.ts` keeps the ordinal's word.
-- A proposal in Kalender is purple with a dashed edge. The badge "Förslag, inte bokat" is a status and stays info, as
-  do notices, "Skickas" and "Väntar".
+- A proposal in Kalender is purple with a dashed edge. The badge "Förslag, inte bokat" marks a proposal the assistant
+  made, so it is the assistant's purple too (product owner, 2026-12-03): the badge `ai` on `background-purple` with
+  `text-purple` and a thin `border-purple` edge. Notices, "Skickas" and "Väntar" stay info.
 - `packages/site-header`: the selected place is bold over a 4 px line and the others are lighter and dimmed, at
   4.5:1 or more; in the dark appearance the band is the card's surface with a line under it.
 
-Items 3 to 9 are the phases of the review's plan and are not built; the entrances they change are on the branches of
+Items 3 to 5, 2026-12-03, on `main`'s pages, with the browser scenarios of the field, Start, the header and Att göra;
+seen signed in on the development stack; read with no screen reader.
+
+- The field is `apps/web/src/components/shell/search.tsx`: Astryx's `CommandPaletteInput` in the band's centre, the
+  trigger of the one `CommandPalette`, and a search button on a phone. Before anything is typed the palette lists the
+  pages, the person's tools and the sections of Administration they hold; typing also finds work items, conversations
+  and areas, and its first row, in a group of its own, is "Fråga AI: «…»", which asks as Start's line does.
+- The row and its "Verktyg" menu are gone from `packages/site-header` and `nav.tsx`; `places.ts` lists the places and
+  the menu's views for "Mina verktyg" (`my-tools.tsx`, the card `tool-card.tsx`) and for the palette. Administration
+  is in the person menu. The reminders' button keeps its own count, the reminders that are due, and Att göra's count
+  stands on its card in "Mina verktyg" (product owner, 2026-12-03).
+- Every page but Start opens with a trail from Start. A page with a subject has the door "Fråga om sidan"; a page
+  with none, or an installation with no model, has no door, since the field asks. `assistant-corner.tsx` is deleted.
+- The page is named Start, and "Att agera på" names the pile on Start, in Att göra ("Agera" on a phone's tab) and in
+  the server's words for it.
+- Left: Administration's page of a connected system still offers a view "its own tab under the header" (D152), which
+  nothing draws; a moved view stands first in "Mina verktyg". Close to 768 px Astryx's `TopNav` wraps the reminders
+  and the person under the field when the names are long.
+
+Items 6 to 9 are the phases of the review's plan and are not built; the entrances they change are on the branches of
 pull requests 181 and 183, not on `main`.
 
 **Replaces.** D130 as the reference where the two differ; its item on the assistant's blue. D71's hue per system.

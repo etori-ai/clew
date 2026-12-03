@@ -84,10 +84,11 @@ type StaffCount = ReturnType<typeof useStaffCount>;
 
 /**
  * The unit's place among the units the reader follows up (D117), as Astryx's breadcrumb with a menu on a crumb:
- * Läget's register of the units first (`/units`), for a unit below the reader the way up to their own unit it reports to, and the current
- * unit as a menu of every other unit
+ * Start first, as every work page's trail begins (D167 item 3), then Läget's register of the units (`/units`), for a
+ * unit below the reader the way up to their own unit it reports to, and the current unit as a menu of every other unit
  * they follow up, in the groups the list of units gives ("Mina enheter", "Enheter under dig"), each a real link. Nothing
- * for a reader who follows up one unit alone, or while the list is on its way.
+ * for a reader who follows up one unit alone, or while the list is on its way: the frame's own trail, Start and the
+ * unit, stands then.
  */
 function unitTrail(detail: EntityDetail, list: EntityList | undefined): ReactNode {
   const others = (list?.groups ?? []).flatMap(g => {
@@ -99,6 +100,7 @@ function unitTrail(detail: EntityDetail, list: EntityList | undefined): ReactNod
   if (!others.length && !detail.above) return null;
   return (
     <Breadcrumbs label="Enheter" variant="supporting">
+      <BreadcrumbItem href="/">Start</BreadcrumbItem>
       <BreadcrumbItem href="/units">Läget</BreadcrumbItem>
       {detail.above && <BreadcrumbItem href={unitPageHref(detail.above.key)}>{detail.above.name}</BreadcrumbItem>}
       <BreadcrumbItem isCurrent {...(others.length ? { menu: others } : {})}>
@@ -192,7 +194,7 @@ function useFigureHref(from: string) {
   return (area: Area) => figureHref(area.figure, areas, from);
 }
 
-/** A figure's status in Clew's words (D54): Lugnt, Bevaka or Behöver dig; a source that did not answer says so. */
+/** A figure's status in Clew's words (D54): Lugnt, Bevaka or Att agera på; a source that did not answer says so. */
 function FigureStatus({ area }: { area: Area }) {
   const figure = area.figure!;
   if (figure.unavailable) return <Badge variant="warning" label="Svarar inte" />;
@@ -314,7 +316,7 @@ function OverviewSection({ answer, href }: { answer: SectionAnswer; href: string
  * The unit as a page (D126 rule 1, the composition of board Person; D97 items 5 and 6), at `/units/:id`, "Läget" in the
  * rail for a manager who follows up one unit: the way back and the unit's place among the units the reader follows up,
  * its name, its actions in the one menu "Åtgärder" beside the frame's "Fråga AI", then its tabs, each a link with its own address (`?section=`):
- * Översikt (Läget, every figure of the reader's own unit; the sources' key figures; Behöver dig; each source's row in
+ * Översikt (Läget, every figure of the reader's own unit; the sources' key figures; Att agera på; each source's row in
  * short with "Visa allt"), one tab per source that answered for this unit (its row and its fuller read; the follow-up
  * dialogue's tab is the dialogue itself, D118, D126 rule 3) and Ärenden (the reader's work items about the unit). The
  * unit's facts are the end panel. A source that did not answer says so in its own place with Försök igen. A unit the
@@ -386,7 +388,7 @@ export function UnitPage({ user, admin }: { user: SessionUser; admin: boolean })
                 badge: (
                   <HStack gap={0} vAlign="center">
                     <Badge variant="error" label={String(detail.cards.length)} />
-                    <VisuallyHidden> behöver dig</VisuallyHidden>
+                    <VisuallyHidden> att agera på</VisuallyHidden>
                   </HStack>
                 ),
               },
@@ -511,7 +513,7 @@ export function UnitPage({ user, admin }: { user: SessionUser; admin: boolean })
                 key: NEEDS_YOU,
                 node: (
                   <PageSection
-                    title="Behöver dig"
+                    title="Att agera på"
                     end={
                       <Link href={tabHref(NEEDS_YOU)} isStandalone>
                         Visa allt

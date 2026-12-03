@@ -33,7 +33,7 @@ export function FigureTile({ tile, href }: { tile: Tile; href?: string }) {
   const linked = tile.kind === 'value' && !!tile.opens && !!href;
   // A figure that needs the person is the error colour, as its word says; else the tone's own.
   const color = tile.alert ? 'error' : tile.tone?.variant;
-  const word = tile.alert ? 'Behöver dig' : tile.tone?.word;
+  const word = tile.alert ? 'Att agera på' : tile.tone?.word;
   const head = (
     <HStack justify="between" vAlign="start" gap={2}>
       <Text type="eyebrow">{tile.kind === 'value' ? tile.label : tile.mark.title}</Text>

@@ -94,10 +94,10 @@ export function searchConnector(search: SearchUsecases, cards: AnswerCards = {})
       {
         name: SEARCH_CONNECTOR + '.cardFromAnswer',
         kind: 'propose',
-        title: 'Lägg under Behöver dig',
+        title: 'Lägg under Att agera på',
         model: false,
         description:
-          'Ett ärende under Behöver dig av ett svar som bygger på dokument: källorna som rader, länken som knapp.',
+          'Ett ärende under Att agera på av ett svar som bygger på dokument: källorna som rader, länken som knapp.',
         input: CardFromAnswerInputSchema,
         output: Type.Object({ threadId: Type.String() }),
         scope: () => true,

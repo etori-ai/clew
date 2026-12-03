@@ -64,7 +64,7 @@ export async function routeFixed(
     return {
       title: 'Utvecklingssamtal',
       body: status.members
-        ? `${status.held} hållna, ${status.booked} bokade, ${missing} saknar tid före ${status.deadline}.${open ? ` ${open} förslag väntar i ärendet för vecka ${weekNumber(nextWeekStart(displayDate(now)))} under Behöver dig.` : ''}`
+        ? `${status.held} hållna, ${status.booked} bokade, ${missing} saknar tid före ${status.deadline}.${open ? ` ${open} förslag väntar i ärendet för vecka ${weekNumber(nextWeekStart(displayDate(now)))} under Att agera på.` : ''}`
         : 'Det finns inga utvecklingssamtal att planera just nu.',
       reason: 'Du frågade om utvecklingssamtalen',
       source: 'Kalendern',

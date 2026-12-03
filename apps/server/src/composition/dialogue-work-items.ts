@@ -16,7 +16,7 @@ import { removeCards } from './card-removal';
  * commit or roll back with the activity, because both stores share one physical database transaction.
  *
  * The card carries no activity text and no name in its title, summary, trigger or messages, since those are what the
- * assistant reads; the audit rows carry ids only. Its subject is the unit, so it shows under "Behöver dig" on the unit's
+ * assistant reads; the audit rows carry ids only. Its subject is the unit, so it shows under "Att agera på" on the unit's
  * page for its owner. An undated activity's card has no timer and says it has no date (D49). The card is `core` (the
  * `dialogue` connector) and stays with its owner when they change unit, as an action point's does (D96).
  */

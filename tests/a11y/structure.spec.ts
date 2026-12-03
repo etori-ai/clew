@@ -1,6 +1,7 @@
 import {
   SITE,
   answer,
+  bell,
   composer,
   desktop,
   expect,
@@ -9,11 +10,12 @@ import {
   hemLine,
   narrow,
   open,
-  openNav,
-  pagesNav,
+  openSearch,
+  palette,
   phone,
   reflowProblems,
   searchButton,
+  searchHit,
   test,
 } from './support';
 import type { Page } from '@playwright/test';
@@ -23,7 +25,7 @@ test.use({ viewport: desktop });
 
 test.describe('2.4.2 page titled', () => {
   const titles = [
-    ['/', `Hem · ${SITE}`],
+    ['/', `Start · ${SITE}`],
     ['/todo', `Att göra · ${SITE}`],
     ['/todo?tab=done', `Att göra · ${SITE}`],
     ['/calendar', `Vecka 45 · Kalender · ${SITE}`],
@@ -44,15 +46,15 @@ test.describe('2.4.2 page titled', () => {
 });
 
 test.describe('1.3.1 and 2.4.6 structure', () => {
-  // The shared header is every page's banner (D130): its heading row, named by the site, and under the band Clew's own
-  // pages, "Mina sidor". A page of that row has no trail of its own (D130 item 17 as amended 2026-11-21): the row marks
-  // it (`aria-current`), and its title and the document's say it again. Att göra adds its piles. The header's landmarks
-  // with a connector are header.spec.ts's.
+  // The shared header is every page's banner (D130): its heading row, named by the site, and on it the field "Sök eller
+  // fråga" (D167 item 3, which took away the row "Mina sidor" under the band). Nothing in the header marks the page that
+  // is open: every page but Start opens with its trail, "Du är här", Start and then the page, and its title and the
+  // document's say it again. Att göra adds its piles. The header's landmarks with a connector are header.spec.ts's.
   for (const [path, navigations] of [
-    ['/', [SITE, 'Mina sidor']],
-    ['/todo', [SITE, 'Mina sidor', 'Urval']],
-    ['/todo?tab=done', [SITE, 'Mina sidor', 'Urval']],
-    ['/calendar', [SITE, 'Mina sidor']],
+    ['/', [SITE]],
+    ['/todo', [SITE, 'Du är här', 'Urval']],
+    ['/todo?tab=done', [SITE, 'Du är här', 'Urval']],
+    ['/calendar', [SITE, 'Du är här']],
   ] as const)
     test(`${path} has one h1, one main, one banner, and every navigation landmark named`, async ({ page, api: _ }) => {
       await open(page, path);
@@ -63,41 +65,46 @@ test.describe('1.3.1 and 2.4.6 structure', () => {
       expect(
         await page.getByRole('navigation').evaluateAll(list => list.map(nav => nav.getAttribute('aria-label'))),
       ).toEqual(navigations);
-      await expect(pagesNav(page)).toHaveCount(1);
+      await expect(page.getByRole('navigation', { name: 'Mina sidor' })).toHaveCount(0);
       await expect(banner.getByRole('link', { name: SITE })).toHaveAttribute('href', '/');
-      // Where the person is (2.4.8): the row marks exactly one page, and the page's title is that page's name.
-      await expect(pagesNav(page).locator('[aria-current="page"]')).toHaveCount(1);
-      await expect(page.getByRole('main').getByRole('navigation', { name: 'Du är här' })).toHaveCount(0);
+      await expect(searchButton(page)).toBeVisible();
+      // Where the person is (2.4.8): no page is marked in the header; the trail in the page says it, Start first.
+      await expect(banner.locator('[aria-current="page"]')).toHaveCount(0);
+      const crumbs = page.getByRole('main').getByRole('navigation', { name: 'Du är här' });
+      if (path === '/') await expect(crumbs).toHaveCount(0);
+      else await expect(crumbs.getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
     });
 
-  test('Clew’s pages are one navigation landmark of places (D50, D130), in the drawer on a phone', async ({
+  test('Clew’s pages are found from the band’s field on every page, on a phone from its icon (D167 item 3)', async ({
     page,
     api: _,
   }) => {
     await open(page, '/');
-    const nav = pagesNav(page);
-    await expect(nav).toHaveCount(1);
-    // The places (D126 rule 7): Start, Att göra with how much needs the person, then Kalender; the piles and the areas
-    // are Att göra's tabs and filter, not pages here, and Start carries no word of its own (rule 8).
-    await expect(nav.getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
-    await expect(nav.getByRole('link', { name: /^Att göra/ })).toHaveAttribute('href', '/todo');
-    await expect(nav.getByRole('link', { name: /^Att göra/ })).toContainText('7');
-    await expect(nav.getByRole('link', { name: 'Kalender' })).toHaveAttribute('href', '/calendar');
-    // Without a tool an administrator placed there is no Verktyg (D40).
-    await expect(nav.getByRole('button', { name: 'Verktyg' })).toHaveCount(0);
-    // The conversations are one page away, on Samtal (D126 rule 7): none of them is a page of the row.
-    await expect(nav.getByRole('link', { name: 'Samtal', exact: true })).toHaveAttribute('href', '/conversations');
-    await expect(nav.getByRole('link', { name: 'Vem är på plats i dag?' })).toHaveCount(0);
-    for (const gone of ['Behöver dig', 'Jag föreslår', 'Till kännedom', 'Inte nu'])
-      await expect(nav.getByRole('link', { name: gone, exact: true })).toHaveCount(0);
-    await expect(nav.getByRole('button', { name: 'Områden' })).toHaveCount(0);
-    await nav.getByRole('link', { name: 'Start', exact: true }).click();
-    await expect(nav.locator('a[aria-current="page"]')).toHaveText('Start');
+    await expect(page.getByRole('navigation', { name: 'Mina sidor' })).toHaveCount(0);
+    await openSearch(page);
+    // The places (D126 rule 7): Start, Att göra, then Kalender; the piles and the areas are Att göra's tabs and filter,
+    // not places here, and Start carries no word of its own (rule 8).
+    const places = palette(page).getByRole('group', { name: 'Sidor', exact: true }).getByRole('option');
+    await expect(places.nth(0)).toHaveText('Start');
+    await expect(places.nth(1)).toContainText('Att göra');
+    await expect(places.nth(2)).toContainText('Kalender');
+    // Without a tool an administrator placed there is no Verktyg (D40), and the areas are found only by what is typed.
+    await expect(palette(page).getByRole('group', { name: 'Verktyg' })).toHaveCount(0);
+    await expect(palette(page).getByRole('group', { name: 'Områden' })).toHaveCount(0);
+    // The conversations are one page away, on Samtal (D126 rule 7): none of them is among the places.
+    await expect(searchHit(page, 'Samtal')).toBeVisible();
+    await expect(searchHit(page, 'Vem är på plats i dag?')).toHaveCount(0);
+    for (const gone of ['Att agera på', 'Jag föreslår', 'Till kännedom', 'Inte nu'])
+      await expect(searchHit(page, gone)).toHaveCount(0);
+    // The bell counts its own, the reminders that are due; Att göra's count stands on its card in Mina verktyg.
+    await expect(bell(page)).toHaveAccessibleName('Påminnelser: 0');
+    await searchHit(page, 'Start').click();
+    await expect(palette(page)).toBeHidden();
+    await expect(page).toHaveURL('/');
     await page.setViewportSize(phone);
-    await expect(pagesNav(page)).toHaveCount(0);
-    const drawer = await openNav(page);
-    await expect(drawer).toHaveCount(1);
-    await expect(drawer.getByRole('link', { name: 'Start', exact: true })).toBeVisible();
+    await expect(page.getByRole('banner').getByRole('combobox', { name: 'Sök eller fråga' })).toHaveCount(0);
+    await openSearch(page);
+    await expect(searchHit(page, 'Start')).toBeVisible();
   });
 
   test('Hem is one heading over the box and its blocks; a row has one link to its work item; Klart in Att göra is its rows', async ({
@@ -106,7 +113,7 @@ test.describe('1.3.1 and 2.4.6 structure', () => {
   }) => {
     await open(page, '/');
     await expect(heading(page, 1, 'God morgon, Testa')).toBeVisible();
-    await expect(heading(page, 2, 'Behöver dig')).toBeVisible();
+    await expect(heading(page, 2, 'Att agera på')).toBeVisible();
     // A row has one link to its work item's page, with Hem as the way back (D126 rule 1): "Öppna", named with the
     // row's title so no two links of the list are called the same (D130 item 13).
     const row = page.locator('#work-omtanke');
@@ -114,7 +121,7 @@ test.describe('1.3.1 and 2.4.6 structure', () => {
     await expect(link).toHaveAttribute('href', '/items/omtanke?from=%2F');
     await expect(link).toHaveAccessibleName('Öppna Omtankesamtal med Anna Lindqvist');
     await expect(link).toHaveText('Öppna');
-    const rows = page.getByRole('list', { name: 'Behöver dig' }).getByRole('listitem');
+    const rows = page.getByRole('list', { name: 'Att agera på' }).getByRole('listitem');
     for (let i = 0; i < (await rows.count()); i++) await expect(rows.nth(i).getByRole('link')).toHaveCount(1);
     // The title, the badge and the source stay in the row as text.
     await expect(row).toContainText('Omtankesamtal med Anna Lindqvist');
@@ -129,7 +136,7 @@ test.describe('1.3.1 and 2.4.6 structure', () => {
     await open(page, '/todo?tab=done');
     await expect(heading(page, 1, 'Att göra')).toBeVisible();
     // The queue is a table (board Att göra, the `table-inbox` template): its header row and the item done; the
-    // decision with a row in doubt waits on the person under Behöver dig.
+    // decision with a row in doubt waits on the person under Att agera på.
     await expect(page.getByRole('table', { name: 'Klart' }).getByRole('row')).toHaveCount(2);
   });
 
@@ -142,18 +149,18 @@ test.describe('1.3.1 and 2.4.6 structure', () => {
       expect(new Set(names).size).toBe(names.length);
     });
 
-  test('Hem is one heading over its line, and under the line Läget, then Behöver dig and I dag side by side, and no digest', async ({
+  test('Hem is one heading over its line, and under the line Läget, then Att agera på and I dag side by side, and no digest', async ({
     page,
     api: _,
   }) => {
     await open(page, '/');
     // One heading, the greeting (D126, board Hem), with the line to ask Clew under it; nothing sums the day up in a sentence.
-    await expect(page.getByText(/behöver dig i dag/)).toHaveCount(0);
+    await expect(page.getByText(/att agera på i dag/)).toHaveCount(0);
     const title = (await heading(page, 1, 'God morgon, Testa').boundingBox())!,
       box = (await hemLine(page).boundingBox())!;
     expect(box.y).toBeGreaterThan(title.y);
     // Under the line the two blocks side by side: the most urgent work items and the day.
-    const needs = page.getByRole('region', { name: 'Behöver dig' });
+    const needs = page.getByRole('region', { name: 'Att agera på' });
     await expect(needs.getByRole('listitem')).toHaveCount(4);
     await expect(needs.getByRole('link', { name: 'Visa alla' })).toHaveAttribute('href', '/todo');
     const today = page.getByRole('region', { name: 'I dag' });
@@ -229,29 +236,28 @@ test.describe('1.3.1 and 2.4.6 structure', () => {
     await expect(page.getByRole('article', { name: 'Assistenten', exact: true })).toContainText('saknar beställning');
   });
 
-  test('the rail searches conversations and cards and opens what is picked: from Hem the work item’s page', async ({
+  test('the band’s field searches conversations and work items and opens what is picked: from Start the work item’s page', async ({
     page,
     api: _,
   }) => {
     await open(page, '/');
-    await searchButton(page).click();
-    const search = page.getByRole('combobox', { name: 'Sök i samtal och ärenden' });
-    await search.fill('fakturor');
-    await page.getByRole('option', { name: /Attestera 3 fakturor/ }).click();
+    const dialog = await openSearch(page);
+    await dialog.getByRole('combobox').fill('fakturor');
+    await expect(dialog.getByRole('group', { name: 'Ärenden', exact: true })).toBeVisible();
+    await searchHit(page, 'Attestera 3 fakturor, 48 200 kr').click();
     // The item's own page, with the page the person was on as the way back (D126 rule 1).
     await expect(page).toHaveURL('/items/fakturor?from=%2F');
     await expect(page.getByRole('heading', { level: 1, name: /^Attestera 3 fakturor/ })).toBeVisible();
   });
 
-  test('a card picked in the rail’s search leads to its page from any page, with that page as the way back (D126 rule 1)', async ({
+  test('a work item picked in the band’s search leads to its page from any page, with that page as the way back (D126 rule 1)', async ({
     page,
     api: _,
   }) => {
     await open(page, '/calendar');
-    await searchButton(page).click();
-    const search = page.getByRole('combobox', { name: 'Sök i samtal och ärenden' });
-    await search.fill('fakturor');
-    await page.getByRole('option', { name: /Attestera 3 fakturor/ }).click();
+    const dialog = await openSearch(page);
+    await dialog.getByRole('combobox').fill('fakturor');
+    await searchHit(page, 'Attestera 3 fakturor, 48 200 kr').click();
     await expect(page).toHaveURL('/items/fakturor?from=%2Fcalendar');
     await expect(page.getByRole('heading', { level: 1, name: /^Attestera 3 fakturor/ })).toBeVisible();
     await expect(page.getByRole('dialog', { name: 'Ärende' })).toHaveCount(0);
@@ -325,10 +331,10 @@ test.describe('D26 questions answered from documents', () => {
     // No suggested follow-up questions are drawn under an answer (D126 rule 8), though the answer carries some.
     await expect(page.getByRole('group', { name: 'Följdfrågor' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Och om hen slagit i huvudet?' })).toHaveCount(0);
-    // "Lägg under Behöver dig" proposes; the answer executes nothing. What happened is said in the transcript.
-    await bubble.getByRole('button', { name: 'Lägg under Behöver dig' }).click();
+    // "Lägg under Att agera på" proposes; the answer executes nothing. What happened is said in the transcript.
+    await bubble.getByRole('button', { name: 'Lägg under Att agera på' }).click();
     await expect(
-      page.getByText(/^Klart\. Ärendet "Ny rutin för läkemedelshantering" ligger under Behöver dig/),
+      page.getByText(/^Klart\. Ärendet "Ny rutin för läkemedelshantering" ligger under Att agera på/),
     ).toBeVisible();
   });
   test('the sources view numbers its rows, names owner and review date, warns about a stale one and says which source did not answer', async ({
@@ -351,10 +357,11 @@ test.describe('D26 questions answered from documents', () => {
       '_blank',
     );
     // A passage goes into a conversation only beside a conversation's own box (D112 item 7); the page's way to the
-    // assistant is the corner's "Fråga AI" (D138 item 1).
+    // assistant is the door at the end of its title's line, "Fråga om sidan" (D167 item 5).
     await expect(rows.nth(0).getByRole('button', { name: 'Lägg till i samtalet' })).toHaveCount(0);
     await expect(panel.getByRole('button', { name: 'Fråga assistenten' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Fråga AI', exact: true })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Fråga om sidan', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Fråga AI', exact: true })).toHaveCount(0);
     await expect(rows.nth(2)).toContainText('2 år sedan');
     await expect(rows.nth(2).getByRole('link', { name: 'Öppna' })).toHaveCount(0);
     await expect(panel.getByText(/^SharePoint svarade inte\./)).toBeVisible();
@@ -453,7 +460,7 @@ test.describe('D54 Läget: the areas’ figures from their connectors, on Hem (D
     // The sentence ("Inget nytt sedan i går.") and the area without a figure are not tiles on Hem; the unit's page has them.
     const tiles = region.locator(TILES);
     expect(await tiles.evaluateAll(list => list.map(el => el.getAttribute('aria-label')))).toEqual([
-      'Öppna tillbud 3, Behöver dig',
+      'Öppna tillbud 3, Att agera på',
       'Sjukfrånvaro 4,2 %, Bevaka',
       'Utvecklingssamtal hållna 1 av 4',
       'Förbrukat av ramen 98 %, Lugnt',
@@ -471,7 +478,7 @@ test.describe('D54 Läget: the areas’ figures from their connectors, on Hem (D
     await expect(region.getByRole('progressbar')).toHaveCount(0);
     // A figure with no tone says no status.
     const samtal = region.locator('.astryx-clickable-card').filter({ hasText: 'Utvecklingssamtal hållna' });
-    await expect(samtal.getByText(/Lugnt|Bevaka|Behöver dig/)).toHaveCount(0);
+    await expect(samtal.getByText(/Lugnt|Bevaka|Att agera på/)).toHaveCount(0);
     await expectNoAxeViolations(page);
     // The whole tile opens its figure's page, without the model: a click on its text follows the link.
     await card.getByText('4,2 %', { exact: true }).click();

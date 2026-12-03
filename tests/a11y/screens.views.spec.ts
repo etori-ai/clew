@@ -1,11 +1,11 @@
-import { composer, desktop, open, phone, test, toolRow } from './support';
+import { composer, desktop, goTo, open, openSearch, phone, test } from './support';
 import { menuRows } from './phonebook';
 
 /**
  * Not a test: screenshots of the phone book's declared views (D38): a table and a list on their pages, one record beside
- * the page it was opened from, the search's hits on their page (D116), a view under an answer, and a tool's page in the
- * rail (D42), for the comparison a canvas row will need. Run on demand with `CLEW_SCREENS=1 … playwright test -c
- * tests/a11y screens.views`; the images land in test-results/screens/.
+ * the page it was opened from, the search's hits on their page (D116), a view under an answer, and a tool's page reached
+ * from the band's palette (D42, D167 item 3), for the comparison a canvas row will need. Run on demand with
+ * `CLEW_SCREENS=1 … playwright test -c tests/a11y screens.views`; the images land in test-results/screens/.
  */
 const out = (name: string) => `test-results/screens/${name}.png`;
 const title = (text: string) => encodeURIComponent(text);
@@ -42,12 +42,14 @@ test.describe('screens', () => {
       await page.screenshot({ path: out(`${name}-375`) });
     });
   }
-  test('verktyg in the menu, and a tool as a page (D42)', async ({ page, api }) => {
+  test('verktyg in the palette, and a tool as a page (D42)', async ({ page, api }) => {
     api.menu = menuRows;
     await page.setViewportSize(desktop);
     await open(page, '/');
+    await openSearch(page);
     await page.screenshot({ path: out('menu-verktyg-1280') });
-    await (await toolRow(page, 'Telefonbok')).click();
+    await page.keyboard.press('Escape');
+    await goTo(page, 'Telefonbok');
     await page.getByRole('heading', { level: 1, name: 'Telefonbok' }).waitFor();
     await page.getByRole('list', { name: 'Telefonboken' }).waitFor();
     await page.screenshot({ path: out('tool-page-1280') });
@@ -58,7 +60,7 @@ test.describe('screens', () => {
     await page.getByRole('dialog', { name: 'Kontaktkort' }).getByText('Rum').waitFor();
     await page.screenshot({ path: out('tool-page-card-1440') });
     await page.keyboard.press('Escape');
-    await (await toolRow(page, 'Mitt team')).click();
+    await goTo(page, 'Mitt team');
     await page.getByRole('heading', { level: 1, name: 'Mitt team' }).waitFor();
     await page.screenshot({ path: out('tool-page-list-1440') });
     await page.setViewportSize(phone);

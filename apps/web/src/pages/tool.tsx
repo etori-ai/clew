@@ -333,6 +333,9 @@ export function ToolPage({ user, admin = false }: { user: SessionUser; admin?: b
             }),
         }}
         label={title || 'Vyn'}
+        // The view draws its own title line, with the way back where it was opened from somewhere; opened from nowhere,
+        // the frame's trail stands over it, named by the read's title (D167 item 3).
+        crumb={back ? undefined : title || undefined}
       >
         <VStack gap={4}>
           {missing ? (

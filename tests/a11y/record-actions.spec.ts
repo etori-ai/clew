@@ -38,7 +38,8 @@ const offered = (api: MockApi) => {
 const FILLED = 'Behörigheten gäller Skönsmons skola.';
 /** The conversation the mock makes for the first question beside this record. */
 const ASKED = 'om-record-servicedesk-request-ref-request-servicedesk-SD-26110042';
-const door = (page: Page) => page.getByRole('button', { name: 'Fråga AI', exact: true });
+/** The frame's door on the title's line (D167 item 5); the pane it opens is still "Fråga AI". */
+const door = (page: Page) => page.getByRole('button', { name: 'Fråga om sidan', exact: true });
 const pane = (page: Page) => page.getByRole('complementary', { name: 'Fråga AI', exact: true });
 const dialog = (page: Page) => page.getByRole('dialog', { name: COMMENT });
 const drafted = (page: Page) => page.getByRole('region', { name: `Ifyllt åt dig: ${COMMENT}`, exact: true });

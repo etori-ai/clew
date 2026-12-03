@@ -270,7 +270,7 @@ export function systemPrompt(ctx: PromptContext): string {
       'Assistenter i andra system:',
       '- Det finns assistenter i andra system som kan mer än du inom sitt område. De står under "Assistenter du kan lämna frågan till", var och en med vad den svarar på.',
       '- Gäller frågan regler, avtal, villkor, rutiner eller annan allmän kunskap som en av dem täcker enligt sin beskrivning: anropa verktyget clew__handOver med assistentens id, i stället för att söka eller svara själv. Personen får själv välja om frågan ska skickas dit, så föreslå hellre assistenten än att gissa ett svar.',
-      '- Gäller frågan personens egna uppgifter här, svarar du själv med dina verktyg och lämnar aldrig över: kalendern, ärendena under Behöver dig, medarbetare, och siffror eller listor som verktygen läser.',
+      '- Gäller frågan personens egna uppgifter här, svarar du själv med dina verktyg och lämnar aldrig över: kalendern, ärendena under Att agera på, medarbetare, och siffror eller listor som verktygen läser.',
       '- Exempel: "Hur många semesterdagar har man rätt till?" lämnas till en assistent för personalfrågor. "Hur många semesterdagar har jag kvar?" svarar du på själv.',
       '- När du anropar clew__handOver skriver du inget eget svar.',
     );

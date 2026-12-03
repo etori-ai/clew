@@ -53,7 +53,7 @@ test.describe('the panes beside the queue and the conversation', () => {
     await expectNoAxeViolations(page);
     const back = page
       .getByRole('main')
-      .getByRole('link', { name: new RegExp(`Hem|${SITE}`) })
+      .getByRole('link', { name: new RegExp(`Start|${SITE}`) })
       .first();
     await expect(back).toHaveAttribute('href', '/');
     await back.focus();
@@ -201,13 +201,10 @@ test.describe('the panes beside the queue and the conversation', () => {
     await expect(page.getByRole('complementary')).toHaveCount(0);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     const main = page.getByRole('main');
-    // The directory is a tool in the menu: its page carries the tool's name and the menu's button is named by it.
+    // The directory is a tool in the menu: its page carries the tool's name, and nothing in the header marks it (D167
+    // item 3).
     await expect(main.locator('h1:not([aria-level]), [aria-level="1"]')).toHaveText('Telefonbok');
-    await expect(
-      page
-        .getByRole('navigation', { name: 'Mina sidor', exact: true })
-        .getByRole('button', { name: 'Telefonbok', exact: true }),
-    ).toBeVisible();
+    await expect(page.getByRole('banner').locator('[aria-current="page"]')).toHaveCount(0);
     await expect(main.getByRole('searchbox')).toHaveValue('lärare');
     await expect(main.getByRole('table')).toBeVisible();
     await expect(main.getByRole('link', { name: 'Samtalet' })).toHaveAttribute('href', conversation);
@@ -350,7 +347,7 @@ test.describe('a card row that names a person', () => {
     await expect(card.getByRole('checkbox', { name: /Erik Sandström/ })).toBeChecked();
   });
 
-  test('under Behöver dig the line names whom the item is about from the directory, never the row’s label, and keeps the reason; the filter finds the row by that name', async ({
+  test('under Att agera på the line names whom the item is about from the directory, never the row’s label, and keeps the reason; the filter finds the row by that name', async ({
     page,
     api,
   }) => {
@@ -426,7 +423,7 @@ test.describe('a card row that names a person', () => {
     await expect.poll(() => announcements(page)).toContainEqual('1 ärende');
     expect(await announcements(page)).not.toContainEqual('0 ärenden');
     const rows = page
-      .getByRole('table', { name: 'Behöver dig' })
+      .getByRole('table', { name: 'Att agera på' })
       .getByRole('row')
       .filter({ has: page.getByRole('link') });
     await expect(rows).toHaveCount(1);
@@ -456,7 +453,7 @@ test.describe('a card row that names a person', () => {
     // A phone at 320 px: the same line under the row's link, in full, and nothing cut or scrolled sideways (1.4.10).
     await page.setViewportSize(narrow);
     await open(page, '/todo');
-    const list = page.getByRole('main').getByRole('list', { name: 'Behöver dig', exact: true });
+    const list = page.getByRole('main').getByRole('list', { name: 'Att agera på', exact: true });
     await expect(list.locator('#work-ledighet')).toContainText('Johan Byström · Ansökan kom 3 november kl. 14:20');
     expect(await reflowProblems(page)).toEqual([]);
   });

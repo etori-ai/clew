@@ -7,7 +7,7 @@ import { publishedDay } from './news';
 
 /**
  * The work item Hem lifts as its callout: of what needs the person, in Att göra's order, the first that asks for a read
- * receipt, so with several the most urgent one is lifted and the rest stay rows under "Behöver dig".
+ * receipt, so with several the most urgent one is lifted and the rest stay rows under "Att agera på".
  */
 export const focusOf = (needsYou: readonly Thread[]): Thread | undefined => needsYou.find(t => !!receiptAction(t));
 

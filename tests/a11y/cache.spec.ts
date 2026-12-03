@@ -1,4 +1,4 @@
-import { expect, heading, open, test } from './support';
+import { expect, goTo, heading, open, test } from './support';
 
 /**
  * D33: one query cache per session. A read survives a client-side route change, every card on a page shares one read,
@@ -18,16 +18,14 @@ test.describe('D33 the browser cache', () => {
     expect(count('/api/areas')).toBe(1);
     // Hem draws no card since D112, so no picker reads its times there (D29).
     expect(count('/api/snooze/presets')).toBe(0);
-    await page
-      .getByRole('navigation', { name: 'Mina sidor', exact: true })
-      .getByRole('link', { name: 'Kalender', exact: true })
-      .click();
+    // In the app, as the band's palette goes to a page: the route changes and the document stays.
+    await goTo(page, 'Kalender');
     await expect(heading(page, 1, 'Vecka')).toBeVisible();
     await page.waitForLoadState('networkidle');
     expect(count('/api/threads')).toBe(1);
     expect(count('/api/areas')).toBe(1);
     await page.goBack();
-    await expect(heading(page, 2, 'Behöver dig')).toBeVisible();
+    await expect(heading(page, 2, 'Att agera på')).toBeVisible();
     await page.waitForLoadState('networkidle');
     expect(count('/api/threads')).toBe(1);
   });

@@ -326,7 +326,8 @@ function ProposalFacts({ item, thread }: { item: AgendaItem; thread: Thread | nu
   return (
     <VStack gap={4}>
       <HStack gap={2} wrap="wrap">
-        <Badge variant={p.status === 'proposed' ? 'info' : 'neutral'} label={proposalStatus[p.status] ?? 'Förslag'} />
+        {/* A proposal the assistant made and nobody has booked is the assistant's purple (D167 item 2). */}
+        <Badge variant={p.status === 'proposed' ? 'ai' : 'neutral'} label={proposalStatus[p.status] ?? 'Förslag'} />
         {deadline && <Badge variant="warning" label={`Senast ${shortDayLabel(deadline)}`} />}
       </HStack>
       <MetadataList columns="single">
@@ -1202,6 +1203,8 @@ export function CalendarPage({ user, admin = false }: { user: SessionUser; admin
           prepared: p => <PreparedRow prepared={p} action={preparedAction(p, rangeAsked)} />,
         }}
         title={head.title}
+        // The title is the week; the trail names the page (D167 item 3).
+        crumb="Kalender"
         titleId={TITLE_ID}
         status={head.status}
         meta={head.meta}

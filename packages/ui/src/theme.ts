@@ -93,7 +93,7 @@ const clewBaseTheme = defineTheme({
     '--color-border-red': ['#fca5a5', red.dark[40]],
     '--color-background-green': ['#f6fbf8', green.dark[15]],
     '--color-border-green': ['#bfe5cf', green.dark[40]],
-    // The red badge ("i dag", "Påminnelse", "behöver dig"): Neutral's dark error is a salmon as light as its info blue
+    // The red badge ("i dag", "Påminnelse", "att agera på"): Neutral's dark error is a salmon as light as its info blue
     // (relative luminance 0.34 both), so the two differed by hue alone. Step 50 of its dark red with white text, as the
     // light appearance has, is darker than info and warning (0.17 against 0.34 and 0.66), keeps 4.8:1 for the badge's
     // words and at least 3.1:1 as a mark on the dark grounds (D63 item 15, amended 2026-11-07). The light half repeats
@@ -126,6 +126,8 @@ const clewBaseTheme = defineTheme({
             'segmented-control-item': { base: { minHeight: '44px' } },
             item: { base: { minHeight: '44px' } },
             'collapsible-trigger': { base: { minHeight: '44px' } },
+            // A row of the band's palette with one line of words ("Start", D167 item 3).
+            'command-palette-item': { base: { minHeight: '44px' } },
           },
         },
       },
@@ -183,6 +185,14 @@ const clewBaseTheme = defineTheme({
         backgroundColor: 'var(--color-background-blue)',
         color: 'var(--color-text-blue)',
         boxShadow: 'inset 0 0 0 1px var(--color-border-blue)',
+      },
+      // What the assistant made, as a status (Kalender's "Förslag, inte bokat", D167 item 2): the assistant's light
+      // purple and never filled, its words held to 4.5:1 on that ground by the theme file, with the thin purple edge
+      // the assistant's other marks have.
+      'variant:ai': {
+        backgroundColor: 'var(--color-background-purple)',
+        color: 'var(--color-text-purple)',
+        boxShadow: 'inset 0 0 0 1px var(--color-border-purple)',
       },
     },
     card: {
@@ -465,6 +475,19 @@ export function createHeaderBandTheme(branding: Branding): ClewTheme {
     components: {
       popover: { base: asPage },
       'bottom-sheet': { base: asPage },
+      // The band's one field, "Sök eller fråga" (D167 item 3, the web app's `search.tsx`): Astryx's
+      // `CommandPaletteInput` standing alone, which inside its palette has no edge of its own. On the band it is drawn
+      // as a field on the page's own surface: the page's words, icons and focus ring (`asPage`), the card's ground and
+      // the page's emphasized edge, a pill as the assistant's controls are. The palette it opens is drawn outside the
+      // band and keeps Astryx's own input.
+      'command-palette-input': {
+        base: {
+          ...asPage,
+          backgroundColor: 'var(--color-background-card)',
+          border: 'var(--border-width) solid var(--color-border-emphasized)',
+          borderRadius: 'var(--radius-full)',
+        },
+      },
       'top-nav-item': {
         base: { color: quiet, fontWeight: 'var(--font-weight-normal)' },
         selected: {

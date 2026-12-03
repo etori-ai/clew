@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import type { MenuEntry, Thread } from '@clew/contracts';
 import {
   SITE,
@@ -5,28 +6,31 @@ import {
   desktop,
   expect,
   expectNoAxeViolations,
+  goTo,
   narrow,
   open,
-  openNav,
-  openTools,
-  pagesNav,
+  openSearch,
+  palette,
   phone,
   reflowProblems,
   searchButton,
+  searchHit,
   test,
+  trail,
 } from './support';
 import { menuRow, menuRows } from './phonebook';
 
 /**
- * Clew's pages and its tools (D130, D126 rule 7): under the shared header's band the row "Mina sidor" holds Start,
- * Att göra, Kalender, for a manager Personal and Läget, and Samtal; at the row's end "Verktyg" is a menu with the views
- * an administrator chose as tools (D40, D112 item 1), the first four, then "Alla verktyg", the page of every tool. A
- * tool leads to its own page (D42), as Kalender does; the page itself and Alla verktyg are tested in `tools.spec.ts`,
- * the row's order and its keyboard in `shell.spec.ts`. The test person is a manager; `staff.spec.ts` owns Personal.
- * While a tool's page is open the menu's button is named by that tool, so the row still says where the person is. On a
- * phone the header's "Meny" lists every page, the tools among them.
- * The phone book's rows are named by its real manifest; they are in the menu only where a test puts them, as they are in
- * the product only where an administrator chose them.
+ * Clew's pages and its tools in the band's palette (D167 item 3, D126 rule 7): since the row "Mina sidor" under the
+ * band and its "Verktyg" menu went, the field "Sök eller fråga" opens a palette that lists, before anything is typed,
+ * Clew's pages under "Sidor" (Start, Att göra, Kalender, for a manager Personal and Läget, Organisation and Samtal), and
+ * under "Verktyg" the views an administrator chose as tools (D40, D112 item 1), those moved to the row first (D152),
+ * then "Alla verktyg", the page of every tool. A tool leads to its own page (D42), as Kalender does, and the page opens
+ * with its trail, Start and then the page, which says where the person is now that nothing in the header marks it. The
+ * page itself and Alla verktyg are tested in `tools.spec.ts`, the field and the rest of its palette in `search.spec.ts`.
+ * The test person is a manager; `staff.spec.ts` owns Personal. On a phone the search's icon opens the same palette.
+ * The phone book's rows are named by its real manifest; they are among the tools only where a test puts them, as they
+ * are in the product only where an administrator chose them.
  */
 const tool = (label: string, n: number): MenuEntry => ({
   connector: 'verktyg-' + n,
@@ -36,170 +40,155 @@ const tool = (label: string, n: number): MenuEntry => ({
   label,
   icon: (['book', 'document', 'chart', 'people', 'clock', 'link', 'search'] as const)[n % 7]!,
 });
+/** A group of the open palette by its heading: "Sidor", "Verktyg", "Administration", "Assistenten" and the rest. */
+const group = (page: Page, name: string) => palette(page).getByRole('group', { name, exact: true });
+/** The rows of a group of the open palette. A row says what it is under its name, so a row is matched by how it begins. */
+const rows = (page: Page, name: string) => group(page, name).getByRole('option');
+/** Clew's pages for the suite's manager, in the order the row under the header drew them. */
+const PAGES = [/^Start/, /^Att göra/, /^Kalender/, /^Personal/, /^Läget/, /^Organisation/, /^Samtal/];
 
-test.describe('Verktyg in the menu', () => {
+test.describe('Verktyg in the palette', () => {
   test.use({ viewport: desktop });
 
   // The suite's person is a manager, so Personal (D94) stands among the pages, after the calendar.
-  test("the menu is named and holds the chosen views of a connector in alphabetical order, after Clew's pages, and has no axe violations", async ({
+  test("the palette lists the chosen views of a connector in alphabetical order under Verktyg, after Clew's pages, then Alla verktyg, and has no axe violations", async ({
     page,
     api,
   }) => {
     api.menu = menuRows;
     await open(page, '/');
-    const nav = pagesNav(page);
-    const button = nav.getByRole('button', { name: 'Verktyg', exact: true });
-    await expect(button).toHaveAttribute('aria-haspopup', 'menu');
-    await expect(button).toHaveAttribute('aria-expanded', 'false');
-    await expect(nav.getByRole('link', { name: 'Personal' })).toHaveAttribute('href', '/staff');
-    // The tools are not links of the row: the menu holds them.
-    await expect(nav.getByRole('link', { name: 'Telefonbok' })).toHaveCount(0);
-    // After Clew's pages, at the end of their row.
-    expect((await button.boundingBox())!.x).toBeGreaterThan(
-      (await nav.getByRole('link', { name: 'Samtal', exact: true }).boundingBox())!.x,
-    );
-    await button.focus();
-    await page.keyboard.press('Enter');
-    const menu = page.getByRole('menu');
-    await expect(menu.getByRole('menuitem')).toHaveText(['Mitt team', 'Telefonbok', 'Alla verktyg']);
-    await expect(menu.getByRole('menuitem', { name: 'Mitt team' })).toHaveAttribute('href', '/tools/phonebook.team');
-    await expect(menu.getByRole('menuitem', { name: 'Telefonbok' })).toHaveAttribute(
-      'href',
-      '/tools/phonebook.directory',
-    );
+    const dialog = await openSearch(page);
+    // Two groups before anything is typed: Clew's pages, then the tools.
+    expect(await dialog.getByRole('group').evaluateAll(list => list.map(g => g.getAttribute('aria-label')))).toEqual([
+      'Sidor',
+      'Verktyg',
+    ]);
+    await expect(rows(page, 'Sidor')).toHaveText(PAGES);
+    await expect(rows(page, 'Verktyg')).toHaveText([/^Mitt team/, /^Telefonbok/, /^Alla verktyg/]);
+    // The tools are not among Clew's pages.
+    await expect(rows(page, 'Sidor').filter({ hasText: 'Telefonbok' })).toHaveCount(0);
     await expectNoAxeViolations(page);
-    // Esc closes the menu and gives the focus back to its button (2.4.3).
+    // Esc closes the palette and gives the focus back to the field that opened it (2.4.3).
     await page.keyboard.press('Escape');
-    await expect(menu).toBeHidden();
-    await expect(button).toBeFocused();
+    await expect(dialog).toBeHidden();
+    await expect(searchButton(page)).toBeFocused();
   });
 
-  test('the row holds the built-in pages and shows Verktyg only when there are tools', async ({ page, api: _ }) => {
+  test('the palette lists the built-in pages under Sidor and has no Verktyg when there are no tools', async ({
+    page,
+    api: _,
+  }) => {
     await open(page, '/');
-    const nav = pagesNav(page);
-    await expect(nav.getByRole('button', { name: 'Verktyg', exact: true })).toHaveCount(0);
-    await expect(nav.getByRole('link')).toHaveText([
-      /^Start$/,
-      /^Att göra/,
-      'Kalender',
-      'Personal',
-      'Läget',
-      'Organisation',
-      'Samtal',
-    ]);
-    await expect(nav.getByRole('link', { name: 'Personal' })).toHaveAttribute('href', '/staff');
-    // Läget is the unit the manager follows up, or the list of them when there are several or none is known.
-    await expect(nav.getByRole('link', { name: 'Läget' })).toHaveAttribute('href', '/units');
-    await expect(nav.getByRole('link', { name: 'Samtal', exact: true })).toHaveAttribute('href', '/conversations');
+    await openSearch(page);
+    await expect(rows(page, 'Sidor')).toHaveText(PAGES);
+    await expect(group(page, 'Verktyg')).toHaveCount(0);
     // Kompetens, Introduktion och avslut and Dialogstöd are tabs of Personal (D126), no pages of their own.
     for (const gone of ['Kompetens', 'Introduktion och avslut', 'Dialogstöd'])
-      await expect(nav.getByRole('link', { name: gone, exact: true })).toHaveCount(0);
+      await expect(searchHit(page, gone)).toHaveCount(0);
     await expectNoAxeViolations(page);
+    // Läget is the unit the manager follows up, or the list of them when there are several or none is known.
+    await searchHit(page, 'Läget').click();
+    await expect(page).toHaveURL('/units');
+    await goTo(page, 'Personal');
+    await expect(page).toHaveURL('/staff');
+    await goTo(page, 'Samtal');
+    await expect(page).toHaveURL('/conversations');
   });
 
   test('an employee has no Personal and no Läget', async ({ page, api }) => {
     api.employee = true;
     await open(page, '/');
-    const nav = pagesNav(page);
-    await expect(nav.getByRole('link', { name: 'Start', exact: true })).toBeVisible();
-    await expect(nav.getByRole('link', { name: 'Personal', exact: true })).toHaveCount(0);
-    await expect(nav.getByRole('link', { name: 'Läget', exact: true })).toHaveCount(0);
+    await openSearch(page);
+    await expect(searchHit(page, 'Start')).toBeVisible();
+    await expect(searchHit(page, 'Personal')).toHaveCount(0);
+    await expect(searchHit(page, 'Läget')).toHaveCount(0);
   });
 
-  test('the menu opens the tool as a page by keyboard, not in a panel, and its button is named by the open tool', async ({
+  test('the palette opens the tool as a page by keyboard, not in a panel, and the page opens with its trail', async ({
     page,
     api,
   }) => {
     api.menu = [menuRow];
     await open(page, '/');
-    const nav = pagesNav(page);
-    await nav.getByRole('button', { name: 'Verktyg', exact: true }).focus();
+    await searchButton(page).focus();
     await page.keyboard.press('Enter');
-    const row = page.getByRole('menu').getByRole('menuitem', { name: 'Telefonbok' });
-    await row.focus();
+    const dialog = palette(page);
+    await expect(dialog.getByRole('combobox')).toBeFocused();
+    await page.keyboard.type('Telefonbok');
+    // What is typed is asked first: the arrow goes down to the tool.
+    await page.keyboard.press('ArrowDown');
+    await expect(dialog.getByRole('combobox')).toHaveAttribute(
+      'aria-activedescendant',
+      (await searchHit(page, 'Telefonbok').getAttribute('id'))!,
+    );
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/tools\/phonebook\.directory$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Telefonbok' })).toBeVisible();
     await expect(page.getByRole('searchbox', { name: 'Sök i telefonboken' })).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page).toHaveTitle(`Telefonbok · ${SITE}`);
-    // No page of the row is the open one; the menu's button says which tool is.
-    await expect(nav.locator('a[aria-current="page"]')).toHaveCount(0);
-    await expect(nav.getByRole('button', { name: 'Telefonbok', exact: true })).toBeVisible();
+    // Nothing in the header marks the open page; the trail says where the person is (2.4.8, D167 item 3).
+    await expect(page.getByRole('banner').locator('[aria-current="page"]')).toHaveCount(0);
+    await expect(trail(page).getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
+    await expect(trail(page)).toContainText('Telefonbok');
     await expectNoAxeViolations(page);
-    // Kalender is a page of the row: one place is said to be open at a time.
-    await nav.getByRole('link', { name: 'Kalender' }).click();
-    await expect(nav.locator('a[aria-current="page"]')).toHaveText('Kalender');
-    await expect(nav.getByRole('button', { name: 'Verktyg', exact: true })).toBeVisible();
+    // Kalender is a page too: its trail names the page that is open, and no other.
+    await goTo(page, 'Kalender');
+    await expect(page).toHaveURL('/calendar');
+    await expect(trail(page).getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
+    await expect(trail(page)).not.toContainText('Telefonbok');
   });
 
-  test('a view the administrator moved to the row is a page of the row: a link after Samtal, marked while it is open, and not in the menu (D152)', async ({
+  test('a view the administrator moved to the row stands first among the tools, and nothing in the header marks its page (D152)', async ({
     page,
     api,
   }) => {
     api.menu = menuRows.map(r => (r.capability === 'phonebook.directory' ? { ...r, row: true as const } : r));
     await open(page, '/');
-    const nav = pagesNav(page);
-    const link = nav.getByRole('link', { name: 'Telefonbok', exact: true });
-    await expect(link).toHaveAttribute('href', '/tools/phonebook.directory');
-    expect((await link.boundingBox())!.x).toBeGreaterThan(
-      (await nav.getByRole('link', { name: 'Samtal', exact: true }).boundingBox())!.x,
-    );
-    // The menu keeps the tools that were not moved.
-    const menu = await openTools(page);
-    await expect(menu.getByRole('menuitem')).toHaveText(['Mitt team', 'Alla verktyg']);
-    await page.keyboard.press('Escape');
-    await link.focus();
-    await page.keyboard.press('Enter');
+    await openSearch(page);
+    // Moved to the row, it comes before the tools that were not moved, and Alla verktyg ends the group.
+    await expect(rows(page, 'Verktyg')).toHaveText([/^Telefonbok/, /^Mitt team/, /^Alla verktyg/]);
+    await searchHit(page, 'Telefonbok').click();
     await expect(page).toHaveURL(/\/tools\/phonebook\.directory$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Telefonbok' })).toBeVisible();
-    // The row marks it, as it marks one of Clew's own pages, and the menu's button keeps its own name.
-    await expect(nav.locator('a[aria-current="page"]')).toHaveText('Telefonbok');
-    await expect(nav.getByRole('button', { name: 'Verktyg', exact: true })).toBeVisible();
-    // The row right above says where the person is, so the page opens with no trail (D130 item 17).
-    await expect(page.getByRole('navigation', { name: 'Du är här' })).toHaveCount(0);
+    // There is no row left to mark it: the header has no page of its own said to be open.
+    await expect(page.getByRole('navigation', { name: 'Mina sidor' })).toHaveCount(0);
+    await expect(page.getByRole('banner').locator('[aria-current="page"]')).toHaveCount(0);
     await expectNoAxeViolations(page);
   });
-  test('on a phone a view of the row is a row of "Meny" among the pages, with no sideways scrolling', async ({
+  test('on a phone a view of the row stands first among the tools of the same palette, with no sideways scrolling', async ({
     page,
     api,
   }) => {
     api.menu = menuRows.map(r => (r.capability === 'phonebook.directory' ? { ...r, row: true as const } : r));
     await page.setViewportSize(narrow);
     await open(page, '/');
-    const drawer = await openNav(page);
-    await expect(drawer.getByRole('link', { name: 'Telefonbok', exact: true })).toHaveAttribute(
-      'href',
-      '/tools/phonebook.directory',
-    );
-    await expect(drawer.getByRole('link', { name: 'Mitt team', exact: true })).toBeVisible();
+    await openSearch(page);
+    await expect(rows(page, 'Verktyg')).toHaveText([/^Telefonbok/, /^Mitt team/, /^Alla verktyg/]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     await expectNoAxeViolations(page);
+    await searchHit(page, 'Telefonbok').click();
+    await expect(page).toHaveURL(/\/tools\/phonebook\.directory$/);
   });
-  test("from the calendar the menu leads to the tool's page too", async ({ page, api }) => {
+  test("from the calendar the palette leads to the tool's page too", async ({ page, api }) => {
     api.menu = [menuRow];
     await open(page, '/calendar');
-    await (await openTools(page)).getByRole('menuitem', { name: 'Telefonbok' }).click();
+    await goTo(page, 'Telefonbok');
     await expect(page.getByRole('heading', { level: 1, name: 'Telefonbok' })).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
-  test('the search finds a tool by its name and opens its page', async ({ page, api }) => {
+  test('the search finds a tool by a part of its name and opens its page', async ({ page, api }) => {
     api.menu = [menuRow];
     await open(page, '/');
-    // Sök stands on the band and opens Astryx's command palette over the page.
-    await searchButton(page).click();
-    const search = page
-      .getByRole('dialog', { name: 'Sök i samtal och ärenden' })
-      .getByRole('combobox', { name: 'Sök i samtal och ärenden' });
-    await expect(search).toBeFocused();
-    await search.fill('telefon');
-    await page.getByRole('option', { name: /Telefonbok/ }).click();
+    const dialog = await openSearch(page);
+    await dialog.getByRole('combobox').fill('telefon');
+    await searchHit(page, 'Telefonbok').click();
     await expect(page).toHaveURL(/\/tools\/phonebook\.directory$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Telefonbok' })).toBeVisible();
   });
 
-  test('more than four tools: four show, and Alla verktyg leads to the page of every tool, named by the menu’s button while it is open, as the tool opened from it is', async ({
+  test('with more than four tools every one is listed, then Alla verktyg, which leads by keyboard to the page of every tool, opened with its trail', async ({
     page,
     api,
   }) => {
@@ -207,18 +196,28 @@ test.describe('Verktyg in the menu', () => {
       a.label.localeCompare(b.label, 'sv'),
     );
     await open(page, '/');
-    const nav = pagesNav(page);
-    const menu = await openTools(page);
-    await expect(menu.getByRole('menuitem')).toHaveText(['Avtal', 'Blanketter', 'Diarium', 'Fordon', 'Alla verktyg']);
-    const all = menu.getByRole('menuitem', { name: 'Alla verktyg' });
-    await expect(all).toHaveAttribute('href', '/tools');
-    await all.focus();
+    const dialog = await openSearch(page);
+    await expect(rows(page, 'Verktyg')).toHaveText([
+      /^Avtal/,
+      /^Blanketter/,
+      /^Diarium/,
+      /^Fordon/,
+      /^Lokaler/,
+      /^Telefonbok/,
+      /^Alla verktyg/,
+    ]);
+    await page.keyboard.type('Alla verktyg');
+    await page.keyboard.press('ArrowDown');
+    await expect(dialog.getByRole('combobox')).toHaveAttribute(
+      'aria-activedescendant',
+      (await searchHit(page, 'Alla verktyg').getAttribute('id'))!,
+    );
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL('/tools');
     await expect(page.getByRole('heading', { level: 1, name: 'Alla verktyg' })).toBeVisible();
-    await expect(nav.getByRole('button', { name: 'Alla verktyg', exact: true })).toBeVisible();
+    await expect(trail(page)).toContainText('Alla verktyg');
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    // Every tool is a tile, the two the menu does not show among them.
+    // Every tool is a tile.
     const main = page.getByRole('main');
     await expect(main.getByRole('heading', { level: 3 })).toHaveCount(6);
     await expectNoAxeViolations(page);
@@ -226,14 +225,15 @@ test.describe('Verktyg in the menu', () => {
     await main.getByRole('heading', { level: 3, name: 'Telefonbok' }).click();
     await expect(page).toHaveURL('/tools/phonebook.directory?from=%2Ftools');
     await expect(page.getByRole('heading', { level: 1, name: 'Telefonbok' })).toBeVisible();
-    // The tool open now names the menu's button, whether or not the menu lists it among its first four.
-    await expect(nav.getByRole('button', { name: 'Telefonbok', exact: true })).toBeVisible();
+    // The tool opened from the catalogue names it as its way back.
+    await expect(main.getByRole('link', { name: 'Alla verktyg', exact: true })).toHaveAttribute('href', '/tools');
   });
 });
 
 /**
- * Samtal among the pages (D130): the register of every conversation, where each title is the link to it. The row marks
- * Samtal on the register and on a conversation's own page.
+ * Samtal among the pages (D130, D167 item 3): the register of every conversation, where each title is the link to it.
+ * The palette lists it among Clew's pages; the register opens with its trail, Start and Samtal, and a conversation's
+ * own page with its own, Start and the conversation.
  */
 test.describe('Samtal among the pages and the register', () => {
   const conversations = (base: Thread): Thread[] =>
@@ -245,7 +245,7 @@ test.describe('Samtal among the pages and the register', () => {
       updatedAt: `2026-11-0${4 - i}T07:00:00.000Z`,
     }));
 
-  test('Samtal leads to the register, which lists every conversation, each title its link, with no axe violations; a conversation’s page keeps Samtal marked', async ({
+  test('Samtal leads to the register, which lists every conversation, each title its link, with no axe violations; the register and a conversation’s page say where they are', async ({
     page,
     api,
   }) => {
@@ -253,16 +253,16 @@ test.describe('Samtal among the pages and the register', () => {
     const base = api.threads.find(t => t.kind === 'question')!;
     api.threads = [...api.threads.filter(t => t.kind !== 'question'), ...conversations(base)];
     await open(page, '/');
-    const nav = pagesNav(page);
-    const all = nav.getByRole('link', { name: 'Samtal', exact: true });
-    await expect(all).toHaveAttribute('href', '/conversations');
-    // The conversations themselves are not pages of the row.
-    await expect(nav.getByRole('link', { name: 'Första frågan' })).toHaveCount(0);
-    await all.click();
+    await openSearch(page);
+    // The conversations themselves are not among the pages: the palette finds them by what is typed.
+    await expect(searchHit(page, 'Samtal')).toBeVisible();
+    await expect(searchHit(page, 'Första frågan')).toHaveCount(0);
+    await searchHit(page, 'Samtal').click();
     await expect(page).toHaveURL('/conversations');
     await expect(page.getByRole('heading', { level: 1, name: 'Samtal' })).toBeVisible();
     await expect(page).toHaveTitle(`Samtal · ${SITE}`);
-    await expect(all).toHaveAttribute('aria-current', 'page');
+    await expect(trail(page).getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
+    await expect(trail(page)).toContainText('Samtal');
     const main = page.getByRole('main');
     await expect(main.getByRole('row')).toHaveCount(5);
     const oldest = main.getByRole('link', { name: 'Fjärde frågan', exact: true });
@@ -270,10 +270,17 @@ test.describe('Samtal among the pages and the register', () => {
     await expectNoAxeViolations(page);
     await oldest.click();
     await expect(page).toHaveURL('/conversations/samtal-4');
-    await expect(all).toHaveAttribute('aria-current', 'page');
+    await expect(trail(page).getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
+    await expect(trail(page)).toContainText('Fjärde frågan');
+    // Typed, a conversation is found by its title.
+    const dialog = await openSearch(page);
+    await dialog.getByRole('combobox').fill('Första');
+    await expect(dialog.getByRole('group', { name: 'Samtal', exact: true }).getByRole('option')).toHaveText(
+      'Första frågan',
+    );
   });
 
-  test('a conversation asked beside a page and never opened as a conversation is no page of the row, and Samtal lists it with what it is about (D141 rule 6, D138 item 10)', async ({
+  test('a conversation asked beside a page and never opened as a conversation is in no header, and Samtal lists it with what it is about (D141 rule 6, D138 item 10)', async ({
     page,
     api,
   }) => {
@@ -290,10 +297,10 @@ test.describe('Samtal among the pages and the register', () => {
     api.threads = [...api.threads.filter(t => t.kind !== 'question'), beside, first!, second!, third!, fourth!];
     await open(page, '/');
     // The shell lists no latest conversations (D138 item 10): every one is found under Samtal.
-    const nav = pagesNav(page);
-    await expect(nav.getByRole('group', { name: 'Fråga assistenten' })).toHaveCount(0);
-    await expect(nav.locator('a[href^="/conversations/"]')).toHaveCount(0);
-    await nav.getByRole('link', { name: 'Samtal', exact: true }).click();
+    const banner = page.getByRole('banner');
+    await expect(banner.getByRole('group', { name: 'Fråga assistenten' })).toHaveCount(0);
+    await expect(banner.locator('a[href^="/conversations/"]')).toHaveCount(0);
+    await goTo(page, 'Samtal');
     await expect(page).toHaveURL('/conversations');
     const main = page.getByRole('main');
     await expect(main.getByRole('row')).toHaveCount(6);
@@ -432,48 +439,42 @@ test.describe('Samtal among the pages and the register', () => {
   });
 });
 
+/**
+ * On a phone the band's field is the search's icon (D167 item 3), which opens the same palette: without a header
+ * connector there is no "Meny" and no drawer of Clew's own pages.
+ */
 test.describe('Verktyg on a phone', () => {
-  test("the tool is a row of the drawer with Clew's pages and opens the tool's page, its rows as a list", async ({
+  test("the search's icon opens the palette with Clew's pages and then the tools, and a tool opens as its page, its rows as a list", async ({
     page,
     api,
   }) => {
     await page.setViewportSize(phone);
     api.menu = [menuRow];
     await open(page, '/');
-    const drawer = await openNav(page);
-    // Every page, the tools last among them.
-    await expect(drawer.getByRole('group', { name: 'Mina sidor' }).getByRole('link')).toHaveText([
-      /^Start$/,
-      /^Att göra/,
-      'Kalender',
-      'Personal',
-      'Läget',
-      'Organisation',
-      'Samtal',
-      'Telefonbok',
-      'Alla verktyg',
-    ]);
+    await expect(page.getByRole('button', { name: 'Meny', exact: true })).toHaveCount(0);
+    await openSearch(page);
+    // Every page, then the tools.
+    await expect(rows(page, 'Sidor')).toHaveText(PAGES);
+    await expect(rows(page, 'Verktyg')).toHaveText([/^Telefonbok/, /^Alla verktyg/]);
     await expectNoAxeViolations(page);
-    await drawer.getByRole('link', { name: 'Telefonbok' }).click();
+    await searchHit(page, 'Telefonbok').click();
+    await expect(palette(page)).toBeHidden();
     await expect(page.getByRole('heading', { level: 1, name: 'Telefonbok' })).toBeVisible();
     await expect(page.getByRole('list', { name: 'Telefonboken' })).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    // The drawer marks the tool that is open.
-    await expect((await openNav(page)).getByRole('link', { name: 'Telefonbok' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
   });
-  test('at 320 px the tool shows its whole name in the drawer and the page does not scroll sideways', async ({
+  test('at 320 px the tool shows its whole name in the palette and the page does not scroll sideways', async ({
     page,
     api,
   }) => {
     await page.setViewportSize(narrow);
     api.menu = [menuRow];
     await open(page, '/');
-    const row = (await openNav(page)).getByRole('link', { name: 'Telefonbok' });
+    await openSearch(page);
+    const name = searchHit(page, 'Telefonbok').getByText('Telefonbok', { exact: true });
+    await expect(name).toBeVisible();
     await page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished.catch(() => undefined))));
-    const { width, needed, right } = await row.evaluate(el => {
+    const { width, needed, right } = await name.evaluate(el => {
       const probe = document.createElement('span');
       probe.textContent = el.textContent;
       probe.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;font:${getComputedStyle(el).font}`;

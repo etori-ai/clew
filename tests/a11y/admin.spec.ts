@@ -8,9 +8,11 @@ import {
   hiddenFocusStops,
   narrow,
   open,
+  openSettings,
   phone,
   reflowProblems,
   test,
+  trail,
 } from './support';
 import { checkReport, connectorDetail } from './data';
 
@@ -202,40 +204,44 @@ test.describe('administration', () => {
       await expect(page.getByRole('link', { name: 'Till startsidan' })).toBeVisible();
       await expectNoAxeViolations(page);
     });
-    test('the entry point shows only to an administrator', async ({ page, api }) => {
-      const rail = page.getByRole('navigation', { name: 'Mina sidor', exact: true });
+    test('the entry point shows only to an administrator, in the person menu (D167 item 3)', async ({ page, api }) => {
       await open(page, '/');
-      await expect(rail.getByRole('link', { name: 'Administration', exact: true })).toHaveCount(0);
+      await expect((await openSettings(page)).getByRole('link', { name: 'Administration', exact: true })).toHaveCount(
+        0,
+      );
       api.admin = true;
       await open(page, '/');
-      await expect(rail.getByRole('link', { name: 'Administration', exact: true })).toBeVisible();
+      const settings = await openSettings(page);
+      await expect(settings.getByRole('link', { name: 'Administration', exact: true })).toHaveAttribute(
+        'href',
+        '/admin',
+      );
+      // The band links to none of the administration's pages: the person menu holds the one way in.
+      await page.keyboard.press('Escape');
+      await expect(settings).toBeHidden();
+      await expect(page.getByRole('banner').getByRole('link', { name: 'Administration', exact: true })).toHaveCount(0);
     });
-    test('the one link among the pages opens the first section, and the administration’s own panel changes the page and keeps the pages’ row (D126, D130)', async ({
+    test('the one link in the person menu opens the first section, and the administration’s own panel changes the page under its trail (D126, D167)', async ({
       page,
       api,
     }) => {
       api.admin = true;
       await open(page, '/');
-      const rail = page.getByRole('navigation', { name: 'Mina sidor', exact: true });
-      // The sections are not pages of the row: the row has one link, the administration lists them itself.
-      await expect(rail.getByRole('link', { name: 'Modeller', exact: true })).toHaveCount(0);
-      await rail.getByRole('link', { name: 'Administration', exact: true }).click();
+      await (await openSettings(page)).getByRole('link', { name: 'Administration', exact: true }).click();
       // `/admin` gives way to the first section, so Back does not return to a page that only moves on.
       await expect(page).toHaveURL('/admin/connectors');
       await expect(page.getByRole('heading', { level: 1, name: 'Anslutna system' })).toBeVisible();
       const sections = page.getByRole('navigation', { name: 'Administration', exact: true });
       await expect(sections.getByRole('heading', { level: 2, name: 'Administration' })).toBeVisible();
       await expect(sectionRow(page, 'Anslutna system')).toHaveAttribute('aria-current', 'true');
-      await expect(rail.getByRole('link', { name: 'Samtal', exact: true })).toBeVisible();
-      await expect(rail.getByRole('link', { name: 'Kalender', exact: true })).toBeVisible();
-      await expect(rail.getByRole('link', { name: 'Administration', exact: true })).toHaveAttribute(
-        'aria-current',
-        'page',
-      );
+      // The section opens with its trail, Start first, as every work page but Start does since the row went.
+      const crumbs = trail(page);
+      await expect(crumbs.getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
+      await expect(crumbs).toContainText('Anslutna system');
       await sections.getByRole('link', { name: 'Modeller', exact: true }).click();
       await expect(page).toHaveURL('/admin/models');
       await expect(page.getByRole('heading', { level: 1, name: 'Modeller' })).toBeVisible();
-      await expect(rail.getByRole('link', { name: 'Samtal', exact: true })).toBeVisible();
+      await expect(trail(page)).toContainText('Modeller');
       await expect(sectionRow(page, 'Modeller')).toHaveAttribute('aria-current', 'true');
       await expectNoAxeViolations(page);
       // A thing in a section keeps the section marked and has the way back to it above its title.
@@ -280,14 +286,16 @@ test.describe('administration', () => {
       const row = areas.getByRole('listitem').filter({ hasText: 'Budget' });
       const toggle = row.getByRole('switch', { name: 'Visa nyckeltalet' });
       await expect(toggle).toBeChecked();
-      await expect(row.getByText(/nyckeltalet är en ruta på Hem/)).toBeVisible();
+      await expect(row.getByText(/nyckeltalet är en ruta på Start/)).toBeVisible();
       await expectNoAxeViolations(page);
       await toggle.focus();
       await page.keyboard.press('Space');
       await expect(toggle).not.toBeChecked();
       await expect.poll(() => api.figuresOff).toEqual(['finance']);
       await expect(
-        page.getByRole('region', { name: 'Aviseringar' }).getByText('Nyckeltalet för Budget visas inte längre på Hem.'),
+        page
+          .getByRole('region', { name: 'Aviseringar' })
+          .getByText('Nyckeltalet för Budget visas inte längre på Start.'),
       ).toBeVisible();
       await expect(row.getByText(/nyckeltalet visas inte/)).toBeVisible();
       await expect(toggle).toBeFocused();

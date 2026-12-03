@@ -19,7 +19,7 @@ import { removeCards } from './card-removal';
  * registration back, closes every card in one go. The card names nobody and no competence in its title, summary,
  * trigger or messages, since those are what the assistant reads; the audit rows carry ids. The person who registered is
  * the card's own `subjects` (D97 item 6), a key that is never drawn on the card and never read by the assistant, so the
- * card shows under "Behöver dig" on that person for its owner. Its one action is a read (`competence.approval`) that
+ * card shows under "Att agera på" on that person for its owner. Its one action is a read (`competence.approval`) that
  * answers with rows, so its button leads to that read's page, which the web serves as the approval over the matrix. The
  * card has no deadline and no timer of its own; a reminder or a snooze its owner set ends with it. Clew sets a card aside
  * (`reassigned`, `paused`) with a trigger that says why, and opens again only a card it set aside: one its owner put

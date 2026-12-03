@@ -1836,7 +1836,7 @@
       "number": 167,
       "path": "docs/decisions/D167-the-design-proposal-is-the-reference-for-clews-look-and-layout.md",
       "title": "D167 · The design proposal for the intranet and the start page is the reference for Clew's look and layout",
-      "status": "provisional (Alexander Andersson, product owner, 2026-12-03, who named the proposal \"the truth we work toward\" and answered the eleven choices of [the review](../reviews/2026-12-03-the-design-proposal-against-clew-and-a-plan-to-build-it.md) one at a time the same day; item 2 is built with this record, see \"As built\", and nothing else is; accepted once the proposal's own open points are settled by those who own the graphic profile and a manager outside the team has used the header and Start as items 3 to 5 describe them)",
+      "status": "provisional (Alexander Andersson, product owner, 2026-12-03, who named the proposal \"the truth we work toward\" and answered the eleven choices of [the review](../reviews/2026-12-03-the-design-proposal-against-clew-and-a-plan-to-build-it.md) one at a time the same day; items 2 to 5 are built, see \"As built\"; accepted once the proposal's own open points are settled by those who own the graphic profile and a manager outside the team has used the header and Start as items 3 to 5 describe them)",
       "date": "2026-12-03",
       "area": "ui, product"
     }
@@ -3979,7 +3979,7 @@
         "Shared header",
         "Type levels and the area mark",
         "Initial page loading",
-        "Clew's pages under the band",
+        "The band's field and Clew's places",
         "The conversation and the thing beside it",
         "The assistant beside a page",
         "Adding to the box",

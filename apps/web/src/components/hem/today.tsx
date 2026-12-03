@@ -24,7 +24,7 @@ import { timeLabel } from '@clew/calendar/dates';
  * sentence sums the day up: the rows do. The card stays when the day cannot be read (D116, amended 2026-11-12): the
  * calendar's silence with "Försök igen" stands in it, over what was read before if anything was, and a person with no
  * calendar is told so and who connects one, with no warning. Hem lays the heading and the card out itself, so the card
- * is as tall as Behöver dig's beside it.
+ * is as tall as Att agera på's beside it.
  */
 type Props = {
   /** The day as last read, or null when it has not been read. */
@@ -103,7 +103,7 @@ export function TodayCardSkeleton() {
   );
 }
 
-/** The day's card, filling the height Hem gives it (the row it shares with Behöver dig). */
+/** The day's card, filling the height Hem gives it (the row it shares with Att agera på). */
 export function TodayCard({ view, threads = [], itemHref, notice, bare = false }: Props) {
   // What a meeting came from (D63, the product owner's choice): the card whose confirmed time it is, and the
   // conversation the meeting was pointed at in ("underlaget ligger i samtalet"), each one link from its row.

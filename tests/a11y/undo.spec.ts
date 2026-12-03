@@ -1,4 +1,4 @@
-import { desktop, expect, expectNoAxeViolations, open, test } from './support';
+import { desktop, expect, expectNoAxeViolations, goTo, open, test } from './support';
 
 test.describe('a decision the card is left waiting on keeps its way back where the card lies (D70 amended)', () => {
   test.use({ viewport: desktop });
@@ -39,11 +39,8 @@ test.describe('a decision the card is left waiting on keeps its way back where t
     const show = toasts.getByRole('link', { name: 'Visa' });
     // In Att göra it leads to the pile the item went to, with the item in the reading pane (D112).
     await expect(show).toHaveAttribute('href', '/todo?tab=waiting&item=samtal');
-    // The person goes to Kalender with the toast still there.
-    await page
-      .getByRole('navigation', { name: 'Mina sidor', exact: true })
-      .getByRole('link', { name: 'Kalender', exact: true })
-      .click();
+    // The person goes to Kalender in the app, from the band's search, with the toast still there.
+    await goTo(page, 'Kalender');
     await expect(page.getByRole('heading', { level: 1, name: 'Vecka' })).toBeVisible();
     // Elsewhere nothing opens over the page (D126 rule 3): Visa is the item's own page, Kalender its way back.
     await expect(show).toHaveAttribute('href', '/items/samtal?from=%2Fcalendar');
@@ -72,7 +69,7 @@ test.describe('a decision the card is left waiting on keeps its way back where t
     await card.getByRole('button', { name: 'Skicka 2 inbjudningar' }).click();
     // The row keeps its place for a moment with what was done, still the current one, and the item has Ångra allt.
     // The queue is a table whose piles are tabs (D126 rule 2, the `table-inbox` template).
-    const row = page.getByRole('table', { name: 'Behöver dig' }).locator('#work-samtal');
+    const row = page.getByRole('table', { name: 'Att agera på' }).locator('#work-samtal');
     await expect(row).toContainText('2 av 2 kalenderändringar är bekräftade');
     await expect(row).toHaveAttribute('aria-current', 'true');
     await expect(card.getByRole('button', { name: /^Ångra allt · / })).toBeVisible();
@@ -83,7 +80,7 @@ test.describe('a decision the card is left waiting on keeps its way back where t
     ).toBeVisible();
     await expect(toasts.getByRole('button', { name: 'Ångra' })).toBeVisible();
     await expect(toasts.getByRole('link', { name: 'Visa' })).toHaveAttribute('href', /tab=waiting/);
-    // Then the row leaves Behöver dig for Väntar på andra, where the item is found with the receipt and the way back.
+    // Then the row leaves Att agera på for Väntar på andra, where the item is found with the receipt and the way back.
     await expect(row).toHaveCount(0, { timeout: 5_000 });
     await page
       .getByRole('navigation', { name: 'Urval' })
@@ -101,13 +98,13 @@ test.describe('a decision the card is left waiting on keeps its way back where t
       .locator('#card-samtal')
       .getByRole('button', { name: /^Ångra allt · / })
       .click();
-    // Undone, the item is back under Behöver dig without its receipt, and nothing waits on anyone.
+    // Undone, the item is back under Att agera på without its receipt, and nothing waits on anyone.
     await expect(waiting).toHaveCount(0);
     await page
       .getByRole('navigation', { name: 'Urval' })
-      .getByRole('link', { name: /^Behöver dig/ })
+      .getByRole('link', { name: /^Att agera på/ })
       .click();
-    const back = page.getByRole('table', { name: 'Behöver dig' }).locator('#work-samtal');
+    const back = page.getByRole('table', { name: 'Att agera på' }).locator('#work-samtal');
     await expect(back).toBeVisible();
     await expect(back).not.toContainText('kalenderändringar är bekräftade');
     // The undone invitations are proposed times again, so the item, opened again, sends them once more (DE-L17).

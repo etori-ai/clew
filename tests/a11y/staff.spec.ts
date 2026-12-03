@@ -8,6 +8,7 @@ import {
   desktop,
   expect,
   expectNoAxeViolations,
+  goTo,
   hiddenFocusStops,
   narrow,
   open,
@@ -15,6 +16,7 @@ import {
   phone,
   reflowProblems,
   test,
+  trail,
 } from './support';
 import { PRESENCE_LENS, TALK_LENS } from './data';
 
@@ -107,15 +109,17 @@ test.describe('Personal', () => {
       await expect(main.locator('img[src="/api/people/johan/photo"]')).toBeVisible();
     });
 
-    test('a manager reaches it from the rail and sees the register: the line under the title, the tabs, the columns, the name as the link', async ({
+    test('a manager reaches it from the band’s search and sees the register: the trail, the line under the title, the tabs, the columns, the name as the link', async ({
       page,
       api: _,
     }) => {
       await open(page, '/');
-      await page.getByRole('link', { name: 'Personal', exact: true }).click();
+      await goTo(page, 'Personal');
       await expect(page).toHaveURL(/\/staff$/);
       await expect(page).toHaveTitle(`Personal · ${SITE}`);
-      await expect(page.getByRole('link', { name: 'Personal', exact: true })).toHaveAttribute('aria-current', 'page');
+      // The page opens with its trail, Start and then Personal (D167 item 3).
+      await expect(trail(page).getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
+      await expect(trail(page)).toContainText('Personal');
       await expect(page.getByText('Bergsåkers skola · 5 medarbetare', { exact: true })).toBeVisible();
       // The views of the same people as tabs, each a link; Medarbetare is the current one.
       const strip = tabs(page);
@@ -178,7 +182,7 @@ test.describe('Personal', () => {
       );
     });
 
-    test('a figure on Hem that opens a lens leads to Personal’s tab for it, a name there to the person’s tab, Personal marked throughout (D126 rules 1 and 8)', async ({
+    test('a figure on Start that opens a lens leads to Personal’s tab for it under Personal’s trail, a name there to the person’s tab with the way back to the lens (D126 rules 1 and 8)', async ({
       page,
       api,
     }) => {
@@ -201,15 +205,12 @@ test.describe('Personal', () => {
         schedules: [],
       });
       await open(page, '/');
-      const rail = page
-        .getByRole('navigation', { name: 'Mina sidor', exact: true })
-        .getByRole('link', { name: 'Personal', exact: true });
       const tile = page.getByRole('region', { name: /^Läget/ }).getByRole('link', { name: /Frånvaro i dag/ });
       await tile.focus();
       await page.keyboard.press('Enter');
       // The lens's read is Personal's tab for it, never a page of its own (D126 rule 8).
       await expect(page).toHaveURL(`/staff?show=${PRESENCE_LENS}`);
-      await expect(rail).toHaveAttribute('aria-current', 'page');
+      await expect(trail(page)).toContainText('Personal');
       await expect(tabs(page).getByRole('link', { name: 'Frånvaro', exact: true })).toHaveAttribute(
         'aria-current',
         'true',
@@ -225,7 +226,11 @@ test.describe('Personal', () => {
         page.getByRole('navigation', { name: 'Om Johan Byström' }).getByRole('link', { name: 'Frånvaro', exact: true }),
       ).toHaveAttribute('aria-current', 'true');
       await expect(page.getByRole('main').getByRole('region', { name: 'Frånvaro', exact: true })).toBeVisible();
-      await expect(rail).toHaveAttribute('aria-current', 'page');
+      // The person's page has its own way back, to the lens it was opened from, named by Personal.
+      await expect(page.getByRole('main').getByRole('link', { name: 'Personal', exact: true }).first()).toHaveAttribute(
+        'href',
+        `/staff?show=${PRESENCE_LENS}`,
+      );
       await expectNoAxeViolations(page);
     });
 

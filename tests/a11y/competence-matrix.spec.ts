@@ -18,8 +18,10 @@ import {
   hiddenFocusStops,
   narrow,
   open,
+  openSearch,
   phone,
   reflowProblems,
+  searchHit,
   test,
   type MockApi,
 } from './support';
@@ -1035,7 +1037,7 @@ test.describe('Personal › Kompetens, the matrix', () => {
       expect(api.matrixDownloads).toEqual(['']);
     });
 
-    test('someone who manages nobody gets the page’s answer and no tabs; with the module off neither the rail nor the page has it', async ({
+    test('someone who manages nobody gets the page’s answer and no tabs; with the module off neither the search nor the page has it', async ({
       page,
       api,
     }) => {
@@ -1056,11 +1058,11 @@ test.describe('Personal › Kompetens, the matrix', () => {
       api.competenceTypes = null;
       await open(page, MATRIX);
       await expect(page.getByText(/Kompetens är inte påslaget i den här installationen\./).first()).toBeVisible();
-      await expect(
-        page
-          .getByRole('navigation', { name: 'Mina sidor', exact: true })
-          .getByRole('link', { name: 'Kompetens', exact: true }),
-      ).toHaveCount(0);
+      // The band's search finds no page of that name (D167 item 3).
+      const search = await openSearch(page);
+      await search.getByRole('combobox').fill('Kompetens');
+      await expect(search.getByRole('option').first()).toHaveText('Fråga AI: «Kompetens»');
+      await expect(searchHit(page, 'Kompetens')).toHaveCount(0);
     });
   });
 

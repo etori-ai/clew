@@ -20,19 +20,22 @@ import { wayBack } from './person-address';
 import { ASK_PARAM } from './panel-address';
 
 /**
- * Att göra (D112 item 3): the queue's piles, named as the address names them (D43). Behöver dig is the first and is
+ * Att göra (D112 item 3): the queue's piles, named as the address names them (D43). Att agera på is the first and is
  * left out of the address. What the person set aside (Inte nu, D28) waits like what waits on others and comes back by
  * itself, so it is listed under Väntar på andra with its own state; the canvas draws no fourth pile.
  */
 export type TodoTab = 'needs-you' | 'waiting' | 'done';
 export const todoTabs: readonly TodoTab[] = ['needs-you', 'waiting', 'done'];
 export const tabTitle: Record<TodoTab, string> = {
-  'needs-you': 'Behöver dig',
+  'needs-you': 'Att agera på',
   waiting: 'Väntar på andra',
   done: 'Klart',
 };
-/** The shorter word a phone's strip uses (board PhoneInbox: "Väntar"), so the three fit at 320 px. */
-export const tabWord: Record<TodoTab, string> = { 'needs-you': 'Behöver dig', waiting: 'Väntar', done: 'Klart' };
+/**
+ * The shorter word a phone's strip uses (board PhoneInbox: "Väntar"; "Agera" for Att agera på, D167 item 4), so the
+ * three fit at 320 px also under the text-spacing overrides (1.4.12).
+ */
+export const tabWord: Record<TodoTab, string> = { 'needs-you': 'Agera', waiting: 'Väntar', done: 'Klart' };
 /** An address's tab; `snoozed`, Hem's old Inte nu tab, is now part of Väntar på andra. */
 export const tabOf = (value: string | null): TodoTab =>
   value === 'snoozed' ? 'waiting' : todoTabs.includes(value as TodoTab) ? (value as TodoTab) : 'needs-you';
@@ -245,7 +248,7 @@ export function asksNoAnswer(thread: Thread): boolean {
 /**
  * What an item with nothing to decide says where another item says when its answer is due (the badge by its title, the
  * badge at the end of its row, the Status column's words): the source's reason ("Har gått ut", "Saknas"), in the colour
- * its day gives it, or the warning of Behöver dig where it has no day. A reason longer than a badge holds is a sentence
+ * its day gives it, or the warning of Att agera på where it has no day. A reason longer than a badge holds is a sentence
  * and is said where sentences are (the row's line, "Varför ser jag detta?"): null.
  */
 export const REASON_MARK_MAX = 32;

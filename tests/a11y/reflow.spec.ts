@@ -7,7 +7,10 @@ import {
   hiddenFocusStops,
   narrow,
   open,
+  openSearch,
+  palette,
   reflowProblems,
+  searchHit,
   short,
   snoozeFirst,
   test,
@@ -82,6 +85,41 @@ test.describe('1.4.10 reflow', () => {
     await expect(days).toHaveCount(5);
     expect((await days.nth(1).boundingBox())!.y).toBeGreaterThan((await days.nth(0).boundingBox())!.y);
   });
+
+  // The band's one field (D167 item 3) is the search's icon below the header's breakpoint: at 320 px the band holds the
+  // site, the icon, the bell and the person on one row that never scrolls sideways, spaced or not, on every page.
+  for (const spaced of [false, true])
+    for (const path of ['/', '/todo', '/calendar', '/conversations'])
+      test(`at 320 px the band on ${path} holds the search’s icon in place of the field and does not scroll sideways${spaced ? ', spaced' : ''}`, async ({
+        page,
+        api: _,
+      }) => {
+        await page.setViewportSize(narrow);
+        await open(page, path);
+        if (spaced)
+          await page.addStyleTag({
+            content:
+              '* { line-height: 1.5 !important; letter-spacing: .12em !important; word-spacing: .16em !important; } p { margin-bottom: 2em !important; }',
+          });
+        const banner = page.getByRole('banner');
+        await expect(banner.getByRole('combobox', { name: 'Sök eller fråga' })).toHaveCount(0);
+        await expect(banner.getByRole('button', { name: 'Sök eller fråga', exact: true })).toBeInViewport({ ratio: 1 });
+        expect(await banner.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+        expect(await reflowProblems(page, banner)).toEqual([]);
+      });
+
+  test('at 320 px the palette the icon opens fits the window, with what is typed and its hits', async ({
+    page,
+    api: _,
+  }) => {
+    await page.setViewportSize(narrow);
+    await open(page, '/todo');
+    const dialog = await openSearch(page);
+    expect(await reflowProblems(page, dialog)).toEqual([]);
+    await dialog.getByRole('combobox').fill('Attestera 3 fakturor');
+    await expect(searchHit(page, 'Attestera 3 fakturor, 48 200 kr')).toBeVisible();
+    expect(await reflowProblems(page, palette(page))).toEqual([]);
+  });
 });
 
 test.describe('1.4.12 text spacing', () => {
@@ -95,12 +133,35 @@ test.describe('1.4.12 text spacing', () => {
       });
       expect(await reflowProblems(page)).toEqual([]);
     });
+
+  // Att göra's three piles on a phone (board PhoneInbox): each by its short word, as Astryx's TabList asks of a strip's
+  // labels, so the three stand whole in the window without the strip scrolling, under the overrides too ("Agera" for
+  // Att agera på, D167 item 4; the pile's whole name is the page's title).
+  test('Att göra’s piles stand whole at 320 px under the spacing overrides, each by its short word', async ({
+    page,
+    api: _,
+  }) => {
+    await page.setViewportSize(narrow);
+    await open(page, '/todo');
+    await page.addStyleTag({
+      content:
+        '* { line-height: 1.5 !important; letter-spacing: .12em !important; word-spacing: .16em !important; } p { margin-bottom: 2em !important; }',
+    });
+    const piles = page.getByRole('navigation', { name: 'Urval', exact: true }).getByRole('link');
+    await expect(piles).toHaveCount(3);
+    for (const [i, word] of ['Agera', 'Väntar', 'Klart'].entries()) {
+      await expect(piles.nth(i)).toContainText(word);
+      await expect(piles.nth(i)).toBeInViewport({ ratio: 1 });
+    }
+    await expect(page.getByRole('heading', { level: 1, name: 'Att göra' })).toBeVisible();
+    expect(await reflowProblems(page)).toEqual([]);
+  });
 });
 
 test.describe('a figure tile’s whole status on Hem', () => {
   // Läget's tiles on Hem (D126, board Hem) say a figure's status in one Astryx Badge, one line, and a word wider than
-  // its room would end in an ellipsis: at 320 px the tiles stand one per row, so every status of the mock ("Behöver
-  // dig" the longest) is drawn whole, with or without the text-spacing overrides. At 350 px, just under where two tiles
+  // its room would end in an ellipsis: at 320 px the tiles stand one per row, so every status of the mock ("Att agera
+  // på" the longest) is drawn whole, with or without the text-spacing overrides. At 350 px, just under where two tiles
   // start, the spaced word still fits its one tile. The status is the first words of the tile's line (D130 item 9).
   const spacing =
     '* { line-height: 1.5 !important; letter-spacing: .12em !important; word-spacing: .16em !important; } p { margin-bottom: 2em !important; }';
@@ -118,20 +179,20 @@ test.describe('a figure tile’s whole status on Hem', () => {
       await open(page, '/');
       if (overrides) await page.addStyleTag({ content: overrides });
       // The status stands in words first in the line under the value (D130 item 9): "Bevaka · mål ≤ 4,0 % · …".
-      const lines = lage.getByText(/^(Behöver dig|Bevaka|Lugnt)(\s·|$)/);
+      const lines = lage.getByText(/^(Att agera på|Bevaka|Lugnt)(\s·|$)/);
       await expect(lines.first()).toBeVisible();
       const chips = await lines.evaluateAll(list =>
         list.map(el => {
           const box = el.getBoundingClientRect();
           return {
-            name: /^(Behöver dig|Bevaka|Lugnt)/.exec(el.textContent ?? '')![1],
+            name: /^(Att agera på|Bevaka|Lugnt)/.exec(el.textContent ?? '')![1],
             cut: el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1,
             inside: box.left >= 0 && box.right <= document.documentElement.clientWidth,
           };
         }),
       );
       const where = `at ${viewport.width}×${viewport.height}, ${overrides ? 'spaced' : 'plain'}`;
-      expect(chips.map(c => c.name).sort(), where).toEqual(['Behöver dig', 'Bevaka', 'Lugnt']);
+      expect(chips.map(c => c.name).sort(), where).toEqual(['Att agera på', 'Bevaka', 'Lugnt']);
       for (const chip of chips)
         expect(chip, `${chip.name} ${where}`).toEqual({ name: chip.name, cut: false, inside: true });
       expect(await reflowProblems(page, lage)).toEqual([]);
@@ -161,7 +222,7 @@ test.describe('2.4.11 focus not obscured', () => {
   test('the row keeps what needs the person readable on a short screen', async ({ page, api: _ }) => {
     await page.setViewportSize(short);
     await open(page, '/');
-    const title = heading(page, 2, 'Behöver dig');
+    const title = heading(page, 2, 'Att agera på');
     await title.evaluate(el => el.scrollIntoView({ block: 'start' }));
     // With 256 px of height nothing is docked (D31 item 7): the row is in the page flow and the stream has the screen.
     expect(await dockOf(page), 'the row is in the page flow').toBeNull();

@@ -43,15 +43,15 @@ const ICONS: Record<StatusKind, { mark: typeof CheckIcon; notice: typeof CheckIc
   failed: { mark: XMarkIcon, notice: XCircleIcon },
   blocked: { mark: LockClosedIcon, notice: LockClosedIcon },
 };
-/** The state's word with what it concerns after it: "Obekräftat · 1 av 3", "Behöver dig · försenad". */
+/** The state's word with what it concerns after it: "Obekräftat · 1 av 3", "Att agera på · försenad". */
 export const statusText = (kind: StatusKind, detail?: string | null) =>
   detail ? `${STATUS[kind].word}${DOT}${detail}` : STATUS[kind].word;
 
 /**
  * Size 1, the mark: in a table cell or a list row, where the row itself is the link. The dot beside the word is
  * decoration with no name of its own, so the state is heard once, in the words. Where the list already names the state
- * (`isWordHidden`: Att göra's "Behöver dig" tab, whose every row would say it again) the word is not drawn: the dot
- * stands with what the state concerns ("försenad"), or alone, and carries the whole mark as its name ("Behöver dig,
+ * (`isWordHidden`: Att göra's "Att agera på" tab, whose every row would say it again) the word is not drawn: the dot
+ * stands with what the state concerns ("försenad"), or alone, and carries the whole mark as its name ("Att agera på,
  * försenad"), so it is still heard once and in full.
  */
 export function StatusMark({

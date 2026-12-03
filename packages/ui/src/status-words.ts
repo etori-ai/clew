@@ -19,7 +19,7 @@ export interface StatusWords {
 }
 export const STATUS: Readonly<Record<StatusKind, StatusWords>> = {
   'needs-you': {
-    word: 'Behöver dig',
+    word: 'Att agera på',
     tone: 'warning',
     next: 'Du',
     means: 'Något väntar på ditt beslut eller din åtgärd.',

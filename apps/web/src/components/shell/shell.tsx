@@ -2,7 +2,7 @@ import { createContext, useEffect, useLayoutEffect, useMemo, useRef, useState, t
 import { useLocation, useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { SITE_NAME_DEFAULT, type SessionUser, type SiteHeaderView } from '@clew/contracts';
-import { AppShell, Button, signOut, useAppearance, useMediaQuery, useToast, HStack } from '@clew/ui';
+import { AppShell, Button, Cog6ToothIcon, signOut, useAppearance, useMediaQuery, useToast, HStack } from '@clew/ui';
 import type { HeaderLogo } from '@clew/ui/branding';
 import { createHeaderBandTheme, logoPlate } from '@clew/ui/theme';
 import {
@@ -23,8 +23,7 @@ import { ReminderBell } from './reminders';
 import { cardOverPage, panelRedirect } from '../../panel-address';
 import { personPageHref } from '../../person-address';
 import { DELIVERY_TOAST, deliveryToast, withArrivals, type Arrival } from '../../delivery-toast';
-import { START_PAGE_ID, type ShellNav } from './nav';
-import { WithAssistantCorner } from './assistant-corner';
+import type { ShellNav } from './nav';
 import { pageLocation, usePublishPageLocation } from '../../page-location';
 import { useFocusOnTheWayBack } from '../../way-back';
 import { unitsLine, unitsList } from '../../user-units';
@@ -41,15 +40,10 @@ export const ownMenu = (name: string): SiteMenu => ({ version: 1, site: { name, 
  * session is known (`FirstLoad`), outside the query client.
  */
 export const SiteName = createContext<string>(SITE_NAME_DEFAULT);
-/**
- * The page the row "Mina sidor" marks as the current one: its name there ("Att göra") and whether the address is that
- * page's own (`/calendar` for Kalender, whose title is the week). Null where the row marks none or a tool of the
- * "Verktyg" menu. The page frame reads it: a page that is the row's own page opens with no trail, since the row right
- * above already says where the person is (D130 item 17 as amended 2026-11-21).
- */
-export const RowPage = createContext<{ label: string; own: boolean } | null>(null);
-/** Hem among Clew's own pages, where no header connector lists a Start of its own (D130). */
-export const START_PAGE = { id: START_PAGE_ID, label: 'Start', href: '/' } as const;
+/** Start's address: the band's link home goes through the router to it (D130, D167 item 4). */
+export const START_HREF = '/';
+/** Administration in the person menu (D167 item 3): one row for every section the person may open. */
+const ADMIN_LINK = { label: 'Administration', href: '/admin', icon: Cog6ToothIcon } as const;
 /** The shared maximum width of the header rows and the page beneath them (D130). */
 export const SHELL_WIDTH = 1600;
 /** A connector supplies the mark for its dark band (D88), while an installation can supply a variant for each ground (D98). */
@@ -105,11 +99,14 @@ type Props = {
   children: ReactNode;
 };
 /**
- * One shell for every surface (D31, D39, D88, D130): Astryx owns navigation, overlays and focus restoration. There is
- * no rail, as the startsidan prototype has none. The shared header (`@clew/site-header`) is the top bar on every page:
- * the installation's logo and name with the search, the reminder bell and the person on the band, the places the
- * header connector lists under them (D88), and under the band Clew's own pages, which `nav` carries. Where no
- * connector answers the band is the heading row alone, and Start stands first among Clew's pages. On a phone the header folds the places and those pages into its own "Meny".
+ * One shell for every surface (D31, D39, D88, D130, D167): Astryx owns navigation, overlays and focus restoration. There
+ * is no rail, as the startsidan prototype has none, and no row of Clew's pages under the band (D167 item 3). The shared
+ * header (`@clew/site-header`) is the top bar on every page, of one height on all of them: the installation's logo and
+ * name, the one field "Sök eller fråga" in the middle (`nav.field`), the reminder bell with how many reminders are due
+ * and the person on the band, and the places the header connector lists under them (D88). Where no connector answers
+ * the band is the heading row alone. On a phone the field is the search's icon among the band's marks (`nav.button`),
+ * and the header's own "Meny" holds the connector's places, where it lists any. The person menu leads to Administration
+ * for a person who may open any of its sections.
  *
  * The person on the band is the one way to their settings (D39, amended 2026-11-23: the appearance and the way out),
  * which open under the person, a low sheet on a touch phone, on every page alike. Nothing opens over a
@@ -138,18 +135,9 @@ export function Shell({ user, nav, banner, height = 'fill', children }: Props) {
   const shared = headerQ.data?.source ? headerQ.data : null;
   // The band's theme (D88) is the installation's (D98), built once per saved theme.
   const branding = useBranding();
-  // Without a header connector the band has no places of its own to list, so it is the heading row alone and Start
-  // stands first among Clew's pages in the row under it (D130, Oliver Borgström 2026-11-18). With a connector the band
-  // lists the connector's places, Start among them, as the intranet draws its header.
+  // Without a header connector the band has no places of its own to list, so it is the heading row alone (D130). With a
+  // connector the band lists the connector's places, as the intranet draws its header.
   const menu = shared ? shared.menu : ownMenu(branding.name);
-  const pages = shared ? nav.pages : [START_PAGE, ...nav.pages];
-  // With a connector Start is a place of the band, not a page of the row, so nothing of the row is marked on Hem.
-  const currentPage = nav.current;
-  const marked = pages.find(p => p.id === currentPage && !('more' in p && p.more));
-  const rowPage = useMemo(
-    () => (marked ? { label: marked.label, own: marked.href.split('?')[0] === location.pathname } : null),
-    [marked?.label, marked?.href, location.pathname],
-  );
   const here = window.location.origin + location.pathname + location.search;
   const selected = selectedItem(menu, here);
   const bandTheme = useMemo(() => createHeaderBandTheme(branding), [branding]);
@@ -249,18 +237,16 @@ export function Shell({ user, nav, banner, height = 'fill', children }: Props) {
             menu={menu}
             selected={selected}
             location={here}
-            hostNavigation={{ homeHref: START_PAGE.href, locationKey: location.key }}
+            hostNavigation={{ homeHref: START_HREF, locationKey: location.key }}
             logo={logo}
             band={bandTheme}
             contentWidth={SHELL_WIDTH}
-            pages={pages}
-            currentPage={currentPage}
-            pagesEnd={nav.end}
-            pagesLabel="Mina sidor"
+            center={nav.field}
             end={
-              // On a phone the band's marks stand edge to edge, each its own 44 px target (`SiteHeader`).
+              // On a phone the band's marks stand edge to edge, each its own 44 px target (`SiteHeader`); the field is
+              // the search's icon there.
               <HStack gap={compactHeader ? 0 : 2} vAlign="center">
-                {nav.search}
+                {compactHeader ? nav.button : null}
                 <ReminderBell />
                 <SiteHeaderPerson
                   name={user.name}
@@ -273,18 +259,14 @@ export function Shell({ user, nav, banner, height = 'fill', children }: Props) {
                   appearance={{ mode, onChange: setMode, isPersistent }}
                   // The person's own page (D126 rule 1): with no rail, the band's person is the shell's way to it.
                   pageHref={personPageHref(user.id)}
+                  links={nav.admin ? [ADMIN_LINK] : []}
                 />
               </HStack>
             }
           />
         }
       >
-        {/* The floating way to the assistant (D130 item 14) stands over the page, where the page leaves it room. */}
-        <WithAssistantCorner>
-          <SiteName.Provider value={menu.site.name}>
-            <RowPage.Provider value={rowPage}>{children}</RowPage.Provider>
-          </SiteName.Provider>
-        </WithAssistantCorner>
+        <SiteName.Provider value={menu.site.name}>{children}</SiteName.Provider>
       </AppShell>
       {nav.overlay}
     </>

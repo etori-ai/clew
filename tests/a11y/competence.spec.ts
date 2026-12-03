@@ -20,6 +20,7 @@ import {
   phone,
   reflowProblems,
   test,
+  trail,
   type MockApi,
 } from './support';
 import { user } from './data';
@@ -41,7 +42,12 @@ const OWN = '/competence';
 const NOT_STORED_HERE = /Inget av (det|texten) sparas på /;
 /** The reader's own page at its Kompetens tab, where `/competence` leads (D126 rule 7). */
 const OWN_PAGE = `/people/${user.id}?section=competence`;
-const rail = (page: Page) => page.getByRole('navigation', { name: 'Mina sidor', exact: true });
+/** The matrix is a tab of Personal: the page opens with its trail, Start and then Personal (D167 item 3). */
+async function expectInPersonal(page: Page) {
+  const crumbs = trail(page);
+  await expect(crumbs.getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
+  await expect(crumbs).toContainText('Personal');
+}
 /** The reader's own page as the server answers it: theirs, with nothing about them from a source (relation `self`). */
 test.beforeEach(async ({ page, api: _ }) => {
   await page.route(
@@ -212,10 +218,7 @@ test.describe('Kompetens › Mina kompetenser', () => {
       await page.keyboard.press('Enter');
       await expect(page).toHaveURL('/competence/matrix?only=attention');
       await expect(page.getByRole('switch', { name: /Visa bara det som behöver åtgärdas/ })).toBeChecked();
-      await expect(rail(page).getByRole('link', { name: 'Personal', exact: true })).toHaveAttribute(
-        'aria-current',
-        'page',
-      );
+      await expectInPersonal(page);
     });
 
     test('a read of Kompetens is a page of the place wherever it was opened from, and a cut list says what it left out', async ({
@@ -223,14 +226,16 @@ test.describe('Kompetens › Mina kompetenser', () => {
       api,
     }) => {
       switchedOn(api);
-      // The attention list keeps its page for an address that names it; the rail marks Kompetens on it from anywhere.
+      // The attention list keeps its page for an address that names it, with the way back to wherever it was opened from.
       for (const from of ['%2F', '%2Ftodo', '%2Fcompetence%2Fmatrix']) {
         await open(page, `/tools/competence.attention?from=${from}`);
         await expect(page.getByRole('heading', { level: 1, name: 'Krav som inte uppfylls' })).toBeVisible();
-        await expect(rail(page).getByRole('link', { name: 'Personal', exact: true })).toHaveAttribute(
-          'aria-current',
-          'page',
-        );
+        await expect(
+          page
+            .getByRole('main')
+            .locator(`a[href="${decodeURIComponent(from)}"]`)
+            .first(),
+        ).toBeVisible();
       }
       // A read of Clew's own that left rows out says how many under the rows, and counts them all.
       await page.route('**/api/cap/competence.attention*', route =>

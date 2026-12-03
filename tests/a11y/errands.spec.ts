@@ -5,22 +5,25 @@ import {
   expect,
   expectNoAxeViolations,
   heading,
+  goTo,
   narrow,
   open,
-  openNav,
+  openSearch,
+  palette,
   reflowProblems,
+  searchHit,
   test,
-  toolRow,
-  toolsButton,
+  trail,
 } from './support';
 import { errandsOutput, errandsSpec } from './errands';
 import { errandCapabilities } from '../../apps/server/src/modules/errands/capabilities';
 
 /**
- * Mina ärenden (D90) is a tool since Hem has no such block (D126 rule 8): for a person with a case system, the combined
- * errand list is a row under Verktyg and a tile on Alla verktyg, named as the capability names it for the menu, whether
- * or not an administrator placed it (D40), and it leads to the list's own page with its own choice between what is
- * assigned and what the person reported. The mocked API answers with the view the core connector really declares.
+ * Mina ärenden (D90) is a tool since Start has no such block (D126 rule 8): for a person with a case system, the
+ * combined errand list is a row under Verktyg in the band's search (D167 item 3) and a tile on Alla verktyg, named as the
+ * capability names it for the menu, whether or not an administrator placed it (D40), and it leads to the list's own page
+ * with its own choice between what is assigned and what the person reported. The mocked API answers with the view the
+ * core connector really declares.
  */
 const errandArea: Area = {
   id: 'arenden',
@@ -35,7 +38,7 @@ const errandArea: Area = {
   standing: [{ capability: 'clew.errands', label: 'Mina ärenden', kind: 'read' }],
   schedules: [],
 };
-/** The row's name under Verktyg: the one the capability declares for the menu, so the suite cannot drift from it. */
+/** The tool's name under Verktyg: the one the capability declares for the menu, so the suite cannot drift from it. */
 const LABEL = errandCapabilities({ list: async () => errandsOutput }, () => true).capabilities[0]!.menu!.label;
 const PAGE = '/tools/clew.errands';
 const permit = (n: number): ErrandsResult['rows'][number] => ({
@@ -58,14 +61,20 @@ const seven: ErrandsResult = {
   ...errandsOutput,
   rows: [...errandsOutput.rows, permit(1), permit(2), permit(3), permit(4)],
 };
-const rail = (page: Page) => page.getByRole('navigation', { name: 'Mina sidor', exact: true });
-/** The tool in the menu at the end of the pages' row (D130), the menu opened first. */
-const row = (page: Page) => toolRow(page, LABEL);
+/** The tool among the palette's Verktyg as it opens, before anything is typed (D167 item 3), the palette opened first. */
+async function row(page: Page) {
+  const dialog = await openSearch(page);
+  return dialog.getByRole('group', { name: 'Verktyg', exact: true }).getByRole('option').filter({ hasText: LABEL });
+}
+
+/** The list's rows on its page, named by Clew, its source: not the steps of the page's trail (D167 item 3). */
+const listRows = (page: Page) =>
+  page.getByRole('main').getByRole('list', { name: 'Clew', exact: true }).getByRole('listitem');
 
 test.describe('Mina ärenden as a tool', () => {
   test.use({ viewport: desktop });
 
-  test('a tool under Verktyg, not a block on Hem; its page lists the errands from every system, the missing system named, the menu named by it', async ({
+  test('a tool under Verktyg in the band’s search, not a block on Start; its page lists the errands from every system, the missing system named', async ({
     page,
     api,
   }) => {
@@ -75,20 +84,21 @@ test.describe('Mina ärenden as a tool', () => {
     );
     await open(page, '/');
     await expect(page.getByRole('region', { name: 'Mina ärenden' })).toHaveCount(0);
-    await expect(await row(page)).toHaveAttribute('href', PAGE);
     await (await row(page)).click();
+    await expect(palette(page)).toBeHidden();
     await expect(page).toHaveURL(PAGE);
     await expect(heading(page, 1, 'Mina ärenden')).toBeVisible();
+    // The page opens with its trail, Start and then the list (D167 item 3).
+    await expect(trail(page).getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
+    await expect(trail(page)).toContainText('Mina ärenden');
     const main = page.getByRole('main');
-    const items = main.getByRole('listitem');
+    const items = listRows(page);
     await expect(items).toHaveCount(7);
     // What waits on the person is the first row, and each row says which system it is in.
     await expect(items.first()).toContainText('IK-26110007 · Behörighet, Beställning');
     await expect(items.first()).toContainText('Dig');
     await expect(items.first()).toContainText('Ärendesystemet');
     await expect(main.getByText('Verksamhetssystemet svarade inte.')).toBeVisible();
-    // The menu's button is named by the tool that is open.
-    await expect(rail(page).getByRole('button', { name: LABEL, exact: true })).toBeVisible();
     await expectNoAxeViolations(page);
     // A row's name leads to the errand's own page, read from the system it came from (D126 rule 1).
     const link = main.getByRole('link', { name: 'IK-26110007 · Behörighet, Beställning' });
@@ -102,8 +112,14 @@ test.describe('Mina ärenden as a tool', () => {
 
   test('a person without a case system has no such tool', async ({ page, api: _ }) => {
     await open(page, '/');
-    await expect(page.getByRole('heading', { name: 'Behöver dig' })).toBeVisible();
-    await expect(toolsButton(page)).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Att agera på' })).toBeVisible();
+    // No tool at all: the palette lists its places and no Verktyg, and nothing typed finds the list.
+    const dialog = await openSearch(page);
+    await expect(searchHit(page, 'Start')).toBeVisible();
+    await expect(dialog.getByRole('group', { name: 'Verktyg', exact: true })).toHaveCount(0);
+    await dialog.getByRole('combobox').fill(LABEL);
+    await expect(dialog.getByRole('option').first()).toHaveText(`Fråga AI: «${LABEL}»`);
+    await expect(searchHit(page, LABEL)).toHaveCount(0);
   });
 
   test('when no case system answers the list’s page says so and can be tried again, never "no errands"', async ({
@@ -120,20 +136,20 @@ test.describe('Mina ärenden as a tool', () => {
     await open(page, PAGE);
     const main = page.getByRole('main');
     await expect(main.getByText('Inget av ärendesystemen svarar just nu.')).toBeVisible();
-    await expect(main.getByRole('listitem')).toHaveCount(0);
+    await expect(listRows(page)).toHaveCount(0);
     await expectNoAxeViolations(page);
     down = false;
     await main.getByRole('button', { name: 'Försök igen' }).click();
-    await expect(main.getByRole('listitem')).toHaveCount(3);
+    await expect(listRows(page)).toHaveCount(3);
   });
 });
 
 test.describe('1.4.10: Mina ärenden at 320 px', () => {
-  test('the row is in the drawer, and the list’s page reflows', async ({ page, api }) => {
+  test('the tool is found from the band’s search icon, and the list’s page reflows', async ({ page, api }) => {
     api.areas.push(errandArea);
     await page.setViewportSize(narrow);
     await open(page, '/');
-    await (await openNav(page)).getByRole('link', { name: LABEL }).click();
+    await goTo(page, LABEL);
     await expect(page).toHaveURL(PAGE);
     const main = page.getByRole('main');
     await expect(main.getByRole('link', { name: 'IK-26110007 · Behörighet, Beställning' })).toBeVisible();

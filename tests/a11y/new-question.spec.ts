@@ -6,8 +6,10 @@ import {
   desktop,
   expect,
   expectNoAxeViolations,
+  goTo,
   narrow,
   open,
+  openSearch,
   reflowProblems,
   test,
 } from './support';
@@ -16,14 +18,16 @@ import { savedBranding } from './branding-fixtures';
 
 /**
  * Ny fråga (D126 item 14, board NyFraga variant b): a page of its own at `/conversations/new` when the address names
- * nothing to ask about, not Hem. The installation's mark when one is saved, the greeting as the page's one level-1
+ * nothing to ask about, not Start. The installation's mark when one is saved, the greeting as the page's one level-1
  * heading, "Vad vill du ha hjälp med?" and the box with the focus; under it "Fortsätt", the person's latest
- * conversations, and "Fråga någon annan", the other systems' assistants, each only when it has something to list. The
- * floating "Fråga AI" leads here from any page (D130), and the pages' row marks Samtal; the first question continues on
- * the conversation's own address, and Back leads to where the person was. Keyboard, focus, announcements, axe and reflow at 320 px.
+ * conversations, and "Fråga någon annan", the other systems' assistants, each only when it has something to list.
+ * Samtal's "Ny fråga" leads here; a page with nothing to ask about has no door (D167 item 5), and a question asked from
+ * the band's field "Sök eller fråga" on such a page (D167 item 3) continues on the conversation's own address, and Back
+ * leads to where the person was. Keyboard, focus, announcements, axe and reflow at 320 px.
  */
-const rail = (page: Page) => page.getByRole('navigation', { name: 'Mina sidor', exact: true });
 const greeting = /^God (morgon|förmiddag|eftermiddag|kväll), Testa$/;
+/** The frame's door, which a page with nothing to ask about does not have (D167 item 5). */
+const door = (page: Page) => page.getByRole('main').getByRole('button', { name: /^Fråga (AI|om sidan)$/ });
 const recipient = (page: Page, name: string) => page.getByRole('button', { name: `Till: ${name}`, exact: true });
 const others = (page: Page) => page.getByRole('region', { name: 'Fråga någon annan' });
 const latest = (page: Page) => page.getByRole('region', { name: 'Fortsätt' });
@@ -31,37 +35,38 @@ const latest = (page: Page) => page.getByRole('region', { name: 'Fortsätt' });
 test.describe('Ny fråga is a page of its own', () => {
   test.use({ viewport: desktop });
 
-  test('Fråga AI leads to a clean page, Samtal marked among the pages, with the greeting and the box focused; Hem is another place', async ({
+  test('Samtal’s Ny fråga leads to a clean page with the greeting and the box focused, and no door; Start is another place', async ({
     page,
-    api,
+    api: _,
   }) => {
-    // A page with nothing to ask about (Administration): "Fråga AI" starts a new question.
-    api.admin = true;
-    await open(page, '/admin');
-    await page.getByRole('link', { name: 'Fråga AI', exact: true }).click();
+    await open(page, '/calendar');
+    await goTo(page, 'Samtal');
+    await expect(page).toHaveURL('/conversations');
+    await page.getByRole('main').getByRole('link', { name: 'Ny fråga', exact: true }).click();
     await expect(page).toHaveURL('/conversations/new');
     await expect(page).toHaveTitle(`Ny fråga · ${SITE}`);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(greeting);
     await expect(page.getByText('Vad vill du ha hjälp med?', { exact: true })).toBeVisible();
     await expect(composer(page)).toBeFocused();
-    await expect(rail(page).locator('a[aria-current="page"]')).toHaveText('Samtal');
-    // Nothing of Hem's: no blocks, no day line; the page's column is named in Swedish.
-    await expect(page.getByRole('region', { name: 'Behöver dig' })).toHaveCount(0);
+    // The assistant's own page: its box is the way to ask, and no door stands by its title (D167 item 5).
+    await expect(door(page)).toHaveCount(0);
+    // Nothing of Start's: no blocks, no day line; the page's column is named in Swedish.
+    await expect(page.getByRole('region', { name: 'Att agera på' })).toHaveCount(0);
     await expect(page.getByRole('region', { name: 'I dag' })).toHaveCount(0);
     await expect(page.getByRole('main').getByRole('region', { name: 'Content' })).toHaveCount(0);
     await expectNoAxeViolations(page);
     // Back leads to where the person was.
     await page.goBack();
-    await expect(page).toHaveURL(/\/admin/);
+    await expect(page).toHaveURL('/conversations');
   });
 
   test('the first question continues on the conversation’s own address, in its place, with the box still focused', async ({
     page,
     api,
   }) => {
-    api.admin = true;
-    await open(page, '/admin');
-    await page.getByRole('link', { name: 'Fråga AI', exact: true }).click();
+    await open(page, '/conversations');
+    await page.getByRole('main').getByRole('link', { name: 'Ny fråga', exact: true }).click();
+    await expect(composer(page)).toBeFocused();
     await composer(page).fill('Vem är på plats i dag?');
     await composer(page).press('Enter');
     await expect(page).toHaveURL(/\/conversations\/(?!new)[^/?]+$/);
@@ -69,6 +74,32 @@ test.describe('Ny fråga is a page of its own', () => {
     await expect(composer(page)).toBeFocused();
     expect(api.asked.at(-1)?.text).toBe('Vem är på plats i dag?');
     // The new conversation's address took Ny fråga's place: one step back is where the person was.
+    await page.goBack();
+    await expect(page).toHaveURL('/conversations');
+  });
+
+  test('a page with nothing to ask about has no door; a question is asked from the band’s field, continues on the conversation’s own address, and Back leads to the page', async ({
+    page,
+    api,
+  }) => {
+    // Administration: nothing on it is a read the assistant may make.
+    api.admin = true;
+    await open(page, '/admin');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(door(page)).toHaveCount(0);
+    await expect(page.getByRole('main').getByRole('link', { name: /^Fråga (AI|om sidan)$/ })).toHaveCount(0);
+    // The band's field: what is typed is the first row, the assistant's, highlighted so that Enter asks it.
+    const dialog = await openSearch(page);
+    await dialog.getByRole('combobox').fill('Vem är på plats i dag?');
+    await expect(dialog.getByRole('group', { name: 'Assistenten' }).getByRole('option')).toHaveText(
+      'Fråga AI: «Vem är på plats i dag?»',
+    );
+    await page.keyboard.press('Enter');
+    await expect(dialog).toBeHidden();
+    await expect(page).toHaveURL(/\/conversations\/(?!new)[^/?]+$/);
+    await expect(page.getByRole('log')).toContainText('Vem är på plats i dag?');
+    expect(api.asked.at(-1)?.text).toBe('Vem är på plats i dag?');
+    // The conversation's address took Ny fråga's place: one step back is where the person was.
     await page.goBack();
     await expect(page).toHaveURL(/\/admin/);
   });
@@ -96,8 +127,9 @@ test.describe('Ny fråga is a page of its own', () => {
       page.getByRole('heading', { level: 1, name: 'Fråga om Omtankesamtal med Anna Lindqvist' }),
     ).toBeVisible();
     await expect(page.getByRole('complementary', { name: 'Omtankesamtal med Anna Lindqvist' })).toBeVisible();
-    // A question about a thing is a conversation's page too: Samtal is the place.
-    await expect(rail(page).locator('a[aria-current="page"]')).toHaveText('Samtal');
+    // A question about a thing is a conversation's page too: its box asks, and no door stands by its title.
+    await expect(composer(page)).toBeVisible();
+    await expect(door(page)).toHaveCount(0);
   });
 });
 

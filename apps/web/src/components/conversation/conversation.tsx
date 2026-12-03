@@ -1042,7 +1042,7 @@ export function AssistantTurn({
           {!pane && m.meta?.sources && m.meta.sources.length > 0 && (
             <Button
               size="sm"
-              label="Lägg under Behöver dig"
+              label="Lägg under Att agera på"
               isDisabled={talk.busy}
               clickAction={() => talk.makeCard(m.id)}
             />
