@@ -164,6 +164,15 @@ the conformance check):
 - A tool with a required file slot is drawn without its form until a file can be handed in: Clew says that it needs a
   file. One with only optional slots runs without.
 
+**Amended 2026-12-03 (product owner, after the first run of a tool of Eneo's: "Ja bygg det"): a running run may say
+how far it has come.** A state answer, and a start's answer, may carry `progress` while the state is `running`:
+`{ done, of, label? }`, with `of` from 1 to 50, `done` from 0 to `of`, and `label` the author's own name of the step
+now running, plain text of at most 120 characters. It is never anything of the run's content: no value, no file's name
+and nothing a model wrote. A source that cannot say sends none, and `done: 0` without a label is a run waiting to
+start. Clew draws it as one line and a progress indicator, says a new step politely and not more often than every few
+seconds, and keeps none of it. A list of a tool's steps with a state each is not taken: one line is what a person who
+waits needs, and a list would draw the inside of the source's tool in Clew. Clew's 10 minutes are unchanged.
+
 **Built in this order.** The reads, the start, the state and the release, with a text and a document as answers: what
 the first tool, a mailing with no model in it, needs. Then the route for a file and a value as an answer, with the
 second tool. Items 4, 5's `value` and 11 are decided here so that the first step is not built in a shape the second
