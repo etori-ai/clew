@@ -190,7 +190,7 @@ export function entranceUsecases(deps: EntranceDeps) {
   async function readable(persona: AuthenticatedContext, slug: string) {
     const found = isSlug(slug) ? await store.published(slug) : undefined;
     if (!found || !publishedFits(found) || !catalogue.inAudience(found.document.audience, persona)) return undefined;
-    return { record: { id: found.id, slug: found.slug }, published: found.document };
+    return { record: { id: found.id, slug: found.slug }, published: found.document, publishedAt: found.publishedAt };
   }
   /** The entrance an editor may work on, or unknown, as for a name nobody made. */
   async function editable(persona: AuthenticatedContext, slug: string) {
@@ -571,7 +571,9 @@ export function entranceUsecases(deps: EntranceDeps) {
           }),
         ),
       ]);
-      return resolvePage(found.record.slug, found.published, page, answer, new Map(contacts));
+      // The page says when what its reader sees last changed: when its entrance's document was published (D167 item 8).
+      const reading = resolvePage(found.record.slug, found.published, page, answer, new Map(contacts));
+      return found.publishedAt ? { ...reading, publishedAt: found.publishedAt } : reading;
     },
 
     /**

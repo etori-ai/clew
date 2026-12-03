@@ -4,7 +4,6 @@ import { useQuery } from '@tanstack/react-query';
 import type { MenuEntry, SessionUser } from '@clew/contracts';
 import {
   Button,
-  ClickableCard,
   Divider,
   EmptyState,
   Grid,
@@ -12,7 +11,7 @@ import {
   HStack,
   Icon,
   Link,
-  StackItem,
+  ServiceCard,
   Text,
   TextInput,
   VStack,
@@ -36,35 +35,11 @@ const EMPTY_MENU: MenuEntry[] = [];
 /** "1 verktyg", "3 verktyg": the word is the same in both numbers. */
 const counted = (n: number) => `${n} verktyg`;
 
-/** One tool as a tile (the `library` template's card): its icon, its name, what it is and its system, the tile its link. */
-function ToolTile({ tool, from }: { tool: MenuEntry; from: string }) {
-  const what = whatItIs(tool);
-  return (
-    <ClickableCard label={tool.label} href={toolHref(tool.capability, from)} padding={4} height="100%">
-      <HStack gap={3} vAlign="start">
-        <Icon icon={clewIcon[tool.icon]} size="lg" color="secondary" />
-        <StackItem size="fill">
-          <VStack gap={1}>
-            <Heading level={3}>{tool.label}</Heading>
-            {what && (
-              <Text type="body" size="sm" color="secondary">
-                {what}
-              </Text>
-            )}
-            <Text type="supporting" color="secondary">
-              {tool.source}
-            </Text>
-          </VStack>
-        </StackItem>
-      </HStack>
-    </ClickableCard>
-  );
-}
-
 /**
  * Alla verktyg (D126 rule 7, the `library` template): every tool the person may open, where the rail's first few end.
  * The title and how many there are, a search field that narrows the tiles in place (its words in the address, the count
- * said aloud as it changes), then the tools as uniform tiles in sections by the system they belong to (`toolGroups`).
+ * said aloud as it changes), then the tools in sections by the system they belong to (`toolGroups`), each the one
+ * service card (D167 item 7, `ServiceCard`): its icon, its name and what it is, the section's heading naming its system.
  * A tile leads to the tool's own page (D42) with this page as the way back, so Back returns to the tile. At the foot the
  * intranet's own page of tools, when the shared header names one (D88, D112 amended 2026-11-11). The tools are what the
  * rail reads (`toolsOf`): the views an administrator placed (D40) and Clew's own lists the person has; nothing else is
@@ -160,7 +135,13 @@ export function ToolsPage({ user, admin = false }: { user: SessionUser; admin?: 
             </Heading>
             <Grid columns={{ minWidth: 320, max: 4 }} gap={4}>
               {group.tools.map(tool => (
-                <ToolTile key={tool.capability} tool={tool} from={here} />
+                <ServiceCard
+                  key={tool.capability}
+                  name={tool.label}
+                  line={whatItIs(tool) ?? undefined}
+                  icon={clewIcon[tool.icon]}
+                  href={toolHref(tool.capability, here)}
+                />
               ))}
             </Grid>
           </VStack>

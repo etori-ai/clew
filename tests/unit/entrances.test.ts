@@ -8,6 +8,7 @@ import {
   EntranceListingSchema,
   EntranceOffersSchema,
   EntranceReadingSchema,
+  ENTRANCE_OWNER_MAX,
   entranceItemRef,
   type EntranceDocument,
   type EntranceItem,
@@ -929,6 +930,115 @@ describe('a reader', () => {
       { slug: 'chef', name: 'Chef', line: 'Läget på din enhet.' },
       { slug: 'kommunikation', name: 'Kommunikation', line: 'Verktyg och vägledning när du ska kommunicera.' },
     ]);
+  });
+});
+
+describe("a card's owner and state (D167 item 7)", () => {
+  const owned = (): EntranceDocument => ({
+    name: 'Chef',
+    audience: { mode: 'selected', units: ['unit-skola', 'unit-omsorg'] },
+    views: [
+      {
+        key: 'medarbetare',
+        name: 'Medarbetare',
+        opensFirstFor: { mode: 'all' },
+        sections: [
+          section('verktyg', 'Verktyg', [
+            { ...phonebook, owner: '  IT-avdelningen ', state: 'new' },
+            { ...report, state: 'coming' },
+            { ...media, owner: 'Kommunikation' },
+            { ...sickView, owner: '   ' },
+          ]),
+          section('fraga', 'Fråga', [{ ...hr, owner: 'HR-avdelningen', state: 'coming' }]),
+        ],
+      },
+    ],
+  });
+  test('kept trimmed, an empty owner not kept; the change’s audit row says both for each card whose fields changed', async () => {
+    const s = stack();
+    const before = await made(s);
+    const view = await s.usecases.change(s.people.mikael, 'kommunikation', {
+      revision: before.revision,
+      document: owned(),
+    });
+    expect(checkContract(EntranceAdminViewSchema, view)).toBe(true);
+    expect(view.draft.views[0]!.sections[0]!.items).toEqual([
+      { ...phonebook, owner: 'IT-avdelningen', state: 'new' },
+      { ...report, state: 'coming' },
+      { ...media, owner: 'Kommunikation' },
+      sickView,
+    ]);
+    expect(s.store.audit.at(-1)!.details).toMatchObject({
+      revision: 2,
+      presentation: [
+        { ref: 'action:incidents.report', owner: null, state: 'coming' },
+        { ref: 'assistant:eneo:hr', owner: 'HR-avdelningen', state: 'coming' },
+        { ref: 'link:https://kompetens.example.se', owner: 'Kommunikation', state: null },
+        { ref: 'view:phonebook.search', owner: 'IT-avdelningen', state: 'new' },
+      ],
+    });
+    // Cleared and changed: the row says the two as they are now, for those cards alone; one that kept its two is not named.
+    const next = owned();
+    next.views[0]!.sections[0]!.items = [
+      { ...phonebook, state: 'new' },
+      { ...report, state: 'new' },
+      { ...media, owner: 'Kommunikation' },
+      sickView,
+    ];
+    await s.usecases.change(s.people.mikael, 'kommunikation', { revision: view.revision, document: next });
+    const row = s.store.audit.at(-1)!;
+    expect(row.action).toBe('entrance.change');
+    expect(row.details).toMatchObject({
+      revision: 3,
+      changed: ['action:incidents.report', 'view:phonebook.search'],
+      presentation: [
+        { ref: 'action:incidents.report', owner: null, state: 'new' },
+        { ref: 'view:phonebook.search', owner: null, state: 'new' },
+      ],
+    });
+    // A change that leaves every owner and state as they were has no `presentation`.
+    const renamed = { ...next, name: 'Chefer' };
+    await s.usecases.change(s.people.mikael, 'kommunikation', { revision: 3, document: renamed });
+    expect(s.store.audit.at(-1)!.details).not.toHaveProperty('presentation');
+  });
+  test('an owner of more than one line, and a state outside the closed list, are refused in Swedish', async () => {
+    const s = stack();
+    const before = await made(s);
+    const broken = owned();
+    broken.views[0]!.sections[0]!.items = [{ ...phonebook, owner: 'IT\navdelningen' }];
+    await expect(
+      s.usecases.change(s.people.mikael, 'kommunikation', { revision: before.revision, document: broken }),
+    ).rejects.toThrow('Skriv ägaren på en rad, utan radbrytningar.');
+    const unknown = owned();
+    unknown.views[0]!.sections[0]!.items = [{ ...phonebook, state: 'old' } as unknown as EntranceItem];
+    await expect(
+      s.usecases.change(s.people.mikael, 'kommunikation', { revision: before.revision, document: unknown }),
+    ).rejects.toThrow(InputError);
+    const long = owned();
+    long.views[0]!.sections[0]!.items = [{ ...phonebook, owner: 'x'.repeat(ENTRANCE_OWNER_MAX + 1) }];
+    await expect(
+      s.usecases.change(s.people.mikael, 'kommunikation', { revision: before.revision, document: long }),
+    ).rejects.toThrow(InputError);
+    expect(s.store.audit.filter(row => row.action === 'entrance.change')).toEqual([]);
+  });
+  test('the reader’s items carry both, a coming one too: the audience rule alone decides who sees a card', async () => {
+    const s = stack();
+    await published(s, owned(), 'chef');
+    const reading = await s.usecases.read(s.people.hillevi, 'chef');
+    expect(checkContract(EntranceReadingSchema, reading)).toBe(true);
+    const items = reading!.views[0]!.sections[0]!.items;
+    expect(items.map(i => [i.key, 'owner' in i ? i.owner : undefined, 'state' in i ? i.state : undefined])).toEqual([
+      ['telefonbok', 'IT-avdelningen', 'new'],
+      ['tillbud', undefined, 'coming'],
+      ['media', 'Kommunikation', undefined],
+      ['sjuk-vy', undefined, undefined],
+    ]);
+    const assistants = await s.usecases.assistants(s.people.hillevi, 'chef');
+    expect(checkContract(EntranceAssistantsSchema, assistants)).toBe(true);
+    expect(assistants!.assistants[0]).toMatchObject({ key: 'hr', owner: 'HR-avdelningen', state: 'coming' });
+    // Someone outside the audience gets nothing, coming or not.
+    const outside = s.persona('ulla', 'Ulla Ny', 'unit-ekonomi', 'employee');
+    expect(await s.usecases.read(outside, 'chef')).toBeUndefined();
   });
 });
 

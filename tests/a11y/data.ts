@@ -2099,6 +2099,7 @@ export function entityDetail(list: EntityList, key: string): EntityDetail | unde
 export const siteHeader = (): SiteHeaderView => ({
   menu: { version: 1, site: { name: SITE, href: '/' }, items: [{ id: 'start', label: 'Start', href: '/' }] },
   logo: null,
+  footer: null,
   source: null,
 });
 
@@ -2505,5 +2506,6 @@ export const siteHeaderWithToolbox = (): SiteHeaderView => ({
     ],
   },
   logo: null,
+  footer: null,
   source: { id: 'intranet', label: 'Intranätet' },
 });

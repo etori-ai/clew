@@ -428,6 +428,72 @@ test.describe('Administration › Ingångar', () => {
     await expect.poll(() => mock.draft(MANAGERS).views[0]!.sections[0]!.items[2]!.line).toBe('Följ upp varje månad.');
   });
 
+  test("by keyboard: a card's owner and state are set and cleared in its dialog, and its row shows them (D167 item 7)", async ({
+    page,
+    api,
+  }) => {
+    const mock = administrator(api);
+    await open(page, CONTENT);
+    const unit = section(page, 'Din enhet');
+    const name = unit.getByRole('link', { name: 'Budgetuppföljning' });
+    await name.focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Budgetuppföljning' });
+    const owner = dialog.getByRole('textbox', { name: /^Ägare/ });
+    const states = dialog.getByRole('radiogroup', { name: /^Tillstånd/ });
+    await expect(owner).toHaveValue('');
+    await expect(states.getByRole('radio')).toHaveCount(3);
+    await expect(states.getByRole('radio', { name: 'Inget' })).toBeChecked();
+    await expectNoAxeViolations(page);
+    // From the line to the owner, typed; to the state, and an arrow chooses "Ny".
+    await dialog.getByLabel('Rad under namnet').focus();
+    await page.keyboard.press('Tab');
+    await expect(owner).toBeFocused();
+    await page.keyboard.type('  Ekonomiavdelningen ');
+    await page.keyboard.press('Tab');
+    await expect(states.getByRole('radio', { name: 'Inget' })).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(states.getByRole('radio', { name: 'Ny', exact: true })).toBeChecked();
+    await dialog.getByRole('button', { name: 'Spara' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(dialog).toBeHidden();
+    await expect(name).toBeFocused();
+    // The row says both, as the reader's card does.
+    const row = unit.getByRole('listitem', { name: 'Budgetuppföljning', exact: true });
+    await expect(row.getByText('Ny', { exact: true })).toBeVisible();
+    await expect(row.getByText('Ägs av Ekonomiavdelningen', { exact: true })).toBeVisible();
+    await expect
+      .poll(() => mock.draft(MANAGERS).views[0]!.sections[0]!.items[2])
+      .toMatchObject({ owner: 'Ekonomiavdelningen', state: 'new' });
+    // Opened again: the two as saved; the owner emptied and "Inget" chosen take them away.
+    await page.keyboard.press('Enter');
+    await expect(owner).toHaveValue('Ekonomiavdelningen');
+    await expect(states.getByRole('radio', { name: 'Ny', exact: true })).toBeChecked();
+    await owner.focus();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('ArrowUp');
+    await expect(states.getByRole('radio', { name: 'Inget' })).toBeChecked();
+    await dialog.getByRole('button', { name: 'Spara' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(dialog).toBeHidden();
+    await expect(row.getByText(/^Ägs av/)).toHaveCount(0);
+    await expect(row.getByText('Ny', { exact: true })).toHaveCount(0);
+    await expect.poll(() => mock.draft(MANAGERS).views[0]!.sections[0]!.items[2]).not.toHaveProperty('owner');
+    expect(mock.draft(MANAGERS).views[0]!.sections[0]!.items[2]).not.toHaveProperty('state');
+    // A figure is a tile: its dialog has neither.
+    const figure = unit
+      .getByRole('listitem')
+      .filter({ hasText: 'Senaste månadens sjukfrånvaro' })
+      .locator('[id^="entrance-item-"]');
+    await figure.click();
+    const figureDialog = page.getByRole('dialog');
+    await expect(figureDialog.getByLabel('Rad under namnet')).toBeVisible();
+    await expect(figureDialog.getByRole('textbox', { name: /^Ägare/ })).toHaveCount(0);
+    await expect(figureDialog.getByRole('radiogroup', { name: /^Tillstånd/ })).toHaveCount(0);
+  });
+
   test('a draft saved by someone else since is never overwritten: said at once, and nothing looks usable until read in', async ({
     page,
     api,

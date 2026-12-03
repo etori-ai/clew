@@ -24,7 +24,6 @@ const written = (card: EntranceReadPageCard): card is Written => 'title' in card
 export interface CardLeads {
   /** The page the cards are on: the way back from a view or a page a card opens. */
   from: string;
-  site?: { origin: string; site: string } | undefined;
   onAction?: ((capability: string) => void) | undefined;
   /** The action whose list is being read before its dialog opens, by capability. */
   actionReading?: string | null | undefined;
@@ -40,7 +39,7 @@ const WRITTEN_MIN = 240;
 
 /**
  * A group of cards (D165 item 3; board 12): written on the page (a title, the figure drawn large where it has one, and
- * its text) or leading somewhere, drawn as the entrance's own cards are (`ItemCard`) and resolved for the reader by the
+ * its text) or leading somewhere, drawn as the entrance's own cards are (`ItemCard`, the one service card) and resolved for the reader by the
  * server. `grid` (the default) sets them side by side; `steps` numbers them as one ordered list, a step under the one
  * before; `folds` makes each written card's title the button that opens its text (Astryx's `Collapsible`, gliding open
  * as every fold-out in the app does). Cards that lead somewhere stand in the order written: one alone has the column's
@@ -54,7 +53,7 @@ export function CardsBlock({ block, leads, level }: { block: BlockOf<'cards'>; l
         {block.cards.map(card => (
           <ListItem
             key={card.id}
-            label={written(card) ? <WrittenTitle card={card} /> : <Lead card={card} leads={leads} />}
+            label={written(card) ? <WrittenTitle card={card} /> : <Lead card={card} leads={leads} level={level} />}
             {...(written(card) && card.text
               ? { description: <PageMarkdown level={level}>{card.text}</PageMarkdown> }
               : {})}
@@ -76,11 +75,11 @@ export function CardsBlock({ block, leads, level }: { block: BlockOf<'cards'>; l
             </Grid>
           )
         ) : run.cards.length === 1 ? (
-          <Lead key={run.cards[0]!.id} card={run.cards[0]!} leads={leads} />
+          <Lead key={run.cards[0]!.id} card={run.cards[0]!} leads={leads} level={level} />
         ) : (
           <CardGrid key={run.cards[0]!.id}>
             {run.cards.map(card => (
-              <Lead key={card.id} card={card} leads={leads} />
+              <Lead key={card.id} card={card} leads={leads} level={level} />
             ))}
           </CardGrid>
         ),
@@ -163,14 +162,17 @@ function Folds({ cards, level }: { cards: Written[]; level: 2 | 3 }) {
   );
 }
 
-/** A card that leads somewhere, as the entrance draws it. */
-function Lead({ card, leads }: { card: Leading; leads: CardLeads }) {
+/**
+ * A card that leads somewhere, as the entrance draws it (the one service card, D167 item 7). Its name is a heading at
+ * the level the block's own headings start at, so it stands under the part it is in.
+ */
+function Lead({ card, leads, level }: { card: Leading; leads: CardLeads; level: 2 | 3 }) {
   const { item } = card;
   return (
     <ItemCard
       item={item}
       from={leads.from}
-      site={leads.site}
+      headingLevel={level}
       onAction={leads.onAction}
       reading={item.kind === 'action' && leads.actionReading === item.capability}
       refusal={item.kind === 'action' ? leads.actionRefusals?.[item.capability] : undefined}

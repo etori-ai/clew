@@ -214,6 +214,7 @@ export {
   PencilSquareIcon,
   PhoneIcon,
   PlusIcon,
+  PrinterIcon,
   QuestionMarkCircleIcon,
   SparklesIcon,
   Squares2X2Icon,
@@ -260,7 +261,7 @@ export {
 } from './components/editor-workspace';
 export { BoardSection, BoardSections, CardGrid } from './components/board-section';
 export { KeyFigure } from './components/key-figure';
-export { ToolCard } from './components/tool-card';
+export { ServiceCard, SERVICE_STATE_WORDS, type ServiceState } from './components/service-card';
 export { StatusRow, type RowStatus } from './components/status-row';
 export { UntrustedMarkdown } from './components/untrusted-markdown';
 export {

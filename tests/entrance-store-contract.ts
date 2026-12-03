@@ -263,7 +263,7 @@ export function entranceStoreContract(name: string, make: () => Promise<Entrance
       ]);
     });
 
-    test("a reader's read is of the published document and its revision alone, never the draft", async () => {
+    test("a reader's read is of the published document, its revision and when it was published, never the draft", async () => {
       const { store, own } = await make();
       const draft: EntranceDocument = { ...full, name: 'Utkastet', pages: [everyBlockPage()] };
       await store.transaction(async tx => {
@@ -281,8 +281,9 @@ export function entranceStoreContract(name: string, make: () => Promise<Entrance
       expect(await store.published(own('r-utkast'))).toBeUndefined();
       expect(await store.published(own('ingen'))).toBeUndefined();
       const read = await store.published(own('r-publicerad'));
-      expect(read).toEqual({ id: own('r2'), slug: own('r-publicerad'), revision: 2, document: full });
-      expect(Object.keys(read!).sort()).toEqual(['document', 'id', 'revision', 'slug']);
+      // The time a guidance page says it was last changed (D167 item 8), as the store keeps it, with no write of its own.
+      expect(read).toEqual({ id: own('r2'), slug: own('r-publicerad'), revision: 2, document: full, publishedAt: T });
+      expect(Object.keys(read!).sort()).toEqual(['document', 'id', 'publishedAt', 'revision', 'slug']);
     });
 
     test('the summaries hold what the list draws of each draft, by address name, and not the documents', async () => {

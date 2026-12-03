@@ -6038,6 +6038,35 @@ export const SiteMenuPlaceSchema = object({
   purpose: sitePurpose,
 });
 export type SiteMenuPlace = Static<typeof SiteMenuPlaceSchema>;
+/**
+ * The shared footer (D167 items 1 and 9): what the intranet's footer says, in up to four columns, each a heading and a
+ * short list of lines that are text or links. The header's holder answers it beside the band's places (D88), so the
+ * frame around every page has one source outside Clew. Plain text only, and a link is held to the band's address
+ * rules: a path on Clew's origin or an http(s) address.
+ */
+export const SITE_FOOTER_COLUMNS_MAX = 4;
+export const SITE_FOOTER_LINES_MAX = 8;
+export const SiteFooterLineSchema = object(
+  {
+    text: Type.String({ minLength: 1, maxLength: 120, pattern: '^[^\\r\\n]+$' }),
+    href: Type.Optional(siteHref),
+  },
+  'One line of a column: plain text, or a link when it has an address.',
+);
+export type SiteFooterLine = Static<typeof SiteFooterLineSchema>;
+export const SiteFooterColumnSchema = object(
+  {
+    title: siteLabel,
+    lines: Type.Array(SiteFooterLineSchema, { minItems: 1, maxItems: SITE_FOOTER_LINES_MAX }),
+  },
+  'One column of the footer: its heading and its lines, in the order they are drawn.',
+);
+export type SiteFooterColumn = Static<typeof SiteFooterColumnSchema>;
+export const SiteFooterSchema = object(
+  { columns: Type.Array(SiteFooterColumnSchema, { minItems: 1, maxItems: SITE_FOOTER_COLUMNS_MAX }) },
+  "The footer Clew draws at the foot of its pages (D167): up to four columns side by side, one under the other on a narrow window, and under them the installation's own name, which is Clew's. Without it the footer is that line alone.",
+);
+export type SiteFooter = Static<typeof SiteFooterSchema>;
 export const SiteHeaderOutputSchema = object(
   {
     site: object({ name: siteLabel, href: siteHref }),
@@ -6048,14 +6077,20 @@ export const SiteHeaderOutputSchema = object(
         alt: siteLabel,
       }),
     ),
+    footer: Type.Optional(SiteFooterSchema),
   },
-  "What a connector's header capability answers (D88): the site's name and address, the places with their own pages, and the logo when the system has one. Clew validates it and draws it on every page for the people in the connector's audience.",
+  "What a connector's header capability answers (D88): the site's name and address, the places with their own pages, the logo when the system has one, and the footer's columns when it has a footer (D167). Clew validates it and draws it on every page for the people in the connector's audience.",
 );
 export type SiteHeaderOutput = Static<typeof SiteHeaderOutputSchema>;
-/** What `GET /api/header` answers a signed-in person: the header their connector gives them, or Clew's default with Start alone. */
+/**
+ * What `GET /api/header` answers a signed-in person: the header their connector gives them, or Clew's default with
+ * Start alone and no footer of its own.
+ */
 export interface SiteHeaderView {
   menu: { version: 1; site: { name: string; href: string }; items: SiteMenuPlace[] };
   logo: { src: string; alt: string } | null;
+  /** The footer's columns, as the header's holder gave them (D167), or null where it gave none and for the default. */
+  footer: SiteFooter | null;
   /** The connector the header came from, or null for the default. */
   source: { id: string; label: string } | null;
 }

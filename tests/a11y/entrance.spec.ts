@@ -115,21 +115,22 @@ test.describe('an audience entrance', () => {
     expect(entrances.reads.indexOf('/entrances/chef')).toBeLessThan(
       entrances.reads.findIndex(r => r.includes('/figures/')),
     );
-    // A card says what it leads to and where it is from, and its name is its target.
+    // Every card is the one service card (D167 item 7): its name a heading under its section's, the editor's line, and
+    // the whole card its one target, named by its name.
     await expect(card(page, 'link', 'Telefonbok')).toHaveAttribute(
       'href',
       `/tools/phonebook.directory?title=Telefonbok&from=${encodeURIComponent('/entrances/chef?view=chef')}`,
     );
-    await expect(main(page).getByText('Verktyg · Telefonboken')).toBeVisible();
+    await expect(main(page).getByRole('heading', { level: 3, name: 'Telefonbok', exact: true })).toBeVisible();
     await expect(main(page).getByText('Kollegor, enheter och kontaktvägar.')).toBeVisible();
     await expect(card(page, 'button', ORDER.title)).toBeVisible();
-    await expect(main(page).getByText('Verktyg · IT-tjänster')).toBeVisible();
+    await expect(main(page).getByRole('heading', { level: 3, name: ORDER.title, exact: true })).toBeVisible();
     await expect(card(page, 'button', 'HR-assistenten')).toBeVisible();
-    await expect(main(page).getByText('Assistent · Kunskapsbanken')).toBeVisible();
     const out = card(page, 'link', 'Ny som chef (öppnas i ny flik)');
     await expect(out).toHaveAttribute('href', 'https://kompetens.example.se/ny-som-chef');
     await expect(out).toHaveAttribute('target', '_blank');
-    await expect(main(page).getByText('Länk · kompetens.example.se')).toBeVisible();
+    // No owner or state is set on these cards: none has a rule or a badge under it.
+    await expect(main(page).getByText(/^Ägs av /)).toHaveCount(0);
     // The menu under Verktyg is unchanged (D165 item 8), and nothing is marked in the row.
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(desktop.width);
     await expectNoAxeViolations(page);
@@ -285,7 +286,7 @@ test.describe('an audience entrance', () => {
     await expect(main(page).getByRole('status').filter({ hasText: 'Hämtar ingångens innehåll …' })).toHaveCount(0);
   });
 
-  test('a tool of a connected system is a card in its place, its kind and system over its name, and opens its own page with the entrance as the way back', async ({
+  test('a tool of a connected system is a card in its place, its name a heading with the editor’s line, and opens its own page with the entrance as the way back', async ({
     page,
     api,
   }) => {
@@ -295,8 +296,8 @@ test.describe('an audience entrance', () => {
     await open(page, MANAGERS_PATH);
     const utskick = card(page, 'link', 'Utskick');
     const tools = main(page).getByRole('region', { name: 'Verktyg' });
-    // The card's own target is its name; what it is and the editor's line stand on it beside the target.
-    await expect(tools.getByText('Verktyg\u00a0· Kommunikation', { exact: true })).toBeVisible();
+    // The card's own target is its name; its name as a heading and the editor's line stand on it beside the target.
+    await expect(tools.getByRole('heading', { level: 3, name: 'Utskick', exact: true })).toBeVisible();
     await expect(tools.getByText('Ett brev till hushållen i ett område.')).toBeVisible();
     // In its order: the last card of Verktyg, after the near miss.
     await expect(tools.getByRole('link').or(tools.getByRole('button')).last()).toHaveAccessibleName('Utskick');
@@ -451,25 +452,74 @@ test.describe('an audience entrance', () => {
     await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Vägledning']);
   });
 
-  test('a link on the address Clew is served at says the site’s name, not the host every page has', async ({
+  test('a card with an owner and a state says both under its rule, in its name too; a coming card is no link, skipped by Tab, and says "Kommer snart" (D167 item 7)', async ({
     page,
     api,
   }) => {
     const entrances = given(api);
     const guidance = entrances.readings.chef!.views[0]!.sections.find(s => s.key === 'vagledning')!;
-    guidance.items.push({
-      kind: 'link',
-      key: 'chefsstod',
-      order: 1,
-      address: 'http://localhost:4173/intranat/chefsstod',
-      name: 'Chefsstöd',
-    });
+    guidance.items.push(
+      {
+        kind: 'view',
+        key: 'kostnader',
+        order: 1,
+        capability: 'finance.itCosts',
+        name: 'IT-kostnader',
+        connector: 'finance',
+        source: 'Ekonomisystemet',
+        line: 'Vad enhetens datorer och licenser kostar.',
+        owner: 'IT-avdelningen',
+        state: 'new',
+        path: '/tools/finance.itCosts',
+      },
+      {
+        kind: 'link',
+        key: 'medarbetarsamtal',
+        order: 2,
+        address: 'https://kompetens.example.se/samtal',
+        name: 'Medarbetarsamtal',
+        line: 'Boka och förbered samtalen med din personal.',
+        owner: 'HR-avdelningen',
+        state: 'coming',
+      },
+    );
     await open(page, MANAGERS_PATH);
-    await expect(card(page, 'link', 'Chefsstöd (öppnas i ny flik)')).toBeVisible();
-    await expect(main(page).getByText(`Länk · ${SITE}`)).toBeVisible();
-    await expect(main(page).getByText('Länk · localhost')).toHaveCount(0);
-    // A link out to another site still says its host.
-    await expect(main(page).getByText('Länk · kompetens.example.se')).toBeVisible();
+    // Owned and new: one link, named by its name, its state and its owner; under its rule the badge "Ny" and the owner.
+    const owned = card(page, 'link', 'IT-kostnader, Ny, Ägs av IT-avdelningen');
+    await expect(owned).toHaveAttribute('href', /^\/tools\/finance\.itCosts\?/);
+    // Astryx's clickable card holds its link as its first child, beside what the card draws.
+    const ownedCard = owned.locator('..');
+    await expect(ownedCard.getByRole('heading', { level: 3, name: 'IT-kostnader', exact: true })).toBeVisible();
+    await expect(ownedCard.getByText('Ny', { exact: true })).toBeVisible();
+    await expect(ownedCard.getByText('Ägs av IT-avdelningen', { exact: true })).toBeVisible();
+    // Coming: drawn with its name as a heading, its line, the badge and the owner, and nothing to press.
+    const coming = main(page).getByRole('heading', { level: 3, name: 'Medarbetarsamtal', exact: true });
+    await expect(coming).toBeVisible();
+    await expect(main(page).getByRole('link', { name: /^Medarbetarsamtal/ })).toHaveCount(0);
+    await expect(main(page).getByRole('button', { name: /^Medarbetarsamtal/ })).toHaveCount(0);
+    await expect(main(page).getByText('Kommer snart', { exact: true })).toBeVisible();
+    await expect(main(page).getByText('Ägs av HR-avdelningen', { exact: true })).toBeVisible();
+    // What a screen reader is given for the coming card: its heading, its line, "Kommer snart" and its owner; and nothing
+    // in it takes the focus, so Tab goes from the card before it past it.
+    const comingCard = coming.locator('xpath=ancestor::*[contains(., "Kommer snart")][1]');
+    await expect(comingCard).toContainText('Boka och förbered samtalen med din personal.');
+    await expect(comingCard).toContainText('Kommer snart');
+    await expect(comingCard.locator('a, button, input, [tabindex]')).toHaveCount(0);
+    await owned.focus();
+    await page.keyboard.press('Tab');
+    expect(await comingCard.evaluate(el => !el.contains(document.activeElement))).toBe(true);
+    // Its edge is dashed (the theme's `coming`), beside the word that says it.
+    expect(
+      await coming.evaluate(el => {
+        for (let at: Element | null = el; at; at = at.parentElement)
+          if (getComputedStyle(at).borderTopStyle === 'dashed') return true;
+        return false;
+      }),
+    ).toBe(true);
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expectNoAxeViolations(page);
+    }
   });
 
   test('an address the reader may not read is the page’s own “finns inte”, which tells nothing of an entrance', async ({
@@ -762,8 +812,8 @@ test.describe('an audience entrance on a narrow screen', () => {
     const control = (await views(page).boundingBox())!;
     expect(control.y).toBeGreaterThan(title.y + title.height);
     const [a, b] = [
-      (await main(page).getByText('Verktyg · Telefonboken').boundingBox())!,
-      (await main(page).getByText('Verktyg · IT-tjänster').boundingBox())!,
+      (await main(page).getByRole('heading', { level: 3, name: 'Telefonbok', exact: true }).boundingBox())!,
+      (await main(page).getByRole('heading', { level: 3, name: ORDER.title, exact: true }).boundingBox())!,
     ];
     expect(b.y).toBeGreaterThan(a.y);
     expect(Math.abs(b.x - a.x)).toBeLessThan(2);
@@ -771,12 +821,37 @@ test.describe('an audience entrance on a narrow screen', () => {
     await expectNoAxeViolations(page);
   });
 
-  test('reflows at 320 px with nothing cut, the figures one under the other', async ({ page, api }) => {
-    given(api);
+  test('reflows at 320 px with nothing cut, the figures one under the other, and the cards one column, an owned and a coming one too', async ({
+    page,
+    api,
+  }) => {
+    const entrances = given(api);
+    entrances.readings
+      .chef!.views[0]!.sections.find(s => s.key === 'vagledning')!
+      .items.push({
+        kind: 'link',
+        key: 'medarbetarsamtal',
+        order: 1,
+        address: 'https://kompetens.example.se/samtal',
+        name: 'Medarbetarsamtal och lönesamtal för hela förvaltningen',
+        owner: 'HR-avdelningen för barn- och utbildningsförvaltningen',
+        state: 'coming',
+      });
+    Object.assign(entrances.readings.chef!.views[0]!.sections.find(s => s.key === 'verktyg')!.items[0]!, {
+      owner: 'IT-avdelningen',
+    });
     await page.setViewportSize(narrow);
     await open(page, MANAGERS_PATH);
     await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Vägledning']);
     expect(await reflowProblems(page)).toEqual([]);
+    const cardHeadings = ['Telefonbok', ORDER.title, 'Medarbetarsamtal och lönesamtal för hela förvaltningen'];
+    const boxes = await Promise.all(
+      cardHeadings.map(
+        async name => (await main(page).getByRole('heading', { level: 3, name, exact: true }).boundingBox())!,
+      ),
+    );
+    for (const box of boxes.slice(1)) expect(Math.abs(box.x - boxes[0]!.x)).toBeLessThan(2);
+    await expect(main(page).getByText('Ägs av HR-avdelningen för barn- och utbildningsförvaltningen')).toBeVisible();
     const [sick, budget] = [
       (await card(page, 'link', 'Sjukfrånvaro 6,2 %, Bevaka').locator('..').boundingBox())!,
       (await main(page)

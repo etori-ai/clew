@@ -81,11 +81,23 @@ export function postgresEntranceStore(): EntranceStore {
     // The published document alone: a reader never needs the draft, which may weigh as much.
     published: async slug => {
       const [row] = await database()
-        .select({ id: table.id, slug: table.slug, revision: table.publishedRevision, document: table.published })
+        .select({
+          id: table.id,
+          slug: table.slug,
+          revision: table.publishedRevision,
+          document: table.published,
+          publishedAt: table.publishedAt,
+        })
         .from(table)
         .where(eq(table.slug, slug));
       return row?.document && row.revision !== null
-        ? { id: row.id, slug: row.slug, revision: row.revision, document: row.document }
+        ? {
+            id: row.id,
+            slug: row.slug,
+            revision: row.revision,
+            document: row.document,
+            publishedAt: row.publishedAt?.toISOString() ?? null,
+          }
         : undefined;
     },
     // Of the draft only what the list draws, picked out of the JSON in the database.

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://clew.dev/entrances/1/entrance-document.schema.json",
   "title": "Clew entrance document",
-  "description": "An audience entrance of Clew (D165): its name, who reads it, its views with sections of items, and its guidance pages made of blocks. Text is Swedish. An item stores what it points at and nothing of it: in another installation a reference that does not resolve is kept and not drawn. Beyond this schema, the server holds a document to these rules when it is saved or taken in:\n- The whole document is at most 2000000 characters as JSON.\n- Every key is unique in the document, across views, sections, items, pages and the items of cards that lead somewhere; every id is unique within its page, across its parts, blocks and everything inside them.\n- A page item, in a view or on a card, names a page the document holds, and no two pages have one address.\n- A view holds at most 4 figures; the views hold at most 200 items in all, and the pages at most 200 cards that lead somewhere.\n- Names, headings, titles, labels, questions and the texts of a text block, a column, a choice and a text to copy are not empty once trimmed; a contact by position names a position.\n- Blocks of the kinds files and assistant are not used yet: where a file is kept, and whether a page's text may be given to an assistant, are not settled.\n- Questions with an outcome, scored `correct`: a test: each question has exactly one right answer and no answer gives points or leads to an outcome; the result is the number right, 0 to the number of questions, and the outcome is the one whose range holds it, if any. An outcome of a test has a range that some number right falls in, and no two ranges share a number.\n- Questions with an outcome, scored `points`: each answer gives its points (0 if it gives none) and the result is their sum. The first answer chosen, in the questions' order, that leads to an outcome of its own decides the outcome; otherwise it is the one whose range holds the sum. Every outcome is reached: it has a range that some sum falls in, or an answer leads to it. No two ranges share a sum, and every sum the answers can give, when no answer chosen leads to an outcome of its own, falls in one of them.\n- Markdown is CommonMark with GitHub Flavored Markdown's tables, strikethrough, autolinks and task lists (not its footnotes, which the page does not draw), judged by the tree it parses to. Not kept: raw HTML of any kind; a picture, inline or by reference; a heading of the first or second level (a part of the page makes those); a task list (a checklist block does that); and a link, autolink or link reference definition whose address, as decoded, is anything but https: or http: with a host, mailto:, a path inside Clew that starts with a single slash and is not under /api/, or #part on the same page. An address with a backslash, white space or a control character is refused wherever it is. A text's tree is at most 32 levels deep, and a text holds at most 200 of [ and of ], at most 400 runs of *, _ and ~ that touch a character other than white space, and at most 20 lines of nothing but = or nothing but -.\n- A text is parsed only when it holds any of <, [, #, \\, *, _, ~, a control character other than a line break or a tab, or xmpp:, a line of nothing but list or quotation marks and spaces with = or - among them, or a line nested deeper than 13 quotations and list items; the texts of one document that are parsed hold at most 150000 characters and 5000 lines together, each | counting as one more line, and the others are not counted.",
+  "description": "An audience entrance of Clew (D165): its name, who reads it, its views with sections of items, and its guidance pages made of blocks. Text is Swedish. An item stores what it points at and nothing of it: in another installation a reference that does not resolve is kept and not drawn. Beyond this schema, the server holds a document to these rules when it is saved or taken in:\n- The whole document is at most 2000000 characters as JSON.\n- Every key is unique in the document, across views, sections, items, pages and the items of cards that lead somewhere; every id is unique within its page, across its parts, blocks and everything inside them.\n- A page item, in a view or on a card, names a page the document holds, and no two pages have one address.\n- A view holds at most 4 figures; the views hold at most 200 items in all, and the pages at most 200 cards that lead somewhere.\n- Names, headings, titles, labels, questions and the texts of a text block, a column, a choice and a text to copy are not empty once trimmed; a contact by position names a position.\n- An item's owner is one line: it holds no line break and no other control character.\n- Blocks of the kinds files and assistant are not used yet: where a file is kept, and whether a page's text may be given to an assistant, are not settled.\n- Questions with an outcome, scored `correct`: a test: each question has exactly one right answer and no answer gives points or leads to an outcome; the result is the number right, 0 to the number of questions, and the outcome is the one whose range holds it, if any. An outcome of a test has a range that some number right falls in, and no two ranges share a number.\n- Questions with an outcome, scored `points`: each answer gives its points (0 if it gives none) and the result is their sum. The first answer chosen, in the questions' order, that leads to an outcome of its own decides the outcome; otherwise it is the one whose range holds the sum. Every outcome is reached: it has a range that some sum falls in, or an answer leads to it. No two ranges share a sum, and every sum the answers can give, when no answer chosen leads to an outcome of its own, falls in one of them.\n- Markdown is CommonMark with GitHub Flavored Markdown's tables, strikethrough, autolinks and task lists (not its footnotes, which the page does not draw), judged by the tree it parses to. Not kept: raw HTML of any kind; a picture, inline or by reference; a heading of the first or second level (a part of the page makes those); a task list (a checklist block does that); and a link, autolink or link reference definition whose address, as decoded, is anything but https: or http: with a host, mailto:, a path inside Clew that starts with a single slash and is not under /api/, or #part on the same page. An address with a backslash, white space or a control character is refused wherever it is. A text's tree is at most 32 levels deep, and a text holds at most 200 of [ and of ], at most 400 runs of *, _ and ~ that touch a character other than white space, and at most 20 lines of nothing but = or nothing but -.\n- A text is parsed only when it holds any of <, [, #, \\, *, _, ~, a control character other than a line break or a tab, or xmpp:, a line of nothing but list or quotation marks and spaces with = or - among them, or a line nested deeper than 13 quotations and list items; the texts of one document that are parsed hold at most 150000 characters and 5000 lines together, each | counting as one more line, and the others are not counted.",
   "type": "object",
   "required": [
     "name",
@@ -239,6 +239,24 @@
                             "type": "string",
                             "maxLength": 200,
                             "description": "Swedish. The editor's line under the name. Filled first with what the source declares about the thing; the editor's from then on."
+                          },
+                          "owner": {
+                            "type": "string",
+                            "maxLength": 80,
+                            "description": "Swedish. Who answers for the service the card leads to, as a reader knows them: \"HR-avdelningen\". Drawn as \"Ägs av …\" under the card's rule. One line."
+                          },
+                          "state": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "const": "new"
+                              },
+                              {
+                                "type": "string",
+                                "const": "coming"
+                              }
+                            ],
+                            "description": "`new`: the card says \"Ny\". `coming`: it says \"Kommer snart\" and leads nowhere yet. Neither changes who sees the card."
                           }
                         },
                         "additionalProperties": false,
@@ -313,6 +331,24 @@
                             "type": "string",
                             "maxLength": 200,
                             "description": "Swedish. The editor's line under the name. Filled first with what the source declares about the thing; the editor's from then on."
+                          },
+                          "owner": {
+                            "type": "string",
+                            "maxLength": 80,
+                            "description": "Swedish. Who answers for the service the card leads to, as a reader knows them: \"HR-avdelningen\". Drawn as \"Ägs av …\" under the card's rule. One line."
+                          },
+                          "state": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "const": "new"
+                              },
+                              {
+                                "type": "string",
+                                "const": "coming"
+                              }
+                            ],
+                            "description": "`new`: the card says \"Ny\". `coming`: it says \"Kommer snart\" and leads nowhere yet. Neither changes who sees the card."
                           }
                         },
                         "additionalProperties": false,
@@ -347,6 +383,24 @@
                             "type": "string",
                             "maxLength": 200,
                             "description": "Swedish. The editor's line under the name. Filled first with what the source declares about the thing; the editor's from then on."
+                          },
+                          "owner": {
+                            "type": "string",
+                            "maxLength": 80,
+                            "description": "Swedish. Who answers for the service the card leads to, as a reader knows them: \"HR-avdelningen\". Drawn as \"Ägs av …\" under the card's rule. One line."
+                          },
+                          "state": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "const": "new"
+                              },
+                              {
+                                "type": "string",
+                                "const": "coming"
+                              }
+                            ],
+                            "description": "`new`: the card says \"Ny\". `coming`: it says \"Kommer snart\" and leads nowhere yet. Neither changes who sees the card."
                           }
                         },
                         "additionalProperties": false,
@@ -388,6 +442,24 @@
                             "type": "string",
                             "maxLength": 200,
                             "description": "Swedish. The editor's line under the name. Filled first with what the source declares about the thing; the editor's from then on."
+                          },
+                          "owner": {
+                            "type": "string",
+                            "maxLength": 80,
+                            "description": "Swedish. Who answers for the service the card leads to, as a reader knows them: \"HR-avdelningen\". Drawn as \"Ägs av …\" under the card's rule. One line."
+                          },
+                          "state": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "const": "new"
+                              },
+                              {
+                                "type": "string",
+                                "const": "coming"
+                              }
+                            ],
+                            "description": "`new`: the card says \"Ny\". `coming`: it says \"Kommer snart\" and leads nowhere yet. Neither changes who sees the card."
                           }
                         },
                         "additionalProperties": false,
@@ -423,6 +495,24 @@
                             "type": "string",
                             "maxLength": 200,
                             "description": "Swedish. The editor's line under the name. Filled first with what the source declares about the thing; the editor's from then on."
+                          },
+                          "owner": {
+                            "type": "string",
+                            "maxLength": 80,
+                            "description": "Swedish. Who answers for the service the card leads to, as a reader knows them: \"HR-avdelningen\". Drawn as \"Ägs av …\" under the card's rule. One line."
+                          },
+                          "state": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "const": "new"
+                              },
+                              {
+                                "type": "string",
+                                "const": "coming"
+                              }
+                            ],
+                            "description": "`new`: the card says \"Ny\". `coming`: it says \"Kommer snart\" and leads nowhere yet. Neither changes who sees the card."
                           }
                         },
                         "additionalProperties": false,
@@ -458,6 +548,24 @@
                             "type": "string",
                             "maxLength": 200,
                             "description": "Swedish. The editor's line under the name. Filled first with what the source declares about the thing; the editor's from then on."
+                          },
+                          "owner": {
+                            "type": "string",
+                            "maxLength": 80,
+                            "description": "Swedish. Who answers for the service the card leads to, as a reader knows them: \"HR-avdelningen\". Drawn as \"Ägs av …\" under the card's rule. One line."
+                          },
+                          "state": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "const": "new"
+                              },
+                              {
+                                "type": "string",
+                                "const": "coming"
+                              }
+                            ],
+                            "description": "`new`: the card says \"Ny\". `coming`: it says \"Kommer snart\" and leads nowhere yet. Neither changes who sees the card."
                           }
                         },
                         "additionalProperties": false,
@@ -746,6 +854,24 @@
                                         "type": "string",
                                         "maxLength": 200,
                                         "description": "Swedish. The editor's line under the name. Filled first with what the source declares about the thing; the editor's from then on."
+                                      },
+                                      "owner": {
+                                        "type": "string",
+                                        "maxLength": 80,
+                                        "description": "Swedish. Who answers for the service the card leads to, as a reader knows them: \"HR-avdelningen\". Drawn as \"Ägs av …\" under the card's rule. One line."
+                                      },
+                                      "state": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "const": "new"
+                                          },
+                                          {
+                                            "type": "string",
+                                            "const": "coming"
+                                          }
+                                        ],
+                                        "description": "`new`: the card says \"Ny\". `coming`: it says \"Kommer snart\" and leads nowhere yet. Neither changes who sees the card."
                                       }
                                     },
                                     "additionalProperties": false,
@@ -780,6 +906,24 @@
                                         "type": "string",
                                         "maxLength": 200,
                                         "description": "Swedish. The editor's line under the name. Filled first with what the source declares about the thing; the editor's from then on."
+                                      },
+                                      "owner": {
+                                        "type": "string",
+                                        "maxLength": 80,
+                                        "description": "Swedish. Who answers for the service the card leads to, as a reader knows them: \"HR-avdelningen\". Drawn as \"Ägs av …\" under the card's rule. One line."
+                                      },
+                                      "state": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "const": "new"
+                                          },
+                                          {
+                                            "type": "string",
+                                            "const": "coming"
+                                          }
+                                        ],
+                                        "description": "`new`: the card says \"Ny\". `coming`: it says \"Kommer snart\" and leads nowhere yet. Neither changes who sees the card."
                                       }
                                     },
                                     "additionalProperties": false,
@@ -821,6 +965,24 @@
                                         "type": "string",
                                         "maxLength": 200,
                                         "description": "Swedish. The editor's line under the name. Filled first with what the source declares about the thing; the editor's from then on."
+                                      },
+                                      "owner": {
+                                        "type": "string",
+                                        "maxLength": 80,
+                                        "description": "Swedish. Who answers for the service the card leads to, as a reader knows them: \"HR-avdelningen\". Drawn as \"Ägs av …\" under the card's rule. One line."
+                                      },
+                                      "state": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "const": "new"
+                                          },
+                                          {
+                                            "type": "string",
+                                            "const": "coming"
+                                          }
+                                        ],
+                                        "description": "`new`: the card says \"Ny\". `coming`: it says \"Kommer snart\" and leads nowhere yet. Neither changes who sees the card."
                                       }
                                     },
                                     "additionalProperties": false,
@@ -856,6 +1018,24 @@
                                         "type": "string",
                                         "maxLength": 200,
                                         "description": "Swedish. The editor's line under the name. Filled first with what the source declares about the thing; the editor's from then on."
+                                      },
+                                      "owner": {
+                                        "type": "string",
+                                        "maxLength": 80,
+                                        "description": "Swedish. Who answers for the service the card leads to, as a reader knows them: \"HR-avdelningen\". Drawn as \"Ägs av …\" under the card's rule. One line."
+                                      },
+                                      "state": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "const": "new"
+                                          },
+                                          {
+                                            "type": "string",
+                                            "const": "coming"
+                                          }
+                                        ],
+                                        "description": "`new`: the card says \"Ny\". `coming`: it says \"Kommer snart\" and leads nowhere yet. Neither changes who sees the card."
                                       }
                                     },
                                     "additionalProperties": false,

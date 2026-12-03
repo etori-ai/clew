@@ -20,6 +20,7 @@ import {
   type EntranceItem,
   type EntranceItemCheck,
   type EntranceItemKind,
+  type EntranceItemState,
   type EntranceItemTarget,
   type EntrancePage,
   type EntrancePageEntry,
@@ -76,16 +77,24 @@ const withLine = (value: string | undefined) => {
   const line = trimmed(value);
   return line ? { line } : {};
 };
+/**
+ * The owner and the state of an item drawn as a card, as they are kept and read (D167 item 7): the owner trimmed and
+ * left out when nothing is left, the state as it is.
+ */
+export const serviceOf = (item: { owner?: string | undefined; state?: EntranceItemState | undefined }) => {
+  const owner = trimmed(item.owner);
+  return { ...(owner ? { owner } : {}), ...(item.state ? { state: item.state } : {}) };
+};
 function normalizeItem(item: EntranceItem): EntranceItem {
   switch (item.kind) {
     case 'view':
-      return { kind: 'view', key: item.key, capability: item.capability, ...withLine(item.line) };
+      return { kind: 'view', key: item.key, capability: item.capability, ...withLine(item.line), ...serviceOf(item) };
     case 'figure':
       return { kind: 'figure', key: item.key, connector: item.connector, area: item.area, ...withLine(item.line) };
     case 'assistant':
-      return { kind: 'assistant', key: item.key, id: item.id, ...withLine(item.line) };
+      return { kind: 'assistant', key: item.key, id: item.id, ...withLine(item.line), ...serviceOf(item) };
     case 'action':
-      return { kind: 'action', key: item.key, capability: item.capability, ...withLine(item.line) };
+      return { kind: 'action', key: item.key, capability: item.capability, ...withLine(item.line), ...serviceOf(item) };
     case 'link':
       return {
         kind: 'link',
@@ -93,11 +102,12 @@ function normalizeItem(item: EntranceItem): EntranceItem {
         address: item.address.trim(),
         name: item.name.trim(),
         ...withLine(item.line),
+        ...serviceOf(item),
       };
     case 'page':
-      return { kind: 'page', key: item.key, page: item.page, ...withLine(item.line) };
+      return { kind: 'page', key: item.key, page: item.page, ...withLine(item.line), ...serviceOf(item) };
     case 'tool':
-      return { kind: 'tool', key: item.key, id: item.id, ...withLine(item.line) };
+      return { kind: 'tool', key: item.key, id: item.id, ...withLine(item.line), ...serviceOf(item) };
   }
 }
 /** An optional text as it is kept: trimmed, and left out when nothing is left. */
@@ -347,6 +357,9 @@ function documentRules(document: EntranceDocument, parse: MarkdownParse): string
     if (figures > ENTRANCE_VIEW_FIGURES_MAX) return `En vy kan visa högst ${ENTRANCE_VIEW_FIGURES_MAX} siffror.`;
   }
   if (items > ENTRANCE_ITEMS_MAX) return `En ingång rymmer högst ${ENTRANCE_ITEMS_MAX} kort.`;
+  // Who owns a service is said on one line under the card's rule (D167 item 7), wherever the card stands.
+  for (const { item } of placements(document))
+    if (item.kind !== 'figure' && item.owner && CONTROL_CHARACTER.test(item.owner)) return OWNER_ONE_LINE;
   const problem = pagesProblem(document, taken, parse);
   if (problem) return problem;
   if (JSON.stringify(document).length > ENTRANCE_DOCUMENT_MAX)
@@ -355,6 +368,9 @@ function documentRules(document: EntranceDocument, parse: MarkdownParse): string
 }
 const SAME_KEY = 'Två delar av ingången har samma nyckel.';
 const SAME_ID = 'Två delar av en sida har samma nyckel.';
+/** A line break, a tab or any other control character: what a text of one line may not hold. */
+const CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f]/;
+export const OWNER_ONE_LINE = 'Skriv ägaren på en rad, utan radbrytningar.';
 /** Why a kind of block cannot be used yet (D165, "Not established"), in Swedish for the editor. */
 export const NOT_YET: Readonly<Partial<Record<EntranceBlockKind, string>>> = {
   files: 'Filer kan inte läggas på en sida ännu: var filer och bilder ska sparas är inte bestämt.',
@@ -864,6 +880,7 @@ function resolver(slug: string, document: EntranceDocument, answer: CatalogueAns
               connector: view.connector,
               source: view.source,
               ...line,
+              ...serviceOf(item),
               path: viewPath(view),
             }
           : undefined;
@@ -895,11 +912,20 @@ function resolver(slug: string, document: EntranceDocument, answer: CatalogueAns
               connector: action.connector,
               source: action.source,
               ...line,
+              ...serviceOf(item),
             }
           : undefined;
       }
       case 'link':
-        return { kind: 'link', key: item.key, order, address: item.address, name: item.name, ...line };
+        return {
+          kind: 'link',
+          key: item.key,
+          order,
+          address: item.address,
+          name: item.name,
+          ...line,
+          ...serviceOf(item),
+        };
       case 'page': {
         const page = pages.get(item.page);
         return page
@@ -911,6 +937,7 @@ function resolver(slug: string, document: EntranceDocument, answer: CatalogueAns
               slug: page.slug,
               name: page.title,
               ...line,
+              ...serviceOf(item),
               path: pagePath(slug, page.slug),
             }
           : undefined;
@@ -1008,6 +1035,7 @@ export function resolveAssistants(
             connector: assistant.connector,
             source: assistant.source,
             ...(item.line ? { line: item.line } : {}),
+            ...serviceOf(item),
           },
         ]
       : [];
@@ -1040,6 +1068,7 @@ export function resolveTools(document: EntranceDocument, answered: readonly Cata
             kept: tool.kept,
             source: tool.source,
             ...(item.line ? { line: item.line } : {}),
+            ...serviceOf(item),
           },
         ]
       : [];
@@ -1154,7 +1183,9 @@ const sorted = (values: Iterable<string>) => [...new Set(values)].sort();
  * got another line; `parts` which of the entrance's own parts changed (its name, its line, its audience, its views,
  * its sections). When an audience changes, the entrance's or a view's, the row carries it as it is now (`audience`,
  * `opensFirstFor` by view): roles, unit ids and group external ids, never a name, so that what an editor's counts were
- * taken over can be read back (D165 item 7).
+ * taken over can be read back (D165 item 7). When a card's owner or state is set, changed or cleared, the row says both
+ * as they are now, by the placement's reference (`presentation`, D167 item 7): the owner is the one text a row carries,
+ * since it names who answers for a service and nothing of a person.
  */
 export function changeSummary(before: EntranceDocument | null, after: EntranceDocument) {
   const was = new Map((before ? placements(before) : []).map(p => [p.item.key, p]));
@@ -1197,6 +1228,21 @@ export function changeSummary(before: EntranceDocument | null, after: EntranceDo
         view.sections.map(s => ({ key: s.key, heading: s.heading, line: s.line })),
       ),
     );
+  // Who owns a card's service and whether it is new or coming (D167 item 7), as they are now, for every placement whose
+  // two fields were set, changed or cleared: an owner names a department, not a person, and is kept in the row whole.
+  const presentation: Array<{ ref: string; owner: string | null; state: EntranceItemState | null }> = [];
+  for (const [key, now] of is) {
+    if (now.item.kind === 'figure') continue;
+    const then = was.get(key);
+    const had: ReturnType<typeof serviceOf> =
+      then && then.item.kind !== 'figure' && entranceItemRef(then.item) === entranceItemRef(now.item)
+        ? serviceOf(then.item)
+        : {};
+    const has = serviceOf(now.item);
+    if (had.owner !== has.owner || had.state !== has.state)
+      presentation.push({ ref: auditRef(now.item), owner: has.owner ?? null, state: has.state ?? null });
+  }
+  presentation.sort((a, b) => (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0));
   const audienceChanged = canonical(before?.audience ?? null) !== canonical(after.audience);
   const opened = new Map((before?.views ?? []).map(view => [view.key, canonical(view.opensFirstFor)]));
   const opensFirstFor = Object.fromEntries(
@@ -1218,6 +1264,7 @@ export function changeSummary(before: EntranceDocument | null, after: EntranceDo
     ],
     ...(audienceChanged ? { audience: after.audience } : {}),
     ...(Object.keys(opensFirstFor).length ? { opensFirstFor } : {}),
+    ...(presentation.length ? { presentation } : {}),
     ...pagesSummary(before, after),
   };
 }

@@ -220,6 +220,25 @@ const clewBaseTheme = defineTheme({
         borderRadius: 'var(--radius-full)',
         boxShadow: 'inset 0 0 0 1px var(--color-border-purple)',
       },
+      // The service card's arrow (D167 item 7, `service-card.tsx`): Astryx's arrow in the accent's colour on a round
+      // quiet surface, with no edge or shadow, so it reads as a mark of the card and not as a button of its own.
+      'variant:service-arrow': {
+        backgroundColor: 'var(--color-background-muted)',
+        borderRadius: 'var(--radius-full)',
+        boxShadow: 'none',
+      },
+      // A service card that is coming (D167 item 7): no ground and a dashed edge, as the proposal draws one, with the
+      // border inside the padding as Astryx draws a card's own edge, so it stands as wide and as high as its neighbours.
+      // Its badge says "Kommer snart" in words; the edge is not the only sign (1.4.1).
+      'variant:coming': {
+        backgroundColor: 'transparent',
+        boxShadow: 'none',
+        border: 'var(--border-width) dashed var(--color-border-emphasized)',
+        paddingInlineStart: 'calc(var(--container-padding-inline-start) - var(--border-width))',
+        paddingInlineEnd: 'calc(var(--container-padding-inline-end) - var(--border-width))',
+        paddingBlockStart: 'calc(var(--container-padding-block-start) - var(--border-width))',
+        paddingBlockEnd: 'calc(var(--container-padding-block-end) - var(--border-width))',
+      },
       // A row in a card that lists what needs the person (D130 item 13, `status-row.tsx`), as the startsidan prototype
       // draws one: the ground's colour, 6 px corners, no shadow, and a 4 px edge at its start in the row's status
       // colour. The row's badge and words still say the status (1.4.1). `row-ai` is a row the assistant made (a
@@ -330,6 +349,8 @@ function themeKey(branding: Branding): string {
 }
 const themes = new Map<string, ClewTheme>(),
   bands = new Map<string, ClewTheme>(),
+  footers = new Map<string, ClewTheme>(),
+  readings = new Map<string, ClewTheme>(),
   asks = new Map<string, ClewTheme>();
 
 const whiteReadsOn = (ground: string) => contrastRatio(white, ground) >= 4.5;
@@ -371,23 +392,42 @@ export function createClewTheme(branding: Branding): ClewTheme {
   return theme;
 }
 
+/** Two opaque colours mixed in sRGB, `share` of the way from `from` to `to`. */
+function mixHex(from: string, to: string, share: number): string {
+  const channel = (hex: string, at: number) => parseInt(hex.trim().slice(at, at + 2), 16);
+  return (
+    '#' +
+    [1, 3, 5]
+      .map(at =>
+        Math.round(channel(from, at) * (1 - share) + channel(to, at) * share)
+          .toString(16)
+          .padStart(2, '0'),
+      )
+      .join('')
+  );
+}
+
 /** `ink` moved a little toward `ground`, at most a fifth of the way and only as far as it still reads on it as text (1.4.3). */
 function dimmed(ink: string, ground: string): string {
   if (!isThemeHex(ink) || !isThemeHex(ground)) return ink;
-  const channel = (hex: string, at: number) => parseInt(hex.trim().slice(at, at + 2), 16);
   for (const share of [0.2, 0.15, 0.1, 0.05]) {
-    const mixed =
-      '#' +
-      [1, 3, 5]
-        .map(at =>
-          Math.round(channel(ink, at) * (1 - share) + channel(ground, at) * share)
-            .toString(16)
-            .padStart(2, '0'),
-        )
-        .join('');
+    const mixed = mixHex(ink, ground, share);
     if (contrastRatio(mixed, ground) >= 4.5) return mixed;
   }
   return ink;
+}
+
+/**
+ * `ground` taken toward black, at most two fifths of the way, as far as every ink in `inks` still reads on it at 4.5:1;
+ * the ground itself where none of the steps holds them all, or where it is not an opaque colour.
+ */
+function deepened(ground: string, inks: ReadonlyArray<string | undefined>): string {
+  if (!isThemeHex(ground)) return ground;
+  for (const share of [0.4, 0.3, 0.2, 0.1]) {
+    const deeper = mixHex(ground, '#000000', share);
+    if (inks.every(ink => !ink || !isThemeHex(ink) || contrastRatio(ink, deeper) >= 4.5)) return deeper;
+  }
+  return ground;
 }
 
 /**
@@ -494,6 +534,78 @@ export function createHeaderBandTheme(branding: Branding): ClewTheme {
   return theme;
 }
 
+/** The tokens a footer or a page paints its ground with, which the two themes below set together. */
+const GROUND_TOKENS = [
+  '--color-background-body',
+  '--color-background-surface',
+  '--color-background-card',
+  '--color-background-muted',
+] as const;
+
+/**
+ * The shared footer (D167 items 1 and 9): Astryx ships no footer, so `SiteFooter` in `@clew/site-header` is Astryx's
+ * own parts in this nested theme, made from the band's as the band is made from the page's. In the light appearance it
+ * is the band (`createHeaderBandTheme`): its ground, its words, its links and its focus ring, so the frame around a page
+ * is one colour at its top and at its foot. In the dark appearance the band is the cards' surface, and the footer is a
+ * darker one than the page, the page's own ground taken toward black as far as the page's words, secondary words, links
+ * and focus ring still read on it at 4.5:1; `SiteFooter` draws a line over it there, as the band draws one under it. The
+ * theme file has no token of its own for it (D167, "Not decided"), so a saved theme gives it through its band and page.
+ */
+export function createFooterTheme(branding: Branding): ClewTheme {
+  const key = themeKey(branding);
+  let theme = footers.get(key);
+  if (theme) return theme;
+  const band = createHeaderBandTheme(branding);
+  const light = resolveThemeTokens(band, { mode: 'light' }) as Record<string, string | undefined>;
+  const dark = resolveThemeTokens(createClewTheme(branding), { mode: 'dark' }) as Record<string, string | undefined>;
+  const body = dark['--color-background-body'];
+  const ground = body
+    ? deepened(body, [
+        dark['--color-text-primary'],
+        dark['--color-text-secondary'],
+        dark['--color-text-accent'],
+        dark['--focus-outline-color'],
+      ])
+    : undefined;
+  const tokens = Object.fromEntries(
+    GROUND_TOKENS.flatMap(token => {
+      const l = light[token];
+      return l && ground ? [[token, [l, ground]]] : [];
+    }),
+  ) as Tokens;
+  theme = defineTheme({
+    name: `clew-footer-${branding.theme?.colors ? key : 'neutral'}`,
+    extends: band,
+    tokens,
+  });
+  footers.set(key, theme);
+  return theme;
+}
+
+/**
+ * A page for reading (D167 item 8, a guidance page under an entrance): it stands on the cards' own colour, white in
+ * the light appearance, instead of the work ground, with no card around its text. Nested over the page's theme, so only
+ * the ground changes: Astryx's `Section` paints the surface token, which here is the card's, and everything on it is
+ * drawn as it is drawn on a card, which the theme file holds to its contrast (text, secondary text, links, marks and the
+ * focus ring on `background-card`).
+ */
+export function createReadingTheme(branding: Branding): ClewTheme {
+  const key = themeKey(branding);
+  let theme = readings.get(key);
+  if (theme) return theme;
+  const page = createClewTheme(branding);
+  const card = (mode: 'light' | 'dark') =>
+    (resolveThemeTokens(page, { mode }) as Record<string, string | undefined>)['--color-background-card'];
+  const [light, dark] = [card('light'), card('dark')];
+  theme = defineTheme({
+    name: `clew-reading-${branding.theme?.colors ? key : 'neutral'}`,
+    extends: page,
+    tokens: (light && dark ? { '--color-background-surface': [light, dark] } : {}) as Tokens,
+  });
+  readings.set(key, theme);
+  return theme;
+}
+
 /** Logo variants follow the painted surface, including a fixed band in either page appearance. */
 export function isDarkHeaderBand(band: DefinedTheme, mode: ThemeMode): boolean {
   const ground = resolveThemeToken(band, '--color-background-surface', { mode });
@@ -548,6 +660,12 @@ export const resolveClewTokens = (branding: Branding, mode: 'light' | 'dark') =>
 /** The same for the header's band, which differs between the appearances (D167 item 2). */
 export const resolveBandTokens = (branding: Branding, mode: 'light' | 'dark') =>
   resolveThemeTokens(createHeaderBandTheme(branding), { mode }) as Record<string, string>;
+/** The same for the shared footer (D167 items 1 and 9). */
+export const resolveFooterTokens = (branding: Branding, mode: 'light' | 'dark') =>
+  resolveThemeTokens(createFooterTheme(branding), { mode }) as Record<string, string>;
+/** The same for a page for reading (D167 item 8). */
+export const resolveReadingTokens = (branding: Branding, mode: 'light' | 'dark') =>
+  resolveThemeTokens(createReadingTheme(branding), { mode }) as Record<string, string>;
 /**
  * The component rules Astryx generates from a theme, as the browser gets them, without React: what a test reads to see
  * that a key in `components` became the rule it was written for, not only that the key is in the object.

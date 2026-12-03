@@ -11,7 +11,6 @@ import type {
 import { insideClew, wayBack } from './person-address';
 import { declaredPage, offersView, viewPageHref } from './view-address';
 import { toolPagePath } from './tool-run';
-import { DOT } from './dot';
 
 /**
  * Where an audience entrance is and what its page draws (D165 items 2, 5 and 8; the system design for entrances,
@@ -251,51 +250,6 @@ export function runsOf(items: readonly EntranceCard[]): Array<{ figures: boolean
     else runs.push({ figures, items: [item] });
   }
   return runs;
-}
-
-/** The host a link leads to, as a reader knows a site ("kompetens.sundsvall.se"), or null for an address it cannot read. */
-export function linkHost(address: string): string | null {
-  try {
-    const host = new URL(address).hostname;
-    return host.replace(/^www\./, '') || null;
-  } catch {
-    return null;
-  }
-}
-/** An address's origin (scheme, host and port), or null for one that cannot be read. */
-const originOf = (address: string): string | null => {
-  try {
-    return new URL(address).origin;
-  } catch {
-    return null;
-  }
-};
-
-/**
- * What a card leads to and where the thing is from, in small capitals over its name (boards 10 and 18): a view or an
- * action of a connected system is a tool of that system ("Verktyg · Personalsystemet"), another system's assistant an
- * assistant of it, and a link the site it leaves for. A figure is a tile and says its system in its foot. A link has no
- * site's name in the contract, so it says its host; one on the address Clew itself is served at (an intranet's page beside
- * Clew) says the site's name the header gives (`here.site`), since its host is the one every page has.
- */
-export function kindLine(item: EntranceCard, here?: { origin: string; site: string }): string {
-  switch (item.kind) {
-    case 'view':
-    case 'action':
-    case 'tool':
-      return `Verktyg${DOT}${item.source}`;
-    case 'assistant':
-      return `Assistent${DOT}${item.source}`;
-    case 'link': {
-      if (here && originOf(item.address) === here.origin) return here.site ? `Länk${DOT}${here.site}` : 'Länk';
-      const host = linkHost(item.address);
-      return host ? `Länk${DOT}${host}` : 'Länk';
-    }
-    case 'figure':
-      return item.source;
-    case 'page':
-      return 'Vägledning';
-  }
 }
 
 /**

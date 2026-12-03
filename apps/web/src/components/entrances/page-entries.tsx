@@ -1,4 +1,4 @@
-import { Fragment, useContext, useEffect, useMemo } from 'react';
+import { Fragment, useEffect, useMemo } from 'react';
 import type { EntrancePageReading } from '@clew/contracts/entrances';
 import { Heading, READING_COLUMN, VStack } from '@clew/ui';
 import {
@@ -11,7 +11,6 @@ import {
   writeTicks,
   type PageBlock,
 } from '../../entrance-page';
-import { SiteName } from '../shell/shell';
 import { CardsBlock, type CardLeads } from './cards-block';
 import { ChecklistBlock } from './checklist-block';
 import { ChooserBlock } from './chooser-block';
@@ -76,9 +75,7 @@ export function PageEntries({
   afterPart = false,
   partIds,
 }: PageEntriesProps) {
-  // A link on the address Clew is served at says the site's name rather than the host every page has (`kindLine`).
-  const site = { origin: typeof window === 'undefined' ? '' : window.location.origin, site: useContext(SiteName) };
-  const leads: CardLeads = { from, site, onAction, actionReading, actionRefusals };
+  const leads: CardLeads = { from, onAction, actionReading, actionRefusals };
   const ids = partIds ?? entries.flatMap(entry => (entry.kind === 'part' ? [entry.id] : []));
   const parts = useMemo(() => new Set(ids), [ids.join('\n')]);
   // Ticks of a checklist item the page no longer has are forgotten once the page is read (D165 item 9: what the reader's

@@ -367,9 +367,10 @@ test.describe('Alla verktyg', () => {
     await expect(sections.nth(1).getByRole('heading', { level: 2 })).toHaveText('Telefonboken');
     const phonebook = page.getByRole('region', { name: 'Telefonboken' });
     await expect(phonebook.getByRole('heading', { level: 3 })).toHaveText(['Mitt team', 'Telefonbok']);
-    // What the tool is, when the read's own title says more than its name, and its system.
+    // What the tool is, when the read's own title says more than its name; the system is the section's heading alone
+    // (the one service card, D167 item 7, has one line).
     await expect(phonebook.getByText('Sök i telefonboken', { exact: true })).toBeVisible();
-    await expect(phonebook.getByText('Telefonboken', { exact: true })).toHaveCount(3);
+    await expect(phonebook.getByText('Telefonboken', { exact: true })).toHaveCount(1);
     await expect(tile(page, 'Telefonbok')).toHaveAttribute('href', '/tools/phonebook.directory?from=%2Ftools');
     // The tiles of a row are one height.
     const [a, b] = await Promise.all([tile(page, 'Mitt team').boundingBox(), tile(page, 'Telefonbok').boundingBox()]);

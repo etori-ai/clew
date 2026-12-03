@@ -5,6 +5,7 @@ import {
   ENTRANCE_HEADING_MAX,
   ENTRANCE_LINE_MAX,
   ENTRANCE_LINK_NAME_MAX,
+  ENTRANCE_OWNER_MAX,
   ENTRANCE_PAGE_TITLE_MAX,
   ENTRANCE_SECTIONS_MAX,
   ENTRANCE_SLUG_MAX,
@@ -12,6 +13,7 @@ import {
   type EntranceDocument,
   type EntranceItem,
   type EntranceItemCheck,
+  type EntranceItemState,
   type EntrancePage,
   type EntranceSection,
 } from '@clew/contracts/entrances';
@@ -35,6 +37,8 @@ import {
   ListItem,
   PencilSquareIcon,
   PlusIcon,
+  RadioList,
+  RadioListItem,
   Selector,
   Text,
   TextInput,
@@ -94,7 +98,7 @@ import {
   removePage,
 } from './entrance-page-draft';
 import { STOPPED, type EntranceDraft } from './entrance-save';
-import { itemKindLine, itemName } from './entrance-words';
+import { OWNER_HELP, STATE_CHOICES, STATE_HELP, STATE_WORD, itemKindLine, itemName } from './entrance-words';
 import { useFocusLater, useSaidWhenSaved } from './entrance-parts';
 
 /**
@@ -277,10 +281,22 @@ export function EntranceContent({
               </Link>
               {lost && <Badge variant="warning" label="Visas inte för dig" />}
               {!lost && check?.nobody && <Badge variant="neutral" label="Erbjuds ingen läsare" />}
+              {item.kind !== 'figure' && item.state && <Badge variant="neutral" label={STATE_WORD[item.state]} />}
             </HStack>
           </VStack>
         }
-        description={item.line ? <Text type="supporting">{item.line}</Text> : undefined}
+        description={
+          item.line || (item.kind !== 'figure' && item.owner) ? (
+            <VStack gap={0.5}>
+              {item.line && <Text type="supporting">{item.line}</Text>}
+              {item.kind !== 'figure' && item.owner && (
+                <Text type="supporting" color="secondary">
+                  Ägs av {item.owner}
+                </Text>
+              )}
+            </VStack>
+          ) : undefined
+        }
         endContent={
           <HStack gap={0} vAlign="center">
             {page && (
@@ -669,8 +685,9 @@ function SectionDialog({
 
 /**
  * An item's dialog, opened by its name: the line under the name, which the editor writes (first filled with what the
- * source declares), and for a link its own name and address. An item that does not resolve for the editor says why it
- * may not, and one that no reader would be offered says that.
+ * source declares), and for a link its own name and address. An item drawn as a card, every kind but a figure, also has
+ * who owns the service and whether it is new or coming (D167 item 7), which the card says under its rule. An item that
+ * does not resolve for the editor says why it may not, and one that no reader would be offered says that.
  */
 function ItemDialog({
   item,
@@ -680,12 +697,20 @@ function ItemDialog({
 }: {
   item: EntranceItem | null;
   check: EntranceItemCheck | undefined;
-  onSave: (fields: { line: string; name?: string; address?: string }) => boolean;
+  onSave: (fields: {
+    line: string;
+    name?: string;
+    address?: string;
+    owner?: string;
+    state?: EntranceItemState | null;
+  }) => boolean;
   onClose: () => void;
 }) {
   const [line, setLine] = useState('');
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
+  const [owner, setOwner] = useState('');
+  const [state, setState] = useState<EntranceItemState | 'none'>('none');
   const [pressed, setPressed] = useState(false);
   const [refused, setRefused] = useState(false);
   useEffect(() => {
@@ -693,17 +718,22 @@ function ItemDialog({
     setLine(item.line ?? '');
     setName(item.kind === 'link' ? item.name : '');
     setAddress(item.kind === 'link' ? item.address : '');
+    setOwner(item.kind === 'figure' ? '' : (item.owner ?? ''));
+    setState(item.kind === 'figure' ? 'none' : (item.state ?? 'none'));
     setPressed(false);
     setRefused(false);
   }, [item?.key]);
   const link = item?.kind === 'link';
+  // A figure is a tile, not a card: it has no owner and no state.
+  const card = !!item && item.kind !== 'figure';
   const nameProblem = pressed && link && !name.trim() ? 'Ge länken ett namn.' : undefined;
   const addressProblem =
     pressed && link && !isAddress(address) ? 'Skriv en adress som börjar med http:// eller https://.' : undefined;
   const submit = () => {
     setPressed(true);
     if (link && (!name.trim() || !isAddress(address))) return;
-    setRefused(!onSave(link ? { line, name, address } : { line }));
+    const service = card ? { owner, state: state === 'none' ? null : state } : {};
+    setRefused(!onSave(link ? { line, name, address, ...service } : { line, ...service }));
   };
   const lost = !!item && item.kind !== 'link' && check?.resolves === false;
   return (
@@ -784,6 +814,29 @@ function ItemDialog({
               autoComplete="off"
               onEnter={submit}
             />
+            {card && (
+              <>
+                <TextInput
+                  label="Ägare"
+                  description={OWNER_HELP}
+                  value={owner}
+                  onChange={value => setOwner(value.slice(0, ENTRANCE_OWNER_MAX))}
+                  isOptional
+                  autoComplete="off"
+                  onEnter={submit}
+                />
+                <RadioList
+                  label="Tillstånd"
+                  description={STATE_HELP}
+                  value={state}
+                  onChange={value => setState(value as EntranceItemState | 'none')}
+                >
+                  {STATE_CHOICES.map(choice => (
+                    <RadioListItem key={choice.value} value={choice.value} label={choice.label} />
+                  ))}
+                </RadioList>
+              </>
+            )}
           </FormLayout>
         </VStack>
       </DialogFrame>

@@ -19,6 +19,10 @@ declare module '@astryxdesign/core/Card' {
     /** Hem's ask pill and the round mark at its start (D130, the web app's `start.tsx`). */
     ask: true;
     'ai-mark': true;
+    /** The service card's arrow: Astryx's arrow in a round quiet surface, a mark and not a button (D167 item 7). */
+    'service-arrow': true;
+    /** A service card that is coming and leads nowhere yet: no ground, a dashed edge (D167 item 7). */
+    coming: true;
   }
 }
 

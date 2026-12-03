@@ -47,6 +47,7 @@ export function memoryEntranceStore(): MemoryEntranceStore {
             slug: found.slug,
             revision: found.publishedRevision,
             document: structuredClone(found.published),
+            publishedAt: found.publishedAt,
           }
         : undefined;
     },

@@ -208,6 +208,24 @@ describe('views, sections and items', () => {
     expect(removeItem(doc(), 'item-2').views[0]!.sections[0]!.items.map(i => i.key)).toEqual(['item-1', 'item-3']);
     valid(link);
   });
+  test("a card's owner and state are set trimmed, kept when not given, and taken away empty or with none; a figure has neither (D167 item 7)", () => {
+    const set = changeItem(doc(), 'item-3', { line: '', owner: '  IT-avdelningen ', state: 'coming' });
+    expect(itemOf(set, 'item-3')?.item).toMatchObject({ owner: 'IT-avdelningen', state: 'coming' });
+    valid(set);
+    // The line alone changed: the two stay.
+    expect(itemOf(changeItem(set, 'item-3', { line: 'Ny rad' }), 'item-3')?.item).toMatchObject({
+      line: 'Ny rad',
+      owner: 'IT-avdelningen',
+      state: 'coming',
+    });
+    const cleared = changeItem(set, 'item-3', { line: '', owner: '   ', state: null });
+    expect(itemOf(cleared, 'item-3')!.item).not.toHaveProperty('owner');
+    expect(itemOf(cleared, 'item-3')!.item).not.toHaveProperty('state');
+    const figure = changeItem(doc(), 'item-1', { line: '', owner: 'HR', state: 'new' });
+    expect(itemOf(figure, 'item-1')!.item).not.toHaveProperty('owner');
+    expect(itemOf(figure, 'item-1')!.item).not.toHaveProperty('state');
+    valid(cleared);
+  });
   test('a link is added last in its section', () => {
     const added = addItem(
       doc(),

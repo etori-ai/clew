@@ -17,8 +17,6 @@ import {
   entrancePages,
   figureOpensHref,
   figureState,
-  kindLine,
-  linkHost,
   runsOf,
   sectionsOf,
   shownView,
@@ -281,7 +279,6 @@ describe('a view’s sections as the page draws them (the system design, section
     };
     const shown = sectionsOf(chef, [assistant('hr', 'verktyg', 1), tool]);
     expect(shown[0]!.items.map(i => i.key)).toEqual(['telefonbok', 'hr', 'utskick', 'intranat']);
-    expect(kindLine(tool)).toBe('Verktyg\u00a0· Eneo');
     expect(entranceToolPath(tool)).toBe('/tools/eneo/mailing');
     expect(withFrom(entranceToolPath(tool), '/entrances/chef?view=chef')).toBe(
       '/tools/eneo/mailing?from=%2Fentrances%2Fchef%3Fview%3Dchef',
@@ -302,54 +299,6 @@ describe('a view’s sections as the page draws them (the system design, section
       [true, ['e']],
     ]);
     expect(runsOf([])).toEqual([]);
-  });
-});
-
-describe('what a card says it leads to (boards 10 and 18)', () => {
-  test('a view and an action are tools of their system, an assistant an assistant of it, a link its site', () => {
-    expect(
-      kindLine({
-        kind: 'view',
-        key: 'v',
-        order: 0,
-        capability: 'hr.absence',
-        name: 'Frånvaro',
-        connector: 'hr',
-        source: 'Personalsystemet',
-        path: '/tools/hr.absence',
-      }),
-    ).toBe('Verktyg · Personalsystemet');
-    expect(
-      kindLine({
-        kind: 'action',
-        key: 'a',
-        order: 0,
-        capability: 'servicedesk.order',
-        name: 'Beställ',
-        connector: 'servicedesk',
-        source: 'IT-tjänster',
-      }),
-    ).toBe('Verktyg · IT-tjänster');
-    expect(kindLine(assistant('hr', 'x', 0))).toBe('Assistent · Eneo');
-    expect(
-      kindLine({ kind: 'link', key: 'l', order: 0, address: 'https://www.kompetens.example.se/chef', name: 'Ny' }),
-    ).toBe('Länk · kompetens.example.se');
-  });
-
-  test('a link on the address Clew is served at says the site’s name, not the host every page has', () => {
-    const here = { origin: 'http://localhost:3020', site: 'Startsidan' };
-    const link = (address: string) => ({ kind: 'link' as const, key: 'l', order: 0, address, name: 'Ny' });
-    expect(kindLine(link('http://localhost:3020/intranat/anstallning'), here)).toBe('Länk\u00a0· Startsidan');
-    expect(kindLine(link('http://localhost:3020/intranat/anstallning'), { ...here, site: '' })).toBe('Länk');
-    expect(kindLine(link('https://kompetens.example.se/ny'), here)).toBe('Länk\u00a0· kompetens.example.se');
-    // Another port on the same host is another site.
-    expect(kindLine(link('http://localhost:8080/x'), here)).toBe('Länk\u00a0· localhost');
-  });
-
-  test('the host of a link, and none for an address that cannot be read', () => {
-    expect(linkHost('https://www.example.se/a?b=c')).toBe('example.se');
-    expect(linkHost('http://intranat.local:8080/x')).toBe('intranat.local');
-    expect(linkHost('inte en adress')).toBeNull();
   });
 });
 

@@ -14,6 +14,7 @@ import {
   ENTRANCE_LINK_NAME_MAX,
   ENTRANCE_ADDRESS_MAX,
   ENTRANCE_OUTCOMES_MAX,
+  ENTRANCE_OWNER_MAX,
   ENTRANCE_PAGE_TITLE_MAX,
   ENTRANCE_PART_SHORT_MAX,
   ENTRANCE_QUESTIONS_MAX,
@@ -21,6 +22,7 @@ import {
   ENTRANCE_TEXT_MAX,
   type EntranceDocument,
   type EntranceItemCheck,
+  type EntranceItemState,
   type EntrancePage,
   type EntrancePageCard,
   type EntrancePageEntry,
@@ -40,6 +42,8 @@ import {
   IconButton,
   NumberInput,
   PlusIcon,
+  RadioList,
+  RadioListItem,
   Selector,
   StackItem,
   Text,
@@ -66,7 +70,7 @@ import {
   type FieldProblem,
 } from './entrance-page-draft';
 import { STOPPED } from './entrance-save';
-import { KIND_WORD } from './entrance-words';
+import { KIND_WORD, OWNER_HELP, STATE_CHOICES, STATE_HELP } from './entrance-words';
 
 /**
  * The second tab of the page editor, Egenskaper (D165 step 2; canvas board 17): the selected entry's fields, written per
@@ -1144,6 +1148,7 @@ function CardsFields({ context, ...props }: FieldsProps<Entry<'cards'>> & { cont
               props={props}
               context={context}
               onEdit={(next, field) => edit(card(c, next), field)}
+              onSet={(next, field) => set(card(c, next), field)}
             />
           ) : (
             <FormLayout>
@@ -1196,17 +1201,23 @@ function CardsFields({ context, ...props }: FieldsProps<Entry<'cards'>> & { cont
   );
 }
 
-/** A card that leads somewhere: what it leads to and whether that resolves, the line under its name, a link's own name and address. */
+/**
+ * A card that leads somewhere: what it leads to and whether that resolves, the line under its name, a link's own name
+ * and address, and who owns the service and whether it is new or coming (D167 item 7), as on Innehåll.
+ */
 function LeadingCardFields({
   c,
   props,
   context,
   onEdit,
+  onSet,
 }: {
   c: LeadingCard;
   props: FieldsProps<Entry<'cards'>>;
   context: FieldsContext;
   onEdit: (next: LeadingCard, field: string) => void;
+  /** A choice: the card changed and saved at once. */
+  onSet: (next: LeadingCard, field: string) => void;
 }) {
   const item = c.item;
   const check = context.checks[item.key];
@@ -1255,6 +1266,33 @@ function LeadingCardFields({
           {...(item.kind === 'link' ? {} : { id: fieldId(c.id, 'first') })}
           onChange={line => onEdit({ ...c, item: { ...item, line } } as LeadingCard, `cards.${c.id}.line`)}
         />
+        <Line
+          label="Ägare"
+          description={OWNER_HELP}
+          value={item.owner ?? ''}
+          max={ENTRANCE_OWNER_MAX}
+          field={`cards.${c.id}.owner`}
+          optional
+          props={props}
+          onChange={owner => onEdit({ ...c, item: { ...item, owner } } as LeadingCard, `cards.${c.id}.owner`)}
+        />
+        <RadioList
+          label="Tillstånd"
+          description={STATE_HELP}
+          value={item.state ?? 'none'}
+          onChange={value => {
+            const { state: _state, ...rest } = item;
+            onSet(
+              { ...c, item: value === 'none' ? rest : { ...rest, state: value as EntranceItemState } } as LeadingCard,
+              `cards.${c.id}.state`,
+            );
+          }}
+          {...disabled(props.stopped)}
+        >
+          {STATE_CHOICES.map(choice => (
+            <RadioListItem key={choice.value} value={choice.value} label={choice.label} />
+          ))}
+        </RadioList>
       </FormLayout>
     </VStack>
   );
