@@ -1,5 +1,6 @@
 import { asc, eq, sql } from 'drizzle-orm';
 import type { ConnectorAudience } from '@clew/contracts';
+import type { EntranceItemKind } from '@clew/contracts/entrances';
 import { database, schema, type Database, type Transaction } from '@clew/db';
 import { writeAudit } from '@clew/db/threads';
 import type { EntranceRecord, EntranceStore } from '../ports';
@@ -60,6 +61,7 @@ export function postgresEntranceStore(): EntranceStore {
             name: sql<string | null>`${table.published}->>'name'`,
             line: sql<string | null>`${table.published}->>'line'`,
             audience: sql<ConnectorAudience | null>`${table.published}->'audience'`,
+            revision: table.publishedRevision,
           })
           .from(table)
           .orderBy(asc(table.slug))
@@ -67,9 +69,55 @@ export function postgresEntranceStore(): EntranceStore {
         id: row.id,
         slug: row.slug,
         published:
-          row.name !== null && row.audience !== null
-            ? { name: row.name, ...(row.line !== null ? { line: row.line } : {}), audience: row.audience }
+          row.name !== null && row.audience !== null && row.revision !== null
+            ? {
+                name: row.name,
+                ...(row.line !== null ? { line: row.line } : {}),
+                audience: row.audience,
+                revision: row.revision,
+              }
             : null,
+      })),
+    // The published document alone: a reader never needs the draft, which may weigh as much.
+    published: async slug => {
+      const [row] = await database()
+        .select({ id: table.id, slug: table.slug, revision: table.publishedRevision, document: table.published })
+        .from(table)
+        .where(eq(table.slug, slug));
+      return row?.document && row.revision !== null
+        ? { id: row.id, slug: row.slug, revision: row.revision, document: row.document }
+        : undefined;
+    },
+    // Of the draft only what the list draws, picked out of the JSON in the database.
+    summaries: async () =>
+      (
+        await database()
+          .select({
+            id: table.id,
+            slug: table.slug,
+            editors: table.editors,
+            publishKept: table.publishKept,
+            draftRevision: table.draftRevision,
+            publishedRevision: table.publishedRevision,
+            updatedAt: table.updatedAt,
+            publishedAt: table.publishedAt,
+            name: sql<string>`${table.draft}->>'name'`,
+            line: sql<string | null>`${table.draft}->>'line'`,
+            audience: sql<ConnectorAudience>`${table.draft}->'audience'`,
+            names: sql<string[]>`jsonb_path_query_array(${table.draft}, '$.views[*].name')`,
+            opens: sql<ConnectorAudience[]>`jsonb_path_query_array(${table.draft}, '$.views[*].opensFirstFor')`,
+            kinds: sql<
+              EntranceItemKind[]
+            >`jsonb_path_query_array(${table.draft}, '$.views[*].sections[*].items[*].kind')`,
+          })
+          .from(table)
+          .orderBy(asc(table.slug))
+      ).map(({ names, opens, line, updatedAt, publishedAt, ...row }) => ({
+        ...row,
+        ...(line !== null ? { line } : {}),
+        updatedAt: updatedAt.toISOString(),
+        publishedAt: publishedAt?.toISOString() ?? null,
+        views: names.map((name, i) => ({ name, opensFirstFor: opens[i]! })),
       })),
     read: slug => read(database(), slug),
     transaction: fn =>

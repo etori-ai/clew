@@ -1,5 +1,10 @@
 import type { AreaFigure, AuthenticatedContext, ConnectorAudience } from '@clew/contracts';
-import type { EntranceContactPerson, EntranceContactRole, EntranceDocument } from '@clew/contracts/entrances';
+import type {
+  EntranceContactPerson,
+  EntranceContactRole,
+  EntranceDocument,
+  EntranceItemKind,
+} from '@clew/contracts/entrances';
 
 /**
  * The ports of the entrances module (D165, D25): the store of the documents, the catalogue of what connected systems
@@ -60,13 +65,66 @@ export interface EntranceStore {
    * line and audience), and nothing else of it: a document with its guidance pages may weigh up to two megabytes, and
    * the list is read wherever entrances are reached from. Null for one not published.
    */
-  listing(): Promise<Array<{ id: string; slug: string; published: EntranceListed | null }>>;
+  listing(): Promise<Array<{ id: string; slug: string; published: (EntranceListed & { revision: number }) | null }>>;
+  /**
+   * The entrance a reader reads, by address name: its id, the published document and its revision, and nothing of the
+   * draft. Undefined when nobody made it or nothing of it is published.
+   */
+  published(slug: string): Promise<PublishedEntrance | undefined>;
+  /**
+   * Every entrance as Administration › Ingångar lists it, by address name: who keeps it, its revisions and times, and of
+   * its draft only the name, the line, the audiences and the kinds of its views' items, read in the database and not as
+   * the documents, which may weigh two megabytes each.
+   */
+  summaries(): Promise<EntranceSummary[]>;
   read(slug: string): Promise<EntranceRecord | undefined>;
   transaction<T>(fn: (tx: EntranceTx) => Promise<T>): Promise<T>;
 }
 
 /** What a reader's list of entrances reads of a published document. */
 export type EntranceListed = Pick<EntranceDocument, 'name' | 'line' | 'audience'>;
+/** A published entrance as a reader reads it. */
+export interface PublishedEntrance {
+  id: string;
+  slug: string;
+  /** The draft revision that was published: a published document at a revision never changes. */
+  revision: number;
+  document: EntranceDocument;
+}
+/** One entrance as its administration lists it, without its documents. */
+export interface EntranceSummary extends Pick<
+  EntranceRecord,
+  'id' | 'slug' | 'editors' | 'publishKept' | 'draftRevision' | 'publishedRevision' | 'updatedAt' | 'publishedAt'
+> {
+  name: string;
+  line?: string;
+  audience: ConnectorAudience;
+  /** The draft's views in order, by name and whom each opens first for. */
+  views: Array<{ name: string; opensFirstFor: ConnectorAudience }>;
+  /** The kind of every item of the draft's views, in no order. */
+  kinds: EntranceItemKind[];
+}
+/** A node of a parsed Markdown text (mdast), as much of it as the rule reads. */
+export interface MarkdownNode {
+  type: string;
+  children?: readonly MarkdownNode[];
+  /** A link's, an autolink's or a definition's address, decoded: character references and escapes resolved. */
+  url?: string;
+  /** A heading's level. */
+  depth?: number;
+  /** A list item's box, with GitHub's task lists: true or false for a task, null or absent for none. */
+  checked?: boolean | null;
+}
+/**
+ * What a document must be, checked by code made for it: whether a value fits the document's contract, by a validator
+ * compiled from `EntranceDocumentSchema` once, and a Markdown text parsed as CommonMark with GitHub's extensions to the
+ * tree the module's rule judges (`markdownProblem` in the domain). Pure computation, no I/O: the server and the tests
+ * bind the same adapter (`adapters/checks.ts`).
+ */
+export interface EntranceChecks {
+  fits(document: unknown): document is EntranceDocument;
+  parse(markdown: string): MarkdownNode;
+}
 
 /** A read with a view that opens without input, which the person may call: what a view item points at. */
 export interface CatalogueView {
@@ -167,13 +225,21 @@ export interface EntranceNamesPort {
  * read; nothing of the answer is kept in the entrance.
  */
 export interface EntranceDirectory {
-  contact(persona: AuthenticatedContext, role: EntranceContactRole): Promise<EntranceContactPerson | undefined>;
+  /**
+   * The directory as one reader's page asks it: what is shared by every contact block of the page (the tree, who leads
+   * which unit, who holds a position) is read at most once however many blocks ask, and each block's person is read by
+   * itself, so one that cannot be read fails alone.
+   */
+  forReader(persona: AuthenticatedContext): {
+    contact(role: EntranceContactRole): Promise<EntranceContactPerson | undefined>;
+  };
 }
 /** A line in the server's log (D91): a message in English and ids, never a name or a line. */
 export type EntranceLog = (message: string, ...details: unknown[]) => void;
 export interface EntranceDeps {
   store: EntranceStore;
   catalogue: EntranceCatalogue;
+  checks: EntranceChecks;
   names?: EntranceNamesPort;
   /** The count under "Erbjuds" and an item that resolves for nobody; without it neither is said. */
   reach?: EntranceReach;

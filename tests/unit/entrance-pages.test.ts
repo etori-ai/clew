@@ -3,6 +3,10 @@ import Ajv2020 from 'ajv/dist/2020';
 import { checkContract, type AuthenticatedContext } from '@clew/contracts';
 import {
   ENTRANCE_DOCUMENT_MAX,
+  ENTRANCE_DOCUMENT_RULES,
+  ENTRANCE_ITEMS_MAX,
+  ENTRANCE_PAGE_REFERENCES_MAX,
+  ENTRANCE_VIEW_FIGURES_MAX,
   ENTRANCE_PAGES_MAX,
   ENTRANCE_PAGE_BLOCKS_MAX,
   ENTRANCE_TEXT_MAX,
@@ -19,14 +23,21 @@ import {
 import { audiencedActorOf, inAudience } from '../../packages/connectors/src/index';
 import { ForbiddenError } from '../../apps/server/src/context';
 import { memoryEntranceStore } from '../../apps/server/src/modules/entrances/adapters/memory';
-import { markdownProblem, nearestHolder, nearestLead, unitChain } from '../../apps/server/src/modules/entrances/domain';
+import {
+  nearestHolder,
+  nearestLead,
+  reachableResults,
+  unitChain,
+} from '../../apps/server/src/modules/entrances/domain';
 import type {
   CatalogueView,
   EntranceCatalogue,
+  EntranceChecks,
   EntranceDirectory,
 } from '../../apps/server/src/modules/entrances/ports';
 import { NOT_OFFERED, UnknownEntranceError, entranceUsecases } from '../../apps/server/src/modules/entrances/usecases';
-import { everyBlockPage, usablePage } from '../entrance-page-fixture';
+import { compiledChecks } from '../../apps/server/src/modules/entrances/adapters/checks';
+import { everyBlockPage, largestDocument, usablePage } from '../entrance-page-fixture';
 
 /**
  * Guidance pages (D165 items 3, 8 and 9; build plan, step 2) on the memory store, a catalogue and a directory of the
@@ -78,13 +89,32 @@ function stack() {
   };
   // Hillevi has a communicator near her; Hassan has none. Both have a manager above them.
   const directory: EntranceDirectory = {
-    contact: async (persona, role) => {
-      asked.push([persona.id, role.kind]);
-      if (role.kind === 'manager') return bo;
-      return persona.id === 'hillevi' && role.code === 'kommunikator' ? sofia : undefined;
-    },
+    forReader: persona => ({
+      contact: async role => {
+        asked.push([persona.id, role.kind]);
+        if (role.kind === 'manager') return bo;
+        if (role.code === 'trasig') throw new Error('the directory did not answer');
+        return persona.id === 'hillevi' && role.code === 'kommunikator' ? sofia : undefined;
+      },
+    }),
   };
-  const usecases = entranceUsecases({ store, catalogue, directory, clock: () => new Date(T), ids: () => `e${++n}` });
+  // The server's own checks, counted: how often a document is validated and a text parsed.
+  const real = compiledChecks();
+  const counted = { fits: 0, parse: 0 };
+  const checks: EntranceChecks = {
+    fits: (document: unknown): document is EntranceDocument => (counted.fits++, real.fits(document)),
+    parse: markdown => (counted.parse++, real.parse(markdown)),
+  };
+  const logs: unknown[][] = [];
+  const usecases = entranceUsecases({
+    checks,
+    store,
+    catalogue,
+    directory,
+    clock: () => new Date(T),
+    ids: () => `e${++n}`,
+    log: (...line) => logs.push(line),
+  });
   const persona = (id: string, unitId: string, capabilities: string[] = []): AuthenticatedContext => ({
     id,
     name: id,
@@ -106,7 +136,7 @@ function stack() {
     hassan: persona('hassan', 'unit-omsorg'),
     ulla: persona('ulla', 'unit-ekonomi'),
   };
-  return { store, usecases, people, asked };
+  return { store, usecases, people, asked, counted, logs };
 }
 type Stack = ReturnType<typeof stack>;
 
@@ -352,7 +382,7 @@ describe('what a draft may not hold', () => {
   });
   test('a text that breaks the Markdown rule is refused, in Swedish', async () => {
     const LINK =
-      'En länk i en text får bara gå till en adress som börjar med https://, http:// eller mailto:, eller till en sida i Clew.';
+      'En länk i en text får bara gå till en adress som börjar med https://, http:// eller mailto:, till en sida i Clew eller till en del av sidan.';
     await refused(doc => push(doc, { kind: 'text', id: 'js', text: '[Klicka](javascript:alert(1))' }), LINK);
     await refused(
       doc => push(doc, { kind: 'text', id: 'html', text: 'Hej <script>alert(1)</script>' }),
@@ -442,6 +472,275 @@ describe('what a draft may not hold', () => {
           ),
         });
     }, 'Ingången är för stor för att sparas. Korta texterna eller dela upp innehållet på färre sidor.');
+  });
+});
+
+describe('questions with an outcome', () => {
+  type Questions = Extract<EntrancePageEntry, { kind: 'questions' }>;
+  type Answer = Questions['questions'][number]['answers'][number];
+  const answer = (id: string, more: Partial<Answer> = {}): Answer => ({ id, label: id.toUpperCase(), ...more });
+  const points = (questions: Questions['questions'], outcomes: Questions['outcomes']): Questions => ({
+    kind: 'questions',
+    id: 'fragor',
+    scoring: 'points',
+    questions,
+    outcomes,
+  });
+  const quiz = (questions: Questions['questions'], outcomes: Questions['outcomes'] = []): Questions => ({
+    kind: 'questions',
+    id: 'fragor',
+    scoring: 'correct',
+    questions,
+    outcomes,
+  });
+  const yesNo = (id: string, yes: number, no = 0) => ({
+    id,
+    text: 'Fråga?',
+    answers: [answer(`${id}-ja`, { points: yes }), answer(`${id}-nej`, { points: no })],
+  });
+  const right = (id: string) => ({
+    id,
+    text: 'Fråga?',
+    answers: [answer(`${id}-r`, { correct: true }), answer(`${id}-f`)],
+  });
+  async function saved(entry: Questions) {
+    const s = stack();
+    const first = await drafted(s);
+    const doc = structuredClone(first.draft);
+    doc.pages![0]!.blocks.push(entry);
+    return s.usecases.change(s.people.mikael, 'kommunikation', { revision: first.revision, document: doc });
+  }
+  const refusedWith = (entry: Questions, message: string) => expect(saved(entry)).rejects.toThrow(message);
+  test('a test: one right answer, no points and no outcome of an answer, ranges in order that a number right reaches', async () => {
+    await refusedWith(
+      quiz([{ ...right('a'), answers: [answer('a-r', { correct: true }), answer('a-f', { points: 1 })] }]),
+      'Ett test har rätta svar, inte poäng eller egna utfall.',
+    );
+    await refusedWith(
+      quiz(
+        [{ ...right('a'), answers: [answer('a-r', { correct: true }), answer('a-f', { outcome: 'u' })] }],
+        [{ id: 'u', title: 'U', min: 0 }],
+      ),
+      'Ett test har rätta svar, inte poäng eller egna utfall.',
+    );
+    await refusedWith(
+      quiz([right('a')], [{ id: 'u', title: 'U', min: 1, max: 0 }]),
+      'Ett utfall gäller från ett värde som är högre än det det gäller till.',
+    );
+    await refusedWith(
+      quiz(
+        [right('a'), right('b')],
+        [
+          { id: 'u', title: 'U', min: 0, max: 1 },
+          { id: 'v', title: 'V', min: 1, max: 2 },
+        ],
+      ),
+      'Två utfall gäller för samma resultat. Låt varje resultat höra till ett utfall.',
+    );
+    await refusedWith(
+      quiz([right('a')], [{ id: 'u', title: 'U' }]),
+      'Ett utfall i ett test nås aldrig: ge det ett lägsta eller högsta antal rätt.',
+    );
+    await refusedWith(
+      quiz([right('a'), right('b')], [{ id: 'u', title: 'U', min: 3 }]),
+      'Ett utfall gäller bara för resultat som svaren aldrig kan ge.',
+    );
+    // A test need not cover every number right: its page says the number right whatever happens.
+    expect((await saved(quiz([right('a'), right('b')], [{ id: 'full', title: 'Full pott', min: 2 }]))).revision).toBe(
+      3,
+    );
+  });
+  test('points: no overlap, every outcome reached, and every sum the answers can give falls in a range', async () => {
+    await refusedWith(
+      points(
+        [yesNo('a', 2)],
+        [
+          { id: 'u', title: 'U', max: 1 },
+          { id: 'v', title: 'V', min: 1 },
+        ],
+      ),
+      'Två utfall gäller för samma resultat. Låt varje resultat höra till ett utfall.',
+    );
+    await refusedWith(
+      points(
+        [yesNo('a', 2)],
+        [
+          { id: 'u', title: 'U', max: 0 },
+          { id: 'v', title: 'V', min: 1 },
+          { id: 'w', title: 'W' },
+        ],
+      ),
+      'Ett utfall nås aldrig: ge det ett lägsta eller högsta värde, eller låt ett svar leda till det.',
+    );
+    await refusedWith(
+      points(
+        [yesNo('a', 2)],
+        [
+          { id: 'u', title: 'U', max: 2 },
+          { id: 'v', title: 'V', min: 5 },
+        ],
+      ),
+      'Ett utfall gäller bara för resultat som svaren aldrig kan ge.',
+    );
+    // 0, 1, 2 and 3 can be given; nothing holds 1 or 2.
+    await refusedWith(
+      points(
+        [yesNo('a', 1), yesNo('b', 2)],
+        [
+          { id: 'u', title: 'U', max: 0 },
+          { id: 'v', title: 'V', min: 3 },
+        ],
+      ),
+      'Svaren kan ge 1 poäng, och inget utfall gäller för det. Låt utfallen täcka varje summa, eller låt ett svar leda till ett utfall.',
+    );
+    // A range is bounded by what thirty questions of a hundred points can give.
+    await refusedWith(points([yesNo('a', 1)], [{ id: 'u', title: 'U', min: 4000 }]), 'Ogiltig förfrågan.');
+  });
+  test("a decision path: an answer that leads to an outcome decides it, the first in the questions' order", async () => {
+    const decided = points(
+      [
+        {
+          id: 'a',
+          text: 'Fråga?',
+          answers: [
+            answer('a-ja', { points: 1 }),
+            answer('a-nej', { points: 0 }),
+            answer('a-vet', { outcome: 'd-fraga' }),
+          ],
+        },
+        { id: 'b', text: 'Fråga?', answers: [answer('b-ja', { points: 1 }), answer('b-nej', { outcome: 'd-stopp' })] },
+      ],
+      [
+        { id: 'd-lag', title: 'Låg', max: 1 },
+        { id: 'd-hog', title: 'Hög', min: 2 },
+        { id: 'd-fraga', title: 'Fråga en kommunikatör' },
+        { id: 'd-stopp', title: 'Inte nu' },
+      ],
+    );
+    expect((await saved(decided)).revision).toBe(3);
+    // A question whose every answer decides leaves no sum to look up, so a range is reached by nothing.
+    await refusedWith(
+      points(
+        [{ id: 'a', text: 'Fråga?', answers: [answer('a-1', { outcome: 'x' }), answer('a-2', { outcome: 'x' })] }],
+        [
+          { id: 'x', title: 'X' },
+          { id: 'y', title: 'Y', min: 0 },
+        ],
+      ),
+      'Ett utfall gäller bara för resultat som svaren aldrig kan ge.',
+    );
+  });
+  test('the results a block can give, counted from its answers', () => {
+    expect(reachableResults(points([yesNo('a', 1), yesNo('b', 2, -1)], []))).toEqual([-1, 0, 2, 3]);
+    expect(reachableResults(quiz([right('a'), right('b'), right('c')]))).toEqual([0, 1, 2, 3]);
+  });
+});
+
+describe('what a document costs', () => {
+  test('a published document is validated once a revision, however many reads follow, and again when published anew', async () => {
+    const s = stack();
+    const view = await published(s);
+    const before = s.counted.fits;
+    expect(await s.usecases.read(s.people.hillevi, 'kommunikation')).toBeDefined();
+    expect(s.counted.fits - before).toBe(1);
+    for (let i = 0; i < 3; i++) {
+      await s.usecases.read(s.people.hassan, 'kommunikation');
+      await s.usecases.page(s.people.hillevi, 'kommunikation', 'kommunicera-evenemang');
+      await s.usecases.assistants(s.people.hillevi, 'kommunikation');
+      await s.usecases.figure(s.people.hillevi, 'kommunikation', 'ingen');
+      await s.usecases.entrances(s.people.hillevi);
+    }
+    expect(s.counted.fits - before).toBe(1);
+    // A new publish is a new revision: read once more, and then not again.
+    const doc = structuredClone(view.draft);
+    doc.name = 'Kommunikation och media';
+    const changed = await s.usecases.change(s.people.karin, 'kommunikation', {
+      revision: view.revision,
+      document: doc,
+    });
+    await s.usecases.publish(s.people.karin, 'kommunikation', { revision: changed.revision });
+    const after = s.counted.fits;
+    await s.usecases.read(s.people.hillevi, 'kommunikation');
+    await s.usecases.read(s.people.hillevi, 'kommunikation');
+    expect(s.counted.fits - after).toBe(1);
+  });
+  test('a save validates the document it brings once, and the publish of what was saved validates nothing again', async () => {
+    const s = stack();
+    const first = await drafted(s);
+    const before = { ...s.counted };
+    const doc = structuredClone(first.draft);
+    doc.line = 'En ny rad.';
+    const changed = await s.usecases.change(s.people.karin, 'kommunikation', {
+      revision: first.revision,
+      document: doc,
+    });
+    expect(s.counted.fits - before.fits).toBe(1);
+    const parsed = s.counted.parse - before.parse;
+    expect(parsed).toBeGreaterThan(0);
+    await s.usecases.publish(s.people.karin, 'kommunikation', { revision: changed.revision });
+    expect(s.counted.fits - before.fits).toBe(1);
+    expect(s.counted.parse - before.parse).toBe(parsed);
+  });
+  test('the largest document is held to its contract by the compiled checks alone, once', async () => {
+    const s = stack();
+    const largest = largestDocument();
+    expect(JSON.stringify(largest).length).toBeGreaterThan(ENTRANCE_DOCUMENT_MAX - 20_000);
+    expect(compiledChecks().fits(largest)).toBe(true);
+    const before = s.counted.fits;
+    const view = await s.usecases.create(s.people.mikael, { slug: 'stor', name: 'Kommunikation', document: largest });
+    expect(view.revision).toBe(1);
+    expect(s.counted.fits - before).toBe(1);
+  });
+  test('a published document that no longer fits is left out of the list of entrances as of its page, and said once', async () => {
+    const s = stack();
+    await published(s);
+    const stored = (await s.store.read('kommunikation'))!;
+    await s.store.transaction(tx =>
+      tx.write({ ...stored, published: { ...stored.published!, views: 'trasig' as never } }),
+    );
+    expect((await s.usecases.entrances(s.people.hillevi)).entrances).toEqual([]);
+    expect(await s.usecases.read(s.people.hillevi, 'kommunikation')).toBeUndefined();
+    expect(await s.usecases.page(s.people.hillevi, 'kommunikation', 'kommunicera-evenemang')).toBeUndefined();
+    expect(s.logs).toEqual([['a published entrance does not fit the contract and is not drawn', { entrance: 'e1' }]]);
+  });
+});
+
+describe('a contact block', () => {
+  test('whose person cannot be read is left out and said in the log, and the page stands', async () => {
+    const s = stack();
+    const doc = guide();
+    doc.pages![0]!.blocks.push({ kind: 'contact', id: 'trasig-kontakt', role: { kind: 'position', code: 'trasig' } });
+    await published(s, doc);
+    const page = (await s.usecases.page(s.people.hillevi, 'kommunikation', 'kommunicera-evenemang'))!;
+    expect(page.blocks.filter(b => b.kind === 'contact').map(b => b.id)).toEqual(['kontakt-person', 'chefen']);
+    expect(s.logs).toEqual([
+      [
+        'a contact person of a guidance page could not be read and is left out',
+        { entrance: 'e1', page: 'evenemang', block: 'trasig-kontakt', error: 'Error' },
+      ],
+    ]);
+  });
+  test('names a position by its code, trimmed; a code of white space alone is none', async () => {
+    const s = stack();
+    const first = await drafted(s);
+    const doc = structuredClone(first.draft);
+    doc.pages![0]!.blocks.push({
+      kind: 'contact',
+      id: 'ny-kontakt',
+      role: { kind: 'position', code: ' kommunikator ' },
+    });
+    const view = await s.usecases.change(s.people.mikael, 'kommunikation', { revision: first.revision, document: doc });
+    expect(view.draft.pages![0]!.blocks.find(b => b.id === 'ny-kontakt')).toEqual({
+      kind: 'contact',
+      id: 'ny-kontakt',
+      role: { kind: 'position', code: 'kommunikator' },
+    });
+    const blank = structuredClone(view.draft);
+    const block = blank.pages![0]!.blocks.find(b => b.id === 'ny-kontakt')!;
+    if (block.kind === 'contact') block.role = { kind: 'position', code: '   ' };
+    await expect(
+      s.usecases.change(s.people.mikael, 'kommunikation', { revision: view.revision, document: blank }),
+    ).rejects.toThrow('Välj en befattning.');
   });
 });
 
@@ -591,6 +890,26 @@ describe('a reader', () => {
   });
 });
 
+describe('the published schema', () => {
+  test('says every rule the server holds a document to beyond the schema, from the constants', () => {
+    const description = entranceDocumentSchema().description as string;
+    for (const rule of ENTRANCE_DOCUMENT_RULES) expect(description).toContain(rule);
+    for (const said of [
+      '#part',
+      '/api/',
+      'task list',
+      String(ENTRANCE_DOCUMENT_MAX),
+      `at most ${ENTRANCE_VIEW_FIGURES_MAX} figures`,
+      `at most ${ENTRANCE_ITEMS_MAX} items`,
+      `at most ${ENTRANCE_PAGE_REFERENCES_MAX} cards`,
+      'unique',
+      'files and assistant',
+      'falls in one of them',
+    ])
+      expect([said, description.includes(said)]).toEqual([said, true]);
+  });
+});
+
 describe('an entrance handed over', () => {
   test('whoever keeps it exports its draft, and admin.entrances takes it in as a new one, references kept as they are', async () => {
     const s = stack();
@@ -645,42 +964,6 @@ describe('an entrance handed over', () => {
       s.usecases.create(s.people.mikael, { slug: 'kopia', name: 'Kopia', document: withFiles }),
     ).rejects.toThrow('Filer kan inte läggas på en sida ännu');
     expect(await s.store.read('kopia')).toBeUndefined();
-  });
-});
-
-describe('the Markdown rule', () => {
-  test('keeps what a guide writes', () => {
-    for (const text of [
-      ...usablePage().blocks.flatMap(b => (b.kind === 'text' ? [b.text] : [])),
-      'Läs [tidplanen](#tidplan) och skriv till [oss](mailto:info@example.se).',
-      'Koden `<div>` och\n\n```\n<script>visas som kod</script>\n```\n\när text.',
-      'Se <https://www.example.se/sida> och [Personal](/people?unit=skola).',
-      '### En mellanrubrik\n\n> Ett citat ur lagen.\n\n- en\n- lista\n\n---\n\nEfter strecket.',
-      'x < y och 3 > 2.',
-    ])
-      expect([text, markdownProblem(text)]).toEqual([text, undefined]);
-  });
-  test('refuses raw HTML, pictures, addresses of any other kind, and the first two levels of heading', () => {
-    for (const text of [
-      '<b>fet</b>',
-      '<!-- en kommentar -->',
-      '<img src=x onerror=alert(1)>',
-      '<javascript:alert(1)>',
-      '[x](javascript:alert(1))',
-      '[x](<javascript:alert(1)>)',
-      '[x](//annan.example.se)',
-      '[x](data:text/html;base64,PHNjcmlwdD4=)',
-      '[x][r]\n\n[r]: javascript:alert(1)',
-      '[x](&#x6A;avascript:alert(1))',
-      '\\`[x](javascript:alert(1))\\`',
-      '`kod` och [x](javascript:alert(1)) och `kod`',
-      '![bild](https://example.se/bild.png)',
-      '# Rubrik',
-      '## Rubrik',
-      'Rubrik\n===',
-      'Rubrik\n---',
-    ])
-      expect([text, markdownProblem(text)]).not.toEqual([text, undefined]);
   });
 });
 

@@ -1,6 +1,13 @@
 import type { ConnectorAudience, ManifestBreak, ManifestLoss } from '@clew/contracts';
 import {
   ENTRANCE_BLOCKS_NOT_YET,
+  ENTRANCE_MARKDOWN_BRACKETS_MAX,
+  ENTRANCE_MARKDOWN_DEPTH_MAX,
+  ENTRANCE_MARKDOWN_EMPHASES_MAX,
+  ENTRANCE_MARKDOWN_PARSED_LINES_MAX,
+  ENTRANCE_MARKDOWN_PARSED_MAX,
+  ENTRANCE_MARKDOWN_UNDERLINES_MAX,
+  ENTRANCE_MARKDOWN_UNPARSED_DEPTH_MAX,
   ENTRANCE_DOCUMENT_MAX,
   ENTRANCE_ITEMS_MAX,
   ENTRANCE_ITEM_KINDS,
@@ -30,6 +37,7 @@ import type {
   CatalogueFigure,
   CatalogueView,
   EntranceRecord,
+  MarkdownNode,
   ReachTarget,
 } from './ports';
 
@@ -196,7 +204,12 @@ function normalizeEntry(entry: EntrancePageEntry): EntrancePageEntry {
         })),
       };
     case 'contact':
-      return { kind: 'contact', id: entry.id, role: entry.role, ...optional('line', entry.line) };
+      return {
+        kind: 'contact',
+        id: entry.id,
+        role: entry.role.kind === 'position' ? { kind: 'position', code: entry.role.code.trim() } : entry.role,
+        ...optional('line', entry.line),
+      };
     case 'assistant':
       return { kind: 'assistant', id: entry.id, assistant: entry.assistant, ...optional('line', entry.line) };
   }
@@ -270,9 +283,40 @@ export const placements = (document: EntranceDocument): Placement[] => [
 ];
 /**
  * Why a normalised document cannot be kept as a draft, in Swedish for the editor, or undefined when it can. The
- * contract bounds its shape; this holds what the contract cannot say.
+ * contract bounds its shape; this holds what the contract cannot say, the Markdown rule among it, with what the
+ * document's texts may cost to parse together bounded (`parsedWithin`).
  */
-export function documentProblem(document: EntranceDocument): string | undefined {
+export function documentProblem(document: EntranceDocument, parse: MarkdownParse): string | undefined {
+  try {
+    return documentRules(document, parsedWithin(parse));
+  } catch (error) {
+    if (error instanceof ParsedTooMuch) return PARSED_PROBLEM;
+    throw error;
+  }
+}
+/** A number as Swedish writes it, its thousands set apart by a space that does not break: 150 000. */
+const grouped = (value: number) => String(value).replace(/\B(?=(\d{3})+$)/g, '\u00a0');
+const PARSED_PROBLEM = `Texter med länkar, rubriker, betoningar eller annan formatering får i en ingång ha högst ${grouped(ENTRANCE_MARKDOWN_PARSED_MAX)} tecken och ${grouped(ENTRANCE_MARKDOWN_PARSED_LINES_MAX)} rader tillsammans, där varje | i en tabell räknas som en rad till. Korta dem, eller dela upp innehållet på fler ingångar.`;
+/** One document's texts have been parsed past `ENTRANCE_MARKDOWN_PARSED_MAX` or `ENTRANCE_MARKDOWN_PARSED_LINES_MAX`. */
+class ParsedTooMuch extends Error {}
+/**
+ * The parse for one document's check, counting what it is given: past the most characters or lines one document's
+ * parsed texts may hold together (`ENTRANCE_MARKDOWN_PARSED_RULE`), it stops the check before parsing more. A `|` counts
+ * as a line, since a table's cell costs the parser about what a line does.
+ */
+function parsedWithin(parse: MarkdownParse): MarkdownParse {
+  let characters = 0;
+  let lines = 0;
+  return markdown => {
+    characters += markdown.length;
+    lines += 1;
+    for (let i = 0; i < markdown.length; i++) if (markdown[i] === '\n' || markdown[i] === '|') lines += 1;
+    if (characters > ENTRANCE_MARKDOWN_PARSED_MAX || lines > ENTRANCE_MARKDOWN_PARSED_LINES_MAX)
+      throw new ParsedTooMuch();
+    return parse(markdown);
+  };
+}
+function documentRules(document: EntranceDocument, parse: MarkdownParse): string | undefined {
   if (!document.name) return 'Ge ingången ett namn.';
   const keys = new Set<string>();
   const taken = (key: string) => keys.size === keys.add(key).size;
@@ -294,7 +338,7 @@ export function documentProblem(document: EntranceDocument): string | undefined 
     if (figures > ENTRANCE_VIEW_FIGURES_MAX) return `En vy kan visa högst ${ENTRANCE_VIEW_FIGURES_MAX} siffror.`;
   }
   if (items > ENTRANCE_ITEMS_MAX) return `En ingång rymmer högst ${ENTRANCE_ITEMS_MAX} kort.`;
-  const problem = pagesProblem(document, taken);
+  const problem = pagesProblem(document, taken, parse);
   if (problem) return problem;
   if (JSON.stringify(document).length > ENTRANCE_DOCUMENT_MAX)
     return 'Ingången är för stor för att sparas. Korta texterna eller dela upp innehållet på färre sidor.';
@@ -314,7 +358,11 @@ export const NOT_YET: Readonly<Partial<Record<EntranceBlockKind, string>>> = {
  * its page, no kind of block not usable yet, every text keeping the Markdown rule, every `page` item, in a view or on a
  * card, naming a page the document holds, and no more cards leading somewhere than `ENTRANCE_PAGE_REFERENCES_MAX`.
  */
-function pagesProblem(document: EntranceDocument, taken: (key: string) => boolean): string | undefined {
+function pagesProblem(
+  document: EntranceDocument,
+  taken: (key: string) => boolean,
+  parse: MarkdownParse,
+): string | undefined {
   const pages = document.pages ?? [];
   const slugs = new Set<string>();
   let references = 0;
@@ -326,7 +374,7 @@ function pagesProblem(document: EntranceDocument, taken: (key: string) => boolea
     const own = (id: string) => ids.size === ids.add(id).size;
     for (const entry of page.blocks) {
       if (own(entry.id)) return SAME_ID;
-      const problem = entryProblem(entry, own, taken);
+      const problem = entryProblem(entry, own, taken, parse);
       if (problem) return problem;
       if (entry.kind === 'cards') references += entry.cards.filter(card => 'item' in card).length;
     }
@@ -343,14 +391,15 @@ function entryProblem(
   entry: EntrancePageEntry,
   own: (id: string) => boolean,
   taken: (key: string) => boolean,
+  parse: MarkdownParse,
 ): string | undefined {
   if (entry.kind !== 'part' && ENTRANCE_BLOCKS_NOT_YET.includes(entry.kind)) return NOT_YET[entry.kind];
-  const text = (value: string | undefined) => (value ? markdownProblem(value) : undefined);
+  const text = (value: string | undefined) => (value ? markdownProblem(value, parse) : undefined);
   switch (entry.kind) {
     case 'part':
       return entry.heading && entry.short ? undefined : 'Ge varje del av en sida en rubrik och ett kort namn.';
     case 'text':
-      return entry.text ? markdownProblem(entry.text) : 'En text på en sida är tom.';
+      return entry.text ? markdownProblem(entry.text, parse) : 'En text på en sida är tom.';
     case 'notice':
       return entry.title ? text(entry.text) : 'Ge varje notis en rubrik.';
     case 'cards':
@@ -369,7 +418,7 @@ function entryProblem(
     case 'comparison':
       for (const column of entry.columns) {
         if (!column.title || !column.text) return 'Ge båda kolumnerna en rubrik och en text.';
-        const problem = markdownProblem(column.text);
+        const problem = markdownProblem(column.text, parse);
         if (problem) return problem;
       }
       return undefined;
@@ -388,7 +437,7 @@ function entryProblem(
       for (const option of entry.options) {
         if (own(option.id)) return SAME_ID;
         if (!option.label || !option.text) return 'Ge varje val ett namn och en text.';
-        const problem = markdownProblem(option.text);
+        const problem = markdownProblem(option.text, parse);
         if (problem) return problem;
       }
       return undefined;
@@ -397,7 +446,7 @@ function entryProblem(
     case 'copy':
       return entry.text ? undefined : 'En text att kopiera är tom.';
     case 'contact':
-      return entry.role.kind === 'position' && !entry.role.code.trim() ? 'Välj en befattning.' : undefined;
+      return entry.role.kind === 'position' && !entry.role.code ? 'Välj en befattning.' : undefined;
     case 'files':
     case 'assistant':
       return NOT_YET[entry.kind];
@@ -435,50 +484,229 @@ function questionsProblem(
     if (entry.scoring === 'correct' && question.answers.filter(answer => answer.correct).length !== 1)
       return 'Varje fråga i ett test har ett enda rätt svar.';
   }
-  return undefined;
+  return outcomesProblem(entry);
+}
+/** Two ranges share a value; a side left out reaches as far as there are values. */
+const overlaps = (a: { min?: number; max?: number }, b: { min?: number; max?: number }) =>
+  (a.min ?? -Infinity) <= (b.max ?? Infinity) && (b.min ?? -Infinity) <= (a.max ?? Infinity);
+const holds = (outcome: { min?: number; max?: number }, value: number) =>
+  (outcome.min ?? -Infinity) <= value && value <= (outcome.max ?? Infinity);
+/**
+ * The results the answers can give when no answer chosen leads to an outcome of its own (`ENTRANCE_QUESTIONS_RULES`):
+ * for a test every number right from 0 to the number of questions, for points every sum of one answer a question among
+ * the answers that lead to none. Empty when some question has only such answers, since a chosen one always decides.
+ * At most a few thousand sums, since a question has at most eight answers of at most a hundred points.
+ */
+export function reachableResults(entry: Extract<EntrancePageEntry, { kind: 'questions' }>): number[] {
+  if (entry.scoring === 'correct') return Array.from({ length: entry.questions.length + 1 }, (_, n) => n);
+  let sums = new Set([0]);
+  for (const question of entry.questions) {
+    const points = [...new Set(question.answers.filter(a => !a.outcome).map(a => a.points ?? 0))];
+    if (!points.length) return [];
+    const next = new Set<number>();
+    for (const sum of sums) for (const p of points) next.add(sum + p);
+    sums = next;
+  }
+  return [...sums].sort((a, b) => a - b);
 }
 /**
- * Code, which Markdown draws as it is written: a fenced block or an inline span. What is in it is no tag or link. A
- * backtick escaped with a backslash opens no span, so it is never taken for one: what follows it is read as text.
+ * Why the outcomes of questions do not give every reader one outcome (`ENTRANCE_QUESTIONS_RULES`): no two ranges share
+ * a result; every outcome is reached, by a range some result falls in or, with points, by an answer that leads to it;
+ * and with points every result the answers can give, when no answer chosen leads to an outcome, falls in a range, so the
+ * page never says that nothing applies. A test may have no outcome, and its outcomes need not cover every number right:
+ * its page says the number right whatever happens.
  */
-const withoutCode = (markdown: string) =>
-  markdown
-    .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))/gm, '')
-    .replace(/(?<![\\`])(`+)(?!`)[^`]*?(?<!\\)\1(?!`)/g, '');
-/** An address a link may lead to: the web, an e-mail, a page inside Clew (never `//…`, another host), or a part of this page. */
-const ALLOWED_ADDRESS = /^(https?:\/\/\S+|mailto:\S+|\/(?!\/)\S*|#[\w-]+)$/i;
-const addressOf = (destination: string) => destination.replace(/^<|>$/g, '');
-/**
- * Why a text breaks the Markdown rule (`@clew/contracts/entrances`), in Swedish for the editor, or undefined. Read by
- * its spelling, with no Markdown parser: raw HTML (a tag, a comment, a declaration) outside code, a picture, a link or
- * a reference whose address is not one that is allowed, an autolink of another scheme, and a heading of the first or
- * second level, whose place is a part of the page. The page draws Markdown without raw HTML and holds every address to
- * the same rule, so what this misses is not run.
- */
-export function markdownProblem(markdown: string): string | undefined {
-  const plain = withoutCode(markdown);
-  for (const [, inside] of plain.matchAll(/<([A-Za-z!?/][^<>]*)>?/g)) {
-    const autolink = /^(https?:\/\/|mailto:)[^\s<>]*$/i.test(inside!) || /^[^\s<>@]+@[^\s<>@]+$/.test(inside!);
-    if (!autolink) return /^[a-z][\w+.-]*:/i.test(inside!) ? LINK_PROBLEM : 'En text får inte innehålla HTML.';
+function outcomesProblem(entry: Extract<EntrancePageEntry, { kind: 'questions' }>): string | undefined {
+  const ranged = entry.outcomes.filter(o => o.min !== undefined || o.max !== undefined);
+  for (let i = 0; i < ranged.length; i++)
+    for (let j = i + 1; j < ranged.length; j++)
+      if (overlaps(ranged[i]!, ranged[j]!))
+        return 'Två utfall gäller för samma resultat. Låt varje resultat höra till ett utfall.';
+  const results = reachableResults(entry);
+  const named = new Set(entry.questions.flatMap(q => q.answers.flatMap(a => (a.outcome ? [a.outcome] : []))));
+  for (const outcome of entry.outcomes) {
+    const isRanged = outcome.min !== undefined || outcome.max !== undefined;
+    if (!isRanged && !named.has(outcome.id))
+      return entry.scoring === 'correct'
+        ? 'Ett utfall i ett test nås aldrig: ge det ett lägsta eller högsta antal rätt.'
+        : 'Ett utfall nås aldrig: ge det ett lägsta eller högsta värde, eller låt ett svar leda till det.';
+    if (isRanged && !named.has(outcome.id) && !results.some(value => holds(outcome, value)))
+      return 'Ett utfall gäller bara för resultat som svaren aldrig kan ge.';
   }
-  if (/!\[[^\]]*\]\s*[([]/.test(plain)) return 'En text får inte innehålla bilder.';
-  const destinations = [
-    ...[...plain.matchAll(/\]\(\s*(<[^>]*>|[^\s)]*)/g)].map(m => m[1]!),
-    ...[...plain.matchAll(/^ {0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)/gm)].map(m => m[1]!),
-  ];
-  for (const destination of destinations) if (!ALLOWED_ADDRESS.test(addressOf(destination))) return LINK_PROBLEM;
-  const lines = plain.split('\n');
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
-    const above = i > 0 ? lines[i - 1]!.trim() : '';
-    const paragraph = above !== '' && !/^([-*+>]|\d+[.)]|#|\|)/.test(above);
-    if (/^ {0,3}#{1,2}(\s|$)/.test(line) || (paragraph && /^ {0,3}(=+|-+)\s*$/.test(line))) return HEADING_PROBLEM;
+  if (entry.scoring === 'points') {
+    const uncovered = results.find(value => !ranged.some(o => holds(o, value)));
+    if (uncovered !== undefined)
+      return `Svaren kan ge ${uncovered} poäng, och inget utfall gäller för det. Låt utfallen täcka varje summa, eller låt ett svar leda till ett utfall.`;
   }
   return undefined;
 }
+/** A text parsed as CommonMark with GitHub's extensions, to the tree the page draws: the module's text port. */
+export type MarkdownParse = (markdown: string) => MarkdownNode;
+const HTML_PROBLEM = 'En text får inte innehålla HTML.';
+const PICTURE_PROBLEM = 'En text får inte innehålla bilder.';
 const LINK_PROBLEM =
-  'En länk i en text får bara gå till en adress som börjar med https://, http:// eller mailto:, eller till en sida i Clew.';
+  'En länk i en text får bara gå till en adress som börjar med https://, http:// eller mailto:, till en sida i Clew eller till en del av sidan.';
 const HEADING_PROBLEM = 'Rubriker på första och andra nivån görs med en ny del på sidan, inte i en text.';
+const TASK_PROBLEM = 'En lista med rutor att kryssa i görs med en checklista, inte i en text.';
+const DEPTH_PROBLEM = `En text får inte vara nästlad i fler än ${ENTRANCE_MARKDOWN_DEPTH_MAX} nivåer, med citat, listor eller betoningar i varandra.`;
+/**
+ * Whether an address may be a link's (`ENTRANCE_MARKDOWN_RULE`), as the parser decoded it: https: or http: with a host,
+ * mailto:, a path inside Clew that starts with a single slash and is not under `/api/`, written plainly or
+ * percent-encoded, or a part of the same page. Never with a backslash, white space or a control character, wherever it
+ * stands: a browser reads `/\\evil` as another host, and a tab inside an address is dropped.
+ */
+export function allowedAddress(url: string): boolean {
+  if (/[\s\p{Cc}\\]/u.test(url)) return false;
+  if (/^https?:\/\/[^/?#]/i.test(url) || /^mailto:./i.test(url) || /^#[\w-]+$/.test(url)) return true;
+  if (!url.startsWith('/') || url.startsWith('//')) return false;
+  let decoded = url;
+  try {
+    decoded = decodeURIComponent(url);
+  } catch {
+    return false;
+  }
+  return ![url, decoded].some(path => /^\/api(?:[/?#]|$)/i.test(path) || path.startsWith('//'));
+}
+const BRACKETS_PROBLEM = `En text får ha högst ${ENTRANCE_MARKDOWN_BRACKETS_MAX} länkar, och högst ${ENTRANCE_MARKDOWN_BRACKETS_MAX} av vart och ett av tecknen [ och ].`;
+const EMPHASES_PROBLEM = `En text får ha högst ${ENTRANCE_MARKDOWN_EMPHASES_MAX} betoningar och genomstrykningar, räknat som följder av tecknen *, _ och ~.`;
+const UNDERLINES_PROBLEM = `En text får ha högst ${ENTRANCE_MARKDOWN_UNDERLINES_MAX} rader med bara likhetstecken eller bara bindestreck.`;
+/** What a text's characters say of the parser's work, counted in one pass before anything is parsed. */
+interface MarkdownMarks {
+  opening: number;
+  closing: number;
+  emphases: number;
+  underlines: number;
+  /** The most containers any line can stand in, never fewer than it does (`lineDepth`). */
+  depth: number;
+}
+const isSpace = (char: string | undefined) =>
+  char === undefined || char === ' ' || char === '\t' || char === '\n' || char === '\r';
+/**
+ * How many quotations and list items a line can stand in, at least as many as it does: a `>` or a list's marker in the
+ * line's opening counts one each, and so do every two columns of indentation there (a tab four columns), since a list
+ * item is continued only by indenting under its content, two columns at the least. A lazy line opens nothing.
+ */
+function lineDepth(line: string): number {
+  let depth = 0;
+  let columns = 0;
+  for (let i = 0; i < line.length;) {
+    const char = line[i]!;
+    if (char === ' ') columns += 1;
+    else if (char === '\t') columns += 4;
+    else if (char === '>') depth += 1;
+    else {
+      const marker = /^(?:[*+-]|\d{1,9}[.)])(?=[ \t]|$)/.exec(line.slice(i, i + 11));
+      if (!marker) break;
+      depth += 1;
+      i += marker[0].length;
+      continue;
+    }
+    i += 1;
+  }
+  return depth + Math.floor(columns / 2);
+}
+function markdownMarks(markdown: string): MarkdownMarks {
+  const marks: MarkdownMarks = { opening: 0, closing: 0, emphases: 0, underlines: 0, depth: 0 };
+  for (let i = 0; i < markdown.length;) {
+    const char = markdown[i]!;
+    if (char === '[') marks.opening += 1;
+    else if (char === ']') marks.closing += 1;
+    else if (char === '*' || char === '_' || char === '~') {
+      let end = i + 1;
+      while (markdown[end] === char) end += 1;
+      // A run that can open or close emphasis touches a character other than white space on one side at least.
+      if (!isSpace(markdown[i - 1]) || !isSpace(markdown[end])) marks.emphases += 1;
+      i = end;
+      continue;
+    }
+    i += 1;
+  }
+  for (const line of markdown.split('\n')) {
+    if (/^[ \t>]*(?:=+|-+)[ \t\r]*$/.test(line)) marks.underlines += 1;
+    marks.depth = Math.max(marks.depth, lineDepth(line));
+  }
+  return marks;
+}
+/**
+ * Why a text costs more to parse than the rule allows (`ENTRANCE_MARKDOWN_RULE`), read from its characters before it
+ * is parsed. The parser's work grows with each of these counts times the text's length, as a review of 2026-12-02
+ * measured: a link or a picture is resolved by rewriting the list of everything parsed before it, and so is a pair of
+ * emphasis or strikethrough marks and a heading underlined with `=` or `-`; a line nested in containers is checked
+ * against every one it stands in. A line that can stand in more than twice the depth a tree may have is refused here
+ * as nested too deep; within that, the tree's own depth is judged once it is parsed.
+ */
+function costProblem(marks: MarkdownMarks): string | undefined {
+  if (marks.depth > 2 * ENTRANCE_MARKDOWN_DEPTH_MAX) return DEPTH_PROBLEM;
+  if (marks.opening > ENTRANCE_MARKDOWN_BRACKETS_MAX || marks.closing > ENTRANCE_MARKDOWN_BRACKETS_MAX)
+    return BRACKETS_PROBLEM;
+  if (marks.emphases > ENTRANCE_MARKDOWN_EMPHASES_MAX) return EMPHASES_PROBLEM;
+  if (marks.underlines > ENTRANCE_MARKDOWN_UNDERLINES_MAX) return UNDERLINES_PROBLEM;
+  return undefined;
+}
+/**
+ * Whether a text could hold anything the rule refuses, read by its characters alone, so that most texts are not parsed:
+ * raw HTML and an autolink need `<`; a link, a picture, a definition and a task need `[`; a heading of the first two
+ * levels needs `#` or a line of `=` or `-` under text (inside a quotation or a list as well); a backslash or a control
+ * character may hide an address; GitHub's autolinks without brackets make links of `www.`, `http`, an e-mail address
+ * and `xmpp:` alone, of which only `xmpp:` is refused; and a tree deeper than the rule allows needs emphasis or
+ * strikethrough (`*`, `_`, `~`) or lines nested deeper than `ENTRANCE_MARKDOWN_UNPARSED_DEPTH_MAX`. Never false where the tree has a
+ * problem, which `tests/unit/entrance-markdown.test.ts` holds it to.
+ */
+function mayBreakTheRule(markdown: string, marks: MarkdownMarks): boolean {
+  if (marks.depth > ENTRANCE_MARKDOWN_UNPARSED_DEPTH_MAX) return true;
+  if (/[<[#\\*_~\p{Cc}]|xmpp:/iu.test(markdown.replace(/[\n\t]/g, ' '))) return true;
+  return markdown.split('\n').some(line => /[=-]/.test(line) && /^[\s>*+\d.)=-]*$/.test(line));
+}
+/**
+ * Why a text breaks the Markdown rule (`ENTRANCE_MARKDOWN_RULE`), in Swedish for the editor, or undefined: what the
+ * text would cost to parse is bounded first (`costProblem`), and then the tree the text parses to is walked, so a thing
+ * is judged however it was written (by reference, in a quotation or a list, with escapes or character references). Raw
+ * HTML, a picture, a task list, a heading of the first two levels, a tree nested too deep, and a link, autolink or
+ * definition whose address is not allowed are refused.
+ */
+export function markdownProblem(markdown: string, parse: MarkdownParse): string | undefined {
+  const marks = markdownMarks(markdown);
+  const costly = costProblem(marks);
+  if (costly) return costly;
+  if (!mayBreakTheRule(markdown, marks)) return undefined;
+  let tree: MarkdownNode;
+  try {
+    tree = parse(markdown);
+  } catch (error) {
+    // Should a text within the bounds still run the parser out of stack, it is refused as nested too deep, which is
+    // what runs a parser out of stack. Anything else is a failure of the parser and is the server's.
+    if (error instanceof RangeError) return DEPTH_PROBLEM;
+    throw error;
+  }
+  return treeProblem(tree);
+}
+/** The first problem the rule finds in a parsed tree, walked without recursion so a deep nesting cannot exhaust it. */
+export function treeProblem(root: MarkdownNode): string | undefined {
+  const stack: Array<[MarkdownNode, number]> = [[root, 0]];
+  while (stack.length) {
+    const [node, depth] = stack.pop()!;
+    if (depth > ENTRANCE_MARKDOWN_DEPTH_MAX) return DEPTH_PROBLEM;
+    switch (node.type) {
+      case 'html':
+        return HTML_PROBLEM;
+      case 'image':
+      case 'imageReference':
+        return PICTURE_PROBLEM;
+      case 'heading':
+        if ((node.depth ?? 6) <= 2) return HEADING_PROBLEM;
+        break;
+      case 'link':
+      case 'definition':
+        if (!allowedAddress(node.url ?? '')) return LINK_PROBLEM;
+        break;
+      case 'listItem':
+        if (typeof node.checked === 'boolean') return TASK_PROBLEM;
+        break;
+    }
+    if (node.children) for (let i = node.children.length - 1; i >= 0; i--) stack.push([node.children[i]!, depth + 1]);
+  }
+  return undefined;
+}
 /** Why a draft cannot be published, or undefined when it can: a reader's page needs a view to open. */
 export const publishProblem = (document: EntranceDocument): string | undefined =>
   document.views.length ? undefined : 'Ingången behöver minst en vy för att kunna publiceras.';

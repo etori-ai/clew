@@ -7,6 +7,7 @@ import { audiencedActorOf, inAudience } from '../../packages/connectors/src/inde
 import { database, schema } from '../../packages/db/src/index';
 import { postgresEntranceStore } from '../../apps/server/src/modules/entrances/adapters/postgres';
 import { EntranceConflictError, entranceUsecases } from '../../apps/server/src/modules/entrances/usecases';
+import { compiledChecks } from '../../apps/server/src/modules/entrances/adapters/checks';
 
 /**
  * Two editors at once on PostgreSQL, through the use cases (D165): changes and a publish made against one revision of
@@ -17,6 +18,7 @@ const run = randomUUID().slice(0, 8);
 const slugs: string[] = [];
 let n = 0;
 const entrances = entranceUsecases({
+  checks: compiledChecks(),
   store: postgresEntranceStore(),
   catalogue: {
     views: async () => [

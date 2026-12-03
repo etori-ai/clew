@@ -12,6 +12,7 @@ import {
   entranceUsecases,
   unpublishable,
 } from '../../apps/server/src/modules/entrances/usecases';
+import { compiledChecks } from '../../apps/server/src/modules/entrances/adapters/checks';
 
 /**
  * What the review of the entrances' server side found (2026-12-02), each held here on the memory store with a catalogue
@@ -96,6 +97,7 @@ function stack() {
   };
   let n = 0;
   const usecases = entranceUsecases({
+    checks: compiledChecks(),
     store,
     catalogue,
     reach,
@@ -377,11 +379,18 @@ describe('whether a person keeps an entrance', () => {
   test('is answered from who keeps each, and a person who keeps none is listed none without a document read', async () => {
     const s = stack();
     await made(s);
+    // Whole documents are read by `list`, the rows of Administration › Ingångar by `summaries`.
     let lists = 0;
+    let summaries = 0;
     const list = s.store.list.bind(s.store);
     s.store.list = async () => {
       lists++;
       return list();
+    };
+    const summarised = s.store.summaries.bind(s.store);
+    s.store.summaries = async () => {
+      summaries++;
+      return summarised();
     };
     const nobody = persona('hassan', 'unit-omsorg');
     expect(await s.usecases.keeps(nobody)).toBe(false);
@@ -392,9 +401,9 @@ describe('whether a person keeps an entrance', () => {
     });
     expect(await s.usecases.keeps(karin)).toBe(true);
     expect(await s.usecases.keeps(admin)).toBe(true);
-    expect(lists).toBe(0);
-    // An editor's list reads the documents of what they keep.
+    expect([lists, summaries]).toEqual([0, 0]);
+    // An editor's list reads the summaries of what is kept, never a document.
     expect((await s.usecases.list(karin)).entrances.map(e => e.slug)).toEqual(['chef']);
-    expect(lists).toBe(1);
+    expect([lists, summaries]).toEqual([0, 1]);
   });
 });

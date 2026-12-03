@@ -1,8 +1,8 @@
 import { Hono, type MiddlewareHandler } from 'hono';
 import Ajv from 'ajv';
+import { Type } from 'typebox';
 import {
   ENTRANCE_BODY_MAX,
-  EntranceChangeInput,
   EntranceCreateInput,
   EntranceEditorsInput,
   EntrancePublishInput,
@@ -11,8 +11,13 @@ import {
   type EntranceEditorsInputType,
   type EntrancePublishInputType,
 } from '@clew/contracts/entrances';
-import { InputError, failure, privateHeaders, type Env } from '../context';
-import { EntranceConflictError, UnknownEntranceError, type EntranceUsecases } from '../modules/entrances/usecases';
+import { ForbiddenError, InputError, failure, privateHeaders, type Env } from '../context';
+import {
+  ENTRANCES_CAPABILITY,
+  EntranceConflictError,
+  UnknownEntranceError,
+  type EntranceUsecases,
+} from '../modules/entrances/usecases';
 import { textOfAtMost } from '../bounded-body';
 import { UNKNOWN_ADDRESS } from './entrances';
 
@@ -25,9 +30,21 @@ import { UNKNOWN_ADDRESS } from './entrances';
  * (`tests/unit/entrances-routes.test.ts`).
  */
 const ajv = new Ajv({ allErrors: false });
+/**
+ * The envelope of a body that brings a document: its document is an object here, and is held to its contract and rules
+ * once, by the use case's compiled checks, so a large document is validated once a request and not twice.
+ */
+const document = Type.Object({}, { additionalProperties: true });
 const validators = {
-  create: ajv.compile<EntranceCreateInputType>(EntranceCreateInput),
-  change: ajv.compile<EntranceChangeInputType>(EntranceChangeInput),
+  create: ajv.compile<EntranceCreateInputType>(
+    Type.Object(
+      { ...EntranceCreateInput.properties, document: Type.Optional(document) },
+      { additionalProperties: false },
+    ),
+  ),
+  change: ajv.compile<EntranceChangeInputType>(
+    Type.Object({ revision: Type.Integer({ minimum: 1 }), document }, { additionalProperties: false }),
+  ),
   publish: ajv.compile<EntrancePublishInputType>(EntrancePublishInput),
   editors: ajv.compile<EntranceEditorsInputType>(EntranceEditorsInput),
 };
@@ -59,13 +76,13 @@ export function entranceAdminRoutes(
     return failure(c, error);
   });
   routes.get('/', async c => c.json(await entrances.list(c.get('session').context)));
-  // A new entrance, or one taken in from a document (D165, answer 8), which may be as large as a draft.
-  routes.post('/', async c =>
-    c.json(
-      await entrances.create(c.get('session').context, await body(c.req.raw, validators.create, ENTRANCE_BODY_MAX)),
-      201,
-    ),
-  );
+  // A new entrance, or one taken in from a document (D165, answer 8), which may be as large as a draft: only whoever
+  // holds `admin.entrances` may make one, so anyone else is refused before a body that large is read.
+  routes.post('/', async c => {
+    const persona = c.get('session').context;
+    if (!persona.capabilities.includes(ENTRANCES_CAPABILITY)) throw new ForbiddenError();
+    return c.json(await entrances.create(persona, await body(c.req.raw, validators.create, ENTRANCE_BODY_MAX)), 201);
+  });
   routes.get('/:slug', async c => c.json(await entrances.draft(c.get('session').context, c.req.param('slug'))));
   routes.get('/:slug/offers', async c => c.json(await entrances.offers(c.get('session').context, c.req.param('slug'))));
   // The draft as a file to keep or hand to another installation, which `POST /` takes in as `document`.

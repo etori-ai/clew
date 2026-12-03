@@ -12,6 +12,7 @@ import { AuthError, type Session } from '../../apps/server/src/auth';
 import { memoryEntranceStore } from '../../apps/server/src/modules/entrances/adapters/memory';
 import type { EntranceCatalogue } from '../../apps/server/src/modules/entrances/ports';
 import { entranceUsecases } from '../../apps/server/src/modules/entrances/usecases';
+import { compiledChecks } from '../../apps/server/src/modules/entrances/adapters/checks';
 import { entranceRoutes } from '../../apps/server/src/routes/entrances';
 import { entranceAdminRoutes } from '../../apps/server/src/routes/entrances-admin';
 import { usablePage } from '../entrance-page-fixture';
@@ -72,9 +73,10 @@ function stack() {
   };
   let n = 0;
   const usecases = entranceUsecases({
+    checks: compiledChecks(),
     store,
     catalogue,
-    directory: { contact: async () => ({ id: 'bo', name: 'Bo Chef' }) },
+    directory: { forReader: () => ({ contact: async () => ({ id: 'bo', name: 'Bo Chef' }) }) },
     clock: () => new Date('2026-12-02T08:00:00.000Z'),
     ids: () => `e${++n}`,
   });
@@ -173,6 +175,16 @@ describe('`/api/admin/entrances`: an entrance handed over', () => {
     const refused = await send('GET', '/kommunikation/export', undefined, 'reader');
     expect(refused.status).toBe(404);
     expect(await refused.json()).toEqual(UNKNOWN);
+  });
+  test('one who does not hold admin.entrances is refused before a body as large as a document is read', async () => {
+    const { send } = stack();
+    // Out of contract and long: a holder would be told the body is wrong; anyone else is refused before it is read.
+    const refused = await send('POST', '/', '{' + 'x'.repeat(100_000), 'reader');
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toEqual({ error: 'Du saknar behörighet för åtgärden.', code: 'denied' });
+    const holder = await send('POST', '/', '{' + 'x'.repeat(100_000));
+    expect(holder.status).toBe(400);
+    expect(await holder.json()).toEqual({ error: 'Ogiltig förfrågan.' });
   });
   test('a document out of contract or larger than a draft may be is refused before anything is written', async () => {
     const { send } = stack();

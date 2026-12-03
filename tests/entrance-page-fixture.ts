@@ -1,4 +1,10 @@
-import type { EntrancePage } from '@clew/contracts/entrances';
+import {
+  ENTRANCE_DOCUMENT_MAX,
+  ENTRANCE_PAGES_MAX,
+  ENTRANCE_PAGE_BLOCKS_MAX,
+  type EntranceDocument,
+  type EntrancePage,
+} from '@clew/contracts/entrances';
 
 /**
  * A guidance page with every kind of block the format holds (D165 item 3), every option and every optional field set,
@@ -148,4 +154,55 @@ export function everyBlockPage(key = 'evenemang', slug = 'kommunicera-evenemang'
 export function usablePage(key = 'evenemang', slug = 'kommunicera-evenemang'): EntrancePage {
   const page = everyBlockPage(key, slug);
   return { ...page, blocks: page.blocks.filter(entry => entry.kind !== 'files' && entry.kind !== 'assistant') };
+}
+/**
+ * A document as large as the contract lets one be, made of usable pages (`ENTRANCE_DOCUMENT_MAX` characters of JSON, all
+ * but the last text block's worth): forty pages under one view, each filled with the usable page's blocks again and
+ * again under fresh ids, then text blocks until the limit. For what a document of the largest size costs.
+ */
+export function largestDocument(): EntranceDocument {
+  const pages: EntrancePage[] = [];
+  for (let p = 0; p < ENTRANCE_PAGES_MAX; p++) {
+    const base = usablePage(`p${p}`, `sida-${p}`);
+    const blocks: EntrancePage['blocks'] = [];
+    for (let r = 0; blocks.length + base.blocks.length <= ENTRANCE_PAGE_BLOCKS_MAX / 2; r++)
+      blocks.push(
+        ...(JSON.parse(
+          JSON.stringify(base.blocks)
+            .replace(/"(id|key)":"([a-z0-9-]+)"/g, (_m, field, value) => `"${field}":"${value}-${p}-${r}"`)
+            .replace(/"outcome":"([a-z0-9-]+)"/g, (_m, value) => `"outcome":"${value}-${p}-${r}"`),
+        ) as EntrancePage['blocks']),
+      );
+    pages.push({ ...base, blocks });
+  }
+  const document: EntranceDocument = {
+    name: 'Kommunikation',
+    audience: { mode: 'all' },
+    views: [
+      {
+        key: 'alla',
+        name: 'Alla',
+        opensFirstFor: { mode: 'all' },
+        sections: [
+          {
+            key: 'sidor',
+            heading: 'Sidor',
+            items: pages.map(p => ({ kind: 'page', key: `till-${p.key}`, page: p.key })),
+          },
+        ],
+      },
+    ],
+    pages,
+  };
+  const paragraph = 'Den som får veta i tid hör sällan av sig, och den som vet vad som gäller kan planera sin dag. ';
+  let size = JSON.stringify(document).length;
+  for (const page of pages)
+    while (page.blocks.length < ENTRANCE_PAGE_BLOCKS_MAX) {
+      const block = { kind: 'text' as const, id: `fyllnad-${page.blocks.length}`, text: paragraph.repeat(120).trim() };
+      const grows = JSON.stringify(block).length + 1;
+      if (size + grows > ENTRANCE_DOCUMENT_MAX) return document;
+      page.blocks.push(block);
+      size += grows;
+    }
+  return document;
 }

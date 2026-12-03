@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { checkContract } from '../../packages/contracts/src/index';
 import { EntranceDocumentSchema } from '../../packages/contracts/src/entrances';
 import { canonical, documentProblem, normalizeDocument } from '../../apps/server/src/modules/entrances/domain';
+import { compiledChecks } from '../../apps/server/src/modules/entrances/adapters/checks';
 import { REHAB_PAGE, managersEntrance, offeredOnly } from '../../scripts/entrance-seed';
 
 /**
@@ -13,8 +14,10 @@ import { REHAB_PAGE, managersEntrance, offeredOnly } from '../../scripts/entranc
 describe('the seeded managers entrance', () => {
   test('keeps every rule of a draft, as it is kept', () => {
     const document = managersEntrance();
+    const checks = compiledChecks();
     expect(checkContract(EntranceDocumentSchema, document)).toBe(true);
-    expect(documentProblem(normalizeDocument(document))).toBeUndefined();
+    expect(checks.fits(document)).toBe(true);
+    expect(documentProblem(normalizeDocument(document), checks.parse)).toBeUndefined();
     expect(canonical(normalizeDocument(document))).toBe(canonical(document));
     const placed = document.views.find(v => v.key === 'ny-som-chef')!.sections.flatMap(s => s.items);
     expect(placed.filter(item => item.kind === 'page')).toEqual([

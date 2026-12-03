@@ -1,6 +1,5 @@
 import { checkContract, type AuthenticatedContext, type Capability, type ConnectorAudience } from '@clew/contracts';
 import {
-  EntranceDocumentSchema,
   EntranceSlugSchema,
   entranceItemRef,
   type EntranceContactPerson,
@@ -48,7 +47,7 @@ import {
   unresolved,
   type CatalogueAnswer,
 } from './domain';
-import type { CatalogueAssistant, EntranceDeps, EntranceRecord, ReachTarget } from './ports';
+import type { CatalogueAssistant, EntranceDeps, EntranceRecord, EntranceSummary, ReachTarget } from './ports';
 
 /**
  * Audience entrances (D165): a page per profession that its department keeps, from items that point at what connected
@@ -76,6 +75,12 @@ import type { CatalogueAssistant, EntranceDeps, EntranceRecord, ReachTarget } fr
  * - An entrance is exported as its draft document and taken in as a new one by `admin.entrances` (D165, answer 8). Its
  *   references are kept as they are, those that do not resolve there marked so, as one placed by another editor is: the
  *   check that an editor places only what they may use is for an editor's own placements, not a document handed over.
+ * - A document is checked by the module's checks (`EntranceChecks`): its contract by a compiled validator and its
+ *   texts by a CommonMark parser, once per request that brings one. A published document, and a draft, never changes
+ *   at a revision, so whether one at a revision is fit is remembered (`DOCUMENTS_CHECKED_MAX` of them) and a reader's
+ *   request validates nothing after the first; one that no longer fits is said once in the log and is not drawn, in the
+ *   list of entrances as on its page. A reader reads the published document alone, never the draft, and the list of
+ *   Administration › Ingångar reads summaries, never the documents.
  * - The governance is read once per answer, before its reads. A reader's assistants are kept a short time by the
  *   person, their authority's version and their groups, and never when a source failed.
  * - Every change is one transaction with its audit row (`entrance.create`, `entrance.change`, `entrance.publish`,
@@ -113,8 +118,10 @@ export const unpublishable = (problem: string | undefined) =>
 const subjectOf = (record: Pick<EntranceRecord, 'id'>) => 'entrance:' + record.id;
 const actorOf = (persona: AuthenticatedContext) => persona.principal.id;
 const isSlug = (slug: string) => checkContract(EntranceSlugSchema, slug);
-const has = (record: EntranceRecord, kind: EntranceItemKind, document = record.draft) =>
+const has = (document: EntranceDocument, kind: EntranceItemKind) =>
   placedItems(document).some(p => p.item.kind === kind);
+/** How many documents' checks are remembered at once, by entrance and revision; the oldest is let go first. */
+export const DOCUMENTS_CHECKED_MAX = 1000;
 
 export function entranceUsecases(deps: EntranceDeps) {
   const { store, catalogue } = deps;
@@ -123,18 +130,46 @@ export function entranceUsecases(deps: EntranceDeps) {
     holds(persona) || catalogue.inAudience(record.editors, persona);
   const publishes = (persona: AuthenticatedContext, record: EntranceRecord) =>
     holds(persona) || (!record.publishKept && catalogue.inAudience(record.editors, persona));
-  /** The published document, when it still fits the contract; one that does not is said in the log and not drawn. */
-  const publishedOf = (record: EntranceRecord) => {
-    if (!record.published) return undefined;
-    if (checkContract(EntranceDocumentSchema, record.published)) return record.published;
-    deps.log?.('a published entrance does not fit the contract and is not drawn', { entrance: record.id });
-    return undefined;
-  };
-  /** The entrance a reader may read: published, and the reader in its audience. Anything else is unknown. */
+  const parse = (markdown: string) => deps.checks.parse(markdown);
+  /**
+   * A document an editor sends, held to its contract by the compiled validator and then, trimmed, to the rules of the
+   * domain: the one check of a request that brings a document. What may be kept, or an `InputError` that says why not.
+   */
+  function keepable(document: unknown): EntranceDocument {
+    if (!deps.checks.fits(document)) throw new InputError('Ogiltig förfrågan.');
+    const normal = normalizeDocument(document);
+    const problem = documentProblem(normal, parse);
+    if (problem) throw new InputError(problem);
+    return normal;
+  }
+  // Whether a document at a revision is fit, remembered: neither a published document nor a draft changes at one.
+  const checked = new Map<string, boolean>();
+  function remembered(key: string, check: () => boolean): boolean {
+    const known = checked.get(key);
+    if (known !== undefined) return known;
+    const fit = check();
+    checked.set(key, fit);
+    while (checked.size > DOCUMENTS_CHECKED_MAX) checked.delete(checked.keys().next().value!);
+    return fit;
+  }
+  const PUBLISHED = 'published';
+  const DRAFT = 'draft';
+  const keyOf = (id: string, which: string, revision: number) => `${id}\u0000${which}\u0000${revision}`;
+  /**
+   * Whether a published document still fits the contract: asked once per entrance and revision. One that does not is
+   * said once in the log and is not drawn, in the list of entrances as on its page.
+   */
+  const publishedFits = (published: { id: string; revision: number; document: unknown }) =>
+    remembered(keyOf(published.id, PUBLISHED, published.revision), () => {
+      if (deps.checks.fits(published.document)) return true;
+      deps.log?.('a published entrance does not fit the contract and is not drawn', { entrance: published.id });
+      return false;
+    });
+  /** The entrance a reader may read: published and fit, and the reader in its audience. Anything else is unknown. */
   async function readable(persona: AuthenticatedContext, slug: string) {
-    const record = isSlug(slug) ? await store.read(slug) : undefined;
-    const published = record && publishedOf(record);
-    return record && published && catalogue.inAudience(published.audience, persona) ? { record, published } : undefined;
+    const found = isSlug(slug) ? await store.published(slug) : undefined;
+    if (!found || !publishedFits(found) || !catalogue.inAudience(found.document.audience, persona)) return undefined;
+    return { record: { id: found.id, slug: found.slug }, published: found.document };
   }
   /** The entrance an editor may work on, or unknown, as for a name nobody made. */
   async function editable(persona: AuthenticatedContext, slug: string) {
@@ -189,11 +224,13 @@ export function entranceUsecases(deps: EntranceDeps) {
     return { views, figures, actions, ...(listed ? { assistants: listed } : {}) };
   }
   const kindsOf = (items: ReadonlyArray<{ kind: EntranceItemKind }>) => new Set(items.map(i => i.kind));
-  async function namesOf(records: readonly EntranceRecord[]): Promise<EntranceNames> {
-    const ids = audienceIds(records.flatMap(r => [r.editors, ...documentAudiences(r.draft)]));
+  async function namesOfAudiences(audiences: readonly ConnectorAudience[]): Promise<EntranceNames> {
+    const ids = audienceIds(audiences);
     if (!deps.names || (!ids.units.length && !ids.groups.length)) return { units: {}, groups: {} };
     return deps.names.names(ids);
   }
+  const namesOf = (records: readonly EntranceRecord[]) =>
+    namesOfAudiences(records.flatMap(r => [r.editors, ...documentAudiences(r.draft)]));
   const recordFields = (record: EntranceRecord) => ({
     id: record.id,
     slug: record.slug,
@@ -204,13 +241,24 @@ export function entranceUsecases(deps: EntranceDeps) {
     updatedAt: record.updatedAt,
     publishedAt: record.publishedAt,
   });
-  const rowOf = (record: EntranceRecord): EntranceAdminRow => ({
-    ...recordFields(record),
-    name: record.draft.name,
-    ...(record.draft.line ? { line: record.draft.line } : {}),
-    views: record.draft.views.map(view => view.name),
-    counts: itemCounts(record.draft),
-  });
+  const summaryRow = (row: EntranceSummary): EntranceAdminRow => {
+    const counts = itemCounts({ name: '', audience: row.audience, views: [] });
+    for (const kind of row.kinds) if (kind in counts) counts[kind]++;
+    return {
+      id: row.id,
+      slug: row.slug,
+      editors: row.editors,
+      publishKept: row.publishKept,
+      published: row.publishedRevision !== null,
+      changed: row.publishedRevision !== row.draftRevision,
+      updatedAt: row.updatedAt,
+      publishedAt: row.publishedAt,
+      name: row.name,
+      ...(row.line ? { line: row.line } : {}),
+      views: row.views.map(view => view.name),
+      counts,
+    };
+  };
   /**
    * The draft as its editors work on it. After a write has committed (`written`), a read of the catalogue, the reach or
    * the names that fails does not fail the answer, which the editor would otherwise retry against a revision that is no
@@ -337,15 +385,17 @@ export function entranceUsecases(deps: EntranceDeps) {
   return {
     /** The published entrances the reader may read, by name: where entrances are reached from. */
     async entrances(persona: AuthenticatedContext): Promise<EntranceListing> {
-      // Each published document's name, line and audience, read without the documents themselves.
-      const entrances = (await store.listing()).flatMap(({ slug, published }) =>
-        published &&
-        typeof published.name === 'string' &&
-        checkContract(EntranceDocumentSchema.properties.audience, published.audience) &&
-        catalogue.inAudience(published.audience, persona)
-          ? [{ slug, name: published.name, ...(published.line ? { line: published.line } : {}) }]
-          : [],
-      );
+      // Each published document's name, line and audience, read without the documents themselves. One is listed only
+      // while its page can be read, so a document that no longer fits its contract is left out here too: the check is
+      // remembered by revision, so a document is read whole for it at most once.
+      const listed = await store.listing();
+      const entrances: EntranceListing['entrances'] = [];
+      for (const { id, slug, published } of listed) {
+        if (!published || !catalogue.inAudience(published.audience, persona)) continue;
+        const known = checked.get(keyOf(id, PUBLISHED, published.revision));
+        const fit = known ?? (await store.published(slug).then(found => !!found && publishedFits(found)));
+        if (fit) entrances.push({ slug, name: published.name, ...(published.line ? { line: published.line } : {}) });
+      }
       return { entrances: entrances.sort((a, b) => a.name.localeCompare(b.name, 'sv') || (a.slug < b.slug ? -1 : 1)) };
     },
     /** A reader's page: the published entrance resolved for them, or undefined, as for a name nobody made. */
@@ -372,7 +422,7 @@ export function entranceUsecases(deps: EntranceDeps) {
     async assistants(persona: AuthenticatedContext, slug: string): Promise<EntranceAssistants | undefined> {
       const found = await readable(persona, slug);
       if (!found) return undefined;
-      if (!has(found.record, 'assistant', found.published)) return { assistants: [] };
+      if (!has(found.published, 'assistant')) return { assistants: [] };
       return { assistants: resolveAssistants(found.published, await assistantsOf(persona)) };
     },
     /**
@@ -390,14 +440,25 @@ export function entranceUsecases(deps: EntranceDeps) {
       const page = found && isSlug(pageSlug) ? found.published.pages?.find(p => p.slug === pageSlug) : undefined;
       if (!found || !page) return undefined;
       const cards = pageCardItems({ ...found.published, pages: [page] }).map(p => p.item);
-      const directory = deps.directory;
+      // The directory as this reader's page asks it: what the contact blocks share is read once, and a block whose
+      // person cannot be read is left out and said in the log, never the page's failure.
+      const reader = deps.directory?.forReader(persona);
       const [answer, contacts] = await Promise.all([
         answerFor(persona, kindsOf(cards)),
         Promise.all(
-          contactBlocks(page).map(async (block): Promise<[string, EntranceContactPerson | undefined]> => [
-            block.id,
-            directory ? await directory.contact(persona, block.role) : undefined,
-          ]),
+          contactBlocks(page).map(async (block): Promise<[string, EntranceContactPerson | undefined]> => {
+            try {
+              return [block.id, reader ? await reader.contact(block.role) : undefined];
+            } catch (error) {
+              deps.log?.('a contact person of a guidance page could not be read and is left out', {
+                entrance: found.record.id,
+                page: page.key,
+                block: block.id,
+                error: error instanceof Error ? error.name : typeof error,
+              });
+              return [block.id, undefined];
+            }
+          }),
         ),
       ]);
       return resolvePage(found.record.slug, found.published, page, answer, new Map(contacts));
@@ -410,8 +471,15 @@ export function entranceUsecases(deps: EntranceDeps) {
     async list(persona: AuthenticatedContext): Promise<EntranceAdminList> {
       if (!holds(persona) && !(await keptBy(persona)).size)
         return { entrances: [], mayCreate: false, names: { units: {}, groups: {} } };
-      const mine = (await store.list()).filter(record => edits(persona, record));
-      return { entrances: mine.map(rowOf), mayCreate: holds(persona), names: await namesOf(mine) };
+      // Summaries, never the documents: what a row draws is picked out of each draft in the store.
+      const mine = (await store.summaries()).filter(
+        row => holds(persona) || catalogue.inAudience(row.editors, persona),
+      );
+      return {
+        entrances: mine.map(summaryRow),
+        mayCreate: holds(persona),
+        names: await namesOfAudiences(mine.flatMap(r => [r.editors, r.audience, ...r.views.map(v => v.opensFirstFor)])),
+      };
     },
     /** The draft as its editors work on it, each item checked for the editor; unknown to anyone who does not keep it. */
     async draft(persona: AuthenticatedContext, slug: string): Promise<EntranceAdminView> {
@@ -491,13 +559,7 @@ export function entranceUsecases(deps: EntranceDeps) {
       // A document taken in (D165, answer 8) is held to every rule a saved draft is, under the name given. What it
       // points at is not asked: an entrance handed over keeps its references, and those that do not resolve here are
       // marked so on the draft, as one placed by another editor is.
-      let imported: EntranceDocument | undefined;
-      if (input.document) {
-        if (!checkContract(EntranceDocumentSchema, input.document)) throw new InputError('Ogiltig förfrågan.');
-        imported = normalizeDocument({ ...input.document, name });
-        const problem = documentProblem(imported);
-        if (problem) throw new InputError(problem);
-      }
+      const imported = input.document === undefined ? undefined : keepable({ ...input.document, name });
       await persona.authorize();
       const record = await store.transaction(async tx => {
         const at = deps.clock().toISOString();
@@ -527,6 +589,7 @@ export function entranceUsecases(deps: EntranceDeps) {
         });
         return made;
       });
+      remembered(keyOf(record.id, DRAFT, record.draftRevision), () => true);
       return adminView(persona, record, true);
     },
     /**
@@ -547,10 +610,7 @@ export function entranceUsecases(deps: EntranceDeps) {
       input: EntranceChangeInputType,
     ): Promise<EntranceAdminView> {
       const record = await editable(persona, slug);
-      if (!checkContract(EntranceDocumentSchema, input.document)) throw new InputError('Ogiltig förfrågan.');
-      const document = normalizeDocument(input.document);
-      const problem = documentProblem(document);
-      if (problem) throw new InputError(problem);
+      const document = keepable(input.document);
       if (record.draftRevision !== input.revision) throw new EntranceConflictError();
       // What the editor places must be something they may use themselves, placement by placement; a link points at
       // nothing of Clew's to check, and a page is the entrance's own. An assistant is asked of its source afresh, not
@@ -573,6 +633,9 @@ export function entranceUsecases(deps: EntranceDeps) {
                 details: { revision: current.draftRevision + 1, ...changeSummary(current.draft, document) },
               },
       );
+      // The draft saved at this revision was checked above: a publish of it checks nothing again.
+      if (saved.draftRevision === input.revision + 1)
+        remembered(keyOf(saved.id, DRAFT, saved.draftRevision), () => true);
       return adminView(persona, saved, true);
     },
     /** The draft published as it stands at the revision the editor saw. Publishing what is published writes nothing. */
@@ -584,6 +647,17 @@ export function entranceUsecases(deps: EntranceDeps) {
       const record = await editable(persona, slug);
       if (!publishes(persona, record)) throw new ForbiddenError(PUBLISH_KEPT);
       if (record.draftRevision !== input.revision) throw new EntranceConflictError();
+      // The draft as it is stored, which a later contract or rule may no longer take, is never published unread: it is
+      // checked here, before the row is held, once per revision. The revision is asked again under the lock, and a draft
+      // does not change at a revision, so what was checked is what is published.
+      const stored = () => deps.checks.fits(record.draft);
+      if (
+        !remembered(
+          keyOf(record.id, DRAFT, record.draftRevision),
+          () => stored() && !documentProblem(record.draft, parse),
+        )
+      )
+        throw new InputError(unpublishable(stored() ? documentProblem(record.draft, parse) : undefined));
       const problem = publishProblem(record.draft);
       if (problem) throw new InputError(problem);
       const saved = await change(
@@ -593,10 +667,6 @@ export function entranceUsecases(deps: EntranceDeps) {
         current => {
           if (current.id !== record.id || current.draftRevision !== input.revision) throw new EntranceConflictError();
           if (!publishes(persona, current)) throw new ForbiddenError(PUBLISH_KEPT);
-          // The draft as it is stored, which a later contract or limit may no longer take: never published unread.
-          const stored = checkContract(EntranceDocumentSchema, current.draft);
-          const problem = stored ? documentProblem(current.draft) : undefined;
-          if (!stored || problem) throw new InputError(unpublishable(problem));
         },
         (current, at) =>
           current.publishedRevision === current.draftRevision

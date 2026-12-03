@@ -16,6 +16,7 @@ import { registryCatalogue } from '../../apps/server/src/composition/entrance-ca
 import { directoryPeople, keptPeople, registryReach } from '../../apps/server/src/composition/entrance-reach';
 import { memoryEntranceStore } from '../../apps/server/src/modules/entrances/adapters/memory';
 import { entranceUsecases } from '../../apps/server/src/modules/entrances/usecases';
+import { compiledChecks } from '../../apps/server/src/modules/entrances/adapters/checks';
 
 /**
  * The count under "Erbjuds" as the server binds it (D165 item 7; the system design for entrances, section 6), over a
@@ -234,6 +235,7 @@ describe('"Erbjuds" through the use cases, on the memory entrance store', () => 
     const store = memoryEntranceStore();
     const logs: unknown[][] = [];
     const entrances = entranceUsecases({
+      checks: compiledChecks(),
       store,
       catalogue: registryCatalogue(r),
       reach: registryReach(r, async () => crowd),

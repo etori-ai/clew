@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { inArray } from 'drizzle-orm';
 import type { AuthenticatedContext } from '../../packages/contracts/src/index';
+import type { EntranceContactRole } from '../../packages/contracts/src/entrances';
 import { closeDatabase, database, schema } from '../../packages/db/src/index';
 import {
   colleagueOf,
@@ -32,14 +33,28 @@ const tree: Array<[string, string | null, string]> = [
   ['kommunikation', 'stab', 'Kommunikation'],
   ['omsorg', 'kommun', 'Omsorg'],
 ];
-const people: Array<{ key: string; name: string; enabled?: boolean; email?: string; title?: string }> = [
+const people: Array<{
+  key: string;
+  name: string;
+  enabled?: boolean;
+  email?: string;
+  title?: string;
+  userName?: string;
+}> = [
   { key: 'hillevi', name: 'Hillevi Berg' },
   { key: 'hassan', name: 'Hassan Ali' },
-  { key: 'sofia', name: 'Sofia Åberg', email: 'sofia.aberg@example.se', title: 'Kommunikatör' },
+  {
+    key: 'sofia',
+    name: 'Sofia Åberg',
+    email: 'sofia.aberg@example.se',
+    title: 'Kommunikatör',
+    userName: `${run}.sofia`,
+  },
+  // Provisioned without a user name: no page of their own to lead to.
   { key: 'kim', name: 'Kim Central', title: 'Kommunikatör' },
   // A holder on the reader's own unit who has left: not anybody's contact.
   { key: 'gammal', name: 'Gammal Kommunikatör', enabled: false },
-  { key: 'bo', name: 'Bo Chef', title: 'Förvaltningschef' },
+  { key: 'bo', name: 'Bo Chef', title: 'Förvaltningschef', userName: `${run}.bo` },
 ];
 const reader = (key: string, unitKey: string): AuthenticatedContext => ({
   id: person(key),
@@ -77,6 +92,7 @@ beforeAll(async () => {
         enabled: p.enabled ?? true,
         ...(p.email ? { email: p.email } : {}),
         ...(p.title ? { title: p.title } : {}),
+        ...(p.userName ? { userName: p.userName } : {}),
       });
     await tx
       .insert(schema.positions)
@@ -109,29 +125,50 @@ afterAll(async () => {
 });
 
 describe('a contact role read from the directory', () => {
-  const contacts = directoryContacts(postgresContactReads(colleagueOf(staff.person)));
+  const directory = directoryContacts(postgresContactReads(colleagueOf(staff.person)));
+  const contact = (persona: AuthenticatedContext, role: EntranceContactRole) =>
+    directory.forReader(persona).contact(role);
+  const position = { kind: 'position', code: 'kommunikator' } as const;
   test('the holder of a position nearest the reader, as their page gives them to the reader; one who left is nobody', async () => {
-    expect(await contacts.contact(reader('hillevi', 'skola'), { kind: 'position', code: 'kommunikator' })).toEqual({
+    expect(await contact(reader('hillevi', 'skola'), position)).toEqual({
       id: person('sofia'),
       name: 'Sofia Åberg',
       title: 'Kommunikatör',
       email: 'sofia.aberg@example.se',
     });
-    // Two at the same distance, under the municipality: by name.
-    expect((await contacts.contact(reader('hassan', 'omsorg'), { kind: 'position', code: 'kommunikator' }))?.id).toBe(
-      person('kim'),
-    );
-    expect(await contacts.contact(reader('hillevi', 'skola'), { kind: 'position', code: 'ingen' })).toBeUndefined();
+    // Two at the same distance, under the municipality: by name. Kim has no user name, so no page to lead to.
+    expect(await contact(reader('hassan', 'omsorg'), position)).toEqual({ name: 'Kim Central', title: 'Kommunikatör' });
+    expect(await contact(reader('hillevi', 'skola'), { kind: 'position', code: 'ingen' })).toBeUndefined();
+  });
+  test('the reader is never their own contact: the holder nearest after them is', async () => {
+    // Kim holds the position on the communication unit itself; asked as Kim, the next holder is Sofia.
+    expect((await contact(reader('kim', 'kommunikation'), position))?.id).toBe(person('sofia'));
+    // Bo leads Barn och utbildning; asked as Bo from there, nobody above leads.
+    expect(await contact(reader('bo', 'bou'), { kind: 'manager' })).toBeUndefined();
   });
   test("whoever leads the reader's unit or the nearest unit above it, and nobody where nobody does", async () => {
-    expect(await contacts.contact(reader('hillevi', 'skola'), { kind: 'manager' })).toEqual({
+    expect(await contact(reader('hillevi', 'skola'), { kind: 'manager' })).toEqual({
       id: person('bo'),
       name: 'Bo Chef',
       title: 'Förvaltningschef',
     });
-    expect(await contacts.contact(reader('hassan', 'omsorg'), { kind: 'manager' })).toBeUndefined();
+    expect(await contact(reader('hassan', 'omsorg'), { kind: 'manager' })).toBeUndefined();
   });
   test('a reader with no unit has nobody', async () => {
-    expect(await contacts.contact({ ...reader('hillevi', 'skola'), unitId: '' }, { kind: 'manager' })).toBeUndefined();
+    expect(await contact({ ...reader('hillevi', 'skola'), unitId: '' }, { kind: 'manager' })).toBeUndefined();
+  });
+  test("one page's blocks read the tree, who leads and a position's holders once, however many blocks ask", async () => {
+    const reads = postgresContactReads(colleagueOf(staff.person));
+    const counted = { tree: 0, leads: 0, holders: 0 };
+    const counting = directoryContacts({
+      ...reads,
+      tree: organisationId => (counted.tree++, reads.tree(organisationId)),
+      leads: organisationId => (counted.leads++, reads.leads(organisationId)),
+      holders: (organisationId, code) => (counted.holders++, reads.holders(organisationId, code)),
+    });
+    const page = counting.forReader(reader('hillevi', 'skola'));
+    await Promise.all([page.contact(position), page.contact(position), page.contact({ kind: 'manager' })]);
+    await page.contact({ kind: 'manager' });
+    expect(counted).toEqual({ tree: 1, leads: 1, holders: 1 });
   });
 });

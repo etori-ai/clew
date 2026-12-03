@@ -7,6 +7,7 @@ import { AuthError, type Session } from '../../apps/server/src/auth';
 import { memoryEntranceStore } from '../../apps/server/src/modules/entrances/adapters/memory';
 import type { EntranceCatalogue } from '../../apps/server/src/modules/entrances/ports';
 import { entranceUsecases } from '../../apps/server/src/modules/entrances/usecases';
+import { compiledChecks } from '../../apps/server/src/modules/entrances/adapters/checks';
 import { entranceRoutes } from '../../apps/server/src/routes/entrances';
 import { entranceAdminRoutes } from '../../apps/server/src/routes/entrances-admin';
 
@@ -84,7 +85,13 @@ function stack() {
     inAudience: (audience, p) => inAudience(audience, audiencedActorOf(p)),
   };
   let n = 0;
-  const usecases = entranceUsecases({ store, catalogue, clock: () => new Date(T), ids: () => `e${++n}` });
+  const usecases = entranceUsecases({
+    checks: compiledChecks(),
+    store,
+    catalogue,
+    clock: () => new Date(T),
+    ids: () => `e${++n}`,
+  });
   const persona = (id: string, unitId: string, capabilities: string[] = []): AuthenticatedContext => ({
     id,
     name: id,

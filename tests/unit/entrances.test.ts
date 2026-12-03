@@ -32,6 +32,7 @@ import {
   UnknownEntranceError,
   entranceUsecases,
 } from '../../apps/server/src/modules/entrances/usecases';
+import { compiledChecks } from '../../apps/server/src/modules/entrances/adapters/checks';
 
 /**
  * Audience entrances (D165) on the memory store and a catalogue of the test's own: who may make, keep, publish and read
@@ -121,6 +122,7 @@ function stack() {
     inAudience: (audience, p) => inAudience(audience, audiencedActorOf(p)),
   };
   const usecases = entranceUsecases({
+    checks: compiledChecks(),
     store,
     catalogue,
     names: {

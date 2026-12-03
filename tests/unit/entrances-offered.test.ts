@@ -12,6 +12,7 @@ import { memoryEntranceStore } from '../../apps/server/src/modules/entrances/ada
 import { brokenPlacements } from '../../apps/server/src/modules/entrances/domain';
 import type { EntranceCatalogue, EntranceReach, ReachTarget } from '../../apps/server/src/modules/entrances/ports';
 import { entranceUsecases } from '../../apps/server/src/modules/entrances/usecases';
+import { compiledChecks } from '../../apps/server/src/modules/entrances/adapters/checks';
 
 /**
  * Who an entrance's things are offered to (D165 item 7) and what an editor is told (the system design for entrances,
@@ -99,6 +100,7 @@ function stack(
   };
   let n = 0;
   const usecases = entranceUsecases({
+    checks: compiledChecks(),
     store,
     catalogue,
     reach,
@@ -168,6 +170,7 @@ describe('"Erbjuds": how many of the audience Clew would offer a thing', () => {
   test('without a reach nothing is counted, and an assistant still says its source decides', async () => {
     const store = memoryEntranceStore();
     const usecases = entranceUsecases({
+      checks: compiledChecks(),
       store,
       catalogue: {
         views: async () => [

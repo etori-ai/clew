@@ -4,6 +4,7 @@ import type { AuthenticatedContext } from '@clew/contracts';
 import type { EntranceContactPerson } from '@clew/contracts/entrances';
 import { UNIT_KEY } from '@clew/contracts/scim-group-key';
 import { nearestHolder, nearestLead } from '../modules/entrances/domain';
+import { hasDirectoryPage } from '../modules/people/domain';
 import type { EntranceDirectory } from '../modules/entrances/ports';
 import type { StaffUsecases } from '../modules/people/usecases';
 
@@ -30,19 +31,36 @@ export interface ContactReads {
 }
 export function directoryContacts(reads: ContactReads): EntranceDirectory {
   return {
-    async contact(persona, role) {
-      if (!persona.unitId) return undefined;
-      const tree = new Map((await reads.tree(persona.organisationId)).map(unit => [unit.id, unit.parentId]));
-      let id: string | undefined;
-      if (role.kind === 'position')
-        id = nearestHolder(tree, persona.unitId, persona.id, await reads.holders(persona.organisationId, role.code));
-      else {
-        const leads = new Map<string, Array<{ id: string; name: string }>>();
+    forReader(persona) {
+      // What every contact block of one page shares, read once for the page: the tree, who leads, who holds a code.
+      const once = <T>(read: () => Promise<T>) => {
+        let held: Promise<T> | undefined;
+        return () => (held ??= read());
+      };
+      const tree = once(
+        async () => new Map((await reads.tree(persona.organisationId)).map(unit => [unit.id, unit.parentId] as const)),
+      );
+      const leads = once(async () => {
+        const byUnit = new Map<string, Array<{ id: string; name: string }>>();
         for (const lead of await reads.leads(persona.organisationId))
-          leads.set(lead.unitId, [...(leads.get(lead.unitId) ?? []), { id: lead.id, name: lead.name }]);
-        id = nearestLead(tree, persona.unitId, persona.id, leads);
-      }
-      return id === undefined ? undefined : reads.person(persona, id);
+          byUnit.set(lead.unitId, [...(byUnit.get(lead.unitId) ?? []), { id: lead.id, name: lead.name }]);
+        return byUnit;
+      });
+      const holders = new Map<string, Promise<Array<{ id: string; name: string; units: string[] }>>>();
+      const holdersOf = (code: string) => {
+        if (!holders.has(code)) holders.set(code, reads.holders(persona.organisationId, code));
+        return holders.get(code)!;
+      };
+      return {
+        async contact(role) {
+          if (!persona.unitId) return undefined;
+          const id =
+            role.kind === 'position'
+              ? nearestHolder(await tree(), persona.unitId, persona.id, await holdersOf(role.code))
+              : nearestLead(await tree(), persona.unitId, persona.id, await leads());
+          return id === undefined ? undefined : reads.person(persona, id);
+        },
+      };
     },
   };
 }
@@ -101,9 +119,9 @@ export function postgresContactReads(person: ContactReads['person']): ContactRea
 
 /**
  * A contact person as the directory gives a colleague to the reader (D97; D155, their page): the name, the title their
- * page shows, the unit of their main employment, whether they have a photo, the e-mail and the phone numbers. Read
- * through the people's own use case, so it is the reader's view of an active colleague of their organisation and
- * nobody else's.
+ * page shows, the unit of their main employment, whether they have a photo, the e-mail and the phone numbers, and their
+ * id, the address of their page, only where they have one. Read through the people's own use case, so it is the
+ * reader's view of an active colleague of their organisation and nobody else's.
  */
 export const colleagueOf =
   (person: StaffUsecases['person']): ContactReads['person'] =>
@@ -114,7 +132,9 @@ export const colleagueOf =
     const title = found.profile?.title ?? main?.title ?? undefined;
     const unit = main?.unitLabel ?? found.unit?.unitLabel;
     return {
-      id: found.id,
+      // A person's page is opened by a user name the directory gave (D122): one provisioned without has none, so the
+      // block names them, with how to reach them, and leads nowhere.
+      ...(hasDirectoryPage(found.userName ?? null) ? { id: found.id } : {}),
       name: found.name,
       ...(title ? { title } : {}),
       ...(unit ? { unit } : {}),

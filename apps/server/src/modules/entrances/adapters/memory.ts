@@ -28,13 +28,45 @@ export function memoryEntranceStore(): MemoryEntranceStore {
         .map(r => ({
           id: r.id,
           slug: r.slug,
-          published: r.published
-            ? {
-                name: r.published.name,
-                ...(r.published.line !== undefined ? { line: r.published.line } : {}),
-                audience: structuredClone(r.published.audience),
-              }
-            : null,
+          published:
+            r.published && r.publishedRevision !== null
+              ? {
+                  name: r.published.name,
+                  ...(r.published.line !== undefined ? { line: r.published.line } : {}),
+                  audience: structuredClone(r.published.audience),
+                  revision: r.publishedRevision,
+                }
+              : null,
+        }));
+    },
+    async published(slug) {
+      const found = bySlug(slug);
+      return found?.published && found.publishedRevision !== null
+        ? {
+            id: found.id,
+            slug: found.slug,
+            revision: found.publishedRevision,
+            document: structuredClone(found.published),
+          }
+        : undefined;
+    },
+    async summaries() {
+      return [...records.values()]
+        .sort((a, b) => (a.slug < b.slug ? -1 : 1))
+        .map(r => ({
+          id: r.id,
+          slug: r.slug,
+          editors: structuredClone(r.editors),
+          publishKept: r.publishKept,
+          draftRevision: r.draftRevision,
+          publishedRevision: r.publishedRevision,
+          updatedAt: r.updatedAt,
+          publishedAt: r.publishedAt,
+          name: r.draft.name,
+          ...(r.draft.line !== undefined ? { line: r.draft.line } : {}),
+          audience: structuredClone(r.draft.audience),
+          views: r.draft.views.map(v => ({ name: v.name, opensFirstFor: structuredClone(v.opensFirstFor) })),
+          kinds: r.draft.views.flatMap(v => v.sections.flatMap(s => s.items.map(i => i.kind))),
         }));
     },
     async read(slug) {

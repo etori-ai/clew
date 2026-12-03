@@ -238,7 +238,8 @@ export function entranceStoreContract(name: string, make: () => Promise<Entrance
         await tx.insert(
           record(own('l2'), own('l-publicerad'), {
             published: { ...full, pages: [everyBlockPage()] },
-            publishedRevision: 1,
+            draftRevision: 3,
+            publishedRevision: 3,
             publishedAt: T,
           }),
         );
@@ -255,10 +256,83 @@ export function entranceStoreContract(name: string, make: () => Promise<Entrance
         {
           id: own('l2'),
           slug: own('l-publicerad'),
-          published: { name: full.name, line: full.line, audience: full.audience },
+          published: { name: full.name, line: full.line, audience: full.audience, revision: 3 },
         },
-        { id: own('l3'), slug: own('l-utan-rad'), published: { name: 'Chef', audience: full.audience } },
+        { id: own('l3'), slug: own('l-utan-rad'), published: { name: 'Chef', audience: full.audience, revision: 1 } },
         { id: own('l1'), slug: own('l-utkast'), published: null },
+      ]);
+    });
+
+    test("a reader's read is of the published document and its revision alone, never the draft", async () => {
+      const { store, own } = await make();
+      const draft: EntranceDocument = { ...full, name: 'Utkastet', pages: [everyBlockPage()] };
+      await store.transaction(async tx => {
+        await tx.insert(record(own('r1'), own('r-utkast'), { draft }));
+        await tx.insert(
+          record(own('r2'), own('r-publicerad'), {
+            draft,
+            draftRevision: 4,
+            published: full,
+            publishedRevision: 2,
+            publishedAt: T,
+          }),
+        );
+      });
+      expect(await store.published(own('r-utkast'))).toBeUndefined();
+      expect(await store.published(own('ingen'))).toBeUndefined();
+      const read = await store.published(own('r-publicerad'));
+      expect(read).toEqual({ id: own('r2'), slug: own('r-publicerad'), revision: 2, document: full });
+      expect(Object.keys(read!).sort()).toEqual(['document', 'id', 'revision', 'slug']);
+    });
+
+    test('the summaries hold what the list draws of each draft, by address name, and not the documents', async () => {
+      const { store, own } = await make();
+      const { line: _line, ...unlined } = full;
+      await store.transaction(async tx => {
+        await tx.insert(
+          record(own('s2'), own('s-beta'), {
+            draft: { ...full, pages: [everyBlockPage()] },
+            draftRevision: 5,
+            published: full,
+            publishedRevision: 4,
+            publishedAt: T2,
+            updatedAt: T2,
+            publishKept: true,
+          }),
+        );
+        await tx.insert(record(own('s1'), own('s-alfa'), { draft: { ...unlined, name: 'Tom', views: [] } }));
+      });
+      const mine = (await store.summaries()).filter(r => [own('s1'), own('s2')].includes(r.id));
+      expect(mine.map(r => ({ ...r, kinds: [...r.kinds].sort() }))).toEqual([
+        {
+          id: own('s1'),
+          slug: own('s-alfa'),
+          editors: { mode: 'selected', units: ['unit-kommunikation'] },
+          publishKept: false,
+          draftRevision: 1,
+          publishedRevision: null,
+          updatedAt: T,
+          publishedAt: null,
+          name: 'Tom',
+          audience: full.audience,
+          views: [],
+          kinds: [],
+        },
+        {
+          id: own('s2'),
+          slug: own('s-beta'),
+          editors: { mode: 'selected', units: ['unit-kommunikation'] },
+          publishKept: true,
+          draftRevision: 5,
+          publishedRevision: 4,
+          updatedAt: T2,
+          publishedAt: T2,
+          name: full.name,
+          line: full.line,
+          audience: full.audience,
+          views: full.views.map(v => ({ name: v.name, opensFirstFor: v.opensFirstFor })),
+          kinds: ['action', 'assistant', 'figure', 'link', 'view'],
+        },
       ]);
     });
 

@@ -203,15 +203,41 @@ export type EntranceBlockKind = (typeof ENTRANCE_BLOCK_KINDS)[number];
  * where a file or a picture is kept, and whether a published page's text may be given to an assistant.
  */
 export const ENTRANCE_BLOCKS_NOT_YET: readonly EntranceBlockKind[] = ['files', 'assistant'];
+/** The deepest a text's tree may be: quotations, lists and emphasis inside each other, counted from its root. */
+export const ENTRANCE_MARKDOWN_DEPTH_MAX = 32;
+/** The most of each bracket, `[` and `]`, a text may hold: links are made of them. */
+export const ENTRANCE_MARKDOWN_BRACKETS_MAX = 200;
 /**
- * Markdown, as the page draws it (CommonMark, with GitHub's tables and strikethrough). What is not kept: raw HTML of
- * any kind; a picture (`![…](…)`); a heading of the first or second level, since a page's parts are
- * made by `part` alone; and a link that leads anywhere but `https:`, `http:`, `mailto:` or a path inside Clew (`/…`,
- * never `//…`). The server checks these by their spelling when the draft is saved; the page draws the Markdown without
- * raw HTML and with the same rule for every address, whatever it was given.
+ * The most runs of `*`, of `_` and of `~` a text may hold, counted together: emphasis, strong emphasis and strikethrough
+ * are made of them. A run with white space or the line's end on both sides (a list's marker, a rule) is not counted.
  */
+export const ENTRANCE_MARKDOWN_EMPHASES_MAX = 400;
+/** The most lines a text may have of nothing but `=` or nothing but `-`, in a quotation or a list as well. */
+export const ENTRANCE_MARKDOWN_UNDERLINES_MAX = 20;
+/**
+ * The deepest a text's lines may nest and the text still be left unparsed when nothing else in it needs the parser:
+ * with no mark of emphasis, link or HTML, its tree is at most two levels a container (a list and its item) and five
+ * more (a table, its row, a cell, an autolink and its text), which stays within `ENTRANCE_MARKDOWN_DEPTH_MAX`.
+ */
+export const ENTRANCE_MARKDOWN_UNPARSED_DEPTH_MAX = Math.floor((ENTRANCE_MARKDOWN_DEPTH_MAX - 5) / 2);
+/**
+ * The most characters, and the most lines, that the texts of one document the server must parse may hold together:
+ * what holds a save, an import or a publish to well under a second however the texts are written, since the parser's
+ * work per character and per line differs some twentyfold between plain prose and a long list of short items.
+ */
+export const ENTRANCE_MARKDOWN_PARSED_MAX = 150_000;
+export const ENTRANCE_MARKDOWN_PARSED_LINES_MAX = 5_000;
+/**
+ * The Markdown rule (D165 item 3), as the schema says it and the server holds every text to when a draft is saved:
+ * the text is parsed as CommonMark with the extensions of GitHub's that the page draws (tables, strikethrough, autolinks,
+ * task lists; not footnotes) and the tree it parses to is judged, however a thing in it was written. The counts bound
+ * what a text costs to parse: the parser's work grows with each of them times the text's length.
+ */
+export const ENTRANCE_MARKDOWN_RULE = `Markdown is CommonMark with GitHub Flavored Markdown's tables, strikethrough, autolinks and task lists (not its footnotes, which the page does not draw), judged by the tree it parses to. Not kept: raw HTML of any kind; a picture, inline or by reference; a heading of the first or second level (a part of the page makes those); a task list (a checklist block does that); and a link, autolink or link reference definition whose address, as decoded, is anything but https: or http: with a host, mailto:, a path inside Clew that starts with a single slash and is not under /api/, or #part on the same page. An address with a backslash, white space or a control character is refused wherever it is. A text's tree is at most ${ENTRANCE_MARKDOWN_DEPTH_MAX} levels deep, and a text holds at most ${ENTRANCE_MARKDOWN_BRACKETS_MAX} of [ and of ], at most ${ENTRANCE_MARKDOWN_EMPHASES_MAX} runs of *, _ and ~ that touch a character other than white space, and at most ${ENTRANCE_MARKDOWN_UNDERLINES_MAX} lines of nothing but = or nothing but -.`;
+/** Which texts the server parses, and how much of them one document may hold. */
+export const ENTRANCE_MARKDOWN_PARSED_RULE = `A text is parsed only when it holds any of <, [, #, \\, *, _, ~, a control character other than a line break or a tab, or xmpp:, a line of nothing but list or quotation marks and spaces with = or - among them, or a line nested deeper than ${ENTRANCE_MARKDOWN_UNPARSED_DEPTH_MAX} quotations and list items; the texts of one document that are parsed hold at most ${ENTRANCE_MARKDOWN_PARSED_MAX} characters and ${ENTRANCE_MARKDOWN_PARSED_LINES_MAX} lines together, each | counting as one more line, and the others are not counted.`;
 const markdown = (maxLength: number, description: string) =>
-  Type.String({ maxLength, description: `Swedish, Markdown. ${description}` });
+  Type.String({ maxLength, description: `Swedish, Markdown. ${description} ${ENTRANCE_MARKDOWN_RULE}` });
 const id = Type.String({
   minLength: 1,
   maxLength: 40,
@@ -363,14 +389,30 @@ export const EntranceChooserBlockSchema = object(
   },
   'A chooser: the reader picks a situation and reads what holds for it.',
 );
+/** The most points one answer gives or takes. */
+export const ENTRANCE_ANSWER_POINTS_MAX = 100;
+/** What an outcome's range may name: no sum of points can lie outside it. */
+const outcomeBound = {
+  minimum: -ENTRANCE_ANSWER_POINTS_MAX * ENTRANCE_QUESTIONS_MAX,
+  maximum: ENTRANCE_ANSWER_POINTS_MAX * ENTRANCE_QUESTIONS_MAX,
+};
+/**
+ * How questions with an outcome are scored and what a block must be so that every reader gets an answer: the words the
+ * schema carries and the server and the reader's page follow.
+ */
+export const ENTRANCE_QUESTIONS_RULES = {
+  correct:
+    'a test: each question has exactly one right answer and no answer gives points or leads to an outcome; the result is the number right, 0 to the number of questions, and the outcome is the one whose range holds it, if any. An outcome of a test has a range that some number right falls in, and no two ranges share a number.',
+  points:
+    "each answer gives its points (0 if it gives none) and the result is their sum. The first answer chosen, in the questions' order, that leads to an outcome of its own decides the outcome; otherwise it is the one whose range holds the sum. Every outcome is reached: it has a range that some sum falls in, or an answer leads to it. No two ranges share a sum, and every sum the answers can give, when no answer chosen leads to an outcome of its own, falls in one of them.",
+} as const;
 export const EntranceQuestionsBlockSchema = object(
   {
     kind: Type.Literal('questions'),
     id,
     title: Type.Optional(blockTitle("The block's heading.")),
     scoring: Type.Union([Type.Literal('correct'), Type.Literal('points')], {
-      description:
-        '`correct`: a test, one right answer a question, the result the number right. `points`: each answer gives points and the outcome is the one whose range the sum falls in, unless an answer leads to an outcome of its own, which decides (a decision path).',
+      description: `\`correct\`: ${ENTRANCE_QUESTIONS_RULES.correct} \`points\`: ${ENTRANCE_QUESTIONS_RULES.points}`,
     }),
     questions: Type.Array(
       object({
@@ -382,7 +424,11 @@ export const EntranceQuestionsBlockSchema = object(
             label: blockTitle('The answer.'),
             correct: Type.Optional(Type.Boolean({ description: 'With `correct`: the right answer.' })),
             points: Type.Optional(
-              Type.Integer({ minimum: -100, maximum: 100, description: 'With `points`: what it gives; 0 if absent.' }),
+              Type.Integer({
+                minimum: -ENTRANCE_ANSWER_POINTS_MAX,
+                maximum: ENTRANCE_ANSWER_POINTS_MAX,
+                description: 'With `points`: what it gives; 0 if absent.',
+              }),
             ),
             outcome: Type.Optional({
               ...id,
@@ -400,8 +446,12 @@ export const EntranceQuestionsBlockSchema = object(
         id,
         title: blockTitle('The outcome.'),
         text: Type.Optional(markdown(ENTRANCE_BLOCK_TEXT_MAX, 'What it means.')),
-        min: Type.Optional(Type.Integer({ description: 'The least sum (or number right) it is for.' })),
-        max: Type.Optional(Type.Integer({ description: 'The greatest sum (or number right) it is for.' })),
+        min: Type.Optional(
+          Type.Integer({ ...outcomeBound, description: 'The least sum (or number right) it is for.' }),
+        ),
+        max: Type.Optional(
+          Type.Integer({ ...outcomeBound, description: 'The greatest sum (or number right) it is for.' }),
+        ),
       }),
       { maxItems: ENTRANCE_OUTCOMES_MAX },
     ),
@@ -538,20 +588,35 @@ export const EntranceDocumentSchema = object({
 });
 export type EntranceDocument = Static<typeof EntranceDocumentSchema>;
 /**
+ * The rules the server holds a document to beyond its schema, when it is saved or taken in, in the words the published
+ * schema carries: made from the constants and the rules of this file, so the schema and the server cannot drift.
+ */
+export const ENTRANCE_DOCUMENT_RULES: readonly string[] = [
+  `The whole document is at most ${ENTRANCE_DOCUMENT_MAX} characters as JSON.`,
+  'Every key is unique in the document, across views, sections, items, pages and the items of cards that lead somewhere; every id is unique within its page, across its parts, blocks and everything inside them.',
+  'A page item, in a view or on a card, names a page the document holds, and no two pages have one address.',
+  `A view holds at most ${ENTRANCE_VIEW_FIGURES_MAX} figures; the views hold at most ${ENTRANCE_ITEMS_MAX} items in all, and the pages at most ${ENTRANCE_PAGE_REFERENCES_MAX} cards that lead somewhere.`,
+  'Names, headings, titles, labels, questions and the texts of a text block, a column, a choice and a text to copy are not empty once trimmed; a contact by position names a position.',
+  `Blocks of the kinds ${ENTRANCE_BLOCKS_NOT_YET.join(' and ')} are not used yet: where a file is kept, and whether a page's text may be given to an assistant, are not settled.`,
+  `Questions with an outcome, scored \`correct\`: ${ENTRANCE_QUESTIONS_RULES.correct}`,
+  `Questions with an outcome, scored \`points\`: ${ENTRANCE_QUESTIONS_RULES.points}`,
+  ENTRANCE_MARKDOWN_RULE,
+  ENTRANCE_MARKDOWN_PARSED_RULE,
+];
+/**
  * The entrance's document as JSON Schema (draft 2020-12): what an export is and an import must be, and what one
  * installation hands another (D165, answer 8). Published as `docs/protocol/entrance-document.schema.json`, generated
- * from this contract by `bun run docs:generate`. What the schema cannot say, the server holds a document to when it is
- * saved: keys and ids unique, a `page` item naming a page there is, no two pages at one address, no more than four
- * figures in a view, the Markdown rule (`markdown` above), the rules of questions with an outcome, and the two kinds of
- * block not usable yet.
+ * from this contract by `bun run docs:generate`; its description says every rule of `ENTRANCE_DOCUMENT_RULES`.
  */
 export function entranceDocumentSchema(): Record<string, unknown> {
   return {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
     $id: 'https://clew.dev/entrances/1/entrance-document.schema.json',
     title: 'Clew entrance document',
-    description:
-      "An audience entrance of Clew (D165): its name, who reads it, its views with sections of items, and its guidance pages made of blocks. Text is Swedish; a block's text is Markdown without raw HTML, pictures or headings of the first two levels, and with links to https:, http:, mailto: or a path inside Clew only. An item stores what it points at and nothing of it: in another installation a reference that does not resolve is kept and not drawn.",
+    description: [
+      'An audience entrance of Clew (D165): its name, who reads it, its views with sections of items, and its guidance pages made of blocks. Text is Swedish. An item stores what it points at and nothing of it: in another installation a reference that does not resolve is kept and not drawn. Beyond this schema, the server holds a document to these rules when it is saved or taken in:',
+      ...ENTRANCE_DOCUMENT_RULES.map(rule => `- ${rule}`),
+    ].join('\n'),
     ...EntranceDocumentSchema,
   };
 }
@@ -724,7 +789,12 @@ export type EntranceAssistants = Static<typeof EntranceAssistantsSchema>;
  * them. Read when the page is read; nothing of it is kept in the entrance.
  */
 export const EntranceContactPersonSchema = object({
-  id: Type.String({ description: "Clew's id of the person: their page is `/people/<id>`." }),
+  id: Type.Optional(
+    Type.String({
+      description:
+        "Clew's id of the person, whose page is `/people/<id>`: only where they have one, a user name the directory gave. Without it the block names the person and how to reach them, and leads nowhere.",
+    }),
+  ),
   name: Type.String(),
   title: Type.Optional(Type.String()),
   unit: Type.Optional(Type.String({ description: 'The label of the unit of their main employment.' })),

@@ -3,6 +3,7 @@ import { postgresGroups, postgresUnits } from '../connectors/adapters/postgres';
 import { registry } from '../connectors/registry';
 import { logPort } from '../logging';
 import { postgresEntranceStore } from '../modules/entrances/adapters/postgres';
+import { compiledChecks } from '../modules/entrances/adapters/checks';
 import { brokenPlacements } from '../modules/entrances/domain';
 import type { EntranceNamesPort } from '../modules/entrances/ports';
 import { entranceUsecases } from '../modules/entrances/usecases';
@@ -41,6 +42,7 @@ const store = postgresEntranceStore();
 export const entrances = entranceUsecases({
   store,
   catalogue: registryCatalogue(registry),
+  checks: compiledChecks(),
   names,
   reach: registryReach(registry, keptPeople(directoryPeople, clock, PEOPLE_KEPT_MS)),
   directory: directoryContacts(postgresContactReads(colleagueOf(staff.person))),

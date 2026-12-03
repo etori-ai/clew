@@ -8,6 +8,7 @@ import { memoryConnectorStore } from '../../apps/server/src/connectors/adapters/
 import { connectorUsecases } from '../../apps/server/src/connectors/usecases/admin';
 import { memoryEntranceStore } from '../../apps/server/src/modules/entrances/adapters/memory';
 import { entranceUsecases } from '../../apps/server/src/modules/entrances/usecases';
+import { compiledChecks } from '../../apps/server/src/modules/entrances/adapters/checks';
 import { audienceListRoutes } from '../../apps/server/src/routes/admin-audiences';
 import { entranceAdminRoutes } from '../../apps/server/src/routes/entrances-admin';
 
@@ -47,6 +48,7 @@ const DENIED = { error: 'Du saknar behörighet för åtgärden.', code: 'denied'
 
 async function stack() {
   const entrances = entranceUsecases({
+    checks: compiledChecks(),
     store: memoryEntranceStore(),
     catalogue: {
       views: async () => [],
