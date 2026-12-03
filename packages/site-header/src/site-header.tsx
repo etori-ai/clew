@@ -126,13 +126,18 @@ function Bounded({ width, children }: { width: number | undefined; children: Rea
   );
 }
 
-/** The band around the heading row and the places: a nested Astryx `Theme` over a `Section`, which paints the theme's ground. */
+/**
+ * The band around the heading row and the places: a nested Astryx `Theme` over a `Section`, which paints the theme's
+ * ground. In the dark appearance the band is the cards' surface (D167 item 2, `createHeaderBandTheme`), so a line under
+ * it parts it from the row and the page below; the light band's own colour does that without one.
+ */
 function Band({ theme, children }: { theme: DefinedTheme | undefined; children: ReactNode }) {
   const mode = use(ThemeContext)?.mode ?? 'system';
+  const dark = useDarkSiteHeader();
   if (!theme) return <>{children}</>;
   return (
     <Theme theme={theme} mode={mode}>
-      <Section variant="section" padding={0}>
+      <Section variant="section" padding={0} {...(dark ? { dividers: ['bottom' as const] } : {})}>
         {children}
       </Section>
     </Theme>

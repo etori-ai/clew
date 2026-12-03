@@ -535,7 +535,7 @@ function useAbout({
     const body = (
       <VStack gap={6} padding={6} onKeyDown={escape}>
         <HStack justify="between" vAlign="start" gap={3}>
-          <AreaMark ordinal={mark.ordinal} icon={mark.icon} />
+          <AreaMark icon={mark.icon} />
           <StackItem size="fill">
             <VStack gap={1}>
               {shown?.source && (

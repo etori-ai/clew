@@ -344,7 +344,7 @@ test.describe('Alla verktyg', () => {
     await expect(page.locator('h1:not([aria-level]), [aria-level="1"]')).toHaveText('Alla verktyg');
     await expect(named(page, 'Alla verktyg')).toBeVisible();
     await expect(catalogue(page).getByText('3 verktyg', { exact: true })).toBeVisible();
-    // A section per system, Clew's own (the calendar's house mark) before the systems in their registered order.
+    // A section per system, Clew's own (the calendar, with no ordinal) before the systems in their registered order.
     const sections = catalogue(page).getByRole('region');
     await expect(sections).toHaveCount(2);
     await expect(sections.nth(0).getByRole('heading', { level: 2 })).toHaveText('Kalendern');

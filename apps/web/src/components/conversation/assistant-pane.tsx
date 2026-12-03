@@ -26,7 +26,6 @@ import {
 } from '@clew/ui';
 import { isWebAddress } from '../../web-address';
 import { handoverAssistantsQuery } from '../../queries';
-import { useMarks } from '../../marks';
 import { sideMessages } from '../../conversation-about';
 import { DOT } from '../../dot';
 import { Composer } from './composer';
@@ -132,7 +131,6 @@ export function AssistantPane({
   tools?: ReactNode;
 }) {
   const talk = useConversation();
-  const marks = useMarks();
   const listed = useQuery(handoverAssistantsQuery).data;
   const [value, setValue] = useState('');
   // Opening the panel is the person turning to this assistant: its box takes the focus, as a dialog's first field does.
@@ -229,10 +227,7 @@ export function AssistantPane({
           <VStack gap={0.5}>
             <HStack gap={2} vAlign="center" wrap="wrap">
               <Heading level={2}>{who.name}</Heading>
-              <AreaChip
-                ordinal={marks.system(assistant.slice(0, assistant.indexOf(':')))?.ordinal ?? null}
-                label={who.source}
-              />
+              <AreaChip label={who.source} />
             </HStack>
             {who.description && (
               <Text type="supporting" color="secondary">

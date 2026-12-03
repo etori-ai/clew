@@ -11,8 +11,9 @@ import { PROPOSAL_MARK, type AgendaItem } from './agenda-items';
 export type { AgendaItem };
 type Props = { week: string; days?: number; items: AgendaItem[]; label?: string };
 
-// The proposal is the assistant's blue (D71, artboard 6), the only blue in the calendar; a booked samtal is a status, green.
-const color = { proposal: 'blue', booked: 'green' } as const;
+// The proposal is the assistant's light purple (D71, artboard 6, D167 item 2), the only purple in the calendar; a booked
+// samtal is a status, green.
+const color = { proposal: 'purple', booked: 'green' } as const;
 const kindLabel = { event: 'Redan bokat', proposal: 'Förslag', booked: 'Bokat' } as const;
 
 /**

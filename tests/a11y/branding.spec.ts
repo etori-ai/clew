@@ -60,7 +60,7 @@ test.describe(`D98 installation logo and theme (${profile})`, () => {
         if (expectedLogo) {
           const logo = heading.getByRole('img', { name: expectedLogo.alt, exact: true });
           await expect(logo).toBeVisible();
-          // These fixtures have a dark band in both appearances.
+          // These fixtures have a dark band in both appearances: the theme's own in the light one, the cards' in the dark.
           await expect(logo).toHaveAttribute('src', expectedLogo.darkSrc ?? expectedLogo.src);
           await expect(logo).toHaveJSProperty('complete', true);
           const shape = await logo.evaluate((img: HTMLImageElement) => ({
@@ -84,8 +84,13 @@ test.describe(`D98 installation logo and theme (${profile})`, () => {
       });
     }
 
+  // In the dark appearance the band is the cards' dark surface whatever the light band is (D167 item 2): the logo for a
+  // dark ground where the installation has one, else its own on its light plate.
   for (const savedProfile of ['sundsvall', 'custom'] as const)
-    test(`a pale band uses the light-ground ${savedProfile} logo in both appearances`, async ({ page, api }) => {
+    test(`a pale band uses the light-ground ${savedProfile} logo, and the dark appearance's band the dark-ground one`, async ({
+      page,
+      api,
+    }) => {
       const saved = savedBranding(savedProfile);
       const theme = saved.appearance.theme!;
       const logo = saved.appearance.logo!;
@@ -100,8 +105,12 @@ test.describe(`D98 installation logo and theme (${profile})`, () => {
         await page.emulateMedia({ colorScheme: mode });
         const heading = page.getByRole('main').getByRole('heading', { level: 1 }).first();
         await expect(heading).toHaveCSS('color', mode === 'light' ? 'rgb(0, 0, 0)' : 'rgb(255, 255, 255)');
-        await expect(image).toHaveAttribute('src', logo.src);
-        await expect(image).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+        if (mode === 'light' || !logo.darkSrc) await expect(image).toHaveAttribute('src', logo.src);
+        else await expect(image).toHaveAttribute('src', logo.darkSrc);
+        await expect(image).toHaveCSS(
+          'background-color',
+          mode === 'dark' && !logo.darkSrc ? 'rgb(255, 255, 255)' : 'rgba(0, 0, 0, 0)',
+        );
       }
     });
 

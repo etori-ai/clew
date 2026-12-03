@@ -4,15 +4,6 @@
  * theme and removed in the change that removes it; nothing else in the repository augments an Astryx module.
  */
 
-declare module '@astryxdesign/core/Badge' {
-  interface BadgeVariantMap {
-    /** The sixth system hue, which Astryx has as a token and not as a Badge variant (D71, `mark.tsx`). */
-    gray: true;
-    /** The outlined mark of Clew's own systems (D71, `mark.tsx`). */
-    house: true;
-  }
-}
-
 declare module '@astryxdesign/core/Card' {
   interface CardVariantMap {
     /** A figure that needs the person: the card's ground with an error-coloured outline (D54, `figure.tsx`). */
@@ -23,6 +14,8 @@ declare module '@astryxdesign/core/Card' {
     'row-info': true;
     'row-success': true;
     'row-neutral': true;
+    /** A row the assistant made: its edge in the assistant's purple (D167, the web app's `drafted.tsx`). */
+    'row-ai': true;
     /** Hem's ask pill and the round mark at its start (D130, the web app's `start.tsx`). */
     ask: true;
     'ai-mark': true;
@@ -31,7 +24,7 @@ declare module '@astryxdesign/core/Card' {
 
 declare module '@astryxdesign/core/Button' {
   interface ButtonVariantMap {
-    /** The assistant's own button: a pill in the assistant's blue (D130). */
+    /** The assistant's own button: a pill in the assistant's light purple with a thin purple border (D130, D167). */
     ai: true;
   }
 }

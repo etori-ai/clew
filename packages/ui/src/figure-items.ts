@@ -11,7 +11,7 @@ export const TONE_WORDS: Record<Exclude<FigureTone, 'none'>, ToneWord> = {
   warn: { variant: 'warning', word: 'Bevaka' },
   alert: { variant: 'error', word: 'Behöver dig' },
 };
-/** The area a figure belongs to, as its mark draws it (D71): the area's word and icon, the system's hue and name. */
+/** The area a figure belongs to, as its mark draws it (D71): the area's word and icon and the system's name and place. */
 export interface FigureMark {
   title: string;
   icon?: MenuIcon;

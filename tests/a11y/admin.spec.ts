@@ -245,7 +245,7 @@ test.describe('administration', () => {
       await page.getByRole('main').getByRole('link', { name: 'Anslutna system', exact: true }).last().click();
       await expect(page).toHaveURL('/admin/connectors');
     });
-    test('the list is in registration order with each system’s colour named; the area chip names the area (D71)', async ({
+    test('the list is in registration order, a system’s place said in words and no colour; the area chip names the area (D71, D167)', async ({
       page,
       api,
     }) => {
@@ -254,9 +254,8 @@ test.describe('administration', () => {
       const table = page.getByRole('table');
       const names = await table.getByRole('link').allTextContents();
       expect(names).toEqual(['Personalsystemet', 'Ekonomisystemet', 'Hello', 'SupportManagement', 'Kalendern']);
-      await expect(table.getByRole('img', { name: 'Färg blågrön, 1:a anslutna systemet' })).toBeVisible();
-      await expect(table.getByRole('img', { name: 'Färg lila, 2:a anslutna systemet' })).toBeVisible();
-      await expect(table.getByRole('img', { name: 'Vit, Clews egen' })).toBeVisible();
+      // A category has no colour (D167 item 2): no swatch beside a system's name.
+      await expect(table.getByRole('img')).toHaveCount(0);
       // One wording for whose a source is (labels.ts): the installation's name keeps its capitals mid-line.
       await expect(table.getByText(`calendar · egen i ${SITE}`, { exact: true })).toBeVisible();
       await expect(table.getByText(/Clews egen ·|· Clews egen/)).toHaveCount(0);
@@ -265,10 +264,8 @@ test.describe('administration', () => {
       await expect(page.getByText(`Egen i ${SITE} · protokoll 1`, { exact: true })).toBeVisible();
       await expect(page.getByText(`Körs i ${SITE}`, { exact: true })).toBeVisible();
       await open(page, '/admin/connectors/finance');
-      await expect(page.getByRole('img', { name: 'Färg lila, 2:a anslutna systemet' })).toBeVisible();
-      await expect(
-        page.getByText('2:a anslutna systemet · färg lila · direkt från källan · protokoll 1'),
-      ).toBeVisible();
+      await expect(page.getByText('2:a anslutna systemet · direkt från källan · protokoll 1')).toBeVisible();
+      await expect(page.getByText(/färg/)).toHaveCount(0);
       const areas = (await pickSection(page, 'Områden')).getByRole('list', { name: 'Områden' });
       await expect(areas.getByRole('listitem').first()).toContainText('Budget');
       await expectNoAxeViolations(page);

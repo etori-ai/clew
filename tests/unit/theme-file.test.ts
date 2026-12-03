@@ -41,6 +41,9 @@ const sundsvall = JSON.parse(
 const prototype = JSON.parse(
   readFileSync(new URL('../../themes/startsidan-prototype/theme.tokens.json', import.meta.url), 'utf8'),
 );
+const proposal = JSON.parse(
+  readFileSync(new URL('../../themes/design-proposal/theme.tokens.json', import.meta.url), 'utf8'),
+);
 const examples = () =>
   readdirSync(new URL('../../themes/', import.meta.url), { withFileTypes: true })
     .filter(d => d.isDirectory())
@@ -127,6 +130,9 @@ describe('the theme file and the base it is checked against (D98)', () => {
         ...each('text-green', ['background-green'], 4.5),
         ...each('on-info-muted', ['info-muted'], 4.5),
         ...each('on-success-muted', ['success-muted'], 4.5),
+        ...each('text-purple', ['background-purple'], 4.5),
+        ...each('icon-purple', ['background-purple'], 3),
+        ...each('border-purple', grounds, 3),
         ...each('accent', withMuted, 3),
         ...each('icon-accent', grounds, 3),
         ...each('icon-primary', grounds, 3),
@@ -267,6 +273,52 @@ describe('the theme file and the base it is checked against (D98)', () => {
     ]);
   });
 
+  test("the assistant's purple words and mark are held on its purple ground, and its edge on every ground it stands on (D167)", () => {
+    // Words and a mark too pale for the light purple ground, and too dark for the dark one: refused in each appearance.
+    expect(
+      problemsOf(
+        file(
+          {
+            'background-purple': color('#f3e8fa'),
+            'text-purple': color('#956eab'),
+            'icon-purple': color('#af90c2'),
+          },
+          {
+            'background-purple': color('#400c57'),
+            'text-purple': color('#693484'),
+            'icon-purple': color('#693484'),
+          },
+        ),
+      ).map(p => p.message),
+    ).toEqual([
+      'text-purple (#956eab) mot background-purple (#f3e8fa) har kontrasten 3,5:1 i ljust läge. Minst 4,5:1 krävs.',
+      'text-purple (#693484) mot background-purple (#400c57) har kontrasten 1,7:1 i mörkt läge. Minst 4,5:1 krävs.',
+      'icon-purple (#af90c2) mot background-purple (#f3e8fa) har kontrasten 2,3:1 i ljust läge. Minst 3:1 krävs.',
+      'icon-purple (#693484) mot background-purple (#400c57) har kontrasten 1,7:1 i mörkt läge. Minst 3:1 krävs.',
+    ]);
+    // An edge as pale as the ground's tint does not show the button's boundary (1.4.11): refused on every ground the
+    // button stands on, here in the light appearance only, where it is pale.
+    const pale = problemsOf(file({ 'border-purple': color('#cbb3d9') }, { 'border-purple': color('#956eab') }));
+    expect(pale.map(p => `${p.token} ${p.message.split(' mot ')[1]!.split(' ')[0]} ${p.mode}`)).toEqual(
+      ['background-body', 'background-surface', 'background-card', 'background-popover'].map(
+        ground => `border-purple ${ground} light`,
+      ),
+    );
+    expect(pale[2]!.message).toBe(
+      'border-purple (#cbb3d9) mot background-card (#ffffff) har kontrasten 1,9:1 i ljust läge. Minst 3:1 krävs.',
+    );
+    // The design proposal's assistant, its edge a step darker than the proposal drew it, is accepted.
+    const assistant = {
+      'background-purple': ['#f3e8fa', '#400c57'],
+      'border-purple': ['#956eab', '#956eab'],
+      'icon-purple': ['#5b1f78', '#d9c4ea'],
+      'text-purple': ['#5b1f78', '#d9c4ea'],
+    } as const;
+    const pick = (index: 0 | 1) =>
+      Object.fromEntries(Object.entries(assistant).map(([t, pair]) => [t, color(pair[index])]));
+    expect(parseThemeFile(file(pick(0), pick(1)))).toEqual({ ok: true, theme: { name: null, colors: assistant } });
+  });
+
   test('a pale text-success refuses the file, and the success icon that follows it is drawn and refused in it, named once', () => {
     const pale: ThemeColorPair = ['#a5d6a7', '#1b3a1c'];
     const problems = problemsOf(file({ 'text-success': color(pale[0]) }, { 'text-success': color(pale[1]) }));
@@ -296,7 +348,7 @@ describe('the theme file and the base it is checked against (D98)', () => {
       examples()
         .map(e => e.name)
         .sort(),
-    ).toEqual(['clew', 'startsidan-prototype', 'sundsvall']);
+    ).toEqual(['clew', 'design-proposal', 'startsidan-prototype', 'sundsvall']);
     for (const { name, file } of examples()) {
       const parsed = parseThemeFile(file);
       if (!parsed.ok) throw new Error(`${name}: ${parsed.problems.map(p => p.message).join(' ')}`);
@@ -468,11 +520,33 @@ describe('the theme file and the base it is checked against (D98)', () => {
     expect(colors.info![0]).toBe('#1f64b8');
   });
 
+  test("the design proposal's example carries its band, its blues, its surfaces and the assistant's purple (D167)", () => {
+    const parsed = parseThemeFile(proposal);
+    if (!parsed.ok) throw new Error(parsed.problems.map(p => p.message).join(' '));
+    const colors = parsed.theme.colors;
+    expect(checkThemeContrast(colors)).toEqual([]);
+    expect(colors['background-inverted']).toEqual(['#003c69', '#1a1f26']);
+    expect(colors.accent).toEqual(['#005595', '#2a6fb0']);
+    expect(colors['on-accent']).toEqual(['#ffffff', '#ffffff']);
+    expect(colors.info).toEqual(colors.accent);
+    expect(colors['background-body']).toEqual(['#edf1f5', '#11151a']);
+    expect(colors['background-card']).toEqual(['#ffffff', '#1a1f26']);
+    expect(colors['text-primary']).toEqual(['#1f1f25', '#e6e9ed']);
+    expect(colors['text-purple']).toEqual(['#5b1f78', '#d9c4ea']);
+    expect(colors['icon-purple']).toEqual(colors['text-purple']);
+    expect(colors['background-purple']![0]).toBe('#f3e8fa');
+    expect(colors.success).toEqual(['#12874e', '#3fb87a']);
+    // A link in the dark appearance reads at text contrast on the card and on the page.
+    for (const ground of ['#1a1f26', '#11151a'])
+      expect(contrastRatio(colors['text-accent']![1], ground)).toBeGreaterThanOrEqual(4.5);
+  });
+
   test('the published schema bounds the two groups Clew reads and accepts the examples', () => {
     const schema = themeFileSchema();
     const validate = new Ajv2020({ strict: false }).compile(schema);
     expect(validate(sundsvall)).toBe(true);
     expect(validate(prototype)).toBe(true);
+    expect(validate(proposal)).toBe(true);
     expect(validate(themeFileOf(themeFromAccent('#005595', '#daeff1', 'Två färger')))).toBe(true);
     expect(validate(file({ error: color('#ff0000') }, {}))).toBe(false);
     expect(validate({ light: { color: {} } })).toBe(false);

@@ -353,13 +353,13 @@ export function personTitle(entity: EntityDetail['entity']): string | undefined 
 }
 
 /**
- * Whose a section is (board Person): the source's name as a badge in the system's hue. A section of Clew's own domain
- * names no source (the product owner, 2026-11-14: what comes from Clew itself does not have to say "Clew").
+ * Whose a section is (board Person): the source's name as the grey badge of a system's mark (D167 item 2). A section of
+ * Clew's own domain names no source (the product owner, 2026-11-14: what comes from Clew itself does not have to say
+ * "Clew").
  */
 export function SourceBadge({ source }: { source: EntitySource }) {
-  const ordinal = useMarks().system(source.connector)?.ordinal ?? null;
   if (source.own) return null;
-  return <AreaChip ordinal={ordinal} label={sourceCaption(source)} />;
+  return <AreaChip label={sourceCaption(source)} />;
 }
 
 /**
