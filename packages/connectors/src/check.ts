@@ -1531,7 +1531,8 @@ export async function checkConnector(options: CheckOptions): Promise<
   }
   // The shared header (D88): asked as both roles; the answer must be in the protocol's shape, or the holder's `denied`
   // (its 403), which is how it lists nothing for a person and Clew then draws its own. Its words stay out of the report
-  // (D23, D44): the check counts the places and says whether a logo came along, never what they are.
+  // (D23, D44): the check counts the places and the footer's columns (D167) and says whether a logo came along, never
+  // what they are.
   if (manifest.header) {
     // The check's registry makes the connector the holder for the probe; in an installation an administrator chooses one.
     registry.govern(manifest.id, { ...registry.governance(manifest.id), header: true });
@@ -1543,12 +1544,21 @@ export async function checkConnector(options: CheckOptions): Promise<
       header = undefined;
       if (answer.status === 'answered') {
         const n = answer.output.items.length;
-        ok(`header as ${actor.role}: ${n} places${answer.output.logo ? ', a logo' : ''}`);
+        // The footer's columns are counted as the places are (D167), never read out.
+        const columns = answer.output.footer?.columns.length ?? 0;
+        ok(
+          `header as ${actor.role}: ${n} places${answer.output.logo ? ', a logo' : ''}${columns ? `, a footer of ${columns} ${columns === 1 ? 'column' : 'columns'}` : ''}`,
+        );
+        const parts = [
+          count(n, 'plats', 'platser'),
+          ...(answer.output.logo ? ['en logotyp'] : []),
+          ...(columns ? [`en sidfot med ${count(columns, 'kolumn', 'kolumner')}`] : []),
+        ];
         item(
           'ok',
           'surfaces',
           'Sidhuvud',
-          `Kan ge sidhuvudet: för ${ROLE[actor.role]} ${count(n, 'plats', 'platser')}${answer.output.logo ? ' och en logotyp' : ''}.`,
+          `Kan ge sidhuvudet: för ${ROLE[actor.role]} ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} och ${parts.at(-1)}` : parts[0]}.`,
         );
       } else if (answer.status === 'denied') {
         denied++;

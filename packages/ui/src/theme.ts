@@ -418,14 +418,15 @@ function dimmed(ink: string, ground: string): string {
 }
 
 /**
- * `ground` taken toward black, at most two fifths of the way, as far as every ink in `inks` still reads on it at 4.5:1;
- * the ground itself where none of the steps holds them all, or where it is not an opaque colour.
+ * `ground` taken toward black, at most two fifths of the way, as far as every ink in `inks` still reads on it at its
+ * ratio (4.5:1 for words, 3:1 for a focus ring); the ground itself where none of the steps holds them all, or where it
+ * is not an opaque colour.
  */
-function deepened(ground: string, inks: ReadonlyArray<string | undefined>): string {
+function deepened(ground: string, inks: ReadonlyArray<readonly [string | undefined, number]>): string {
   if (!isThemeHex(ground)) return ground;
   for (const share of [0.4, 0.3, 0.2, 0.1]) {
     const deeper = mixHex(ground, '#000000', share);
-    if (inks.every(ink => !ink || !isThemeHex(ink) || contrastRatio(ink, deeper) >= 4.5)) return deeper;
+    if (inks.every(([ink, ratio]) => !ink || !isThemeHex(ink) || contrastRatio(ink, deeper) >= ratio)) return deeper;
   }
   return ground;
 }
@@ -547,8 +548,9 @@ const GROUND_TOKENS = [
  * own parts in this nested theme, made from the band's as the band is made from the page's. In the light appearance it
  * is the band (`createHeaderBandTheme`): its ground, its words, its links and its focus ring, so the frame around a page
  * is one colour at its top and at its foot. In the dark appearance the band is the cards' surface, and the footer is a
- * darker one than the page, the page's own ground taken toward black as far as the page's words, secondary words, links
- * and focus ring still read on it at 4.5:1; `SiteFooter` draws a line over it there, as the band draws one under it. The
+ * darker one than the page, the page's own ground taken toward black as far as the page's words, secondary words and
+ * links still read on it at 4.5:1 and its focus ring at 3:1; `SiteFooter` draws a line over it there, as the band draws
+ * one under it. The
  * theme file has no token of its own for it (D167, "Not decided"), so a saved theme gives it through its band and page.
  */
 export function createFooterTheme(branding: Branding): ClewTheme {
@@ -561,10 +563,10 @@ export function createFooterTheme(branding: Branding): ClewTheme {
   const body = dark['--color-background-body'];
   const ground = body
     ? deepened(body, [
-        dark['--color-text-primary'],
-        dark['--color-text-secondary'],
-        dark['--color-text-accent'],
-        dark['--focus-outline-color'],
+        [dark['--color-text-primary'], 4.5],
+        [dark['--color-text-secondary'], 4.5],
+        [dark['--color-text-accent'], 4.5],
+        [dark['--focus-outline-color'], 3],
       ])
     : undefined;
   const tokens = Object.fromEntries(

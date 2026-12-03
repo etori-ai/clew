@@ -2,6 +2,7 @@ import {
   useCallback,
   useContext,
   useLayoutEffect,
+  useMemo,
   useRef,
   type CSSProperties,
   type ReactNode,
@@ -25,26 +26,30 @@ import {
   IconButton,
   Layout,
   LayoutContent,
-  LayoutFooter,
   LayoutHeader,
   LayoutPanel,
   Link,
+  READING_COLUMN,
   ResizeHandle,
   ScrollableArea,
   Section,
   SparklesIcon,
   StackItem,
   Text,
+  Theme,
   VStack,
   percent,
   pixel,
+  useAppearance,
   useEntryAnimation,
   useMediaQuery,
   useResizable,
 } from '@clew/ui';
+import { createReadingTheme } from '@clew/ui/theme';
+import { SiteFooter } from '@clew/site-header';
 import { mobileQuery, paneBesideQuery, shortQuery, tightQuery } from '../../media';
 import { asksBeside, withAsk, withoutAsk } from '../../panel-address';
-import { SHELL_WIDTH, SiteName } from './shell';
+import { SHELL_WIDTH, SiteFoot } from './shell';
 import { PageFrameContext } from './page-frame-context';
 import { useModelConfigured } from '../conversation/conversation-context';
 import {
@@ -56,7 +61,6 @@ import {
 } from '../conversation/page-conversation';
 import { useAskAbout } from '../conversation/thing-panel';
 import { useBranding } from '../../branding';
-import { DOT } from '../../dot';
 
 /**
  * Hem's column (board Hem): the product owner decided on 2026-11-14 that the start page's container is every page's, so
@@ -132,7 +136,7 @@ const STUCK_TABS: CSSProperties = {
  */
 const STUCK_ROOM = 'calc(var(--spacing-10) + var(--spacing-6))';
 /** The element that scrolls an element's page: its nearest ancestor that scrolls on the block axis (the shell's column). */
-function scrollerOf(element: HTMLElement | null): HTMLElement | null {
+export function scrollerOf(element: HTMLElement | null): HTMLElement | null {
   for (let parent = element?.parentElement; parent; parent = parent.parentElement) {
     const overflow = getComputedStyle(parent).overflowY;
     if (overflow === 'auto' || overflow === 'scroll') return parent;
@@ -170,33 +174,37 @@ export function WayBack({ back }: { back: WayBackTarget }) {
 }
 
 /**
- * The line that closes a page (D130 item 12), as the startsidan prototype closes every page: the site's name as the
- * header gives it and the organisation the installation's logo names. Text only: it names nothing the page above does
- * not already hold. `ruled` draws the rule over it where the line ends a column that scrolls.
+ * The footer at the foot of a page (D167 items 1 and 9), in the place of the line that closed a page (D130 item 12),
+ * which is its last line now: the header's holder's columns, the installation's name and the organisation, from the
+ * shell (`SiteFoot`). Astryx's `AppShell` scrolls the page inside its `main`, and the footer scrolls with the page, so it
+ * is a region named "Sidfot" there, not the top-level `contentinfo` it would be outside `main`. Its content stands on
+ * the page's lines (`inset`), and its ground runs to the column's edges: Astryx's `Section` escapes the padding of the
+ * region it stands in.
  */
-function Closing({ ruled }: { ruled: boolean }) {
-  const site = useContext(SiteName);
-  const organisation = useBranding().logo?.alt;
-  const line = (
-    <HStack gap={0} wrap="wrap">
-      <Text type="supporting" weight="bold">
-        {site}
-      </Text>
-      {organisation ? (
-        <Text type="supporting" color="secondary">
-          {DOT}
-          {organisation}
-        </Text>
-      ) : null}
+function Foot({ inset }: { inset: 2 | 3 | 4 | 5 | 6 | 8 }) {
+  const foot = useContext(SiteFoot);
+  return <SiteFooter {...foot} contentWidth={SHELL_WIDTH} inset={inset} landmark="region" />;
+}
+
+/**
+ * A page for reading (D167 item 8): the cards' own colour from the band to the footer and from edge to edge, as a
+ * nested Astryx `Theme` (`createReadingTheme`) over a `Section`, which paints it. Every other page stands on the work
+ * ground of the shell (`AppShell`'s `wash`).
+ */
+function ReadingGround({ fill, children }: { fill: boolean; children: ReactNode }) {
+  const branding = useBranding();
+  const { mode } = useAppearance();
+  const theme = useMemo(() => createReadingTheme(branding), [branding]);
+  // The ground is a row's stretched item, so it is as high as the row, at least the window's, and what it holds can
+  // take that height to put the footer at its foot (`minHeight` alone gives a box's content no height to fill).
+  return (
+    <HStack vAlign="stretch" {...(fill ? { height: '100%' } : { minHeight: '100%' })}>
+      <Theme theme={theme} mode={mode}>
+        <Section variant="section" padding={0} width="100%">
+          {children}
+        </Section>
+      </Theme>
     </HStack>
-  );
-  return ruled ? (
-    <VStack gap={4}>
-      <Divider />
-      {line}
-    </VStack>
-  ) : (
-    line
   );
 }
 
@@ -301,6 +309,13 @@ interface PageFrameProps {
   entry?: EntryStyle;
   /** The page's own box, for a page that measures it (Att göra's `table-inbox` measure). */
   layoutRef?: Ref<HTMLDivElement>;
+  /**
+   * What the page is for (D167 items 1 and 8). `work`, the default: the grey-blue work ground with what the page holds
+   * on the frame's card or on cards of its own, as every page of Clew has it but one. `reading`: a page to read, on the
+   * cards' own colour, white in the light appearance, with no card around its text, and its content in the reading
+   * column (`READING_COLUMN`), parts a step apart; a guidance page under an entrance, and nothing else.
+   */
+  surface?: 'work' | 'reading';
 }
 
 /**
@@ -615,6 +630,7 @@ function FrameBody({
   footer,
   entry,
   layoutRef,
+  surface = 'work',
   aside,
 }: Omit<PageFrameProps, 'ask'> & {
   /** The assistant's pane, a card of its own at the end of the shell's column (D138 item 4). */
@@ -777,6 +793,9 @@ function FrameBody({
   // (`plain`) and a page whose content is cards already (`cards`) are boards with no card of the frame's; a phone keeps
   // the page as the window.
   const ground = !mobile && !board;
+  // A page for reading stands on the cards' colour with no card around its text (D167 item 8), so its content starts on
+  // the title's line, a step under it: the frame's inset only where the page's menu stands before it, and on a phone.
+  const reading = surface === 'reading';
   const header = hasHeader ? (
     <LayoutHeader
       padding={ground ? 0 : gutter}
@@ -838,6 +857,21 @@ function FrameBody({
   // the window is narrow (D136 item 9, D138 item 4; `useFactsInColumn` says the same to a page that places them).
   const factsInColumn = narrow || besidePane;
   const panelFacts = !!facts && !factsInColumn;
+  // A page for reading keeps its text in the reading column (`READING_COLUMN`), its parts a step apart, whatever it holds.
+  // The column insets itself and its region has none, so nothing in the text bleeds to the region's edges (a toolbar,
+  // a table): with no card there is no edge to bleed to.
+  const held = reading ? (
+    <VStack
+      gap={8}
+      maxWidth={READING_COLUMN}
+      {...(mobile ? { padding: gutter } : start ? { paddingInlineStart: gutter, paddingBlock: gutter } : {})}
+      paddingBlockEnd={mobile || start ? gutter : 8}
+    >
+      {children}
+    </VStack>
+  ) : (
+    children
+  );
   const column =
     facts && factsInColumn && factsAbove ? (
       <VStack gap={6}>
@@ -845,19 +879,22 @@ function FrameBody({
           {facts}
         </VStack>
         <Divider />
-        {children}
+        {held}
       </VStack>
     ) : (
-      children
+      held
     );
-  // A scrolling page ends with its signature after all content. A short page uses the remaining height
-  // above the signature. Pinned work surfaces keep their scroll and decision controls inside the layout.
+  // A page that scrolls as one ends with the footer after all its content, at the foot of the window where the page is
+  // short (D167 items 1 and 9). A board's and a phone's page that keeps its header ends its scrolling column with it. A
+  // fixed work surface on the ground has no footer (a pane of the page's own, the review's decision, a transcript,
+  // Kalender's grid, a page whose card is its one region, a page with the assistant's pane beside it): the footer would
+  // take the height the work needs, and in the card's own scroll it would be a band inside the card.
   const flowFooter = !pin && !bare && !bleed && !footer;
   const closed =
-    !flowFooter && !bare && (board || mobile) ? (
+    !flowFooter && !bare && !bleed && (board || mobile) ? (
       <VStack gap={10} minHeight="100%" justify="between">
         {column}
-        <Closing ruled />
+        <Foot inset={gutter} />
       </VStack>
     ) : (
       column
@@ -899,7 +936,7 @@ function FrameBody({
       </VStack>
     </LayoutContent>
   ) : (
-    <LayoutContent padding={gutter} isScrollable={pin} {...(label ? { label } : {})}>
+    <LayoutContent padding={reading ? 0 : gutter} isScrollable={pin} {...(label ? { label } : {})}>
       {closed}
     </LayoutContent>
   );
@@ -909,6 +946,16 @@ function FrameBody({
     </LayoutPanel>
   ) : (
     end
+  );
+  const inner = (
+    <Layout
+      {...(layoutRef ? { ref: layoutRef } : {})}
+      height={pin ? 'fill' : 'auto'}
+      start={start}
+      content={content}
+      footer={footer}
+      end={endPanel}
+    />
   );
   const layout = ground ? (
     // The header on the ground and, under it, the card with the page's own regions: an Astryx `Layout` in a `Layout`'s
@@ -922,27 +969,16 @@ function FrameBody({
           {/* One tree with and without the sticking row, which stays within the card's height under it. */}
           <VStack hAlign="stretch" height={pin ? '100%' : undefined}>
             {stuck}
-            <Card padding={0} height={pin ? '100%' : undefined}>
-              <Layout
-                {...(layoutRef ? { ref: layoutRef } : {})}
-                height={pin ? 'fill' : 'auto'}
-                start={start}
-                content={content}
-                footer={footer}
-                end={endPanel}
-              />
-            </Card>
+            {reading ? (
+              // A page for reading has no card: its regions stand on the page's own ground (D167 item 8).
+              inner
+            ) : (
+              <Card padding={0} height={pin ? '100%' : undefined}>
+                {inner}
+              </Card>
+            )}
           </VStack>
         </LayoutContent>
-      }
-      footer={
-        bare || flowFooter ? undefined : (
-          <LayoutFooter padding={0} hasDivider={false}>
-            <VStack paddingBlockStart={3}>
-              <Closing ruled={false} />
-            </VStack>
-          </LayoutFooter>
-        )
       }
     />
   ) : (
@@ -968,32 +1004,14 @@ function FrameBody({
   // (`plain`) is a board: its greeting and its cards stand on the ground itself. A page with a pane of its own (Att
   // göra's reading pane, the thing beside a conversation) stays in the same column, so its title does not move when the
   // pane opens, and so does a page with the assistant's pane beside it (D138 item 4).
-  const signature = flowFooter && (
-    <VStack paddingInline={ground ? 0 : gutter} paddingBlockEnd={mobile ? gutter : 3}>
-      <Closing ruled={!ground} />
-    </VStack>
-  );
-  if (mobile)
-    return flowFooter ? (
-      <VStack minHeight="100%" justify="between" hAlign="stretch" gap={4}>
-        {inColumn}
-        {signature}
-      </VStack>
-    ) : (
-      inColumn
-    );
-  return (
-    <HStack
-      justify="center"
-      vAlign="stretch"
-      minHeight={flowFooter ? '100%' : undefined}
-      height={pin ? '100%' : undefined}
-    >
+  const page = mobile ? (
+    inColumn
+  ) : (
+    <HStack justify="center" vAlign="stretch" height={pin ? '100%' : undefined}>
       <VStack
         hAlign="stretch"
         width="100%"
         maxWidth={SHELL_WIDTH}
-        justify={flowFooter ? 'between' : undefined}
         height={pin ? '100%' : undefined}
         padding={board ? 0 : 3}
         paddingBlockStart={board ? 0 : 6}
@@ -1030,8 +1048,18 @@ function FrameBody({
         ) : (
           inColumn
         )}
-        {signature}
       </VStack>
     </HStack>
   );
+  // The footer runs the window's width under the page, at its foot where the page is short; its content stands on the
+  // page's lines (the column's inset where the window is wide, the phone's gutter on a phone).
+  const whole = flowFooter ? (
+    <VStack minHeight="100%" justify="between" hAlign="stretch" gap={mobile ? 4 : 8}>
+      {page}
+      <Foot inset={mobile ? gutter : 8} />
+    </VStack>
+  ) : (
+    page
+  );
+  return reading ? <ReadingGround fill={pin}>{whole}</ReadingGround> : whole;
 }

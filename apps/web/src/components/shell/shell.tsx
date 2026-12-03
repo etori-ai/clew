@@ -3,14 +3,15 @@ import { useLocation, useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { SITE_NAME_DEFAULT, type SessionUser, type SiteHeaderView } from '@clew/contracts';
 import { AppShell, Button, Cog6ToothIcon, signOut, useAppearance, useMediaQuery, useToast, HStack } from '@clew/ui';
-import type { HeaderLogo } from '@clew/ui/branding';
-import { createHeaderBandTheme, logoPlate } from '@clew/ui/theme';
+import type { Branding, HeaderLogo } from '@clew/ui/branding';
+import { createFooterTheme, createHeaderBandTheme, logoPlate } from '@clew/ui/theme';
 import {
   SiteHeader,
   SiteHeaderPerson,
   selectedItem,
   useCompactSiteHeader,
   useDarkSiteHeader,
+  type SiteFooterProps,
   type SiteHeaderLogo,
   type SiteMenu,
 } from '@clew/site-header';
@@ -27,6 +28,7 @@ import type { ShellNav } from './nav';
 import { pageLocation, usePublishPageLocation } from '../../page-location';
 import { useFocusOnTheWayBack } from '../../way-back';
 import { unitsLine, unitsList } from '../../user-units';
+import { useViewAs } from '../../view-as';
 
 export { mobileQuery, shortQuery } from '../../media';
 /**
@@ -40,6 +42,26 @@ export const ownMenu = (name: string): SiteMenu => ({ version: 1, site: { name, 
  * session is known (`FirstLoad`), outside the query client.
  */
 export const SiteName = createContext<string>(SITE_NAME_DEFAULT);
+/**
+ * What the footer at the foot of every page says (D167 items 1 and 9): the columns the header's holder gives with its
+ * places (D88), the installation's name and organisation on its last line, and its theme. The shell gives it; the page
+ * frame places it (`PageFrame`). A context, as `SiteName` is, so a frame drawn before the session is known has it too.
+ */
+export type PageFoot = Pick<SiteFooterProps, 'footer' | 'site' | 'organisation' | 'theme'>;
+export const SiteFoot = createContext<PageFoot>({ site: SITE_NAME_DEFAULT });
+/**
+ * The footer for this installation and header: the holder's columns, if it gave any, and the installation's own name
+ * and organisation, which no connector gives. Built once per answer and saved appearance.
+ */
+export function usePageFoot(header: SiteHeaderView | null | undefined, branding: Branding): PageFoot {
+  const theme = useMemo(() => createFooterTheme(branding), [branding]);
+  const footer = header?.source ? header.footer : null;
+  const organisation = branding.logo?.alt;
+  return useMemo(
+    () => ({ footer, site: branding.name, ...(organisation ? { organisation } : {}), theme }),
+    [footer, branding.name, organisation, theme],
+  );
+}
 /** Start's address: the band's link home goes through the router to it (D130, D167 item 4). */
 export const START_HREF = '/';
 /** Administration in the person menu (D167 item 3): one row for every section the person may open. */
@@ -108,9 +130,10 @@ type Props = {
  * and the header's own "Meny" holds the connector's places, where it lists any. The person menu leads to Administration
  * for a person who may open any of its sections.
  *
- * The person on the band is the one way to their settings (D39, amended 2026-11-23: the appearance and the way out),
- * which open under the person, a low sheet on a touch phone, on every page alike. Nothing opens over a
- * page otherwise (D126 rule 3): an address from before that opened a work item or a view over it (a saved link, a toast
+ * The person on the band is the one way to their settings (D39, amended 2026-11-23: the appearance and the way out;
+ * "Visa som" for a person with several assignments, D167 item 6), which open under the person, a low sheet on a touch
+ * phone, on every page alike. Nothing opens over a page otherwise (D126 rule 3): an address from before that opened a
+ * work item or a view over it (a saved link, a toast
  * in an older tab) is replaced by that thing's own page, with the page it lay over as the way back (`panelRedirect`),
  * before anything is painted.
  */
@@ -119,6 +142,9 @@ export function Shell({ user, nav, banner, height = 'fill', children }: Props) {
   const compactHeader = useCompactSiteHeader();
   // D135: every unit of a person who holds more than one, the primary one first; their one unit otherwise.
   const units = unitsList(user);
+  // "Visa som" (D167 item 6): one of the person's assignments, for a person with two or more; it steers which view of
+  // an entrance opens and never what a list holds (D135).
+  const viewAs = useViewAs(user);
   const toast = useToast();
   const location = useLocation(),
     navigate = useNavigate();
@@ -141,6 +167,7 @@ export function Shell({ user, nav, banner, height = 'fill', children }: Props) {
   const here = window.location.origin + location.pathname + location.search;
   const selected = selectedItem(menu, here);
   const bandTheme = useMemo(() => createHeaderBandTheme(branding), [branding]);
+  const foot = usePageFoot(shared, branding);
   const logo = headerLogo(shared?.logo, branding.logo);
   // A system that does not answer is said where its content is missing, never at the top of the page (D116, amended
   // 2026-11-12); the first time it is seen silent in the session it is said once (4.1.3).
@@ -260,13 +287,18 @@ export function Shell({ user, nav, banner, height = 'fill', children }: Props) {
                   // The person's own page (D126 rule 1): with no rail, the band's person is the shell's way to it.
                   pageHref={personPageHref(user.id)}
                   links={nav.admin ? [ADMIN_LINK] : []}
+                  {...(viewAs.value
+                    ? { viewAs: { options: viewAs.options, value: viewAs.value, onChange: viewAs.choose } }
+                    : {})}
                 />
               </HStack>
             }
           />
         }
       >
-        <SiteName.Provider value={menu.site.name}>{children}</SiteName.Provider>
+        <SiteName.Provider value={menu.site.name}>
+          <SiteFoot.Provider value={foot}>{children}</SiteFoot.Provider>
+        </SiteName.Provider>
       </AppShell>
       {nav.overlay}
     </>

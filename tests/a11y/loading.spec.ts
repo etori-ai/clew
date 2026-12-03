@@ -112,6 +112,7 @@ test('while the session is checked the shell stands in its final shape: the band
       ],
     },
     logo: null,
+    footer: null,
     source: { id: 'intranet', label: 'Intranätet' },
   };
   await page.setViewportSize({ width: 1440, height: 900 });

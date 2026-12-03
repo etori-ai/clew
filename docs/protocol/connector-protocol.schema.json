@@ -2531,11 +2531,11 @@
               "type": "string",
               "pattern": "^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$",
               "maxLength": 80,
-              "description": "One of this manifest's read capabilities, taking no input and answering a SiteHeaderOutput: the site's name, the places in the band with their own pages, and the logo when the system has one."
+              "description": "One of this manifest's read capabilities, taking no input and answering a SiteHeaderOutput: the site's name, the places in the band with their own pages, the logo when the system has one, and the footer's columns when it has a footer (D167)."
             }
           },
           "additionalProperties": false,
-          "description": "The shared header (D88): this connector can give Clew the header it draws above every page, for the people in the connector's audience, as the content system (Sitevision, SharePoint, WordPress) lists its sections for them. Declaring it makes the connector a candidate, not the holder: only the one connector an administrator chose to give the header answers, whatever the order connectors were registered in. Clew keeps no header of its own beyond its default (the site's name and Start)."
+          "description": "The shared header (D88): this connector can give Clew the header it draws above every page, for the people in the connector's audience, as the content system (Sitevision, SharePoint, WordPress) lists its sections for them, and the footer it draws at the foot of its pages (D167). Declaring it makes the connector a candidate, not the holder: only the one connector an administrator chose to give the header answers, whatever the order connectors were registered in. Clew keeps no header of its own beyond its default (the site's name and Start), and no footer beyond its last line (the installation's name)."
         }
       },
       "additionalProperties": false,
@@ -8929,6 +8929,264 @@
       },
       "additionalProperties": false,
       "description": "What `<id>.news` returns: the news the person may read in this source, newest first or in any order; Clew orders them."
+    },
+    "SiteHeaderOutput": {
+      "type": "object",
+      "required": [
+        "site",
+        "items"
+      ],
+      "properties": {
+        "site": {
+          "type": "object",
+          "required": [
+            "name",
+            "href"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60,
+              "pattern": "^[^\\r\\n]+$"
+            },
+            "href": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "pattern": "^(/(?!/)[^\\s\\\\]*|https?://[^\\s\\\\]+)$"
+            }
+          },
+          "additionalProperties": false
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "label",
+              "href"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "pattern": "^[a-z0-9][a-z0-9-]*$"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "pattern": "^[^\\r\\n]+$"
+              },
+              "href": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500,
+                "pattern": "^(/(?!/)[^\\s\\\\]*|https?://[^\\s\\\\]+)$"
+              },
+              "children": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "label",
+                    "href"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60,
+                      "pattern": "^[a-z0-9][a-z0-9-]*$"
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60,
+                      "pattern": "^[^\\r\\n]+$"
+                    },
+                    "href": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500,
+                      "pattern": "^(/(?!/)[^\\s\\\\]*|https?://[^\\s\\\\]+)$"
+                    },
+                    "purpose": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "const": "toolbox"
+                        }
+                      ],
+                      "description": "`toolbox`: the page that lists the intranet's tools. Alla verktyg, the page of every tool, links to it at its foot as \"Fler verktyg på intranätet\", in a new tab. At most one is used: the first in the band's order."
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "maxItems": 20
+              },
+              "purpose": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "toolbox"
+                  }
+                ],
+                "description": "`toolbox`: the page that lists the intranet's tools. Alla verktyg, the page of every tool, links to it at its foot as \"Fler verktyg på intranätet\", in a new tab. At most one is used: the first in the band's order."
+              }
+            },
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 12
+        },
+        "logo": {
+          "type": "object",
+          "required": [
+            "src",
+            "alt"
+          ],
+          "properties": {
+            "src": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "pattern": "^(/(?!/)[^\\s\\\\]*|https://[^\\s\\\\]+)$"
+            },
+            "alt": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60,
+              "pattern": "^[^\\r\\n]+$"
+            }
+          },
+          "additionalProperties": false
+        },
+        "footer": {
+          "type": "object",
+          "required": [
+            "columns"
+          ],
+          "properties": {
+            "columns": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "title",
+                  "lines"
+                ],
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60,
+                    "pattern": "^[^\\r\\n]+$"
+                  },
+                  "lines": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "text"
+                      ],
+                      "properties": {
+                        "text": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120,
+                          "pattern": "^[^\\r\\n]+$"
+                        },
+                        "href": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500,
+                          "pattern": "^(/(?!/)[^\\s\\\\]*|https?://[^\\s\\\\]+)$"
+                        }
+                      },
+                      "additionalProperties": false,
+                      "description": "One line of a column: plain text, or a link when it has an address."
+                    },
+                    "minItems": 1,
+                    "maxItems": 8
+                  }
+                },
+                "additionalProperties": false,
+                "description": "One column of the footer: its heading and its lines, in the order they are drawn."
+              },
+              "minItems": 1,
+              "maxItems": 4
+            }
+          },
+          "additionalProperties": false,
+          "description": "The footer Clew draws at the foot of its pages (D167): up to four columns side by side, one under the other on a narrow window, and under them the installation's own name, which is Clew's. Without it the footer is that line alone."
+        }
+      },
+      "additionalProperties": false,
+      "description": "What a connector's header capability answers (D88): the site's name and address, the places with their own pages, the logo when the system has one, and the footer's columns when it has a footer (D167). Clew validates it and draws it on every page for the people in the connector's audience."
+    },
+    "SiteFooter": {
+      "type": "object",
+      "required": [
+        "columns"
+      ],
+      "properties": {
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "title",
+              "lines"
+            ],
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "pattern": "^[^\\r\\n]+$"
+              },
+              "lines": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "text"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120,
+                      "pattern": "^[^\\r\\n]+$"
+                    },
+                    "href": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500,
+                      "pattern": "^(/(?!/)[^\\s\\\\]*|https?://[^\\s\\\\]+)$"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "One line of a column: plain text, or a link when it has an address."
+                },
+                "minItems": 1,
+                "maxItems": 8
+              }
+            },
+            "additionalProperties": false,
+            "description": "One column of the footer: its heading and its lines, in the order they are drawn."
+          },
+          "minItems": 1,
+          "maxItems": 4
+        }
+      },
+      "additionalProperties": false,
+      "description": "The footer Clew draws at the foot of its pages (D167): up to four columns side by side, one under the other on a narrow window, and under them the installation's own name, which is Clew's. Without it the footer is that line alone."
     },
     "TalkRow": {
       "type": "object",

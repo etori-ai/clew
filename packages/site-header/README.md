@@ -58,6 +58,32 @@ import { SITE_HEADER_BREAKPOINT, SiteHeader, SiteHeaderPerson } from '@clew/site
 
 Below `SITE_HEADER_BREAKPOINT` the header keeps the site link and controls on one row. Long names shorten visually and remain available in full in the standalone menu. The web app uses `mobileNav={false}` so `SiteHeader` owns that menu. A host that provides its own AppShell drawer can use `mobileNav={{ breakpoint: SITE_HEADER_BREAKPOINT }}` and put its navigation in the shell. The compact bar then uses the shell’s menu toggle.
 
+`SiteHeaderPerson` takes a `viewAs` too (D167 item 6): the options of "Visa som" (`SiteHeaderViewAsOption`, a value, a label and a line under it), the one chosen and `onChange`. With more than one option the settings open with a radio group named "Visa som" (Astryx's `RadioList`), in the popover and in the touch phone's sheet alike; with one or none there is no group. The header keeps nothing and knows no session: the host passes the options and keeps the choice. Clew's web app passes the person's assignments, each by its unit with the role there under it, and keeps the choice in the browser (`apps/web/src/view-as.ts`).
+
+```tsx
+<SiteHeaderPerson
+  name={name}
+  onSignOut={signOut}
+  viewAs={{ options: [{ value: 'unit-a', label: 'Ekonomi', description: 'Chef' }, …], value, onChange: choose }}
+/>
+```
+
+## The footer (`SiteFooter`)
+
+The foot of every page (D167 items 1 and 9) comes from the same place as the band's places: the header's holder may
+answer a `footer` with its `SiteHeaderOutput`, one to four columns of a title and up to eight lines, a line with an
+`href` a link. `SiteFooter` draws them with Astryx's `Section`, `Grid`, `List`, `Heading`, `Link` and `Text` in the
+theme `createFooterTheme` makes from the band's (`@clew/ui/theme`), then one last line with the installation's name
+and the organisation, which is all it draws without columns.
+
+```tsx
+<SiteFooter footer={header.footer} site={branding.name} organisation={logo?.alt} theme={createFooterTheme(branding)} />
+```
+
+It is a `<footer>` (`contentinfo`) by default, for a page whose document scrolls. A host whose content scrolls inside
+its `main`, as Clew's `AppShell` does, passes `landmark="region"`, and the footer is a region named "Sidfot": a
+`contentinfo` inside `main` is not a landmark of the page's top level.
+
 ## Sources: Sitevision, WordPress, or your own
 
 The header only knows its menu JSON. A content system is a source in `src/sources/`: an adapter that reads the

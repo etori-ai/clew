@@ -11,6 +11,8 @@ import {
   isDarkHeaderBand,
   resolveBandTokens,
   resolveClewTokens,
+  resolveFooterTokens,
+  resolveReadingTokens,
 } from '../../packages/ui/src/theme';
 
 const custom: Branding = {
@@ -375,6 +377,50 @@ describe('the appearance the browser draws (D98)', () => {
             where,
           ).toBeGreaterThanOrEqual(3);
       }
+  });
+
+  test('the footer is the band in the light appearance and darker than the page in the dark one, its words, links and focus read on it in every example theme (D167 items 1 and 9)', () => {
+    const luminance = (hex: string) => contrastRatio(hex, '#000000');
+    for (const branding of examples()) {
+      const name = branding.theme?.name ?? 'Neutral';
+      const [light, band] = [resolveFooterTokens(branding, 'light'), resolveBandTokens(branding, 'light')];
+      for (const token of ['--color-background-surface', '--color-text-primary', '--color-text-accent'])
+        expect(light[token], `${token} in ${name}`).toBe(band[token]);
+      const [dark, page] = [resolveFooterTokens(branding, 'dark'), resolveClewTokens(branding, 'dark')];
+      const ground = dark['--color-background-surface']!;
+      // Darker than the page, unless the page is black already: then as dark, with the line over it.
+      const body = page['--color-background-body']!;
+      if (luminance(body) > 1) expect(luminance(ground), `the dark footer in ${name}`).toBeLessThan(luminance(body));
+      else expect(ground.toLowerCase()).toBe(body.toLowerCase());
+      for (const mode of ['light', 'dark'] as const) {
+        const tokens = resolveFooterTokens(branding, mode);
+        const on = tokens['--color-background-surface']!;
+        for (const token of ['--color-text-primary', '--color-text-secondary', '--color-text-accent'])
+          expect(
+            contrastRatio(tokens[token]!, on),
+            `${token} on the footer in ${name}, ${mode}`,
+          ).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(tokens['--focus-outline-color']!, on), `focus in ${name}, ${mode}`).toBeGreaterThanOrEqual(
+          3,
+        );
+      }
+    }
+  });
+
+  test('a page for reading stands on the cards’ colour, which the theme file holds every word and mark to (D167 item 8)', () => {
+    for (const branding of examples())
+      for (const mode of ['light', 'dark'] as const) {
+        const [reading, page] = [resolveReadingTokens(branding, mode), resolveClewTokens(branding, mode)];
+        expect(reading['--color-background-surface']).toBe(page['--color-background-card']);
+        for (const token of ['--color-text-primary', '--color-text-secondary', '--color-text-accent'])
+          expect(
+            contrastRatio(reading[token]!, reading['--color-background-surface']!),
+            `${token} in ${branding.theme?.name ?? 'Neutral'}, ${mode}`,
+          ).toBeGreaterThanOrEqual(4.5);
+      }
+    expect(resolveReadingTokens(NEUTRAL_BRANDING, 'light')['--color-background-surface']?.toLowerCase()).toMatch(
+      /^#fff(fff)?$/,
+    );
   });
 
   test('a status badge is a tint with its own words, readable in every example theme and both appearances (D130)', () => {

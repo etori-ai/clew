@@ -40,6 +40,26 @@ const fromConnector = (): SiteHeaderView => ({
     ],
   },
   logo: { src: 'https://intranat.example.se/logo.svg', alt: 'Exempelkommunen' },
+  // The footer's columns (D167), as the header's holder answers them beside its places.
+  footer: {
+    columns: [
+      {
+        title: 'Kontakt',
+        lines: [{ text: 'Kontaktcenter, vardagar 8–17' }, { text: 'IT-servicedesk', href: '/intranat/it' }],
+      },
+      {
+        title: 'Besök',
+        lines: [{ text: 'Kommunhuset, entréplan' }, { text: 'Hitta hit', href: 'https://intranat.example.se/hitta' }],
+      },
+      {
+        title: 'Om intranätet',
+        lines: [
+          { text: 'Om webbplatsen', href: 'https://intranat.example.se/om' },
+          { text: 'Redaktionen svarar inom två dagar' },
+        ],
+      },
+    ],
+  },
   source: { id: 'intranet', label: 'Intranätet' },
 });
 

@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import {
   SITE,
   announcements,
@@ -22,6 +22,7 @@ import {
   OTHER_TITLE,
   PAGE_PATH,
   PAGE_TITLE,
+  UPDATED,
   guidancePage,
 } from './entrance-pages';
 
@@ -38,6 +39,27 @@ const main = (page: Page) => page.getByRole('main');
 const title = (page: Page) => page.getByRole('heading', { level: 1, name: PAGE_TITLE });
 const menuNav = (page: Page) => page.getByRole('navigation', { name: 'På den här sidan' });
 const given = (api: MockApi) => (api.entrances = new GuidanceMock());
+/** The row under the text (D167 item 8): "Senast uppdaterad", then the page's toolbar. */
+const tools = (page: Page) => main(page).getByRole('toolbar', { name: 'Sidans verktyg' });
+/** The colour the element stands on: its own, or the nearest ancestor's that paints one. */
+const painted = (target: Locator) =>
+  target.evaluate(element => {
+    for (let node: Element | null = element; node; node = node.parentElement) {
+      const colour = getComputedStyle(node).backgroundColor;
+      if (colour !== 'rgba(0, 0, 0, 0)') return colour;
+    }
+    return 'none';
+  });
+/** The text's ancestors inside `main` that draw an edge or a shadow: a card around it would. */
+const framed = (target: Locator) =>
+  target.evaluate(element => {
+    const edges: string[] = [];
+    for (let node = element.parentElement; node && node.getAttribute('role') !== 'main'; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.boxShadow !== 'none' || style.borderTopLeftRadius !== '0px') edges.push(node.className);
+    }
+    return edges;
+  });
 /** The portrait route, as the server answers a person's published photo. */
 const portrait = (page: Page) =>
   page.route('**/api/people/*/photo', route =>
@@ -87,6 +109,10 @@ test.describe('a guidance page', () => {
       'h3 Behöver du starta en rehabiliteringsutredning?',
       'h3 Testa dig själv',
       'h2 Det du behöver i systemen',
+      // The cards that lead somewhere, each named by a heading (the one service card, D167 item 7).
+      'h3 Telefonbok',
+      `h3 ${ORDER.title}`,
+      `h3 ${OTHER_TITLE}`,
       'h2 Behöver du stöd?',
     ]);
     // A part is a named region.
@@ -110,7 +136,6 @@ test.describe('a guidance page', () => {
     await expect(main(page).getByRole('link', { name: 'Telefonbok', exact: true })).toBeVisible();
     await expect(main(page).getByRole('button', { name: ORDER.title, exact: true })).toBeVisible();
     await expect(main(page).getByRole('link', { name: OTHER_TITLE, exact: true })).toBeVisible();
-    await expect(main(page).getByText('Vägledning', { exact: true })).toBeVisible();
     await expect(main(page).getByRole('link', { name: CONTACT.name })).toBeVisible();
     await expect(main(page).locator(`img[src="/api/people/${CONTACT.id}/photo"]`)).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(wide.width);
@@ -183,6 +208,77 @@ test.describe('a guidance page', () => {
     await main(page).getByText('Din närmaste chef, om ett ärende blir svårt.').scrollIntoViewIfNeeded();
     await expect(title(page)).not.toBeInViewport();
     await expect(menuNav(page)).not.toBeInViewport();
+  });
+
+  test('a page for reading: on the cards’ colour from the band to the footer, no card around its text, the text in the reading column; no axe violations in either appearance (D167 item 8)', async ({
+    page,
+    api,
+  }) => {
+    given(api);
+    await open(page, PAGE_PATH);
+    const text = main(page).getByText('Från första sjukdagen till återgång i arbete, med vad du ska göra när.');
+    const lead = main(page).getByRole('heading', { level: 2, name: LEAD_HEADING });
+    for (const appearance of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: appearance });
+      // The ground the title, the menu and the text stand on is one, the cards' own: white in the light appearance.
+      if (appearance === 'light') await expect.poll(() => painted(lead)).toBe('rgb(255, 255, 255)');
+      else await expect.poll(() => painted(lead)).not.toBe('rgb(255, 255, 255)');
+      const ground = await painted(lead);
+      expect(await painted(title(page))).toBe(ground);
+      expect(await painted(menuNav(page))).toBe(ground);
+      // ...and in the light appearance it is not the work ground other pages stand on. (Astryx Neutral's dark cards are
+      // the page's own colour, so there the two are one.)
+      if (appearance === 'light')
+        expect(ground).not.toBe(await main(page).evaluate(root => getComputedStyle(root).backgroundColor));
+      expect(await framed(lead)).toEqual([]);
+      await expectNoAxeViolations(page);
+    }
+    // The reading column: the frame holds the text to its measure.
+    const column = await lead.evaluate(element => {
+      for (let node = element.parentElement; node; node = node.parentElement)
+        if (getComputedStyle(node).maxWidth === '860px') return node.getBoundingClientRect().width;
+      return null;
+    });
+    expect(column).not.toBeNull();
+    expect(column!).toBeLessThanOrEqual(860);
+    await expect(text).toBeVisible();
+  });
+
+  test('under its text: when it was last changed, and Dela and Skriv ut in a toolbar reached by keyboard; Dela copies the address and says so, Skriv ut prints (D167 item 8)', async ({
+    page,
+    api,
+    context,
+  }) => {
+    given(api);
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.addInitScript(() => {
+      (window as unknown as { printed: number }).printed = 0;
+      window.print = () => void ((window as unknown as { printed: number }).printed += 1);
+    });
+    await open(page, PAGE_PATH);
+    await expect(main(page).getByText(UPDATED, { exact: true })).toBeVisible();
+    await expect(tools(page).getByRole('button')).toHaveText(['Dela', 'Skriv ut']);
+    // The row stands under the text: after the last block, with nothing of the page under it.
+    const [contact, row] = [
+      (await main(page).getByRole('button', { name: 'Visa kontaktuppgifter' }).boundingBox())!,
+      (await tools(page).boundingBox())!,
+    ];
+    expect(row.y).toBeGreaterThan(contact.y + contact.height);
+    // One tab stop for the toolbar after the page's last control, the arrows between its buttons.
+    const share = tools(page).getByRole('button', { name: 'Dela' });
+    const print = tools(page).getByRole('button', { name: 'Skriv ut' });
+    await main(page).getByRole('button', { name: 'Visa kontaktuppgifter' }).focus();
+    await tabTo(page, share, 3);
+    await page.keyboard.press('ArrowRight');
+    await expect(print).toBeFocused();
+    await page.keyboard.press('Enter');
+    expect(await page.evaluate(() => (window as unknown as { printed: number }).printed)).toBe(1);
+    await page.keyboard.press('ArrowLeft');
+    await expect(share).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => announcements(page)).toContainEqual('Länken är kopierad');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(page.url());
+    await expectNoAxeViolations(page);
   });
 
   test('the text’s Markdown is held to the rule: no picture, raw HTML as text, a link that is not allowed as its words', async ({
@@ -580,7 +676,7 @@ test.describe('a guidance page on the entrance', () => {
     await open(page, FROM_VIEW);
     const card = main(page).getByRole('link', { name: PAGE_TITLE, exact: true });
     await expect(card).toHaveAttribute('href', OPENED);
-    await expect(main(page).getByText('Vägledning', { exact: true })).toBeVisible();
+    await expect(main(page).getByRole('heading', { level: 3, name: PAGE_TITLE, exact: true })).toBeVisible();
     await expect(main(page).getByText('Från första sjukdagen till återgång i arbete.')).toBeVisible();
     await card.focus();
     await page.keyboard.press('Enter');
@@ -625,6 +721,14 @@ test.describe('a guidance page on a narrow screen', () => {
     await open(page, PAGE_PATH);
     await main(page).getByRole('button', { name: 'Visa kontaktuppgifter' }).click();
     await main(page).getByRole('radio', { name: 'Längre än två veckor' }).check();
+    // The row under the text wraps: the toolbar under the date, both whole in the window (D167 item 8).
+    await tools(page).scrollIntoViewIfNeeded();
+    const [date, row] = [
+      (await main(page).getByText(UPDATED, { exact: true }).boundingBox())!,
+      (await tools(page).boundingBox())!,
+    ];
+    expect(row.y).toBeGreaterThanOrEqual(date.y + date.height);
+    expect(row.x + row.width).toBeLessThanOrEqual(narrow.width);
     expect(await reflowProblems(page)).toEqual([]);
     await expectNoAxeViolations(page);
   });

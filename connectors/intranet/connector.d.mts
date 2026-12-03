@@ -17,6 +17,7 @@ export interface SiteHeaderAnswer {
     children?: Array<{ id: string; label: string; href: string }>;
   }>;
   logo?: { src: string; alt: string };
+  footer?: { columns: Array<{ title: string; lines: Array<{ text: string; href?: string }> }> };
 }
 export type MenuFile = SiteHeaderAnswer & { items: Array<SiteHeaderAnswer['items'][number] & { roles?: string[] }> };
 export declare function loadMenu(path?: string | URL): MenuFile;

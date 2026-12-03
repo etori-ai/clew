@@ -21,6 +21,7 @@ import { ContentSkeleton } from '../components/shell/loading';
 import { pageSubject, withPageThing } from '../components/conversation/page-conversation';
 import { PageEntries } from '../components/entrances/page-entries';
 import { PageMenuButton, PageMenuPanel } from '../components/entrances/page-menu';
+import { ReaderRow } from '../components/entrances/reader-row';
 
 /** The page's heading when it cannot be read, in the browser's tab too. */
 const FAILED_TITLE = 'Sidan kunde inte läsas';
@@ -32,8 +33,10 @@ const MISSING_TITLE = 'Sidan finns inte';
  * (`from`), or the entrance's other page it was opened from; the title and its line; the door "Fråga om sidan" about the
  * page, as on every page with a subject; the page's own menu of its parts, Astryx's `Outline` in a panel before the column that marks the part in
  * view (board 12b), and on a phone a button under the title that opens the list (board 29); then the page's parts and
- * blocks (`PageEntries`). The page is a read and scrolls as one under the shell's header (D130 item 8 as amended
- * 2026-11-21), its title and its menu with it: no header is pinned to leave a small window for the text.
+ * blocks (`PageEntries`), and under them when the page last changed, "Dela" and "Skriv ut" (`ReaderRow`). The page is a
+ * read and scrolls as one under the shell's header (D130 item 8 as amended 2026-11-21), its title and its menu with it:
+ * no header is pinned to leave a small window for the text. It is the one page for reading (D167 item 8): it stands on
+ * the cards' colour with no card around its text, in the reading column (`PageFrame`'s `surface`).
  *
  * The page draws once, when its one read is in, and stays put (the product owner, 2026-12-02): a later answer (a change
  * notice, the read again) is used when the page is next opened. A checklist's tick, a chooser's choice and a question's
@@ -142,6 +145,7 @@ function Guidance({ reading }: { reading: EntrancePageReading }) {
         // A read scrolls as one page under the shell's header, its title and its menu with it (D130 item 8 as amended
         // 2026-11-21): the column keeps the window's height.
         read
+        surface="reading"
         below={mobile && parted ? <PageMenuButton entries={reading.blocks} /> : undefined}
         start={mobile || !parted ? undefined : <PageMenuPanel entries={reading.blocks} />}
       >
@@ -154,6 +158,7 @@ function Guidance({ reading }: { reading: EntrancePageReading }) {
           actionRefusals={actions.refusals}
           personHref={id => personPageFrom(pathname, search, id)}
         />
+        <ReaderRow href={new URL(address, window.location.origin).href} publishedAt={reading.publishedAt} />
       </PageFrame>
       {actions.dialog}
     </>

@@ -5,7 +5,7 @@ import { AppShell, HStack, Skeleton, VStack, VisuallyHidden } from '@clew/ui';
 import { createHeaderBandTheme } from '@clew/ui/theme';
 import { SiteHeader, selectedItem, useCompactSiteHeader } from '@clew/site-header';
 import { useBranding } from '../../branding';
-import { SHELL_WIDTH, START_HREF, SiteName, headerLogo, ownMenu } from './shell';
+import { SHELL_WIDTH, START_HREF, SiteFoot, SiteName, headerLogo, ownMenu, usePageFoot } from './shell';
 import { FIELD_WIDTH } from './search';
 import { ContentSkeleton, HemSkeleton, TitleSkeleton, UnitsSkeleton } from './loading';
 import { PageFrame } from './page-frame';
@@ -28,6 +28,8 @@ export function FirstLoad({ header }: { header: SiteHeaderView | null }) {
   const menu = shared ? shared.menu : ownMenu(branding.name);
   const here = window.location.origin + location.pathname + location.search;
   const compact = useCompactSiteHeader();
+  // The footer as the shell will draw it (D167): the header is public, so its columns are known before the session.
+  const foot = usePageFoot(shared, branding);
   // In the one page frame every page has (D126), so nothing moves when the page takes the placeholders' place.
   const page =
     location.pathname === '/' ? (
@@ -72,7 +74,9 @@ export function FirstLoad({ header }: { header: SiteHeaderView | null }) {
       }
     >
       <VisuallyHidden role="status">Hämtar sidan …</VisuallyHidden>
-      <SiteName.Provider value={menu.site.name}>{page}</SiteName.Provider>
+      <SiteName.Provider value={menu.site.name}>
+        <SiteFoot.Provider value={foot}>{page}</SiteFoot.Provider>
+      </SiteName.Provider>
     </AppShell>
   );
 }

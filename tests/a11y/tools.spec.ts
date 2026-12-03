@@ -362,7 +362,7 @@ test.describe('Alla verktyg', () => {
     await expect(catalogue(page).getByText('3 verktyg', { exact: true })).toBeVisible();
     // A section per system, Clew's own (the calendar, with no ordinal) before the systems in their registered order.
     const sections = catalogue(page).getByRole('region');
-    await expect(sections).toHaveCount(2);
+    await expect(sections).toHaveCount(3);
     await expect(sections.nth(0).getByRole('heading', { level: 2 })).toHaveText('Kalendern');
     await expect(sections.nth(1).getByRole('heading', { level: 2 })).toHaveText('Telefonboken');
     const phonebook = page.getByRole('region', { name: 'Telefonboken' });

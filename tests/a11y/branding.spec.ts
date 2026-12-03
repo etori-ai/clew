@@ -27,6 +27,7 @@ const intranetHeader = (): SiteHeaderView => ({
     ],
   },
   logo: null,
+  footer: null,
   source: { id: 'intranet', label: 'Intranätet' },
 });
 

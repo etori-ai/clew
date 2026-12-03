@@ -49,7 +49,7 @@ import {
   withoutSubject,
   type EntitySubjectKind,
 } from '../conversation-about';
-import { mobileQuery, shortQuery } from '../components/shell/shell';
+import { mobileQuery, shortQuery, SHELL_WIDTH } from '../components/shell/shell';
 import { placeOfRead } from '../components/shell/nav';
 import { Composer } from '../components/conversation/composer';
 import { Transcript } from '../components/conversation/conversation';
@@ -61,7 +61,7 @@ import { cardBody } from '../components/work/card-panel';
 import { PanelBody, answersWithRowsOf } from '../components/views/panel';
 import { useView } from '../components/views/view-read';
 import { BriefSkeleton } from '../components/work/brief';
-import { PageFrame, type EntryStyle } from '../components/shell/page-frame';
+import { PageFrame, scrollerOf, type EntryStyle } from '../components/shell/page-frame';
 import { recordThing } from '../components/conversation/page-conversation';
 import { EntityPane } from './entity-pane';
 
@@ -151,6 +151,9 @@ export interface About {
   /** The pane beside the transcript, and its landmark's name; absent for what has no pane. */
   pane?: { label: string; body: ReactNode; scrolls: boolean };
 }
+
+/** What Astryx's ChatLayout insets its dock by on both sides together (`--spacing-3` a side). */
+const DOCK_INSET = 24;
 
 /**
  * The conversation's page (D126 rules 2 and 5, the `ai-chat` template, boards Samtal, SamtalVerktyg, SamtalEneoFraga and
@@ -335,6 +338,29 @@ export function ConversationPage({ entry, onChange }: { entry: EntryStyle; onCha
   // The conversation in the page frame every page has (D126, the product owner 2026-11-14): the title on Hem's line,
   // the transcript and its box in the column under it, and the thing it is about in the end panel inside the same frame.
   // On a short screen (1.4.10) nothing is docked and the page scrolls as one.
+  // With nothing beside the transcript the page scrolls as one (product owner, 2026-12-03): the header's rows, the trail
+  // and the title scroll away with the conversation, which a pinned header left a third of the window, and the box stays
+  // docked at the window's foot. ChatLayout then scrolls the shell's column (`scrollRef`), not itself. With a pane
+  // beside the transcript the header stays, since the pane is as high as the window and has its own scroll.
+  const asOne = !aside && !(beside && about.pane);
+  const scroller = useRef<HTMLElement | null>(null);
+  const column = useCallback((element: HTMLElement | null) => {
+    scroller.current = scrollerOf(element);
+  }, []);
+  // Astryx docks the box of a ChatLayout that scrolls something else against the window, as wide as the window less the
+  // dock's own inset (12 px a side). The box is given the shell's column, less that inset, and then the column's and the
+  // card's insets with the stacks the page frame centres the column with, so it stands where it stands in a pinned
+  // transcript: a step inside the transcript's lines (Astryx gap: the dock of an external scroller has no width of
+  // its own; D130).
+  const docked = (
+    <HStack justify="center">
+      <VStack hAlign="stretch" width="100%" maxWidth={SHELL_WIDTH - DOCK_INSET} paddingInline={8}>
+        <VStack hAlign="stretch" paddingInline={6}>
+          {composer}
+        </VStack>
+      </VStack>
+    </HStack>
+  );
   if (short)
     return (
       <PageFrame
@@ -364,6 +390,7 @@ export function ConversationPage({ entry, onChange }: { entry: EntryStyle; onCha
       actions={assistants}
       label="Samtalet"
       bare
+      {...(asOne ? { pinned: false } : {})}
       end={
         beside && (aside || about.pane) ? (
           <>
@@ -404,7 +431,15 @@ export function ConversationPage({ entry, onChange }: { entry: EntryStyle; onCha
       {/* As the `ai-chat` template holds it: the chat column is the content's full height, and ChatLayout owns the
             scroll, so the box stays docked inside the window. */}
       {/* Where nothing fits beside the transcript, the assistant's exchange takes the column until it is closed. */}
-      <VStack height="100%">{!beside && aside ? aside : <ChatLayout composer={composer}>{body}</ChatLayout>}</VStack>
+      <VStack ref={column} height="100%">
+        {!beside && aside ? (
+          aside
+        ) : (
+          <ChatLayout composer={asOne && !mobile ? docked : composer} {...(asOne ? { scrollRef: scroller } : {})}>
+            {body}
+          </ChatLayout>
+        )}
+      </VStack>
     </PageFrame>
   );
 }

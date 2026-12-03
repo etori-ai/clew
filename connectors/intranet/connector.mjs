@@ -1,7 +1,7 @@
 // The intranet connector (D88): the one connector of the development stack that gives Clew its shared header. It stands
 // in for the content system an installation lists its sections from (Sitevision, SharePoint, WordPress): the header
-// capability answers the site's name, the places in the band with their own pages, and the logo, as data, from the
-// menu file beside it. Clew draws the header; the connector never sends markup. No dependencies beyond Node. Keep the
+// capability answers the site's name, the places in the band with their own pages, the logo and the footer's columns
+// (D167), as data, from the menu file beside it. Clew draws the header; the connector never sends markup. No dependencies beyond Node. Keep the
 // companion verification.mjs and menu.json when copying.
 import { readFileSync } from 'node:fs';
 import { createVerifier } from './verification.mjs';
@@ -14,6 +14,26 @@ const link = {
   required: ['id', 'label', 'href'],
 };
 const place = { ...link, properties: { ...link.properties, children: { type: 'array', items: link } } };
+// The footer's columns (D167): a heading and its lines, each plain text or a link.
+const footerLine = {
+  type: 'object',
+  properties: { text: { type: 'string' }, href: { type: 'string' } },
+  required: ['text'],
+};
+const footer = {
+  type: 'object',
+  properties: {
+    columns: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { title: { type: 'string' }, lines: { type: 'array', items: footerLine } },
+        required: ['title', 'lines'],
+      },
+    },
+  },
+  required: ['columns'],
+};
 
 export const manifest = {
   protocol: 1,
@@ -27,7 +47,7 @@ export const manifest = {
       kind: 'read',
       title: 'Sidhuvudets platser',
       description:
-        'Intranätets sektioner med sina sidor, som Clew ritar i sidhuvudet på varje sida efter sin egen Start.',
+        'Intranätets sektioner med sina sidor, som Clew ritar i sidhuvudet på varje sida efter sin egen Start, och sidfotens kolumner.',
       input: Empty,
       output: {
         type: 'object',
@@ -43,6 +63,7 @@ export const manifest = {
             properties: { src: { type: 'string' }, alt: { type: 'string' } },
             required: ['src', 'alt'],
           },
+          footer,
         },
         required: ['site', 'items'],
       },
@@ -56,9 +77,10 @@ export const manifest = {
 
 /**
  * The menu the connector answers comes from a file, not from code (D88): `menu.json` beside this module, or the file
- * INTRANET_MENU_FILE names. Its shape is the protocol's SiteHeaderOutput (site, items with children, optional logo),
- * with one addition the connector resolves before answering: a place or a page with `roles` is listed to those roles
- * only, as a content system lists a visitor what they may read (D87 item 6). The shipped file is the stand-in's tree
+ * INTRANET_MENU_FILE names. Its shape is the protocol's SiteHeaderOutput (site, items with children, optional logo,
+ * optional footer), with one addition the connector resolves before answering: a place or a page with `roles` is listed
+ * to those roles only, as a content system lists a visitor what they may read (D87 item 6). The footer is the same for
+ * everyone the menu lists anything for. The shipped file is the stand-in's tree
  * (`packages/site-header/fixtures/sitevision-tree.json`), so the header reads the same on Clew's pages and on the
  * intranet's. Read once at start; restart the service after editing the file.
  */
@@ -76,6 +98,7 @@ export function headerFor(actor, menu = loadMenu()) {
   return {
     site: menu.site,
     ...(menu.logo ? { logo: menu.logo } : {}),
+    ...(menu.footer ? { footer: menu.footer } : {}),
     items: menu.items
       .filter(allowed)
       .map(item => ({
