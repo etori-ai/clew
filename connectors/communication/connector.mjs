@@ -226,9 +226,19 @@ export function createConnector({
     const token = (request.headers.get('authorization') ?? '').replace(/^Bearer /, '');
     const actor = await verify(token, request.headers.get('x-clew-connector-key'), request);
     if (!actor) return fail('denied', 'Ogiltigt behörighetsbevis.', 401);
-    // No tool here takes a file (D166 item 11), so the route for one is not served: it is answered as any route that
-    // does not exist, before its body is read.
-    if (url.pathname === '/clew/tools/files') return fail('not-found', 'Okänd adress.', 404);
+    // A file for a tool's run (D166 item 11): the body is its bytes, and what it is comes from the verified
+    // assertion's `file` claim alone, which the verifier hands back with the actor on this route.
+    if (url.pathname === '/clew/tools/files')
+      try {
+        return json(tools.file(personOf(actor), actor.file, new Uint8Array(await request.arrayBuffer())));
+      } catch (error) {
+        if (error instanceof ToolError)
+          return json(
+            { error: { code: error.code, message: error.message, ...(error.fields ? { fields: error.fields } : {}) } },
+            error.status,
+          );
+        throw error;
+      }
     let body;
     try {
       body = await request.json();

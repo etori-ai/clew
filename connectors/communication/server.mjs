@@ -26,8 +26,9 @@ const connector = createConnector({
   fresh: env.FIXTURE_RESEED === 'true',
 });
 // A body is bounded at 4 MiB, the protocol's bound (D166 item 11): a tool's form alone may hold 20 000 characters of
-// text in a field.
+// text in a field. A file's body is the file, at most 25 MiB, as every document (D166 items 10 and 11).
 const MAX_BODY = 4 * 1024 * 1024;
+const MAX_FILE = 25 * 1024 * 1024;
 // A tool run that is not kept is erased 15 minutes after it ended even when nobody asks about it again (D166 item 9).
 setInterval(() => connector.sweep(), 60_000).unref();
 const server = createServer(async (req, res) => {
@@ -36,7 +37,7 @@ const server = createServer(async (req, res) => {
     let length = 0;
     for await (const chunk of req) {
       length += chunk.length;
-      if (length > MAX_BODY) {
+      if (length > (req.url === '/clew/tools/files' ? MAX_FILE : MAX_BODY)) {
         res.writeHead(413);
         res.end();
         return;

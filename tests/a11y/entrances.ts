@@ -318,6 +318,13 @@ export class EntranceMock {
   tools: EntranceReadTool[] = [];
   /** The tools' read answers 503, as the route does when their sources cannot be asked. */
   toolsFail = false;
+  /** The tools' read waits until the test lets it go (`holdTools`); one never let go never answers. */
+  private toolsHeld?: Promise<void>;
+  holdTools(): () => void {
+    let release = () => {};
+    this.toolsHeld = new Promise(resolve => (release = resolve));
+    return () => release();
+  }
   /** A figure's read waits until the test lets it go (`holdFigure`), by the figure's key; one never let go never ends. */
   private figuresHeld = new Map<string, Promise<void>>();
   /** The actions that stand by themselves which the reader may start (`GET /api/actions`). */
@@ -379,10 +386,12 @@ export class EntranceMock {
         if (this.assistantsFail) return json({ error: 'Assistenterna kunde inte hämtas.' }, 503);
         return json({ assistants: this.assistants } satisfies EntranceAssistants);
       }
-      if (part === 'tools' && key === undefined)
+      if (part === 'tools' && key === undefined) {
+        await this.toolsHeld;
         return this.toolsFail
           ? json({ error: 'Verktygen kunde inte hämtas.' }, 503)
           : json({ tools: this.tools } satisfies EntranceTools);
+      }
       if (part === 'figures' && key !== undefined) {
         const placed = reading.views.some(v =>
           v.sections.some(s => s.items.some(i => i.kind === 'figure' && i.key === key)),

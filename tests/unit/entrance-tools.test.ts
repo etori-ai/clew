@@ -452,4 +452,30 @@ describe('what a changed manifest breaks', () => {
     ]);
     expect(brokenPlacements([{ slug: 'k', draft: document([utskick]), published: null }], 'hr', losses)).toEqual([]);
   });
+
+  test('a manifest that keeps its tools and stops serving documents may break every placed tool of it, and says so', () => {
+    const approved = parseManifest(manifest, 'communication');
+    const { documents: _documents, ...rest } = approved as ConnectorManifest & { documents?: boolean };
+    const losses = manifestLosses(approved, rest as ConnectorManifest);
+    expect(losses).toEqual([{ kind: 'tool', reason: 'no-documents' }]);
+    expect(manifestLosses(approved, { ...approved, documents: false } as ConnectorManifest)).toEqual(losses);
+    expect(
+      brokenPlacements(
+        [{ slug: 'kommunikation', draft: document([utskick]), published: null }],
+        'communication',
+        losses,
+      ),
+    ).toEqual([
+      {
+        entrance: { slug: 'kommunikation', name: 'Kommunikation' },
+        placed: ['draft'],
+        kind: 'tool',
+        ref: 'tool:communication:mailing',
+        reason: 'no-documents',
+      },
+    ]);
+    // Without its tools as well, the tools are removed, said once.
+    const { tools: _tools, ...bare } = rest as ConnectorManifest & { tools?: unknown };
+    expect(manifestLosses(approved, bare as ConnectorManifest)).toEqual([{ kind: 'tool', reason: 'removed' }]);
+  });
 });

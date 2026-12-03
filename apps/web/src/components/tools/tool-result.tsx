@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { useQueries } from '@tanstack/react-query';
 import type { DocumentBundle } from '@clew/contracts';
 import { isToolDocuments, type ToolAnswer, type ToolResult } from '@clew/contracts/tools';
 import {
@@ -13,12 +13,13 @@ import {
   Text,
   UntrustedMarkdown,
   VStack,
+  useAnnounce,
 } from '@clew/ui';
 import { ApiError } from '../../api';
 import { toolDocumentQuery } from '../../queries';
 import { errorMessage } from '../../query-policy';
 import { saveFile } from '../../save-file';
-import { markdownHeadingStart, valueOutput, valueView } from '../../tool-run';
+import { documentFileName, markdownHeadingStart, valueOutput, valueView } from '../../tool-run';
 import { DeclaredView } from '../views/view';
 
 /** The tool whose result is drawn: its connector, its key in the source, the system's name, and the run. */
@@ -48,8 +49,8 @@ export function ToolResultBody({
   answer: ToolAnswer;
   result: ToolResult;
   tool: ToolOfResult;
-  /** From which width of the column a table is drawn as one; narrower, its rows are a list. */
-  tableQuery: string;
+  /** From which width of the column a table is drawn as one (the view's own line where it is not given). */
+  tableQuery?: string | undefined;
 }) {
   if (isToolDocuments(result)) return <ToolDocuments bundle={result} tool={tool} />;
   if ('text' in result)
@@ -64,7 +65,7 @@ export function ToolResultBody({
       view={valueView(answer, tool)}
       output={valueOutput(result.value)}
       headingLevel={3}
-      tableQuery={tableQuery}
+      {...(tableQuery ? { tableQuery } : {})}
       // A detail is its facts alone: the result's heading already names it. A table's head is the tool's name with its
       // system and its count, as a read's under an answer (`EmbedHeader`), not an area's mark: a tool is no area's.
       {...(answer.view === 'detail' ? { part: 'facts' as const } : { heading: name })}
@@ -77,25 +78,38 @@ const kilobytes = (bytes: number) => `${(bytes / 1024).toLocaleString('sv-SE', {
 
 /**
  * A run's documents (D166 item 10) in Clew's own reader (`DocumentSurface`, D79): a choice among them where there are
- * several, the chosen one's bytes read once and held while it is on the page (`toolDocumentQuery`), and "Hämta" that
- * saves those bytes, so what is saved is what is read and nothing is asked of the source again. A run its source has
- * erased since (it is not kept, and its 15 minutes have passed) answers 404: the reader says that the result is erased,
+ * several, and "Hämta" that saves the chosen one. Every document's bytes are read when the result arrives and held while
+ * it is on the page (`toolDocumentQuery`, within the profile's bounds: at most 20 of at most 25 MiB), since a run that is
+ * not kept is erased 15 minutes from `done`: a document chosen later is never one the source has erased meanwhile, and
+ * what is saved is what was read. The name it is saved under is the source's made safe (`documentFileName`). A run its
+ * source has erased before its bytes were read answers 404: the reader says, and says aloud, that the result is erased,
  * a fact and not an error.
  */
 function ToolDocuments({ bundle, tool }: { bundle: DocumentBundle; tool: ToolOfResult }) {
+  const announce = useAnnounce();
   const [selected, setSelected] = useState(bundle.documents[0]!.id);
-  const document = bundle.documents.find(d => d.id === selected) ?? bundle.documents[0]!;
-  const content = useQuery(
-    toolDocumentQuery({
-      connector: tool.connector,
-      tool: tool.ref,
-      run: tool.run,
-      document: document.id,
-      revision: bundle.revision,
-      documentRevision: document.revision,
-    }),
+  const index = Math.max(
+    0,
+    bundle.documents.findIndex(d => d.id === selected),
   );
+  const document = bundle.documents[index]!;
+  const contents = useQueries({
+    queries: bundle.documents.map(d =>
+      toolDocumentQuery({
+        connector: tool.connector,
+        tool: tool.ref,
+        run: tool.run,
+        document: d.id,
+        revision: bundle.revision,
+        documentRevision: d.revision,
+      }),
+    ),
+  });
+  const content = contents[index]!;
   const erased = content.isError && content.error instanceof ApiError && content.error.status === 404;
+  useEffect(() => {
+    if (erased) announce('Resultatet är raderat.');
+  }, [erased, document.id]);
   return (
     <VStack gap={3}>
       <HStack gap={2} vAlign="end" wrap="wrap">
@@ -115,8 +129,13 @@ function ToolDocuments({ bundle, tool }: { bundle: DocumentBundle; tool: ToolOfR
             variant="secondary"
             label="Hämta dokumentet"
             icon={<Icon icon={ArrowDownTrayIcon} />}
-            tooltip={`${document.filename}, ${kilobytes(content.data.byteLength)}`}
-            onClick={() => saveFile(new Blob([content.data], { type: document.mediaType }), document.filename)}
+            tooltip={`${documentFileName(document.filename, document.mediaType)}, ${kilobytes(content.data.byteLength)}`}
+            onClick={() =>
+              saveFile(
+                new Blob([content.data], { type: document.mediaType }),
+                documentFileName(document.filename, document.mediaType),
+              )
+            }
           />
         )}
       </HStack>

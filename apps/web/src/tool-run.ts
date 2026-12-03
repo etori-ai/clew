@@ -184,8 +184,11 @@ export function failureWords(code: ToolFailureCode, source: string): string {
 /**
  * The level a text answer's `#` is drawn at, so that its first level of heading stands right under the result's own
  * heading (`under`) whatever level the source began at: a text whose headings start at `##` is moved up one, so the
- * page's outline never skips a level (1.3.1; axe's heading-order). ATX and setext headings outside fenced code count; a
- * text with none starts under the result's heading.
+ * page's outline never skips a level (1.3.1; axe's heading-order). ATX and setext headings outside fenced code count,
+ * one in a quote or a list item too; a text with none starts under the result's heading. Only `#` can be moved: a text
+ * whose highest heading is `####` cannot have it at level 3, and the levels inside a text keep the gaps it has.
+ * `UntrustedMarkdown` takes no hook that would remap each heading (its props are the text, `headingLevelStart` and the
+ * citations), so this is as far as the page can go without a component of its own.
  */
 export function markdownHeadingStart(text: string, under: 1 | 2 | 3 | 4 | 5 = 2): 1 | 2 | 3 | 4 | 5 | 6 {
   let fence: string | null = null;
@@ -203,7 +206,9 @@ export function markdownHeadingStart(text: string, under: 1 | 2 | 3 | 4 | 5 = 2)
       previous = '';
       continue;
     }
-    const atx = /^ {0,3}(#{1,6})(?:[ \t]|$)/.exec(line)?.[1];
+    // A heading inside a quote or a list item is one too: its markers go before it is read.
+    const bare = line.replace(/^(?: {0,3}>[ \t]?)+/, '').replace(/^(?: {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+)+/, '');
+    const atx = /^ {0,3}(#{1,6})(?:[ \t]|$)/.exec(bare)?.[1];
     if (atx) shallowest = Math.min(shallowest, atx.length);
     else if (previous.trim() && /^ {0,3}=+[ \t]*$/.test(line)) shallowest = Math.min(shallowest, 1);
     else if (previous.trim() && !/^ {0,3}[-*_]/.test(previous) && /^ {0,3}-+[ \t]*$/.test(line))
@@ -219,13 +224,9 @@ const asRecord = (value: unknown): Record<string, unknown> | undefined =>
 /** The object a value answer's schema declares: the detail's own, a table's items. */
 const objectSchema = (answer: Extract<ToolAnswer, { kind: 'value' }>) =>
   answer.view === 'table' ? asRecord(asRecord(answer.schema)?.items) : asRecord(answer.schema);
-/** How a property is drawn, by its JSON Schema: a number as one, a date and an instant in Swedish, the rest as text. */
+/** How a property is drawn, by its type in the schema's closed allowlist (D166 item 5): a number as one, the rest as text. */
 function formatOf(property: Record<string, unknown> | undefined): ViewFormat {
-  const types = Array.isArray(property?.type) ? property.type : [property?.type];
-  if (types.includes('number') || types.includes('integer')) return 'number';
-  if (property?.format === 'date') return 'date';
-  if (property?.format === 'date-time') return 'instant';
-  return 'text';
+  return property?.type === 'number' || property?.type === 'integer' ? 'number' : 'text';
 }
 /** The fields of a value answer's view: each property its schema declares, labelled by its `title` or its name. */
 function valueFields(answer: Extract<ToolAnswer, { kind: 'value' }>): ViewField[] {
@@ -258,11 +259,107 @@ export function valueView(
     : { kind: 'detail', title: '', fields, ...about };
 }
 /** A plain value as the view draws it: yes and no in Swedish, the rest as it is. */
+/**
+ * A record as a view draws it: a boolean in words, and a property that is null left out, as one left out is: the
+ * contract lets a property the schema does not require be null, which says there is nothing to say.
+ */
 const plainOf = (record: ToolValueRecord): Record<string, unknown> =>
   Object.fromEntries(
-    Object.entries(record).map(([key, value]) => [key, typeof value === 'boolean' ? (value ? 'Ja' : 'Nej') : value]),
+    Object.entries(record)
+      .filter(([, value]) => value !== null)
+      .map(([key, value]) => [key, typeof value === 'boolean' ? (value ? 'Ja' : 'Nej') : value]),
   );
 /** A value answer's output as its view reads it: the record of a detail, a table's rows under `rows`. */
 export function valueOutput(value: ToolValueRecord | ToolValueRecord[]): unknown {
   return Array.isArray(value) ? { rows: value.map(plainOf) } : plainOf(value);
+}
+
+/** "En uppgift behöver rättas.", "3 uppgifter behöver rättas.": what a press with problems says, every time. */
+export const problemsWords = (count: number) =>
+  count === 1 ? 'En uppgift behöver rättas.' : `${count} uppgifter behöver rättas.`;
+
+/**
+ * Why a date or a number field holds typed text it did not take (Astryx's `onEntryErrorChange`), in the page's words: a
+ * field with such text holds no value a press may send, whatever it held before (D166 item 7).
+ */
+export function entryErrorWords(
+  kind: 'number' | 'date',
+  error: { kind: string },
+  field?: Pick<Extract<ToolField, { kind: 'number' }>, 'integer'>,
+): string {
+  if (kind === 'number') return error.kind === 'fractional' || field?.integer ? 'Ange ett heltal.' : 'Ange ett tal.';
+  switch (error.kind) {
+    case 'nonexistent':
+      return 'Skriv ett datum som finns.';
+    case 'outOfRange':
+    case 'unavailable':
+      return 'Datumet går inte att välja.';
+    default:
+      return 'Skriv ett helt datum, till exempel 2026-11-01.';
+  }
+}
+
+/**
+ * Whether a tool needs a file to run (D166 item 4): a required slot. Files are not handed in on the tool's page yet, so
+ * such a tool is drawn without its form or its button.
+ */
+export const needsFile = (declaration: Pick<ToolDeclaration, 'files'>) => declaration.files.some(slot => slot.required);
+/** What "Om verktyget" says of a tool's file slots, by the source's name; undefined for a tool that takes no file. */
+export function filesLine(declaration: Pick<ToolDeclaration, 'files'>, source: string): string | undefined {
+  if (!declaration.files.length) return undefined;
+  return needsFile(declaration)
+    ? `Verktyget behöver en fil, som kan lämnas i ${source} men inte här ännu.`
+    : `En fil kan lämnas i ${source} men inte här ännu.`;
+}
+
+/**
+ * A refusal's fields (D166 item 7) split by where the page draws them: those that are fields of the form at the field,
+ * and every other one, a file slot by its label and a name the declaration does not have by that name, as a line of the
+ * refusal's notice. None is left out.
+ */
+export function refusalPlaces(
+  declaration: Pick<ToolDeclaration, 'fields' | 'files'>,
+  fields: ReadonlyArray<{ name: string; message: string }>,
+): { atFields: Map<string, string>; lines: string[] } {
+  const atFields = new Map<string, string>();
+  const lines: string[] = [];
+  for (const { name, message } of fields) {
+    if (declaration.fields.some(f => f.name === name)) atFields.set(name, message);
+    else lines.push(`${declaration.files.find(s => s.name === name)?.label ?? name}: ${message}`);
+  }
+  return { atFields, lines };
+}
+
+/** What a file name may not hold: control characters, the marks that turn text around, and zero-width characters. */
+const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
+/** What no file system takes in a name: the separators of paths, and Windows's reserved characters. */
+const SEPARATING = /[\\/:*?"<>|]/g;
+/** The extension a document of a media type is saved with (D166 item 5: PDF and Word). */
+const EXTENSIONS: Readonly<Record<string, string>> = {
+  'application/pdf': 'pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+};
+/** The longest name, before its extension, in code points. */
+export const FILE_NAME_MAX = 120;
+/**
+ * The name a document of a run is saved under (D166 item 10): the source's name made safe in the browser, since the
+ * source chooses it. No control, direction or zero-width character; no path separator or character a file system
+ * refuses; no leading dot or trailing dot or space; at most `FILE_NAME_MAX` code points; and the extension its declared
+ * media type has, whatever the name said: "Kallelse.pdf.exe" is saved as "Kallelse.pdf", "x.html" as "x.pdf". Empty,
+ * it is "dokument".
+ */
+export function documentFileName(name: string, mediaType: string): string {
+  const extension = EXTENSIONS[mediaType];
+  let base = name.normalize('NFC').replace(UNSEEN, '').replace(SEPARATING, '-').replace(/\s+/g, ' ').trim();
+  if (extension) {
+    // A last extension that is not the type's own goes, and then the type's own, so it is written once.
+    const last = /\.([A-Za-z][A-Za-z0-9]{0,7})$/.exec(base)?.[1];
+    if (last && last.toLowerCase() !== extension) base = base.slice(0, -last.length - 1);
+    if (base.toLowerCase().endsWith(`.${extension}`)) base = base.slice(0, -extension.length - 1);
+  }
+  base = Array.from(base.replace(/^[.\s]+/, ''))
+    .slice(0, FILE_NAME_MAX)
+    .join('')
+    .replace(/[.\s]+$/, '');
+  return `${base || 'dokument'}${extension ? `.${extension}` : ''}`;
 }

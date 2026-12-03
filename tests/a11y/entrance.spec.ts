@@ -321,6 +321,24 @@ test.describe('an audience entrance', () => {
     await expect(card(page, 'button', REPORT.title)).toBeVisible();
   });
 
+  test('when the tools’ read hangs, the sections come without them once its bound has passed', async ({
+    page,
+    api,
+  }) => {
+    const entrances = given(api);
+    entrances.tools = [MAILING_ON_ENTRANCE];
+    entrances.holdTools();
+    // Not `open`: the held answer keeps the network busy.
+    await page.goto(MANAGERS_PATH);
+    await expect(page.getByRole('heading', { level: 1, name: 'Chef', exact: true })).toBeVisible();
+    await expect(sectionHeadings(page)).toHaveCount(0);
+    // The read is bounded (six seconds, as the assistants' is): then the page is drawn, all at once, without the tool.
+    await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Vägledning'], { timeout: 10_000 });
+    await expect(card(page, 'button', 'HR-assistenten')).toBeVisible();
+    await expect(card(page, 'link', 'Utskick')).toHaveCount(0);
+    await expect(main(page).getByRole('status').filter({ hasText: 'Hämtar ingångens innehåll …' })).toHaveCount(0);
+  });
+
   test('a row of figures with one slow figure keeps its loading shape and is drawn once, complete', async ({
     page,
     api,

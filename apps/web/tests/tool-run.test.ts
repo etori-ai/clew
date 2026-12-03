@@ -6,8 +6,14 @@ import {
   failureWords,
   fieldLine,
   firstProblem,
+  documentFileName,
+  entryErrorWords,
+  filesLine,
   keptDrafts,
   markdownHeadingStart,
+  needsFile,
+  problemsWords,
+  refusalPlaces,
   savedLine,
   toolPagePath,
   toolValues,
@@ -202,7 +208,7 @@ describe('a value answer', () => {
             point: { type: 'string', title: 'Punkt' },
             pages: { type: 'integer', title: 'Sidor' },
             ok: { type: 'boolean' },
-            due: { type: 'string', format: 'date' },
+            due: { type: 'string', title: 'Senast' },
           },
         },
       },
@@ -214,10 +220,14 @@ describe('a value answer', () => {
       { key: 'point', label: 'Punkt', format: 'text' },
       { key: 'pages', label: 'Sidor', format: 'number' },
       { key: 'ok', label: 'ok', format: 'text' },
-      { key: 'due', label: 'due', format: 'date' },
+      { key: 'due', label: 'Senast', format: 'text' },
     ]);
-    expect(valueOutput([{ point: '§ 4', pages: 2, ok: true, due: null }])).toEqual({
-      rows: [{ point: '§ 4', pages: 2, ok: 'Ja', due: null }],
+    // A property with nothing to say is left out of a row, or null where the schema does not require it: drawn alike.
+    expect(valueOutput([{ point: '§ 4', pages: 2, ok: true }])).toEqual({
+      rows: [{ point: '§ 4', pages: 2, ok: 'Ja' }],
+    });
+    expect(valueOutput([{ point: '§ 5', pages: null, ok: false, due: null }])).toEqual({
+      rows: [{ point: '§ 5', ok: 'Nej' }],
     });
   });
   test('as a detail: its facts, with no heading of its own', () => {
@@ -227,6 +237,7 @@ describe('a value answer', () => {
     );
     expect(view).toMatchObject({ kind: 'detail', title: '', fields: [{ key: 'sum', label: 'sum', format: 'number' }] });
     expect(valueOutput({ sum: 3, done: false })).toEqual({ sum: 3, done: 'Nej' });
+    expect(valueOutput({ sum: null, done: true })).toEqual({ done: 'Ja' });
   });
 });
 
@@ -240,5 +251,85 @@ describe("a text answer's headings", () => {
     // A setext heading counts; a line in fenced code that looks like a heading does not.
     expect(markdownHeadingStart('Rubrik\n------\n\nText')).toBe(2);
     expect(markdownHeadingStart('```\n# inte en rubrik\n```\n\n### Rubrik')).toBe(1);
+  });
+});
+
+describe("a text answer's headings in a quote or a list", () => {
+  test("count as the text's own, so a `#` there never lands above the result's heading", () => {
+    expect(markdownHeadingStart('### Rubrik\n\n> # Citerad')).toBe(3);
+    expect(markdownHeadingStart('### Rubrik\n\n- # I en lista')).toBe(3);
+    expect(markdownHeadingStart('### Rubrik\n\n1. ## Numrerad')).toBe(2);
+  });
+});
+
+describe('what a press with problems says, and a field holding text it did not take', () => {
+  test('the count, every time', () => {
+    expect(problemsWords(1)).toBe('En uppgift behöver rättas.');
+    expect(problemsWords(4)).toBe('4 uppgifter behöver rättas.');
+  });
+  test("a number's and a date's typed text, in the page's words", () => {
+    expect(entryErrorWords('number', { kind: 'unreadable' })).toBe('Ange ett tal.');
+    expect(entryErrorWords('number', { kind: 'unreadable' }, { integer: true })).toBe('Ange ett heltal.');
+    expect(entryErrorWords('number', { kind: 'fractional' })).toBe('Ange ett heltal.');
+    expect(entryErrorWords('date', { kind: 'nonexistent' })).toBe('Skriv ett datum som finns.');
+    expect(entryErrorWords('date', { kind: 'unreadable' })).toBe('Skriv ett helt datum, till exempel 2026-11-01.');
+    expect(entryErrorWords('date', { kind: 'outOfRange' })).toBe('Datumet går inte att välja.');
+  });
+});
+
+describe('file slots, which this page cannot take yet', () => {
+  const slot = (required: boolean) => ({
+    name: 'avtal',
+    label: 'Avtal',
+    required,
+    maxFiles: 1,
+    maxBytes: 1000,
+    mediaTypes: ['application/pdf'],
+  });
+  test('a required slot keeps the tool from running here; an optional one is said in the facts', () => {
+    expect(needsFile({ files: [slot(true)] })).toBe(true);
+    expect(needsFile({ files: [slot(false)] })).toBe(false);
+    expect(filesLine({ files: [] }, 'Eneo')).toBeUndefined();
+    expect(filesLine({ files: [slot(false)] }, 'Eneo')).toBe('En fil kan lämnas i Eneo men inte här ännu.');
+    expect(filesLine({ files: [slot(true)] }, 'Eneo')).toBe(
+      'Verktyget behöver en fil, som kan lämnas i Eneo men inte här ännu.',
+    );
+  });
+  test("a refusal's fields: those of the form at the field, a slot by its label and an unknown name by itself", () => {
+    const places = refusalPlaces({ fields: declaration.fields, files: [slot(false)] }, [
+      { name: 'copies', message: 'Högst 5000.' },
+      { name: 'avtal', message: 'Filen är för stor.' },
+      { name: 'okand', message: 'Fältet finns inte i formuläret.' },
+    ]);
+    expect([...places.atFields]).toEqual([['copies', 'Högst 5000.']]);
+    expect(places.lines).toEqual(['Avtal: Filen är för stor.', 'okand: Fältet finns inte i formuläret.']);
+  });
+});
+
+describe('the name a document is saved under', () => {
+  const PDF = 'application/pdf';
+  const WORD = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  test('carries the extension of its declared type, whatever the source named it', () => {
+    expect(documentFileName('Kallelse.pdf.exe', PDF)).toBe('Kallelse.pdf');
+    expect(documentFileName('x.html', PDF)).toBe('x.pdf');
+    expect(documentFileName('Rapport.PDF', PDF)).toBe('Rapport.pdf');
+    expect(documentFileName('Protokoll', WORD)).toBe('Protokoll.docx');
+    expect(documentFileName('Protokoll.pdf', WORD)).toBe('Protokoll.docx');
+    expect(documentFileName('Rapport 2026.12', PDF)).toBe('Rapport 2026.12.pdf');
+  });
+  test('holds no character that turns the text around or is not seen, and no path', () => {
+    expect(documentFileName('Kallelse\u202Efdp.exe', PDF)).toBe('Kallelsefdp.pdf');
+    expect(documentFileName('a\u0000b\u200Bc\u2066d.pdf', PDF)).toBe('abcd.pdf');
+    expect(documentFileName('../../etc/passwd', PDF)).toBe('-..-etc-passwd.pdf');
+    expect(documentFileName('C:\\Temp\\brev.pdf', PDF)).toBe('C--Temp-brev.pdf');
+    expect(documentFileName('.dold.pdf', PDF)).toBe('dold.pdf');
+    expect(documentFileName('   ', PDF)).toBe('dokument.pdf');
+    expect(documentFileName('\u202E', PDF)).toBe('dokument.pdf');
+  });
+  test('is bounded by code points, before its extension', () => {
+    const long = '🙂'.repeat(300);
+    const name = documentFileName(long, PDF);
+    expect(Array.from(name.slice(0, -4))).toHaveLength(120);
+    expect(name.endsWith('.pdf')).toBe(true);
   });
 });

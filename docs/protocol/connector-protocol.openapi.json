@@ -558,7 +558,7 @@
         ],
         "operationId": "startToolRun",
         "summary": "Start a run of a tool as the person",
-        "description": "Only when the manifest declares `tools` (D166). The person who pressed the button is the decision: there is no approval step, and nothing but a person's press starts a run; Clew's model starts none. Authorize the actor for the tool as your system itself would and check `run.values` against the published declaration again. Repeat-safe: the request carries `X-Clew-Operation-Id`, the same id as the assertion's `operationId` claim, and the same id gives the same run, never a second one. `run.version` is the version Clew drew the form from: when the tool has been published again since, answer `invalid` and run nothing; Clew then reads the declaration again and tells the person the tool has changed. A refusal of the values is `invalid` with `fields`, each a field or slot name and a Swedish line Clew draws at it. Wait at most 8 seconds for the run to end, inside Clew's limit of 10: answer `done` with the `result`, `failed` with its `code`, or `running` (a queue too), after which Clew asks for the state at most every 2 seconds for at most 10 minutes. A run that outlives them goes on in your system and its result is not shown. A run of a tool that is not `kept` is erased with everything it took in and gave back when Clew releases it, and at the latest 15 minutes after it ended; your audit keeps who, which tool and version, when and the outcome, with no content. The assertion carries no `callback` grant.",
+        "description": "Only when the manifest declares `tools` (D166). The person who pressed the button is the decision: there is no approval step, and nothing but a person's press starts a run; Clew's model starts none. Authorize the actor for the tool as your system itself would and check `run.values` against the published declaration again. Repeat-safe: the request carries `X-Clew-Operation-Id`, the same id as the assertion's `operationId` claim. The same id gives the same run only for the same person, the same tool and the same values: answer such a repeat with the run the first start made, never a second run. A repeat of the id by another person, or with another tool or other values, is refused, `invalid` or `not-found`, and never carries the first run or its result. `run.version` is the version Clew drew the form from: when the tool has been published again since, answer `invalid` and run nothing; Clew then reads the declaration again and tells the person the tool has changed. A refusal of the values is `invalid` with `fields`, each a field or slot name and a Swedish line Clew draws at it. Wait at most 8 seconds for the run to end, inside Clew's limit of 10: answer `done` with the `result`, `failed` with its `code`, or `running` (a queue too), after which Clew asks for the state at most every 2 seconds for at most 10 minutes. A run that outlives them goes on in your system and its result is not shown. A run of a tool that is not `kept` is erased with everything it took in and gave back when Clew releases it, and at the latest 15 minutes after it ended; your audit keeps who, which tool and version, when and the outcome, with no content. The assertion carries no `callback` grant.",
         "security": [
           {
             "clewAssertion": [],
@@ -572,7 +572,7 @@
             "required": true,
             "schema": {
               "type": "string",
-              "description": "The id of this start (D166 item 7). The same id gives the same run: answer a repeat with the run the first start made, never a second run. The assertion's `operationId` claim carries it too."
+              "description": "The id of this start (D166 item 7). The same id gives the same run only for the same person, the same tool and the same values: answer such a repeat with the run the first start made, never a second run. A repeat of the id by another person, or with another tool or other values, is refused, `invalid` or `not-found`, and never carries the first run or its result. The assertion's `operationId` claim carries it too."
             }
           },
           {
@@ -849,7 +849,7 @@
         ],
         "operationId": "handInToolFile",
         "summary": "Hand in one file for a run",
-        "description": "Only when the manifest declares `tools`. The body is the file's bytes, `application/octet-stream`, never base64 in JSON. The assertion's `body` claim is the SHA-256 of those bytes, as for any body, and its `file` claim (`ToolFileClaim`) names the tool, the slot, the file's name and its media type: take them from the verified assertion and nowhere else. Clew has checked the size and the type against the slot and sends at most 25 MiB; it waits 60 seconds for this route. Answer the file's reference with the size and the SHA-256 of what you took, which Clew compares with what it sent. The reference holds for the same person and tool, in one start; erase a file no run took. The assertion carries no `callback` grant.",
+        "description": "Only when the manifest declares `tools`. The body is the file's bytes, `application/octet-stream`, never base64 in JSON. The assertion's `body` claim is the SHA-256 of those bytes, as for any body, and its `file` claim (`ToolFileClaim`) names the tool, the slot, the file's name and its media type: take them from the verified assertion and nowhere else. Digest the bytes as they arrived, never the body read as text, which bytes that are not UTF-8 do not survive; the example verifier (`verification.mjs`) does so, requires the claim on this route and no other, and hands it back with the actor as `file`. Clew has checked the size and the type against the slot and sends at most 25 MiB; it waits 60 seconds for this route. Answer the file's reference with the size and the SHA-256 of what you took, which Clew compares with what it sent. The reference holds for the same person and tool, in one start; erase a file no run took. The assertion carries no `callback` grant.",
         "security": [
           {
             "clewAssertion": [],
@@ -6210,7 +6210,7 @@
                     "patternProperties": {
                       "^.*$": {}
                     },
-                    "description": "The JSON Schema of the value: for `detail` an object whose `properties` are plain values (string, number, integer, boolean or null), for `table` an array whose `items` are such an object; at most 50 properties."
+                    "description": "The schema of the value, in a closed part of JSON Schema that Clew checks itself and never compiles. For `detail`: `{ type: \"object\", properties, required?, title?, description? }`, each property `{ type, title?, description? }` with `type` one of `string`, `number`, `integer` and `boolean`, at most 50 properties named by letters, digits, `_` and `-`. For `table`: `{ type: \"array\", items, maxItems?, title?, description? }`, `items` such an object and `maxItems` at most 500. No other keyword, at any depth: no `pattern`, `format`, `enum`, `$ref`, `allOf`, `patternProperties` or nesting. A property that is not required may be left out of a value or be null."
                   }
                 },
                 "additionalProperties": false,
@@ -6715,7 +6715,7 @@
                 "patternProperties": {
                   "^.*$": {}
                 },
-                "description": "The JSON Schema of the value: for `detail` an object whose `properties` are plain values (string, number, integer, boolean or null), for `table` an array whose `items` are such an object; at most 50 properties."
+                "description": "The schema of the value, in a closed part of JSON Schema that Clew checks itself and never compiles. For `detail`: `{ type: \"object\", properties, required?, title?, description? }`, each property `{ type, title?, description? }` with `type` one of `string`, `number`, `integer` and `boolean`, at most 50 properties named by letters, digits, `_` and `-`. For `table`: `{ type: \"array\", items, maxItems?, title?, description? }`, `items` such an object and `maxItems` at most 500. No other keyword, at any depth: no `pattern`, `format`, `enum`, `$ref`, `allOf`, `patternProperties` or nesting. A property that is not required may be left out of a value or be null."
               }
             },
             "additionalProperties": false,
@@ -6965,7 +6965,7 @@
           }
         },
         "additionalProperties": false,
-        "description": "The body of `POST /clew/tools/run`: who starts the run, taken from the verified assertion and never from here, and the start: the tool, the version the form was drawn from, the person's answers and the files handed in. It carries `X-Clew-Operation-Id`, the same id as the assertion's `operationId` claim, and the same id gives the same run."
+        "description": "The body of `POST /clew/tools/run`: who starts the run, taken from the verified assertion and never from here, and the start: the tool, the version the form was drawn from, the person's answers and the files handed in. It carries `X-Clew-Operation-Id`, the same id as the assertion's `operationId` claim. The same id gives the same run only for the same person, the same tool and the same values: answer such a repeat with the run the first start made, never a second run. A repeat of the id by another person, or with another tool or other values, is refused, `invalid` or `not-found`, and never carries the first run or its result."
       },
       "ToolRunRequest": {
         "type": "object",
@@ -7206,7 +7206,7 @@
                             },
                             "maxProperties": 50,
                             "additionalProperties": false,
-                            "description": "An object of plain values: strings, numbers, booleans and null."
+                            "description": "An object of plain values: strings, numbers and booleans, each of the type its schema declares. A property the schema does not require may be left out or be null, which says there is nothing to say."
                           },
                           {
                             "type": "array",
@@ -7233,7 +7233,7 @@
                               },
                               "maxProperties": 50,
                               "additionalProperties": false,
-                              "description": "An object of plain values: strings, numbers, booleans and null."
+                              "description": "An object of plain values: strings, numbers and booleans, each of the type its schema declares. A property the schema does not require may be left out or be null, which says there is nothing to say."
                             },
                             "maxItems": 500
                           }
@@ -7534,7 +7534,7 @@
                     },
                     "maxProperties": 50,
                     "additionalProperties": false,
-                    "description": "An object of plain values: strings, numbers, booleans and null."
+                    "description": "An object of plain values: strings, numbers and booleans, each of the type its schema declares. A property the schema does not require may be left out or be null, which says there is nothing to say."
                   },
                   {
                     "type": "array",
@@ -7561,7 +7561,7 @@
                       },
                       "maxProperties": 50,
                       "additionalProperties": false,
-                      "description": "An object of plain values: strings, numbers, booleans and null."
+                      "description": "An object of plain values: strings, numbers and booleans, each of the type its schema declares. A property the schema does not require may be left out or be null, which says there is nothing to say."
                     },
                     "maxItems": 500
                   }
@@ -7853,7 +7853,7 @@
                   "additionalProperties": false
                 },
                 "minItems": 1,
-                "maxItems": 35,
+                "maxItems": 37,
                 "description": "With `invalid` on a start: the fields or slots the refusal of the values is about, each with a Swedish line."
               }
             },

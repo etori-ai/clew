@@ -130,7 +130,12 @@ const mailing = (values: Record<string, unknown> = mailingValues, version = '1')
 const summaryText =
   'Nämnden beslutade om en ny rutin. Den gäller från januari. Alla enheter ska följa den! Uppföljning sker i maj? ' +
   'Ansvarig är förvaltningen. Rutinen finns på intranätet. Frågor ställs till chefen. Mer information kommer.';
-const summary = (length = 'short') => ({ tool: 'summary', version: '1', values: { text: summaryText, length } });
+const summary = (length = 'short', files?: Record<string, string[]>) => ({
+  tool: 'summary',
+  version: '2',
+  values: { text: summaryText, length },
+  ...(files ? { files } : {}),
+});
 
 const json = async <T>(response: Response) => (await response.json()) as T;
 const output = async <T>(response: Response) => (await json<{ output: T }>(response)).output;
@@ -224,7 +229,7 @@ describe('the communication fixture serves the tools profile (D166)', () => {
       expect(compile(declared('communication.tool'))(declaration)).toBe(true);
       // Clew's own check of a declaration (D166 items 3 to 5) finds nothing.
       expect(toolDeclarationProblems(declaration)).toEqual([]);
-      expect(declaration).toMatchObject({ ref, version: '1', name, model, kept, files: [] });
+      expect(declaration).toMatchObject({ ref, version: ref === 'summary' ? '2' : '1', name, model, kept });
       expect(declaration.fields.length).toBeLessThanOrEqual(30);
       expect(new Set(declaration.fields.map(f => f.name)).size).toBe(declaration.fields.length);
       for (const field of declaration.fields) {
@@ -255,6 +260,18 @@ describe('the communication fixture serves the tools profile (D166)', () => {
     const sammanfatta = await output<Declaration>(await s.read(hassan, 'communication.tool', { tool: 'summary' }));
     expect(sammanfatta.fields.map(f => f.kind)).toEqual(['long-text', 'choice']);
     expect(sammanfatta.answer).toEqual({ kind: 'text' });
+    // The summary takes one file besides its text (D166 item 4): a text file or a PDF of at most 5 MiB.
+    expect(utskick.files).toEqual([]);
+    expect(sammanfatta.files).toEqual([
+      {
+        name: 'source',
+        label: 'Fil att sammanfatta',
+        required: false,
+        maxFiles: 1,
+        maxBytes: 5 * 1024 * 1024,
+        mediaTypes: ['text/plain', 'application/pdf'],
+      },
+    ]);
 
     const unknown = await s.read(hassan, 'communication.tool', { tool: 'nothing' });
     expect(unknown.status).toBe(404);
@@ -528,7 +545,7 @@ describe('the communication fixture serves the tools profile (D166)', () => {
     s.connector.close();
   });
 
-  test('the routes verify the assertion as every other route does, and the file route is not served', async () => {
+  test('the routes verify the assertion as every other route does', async () => {
     const s = service();
     const started = await json<Started>(await s.start(hassan, mailing(), 'op-verify'));
     // An assertion issued for the state route is refused on the release route.
@@ -559,14 +576,19 @@ describe('the communication fixture serves the tools profile (D166)', () => {
       body: await signedStart.text(),
     });
     expect((await s.connector.handle(swapped)).status).toBe(401);
-    // A file handed in as Clew hands it in, its bytes the body and the `file` claim naming it (D166 item 11): no tool
-    // here has a slot, so the route answers as one that does not exist.
-    const bytes = new TextEncoder().encode('%PDF-1.4 en bilaga');
-    const file = { tool: 'mailing', slot: 'attachment', name: 'Bilaga.pdf', mediaType: 'application/pdf' };
+  });
+
+  /** A file handed in as Clew hands it in (D166 item 11): its bytes the body, and the `file` claim the only thing naming it. */
+  const handIn = async (
+    s: ReturnType<typeof service>,
+    actor: Actor,
+    bytes: Uint8Array,
+    file: { tool: string; slot: string; name: string; mediaType: string },
+  ) => {
     const token = await (
       await testAuthority()
-    ).assert('communication', hassan, [], [], { path: '/clew/tools/files', body: bytes, file });
-    const files = await s.connector.handle(
+    ).assert('communication', actor, [], [], { path: '/clew/tools/files', body: bytes, file });
+    return s.connector.handle(
       new Request('http://communication/clew/tools/files', {
         method: 'POST',
         headers: {
@@ -574,10 +596,75 @@ describe('the communication fixture serves the tools profile (D166)', () => {
           authorization: 'Bearer ' + token,
           'x-clew-connector-key': secret,
         },
-        body: bytes,
+        body: new Uint8Array(bytes),
       }),
     );
-    expect(files.status).toBe(404);
-    expect((await json<{ error: { code: string } }>(files)).error.code).toBe('not-found');
+  };
+  const source = (name: string, mediaType: string) => ({ tool: 'summary', slot: 'source', name, mediaType });
+
+  test('a file is handed in for the summary, named by its claim alone, and its start summarises it', async () => {
+    const s = service();
+    // Not UTF-8 throughout: the digest the assertion binds is of the bytes as they are.
+    const text = new TextEncoder().encode('Första meningen i filen. Andra meningen! Tredje? Fjärde.');
+    const bytes = new Uint8Array([...text, 0xff, 0xfe]);
+    const answered = await handIn(s, hassan, bytes, source('Protokoll.txt', 'text/plain'));
+    expect(answered.status).toBe(200);
+    const { file } = await json<{ file: { ref: string; size: number; sha256: string } }>(answered);
+    expect(file).toEqual({ ref: expect.any(String), size: bytes.length, sha256: sha256(bytes) });
+    const started = await json<Started>(await s.start(hassan, summary('short', { source: [file.ref] }), 'op-file'));
+    await wait(250);
+    const { text: summarised } = await output<{ text: string }>(
+      await s.read(hassan, 'communication.toolResult', { run: started.run }),
+    );
+    expect(summarised).toContain('## Filen Protokoll.txt');
+    expect(summarised).toContain('- Första meningen i filen.');
+    // The start took the file: it cannot be named again.
+    const again = await s.start(hassan, summary('short', { source: [file.ref] }), 'op-file-again');
+    expect(again.status).toBe(400);
+    expect((await json<{ error: { fields: unknown } }>(again)).error.fields).toEqual([
+      { name: 'source', message: 'Filen finns inte längre. Lägg till den igen.' },
+    ]);
+  });
+
+  test('a PDF is acknowledged by name and size; a file is the person’s and the tool’s, and waits 15 minutes at most', async () => {
+    const s = service();
+    const pdf = new TextEncoder().encode('%PDF-1.4 en bilaga');
+    const { file } = await json<{ file: { ref: string } }>(
+      await handIn(s, hassan, pdf, source('Bilaga.pdf', 'application/pdf')),
+    );
+    // Another person cannot take it.
+    const stolen = await s.start(hillevi, summary('short', { source: [file.ref] }), 'op-stolen');
+    expect(stolen.status).toBe(400);
+    const started = await json<Started>(await s.start(hassan, summary('short', { source: [file.ref] }), 'op-pdf'));
+    await wait(250);
+    const { text } = await output<{ text: string }>(
+      await s.read(hassan, 'communication.toolResult', { run: started.run }),
+    );
+    expect(text).toContain(`Filen Bilaga.pdf (${pdf.length} byte) togs emot. En PDF sammanfattas inte här.`);
+    // One no start took is erased 15 minutes after it was handed in.
+    const late = await json<{ file: { ref: string } }>(
+      await handIn(s, hassan, pdf, source('Sen.pdf', 'application/pdf')),
+    );
+    s.advance(15 * 60 * 1000);
+    expect((await s.start(hassan, summary('short', { source: [late.file.ref] }), 'op-late')).status).toBe(400);
+  });
+
+  test('a file the slot does not take is refused at the slot, and a slot the tool does not have is not found', async () => {
+    const s = service();
+    const refused = await handIn(s, hassan, new Uint8Array([1, 2, 3]), source('Bild.png', 'image/png'));
+    expect(refused.status).toBe(400);
+    expect((await json<{ error: { fields: unknown } }>(refused)).error.fields).toEqual([
+      { name: 'source', message: 'Filtypen tas inte emot här.' },
+    ]);
+    const empty = await handIn(s, hassan, new Uint8Array(), source('Tom.txt', 'text/plain'));
+    expect(empty.status).toBe(400);
+    const nowhere = await handIn(s, hassan, new Uint8Array([1]), {
+      tool: 'mailing',
+      slot: 'attachment',
+      name: 'Bilaga.pdf',
+      mediaType: 'application/pdf',
+    });
+    expect(nowhere.status).toBe(404);
+    expect((await json<{ error: { code: string } }>(nowhere)).error.code).toBe('not-found');
   });
 });

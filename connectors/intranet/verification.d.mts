@@ -1,19 +1,28 @@
 /**
- * What a request binds an assertion to (D117, D119): the path it was posted to, the digest of its exact body, its
- * `X-Clew-Operation-Id` when it carries one, and, on a capability's route or an installation read's, its name and which
- * route it is. `capability` is undefined on a route that names none, and null when the name cannot be decoded.
+ * What a request binds an assertion to (D117, D119): the path it was posted to, the digest of its exact body's bytes,
+ * its `X-Clew-Operation-Id` when it carries one, and, on a capability's route or an installation read's, its name and
+ * which route it is; `route` is `files` on the route a file is handed in on (D166). `capability` is undefined on a route
+ * that names none, and null when the name cannot be decoded.
  */
 export interface AssertionBinding {
   path: string;
   body: string;
   operationId?: string;
   capability?: string | null;
-  route?: 'capabilities' | 'installation';
+  route?: 'capabilities' | 'installation' | 'files';
+}
+/** The `file` claim on `/clew/tools/files` (D166 item 11): the only place the file handed in is named. */
+export interface FileClaim {
+  tool: string;
+  slot: string;
+  name: string;
+  mediaType: string;
 }
 /** The subject and the `caller` claim of the installation's own assertion (D119). */
 export declare const INSTALLATION_SUBJECT: 'clew:installation';
 export declare const INSTALLATION_CALLER: 'installation';
-export declare function bodyDigest(text: string): string;
+/** SHA-256 of the body's bytes, base64url; a string is taken as its UTF-8 bytes. */
+export declare function bodyDigest(body: string | Uint8Array): string;
 /** Where Clew's public keys are fetched from the configured Clew URL, or null when no key may be fetched there. */
 export declare function keysAddress(clewUrl: string | undefined): string | null;
 export declare function bindingOf(request: Request): Promise<AssertionBinding>;
@@ -34,6 +43,8 @@ export declare function verifyAssertion(
   role: 'manager' | 'employee';
   /** The units the person leads, on every manager's assertion and empty for one who leads none; absent for anyone else. */
   leads?: Array<{ unitId: string; unitLabel: string }>;
+  /** On `/clew/tools/files` only, and always there: the file the bytes are (D166 item 11). */
+  file?: FileClaim;
 } | null;
 /** Whether the assertion is the installation's own for exactly this request (D119); `binding` is required. */
 export declare function verifyInstallationAssertion(

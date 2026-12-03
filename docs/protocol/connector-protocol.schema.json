@@ -4900,7 +4900,7 @@
                   "patternProperties": {
                     "^.*$": {}
                   },
-                  "description": "The JSON Schema of the value: for `detail` an object whose `properties` are plain values (string, number, integer, boolean or null), for `table` an array whose `items` are such an object; at most 50 properties."
+                  "description": "The schema of the value, in a closed part of JSON Schema that Clew checks itself and never compiles. For `detail`: `{ type: \"object\", properties, required?, title?, description? }`, each property `{ type, title?, description? }` with `type` one of `string`, `number`, `integer` and `boolean`, at most 50 properties named by letters, digits, `_` and `-`. For `table`: `{ type: \"array\", items, maxItems?, title?, description? }`, `items` such an object and `maxItems` at most 500. No other keyword, at any depth: no `pattern`, `format`, `enum`, `$ref`, `allOf`, `patternProperties` or nesting. A property that is not required may be left out of a value or be null."
                 }
               },
               "additionalProperties": false,
@@ -5405,7 +5405,7 @@
               "patternProperties": {
                 "^.*$": {}
               },
-              "description": "The JSON Schema of the value: for `detail` an object whose `properties` are plain values (string, number, integer, boolean or null), for `table` an array whose `items` are such an object; at most 50 properties."
+              "description": "The schema of the value, in a closed part of JSON Schema that Clew checks itself and never compiles. For `detail`: `{ type: \"object\", properties, required?, title?, description? }`, each property `{ type, title?, description? }` with `type` one of `string`, `number`, `integer` and `boolean`, at most 50 properties named by letters, digits, `_` and `-`. For `table`: `{ type: \"array\", items, maxItems?, title?, description? }`, `items` such an object and `maxItems` at most 500. No other keyword, at any depth: no `pattern`, `format`, `enum`, `$ref`, `allOf`, `patternProperties` or nesting. A property that is not required may be left out of a value or be null."
             }
           },
           "additionalProperties": false,
@@ -5655,7 +5655,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "The body of `POST /clew/tools/run`: who starts the run, taken from the verified assertion and never from here, and the start: the tool, the version the form was drawn from, the person's answers and the files handed in. It carries `X-Clew-Operation-Id`, the same id as the assertion's `operationId` claim, and the same id gives the same run."
+      "description": "The body of `POST /clew/tools/run`: who starts the run, taken from the verified assertion and never from here, and the start: the tool, the version the form was drawn from, the person's answers and the files handed in. It carries `X-Clew-Operation-Id`, the same id as the assertion's `operationId` claim. The same id gives the same run only for the same person, the same tool and the same values: answer such a repeat with the run the first start made, never a second run. A repeat of the id by another person, or with another tool or other values, is refused, `invalid` or `not-found`, and never carries the first run or its result."
     },
     "ToolRunRequest": {
       "type": "object",
@@ -5896,7 +5896,7 @@
                           },
                           "maxProperties": 50,
                           "additionalProperties": false,
-                          "description": "An object of plain values: strings, numbers, booleans and null."
+                          "description": "An object of plain values: strings, numbers and booleans, each of the type its schema declares. A property the schema does not require may be left out or be null, which says there is nothing to say."
                         },
                         {
                           "type": "array",
@@ -5923,7 +5923,7 @@
                             },
                             "maxProperties": 50,
                             "additionalProperties": false,
-                            "description": "An object of plain values: strings, numbers, booleans and null."
+                            "description": "An object of plain values: strings, numbers and booleans, each of the type its schema declares. A property the schema does not require may be left out or be null, which says there is nothing to say."
                           },
                           "maxItems": 500
                         }
@@ -6224,7 +6224,7 @@
                   },
                   "maxProperties": 50,
                   "additionalProperties": false,
-                  "description": "An object of plain values: strings, numbers, booleans and null."
+                  "description": "An object of plain values: strings, numbers and booleans, each of the type its schema declares. A property the schema does not require may be left out or be null, which says there is nothing to say."
                 },
                 {
                   "type": "array",
@@ -6251,7 +6251,7 @@
                     },
                     "maxProperties": 50,
                     "additionalProperties": false,
-                    "description": "An object of plain values: strings, numbers, booleans and null."
+                    "description": "An object of plain values: strings, numbers and booleans, each of the type its schema declares. A property the schema does not require may be left out or be null, which says there is nothing to say."
                   },
                   "maxItems": 500
                 }
@@ -6543,7 +6543,7 @@
                 "additionalProperties": false
               },
               "minItems": 1,
-              "maxItems": 35,
+              "maxItems": 37,
               "description": "With `invalid` on a start: the fields or slots the refusal of the values is about, each with a Swedish line."
             }
           },

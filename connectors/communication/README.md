@@ -33,18 +33,20 @@ The connector serves the tools profile, so that Clew's tool page has something r
 manifest's `tools` names three reads, none offered to the model: `communication.tools` (no input; the listing),
 `communication.tool` (`{ tool }`; the declaration) and `communication.toolResult` (`{ run }`; the result). It declares
 `documents: true`, and `POST /clew/documents` serves a run's document for `communication.toolResult`. Everyone the
-connector serves has both tools, as they have its other reads. Both declarations have the version `"1"`
-(`TOOLS_VERSION` in `tools.mjs`); bump it when a form changes.
+connector serves has both tools, as they have its other reads. Each declaration has a version of its own
+(`TOOL_VERSIONS` in `tools.mjs`): the mailing `"1"`, the summary `"2"` since it took a file; bump a tool's when its
+form changes.
 
 | Ref | Name | Form | Answer | `model` | `kept` | `personal` |
 |---|---|---|---|---|---|---|
 | `mailing` | Utskick | Rubrik (`text`), Brödtext (`long-text`), Sista svarsdag (`date`, optional), Mall (`choice`), Kanaler (`choices`), Antal exemplar (`number`, an integer from 1), Mottagarområden (`list`): every kind once, no file slot | A PDF | false | false | false |
-| `summary` | Sammanfatta en text | Text (`long-text`), Längd (`choice`: three, five or eight points) | Markdown text | true | true | true |
+| `summary` | Sammanfatta en text | Text (`long-text`), Längd (`choice`: three, five or eight points), and one optional file, Fil att sammanfatta (`text/plain` or `application/pdf`, at most 5 MiB) | Markdown text | true | true | true |
 
 Both are fixtures. The mailing is done within its start: `pdf.mjs` writes a PDF 1.4 by hand, with no library, in
 Helvetica and Helvetica-Bold with WinAnsiEncoding, Swedish letters as octal escapes, lines wrapped by the font's widths
 and a page added when the letter is longer than one. "Sammanfatta en text" has no model behind it, whatever its
-declaration says: it answers the text's first sentences as a list under a heading. It stands for a tool with a model in
+declaration says: it answers the text's first sentences as a list under a heading, and with a file a section of its own,
+a text file's first sentences the same way and a PDF acknowledged by its name and size. It stands for a tool with a model in
 it, so it is put in a queue: its start answers `running` at once and the run is `done` about four seconds later
 (`summaryMs`), which makes Clew ask for the state. A tool without a model is waited for, at most 8 seconds.
 
@@ -53,12 +55,16 @@ The routes, as D166 items 6 to 11 give them, for the verified person and never t
 - `POST /clew/tools/run` requires `X-Clew-Operation-Id`; the same id gives the same run, and the id with other values
   or from another person is refused as `invalid`. A `version` that is not the declaration's is `invalid` (400) without
   fields and runs nothing. The values are checked against the declaration again, with the same Swedish line per field
-  as Clew's own check, and a refusal names them in `error.fields`; a file for a slot is refused the same way, since
-  neither tool has one.
+  as Clew's own check, and a refusal names them in `error.fields`; a file for a slot the tool does not have, or a
+  reference to a file that is not this person's for this tool and slot, or that a start took already, is refused the
+  same way. A start takes the files it names: from then on they are the run's.
 - `POST /clew/tools/run/state` answers `{ state }`; the result read answers `invalid` while the run is still going.
 - `POST /clew/tools/run/release` answers 204. It erases a run that is not kept at once, and leaves a kept one.
-- `POST /clew/tools/files` is not served: no tool here takes a file, so it is answered as a route that does not exist
-  (404, `not-found`).
+- `POST /clew/tools/files` takes one file: its bytes are the body, and its tool, slot, name and media type come from
+  the verified assertion's `file` claim alone, which the verifier hands back with the actor. It is checked against the
+  slot (`invalid` at the slot for an empty file, one too large or of a type the slot does not take; `not-found` for a
+  tool or slot that takes no file), held in memory for that person and tool until a start takes its reference or 15
+  minutes pass, and answered `{ file: { ref, size, sha256 } }`. A file's body may be 25 MiB.
 
 Runs are in the process's memory and nowhere else, and are the person's who started them (after `FIXTURE_PERSON_MAP`):
 anyone else is answered `not-found`. A run that is not kept is erased when it is released, and at the latest 15 minutes

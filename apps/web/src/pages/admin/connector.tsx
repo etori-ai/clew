@@ -133,6 +133,8 @@ function breakReason(b: Pick<ManifestBreak, 'kind' | 'reason'>): string {
       return 'Åtgärden kan inte längre startas för sig.';
     case 'no-figure':
       return 'Området har inte längre något nyckeltal.';
+    case 'no-documents':
+      return 'Systemet lämnar inte längre ut dokument. Svarar verktyget med ett dokument slutar det fungera.';
     case 'removed':
       return b.kind === 'figure'
         ? 'Området tas bort.'

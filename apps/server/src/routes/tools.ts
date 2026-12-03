@@ -3,12 +3,16 @@ import Ajv from 'ajv';
 import {
   TOOL_RUN_BODY_MAX,
   ToolDocumentQuerySchema,
+  ToolResultQuerySchema,
   ToolRunInputSchema,
   type ToolDocumentQuery,
+  type ToolResultQuery,
   type ToolRunInput,
 } from '@clew/contracts/tools-api';
 import { InputError, failure, privateHeaders, protectedRoute, type Env } from '../context';
 import { boundedText } from '../bounded-body';
+import { attachment } from './download-name';
+import { TOOL_REFUSAL_FIELDS_MAX } from '@clew/contracts/tools';
 import {
   ToolChangedAnswer,
   ToolRefusedError,
@@ -38,6 +42,7 @@ const ajv = new Ajv({ allErrors: false });
 const validators = {
   start: ajv.compile<ToolRunInput>(ToolRunInputSchema),
   document: ajv.compile<ToolDocumentQuery>(ToolDocumentQuerySchema),
+  result: ajv.compile<ToolResultQuery>(ToolResultQuerySchema),
 };
 const noStore = privateHeaders;
 const unknown = (c: Context) => c.json({ error: 'Okänd adress.' }, 404, noStore);
@@ -54,20 +59,21 @@ async function startInput(request: Request): Promise<ToolRunInput> {
   if (!validators.start(value)) throw new InputError('Ogiltig förfrågan.');
   return value;
 }
-/** A file name as a `Content-Disposition` may carry it: no control character, quote or slash, and not too long. */
-const safeName = (name: string | undefined) =>
-  (name ?? '')
-    .replace(/[\u0000-\u001f\u007f"\\/]/g, '_')
-    .trim()
-    .slice(0, 200) || 'dokument';
-
 export function toolRoutes({ tools, guard = protectedRoute() }: ToolRouteDeps) {
   const routes = new Hono<Env>();
   routes.use('*', guard);
   routes.onError((error, c) => {
     if (error instanceof UnknownToolError) return unknown(c);
     if (error instanceof ToolRefusedError)
-      return c.json({ error: error.message, ...(error.fields.length ? { fields: error.fields } : {}) }, 400, noStore);
+      return c.json(
+        {
+          error: error.message,
+          // The bound `ToolRunRefusedSchema` publishes, whatever the use case was given.
+          ...(error.fields.length ? { fields: error.fields.slice(0, TOOL_REFUSAL_FIELDS_MAX) } : {}),
+        },
+        400,
+        noStore,
+      );
     if (error instanceof ToolChangedAnswer)
       return c.json({ error: error.message, changed: true, declaration: error.declaration }, 409, noStore);
     if (error instanceof ToolSourceError) return c.json({ error: error.message }, 503, noStore);
@@ -89,13 +95,16 @@ export function toolRoutes({ tools, guard = protectedRoute() }: ToolRouteDeps) {
     const input = await startInput(c.req.raw);
     return c.json(await tools.start(persona(c), c.req.param('connector'), c.req.param('tool'), input), 200, noStore);
   });
-  routes.get('/:connector/:tool/runs/:run/result', async c =>
-    c.json(
-      await tools.result(persona(c), c.req.param('connector'), c.req.param('tool'), c.req.param('run')),
+  routes.get('/:connector/:tool/runs/:run/result', async c => {
+    const version = c.req.query('version');
+    const query = version === undefined ? {} : { version };
+    if (!validators.result(query)) throw new InputError('Ogiltig förfrågan.');
+    return c.json(
+      await tools.result(persona(c), c.req.param('connector'), c.req.param('tool'), c.req.param('run'), query.version),
       200,
       noStore,
-    ),
-  );
+    );
+  });
   routes.get('/:connector/:tool/runs/:run/documents/:document', async c => {
     const query = { revision: c.req.query('revision'), documentRevision: c.req.query('documentRevision') };
     if (!validators.document(query)) throw new InputError('Ogiltig förfrågan.');
@@ -108,7 +117,7 @@ export function toolRoutes({ tools, guard = protectedRoute() }: ToolRouteDeps) {
     );
     return c.body(new Uint8Array(content.bytes).buffer, 200, {
       'Content-Type': content.mediaType,
-      'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(safeName(content.filename)),
+      'Content-Disposition': attachment(content.filename),
       'Cache-Control': 'private, no-store',
       'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy': "default-src 'none'; sandbox",

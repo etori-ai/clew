@@ -74,6 +74,53 @@ describe('the verifier every connector carries', () => {
     expect(await verify.installation(installation, secret, request(installation, at, read))).toBe(false);
   });
 
+  test('digests the body as bytes, so a body that is not UTF-8 verifies, and only as itself (D166 item 11)', async () => {
+    const at = '/clew/tools/files';
+    const file = { tool: 'summary', slot: 'source', name: 'Bilaga.txt', mediaType: 'text/plain' };
+    // Bytes that are not UTF-8: read as text they would turn into replacement characters and another digest.
+    const bytes = new Uint8Array([0x48, 0x65, 0x6a, 0xff, 0xfe, 0x80, 0xc3, 0x28]);
+    const token = await (await testAuthority()).assert('src', hillevi, [], [], { path: at, body: bytes, file });
+    const sent = (body: Uint8Array) =>
+      new Request('http://src' + at, {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + token, 'x-clew-connector-key': secret },
+        body: new Uint8Array(body),
+      });
+    expect((await bindingOf(sent(bytes))).body).toBe(decodeJwt(token).body as string);
+    expect(await fresh()(token, secret, sent(bytes))).toEqual({ ...hillevi, file });
+    // Another byte where the text reading would see the same replacement character is another body.
+    expect(await fresh()(token, secret, sent(new Uint8Array([...bytes.slice(0, -2), 0xc3, 0x29])))).toBeNull();
+  });
+
+  test('on the files route the file claim is required and comes back with the actor; anywhere else it is refused', async () => {
+    const at = '/clew/tools/files';
+    const bytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0xff, 0x00, 0x01]);
+    const file = { tool: 'summary', slot: 'source', name: 'Bilaga.pdf', mediaType: 'application/pdf' };
+    const token = await (await testAuthority()).assert('src', hillevi, [], [], { path: at, body: bytes, file });
+    const posted = (t: string, path = at, body: BodyInit = bytes) =>
+      new Request('http://src' + path, {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + t, 'x-clew-connector-key': secret },
+        body,
+      });
+    expect(await fresh()(token, secret, posted(token))).toEqual({ ...hillevi, file });
+    // The same claim is not taken on another route: the assertion is bound to the files route.
+    expect(await fresh()(token, secret, posted(token, route))).toBeNull();
+    // An assertion for the files route without a file claim is not taken there, as `verifyAssertion` reads its claims.
+    const keys = await testJwks();
+    const binding = await bindingOf(posted(token));
+    const now = Date.now();
+    const claims = decodeJwt(token) as Record<string, unknown>;
+    expect(verifyAssertion(token, keys, 'src', now, binding)).toMatchObject({ file });
+    expect(verifyAssertion(token, keys, 'src', now, { ...binding, route: undefined })).toBeNull();
+    expect(claims.file).toEqual(file);
+    // Clew never signs the files route without the claim, nor bytes or the claim anywhere else.
+    await expect(sign({ path: at, body: '{}' })).rejects.toThrow(/files route/);
+    await expect((await testAuthority()).assert('src', hillevi, [], [], { path: route, body, file })).rejects.toThrow(
+      /files route/,
+    );
+  });
+
   test("binds an approved write's operation id: another, none, or one the assertion does not carry is refused", async () => {
     const at = '/clew/capabilities/src.write';
     const write = await sign({ path: at, body, operationId: 'op-1' });

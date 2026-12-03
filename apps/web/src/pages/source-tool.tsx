@@ -3,6 +3,7 @@ import { useLocation, useParams, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { SessionUser } from '@clew/contracts';
 import {
+  TOOL_CALL_MS,
   TOOL_POLL_MS,
   TOOL_RUN_LIMIT_MS,
   isToolDocuments,
@@ -40,9 +41,13 @@ import { entranceOf, entranceOrigin, entrancePageOf, guidanceOrigin } from '../e
 import {
   answerWords,
   emptyDrafts,
+  failureWords,
+  filesLine,
   firstProblem,
   keptDrafts,
-  failureWords,
+  needsFile,
+  problemsWords,
+  refusalPlaces,
   savedLine,
   toolValues,
   type ToolDraft,
@@ -53,6 +58,7 @@ import { PageFrame, type WayBackTarget } from '../components/shell/page-frame';
 import { ContentSkeleton } from '../components/shell/loading';
 import { ToolForm, focusToolField } from '../components/tools/tool-form';
 import { ToolResultBody } from '../components/tools/tool-result';
+import { NEVER } from '../components/views/panel';
 
 /** The heading a page arrived at from a link sends the focus to. */
 const TITLE_ID = 'verktyg-rubrik';
@@ -64,26 +70,53 @@ const FAILED_TITLE = 'Verktyget kunde inte läsas';
  * (`paneBesideQuery`) and the screen is tall enough; narrower, the result is a section of the column under the form.
  */
 const RESULT_WIDTH = 540;
-/** A table in the result's panel is too narrow for its columns and is drawn as its list; in the column, from this width. */
-const TABLE_IN_PANEL = '(max-width: 0px)';
-const TABLE_IN_COLUMN = '(min-width: 1010px)';
+/**
+ * How long the browser waits for one request of a run (a start, a question about it, its result) before it takes it as
+ * unanswered: twice the server's own bound on a call to the source (`TOOL_CALL_MS`), so a connection that hangs never
+ * holds the page.
+ */
+const REQUEST_MS = 2 * TOOL_CALL_MS;
+const LIMIT_MINUTES = Math.round(TOOL_RUN_LIMIT_MS / 60_000);
+/** A request the browser stopped waiting for. */
+class Unanswered extends Error {}
+/** `promise`, or `Unanswered` once `ms` have passed without its answer. */
+function within<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: number | undefined;
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) => {
+      timer = window.setTimeout(() => reject(new Unanswered()), ms);
+    }),
+  ]).finally(() => window.clearTimeout(timer));
+}
+/**
+ * Whether a start that failed may be sent again as the same press (D166 item 7): only when it may have reached the
+ * source without its answer reaching the page (no answer, or the server's 5xx). A refusal by Clew or the source (a 4xx:
+ * a 403, a 409 that is no changed tool, a 400 that could not be read) is an answer, and the same press would get it
+ * again.
+ */
+const sentAgain = (error: unknown) => !(error instanceof ApiError) || error.status >= 500;
 
+/** What "Försök igen" does: the same press again, or the result read again. */
+type Retry = { kind: 'start' | 'read'; again: () => void };
 /**
  * Where a run is (D166 item 8): nothing pressed yet; the press on its way; `running` in the source, asked about every
- * two seconds from `since` until the contract's limit; ended `done` and its result being read; its result on the page;
- * `failed` by the protocol's code; not answered within the limit (`silent`); its result erased before it was read; or
- * a start or a read that failed, with the same press to try again where there is one.
+ * two seconds until the contract's limit; ended `done` and its result being read; its result on the page; `failed` by
+ * the protocol's code; not answered within the limit (`silent`); its result erased before it was read; or a start or a
+ * read that failed, with "Försök igen" where the same request may be made again.
  */
 type RunState =
   | { phase: 'idle' }
   | { phase: 'starting' }
-  | { phase: 'running'; run: string; since: number }
+  | { phase: 'running'; run: string }
   | { phase: 'reading'; run: string }
   | { phase: 'done'; run: string; result: ToolResult }
   | { phase: 'failed'; code: ToolFailureCode }
   | { phase: 'silent' }
   | { phase: 'erased' }
-  | { phase: 'error'; message: string; retry: (() => void) | null };
+  | { phase: 'error'; message: string; retry: Retry | null };
+/** One press: what a start sends, and sends again unchanged with "Försök igen". */
+type Press = { values: ToolValues; version: string; operationId: string };
 const busy = (run: RunState) => run.phase === 'starting' || run.phase === 'running' || run.phase === 'reading';
 
 /**
@@ -171,20 +204,27 @@ export function SourceToolPage({ user, admin = false }: { user: SessionUser; adm
  *
  * - The title is the tool's name with what it is for under it; the source's name stands after the way back. "Kör" is
  *   the page's one primary action, at the end of the title's line (on a phone under it), with "Börja om" before it.
- * - The form (`ToolForm`) is checked with the contract's own `toolValueProblems` when "Kör" is pressed: each problem at
- *   its field, the focus on the first field with one, and a second press with the same problems says the first aloud.
- *   A refusal by the source that names fields is drawn the same way; one that names none stands under the title.
- * - A press is one run (D166 item 7): its operation id is made for the press and sent again only by "Försök igen" of a
- *   start that got no answer. A tool published again since the form was drawn answers 409 with its new declaration: the
- *   page says so under the title and draws the new form, keeping what the person filled in where a field is the same.
- * - A run that does not end within the start is asked about every `TOOL_POLL_MS`, said once while it runs and for at
- *   most `TOOL_RUN_LIMIT_MS`; then the page says that the tool did not answer. A failed run says why by its code.
- * - The result's heading takes the focus when it arrives. A text or a value of a tool that is not kept is released as
- *   soon as it is drawn; a document when the person presses "Kör" or "Börja om" again or leaves the page (D166 item 9),
- *   never for a kept tool. What was filled in stays, so the person may change it and run again.
+ * - The form (`ToolForm`) is checked with the contract's own `toolValueProblems` when "Kör" is pressed, and a date or a
+ *   number holding text it did not take counts as a problem too, so a press never sends a value the field no longer
+ *   shows. Each problem stands at its field, the focus goes to the first, and every press with problems says how many.
+ *   A refusal by the source is drawn at the fields it names; what it names that is no field of the form (a file slot,
+ *   by its label, or a name the form does not have) stands in its notice under the title, never left out.
+ * - A press is one run (D166 item 7): its operation id is made for the press, and "Försök igen" sends the same press
+ *   only after a start that may have reached the source without its answer reaching the page, and only while the form
+ *   is unchanged. A tool published again since the form was drawn answers 409 with its new declaration: the page says so
+ *   under the title and draws the new form, keeping what the person filled in where a field is the same.
+ * - A run that does not end within the start is asked about every `TOOL_POLL_MS`, said once while it runs, until
+ *   `TOOL_RUN_LIMIT_MS` on a timer of its own; then the page says that the tool did not answer. Each request is bounded
+ *   (`REQUEST_MS`). A failed run says why by its code.
+ * - The result's heading takes the focus when it arrives, if the focus is still on "Kör" or nowhere; otherwise the
+ *   result's arrival is said and the focus stays where the person put it.
+ * - A run that is not kept is released (D166 item 9): a text or a value once drawn; a document when "Kör" or "Börja om"
+ *   is pressed again or the page is left; a failed or unanswered run at once; and, once the page is gone, a run whose
+ *   start or result answers then, unsaid. Never for a kept tool.
+ * - A tool that needs a file is drawn with its facts and no form: files are not handed in here yet. One whose files are
+ *   optional runs without them, and "Om verktyget" says that a file can be handed in at the source.
  * - Beside the form (from `paneBesideQuery`) the result has a panel of its own, as the board draws the document beside
- *   the mailing; narrower, it is a section of the column under the form. "Om verktyget" says what the tool answers,
- *   whether a model is used and what is saved.
+ *   the mailing; narrower, it is a section of the column under the form.
  *
  * Nothing of the values or the result is in the address, the browser's storage or a cache that outlives the page: the
  * form and the run are this component's state, and a document's bytes are let go of with it (`toolDocumentQuery`).
@@ -207,72 +247,103 @@ function ToolRun({
   const source = page.source;
   const [declaration, setDeclaration] = useState<ToolDeclaration>(page.declaration);
   const [drafts, setDrafts] = useState<Record<string, ToolDraft>>(() => emptyDrafts(page.declaration));
+  // A date's or a number's typed text the field did not take, by the field's name: the field's problem while it stands.
+  const [entryErrors, setEntryErrors] = useState<ReadonlyMap<string, string>>(new Map());
   const [attempted, setAttempted] = useState(false);
   // What the source refused, at the field it named: shown until the field is changed.
   const [refusedAt, setRefusedAt] = useState<ReadonlyMap<string, string>>(new Map());
-  // Under the title: the tool has changed, or the source refused the values without naming a field.
-  const [notice, setNotice] = useState<{ kind: 'changed' } | { kind: 'refused'; message: string } | null>(null);
+  // Under the title: the tool has changed, or the source refused the values, with what it named that is no field here.
+  const [notice, setNotice] = useState<
+    { kind: 'changed' } | { kind: 'refused'; message: string; lines: string[] } | null
+  >(null);
   const [run, setRun] = useState<RunState>({ phase: 'idle' });
   const form = useRef<HTMLDivElement>(null);
+  const runButton = useRef<HTMLButtonElement>(null);
   const resultHeading = useRef<HTMLHeadingElement>(null);
   usePageTitle(declaration.name);
+  const blocked = needsFile(declaration);
 
   const values = toolValues(declaration, drafts);
-  const problems = new Map<string, string>(
-    attempted ? toolValueProblems(declaration, values).map(p => [p.name, p.message]) : [],
-  );
+  /** Every field's problem: the contract's, and a field's own typed text it did not take in its place. */
+  const problemsNow = () => {
+    const found = new Map(toolValueProblems(declaration, values).map(p => [p.name, p.message] as const));
+    for (const [name, message] of entryErrors) found.set(name, message);
+    return found;
+  };
+  const problems = attempted ? problemsNow() : new Map(entryErrors);
   for (const [name, message] of refusedAt) if (!problems.has(name)) problems.set(name, message);
 
-  // A document of a tool that is not kept, held on the page until it is let go of (D166 item 9): its run.
-  const held = useRef<string | null>(null);
-  const releaseHeld = () => {
-    if (held.current) api.tools.release(connector, held.current);
-    held.current = null;
+  // The page's life: what answers after it is gone is let go of and says nothing.
+  const alive = useRef(true);
+  // Read by what answers after a render: whether the tool keeps its runs, as the declaration says now.
+  const kept = useRef(declaration.kept);
+  kept.current = declaration.kept;
+  // The page's run that is not released yet (D166 item 9), and whether it is a document on the page.
+  const open = useRef<{ run: string; document: boolean } | null>(null);
+  const released = useRef(new Set<string>());
+  /** Lets the source erase a run that is not kept, once. */
+  const release = (ref: string) => {
+    if (open.current?.run === ref) open.current = null;
+    if (kept.current || released.current.has(ref)) return;
+    released.current.add(ref);
+    api.tools.release(connector, ref);
   };
-  // Left: the route changes (the component goes) or the page is hidden for good or for the back-forward cache.
+  // Each press and each read of a result is numbered: an answer to one that is no longer the latest is not drawn.
+  const turn = useRef(0);
+  // The version of the form each run was started from, which a read of its result sends (D166 item 7).
+  const startedFrom = useRef(new Map<string, string>());
   useEffect(() => {
-    const hide = () => releaseHeld();
+    alive.current = true;
+    // Hidden for good, the page lets go of its run; kept in the back-forward cache, only of a document on it.
+    const hide = (event: PageTransitionEvent) => {
+      if (open.current && (!event.persisted || open.current.document)) release(open.current.run);
+    };
     window.addEventListener('pagehide', hide);
     return () => {
+      alive.current = false;
       window.removeEventListener('pagehide', hide);
-      releaseHeld();
+      if (open.current) release(open.current.run);
     };
   }, []);
 
-  // The result is on the page: its heading takes the focus, and a text or a value not kept is released (D166 item 9).
-  const released = useRef<string | null>(null);
+  // The result is on the page. Its heading takes the focus only from where the press left it ("Kör", or nowhere): a
+  // person who has moved on keeps their place and hears that it has come. A text or a value is released at once.
   useEffect(() => {
     if (run.phase !== 'done') return;
-    resultHeading.current?.focus();
-    if (declaration.kept) return;
-    if (isToolDocuments(run.result)) held.current = run.run;
-    else if (released.current !== run.run) {
-      released.current = run.run;
-      api.tools.release(connector, run.run);
-    }
+    const active = document.activeElement;
+    if (!active || active === document.body || active === runButton.current) resultHeading.current?.focus();
+    else announce('Resultatet är klart.');
+    if (isToolDocuments(run.result)) {
+      if (open.current?.run === run.run) open.current = { run: run.run, document: true };
+    } else release(run.run);
   }, [run]);
 
-  // A run in the source is asked about until it ends, at most every `TOOL_POLL_MS` and for `TOOL_RUN_LIMIT_MS`.
-  const running = run.phase === 'running' ? run : null;
+  // A run in the source is asked about until it ends, every `TOOL_POLL_MS`. The limit has a timer of its own, so a
+  // question that hangs cannot hold the page past it (D166 item 8).
+  const running = run.phase === 'running' ? run.run : null;
   useEffect(() => {
     if (!running) return;
     const controller = new AbortController();
     let timer: number | undefined;
+    const limit = window.setTimeout(() => {
+      controller.abort();
+      window.clearTimeout(timer);
+      // Not read after this: the source erases a run that is not kept (D166 item 8), and is told it may now.
+      release(running);
+      setRun({ phase: 'silent' });
+      announce(`${source} svarade inte inom ${LIMIT_MINUTES} minuter.`, 'assertive');
+    }, TOOL_RUN_LIMIT_MS);
     const ask = async () => {
-      if (Date.now() - running.since >= TOOL_RUN_LIMIT_MS) {
-        setRun({ phase: 'silent' });
-        announce(`${source} svarade inte i tid.`, 'assertive');
-        return;
-      }
       try {
-        const state = await api.tools.state(connector, running.run, controller.signal);
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(REQUEST_MS)]);
+        const state = await api.tools.state(connector, running, signal);
         if (controller.signal.aborted) return;
-        if (state.state === 'done') return void readResult(running.run);
-        if (state.state === 'failed') return void ended({ phase: 'failed', code: state.code });
+        if (state.state === 'done') return void readResult(running);
+        if (state.state === 'failed') return void ended(running, state.code);
       } catch (error) {
         if (controller.signal.aborted) return;
         // A run the source no longer knows is not coming back; anything else is asked again until the limit.
-        if (error instanceof ApiError && error.status === 404) return void ended({ phase: 'failed', code: 'unknown' });
+        if (error instanceof ApiError && error.status === 404) return void ended(running, 'unknown');
       }
       timer = window.setTimeout(() => void ask(), TOOL_POLL_MS);
     };
@@ -280,110 +351,163 @@ function ToolRun({
     return () => {
       controller.abort();
       window.clearTimeout(timer);
+      window.clearTimeout(limit);
     };
-  }, [running?.run]);
+  }, [running]);
 
-  /** A run has ended without a result: the page says why, aloud too. */
-  const ended = (state: Extract<RunState, { phase: 'failed' }>) => {
-    setRun(state);
-    announce(`Verktyget kunde inte köras. ${failureWords(state.code, source)}`, 'assertive');
+  /** A run has ended without a result: released, and the page says why, aloud too. */
+  const ended = (ref: string, code: ToolFailureCode) => {
+    release(ref);
+    if (!alive.current) return;
+    setRun({ phase: 'failed', code });
+    announce(`Verktyget kunde inte köras. ${failureWords(code, source)}`, 'assertive');
   };
   /** The result of a run that has ended, read once; erased already, the page says so. */
   const readResult = async (ref: string) => {
+    const mine = ++turn.current;
     setRun({ phase: 'reading', run: ref });
     try {
-      const result = await api.tools.result(connector, tool, ref);
-      setRun({ phase: 'done', run: ref, result });
+      const answer = await within(api.tools.result(connector, tool, ref, startedFrom.current.get(ref)), REQUEST_MS);
+      if (!alive.current) return void release(ref);
+      if (turn.current !== mine) return;
+      // Published again since the run, whose result no longer fits: let go of, and the form drawn anew, as at a start.
+      if (answer.kind === 'changed') {
+        release(ref);
+        setRun({ phase: 'idle' });
+        return formChanged(answer.changed.declaration);
+      }
+      setRun({ phase: 'done', run: ref, result: answer.result });
     } catch (error) {
+      if (!alive.current) return void release(ref);
+      if (turn.current !== mine) return;
       if (error instanceof ApiError && error.status === 404) {
+        open.current = null;
         setRun({ phase: 'erased' });
         announce('Resultatet är raderat.');
         return;
       }
       const message = errorMessage(error, 'Resultatet kunde inte hämtas.');
-      setRun({ phase: 'error', message, retry: () => void readResult(ref) });
+      setRun({ phase: 'error', message, retry: { kind: 'read', again: () => void readResult(ref) } });
       announce(message, 'assertive');
     }
   };
   /** What a start answered with the run (D166 item 8). */
   const started = (answer: ToolRunStarted) => {
+    open.current = { run: answer.run, document: false };
     if (answer.state === 'done') setRun({ phase: 'done', run: answer.run, result: answer.result });
-    else if (answer.state === 'failed') ended({ phase: 'failed', code: answer.code });
+    else if (answer.state === 'failed') ended(answer.run, answer.code);
     else {
-      setRun({ phase: 'running', run: answer.run, since: Date.now() });
+      setRun({ phase: 'running', run: answer.run });
       // Said once, while the run is going; the questions after it say nothing.
       announce(`Verktyget körs i ${source}.`);
     }
   };
+  /** The tool published again since its form was drawn: the new form, the answers kept by name and kind, and why. */
+  const formChanged = (next: ToolDeclaration) => {
+    setDrafts(current => keptDrafts(next, declaration, current));
+    setDeclaration(next);
+    setAttempted(false);
+    setEntryErrors(new Map());
+    setRefusedAt(new Map());
+    setNotice({ kind: 'changed' });
+    announce('Verktyget har ändrats sedan formuläret visades. Kontrollera uppgifterna och kör igen.', 'assertive');
+  };
+  /** A run's start answered to a press that is no longer the page's: let go of, unless it is the page's run. */
+  const letGo = (answer: { kind: string; started?: ToolRunStarted }) => {
+    const ref = answer.kind === 'started' ? answer.started?.run : undefined;
+    if (ref && open.current?.run !== ref) release(ref);
+  };
   /**
-   * A start, with the values, the version and the operation id of one press. "Försök igen" after a start that got no
-   * answer sends the same three, so the source runs the press once (D166 item 7).
+   * A start of one press. "Försök igen" after a start that got no answer sends the same press, so the source runs it
+   * once (D166 item 7). An answer that comes after the page is gone, or after a newer press, is not drawn: its run is
+   * released when it is not kept, and nothing is said.
    */
-  const send = async (press: { values: ToolValues; version: string; operationId: string }) => {
+  const send = async (press: Press) => {
+    const mine = ++turn.current;
+    const stale = () => !alive.current || turn.current !== mine;
     setRun({ phase: 'starting' });
+    const request = api.tools.start(connector, tool, press);
     try {
-      const answer = await api.tools.start(connector, tool, press);
-      if (answer.kind === 'started') return started(answer.started);
+      const answer = await within(request, REQUEST_MS);
+      if (stale()) return letGo(answer);
+      if (answer.kind === 'started') {
+        startedFrom.current.set(answer.started.run, press.version);
+        return started(answer.started);
+      }
       setRun({ phase: 'idle' });
-      if (answer.kind === 'changed') {
-        const next = answer.changed.declaration;
-        setDrafts(current => keptDrafts(next, declaration, current));
-        setDeclaration(next);
-        setAttempted(false);
-        setRefusedAt(new Map());
-        setNotice({ kind: 'changed' });
-        announce('Verktyget har ändrats sedan formuläret visades. Kontrollera uppgifterna och kör igen.', 'assertive');
-        return;
+      if (answer.kind === 'changed') return formChanged(answer.changed.declaration);
+      // Drawn at the fields of the form it names; all else it names, and a refusal that names none, in its notice.
+      const { atFields, lines } = refusalPlaces(declaration, answer.refused.fields ?? []);
+      setRefusedAt(atFields);
+      const first = firstProblem(declaration, atFields);
+      if (lines.length || !first) {
+        setNotice({ kind: 'refused', message: answer.refused.error, lines });
+        announce([answer.refused.error, ...lines].join(' '), 'assertive');
       }
-      // A refusal that names a field of the form is drawn at it; one that names none of them stands under the title.
-      const fields = (answer.refused.fields ?? []).filter(f => declaration.fields.some(d => d.name === f.name));
-      const first = declaration.fields.find(f => fields.some(p => p.name === f.name))?.name;
-      if (first) {
-        setRefusedAt(new Map(fields.map(f => [f.name, f.message])));
-        requestAnimationFrame(() => focusToolField(form.current, first));
-        return;
-      }
-      setNotice({ kind: 'refused', message: answer.refused.error });
-      announce(answer.refused.error, 'assertive');
+      if (first) requestAnimationFrame(() => focusToolField(form.current, first));
     } catch (error) {
+      if (error instanceof Unanswered) void request.then(letGo, () => undefined);
+      if (stale()) return;
       const gone = error instanceof ApiError && error.status === 404;
       const message = gone
         ? 'Verktyget finns inte längre, eller så har du inte längre tillgång till det.'
         : errorMessage(error, 'Verktyget kunde inte startas.');
-      setRun({ phase: 'error', message, retry: gone ? null : () => void send(press) });
+      setRun({
+        phase: 'error',
+        message,
+        retry: !gone && sentAgain(error) ? { kind: 'start', again: () => void send(press) } : null,
+      });
       announce(message, 'assertive');
     }
   };
   /** "Kör": the form checked as the contract checks it, then one press. */
   const press = () => {
-    if (busy(run)) return;
-    const found = new Map(toolValueProblems(declaration, values).map(p => [p.name, p.message]));
+    if (busy(run) || blocked) return;
+    const found = problemsNow();
     const first = firstProblem(declaration, found);
     setAttempted(true);
     setRefusedAt(new Map());
     if (first) {
-      // The fields say their own problems as they appear; a second press with the same problems says the first aloud.
-      if (attempted) announce(found.get(first)!, 'assertive');
+      // Said on every press, by the page itself; the focus takes the person to the first field with one.
+      announce(problemsWords(found.size));
       requestAnimationFrame(() => focusToolField(form.current, first));
       return;
     }
     setNotice(null);
-    releaseHeld();
+    if (open.current) release(open.current.run);
     void send({ values, version: declaration.version, operationId: crypto.randomUUID() });
   };
   /** "Börja om": the form empty and the result gone, a document let go of. */
   const restart = () => {
-    releaseHeld();
+    if (open.current) release(open.current.run);
+    turn.current++;
     setDrafts(emptyDrafts(declaration));
+    setEntryErrors(new Map());
     setAttempted(false);
     setRefusedAt(new Map());
     setNotice(null);
     setRun({ phase: 'idle' });
     announce('Formuläret är tömt.');
   };
+  /** A start that got no answer is sent again only as it was: once the form is changed, a press is a new run. */
+  const forgetPress = () =>
+    setRun(current =>
+      current.phase === 'error' && current.retry?.kind === 'start' ? { ...current, retry: null } : current,
+    );
   const change = (name: string, draft: ToolDraft) => {
     setDrafts(current => ({ ...current, [name]: draft }));
     if (refusedAt.has(name)) setRefusedAt(current => new Map([...current].filter(([field]) => field !== name)));
+    forgetPress();
+  };
+  const entryError = (name: string, problem: string | null) => {
+    setEntryErrors(current => {
+      if ((current.get(name) ?? null) === problem) return current;
+      const next = new Map(current);
+      if (problem) next.set(name, problem);
+      else next.delete(name);
+      return next;
+    });
+    forgetPress();
   };
 
   const result = (
@@ -392,9 +516,10 @@ function ToolRun({
       declaration={declaration}
       tool={{ connector, ref: tool, source }}
       headingRef={resultHeading}
-      tableQuery={beside ? TABLE_IN_PANEL : TABLE_IN_COLUMN}
+      {...(beside ? { tableQuery: NEVER } : {})}
     />
   );
+  const files = filesLine(declaration, source);
   const facts = (
     <VStack as="section" gap={4} aria-labelledby="verktyg-om">
       <Heading level={2} id="verktyg-om">
@@ -402,6 +527,7 @@ function ToolRun({
       </Heading>
       <MetadataList columns="single">
         <MetadataListItem label="Du får">{answerWords(declaration.answer)}</MetadataListItem>
+        {files && <MetadataListItem label="Filer">{files}</MetadataListItem>}
         {declaration.model && (
           <MetadataListItem label="AI-modell">Ett av verktygets steg använder en AI-modell.</MetadataListItem>
         )}
@@ -409,16 +535,22 @@ function ToolRun({
       </MetadataList>
     </VStack>
   );
-  const below =
-    notice?.kind === 'changed' ? (
-      <StatusNotice
-        kind="needs-you"
-        title="Verktyget har ändrats sedan formuläret visades"
-        description="Det du fyllt i finns kvar i de fält som är desamma. Kontrollera uppgifterna och kör igen."
-      />
-    ) : notice?.kind === 'refused' ? (
-      <StatusNotice kind="failed" title={notice.message} />
-    ) : undefined;
+  const below = blocked ? (
+    // A fact of the page, not an error: the tool cannot be run here until files can be handed in.
+    <StatusNotice kind="blocked" title="Verktyget behöver en fil, och filer kan inte lämnas här ännu." />
+  ) : notice?.kind === 'changed' ? (
+    <StatusNotice
+      kind="needs-you"
+      title="Verktyget har ändrats sedan formuläret visades"
+      description="Det du fyllt i finns kvar i de fält som är desamma. Kontrollera uppgifterna och kör igen."
+    />
+  ) : notice?.kind === 'refused' ? (
+    <StatusNotice
+      kind="failed"
+      title={notice.message}
+      {...(notice.lines.length ? { description: notice.lines.join(' ') } : {})}
+    />
+  ) : undefined;
   return (
     <PageFrame
       ask={{ none: 'tool' }}
@@ -432,16 +564,18 @@ function ToolRun({
       titleId={TITLE_ID}
       meta={declaration.description}
       actions={
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Button variant="ghost" label="Börja om" isDisabled={busy(run)} onClick={restart} />
-          <Button variant="primary" label="Kör" isLoading={busy(run)} onClick={press} />
-        </HStack>
+        blocked ? undefined : (
+          <HStack gap={2} vAlign="center" wrap="wrap">
+            <Button variant="ghost" label="Börja om" isDisabled={busy(run)} onClick={restart} />
+            <Button ref={runButton} variant="primary" label="Kör" isLoading={busy(run)} onClick={press} />
+          </HStack>
+        )
       }
       below={below}
       label={declaration.name}
       scrollTabStop
       end={
-        beside ? (
+        beside && !blocked ? (
           <LayoutPanel width={RESULT_WIDTH} padding={6} hasDivider isScrollable role="complementary" label="Resultat">
             {result}
           </LayoutPanel>
@@ -449,12 +583,21 @@ function ToolRun({
       }
     >
       <VStack gap={SECTION_GAP} maxWidth={READING_COLUMN}>
-        <VStack ref={form}>
-          <ToolForm declaration={declaration} drafts={drafts} onChange={change} problems={problems} mobile={mobile} />
-        </VStack>
+        {!blocked && (
+          <VStack ref={form}>
+            <ToolForm
+              declaration={declaration}
+              drafts={drafts}
+              onChange={change}
+              onEntryError={entryError}
+              problems={problems}
+              mobile={mobile}
+            />
+          </VStack>
+        )}
         {facts}
         {/* Narrower, the result follows the form in the column, once there is something to say of it. */}
-        {!beside && run.phase !== 'idle' && result}
+        {!beside && !blocked && run.phase !== 'idle' && result}
       </VStack>
     </PageFrame>
   );
@@ -475,7 +618,8 @@ function ResultArea({
   declaration: ToolDeclaration;
   tool: { connector: string; ref: string; source: string };
   headingRef: React.Ref<HTMLHeadingElement>;
-  tableQuery: string;
+  /** From which width a table is drawn as one; in the panel, never: its rows are a list. */
+  tableQuery?: string;
 }) {
   let body: ReactNode;
   switch (run.phase) {
@@ -500,7 +644,7 @@ function ResultArea({
           answer={declaration.answer}
           result={run.result}
           tool={{ ...tool, run: run.run }}
-          tableQuery={tableQuery}
+          {...(tableQuery ? { tableQuery } : {})}
         />
       );
       break;
@@ -518,7 +662,7 @@ function ResultArea({
         <StatusNotice
           kind="failed"
           title="Verktyget svarade inte"
-          description={`${tool.source} gav inget svar inom ${Math.round(TOOL_RUN_LIMIT_MS / 60_000)} minuter. Resultatet visas inte här.`}
+          description={`${tool.source} gav inget svar inom ${LIMIT_MINUTES} minuter. Resultatet visas inte här.`}
         />
       );
       break;
@@ -530,7 +674,7 @@ function ResultArea({
         <StatusNotice
           kind="failed"
           title={run.message}
-          {...(run.retry ? { action: { label: 'Försök igen', clickAction: run.retry } } : {})}
+          {...(run.retry ? { action: { label: 'Försök igen', clickAction: run.retry.again } } : {})}
         />
       );
       break;

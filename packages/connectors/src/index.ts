@@ -97,7 +97,7 @@ import {
   type ToolValues,
   type ToolFiles,
 } from '@clew/contracts/tools';
-import { connectorProblems, schemaCompiler } from './validation';
+import { connectorProblems } from './validation';
 export { schemaCompiler, type SchemaValidator } from './validation';
 import { namedInputs, type NamedInputs } from './named';
 import { pathOf, standsAlone, unfilledInput } from './asks';
@@ -740,9 +740,35 @@ export class ToolRunError extends CapabilityError {
   }
 }
 /**
+ * A run's answer Clew withheld (D166 items 5 and 10): out of the profile's shape, or not what its declaration says. It
+ * carries the run when its reference is known, so a caller can still release it; the reason went to `onRefused`.
+ */
+export class ToolAnswerRefusedError extends CapabilityError {
+  declare readonly run?: string;
+  constructor(run?: string) {
+    super('Källans svar kunde inte verifieras.', 'unavailable');
+    this.name = 'ToolAnswerRefusedError';
+    // Its own property only when a run is known: a refusal before anything started has none.
+    if (run !== undefined) Object.defineProperty(this, 'run', { value: run, enumerable: true });
+  }
+}
+/**
+ * An error of a start the source has already taken (D166 items 6 to 9), with the run's reference set on it as its own
+ * `run`: whatever withheld the answer after dispatch (the person's authority or the governance read again, a result
+ * Clew does not take), the caller can still record the run and release one that is not kept. Only the reference, never
+ * a value or a result. A thrown value that is not an object is wrapped first. `run` already set is kept.
+ */
+export function withToolRun(error: unknown, run: string): Error & { run: string } {
+  const thrown = error instanceof Error ? error : new CapabilityError(UNKNOWN, 'unknown');
+  if (typeof (thrown as { run?: unknown }).run !== 'string')
+    Object.defineProperty(thrown, 'run', { value: run, enumerable: true, configurable: true, writable: false });
+  return thrown as Error & { run: string };
+}
+/**
  * The tool has been published again since its form was drawn (D166 item 7): the source refused the start as `invalid`
- * and ran nothing, and the declaration read again names another version. It carries that declaration, so the page can
- * say that the tool has changed and draw the form anew.
+ * and ran nothing, and the declaration read again names another version; or a run's result does not fit the declaration
+ * as it is now, which names another version than the run was started from (`toolResult` with `version`). It carries
+ * that declaration, so the page can say that the tool has changed and that it is run again.
  */
 export class ToolChangedError extends CapabilityError {
   constructor(readonly declaration: ToolDeclaration) {
@@ -918,6 +944,11 @@ export interface ToolStart {
   values: ToolValues;
   files?: ToolFiles;
   operationId: string;
+  /**
+   * Awaited once every check of the registry's has passed and immediately before the start is sent: the caller's last
+   * word, such as the audit row that says a start was sent. When it throws, nothing is sent and its error is thrown.
+   */
+  beforeDispatch?: () => Promise<void>;
 }
 /** One file a person hands in for a run (D166 item 11): its slot, its name and media type as given, and its bytes. */
 export interface ToolUpload {
@@ -929,6 +960,16 @@ export interface ToolUpload {
 }
 /** Everything the person may not reach reads like "unknown", so a hidden connector cannot be probed (D23). */
 export const UNKNOWN = 'Okänd förmåga.';
+/**
+ * Whether a capability is one of the three reads its connector's tools profile names (D166): kept apart from every
+ * other capability as the installation's reads are (D119), so that a run's result, a declaration and a listing are
+ * read only where Clew checks them against the profile.
+ */
+const profileRead = ({ connector, capability }: { connector: Connector; capability: Capability }) =>
+  !!connector.tools &&
+  (capability.name === connector.tools.list ||
+    capability.name === connector.tools.describe ||
+    capability.name === connector.tools.result);
 /** The refusal of a capability the person may not know of, the same as of one nobody registered: `not-found`. */
 const unknownCapability = () => new CapabilityError(UNKNOWN, 'not-found');
 /**
@@ -1227,9 +1268,14 @@ export class Registry implements HoldingsReader {
   connector(id: string) {
     return this.connectors.get(id);
   }
-  /** Lookup by name without any check, for validation and routing; `findFor` and `allowed` check it for a person. */
+  /**
+   * Lookup by name without any check, for validation and routing; `findFor` and `allowed` check it for a person. The
+   * reads a connector's tools profile names are not found here (`profileRead`): they are reached only through the
+   * tools entry points.
+   */
   find(name: string) {
-    return this.capabilities.get(name);
+    const found = this.capabilities.get(name);
+    return found && !profileRead(found) ? found : undefined;
   }
   /** A connector exists for this person: registered, switched on and the person is in its audience. */
   visible(actor: AudiencedActor, connectorId: string) {
@@ -1252,13 +1298,25 @@ export class Registry implements HoldingsReader {
    * that its capabilities exist (`catalogueFor` lists them with `inScope`), and `run` answers the scope itself.
    */
   findFor(actor: AudiencedActor, name: string) {
-    const found = this.capabilities.get(name);
-    if (!found || !this.visible(actor, found.connector.id)) return undefined;
-    return this.governance(found.connector.id).capabilities[name]?.enabled === false ? undefined : found;
+    return this.lookup(actor, name, false);
   }
   /** A capability the person may call: visible connector, capability not switched off, and the connector's own scope. */
   allowed(actor: Actor, name: string) {
-    const found = this.findFor(actor, name);
+    return this.callable(actor, name, false);
+  }
+  /**
+   * `findFor`, with `profile` saying whether the reads a connector's tools profile names are reachable (D166): only the
+   * tools entry points pass it. Every other path, a person's own read, a view, the menu, the model, a connector's
+   * callback and a nested call, finds them as it finds a name nobody registered. An administrator's switch on one of
+   * them still holds.
+   */
+  private lookup(actor: AudiencedActor, name: string, profile: boolean) {
+    const found = this.capabilities.get(name);
+    if (!found || (!profile && profileRead(found)) || !this.visible(actor, found.connector.id)) return undefined;
+    return this.governance(found.connector.id).capabilities[name]?.enabled === false ? undefined : found;
+  }
+  private callable(actor: Actor, name: string, profile: boolean) {
+    const found = this.lookup(actor, name, profile);
     return found && inScope(found.capability.scope, actor) ? found : undefined;
   }
   /**
@@ -1359,10 +1417,11 @@ export class Registry implements HoldingsReader {
     input: unknown,
     context: RunContext,
     nested: boolean,
+    profile = false,
   ): Promise<{ output: O; narrowed: Narrowed }> {
     await this.refresh();
     if (context.authorize) await context.authorize();
-    const found = this.findFor(actor, name);
+    const found = this.lookup(actor, name, profile);
     if (!found) throw unknownCapability();
     // What a model is handed (D122 item 4): a capability the administrator keeps from the assistant does not exist for
     // the model's call, nor for a call it makes in turn.
@@ -1398,9 +1457,13 @@ export class Registry implements HoldingsReader {
     // Permission can change while a source is answering. Do not release the result under the old policy.
     await this.refresh();
     if (context.authorize) await context.authorize();
-    if (!this.allowed(actor, name)) throw unknownCapability();
+    if (!this.callable(actor, name, profile)) throw unknownCapability();
     if (context.forModel && !this.forModel(found.connector.id, name)) throw unknownCapability();
     return { output: output as O, narrowed };
+  }
+  /** One of a holder's tools reads (D166 item 2), made as the person by a tools entry point: the one way to reach it. */
+  private async profileRun<O>(actor: Actor, name: string, input: unknown, context: RunContext) {
+    return this.invoke<O>(actor, name, input, context, false, true);
   }
   /** Metadata and binary bytes share the read's scope and source, with a final descriptor/policy check. */
   async document(actor: Actor, request: DocumentRequest, context: RunContext = {}): Promise<DocumentContent> {
@@ -2169,7 +2232,7 @@ export class Registry implements HoldingsReader {
    */
   private toolsHolder(actor: AudiencedActor, connectorId: string) {
     const connector = this.connectors.get(connectorId);
-    return connector?.tools && this.visible(actor, connectorId) && this.allowed(actor, connector.tools.list)
+    return connector?.tools && this.visible(actor, connectorId) && this.callable(actor, connector.tools.list, true)
       ? (connector as Connector & { tools: ToolsProfile })
       : undefined;
   }
@@ -2206,7 +2269,7 @@ export class Registry implements HoldingsReader {
   }
   /** What one holder lists for the person now, read as the person; out of shape is the source's failure. */
   private async listedTools(actor: AudiencedActor, holder: Connector, context: RunContext): Promise<SourceTool[]> {
-    const answer = await this.run<unknown>(actor, holder.tools!.list, {}, context);
+    const { output: answer } = await this.profileRun<unknown>(actor, holder.tools!.list, {}, context);
     if (!Value.Check(SourceToolsOutputSchema, answer)) {
       const problem = contractProblems(SourceToolsOutputSchema, answer, 1)[0];
       this.options.onRefused?.(
@@ -2266,6 +2329,16 @@ export class Registry implements HoldingsReader {
     );
     return { tools: lists.flat(), complete };
   }
+  /**
+   * What one connector lists for the person now (D166 item 2), read as the person and checked against the profile;
+   * unlike `toolsListed`, a refusal or a failure is thrown with the protocol's code, so a caller can say which.
+   */
+  async toolListing(actor: AudiencedActor, connectorId: string, context: RunContext = {}): Promise<SourceTool[]> {
+    const { holder } = await this.toolsCall(actor, connectorId, context);
+    const tools = await this.listedTools(actor, holder, context);
+    await this.toolsStill(actor, holder, context);
+    return tools;
+  }
   /** One tool's declaration from its holder, as the person; a declaration Clew does not take is the source's failure. */
   private async declared(
     actor: AudiencedActor,
@@ -2274,7 +2347,7 @@ export class Registry implements HoldingsReader {
     context: RunContext,
   ): Promise<ToolDeclaration> {
     if (!Value.Check(ToolRefSchema, tool)) throw new CapabilityError('Verktyget finns inte.', 'not-found');
-    const answer = await this.run<unknown>(actor, holder.tools!.describe, { tool }, context);
+    const { output: answer } = await this.profileRun<unknown>(actor, holder.tools!.describe, { tool }, context);
     const declaration = answer as ToolDeclaration;
     const problem =
       toolDeclarationProblems(answer)[0] ??
@@ -2307,23 +2380,24 @@ export class Registry implements HoldingsReader {
     await this.toolsStill(actor, holder, context);
     return declaration;
   }
-  /** Why a result does not answer its declaration (D166 item 5), its value against the declared schema included. */
-  private resultProblem(declaration: ToolDeclaration, result: ToolResult, run: string): string | undefined {
-    const problem = toolResultProblem(declaration, result, run);
-    if (problem || declaration.answer.kind !== 'value' || !('value' in result)) return problem;
-    try {
-      // A compiler of the call's own (CB-6): one kept would hold every declaration's schema it ever compiled.
-      return schemaCompiler()(declaration.answer.schema)(result.value)
-        ? undefined
-        : 'the value does not follow the schema its declaration gives';
-    } catch {
-      return 'the schema its declaration gives for the value does not compile';
-    }
-  }
-  /** A result out of shape, or not what was declared: reported without a word of its content, and never passed on. */
-  private refusedResult(holder: Connector, problem: string): never {
+  /**
+   * A result out of shape, or not what was declared: reported without a word of its content, and never passed on. The
+   * run goes with the refusal when it is known, so the caller can still release it (`ToolAnswerRefusedError`).
+   */
+  private refusedResult(holder: Connector, problem: string, run?: string): never {
     this.options.onRefused?.(holder.id, 'tools', `result refused: ${problem}`);
-    throw new CapabilityError('Källans svar kunde inte verifieras.', 'unavailable');
+    throw new ToolAnswerRefusedError(run);
+  }
+  /**
+   * Why documents of a run's result may not be served: not the run's bundle, a document that is neither PDF nor Word,
+   * or, with the declaration, of a media type it does not declare (D166 items 5 and 10). In English, naming no value.
+   */
+  private documentsProblem(result: ToolResult, run: string, declaration?: ToolDeclaration): string | undefined {
+    if (!isToolDocuments(result)) return undefined;
+    if (result.ref !== run) return "a run's DocumentBundle has the run as its ref";
+    if (result.documents.some(d => !(TOOL_DOCUMENT_MEDIA as readonly string[]).includes(d.mediaType)))
+      return 'a document is neither PDF nor Word';
+    return declaration ? toolResultProblem(declaration, result, run) : undefined;
   }
   /**
    * Start a run as the person who pressed the button (D166 items 6 and 7): no approval step, never for the model. The
@@ -2332,7 +2406,8 @@ export class Registry implements HoldingsReader {
    * assertion's claim, so the same id gives the same run. A source that answers `invalid` has its declaration read
    * again: another version is `ToolChangedError` with the new declaration, otherwise the source's refusal is thrown
    * with the fields it names. A run that ended within the source's wait carries its result, checked against the
-   * declaration. Nothing of the values or the result is logged or kept here.
+   * declaration; one Clew does not take is `ToolAnswerRefusedError` with the run, so the caller can release it.
+   * Nothing of the values or the result is logged or kept here.
    */
   async startTool(actor: AudiencedActor, connectorId: string, start: ToolStart, context: RunContext = {}) {
     this.notForModel(context);
@@ -2348,21 +2423,31 @@ export class Registry implements HoldingsReader {
       ...(files && Object.keys(files).length ? { files } : {}),
     };
     if (!Value.Check(ToolRunStartSchema, run)) throw new ToolRunError('Formuläret behöver rättas.', 'invalid');
+    if (start.beforeDispatch) await start.beforeDispatch();
     let answer: ToolRunAnswer;
     try {
       answer = await holder.tools.start(actor, run, operationId, clew);
     } catch (error) {
+      // A run the source named in an answer Clew did not take carries its reference already (the transport's).
+      if (error instanceof ToolAnswerRefusedError)
+        this.options.onRefused?.(holder.id, 'tools', 'start refused: the answer is not a ToolRunAnswer');
       if (error instanceof CapabilityError && error.code === 'invalid') {
         const now = await this.declared(actor, holder, declaration.ref, carried).catch(() => undefined);
         if (now && now.version !== declaration.version) throw new ToolChangedError(now);
       }
       throw error;
     }
-    if (answer.state === 'done') {
-      const problem = this.resultProblem(declaration, answer.result, answer.run);
-      if (problem) this.refusedResult(holder, problem);
+    // From here the source has started the run: whatever withholds its answer carries its reference.
+    try {
+      if (answer.state === 'done') {
+        const problem =
+          this.documentsProblem(answer.result, answer.run) ?? toolResultProblem(declaration, answer.result, answer.run);
+        if (problem) this.refusedResult(holder, problem, answer.run);
+      }
+      await this.toolsStill(actor, holder, context);
+    } catch (error) {
+      throw withToolRun(error, answer.run);
     }
-    await this.toolsStill(actor, holder, context);
     return answer;
   }
   /** The state of a run, asked as the person who started it (D166 item 8); anyone else is answered `not-found`. */
@@ -2381,31 +2466,38 @@ export class Registry implements HoldingsReader {
   }
   /**
    * A run's result, read as the person who started it through the `result` read (D166 items 2 and 10): checked
-   * against the profile, a DocumentBundle's `ref` the run and its documents PDF or Word, and, with the declaration the
-   * run was started from, against what it declares. A run that is erased answers `not-found`, which a page says as
-   * erased and not as an error.
+   * against the profile, a DocumentBundle's `ref` the run and its documents PDF or Word, and, with the declaration as
+   * it is now, against what it declares. A result that does not fit the declaration is `ToolAnswerRefusedError`; when
+   * `version`, the version the run was started from, is given and the declaration names another, it is
+   * `ToolChangedError` instead: the tool was published again since, and the person runs it again. A run that is erased
+   * answers `not-found`, which a page says as erased and not as an error.
    */
   async toolResult(
     actor: AudiencedActor,
     connectorId: string,
-    request: { run: string; declaration?: ToolDeclaration },
+    request: { run: string; declaration?: ToolDeclaration; version?: string },
     context: RunContext = {},
   ): Promise<ToolResult> {
     this.notForModel(context);
     const { holder, carried } = await this.toolsCall(actor, connectorId, context);
     if (!Value.Check(ToolRunRefSchema, request.run)) throw new CapabilityError('Körningen finns inte.', 'not-found');
-    const answer = await this.run<unknown>(actor, holder.tools.result, { run: request.run }, carried);
-    if (!Value.Check(ToolResultSchema, answer)) this.refusedResult(holder, 'the answer is not a ToolResult');
+    const { output: answer } = await this.profileRun<unknown>(
+      actor,
+      holder.tools.result,
+      { run: request.run },
+      carried,
+    );
+    if (!Value.Check(ToolResultSchema, answer))
+      this.refusedResult(holder, 'the answer is not a ToolResult', request.run);
     const result = answer as ToolResult;
-    const problem = isToolDocuments(result)
-      ? result.ref !== request.run
-        ? "a run's DocumentBundle has the run as its ref"
-        : result.documents.some(d => !(TOOL_DOCUMENT_MEDIA as readonly string[]).includes(d.mediaType))
-          ? 'a document is neither PDF nor Word'
-          : undefined
-      : undefined;
-    const declared = problem ?? (request.declaration && this.resultProblem(request.declaration, result, request.run));
-    if (declared) this.refusedResult(holder, declared);
+    const problem = this.documentsProblem(result, request.run);
+    if (problem) this.refusedResult(holder, problem, request.run);
+    const declared = request.declaration && toolResultProblem(request.declaration, result, request.run);
+    if (declared) {
+      if (request.version !== undefined && request.version !== request.declaration!.version)
+        throw new ToolChangedError(request.declaration!);
+      this.refusedResult(holder, declared, request.run);
+    }
     await this.toolsStill(actor, holder, context);
     return result;
   }
@@ -2472,14 +2564,21 @@ export class Registry implements HoldingsReader {
   }
   /**
    * The bytes of one document of a run's result (D166 item 10), through the document route that exists (D79): the
-   * `result` read is made again as the same read, its DocumentBundle must have the run as its `ref` and hold the
-   * document at the revisions asked, and the bytes are fetched with that read as the request's capability and checked
-   * against the descriptor (size, media type, revision, SHA-256). A run erased meanwhile answers `not-found`.
+   * `result` read is made again as the same read, its DocumentBundle must have the run as its `ref`, its documents be
+   * PDF or Word and, with the declaration, of the media types it declares, and hold the document at the revisions
+   * asked; the bytes are fetched with that read as the request's capability and checked against the descriptor (size,
+   * media type, revision, SHA-256). A run erased meanwhile answers `not-found`.
    */
   async toolDocument(
     actor: AudiencedActor,
     connectorId: string,
-    request: { run: string; revision: string; document: string; documentRevision: string },
+    request: {
+      run: string;
+      revision: string;
+      document: string;
+      documentRevision: string;
+      declaration?: ToolDeclaration;
+    },
     context: RunContext = {},
   ): Promise<DocumentContent> {
     this.notForModel(context);
@@ -2487,9 +2586,13 @@ export class Registry implements HoldingsReader {
     if (!holder.documents) throw unknownCapability();
     if (!Value.Check(ToolRunRefSchema, request.run)) throw new CapabilityError('Körningen finns inte.', 'not-found');
     const name = holder.tools.result;
-    const { output, narrowed } = await this.invoke<unknown>(actor, name, { run: request.run }, carried, false);
+    const { output, narrowed } = await this.profileRun<unknown>(actor, name, { run: request.run }, carried);
     if (!Value.Check(ToolResultSchema, output) || !isToolDocuments(output) || output.ref !== request.run)
       throw new CapabilityError('Dokumentet finns inte.', 'not-found');
+    if (request.declaration && request.declaration.answer.kind !== 'document')
+      throw new CapabilityError('Dokumentet finns inte.', 'not-found');
+    const problem = this.documentsProblem(output, request.run, request.declaration);
+    if (problem) this.refusedResult(holder, problem, request.run);
     const descriptor = output.documents.find(d => d.id === request.document);
     if (!descriptor || output.revision !== request.revision || descriptor.revision !== request.documentRevision)
       throw new CapabilityError('Underlaget har ändrats. Öppna dokumentet igen.', 'invalid');

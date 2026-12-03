@@ -24,7 +24,8 @@ import {
  * - `POST /api/tools/:connector/:tool/runs` with `ToolRunInput` → 200 `ToolRunStarted`, 400 `ToolRunRefused`,
  *   409 `ToolRunChanged`
  * - `GET /api/tools/:connector/runs/:run` → `ToolRunStateAnswer`
- * - `GET /api/tools/:connector/:tool/runs/:run/result` → `ToolResult` (from `@clew/contracts/tools`)
+ * - `GET /api/tools/:connector/:tool/runs/:run/result?version=…` → `ToolResult` (from `@clew/contracts/tools`), 409
+ *   `ToolRunChanged` when the result does not fit the tool published again since `version` (`ToolResultQuery`)
  * - `GET /api/tools/:connector/:tool/runs/:run/documents/:document?revision=…&documentRevision=…` → the bytes
  *   (`ToolDocumentQuery` is the query)
  * - `POST /api/tools/:connector/runs/:run/release` → 204, idempotent
@@ -115,6 +116,14 @@ export type ToolRunStateAnswer = Static<typeof ToolRunStateAnswerSchema>;
 /** `GET /api/tools/:connector/:tool/runs/:run/result`: the run's result, checked against the tool's declaration. */
 export const ToolRunResultSchema = ToolResultSchema;
 export type ToolRunResult = Static<typeof ToolRunResultSchema>;
+/**
+ * The query of the result route: `version`, the version of the declaration the run was started from, which the browser
+ * knows. When the result does not fit the declaration as it is now and that names another version, the tool was
+ * published again since: the answer is the 409 of a start, `ToolRunChanged`, with the new declaration. Without it such a
+ * result is the source failing (503).
+ */
+export const ToolResultQuerySchema = object({ version: Type.Optional(ToolVersionSchema) });
+export type ToolResultQuery = Static<typeof ToolResultQuerySchema>;
 
 /**
  * The query of `GET /api/tools/:connector/:tool/runs/:run/documents/:document`: the revisions of the result's

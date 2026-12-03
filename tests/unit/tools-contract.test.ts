@@ -10,6 +10,9 @@ import {
   TOOL_SLOTS_MAX,
   TOOL_TEXT_MAX,
   TOOLS_LISTED_MAX,
+  TOOL_REFUSAL_FIELDS_MAX,
+  TOOL_VALUE_ROWS_MAX,
+  TOOL_VALUE_TEXT_MAX,
   ToolFileAnswerSchema,
   ToolFileClaimSchema,
   ToolRefusalSchema,
@@ -23,7 +26,9 @@ import {
   toolFilesProblems,
   toolResultProblem,
   toolSizeWords,
+  toolValueProblem,
   toolValueProblems,
+  toolValueShape,
   type ToolDeclaration,
   type ToolField,
 } from '../../packages/contracts/src/tools';
@@ -72,7 +77,7 @@ const valueDeclaration = (view: 'detail' | 'table', schema: Record<string, unkno
 const finding = { type: 'object', properties: { rubrik: { type: 'string' }, poäng: { type: 'number' } } };
 const findingAscii = {
   type: 'object',
-  properties: { rubrik: { type: 'string' }, score: { type: ['number', 'null'] } },
+  properties: { rubrik: { type: 'string' }, score: { type: 'number' } },
 };
 
 describe('the answers against the form (toolValueProblems)', () => {
@@ -95,6 +100,10 @@ describe('the answers against the form (toolValueProblems)', () => {
       { name: 'rubrik', message: 'Fyll i fältet.' },
       { name: 'mall', message: 'Välj ett av alternativen.' },
       { name: 'okänt', message: 'Fältet finns inte i formuläret.' },
+    ]);
+    // Names the form does not have are one problem, at the first of them, however many there are.
+    expect(toolValueProblems(declaration, { rubrik: 'Hej', mall: 'a', x: 1, y: 2, z: 3 })).toEqual([
+      { name: 'x', message: 'Formuläret har inte alla fält som svaret anger.' },
     ]);
     // Anything but an object counts as no answers.
     expect(toolValueProblems(declaration, null).map(p => p.name)).toEqual(['rubrik', 'mall']);
@@ -146,6 +155,33 @@ describe('the answers against the form (toolValueProblems)', () => {
   });
 });
 
+describe('a refusal stays within its bound (TOOL_REFUSAL_FIELDS_MAX)', () => {
+  test('the largest form, every field missing and every name unknown, among values and files, gives no more', () => {
+    const many: ToolDeclaration = {
+      ...declaration,
+      fields: Array.from({ length: TOOL_FIELDS_MAX }, (_, i) => ({
+        kind: 'text' as const,
+        name: `f${i}`,
+        label: `Fält ${i}`,
+        required: true,
+      })),
+      files: Array.from({ length: TOOL_SLOTS_MAX }, (_, i) => ({
+        ...declaration.files[0]!,
+        name: `s${i}`,
+        required: true,
+      })),
+    };
+    const strangers = (prefix: string) =>
+      Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`${prefix}${i}`, ['r']]));
+    const problems = [...toolValueProblems(many, strangers('x')), ...toolFilesProblems(many, strangers('y'))];
+    expect(problems.length).toBe(TOOL_FIELDS_MAX + 1 + TOOL_SLOTS_MAX + 1);
+    expect(problems.length).toBeLessThanOrEqual(TOOL_REFUSAL_FIELDS_MAX);
+    expect(checkContract(ToolRefusalSchema, { error: { code: 'invalid', message: 'Fel.', fields: problems } })).toBe(
+      true,
+    );
+  });
+});
+
 describe('the files against the slots', () => {
   test('a required slot, too many files, the same file twice and a slot the form does not have', () => {
     const slots = {
@@ -161,6 +197,9 @@ describe('the files against the slots', () => {
       { name: 'bilaga', message: 'Samma fil är bifogad två gånger.' },
       { name: 'extra', message: 'Högst en fil.' },
       { name: 'annat', message: 'Fältet finns inte i formuläret.' },
+    ]);
+    expect(toolFilesProblems(slots, { bilaga: ['f1'], annat: ['f4'], mer: ['f5'] })).toEqual([
+      { name: 'annat', message: 'Formuläret har inte alla fält som svaret anger.' },
     ]);
   });
   test('one file against its slot: empty, too large, of a type it does not take, or a name that cannot be sent', () => {
@@ -243,6 +282,9 @@ describe('a declaration against the profile (toolDeclarationProblems)', () => {
     ).toEqual(['/fields/0: no whole number lies between minimum and maximum']);
     expect(toolDeclarationProblems(valueDeclaration('detail', { type: 'array', items: findingAscii }))).toEqual([
       '/answer/schema: a value is an object; declare type "object"',
+    ]);
+    expect(toolDeclarationProblems(valueDeclaration('detail', { ...findingAscii, items: {} }))).toEqual([
+      '/answer/schema: takes only the keywords type, properties, required, title, description',
     ]);
     expect(toolDeclarationProblems(valueDeclaration('table', findingAscii))).toEqual([
       '/answer/schema: a table is a list of objects; declare type "array"',
@@ -360,5 +402,103 @@ describe('a result against its declaration (toolResultProblem)', () => {
       'a value names a property its schema does not declare',
     );
     expect(toolResultProblem(detail, { text: 'A' })).toBe('the declaration answers a value');
+  });
+});
+
+describe("a value answer's schema is a closed allowlist, and its value is walked, never compiled (D166 item 5)", () => {
+  const detail = (property: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    toolDeclarationProblems(valueDeclaration('detail', { type: 'object', properties: { a: property }, ...extra }));
+  test("the reviewer's expression is refused at the declaration, before any value is read", () => {
+    expect(detail({ type: 'string', pattern: '^(a|a)*$' })).toEqual([
+      '/answer/schema.properties.*: takes only the keywords type, title, description',
+    ]);
+  });
+  test('every keyword outside the allowlist is refused, at every level', () => {
+    for (const keyword of [{ format: 'date' }, { enum: ['x'] }, { $ref: '#/x' }, { minLength: 1 }, { const: 'x' }])
+      expect(detail({ type: 'string', ...keyword })).not.toEqual([]);
+    for (const keyword of [
+      { patternProperties: { '^x': { type: 'string' } } },
+      { propertyNames: { pattern: '^(a|a)*$' } },
+      { allOf: [{ type: 'object' }] },
+      { if: { type: 'object' }, then: {} },
+      { additionalProperties: false },
+      { $ref: '#' },
+      { $defs: {} },
+    ])
+      expect(detail({ type: 'string' }, keyword)).not.toEqual([]);
+    const table = (extra: Record<string, unknown>) =>
+      toolDeclarationProblems(valueDeclaration('table', { type: 'array', items: findingAscii, ...extra }));
+    expect(table({ maxItems: 20, title: 'Fynd', description: 'Vad granskningen fann.' })).toEqual([]);
+    for (const keyword of [
+      { uniqueItems: true },
+      { minItems: 1 },
+      { prefixItems: [] },
+      { contains: {} },
+      { maxItems: 501 },
+    ])
+      expect(table(keyword)).not.toEqual([]);
+    // No nesting beyond the two views, no null as a type, one type per property.
+    expect(detail({ type: 'object' })).not.toEqual([]);
+    expect(detail({ type: 'array' })).not.toEqual([]);
+    expect(detail({ type: 'null' })).not.toEqual([]);
+    expect(detail({ type: ['string', 'null'] })).not.toEqual([]);
+    expect(detail({ type: 'integer', title: 'Antal' }, { required: ['a'] })).toEqual([]);
+    expect(detail({ type: 'string' }, { required: ['b'] })).toEqual([
+      '/answer/schema.required: a list of declared properties, each once',
+    ]);
+  });
+  test('a value follows its shape: each property declared, of its type, the required there, null only where it may be', () => {
+    const shape = toolValueShape('table', {
+      type: 'array',
+      maxItems: 2,
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          count: { type: 'integer' },
+          ok: { type: 'boolean' },
+          share: { type: 'number' },
+        },
+        required: ['name'],
+      },
+    });
+    if (typeof shape === 'string') throw new Error(shape);
+    expect(
+      toolValueProblem('table', shape, [
+        { name: 'A', count: 2, ok: true, share: 0.5 },
+        { name: 'B', count: null },
+      ]),
+    ).toBeUndefined();
+    expect(toolValueProblem('table', shape, [{ name: 'A' }, { name: 'B' }, { name: 'C' }])).toBe(
+      'a table answers more rows than its schema allows',
+    );
+    expect(toolValueProblem('table', shape, [{ count: 1 }])).toBe('a value lacks a property its schema requires');
+    expect(toolValueProblem('table', shape, [{ name: null }])).toBe('a value is not of the type its schema declares');
+    expect(toolValueProblem('table', shape, [{ name: 'A', count: 1.5 }])).toBe(
+      'a value is not of the type its schema declares',
+    );
+    expect(toolValueProblem('table', shape, [{ name: 'A', ok: 'yes' }])).toBe(
+      'a value is not of the type its schema declares',
+    );
+    expect(toolValueProblem('table', shape, [{ name: 'A', other: 1 }])).toBe(
+      'a value names a property its schema does not declare',
+    );
+    expect(toolValueProblem('table', shape, { name: 'A' })).toBe('a table answers a list of objects');
+  });
+  test('a hostile value against a legal schema is checked in time linear in its size', () => {
+    // The largest value the profile lets through: 500 rows of 50 properties, each a string at the bound.
+    const properties = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`p${i}`, { type: 'string' }]));
+    const shape = toolValueShape('table', { type: 'array', items: { type: 'object', properties } });
+    if (typeof shape === 'string') throw new Error(shape);
+    const cell = 'a'.repeat(TOOL_VALUE_TEXT_MAX - 1) + 'b';
+    const row = Object.fromEntries(Object.keys(properties).map(k => [k, cell]));
+    const value = Array.from({ length: TOOL_VALUE_ROWS_MAX }, () => row);
+    const started = performance.now();
+    expect(toolValueProblem('table', shape, value)).toBeUndefined();
+    const whole = performance.now() - started;
+    // The reviewer's 25 characters took 623 ms through a compiled pattern; here 500 MB of cells take a walk.
+    expect(whole).toBeLessThan(500);
+    const half = toolValueProblem('table', shape, value.slice(0, TOOL_VALUE_ROWS_MAX / 2));
+    expect(half).toBeUndefined();
   });
 });

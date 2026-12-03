@@ -9,6 +9,7 @@ import {
 import {
   CapabilityError,
   InstallationReadError,
+  ToolAnswerRefusedError,
   ToolRunError,
   actorOf,
   installationReadText,
@@ -43,6 +44,7 @@ import {
   ToolFileAnswerSchema,
   ToolRefusalSchema,
   ToolRunAnswerSchema,
+  ToolRunRefSchema,
   ToolRunStateSchema,
   type ToolFileClaim,
 } from '@clew/contracts/tools';
@@ -733,7 +735,12 @@ export function remoteConnector(manifest: ConnectorManifest, given: RemoteTransp
                 clew,
                 { operationId, timeoutMs: transport.toolCallMs ?? TOOL_CALL_MS },
               );
-              if (!Value.Check(ToolRunAnswerSchema, answer)) throw unverified();
+              if (!Value.Check(ToolRunAnswerSchema, answer)) {
+                // An answer out of shape that still names a run: the source has started it, so its reference goes
+                // with the refusal and the run can be released. Nothing else of the answer does.
+                const named = (answer as { run?: unknown } | null)?.run;
+                throw new ToolAnswerRefusedError(Value.Check(ToolRunRefSchema, named) ? named : undefined);
+              }
               return answer;
             },
             state: async (actor: Actor, run, clew) => {

@@ -22,7 +22,7 @@ import {
   TrashIcon,
   VStack,
 } from '@clew/ui';
-import { fieldLine, type ToolDraft, type ToolDrafts } from '../../tool-run';
+import { entryErrorWords, fieldLine, type ToolDraft, type ToolDrafts } from '../../tool-run';
 
 /** At most this many options are drawn whole, as radios or boxes; more are a list that opens, as the action dialog's. */
 const OPTIONS_SHOWN = 5;
@@ -50,19 +50,27 @@ const status = (problem: string | undefined) => (problem ? { type: 'error' as co
  * of field, in the declaration's order, each with its label, the help line its author wrote and what the profile bounds
  * (`fieldLine`), the required ones marked the form's way, and a problem at the field it is about. A line is a
  * `TextInput`, a paragraph a `TextArea` that counts its characters, a date a `DateInput`, a number a `NumberInput` held
- * to its bounds, one choice radios (a `Selector` beyond five options), several choices boxes (a `MultiSelector` beyond
- * five), and a list entries a person adds and takes away (`ListField`).
+ * to its bounds, a required choice radios (a `Selector` beyond five options) and an optional one a `Selector` that can be
+ * cleared, several choices boxes (a `MultiSelector` beyond five), and a list entries a person adds and takes away
+ * (`ListField`).
+ *
+ * A date or a number commits what is typed at Enter or blur, and keeps text it cannot read with an error of its own
+ * without changing its value. That text is reported (`onEntryError`), so the page holds it as the field's problem and a
+ * press never sends the value from before, which is no longer what the field shows.
  */
 export function ToolForm({
   declaration,
   drafts,
   onChange,
+  onEntryError,
   problems,
   mobile,
 }: {
   declaration: Pick<ToolDeclaration, 'fields'>;
   drafts: ToolDrafts;
   onChange: (name: string, draft: ToolDraft) => void;
+  /** A date's or a number's typed text the field did not take, in words, by the field's name; null once it is gone. */
+  onEntryError: (name: string, problem: string | null) => void;
   /** Each field's problem, by its name, once the form has been sent or the source refused it. */
   problems: ReadonlyMap<string, string>;
   mobile: boolean;
@@ -75,6 +83,7 @@ export function ToolForm({
             field={field}
             draft={drafts[field.name]}
             onChange={draft => onChange(field.name, draft)}
+            onEntryError={problem => onEntryError(field.name, problem)}
             problem={problems.get(field.name)}
             mobile={mobile}
           />
@@ -88,12 +97,14 @@ function FieldOf({
   field,
   draft,
   onChange,
+  onEntryError,
   problem,
   mobile,
 }: {
   field: ToolField;
   draft: ToolDraft | undefined;
   onChange: (draft: ToolDraft) => void;
+  onEntryError: (problem: string | null) => void;
   problem: string | undefined;
   mobile: boolean;
 }) {
@@ -127,6 +138,7 @@ function FieldOf({
           {...common}
           value={(text || undefined) as never}
           onChange={value => onChange(value ?? '')}
+          onEntryErrorChange={error => onEntryError(error ? entryErrorWords('date', error) : null)}
           weekStartsOn="mon"
           presentation="adaptive-bottom-sheet"
           hasClear={!field.required}
@@ -139,6 +151,7 @@ function FieldOf({
           {...common}
           value={typeof draft === 'number' ? draft : null}
           onChange={(value: number | null) => onChange(value)}
+          onEntryErrorChange={error => onEntryError(error ? entryErrorWords('number', error, field) : null)}
           {...(field.minimum !== undefined ? { min: field.minimum } : {})}
           {...(field.maximum !== undefined ? { max: field.maximum } : {})}
           {...(field.integer ? { isIntegerOnly: true } : {})}
@@ -149,7 +162,9 @@ function FieldOf({
         />
       );
     case 'choice':
-      return field.options.length <= OPTIONS_SHOWN ? (
+      // A required choice is radios while they are few, and is held once made. An optional one can be taken back,
+      // which a radio cannot: a `Selector` with its clear button, as Astryx documents for an optional choice.
+      return field.required && field.options.length <= OPTIONS_SHOWN ? (
         <RadioList {...common} value={text} onChange={onChange}>
           {field.options.map(o => (
             <RadioListItem key={o.value} value={o.value} label={o.label} />
@@ -159,7 +174,6 @@ function FieldOf({
         <Selector
           {...common}
           options={field.options}
-          // An optional choice may be taken back; a required one is held once made, as the action dialog's is.
           {...(field.required
             ? { value: text, onChange: (value: string) => onChange(value) }
             : {

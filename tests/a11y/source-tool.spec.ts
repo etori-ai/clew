@@ -1,4 +1,5 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import { TOOL_RUN_LIMIT_MS } from '@clew/contracts/tools';
 import {
   SITE,
   announcements,
@@ -7,41 +8,60 @@ import {
   expectNoAxeViolations,
   narrow,
   open,
+  pagesNav,
   reflowProblems,
   test,
   type MockApi,
 } from './support';
-import { MAILING_PATH, SOURCE, SUMMARY_PATH, TALLY_PATH, ToolMock, mailing } from './source-tools';
+import { NOW } from './data';
+import {
+  BOUNDS_PATH,
+  HOSTILE_TEXT,
+  MAILING_PATH,
+  REVIEW_PATH,
+  SOURCE,
+  SUMMARY_PATH,
+  TALLY_PATH,
+  ToolMock,
+  mailing,
+  summary,
+} from './source-tools';
 
 /**
- * A tool of a connected system as its own page (D166; canvas boards 1 to 5): `/tools/<connector>/<ref>`, drawn from the
- * tool's declaration alone. The form has a field of every kind, each with its label, its help line and its mark; a press
- * with problems puts each at its field and the focus on the first; a run that ends within the start answers a document
- * in Clew's reader, released when the person starts again or leaves; a queued run is said once while it runs and its
- * text result takes the focus when it arrives, released once drawn; an erased document is said as a fact. Axe, keyboard
- * and reflow at 320 px.
+ * A tool of a connected system as its own page (D166; canvas boards 1 to 5 and 20): `/tools/<connector>/<ref>`, drawn
+ * from the tool's declaration alone. The form: a field of every kind with its label, its line and its mark; a press with
+ * problems puts each at its field, tied to it, with the focus on the first, and says how many; a date or a number holding
+ * text it did not take is one of them, so the value from before is never sent; an optional choice can be taken back. A
+ * run: one that ends within the start answers a document in Clew's reader, every document held, saved under a safe
+ * name, released when the person starts again, leaves or the page is hidden; a queued one is said once while it runs,
+ * and its result takes the focus only from "Kör"; a failure says its code, a silent source the limit, a run the source no
+ * longer knows that it failed; a start that got no answer may be sent again as the same press until the form changes,
+ * and a refusal may not; what answers after the page is left is released and says nothing; a kept run is never
+ * released. A text is drawn inert; a tool that needs a file has no form; a form at the profile's bounds reflows. Axe,
+ * keyboard and reflow at 320 px.
  */
 const main = (page: Page) => page.getByRole('main');
 const given = (api: MockApi) => (api.tools = new ToolMock());
 const run = (page: Page) => main(page).getByRole('button', { name: 'Kör', exact: true });
 const result = (page: Page) => page.getByRole('heading', { level: 2, name: 'Resultat', exact: true });
-const isFocused = (page: Page, name: string) =>
-  expect
-    .poll(() => page.evaluate(() => (document.activeElement as HTMLElement | null)?.getAttribute('aria-label') ?? ''))
-    .toBe(name);
+const panel = (page: Page) => page.getByRole('complementary', { name: 'Resultat' });
+const copiesOf = (m: Locator) =>
+  m.getByRole('textbox', { name: /^Antal exemplar/ }).or(m.getByRole('spinbutton', { name: /^Antal exemplar/ }));
+const fieldOf = (m: Locator, name: string) => m.locator(`[data-tool-field="${name}"]`);
 
 /** The mailing's form filled in as a person with a keyboard fills it. */
 async function fillMailing(page: Page) {
   const m = main(page);
-  await m.getByRole('textbox', { name: 'Rubrik' }).fill('Musikfest i centrum');
+  await m.getByRole('textbox', { name: /^Rubrik/ }).fill('Musikfest i centrum');
   await m
-    .getByRole('textbox', { name: 'Brödtext' })
+    .getByRole('textbox', { name: /^Brödtext/ })
     .fill('Storgatan stängs på lördag.\n\nBussarna stannar vid Köpmangatan.');
-  await m.getByRole('radiogroup', { name: 'Mall' }).getByRole('radio', { name: 'Information', exact: true }).check();
-  await m.getByRole('group', { name: 'Kanaler' }).getByRole('checkbox', { name: 'Brev', exact: true }).check();
-  const copies = m
-    .getByRole('textbox', { name: 'Antal exemplar' })
-    .or(m.getByRole('spinbutton', { name: 'Antal exemplar' }));
+  await m.getByRole('radiogroup', { name: /^Mall/ }).getByRole('radio', { name: 'Information', exact: true }).check();
+  await m
+    .getByRole('group', { name: /^Kanaler/ })
+    .getByRole('checkbox', { name: 'Brev', exact: true })
+    .check();
+  const copies = copiesOf(m);
   await copies.fill('200');
   await copies.press('Tab');
   // A list's entries by the keyboard: Enter in one adds the next, which takes the focus.
@@ -60,8 +80,20 @@ async function fillMailing(page: Page) {
   await expect(m.getByRole('textbox', { name: 'Mottagarområden, rad 3' })).toHaveCount(0);
   await expect(m.getByRole('textbox', { name: 'Mottagarområden, rad 2' })).toBeFocused();
 }
+/** The summary's form filled in, and pressed. */
+async function runSummary(page: Page) {
+  const m = main(page);
+  await m.getByRole('textbox', { name: /^Text/ }).fill('Storgatan stängs på lördag för en musikfest.');
+  await m
+    .getByRole('radiogroup', { name: /^Längd/ })
+    .getByRole('radio', { name: 'Kort, tre punkter' })
+    .check();
+  await run(page).click();
+}
+/** What was said aloud from the `from`-th announcement on. */
+const saidSince = async (page: Page, from: number) => (await announcements(page)).slice(from);
 
-test.describe("a tool's page", () => {
+test.describe("a tool's page: the form", () => {
   test.use({ viewport: desktop });
 
   test('draws the form from the declaration: a field of every kind, its line and its mark, and what is saved', async ({
@@ -75,21 +107,25 @@ test.describe("a tool's page", () => {
     const m = main(page);
     await expect(m.getByText(mailing().description!)).toBeVisible();
     await expect(m.getByText(SOURCE, { exact: true })).toBeVisible();
-    // The way back names where it leads.
     await expect(m.getByRole('link', { name: 'Alla verktyg' })).toHaveAttribute('href', '/tools');
-    // A field of each kind, by its label, with its help line where it has one.
-    await expect(m.getByRole('textbox', { name: 'Rubrik' })).toBeVisible();
-    await expect(m.getByRole('textbox', { name: 'Brödtext' })).toBeVisible();
+    // A field of each kind, by its label; the required ones marked, to the eye and to a screen reader.
+    const title = m.getByRole('textbox', { name: /^Rubrik/ });
+    await expect(title).toHaveAttribute('aria-required', 'true');
+    await expect(m.getByRole('textbox', { name: /^Brödtext/ })).toHaveAttribute('aria-required', 'true');
     await expect(m.getByText('Lämna en tom rad mellan styckena.')).toBeVisible();
-    await expect(m.getByText('Sista svarsdag', { exact: true }).first()).toBeVisible();
-    await expect(m.getByRole('radiogroup', { name: 'Mall' }).getByRole('radio')).toHaveCount(3);
-    await expect(m.getByRole('group', { name: 'Kanaler' }).getByRole('checkbox')).toHaveCount(3);
-    await expect(
-      m.getByText('Ett heltal från 1 till 100 000.').or(m.getByText('Ett heltal från 1 till 100000.')),
-    ).toBeVisible();
-    await expect(m.getByRole('group', { name: 'Mottagarområden' })).toBeVisible();
-    await expect(m.getByRole('textbox', { name: 'Mottagarområden, rad 1' })).toBeVisible();
+    const replyBy = m.getByRole('combobox', { name: /^Sista svarsdag/ });
+    await expect(replyBy).toBeVisible();
+    await expect(replyBy).not.toHaveAttribute('aria-required', 'true');
+    await expect(m.getByRole('radiogroup', { name: /^Mall/ }).getByRole('radio')).toHaveCount(3);
+    await expect(m.getByRole('group', { name: /^Kanaler/ }).getByRole('checkbox')).toHaveCount(3);
+    await expect(copiesOf(m)).toHaveAttribute('aria-required', 'true');
+    await expect(m.getByText(/^Ett heltal från 1 till 100\s?000\.$/)).toBeVisible();
+    await expect(m.getByRole('group', { name: /^Mottagarområden/ })).toBeVisible();
     await expect(m.getByText('Ett område per rad, till exempel Skönsmon. Högst 50 rader.')).toBeVisible();
+    // The mark beside each required label, and none beside the optional date's.
+    for (const name of ['title', 'body', 'template', 'channels', 'copies', 'areas'])
+      await expect(fieldOf(m, name).getByText('Obligatoriskt')).toHaveCount(1);
+    await expect(fieldOf(m, 'replyBy').getByText('Obligatoriskt')).toHaveCount(0);
     // What the tool answers and what is saved of a run (D166 item 9).
     const about = m.getByRole('region', { name: 'Om verktyget' });
     await expect(about.getByText('Ett dokument, PDF')).toBeVisible();
@@ -98,41 +134,177 @@ test.describe("a tool's page", () => {
         'Det du fyller i och dokumentet sparas inte efter att svaret har getts. Dokumentet raderas när du lämnar sidan, senast efter 15 minuter.',
       ),
     ).toBeVisible();
-    // No model in it, so the page says nothing of one.
     await expect(about.getByText('AI-modell')).toHaveCount(0);
-    // The result's panel beside the form, before anything is run.
-    await expect(page.getByRole('complementary', { name: 'Resultat' })).toBeVisible();
+    await expect(panel(page)).toBeVisible();
     await expect(page.getByText('Resultatet visas här när verktyget har körts.')).toBeVisible();
     await expectNoAxeViolations(page);
     expect(api.tools!.starts).toEqual([]);
   });
 
-  test('a press with problems puts each at its field and the focus on the first, and a second press says it', async ({
+  test('a press with problems ties each to its field, puts the focus on the first and says how many, every time', async ({
     page,
     api,
   }) => {
     given(api);
     await open(page, MAILING_PATH);
-    await run(page).click();
     const m = main(page);
-    const title = m.getByRole('textbox', { name: 'Rubrik' });
+    const before = (await announcements(page)).length;
+    await run(page).click();
+    const title = m.getByRole('textbox', { name: /^Rubrik/ });
     await expect(title).toBeFocused();
     await expect(title).toHaveAttribute('aria-invalid', 'true');
-    await expect(m.getByText('Fyll i fältet.').first()).toBeVisible();
-    await expect(m.getByText('Välj ett av alternativen.')).toBeVisible();
-    await expect(m.getByText('Välj minst ett alternativ.')).toBeVisible();
-    await expect(m.getByText('Ange ett tal.')).toBeVisible();
-    await expect(m.getByText('Fyll i minst en rad.')).toBeVisible();
+    // Each message is its own field's description, not only somewhere on the page.
+    await expect(title).toHaveAccessibleDescription(/Fyll i fältet\./);
+    await expect(m.getByRole('textbox', { name: /^Brödtext/ })).toHaveAccessibleDescription(/Fyll i fältet\./);
+    await expect(copiesOf(m)).toHaveAccessibleDescription(/Ange ett tal\./);
+    await expect(m.getByRole('radiogroup', { name: /^Mall/ })).toHaveAccessibleDescription(
+      /Välj ett av alternativen\./,
+    );
+    await expect(m.getByRole('group', { name: /^Kanaler/ })).toHaveAccessibleDescription(/Välj minst ett alternativ\./);
+    await expect(m.getByRole('group', { name: /^Mottagarområden/ })).toHaveAccessibleDescription(
+      /Fyll i minst en rad\./,
+    );
+    await expect.poll(() => saidSince(page, before)).toContain('6 uppgifter behöver rättas.');
     await expectNoAxeViolations(page);
-    // Fixed, a field's problem goes; the rest stay, and the next press goes to the first of them and says it.
+    // Fixed, a field's problem goes; the next press goes to the first left and says the new count.
     await title.fill('Musikfest');
+    await expect(title).not.toHaveAttribute('aria-invalid', 'true');
     await run(page).click();
-    await expect(m.getByRole('textbox', { name: 'Brödtext' })).toBeFocused();
-    await expect.poll(() => announcements(page)).toContain('Fyll i fältet.');
+    await expect(m.getByRole('textbox', { name: /^Brödtext/ })).toBeFocused();
+    await expect.poll(() => saidSince(page, before)).toContain('5 uppgifter behöver rättas.');
     expect(api.tools!.starts).toEqual([]);
   });
 
-  test('a document: a press runs it once, the reader shows it with a way to save it, and it is let go of', async ({
+  test('a number or a date holding text it did not take is a problem: the value from before is never sent', async ({
+    page,
+    api,
+  }) => {
+    const tools = given(api);
+    await open(page, MAILING_PATH);
+    await fillMailing(page);
+    const m = main(page);
+    // 200 was taken; "2oo" is not, and the field keeps it with its error.
+    const copies = copiesOf(m);
+    await copies.fill('2oo');
+    await copies.press('Tab');
+    await run(page).click();
+    await expect(copies).toBeFocused();
+    await expect(copies).toHaveAccessibleDescription(/Ange ett heltal\./);
+    expect(tools.starts).toEqual([]);
+    await copies.fill('200');
+    await copies.press('Tab');
+    // An optional date typed as no date there is: not sent as nothing, but held as the field's problem.
+    const replyBy = m.getByRole('combobox', { name: /^Sista svarsdag/ });
+    await replyBy.fill('31/2');
+    await replyBy.press('Tab');
+    await run(page).click();
+    await expect(replyBy).toBeFocused();
+    await expect(replyBy).toHaveAccessibleDescription(/Skriv ett|Datumet går inte/);
+    expect(tools.starts).toEqual([]);
+    // Emptied, the date is no answer and the press goes.
+    await replyBy.fill('');
+    await replyBy.press('Tab');
+    await run(page).click();
+    await expect(result(page)).toBeFocused();
+    expect(tools.starts).toHaveLength(1);
+    expect(tools.starts[0]!.values).toMatchObject({ copies: 200 });
+    expect(tools.starts[0]!.values).not.toHaveProperty('replyBy');
+  });
+
+  test('an optional choice can be taken back, and is then not sent', async ({ page, api }) => {
+    const tools = given(api);
+    tools.pages['communication/summary']!.declaration.fields.push({
+      kind: 'choice',
+      name: 'tone',
+      label: 'Ton',
+      required: false,
+      options: [
+        { value: 'plain', label: 'Saklig' },
+        { value: 'warm', label: 'Varm' },
+      ],
+    });
+    await open(page, SUMMARY_PATH);
+    const m = main(page);
+    const tone = m.getByRole('combobox', { name: /^Ton/ });
+    await tone.click();
+    await page.getByRole('option', { name: 'Saklig' }).click();
+    await expect(tone).toContainText('Saklig');
+    await expectNoAxeViolations(page);
+    await fieldOf(m, 'tone').getByRole('button').last().click();
+    await expect(tone).not.toContainText('Saklig');
+    await runSummary(page);
+    await expect.poll(() => tools.starts.length).toBe(1);
+    expect(tools.starts[0]!.values).not.toHaveProperty('tone');
+  });
+
+  test('a tool the person may not run is the page that says it does not exist', async ({ page, api }) => {
+    given(api);
+    await open(page, '/tools/communication/secret');
+    await expect(page.getByRole('heading', { level: 1, name: 'Verktyget finns inte' })).toBeVisible();
+    await expectNoAxeViolations(page);
+  });
+});
+
+test.describe("a tool's page: files, which it cannot take yet", () => {
+  test.use({ viewport: desktop });
+
+  test('a tool that needs a file has its facts and says, as a fact, that files cannot be handed in here yet', async ({
+    page,
+    api,
+  }) => {
+    given(api);
+    await open(page, REVIEW_PATH);
+    const m = main(page);
+    await expect(page.getByRole('heading', { level: 1, name: 'Granska avtal' })).toBeVisible();
+    await expect(m.getByText('Ladda upp ett avtal och få det granskat mot kommunens checklista.')).toBeVisible();
+    await expect(m.getByText('Verktyget behöver en fil, och filer kan inte lämnas här ännu.')).toBeVisible();
+    await expect(m.getByRole('alert')).toHaveCount(0);
+    // No form and nothing to press.
+    await expect(run(page)).toHaveCount(0);
+    await expect(m.getByRole('textbox')).toHaveCount(0);
+    await expect(panel(page)).toHaveCount(0);
+    await expect(m.getByRole('region', { name: 'Om verktyget' })).toContainText(
+      'Verktyget behöver en fil, som kan lämnas i Kommunikation men inte här ännu.',
+    );
+    await expectNoAxeViolations(page);
+  });
+
+  test('a tool whose files are optional runs without them, and a refusal that names its slot says the slot', async ({
+    page,
+    api,
+  }) => {
+    const tools = given(api);
+    tools.pages['communication/summary']!.declaration.files.push({
+      name: 'attachment',
+      label: 'Bilaga',
+      required: false,
+      maxFiles: 1,
+      maxBytes: 1024 * 1024,
+      mediaTypes: ['application/pdf'],
+    });
+    await open(page, SUMMARY_PATH);
+    const m = main(page);
+    await expect(m.getByRole('region', { name: 'Om verktyget' })).toContainText(
+      'En fil kan lämnas i Kommunikation men inte här ännu.',
+    );
+    tools.next = {
+      status: 400,
+      body: { error: 'Uppgifterna togs inte emot.', fields: [{ name: 'attachment', message: 'Filen saknas.' }] },
+    };
+    await runSummary(page);
+    await expect(m.getByText('Uppgifterna togs inte emot.')).toBeVisible();
+    await expect(m.getByText('Bilaga: Filen saknas.')).toBeVisible();
+    await expect.poll(() => announcements(page)).toContain('Uppgifterna togs inte emot. Bilaga: Filen saknas.');
+    // The same form runs.
+    await run(page).click();
+    await expect(result(page)).toBeFocused({ timeout: 10_000 });
+  });
+});
+
+test.describe("a tool's page: a document", () => {
+  test.use({ viewport: desktop });
+
+  test('a press runs it once, the reader shows it, it is saved under a safe name, and it is let go of', async ({
     page,
     api,
   }) => {
@@ -153,65 +325,115 @@ test.describe("a tool's page", () => {
       copies: 200,
       areas: ['Skönsmon', 'Haga'],
     });
-    const panel = page.getByRole('complementary', { name: 'Resultat' });
-    await expect(panel.getByRole('button', { name: 'Hämta dokumentet' })).toBeVisible();
-    await expect(panel.locator('canvas').first()).toBeVisible();
-    // The values stay on the form; nothing of them or of the result is in the address.
-    await expect(main(page).getByRole('textbox', { name: 'Rubrik' })).toHaveValue('Musikfest i centrum');
+    await expect(panel(page).locator('canvas').first()).toBeVisible();
+    // The source named it "Utskick.pdf.exe": it is saved as the PDF it is.
+    const download = page.waitForEvent('download');
+    await panel(page).getByRole('button', { name: 'Hämta dokumentet' }).click();
+    expect((await download).suggestedFilename()).toBe('Utskick.pdf');
+    await expect(main(page).getByRole('textbox', { name: /^Rubrik/ })).toHaveValue('Musikfest i centrum');
     expect(page.url()).not.toContain('Musikfest');
-    // A document is not released while it is on the page; starting again lets it go, and a new press is a new run.
     expect(tools.released).toEqual([]);
     await expectNoAxeViolations(page);
     await page.getByRole('button', { name: 'Börja om' }).click();
     await expect.poll(() => tools.released).toEqual(['run-1']);
-    await expect(main(page).getByRole('textbox', { name: 'Rubrik' })).toHaveValue('');
+    await expect(main(page).getByRole('textbox', { name: /^Rubrik/ })).toHaveValue('');
     await fillMailing(page);
     await run(page).click();
     await expect(result(page)).toBeFocused();
     expect(tools.starts[1]!.operationId).not.toBe(start!.operationId);
-    // Leaving the page by its way back lets the second go too.
     await main(page).getByRole('link', { name: 'Alla verktyg' }).click();
     await expect(page).toHaveURL('/tools');
     await expect.poll(() => tools.released).toEqual(['run-1', 'run-2']);
   });
 
-  test('a document erased since it was made is said as a fact, not as an error', async ({ page, api }) => {
+  test('a page hidden for good lets go of the document on it', async ({ page, api }) => {
+    const tools = given(api);
+    await open(page, MAILING_PATH);
+    await fillMailing(page);
+    await run(page).click();
+    await expect(panel(page).locator('canvas').first()).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false })));
+    await expect.poll(() => tools.released).toEqual(['run-1']);
+  });
+
+  test('every document of a bundle is read when it arrives, so one chosen later is never found erased', async ({
+    page,
+    api,
+  }) => {
+    const tools = given(api);
+    tools.documentsPerRun = 2;
+    await open(page, MAILING_PATH);
+    await fillMailing(page);
+    await run(page).click();
+    await expect.poll(() => [...tools.documents].sort()).toEqual(['run-1/bilaga', 'run-1/brev']);
+    // Erased in the source since: the page holds what it read.
+    tools.erased = true;
+    const choice = panel(page).getByRole('combobox', { name: /^Dokument/ });
+    await choice.click();
+    await page.getByRole('option', { name: 'Karta över området' }).click();
+    await expect(panel(page).locator('canvas').first()).toBeVisible();
+    await expect(panel(page).getByText('Resultatet är raderat.')).toHaveCount(0);
+    expect([...tools.documents].sort()).toEqual(['run-1/bilaga', 'run-1/brev']);
+    await expectNoAxeViolations(page);
+  });
+
+  test('a document erased before it was read is said, aloud too, as a fact and not as an error', async ({
+    page,
+    api,
+  }) => {
     const tools = given(api);
     tools.erased = true;
     await open(page, MAILING_PATH);
     await fillMailing(page);
     await run(page).click();
-    const panel = page.getByRole('complementary', { name: 'Resultat' });
-    await expect(panel.getByText('Resultatet är raderat.')).toBeVisible();
-    await expect(panel.getByRole('alert')).toHaveCount(0);
-    await expect(panel.getByRole('button', { name: 'Hämta dokumentet' })).toHaveCount(0);
+    await expect(panel(page).getByText('Resultatet är raderat.')).toBeVisible();
+    await expect(panel(page).getByRole('alert')).toHaveCount(0);
+    await expect(panel(page).getByRole('button', { name: 'Hämta dokumentet' })).toHaveCount(0);
+    await expect.poll(() => announcements(page)).toContain('Resultatet är raderat.');
   });
+});
 
-  test('a queued text: said once while it runs, its heading takes the focus when it arrives, released once drawn', async ({
+test.describe("a tool's page: a queued run", () => {
+  test.use({ viewport: desktop });
+
+  test('said once while it runs, its heading takes the focus from Kör when it arrives, released once drawn', async ({
     page,
     api,
   }) => {
     const tools = given(api);
-    tools.runningFor = 1;
+    tools.runningFor = 3;
     await open(page, SUMMARY_PATH);
-    const m = main(page);
-    // A model is used, and the page says so.
     await expect(
-      m.getByRole('region', { name: 'Om verktyget' }).getByText('Ett av verktygets steg använder en AI-modell.'),
+      main(page)
+        .getByRole('region', { name: 'Om verktyget' })
+        .getByText('Ett av verktygets steg använder en AI-modell.'),
     ).toBeVisible();
-    await m.getByRole('textbox', { name: 'Text' }).fill('Storgatan stängs på lördag för en musikfest.');
-    await m.getByRole('radiogroup', { name: 'Längd' }).getByRole('radio', { name: 'Kort, tre punkter' }).check();
-    await run(page).click();
-    const panel = page.getByRole('complementary', { name: 'Resultat' });
-    await expect(panel.getByText(`Verktyget körs i ${SOURCE}`)).toBeVisible();
+    await runSummary(page);
+    await expect(panel(page).getByText(`Verktyget körs i ${SOURCE}`)).toBeVisible();
     await expect(result(page)).toBeFocused({ timeout: 15_000 });
-    await expect(panel.getByRole('heading', { name: 'Sammanfattning' })).toBeVisible();
-    await expect(panel.getByRole('listitem')).toHaveCount(2);
-    expect(tools.states.length).toBeGreaterThanOrEqual(2);
+    await expect(panel(page).getByRole('heading', { name: 'Sammanfattning' })).toBeVisible();
+    expect(tools.states.length).toBe(4);
     const said = await announcements(page);
-    expect(said.filter(s => s === `Verktyget körs i ${SOURCE}.`)).toHaveLength(1);
+    expect(said.filter(s => s.includes('Verktyget körs i'))).toEqual([`Verktyget körs i ${SOURCE}.`]);
     await expect.poll(() => tools.released).toEqual(['run-1']);
     await expectNoAxeViolations(page);
+  });
+
+  test('a person who has moved on keeps the focus where they put it, and hears that the result has come', async ({
+    page,
+    api,
+  }) => {
+    const tools = given(api);
+    tools.runningFor = 2;
+    await open(page, SUMMARY_PATH);
+    await runSummary(page);
+    await expect(panel(page).getByText(`Verktyget körs i ${SOURCE}`)).toBeVisible();
+    const text = main(page).getByRole('textbox', { name: /^Text/ });
+    await text.focus();
+    await page.keyboard.type(' Och mer.');
+    await expect(panel(page).getByRole('heading', { name: 'Sammanfattning' })).toBeVisible({ timeout: 15_000 });
+    await expect(text).toBeFocused();
+    await expect.poll(() => announcements(page)).toContain('Resultatet är klart.');
   });
 
   test('a value: its rows in the one renderer, yes and no in Swedish, released once drawn', async ({ page, api }) => {
@@ -224,16 +446,124 @@ test.describe("a tool's page", () => {
     await run(page).click();
     await expect(result(page)).toBeFocused();
     expect(tools.starts[0]!.values).toEqual({ since: '2026-11-01' });
-    const panel = page.getByRole('complementary', { name: 'Resultat' });
-    // A table in the panel beside the form is its list of rows, under the tool's name with its system and count.
-    await expect(panel.getByText(`${SOURCE}\u00a0· 2 rader`)).toBeVisible();
-    const rows = panel.getByRole('list', { name: SOURCE }).getByRole('listitem');
+    await expect(panel(page).getByText(`${SOURCE} · 2 rader`)).toBeVisible();
+    const rows = panel(page).getByRole('list', { name: SOURCE }).getByRole('listitem');
     await expect(rows).toHaveCount(2);
     await expect(rows.nth(0)).toContainText('Skönsmon');
     await expect(rows.nth(1)).toContainText('Haga');
     await expect(rows.nth(1)).toContainText('Ja');
     await expect.poll(() => tools.released).toEqual(['run-1']);
     await expectNoAxeViolations(page);
+  });
+
+  test('a kept tool says where its run is saved, and its run is never released', async ({ page, api }) => {
+    const tools = given(api);
+    tools.pages['communication/summary']!.declaration.kept = true;
+    await open(page, SUMMARY_PATH);
+    await expect(
+      main(page)
+        .getByRole('region', { name: 'Om verktyget' })
+        .getByText(`Det du fyller i och resultatet sparas i ${SOURCE}.`),
+    ).toBeVisible();
+    await runSummary(page);
+    await expect(result(page)).toBeFocused({ timeout: 15_000 });
+    await pagesNav(page).getByRole('link', { name: 'Start' }).click();
+    await expect(page).toHaveURL('/');
+    await page.waitForTimeout(500);
+    expect(tools.released).toEqual([]);
+  });
+
+  test('a run that fails says why by its code, aloud too, and is released', async ({ page, api }) => {
+    const tools = given(api);
+    tools.failWith = 'unavailable';
+    await open(page, SUMMARY_PATH);
+    await runSummary(page);
+    await expect(panel(page).getByText('Verktyget kunde inte köras')).toBeVisible({ timeout: 10_000 });
+    await expect(panel(page).getByText(`${SOURCE} svarar inte just nu. Försök igen om en stund.`)).toBeVisible();
+    await expect
+      .poll(() => announcements(page))
+      .toContain(`Verktyget kunde inte köras. ${SOURCE} svarar inte just nu. Försök igen om en stund.`);
+    await expect.poll(() => tools.released).toEqual(['run-1']);
+    await expectNoAxeViolations(page);
+  });
+
+  test('a run the source no longer knows, asked about, has failed', async ({ page, api }) => {
+    const tools = given(api);
+    tools.stateMissing = true;
+    await open(page, SUMMARY_PATH);
+    await runSummary(page);
+    await expect(panel(page).getByText('Verktyget kunde inte köras')).toBeVisible({ timeout: 10_000 });
+    await expect(panel(page).getByText(`Något gick fel i ${SOURCE}. Försök igen.`)).toBeVisible();
+  });
+
+  test('a run that is not done within the limit says that the tool did not answer, on a timer of its own', async ({
+    page,
+    api,
+  }) => {
+    const tools = given(api);
+    tools.runningFor = Number.MAX_SAFE_INTEGER;
+    await page.clock.install({ time: new Date(NOW) });
+    await open(page, SUMMARY_PATH);
+    await runSummary(page);
+    await expect(panel(page).getByText(`Verktyget körs i ${SOURCE}`)).toBeVisible();
+    await page.clock.fastForward(TOOL_RUN_LIMIT_MS);
+    await expect(panel(page).getByText('Verktyget svarade inte')).toBeVisible();
+    await expect(panel(page).getByText(`${SOURCE} gav inget svar inom 10 minuter.`, { exact: false })).toBeVisible();
+    await expect.poll(() => tools.released).toEqual(['run-1']);
+  });
+});
+
+test.describe("a tool's page: a start that went wrong", () => {
+  test.use({ viewport: desktop });
+
+  test('a start that got no answer is sent again as the same press, until the form is changed', async ({
+    page,
+    api,
+  }) => {
+    const tools = given(api);
+    await open(page, MAILING_PATH);
+    await fillMailing(page);
+    tools.next = { status: 503, body: { error: `${SOURCE} svarar inte just nu.` } };
+    await run(page).click();
+    const again = panel(page).getByRole('button', { name: 'Försök igen' });
+    await expect(again).toBeVisible();
+    await again.click();
+    await expect(result(page)).toBeFocused();
+    expect(tools.starts).toHaveLength(2);
+    expect(tools.starts[1]!.operationId).toBe(tools.starts[0]!.operationId);
+    // Once more without an answer, and then the form is changed: a press is a new run, never the old one again.
+    tools.next = { status: 503, body: { error: `${SOURCE} svarar inte just nu.` } };
+    await run(page).click();
+    await expect(again).toBeVisible();
+    await main(page)
+      .getByRole('textbox', { name: /^Rubrik/ })
+      .fill('Musikfest i parken');
+    await expect(again).toHaveCount(0);
+    await run(page).click();
+    await expect(result(page)).toBeFocused();
+    expect(tools.starts.at(-1)!.operationId).not.toBe(tools.starts[2]!.operationId);
+    expect(tools.starts.at(-1)!.values).toMatchObject({ title: 'Musikfest i parken' });
+  });
+
+  test('a refusal is an answer: a 403, a 409 that is no changed tool and a 400 that cannot be read offer no retry', async ({
+    page,
+    api,
+  }) => {
+    const tools = given(api);
+    await open(page, MAILING_PATH);
+    await fillMailing(page);
+    for (const next of [
+      { status: 403 as const, body: { error: 'Du får inte köra verktyget.' } },
+      { status: 409 as const, body: { error: 'Körningen pågår redan.' } },
+      { status: 400 as const, text: '<html>Bad request</html>' },
+    ]) {
+      tools.next = next;
+      await run(page).click();
+      await expect(panel(page).getByRole('button', { name: 'Försök igen' })).toHaveCount(0);
+      await expect(
+        panel(page).getByText(/Du får inte köra verktyget|Körningen pågår redan|Tjänsten svarade oväntat/),
+      ).toBeVisible();
+    }
   });
 
   test('a refusal that names a field is drawn at it, and a changed tool keeps what still fits', async ({
@@ -252,12 +582,8 @@ test.describe("a tool's page", () => {
     };
     await run(page).click();
     const m = main(page);
-    await expect(m.getByText('Högst 5000 i ett utskick.')).toBeVisible();
-    const copies = m
-      .getByRole('textbox', { name: 'Antal exemplar' })
-      .or(m.getByRole('spinbutton', { name: 'Antal exemplar' }));
-    await expect(copies).toBeFocused();
-    // The tool was published again: its form is drawn anew, with what was filled in where the field is the same.
+    await expect(copiesOf(m)).toBeFocused();
+    await expect(copiesOf(m)).toHaveAccessibleDescription(/Högst 5000 i ett utskick\./);
     const changed = mailing();
     changed.version = '2';
     changed.fields = changed.fields.filter(f => f.name !== 'replyBy');
@@ -268,16 +594,117 @@ test.describe("a tool's page", () => {
       .poll(() => announcements(page))
       .toContain('Verktyget har ändrats sedan formuläret visades. Kontrollera uppgifterna och kör igen.');
     await expect(m.getByText('Sista svarsdag')).toHaveCount(0);
-    await expect(m.getByRole('textbox', { name: 'Rubrik' })).toHaveValue('Musikfest i centrum');
+    await expect(m.getByRole('textbox', { name: /^Rubrik/ })).toHaveValue('Musikfest i centrum');
     await run(page).click();
     await expect(result(page)).toBeFocused();
     expect(tools.starts.at(-1)!.version).toBe('2');
   });
 
-  test('a tool the person may not run is the page that says it does not exist', async ({ page, api }) => {
-    given(api);
-    await open(page, '/tools/communication/secret');
-    await expect(page.getByRole('heading', { level: 1, name: 'Verktyget finns inte' })).toBeVisible();
+  test('a result read of a tool published again since its run, which no longer fits, draws the new form as a start does', async ({
+    page,
+    api,
+  }) => {
+    const tools = given(api);
+    await open(page, SUMMARY_PATH);
+    const changed = summary();
+    changed.version = '2';
+    changed.fields = changed.fields.filter(f => f.name !== 'length');
+    tools.nextResult = { status: 409, body: { error: 'Verktyget har ändrats.', changed: true, declaration: changed } };
+    await runSummary(page);
+    const m = main(page);
+    await expect(m.getByText('Verktyget har ändrats sedan formuläret visades')).toBeVisible();
+    await expect
+      .poll(() => announcements(page))
+      .toContain('Verktyget har ändrats sedan formuläret visades. Kontrollera uppgifterna och kör igen.');
+    // The read said which form the run was started from; the run is let go of, and the answers that fit are kept.
+    expect(tools.resultVersions).toEqual(['1']);
+    await expect.poll(() => tools.released).toEqual(['run-1']);
+    await expect(m.getByRole('radiogroup', { name: /^Längd/ })).toHaveCount(0);
+    await expect(m.getByRole('textbox', { name: /^Text/ })).toHaveValue('Storgatan stängs på lördag för en musikfest.');
+    await expectNoAxeViolations(page);
+  });
+});
+
+test.describe("a tool's page: left while an answer is on its way", () => {
+  test.use({ viewport: desktop });
+
+  test('a run whose start answers after the page is left is released, and nothing is said', async ({ page, api }) => {
+    const tools = given(api);
+    await open(page, `${MAILING_PATH}?from=${encodeURIComponent('/tools')}`);
+    await fillMailing(page);
+    const letGo = tools.holdStart();
+    await run(page).click();
+    await expect.poll(() => tools.starts.length).toBe(1);
+    await main(page).getByRole('link', { name: 'Alla verktyg' }).click();
+    await expect(page).toHaveURL('/tools');
+    const before = (await announcements(page)).length;
+    letGo();
+    await expect.poll(() => tools.released).toEqual(['run-1']);
+    await page.waitForTimeout(500);
+    expect((await saidSince(page, before)).filter(s => /Verktyget|Resultatet/.test(s))).toEqual([]);
+  });
+
+  test('a refusal or a changed tool that answers after the page is left says nothing on the next page', async ({
+    page,
+    api,
+  }) => {
+    const tools = given(api);
+    for (const next of [
+      { status: 409 as const, body: { error: 'Verktyget har ändrats.', changed: true, declaration: mailing() } },
+      { status: 503 as const, body: { error: `${SOURCE} svarar inte just nu.` } },
+    ]) {
+      await open(page, `${MAILING_PATH}?from=${encodeURIComponent('/tools')}`);
+      await fillMailing(page);
+      tools.next = next;
+      const letGo = tools.holdStart();
+      await run(page).click();
+      await main(page).getByRole('link', { name: 'Alla verktyg' }).click();
+      await expect(page).toHaveURL('/tools');
+      const before = (await announcements(page)).length;
+      letGo();
+      await expect.poll(() => tools.next).toBeNull();
+      await page.waitForTimeout(500);
+      expect((await saidSince(page, before)).filter(s => /Verktyget|svarar inte/.test(s))).toEqual([]);
+    }
+  });
+
+  test('a result that answers after the page is left is released, and nothing is said', async ({ page, api }) => {
+    const tools = given(api);
+    await open(page, `${SUMMARY_PATH}?from=${encodeURIComponent('/tools')}`);
+    const letGo = tools.holdResult();
+    await runSummary(page);
+    await expect.poll(() => tools.results.length, { timeout: 10_000 }).toBe(1);
+    await main(page).getByRole('link', { name: 'Alla verktyg' }).click();
+    await expect(page).toHaveURL('/tools');
+    const before = (await announcements(page)).length;
+    letGo();
+    await expect.poll(() => tools.released).toEqual(['run-1']);
+    await page.waitForTimeout(500);
+    expect((await saidSince(page, before)).filter(s => /Verktyget|Resultatet/.test(s))).toEqual([]);
+  });
+});
+
+test.describe("a tool's page: what a source writes", () => {
+  test.use({ viewport: desktop });
+
+  test('a text is drawn inert: no script link, no raw HTML and no picture, and nothing is fetched for it', async ({
+    page,
+    api,
+  }) => {
+    const tools = given(api);
+    tools.summaryText = HOSTILE_TEXT;
+    const outside: string[] = [];
+    page.on('request', request => {
+      if (request.url().includes('evil.example')) outside.push(request.url());
+    });
+    await open(page, SUMMARY_PATH);
+    await runSummary(page);
+    await expect(panel(page).getByRole('heading', { name: 'Sammanfattning' })).toBeVisible({ timeout: 10_000 });
+    const answer = panel(page).getByRole('region', { name: 'Resultat' });
+    await expect(answer.locator('a[href^="javascript:" i], a[href^="data:" i]')).toHaveCount(0);
+    await expect(answer.locator('img, script, iframe, b')).toHaveCount(0);
+    await expect(answer).toContainText('Karta');
+    expect(outside).toEqual([]);
     await expectNoAxeViolations(page);
   });
 });
@@ -290,11 +717,24 @@ test.describe("a tool's page at 320 px", () => {
     await open(page, MAILING_PATH);
     expect(await reflowProblems(page)).toEqual([]);
     await run(page).click();
-    await expect(main(page).getByRole('textbox', { name: 'Rubrik' })).toBeFocused();
+    await expect(main(page).getByRole('textbox', { name: /^Rubrik/ })).toBeFocused();
     expect(await reflowProblems(page)).toEqual([]);
     await fillMailing(page);
     await run(page).click();
     await expect(result(page)).toBeFocused();
+    expect(await reflowProblems(page)).toEqual([]);
+    await expectNoAxeViolations(page);
+  });
+
+  test('a form at the profile’s bounds reflows: 30 fields, 50 options and labels of full length', async ({
+    page,
+    api,
+  }) => {
+    given(api);
+    await open(page, BOUNDS_PATH);
+    await expect(main(page).locator('[data-tool-field]')).toHaveCount(30);
+    expect(await reflowProblems(page)).toEqual([]);
+    await run(page).click();
     expect(await reflowProblems(page)).toEqual([]);
     await expectNoAxeViolations(page);
   });

@@ -5306,10 +5306,11 @@ export interface ManifestDiff {
 /**
  * Why a thing an audience entrance places (D165) would stop resolving once an offered manifest is accepted (the system
  * design for entrances, section 4): what it points at goes (`removed`), a view would no longer open without input
- * (`not-a-view`), an action would no longer stand by itself (`not-standalone`), or an area would lose its figure
- * (`no-figure`).
+ * (`not-a-view`), an action would no longer stand by itself (`not-standalone`), an area would lose its figure
+ * (`no-figure`), or a connector that keeps its tools would no longer serve documents (`no-documents`, D166 item 10), so a
+ * tool of it that answers a document stops working; which of its tools do, only the source knows, per person.
  */
-export type ManifestBreakReason = 'removed' | 'not-a-view' | 'not-standalone' | 'no-figure';
+export type ManifestBreakReason = 'removed' | 'not-a-view' | 'not-standalone' | 'no-figure' | 'no-documents';
 /**
  * What of a connector an offered manifest takes away that something placed elsewhere may point at: a view or an action by
  * its capability, an area's figure by the area, every assistant of the connector when its assistants' list goes, and

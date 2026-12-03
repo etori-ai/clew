@@ -1,20 +1,25 @@
 // The communication fixture's tools (D166): what the tools profile lists, declares and runs, so that Clew's tool page
 // has something real to list, run and read. Two tools: "Utskick", a letter to households answered at once as a PDF,
 // not kept; and "Sammanfatta en text", which stands for a tool with a model in it: it goes to a queue, answers Markdown
-// about four seconds later and is kept. Runs live in this process's memory and nowhere else. connector.mjs routes to
-// these handlers; pdf.mjs writes the document.
+// about four seconds later and is kept, and takes a file besides its text. Runs and the files handed in live in this
+// process's memory and nowhere else. connector.mjs routes to these handlers; pdf.mjs writes the document.
 import { createHash, randomUUID } from 'node:crypto';
 import { TOOL_READS } from './manifest.mjs';
 import { pdf } from './pdf.mjs';
 
-/** The version every declaration here describes; bump it when a form changes, so a start with the old form is refused. */
-export const TOOLS_VERSION = '1';
+/**
+ * The version each declaration here describes; bump a tool's when its form changes, so a start with the old form is
+ * refused. The summary is at 2 since it took a file.
+ */
+export const TOOL_VERSIONS = { mailing: '1', summary: '2' };
 /** How long a run that is not kept stays readable after it ended, at the latest (D166 item 9). */
 export const ERASE_AFTER_MS = 15 * 60 * 1000;
 /** How long a start of a tool without a model is waited for before it answers `running` (D166 item 8). */
 export const START_WAIT_MS = 8000;
 /** How long an operation id is remembered, as a pointer to its run and nothing of what the run holds. */
 const OPERATION_MS = 24 * 60 * 60 * 1000;
+/** How long a file handed in waits for a start to take it, at the latest (D166 item 11). */
+export const FILE_WAIT_MS = 15 * 60 * 1000;
 
 // The profile's own bounds (D166 item 3): a source never lists a form that goes over them, and checks every value.
 const TEXT_MAX = { text: 4000, 'long-text': 20000 };
@@ -23,7 +28,7 @@ const LIST_ENTRY_MAX = 400;
 
 const mailing = {
   ref: 'mailing',
-  version: TOOLS_VERSION,
+  version: TOOL_VERSIONS.mailing,
   name: 'Utskick',
   description: 'Ett brev till hushållen i de områden du väljer, som en PDF att skriva ut eller skicka digitalt.',
   model: false,
@@ -89,9 +94,10 @@ const mailing = {
 
 const summary = {
   ref: 'summary',
-  version: TOOLS_VERSION,
+  version: TOOL_VERSIONS.summary,
   name: 'Sammanfatta en text',
-  description: 'Gör en kort sammanfattning i punktform av en text du klistrar in.',
+  description:
+    'Gör en kort sammanfattning i punktform av en text du klistrar in, och av en textfil om du lägger till en.',
   model: true,
   kept: true,
   fields: [
@@ -108,7 +114,16 @@ const summary = {
       ],
     },
   ],
-  files: [],
+  files: [
+    {
+      name: 'source',
+      label: 'Fil att sammanfatta',
+      required: false,
+      maxFiles: 1,
+      maxBytes: 5 * 1024 * 1024,
+      mediaTypes: ['text/plain', 'application/pdf'],
+    },
+  ],
   answer: { kind: 'text' },
 };
 
@@ -202,20 +217,38 @@ function fieldProblem(field, value) {
 }
 
 /**
- * Every field a start's answers do not fit, each with a Swedish line, in the form's order, then each name the form
- * does not have, among the values and among the files (no tool here has a slot). An optional field left out is no
- * problem. Clew has checked the answers before it sent them; the source checks them again (D166 item 3).
+ * Every field a start's answers do not fit, each with a Swedish line, in the form's order, then the first name the
+ * form does not have among the values, as one line however many there are; then each slot the files do not fit, and
+ * the first slot the form does not have. An optional field or slot left out is no problem. Clew has checked the
+ * answers before it sent them; the source checks them again (D166 items 3 and 4). `known(slot, ref)` says whether a
+ * reference is to a file this person handed in for this tool and slot and no start has taken.
  */
-export function valueProblems(declaration, values, files = {}) {
+export function valueProblems(declaration, values, files = {}, known = () => false) {
   const problems = [];
   for (const field of declaration.fields) {
     const value = values[field.name];
     const message = value === undefined ? field.required && MISSING[field.kind] : fieldProblem(field, value);
     if (message) problems.push({ name: field.name, message });
   }
-  for (const name of Object.keys(values))
-    if (!declaration.fields.some(f => f.name === name)) problems.push({ name, message: UNKNOWN_FIELD });
-  for (const name of Object.keys(files)) problems.push({ name, message: UNKNOWN_FIELD });
+  const unknown = Object.keys(values).find(name => !declaration.fields.some(f => f.name === name));
+  if (unknown) problems.push({ name: unknown, message: UNKNOWN_FIELD });
+  for (const slot of declaration.files) {
+    const refs = files[slot.name];
+    if (refs === undefined) {
+      if (slot.required) problems.push({ name: slot.name, message: 'Lägg till en fil.' });
+      continue;
+    }
+    if (!strings(refs) || !refs.length) problems.push({ name: slot.name, message: WRONG_FORM });
+    else if (refs.length > slot.maxFiles)
+      problems.push({
+        name: slot.name,
+        message: slot.maxFiles === 1 ? 'Högst en fil.' : `Högst ${slot.maxFiles} filer.`,
+      });
+    else if (refs.some(ref => !known(slot.name, ref)))
+      problems.push({ name: slot.name, message: 'Filen finns inte längre. Lägg till den igen.' });
+  }
+  const strange = Object.keys(files).find(name => !declaration.files.some(s => s.name === name));
+  if (strange) problems.push({ name: strange, message: UNKNOWN_FIELD });
   return problems;
 }
 
@@ -257,16 +290,31 @@ const markdown = text =>
     .replace(/^(\d+)([.)])/, '$1\\$2')
     .replace(/^([-+])/, '\\$1');
 
-/** The summary's answer: the text's first sentences, as many as the length asks for, as a list under a heading. */
-export function summarise({ text, length }) {
-  const count = { short: 3, medium: 5, long: 8 }[length];
-  const sentences = text
+/** A text's first sentences, as many as the length asks for, as list items. */
+const points = (text, length) =>
+  text
     .replace(/\s+/g, ' ')
     .trim()
     .split(/(?<=[.!?…])\s+/)
     .filter(Boolean)
-    .slice(0, count);
-  return ['## Sammanfattning', '', ...sentences.map(s => `- ${markdown(s)}`)].join('\n');
+    .slice(0, { short: 3, medium: 5, long: 8 }[length])
+    .map(s => `- ${markdown(s)}`);
+/**
+ * The summary's answer: the text's first sentences, as many as the length asks for, as a list under a heading; and with
+ * a file, a section of its own: a text file's first sentences the same way, a PDF acknowledged by its name and size,
+ * since nothing here reads one.
+ */
+export function summarise({ text, length }, file) {
+  const lines = ['## Sammanfattning', '', ...points(text, length)];
+  if (!file) return lines.join('\n');
+  const name = markdown(file.name);
+  const size =
+    file.bytes.length >= 1024 ? `${Math.round(file.bytes.length / 102.4) / 10} kB` : `${file.bytes.length} byte`;
+  lines.push('', `## Filen ${name}`, '');
+  if (file.mediaType === 'application/pdf')
+    lines.push(`Filen ${name} (${size.replace('.', ',')}) togs emot. En PDF sammanfattas inte här.`);
+  else lines.push(...points(new TextDecoder().decode(file.bytes), length));
+  return lines.join('\n');
 }
 
 /**
@@ -279,6 +327,8 @@ export function createTools({ now = () => Date.now(), summaryMs = 4000 } = {}) {
   const runs = new Map();
   /** operation id -> { person, run, at } */
   const operations = new Map();
+  /** file ref -> { person, tool, slot, name, mediaType, bytes, at }: a file handed in, until a start takes it. */
+  const files = new Map();
   const timers = new Set();
 
   /** Erases every run that is not kept and ended 15 minutes ago or more, with everything it holds (D166 item 9). */
@@ -287,6 +337,7 @@ export function createTools({ now = () => Date.now(), summaryMs = 4000 } = {}) {
     for (const [id, run] of runs)
       if (!run.kept && run.endedAt !== undefined && at - run.endedAt >= ERASE_AFTER_MS) runs.delete(id);
     for (const [id, operation] of operations) if (at - operation.at >= OPERATION_MS) operations.delete(id);
+    for (const [ref, file] of files) if (at - file.at >= FILE_WAIT_MS) files.delete(ref);
   }
   const own = (person, id) => {
     sweep();
@@ -303,7 +354,7 @@ export function createTools({ now = () => Date.now(), summaryMs = 4000 } = {}) {
   };
   const answer = run => ({ run: run.id, state: run.state, ...(run.state === 'done' ? { result: run.result } : {}) });
 
-  function work(tool, run, values) {
+  function work(tool, run, values, taken = []) {
     if (tool === mailing) {
       // Nothing of the values is kept on a run that is not kept: only the document made from them, until it is erased.
       const bytes = mailingPdf(values);
@@ -332,7 +383,7 @@ export function createTools({ now = () => Date.now(), summaryMs = 4000 } = {}) {
     run.values = values;
     const timer = setTimeout(() => {
       timers.delete(timer);
-      if (runs.get(run.id) === run) end(run, { text: summarise(values) });
+      if (runs.get(run.id) === run) end(run, { text: summarise(values, taken[0]) });
     }, summaryMs);
     timer.unref?.();
     timers.add(timer);
@@ -409,8 +460,20 @@ export function createTools({ now = () => Date.now(), summaryMs = 4000 } = {}) {
       // declaration again.
       if (request.version !== tool.version)
         throw invalid('Verktyget har ändrats sedan formuläret lästes in. Läs in det igen.');
-      const problems = valueProblems(tool, request.values, request.files);
+      const fresh = (slot, ref) => {
+        const file = files.get(ref);
+        return !!file && file.person === person && file.tool === tool.ref && file.slot === slot;
+      };
+      const problems = valueProblems(tool, request.values, request.files, fresh);
       if (problems.length) throw invalid('Några fält behöver rättas.', problems);
+      // The start takes the files it names: from now on they are the run's, and no other start can take them.
+      const taken = Object.values(request.files ?? {})
+        .flat()
+        .map(ref => {
+          const file = files.get(ref);
+          files.delete(ref);
+          return file;
+        });
       let done;
       const run = {
         id: randomUUID(),
@@ -424,9 +487,35 @@ export function createTools({ now = () => Date.now(), summaryMs = 4000 } = {}) {
       run.done = done;
       runs.set(run.id, run);
       operations.set(operationId, { person, run: run.id, at: now() });
-      work(tool, run, request.values);
+      work(tool, run, request.values, taken);
       await settle(run, tool.model ? 0 : START_WAIT_MS);
       return answer(run);
+    },
+    /**
+     * `POST /clew/tools/files` (D166 item 11): one file, its bytes the body, named by the assertion's `file` claim alone
+     * (`claim`: tool, slot, name, media type). Checked against the slot, held in memory for this person and tool until a
+     * start takes its reference or 15 minutes pass, and answered with its reference, size and SHA-256.
+     */
+    file(person, claim, bytes) {
+      sweep();
+      const tool = TOOLS.find(t => t.declaration.ref === claim?.tool)?.declaration;
+      const slot = tool?.files.find(s => s.name === claim.slot);
+      if (!slot) throw notFound('Verktyget tar inte emot filer här.');
+      const refuse = message => invalid(message, [{ name: slot.name, message }]);
+      if (!bytes.length) throw refuse('Filen är tom.');
+      if (bytes.length > slot.maxBytes) throw refuse('Filen är för stor.');
+      if (!slot.mediaTypes.includes(claim.mediaType)) throw refuse('Filtypen tas inte emot här.');
+      const ref = randomUUID();
+      files.set(ref, {
+        person,
+        tool: tool.ref,
+        slot: slot.name,
+        name: claim.name,
+        mediaType: claim.mediaType,
+        bytes,
+        at: now(),
+      });
+      return { file: { ref, size: bytes.length, sha256: sha256(bytes) } };
     },
     /** `POST /clew/tools/run/state`. */
     state(person, body) {

@@ -60,8 +60,12 @@ export const TOOL_RESULT_TEXT_MAX = 100_000;
 export const TOOL_VALUE_PROPERTIES_MAX = 50;
 export const TOOL_VALUE_ROWS_MAX = 500;
 export const TOOL_VALUE_TEXT_MAX = 20_000;
-/** The most fields one refusal may name: every field and every slot of the largest declaration. */
-export const TOOL_REFUSAL_FIELDS_MAX = TOOL_FIELDS_MAX + TOOL_SLOTS_MAX;
+/**
+ * The most fields one refusal may name: one for each field and each slot of the largest declaration, one for the names
+ * among the answers the form does not have and one for the slots it does not have. `toolValueProblems` and
+ * `toolFilesProblems` together never give more.
+ */
+export const TOOL_REFUSAL_FIELDS_MAX = TOOL_FIELDS_MAX + TOOL_SLOTS_MAX + 2;
 /** How long a source waits for a run to end before it answers a start (D166 item 8), inside Clew's limit. */
 export const TOOL_START_WAIT_MS = 8000;
 /** How long Clew waits for a start, a state and a release (D166 item 8). */
@@ -315,7 +319,7 @@ export const ToolAnswerSchema = Type.Union(
         }),
         schema: Type.Record(Type.String(), Type.Unknown(), {
           description:
-            'The JSON Schema of the value: for `detail` an object whose `properties` are plain values (string, number, integer, boolean or null), for `table` an array whose `items` are such an object; at most 50 properties.',
+            'The schema of the value, in a closed part of JSON Schema that Clew checks itself and never compiles. For `detail`: `{ type: "object", properties, required?, title?, description? }`, each property `{ type, title?, description? }` with `type` one of `string`, `number`, `integer` and `boolean`, at most 50 properties named by letters, digits, `_` and `-`. For `table`: `{ type: "array", items, maxItems?, title?, description? }`, `items` such an object and `maxItems` at most 500. No other keyword, at any depth: no `pattern`, `format`, `enum`, `$ref`, `allOf`, `patternProperties` or nesting. A property that is not required may be left out of a value or be null.',
         }),
       },
       "A value, drawn in one of the two views of Clew's closed catalogue (D100). Offer a tool with a value as its answer only when the value fits one of them.",
@@ -378,7 +382,8 @@ const plain = Type.Union([Type.String({ maxLength: TOOL_VALUE_TEXT_MAX }), Type.
 export const ToolValueRecordSchema = Type.Record(ToolKeySchema, plain, {
   maxProperties: TOOL_VALUE_PROPERTIES_MAX,
   additionalProperties: false,
-  description: 'An object of plain values: strings, numbers, booleans and null.',
+  description:
+    'An object of plain values: strings, numbers and booleans, each of the type its schema declares. A property the schema does not require may be left out or be null, which says there is nothing to say.',
 });
 export type ToolValueRecord = Static<typeof ToolValueRecordSchema>;
 /** What a run gives back (D166 item 2): text, a value, or a DocumentBundle whose `ref` is the run. */
@@ -514,6 +519,16 @@ const keysOf = (values: unknown) =>
 const isStrings = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every(v => typeof v === 'string');
 const UNKNOWN_FIELD = 'Fältet finns inte i formuläret.';
+const UNKNOWN_FIELDS = 'Formuläret har inte alla fält som svaret anger.';
+/**
+ * The names among `given` that `known` does not have, as one problem at the first of them, or none: however many there
+ * are, they are one thing to say, so a refusal stays within `TOOL_REFUSAL_FIELDS_MAX`.
+ */
+function unknownNames(given: unknown, known: Set<string>): ToolFieldProblem[] {
+  const unknown = keysOf(given).filter(key => !known.has(key));
+  if (!unknown.length) return [];
+  return [{ name: unknown[0]!, message: unknown.length === 1 ? UNKNOWN_FIELD : UNKNOWN_FIELDS }];
+}
 const WRONG_FORM = 'Svaret har fel form.';
 
 /** Why one answer does not fit its field, in Swedish; undefined when it does. `given` is defined. */
@@ -563,15 +578,16 @@ const missing: Record<ToolFieldKind, string> = {
 };
 /**
  * Every way the person's answers do not fit a declaration's form (D166 items 3 and 7), one Swedish line per field, in
- * the form's order, then each name the form does not have: a required field left out or empty, an answer of the wrong
- * kind, a text over its length, a date that is not one of the calendar written `YYYY-MM-DD`, a number outside its
- * bounds or not whole where it must be, a choice that is not one of the options, a list over its bounds. An optional
- * field left out is no problem. Clew runs it before a run is started and the browser before the form is sent; the
- * source checks again. Anything but an object counts as no answers.
+ * the form's order: a required field left out or empty, an answer of the wrong kind, a text over its length, a date
+ * that is not one of the calendar written `YYYY-MM-DD`, a number outside its bounds or not whole where it must be, a
+ * choice that is not one of the options, a list over its bounds; then one line for the names the form does not have,
+ * at the first of them. At most one per field of the largest form and one more (`TOOL_REFUSAL_FIELDS_MAX`). An
+ * optional field left out is no problem. Clew runs it before a run is started and the browser before the form is
+ * sent; the source checks again. Anything but an object counts as no answers.
  */
 export function toolValueProblems(declaration: Pick<ToolDeclaration, 'fields'>, values: unknown): ToolFieldProblem[] {
   const problems: ToolFieldProblem[] = [];
-  for (const field of declaration.fields) {
+  for (const field of declaration.fields.slice(0, TOOL_FIELDS_MAX)) {
     const given = own(values, field.name);
     if (given === undefined) {
       if (field.required) problems.push({ name: field.name, message: missing[field.kind] });
@@ -580,18 +596,17 @@ export function toolValueProblems(declaration: Pick<ToolDeclaration, 'fields'>, 
     const problem = fieldProblem(field, given);
     if (problem) problems.push({ name: field.name, message: problem });
   }
-  const known = new Set(declaration.fields.map(f => f.name));
-  for (const key of keysOf(values)) if (!known.has(key)) problems.push({ name: key, message: UNKNOWN_FIELD });
-  return problems;
+  return [...problems, ...unknownNames(values, new Set(declaration.fields.map(f => f.name)))];
 }
 /**
  * Every way the files handed in do not fit a declaration's slots (D166 item 4), one Swedish line per slot: a required
- * slot with no file, more files than the slot takes, a file named twice, anything but a list of references, and a slot
- * the form does not have. Whether each file fits its slot is `toolFileFitProblem`, checked before the file is sent.
+ * slot with no file, more files than the slot takes, a file named twice, anything but a list of references; then one
+ * line for the slots the form does not have, at the first of them. Whether each file fits its slot is
+ * `toolFileFitProblem`, checked before the file is sent.
  */
 export function toolFilesProblems(declaration: Pick<ToolDeclaration, 'files'>, files: unknown): ToolFieldProblem[] {
   const problems: ToolFieldProblem[] = [];
-  for (const slot of declaration.files) {
+  for (const slot of declaration.files.slice(0, TOOL_SLOTS_MAX)) {
     const given = own(files, slot.name);
     if (given === undefined || (Array.isArray(given) && !given.length)) {
       if (slot.required) problems.push({ name: slot.name, message: 'Lägg till en fil.' });
@@ -606,9 +621,7 @@ export function toolFilesProblems(declaration: Pick<ToolDeclaration, 'files'>, f
     else if (new Set(given).size !== given.length)
       problems.push({ name: slot.name, message: 'Samma fil är bifogad två gånger.' });
   }
-  const known = new Set(declaration.files.map(s => s.name));
-  for (const key of keysOf(files)) if (!known.has(key)) problems.push({ name: key, message: UNKNOWN_FIELD });
-  return problems;
+  return [...problems, ...unknownNames(files, new Set(declaration.files.map(s => s.name)))];
 }
 /** A size as a person reads it: `25 MB`, `1,5 MB`, `300 kB`. */
 export function toolSizeWords(bytes: number): string {
@@ -634,34 +647,128 @@ export function toolFileFitProblem(
   return undefined;
 }
 
-type Schema = { type?: unknown; properties?: Record<string, unknown>; items?: unknown };
-const PLAIN_TYPES = ['string', 'number', 'integer', 'boolean', 'null'];
-const asSchema = (value: unknown): Schema | undefined =>
-  value && typeof value === 'object' && !Array.isArray(value) ? (value as Schema) : undefined;
-/** The properties a value answer's object declares, or a problem with them, by its schema. */
-function objectProperties(schema: Schema | undefined, at: string): string[] | string {
-  if (schema?.type !== 'object') return `${at}: a value is an object; declare type "object"`;
-  const properties = asSchema(schema.properties) as Record<string, unknown> | undefined;
-  const keys = Object.keys(properties ?? {});
-  if (!keys.length) return `${at}.properties: declare the properties of the value, at least one`;
+/** The types a property of a value answer may have (D166 item 5). */
+export const TOOL_VALUE_TYPES = ['string', 'number', 'integer', 'boolean'] as const;
+export type ToolValueType = (typeof TOOL_VALUE_TYPES)[number];
+/**
+ * The keywords a value answer's schema may use, at each of its levels (D166 item 5): an object (`detail`'s schema, or
+ * `table`'s `items`), a table, and a property. Anything else is refused, at any depth: Clew checks a value itself and
+ * never compiles a source's schema, so nothing in it can make the check slow or reach elsewhere.
+ */
+export const TOOL_VALUE_SCHEMA_KEYWORDS = {
+  object: ['type', 'properties', 'required', 'title', 'description'],
+  table: ['type', 'items', 'maxItems', 'title', 'description'],
+  property: ['type', 'title', 'description'],
+} as const;
+/** What a value answer's schema says, once it is found inside the allowlist: the type of each property, which are required, how many rows. */
+export interface ToolValueShape {
+  properties: ReadonlyMap<string, ToolValueType>;
+  required: readonly string[];
+  rows: number;
+}
+type Plain = Record<string, unknown>;
+const asRecord = (value: unknown): Plain | undefined =>
+  value && typeof value === 'object' && !Array.isArray(value) ? (value as Plain) : undefined;
+const KEY_PATTERN = new RegExp(KEY);
+/** Why one level of a value's schema uses more than its keywords, or a title or description out of bounds. */
+function levelProblem(schema: Plain, allowed: readonly string[], at: string): string | undefined {
+  if (Object.keys(schema).some(k => !allowed.includes(k)))
+    return `${at}: takes only the keywords ${allowed.join(', ')}`;
+  if (schema.title !== undefined && !(typeof schema.title === 'string' && schema.title.length <= TOOL_LABEL_MAX))
+    return `${at}.title: a string of at most ${TOOL_LABEL_MAX} characters`;
+  if (
+    schema.description !== undefined &&
+    !(typeof schema.description === 'string' && schema.description.length <= TOOL_DESCRIPTION_MAX)
+  )
+    return `${at}.description: a string of at most ${TOOL_DESCRIPTION_MAX} characters`;
+  return undefined;
+}
+/** The object of a value answer (`detail`'s schema or `table`'s `items`), or why it is not one Clew takes. */
+function objectShape(value: unknown, at: string): Omit<ToolValueShape, 'rows'> | string {
+  const schema = asRecord(value);
+  if (!schema || schema.type !== 'object') return `${at}: a value is an object; declare type "object"`;
+  const level = levelProblem(schema, TOOL_VALUE_SCHEMA_KEYWORDS.object, at);
+  if (level) return level;
+  const declared = asRecord(schema.properties);
+  const keys = Object.keys(declared ?? {});
+  if (!declared || !keys.length) return `${at}.properties: declare the properties of the value, at least one`;
   if (keys.length > TOOL_VALUE_PROPERTIES_MAX)
     return `${at}.properties: at most ${TOOL_VALUE_PROPERTIES_MAX} properties`;
+  const properties = new Map<string, ToolValueType>();
   for (const key of keys) {
-    if (!new RegExp(KEY).test(key))
+    if (!KEY_PATTERN.test(key))
       return `${at}.properties: a property name is a letter or a digit, then letters, digits, _ and -, at most ${TOOL_KEY_MAX} characters`;
-    const type = asSchema(properties![key])?.type;
-    const types = Array.isArray(type) ? type : [type];
-    if (!types.length || types.some(t => typeof t !== 'string' || !PLAIN_TYPES.includes(t)))
-      return `${at}.properties: each property is a plain value; declare its type as ${PLAIN_TYPES.join(', ')}`;
+    const property = asRecord(declared[key]);
+    if (!property) return `${at}.properties: each property is a schema`;
+    const inner = levelProblem(property, TOOL_VALUE_SCHEMA_KEYWORDS.property, `${at}.properties.*`);
+    if (inner) return inner;
+    const type = TOOL_VALUE_TYPES.find(t => t === property.type);
+    if (!type)
+      return `${at}.properties: each property is a plain value; declare its type as one of ${TOOL_VALUE_TYPES.join(', ')}`;
+    properties.set(key, type);
   }
-  return keys;
+  const required = schema.required ?? [];
+  if (
+    !Array.isArray(required) ||
+    required.some(r => typeof r !== 'string' || !properties.has(r)) ||
+    new Set(required).size !== required.length
+  )
+    return `${at}.required: a list of declared properties, each once`;
+  return { properties, required: required as string[] };
 }
-/** The properties a value answer's view draws, or why its schema does not fit the view (D166 item 5). */
-function valueProperties(view: ToolValueView, schema: Record<string, unknown>): string[] | string {
-  if (view === 'detail') return objectProperties(asSchema(schema), '/answer/schema');
-  const root = asSchema(schema);
-  if (root?.type !== 'array') return '/answer/schema: a table is a list of objects; declare type "array"';
-  return objectProperties(asSchema(root.items), '/answer/schema.items');
+/**
+ * What a value answer's schema says (D166 item 5), when it stays inside the allowlist (`TOOL_VALUE_SCHEMA_KEYWORDS`)
+ * and fits its view; otherwise why not, in English and naming no value. For the server and the browser alike.
+ */
+export function toolValueShape(view: ToolValueView, schema: unknown): ToolValueShape | string {
+  if (view === 'detail') {
+    const shape = objectShape(schema, '/answer/schema');
+    return typeof shape === 'string' ? shape : { ...shape, rows: 1 };
+  }
+  const table = asRecord(schema);
+  if (!table || table.type !== 'array') return '/answer/schema: a table is a list of objects; declare type "array"';
+  const level = levelProblem(table, TOOL_VALUE_SCHEMA_KEYWORDS.table, '/answer/schema');
+  if (level) return level;
+  const rows = table.maxItems ?? TOOL_VALUE_ROWS_MAX;
+  if (typeof rows !== 'number' || !Number.isInteger(rows) || rows < 1 || rows > TOOL_VALUE_ROWS_MAX)
+    return `/answer/schema.maxItems: a whole number from 1 to ${TOOL_VALUE_ROWS_MAX}`;
+  const shape = objectShape(table.items, '/answer/schema.items');
+  return typeof shape === 'string' ? shape : { ...shape, rows };
+}
+const fitsType = (type: ToolValueType, value: unknown) =>
+  type === 'string'
+    ? typeof value === 'string' && value.length <= TOOL_VALUE_TEXT_MAX
+    : type === 'boolean'
+      ? typeof value === 'boolean'
+      : typeof value === 'number' && Number.isFinite(value) && (type === 'number' || Number.isInteger(value));
+/**
+ * Why a value does not follow its schema's shape (D166 item 5), in English and naming no value; undefined when it
+ * does: one object for `detail` and a list of at most `rows` objects for `table`, each naming only declared
+ * properties, each of its declared type or, when it is not required, null, and every required one there. A walk over the value once, in time linear in
+ * its size, with no expression of the source's run anywhere.
+ */
+export function toolValueProblem(view: ToolValueView, shape: ToolValueShape, value: unknown): string | undefined {
+  if (view === 'table' && !Array.isArray(value)) return 'a table answers a list of objects';
+  if (view === 'detail' && !asRecord(value)) return 'a detail answers one object';
+  const rows = view === 'table' ? (value as unknown[]) : [value];
+  if (rows.length > shape.rows) return 'a table answers more rows than its schema allows';
+  const required = new Set(shape.required);
+  for (const item of rows) {
+    const row = asRecord(item);
+    if (!row) return 'a row of a table is an object';
+    const keys = Object.keys(row);
+    if (keys.length > TOOL_VALUE_PROPERTIES_MAX) return 'a value names a property its schema does not declare';
+    for (const key of keys) {
+      const type = shape.properties.get(key);
+      if (!type) return 'a value names a property its schema does not declare';
+      const given = row[key];
+      if (given === null ? required.has(key) : !fitsType(type, given))
+        return 'a value is not of the type its schema declares';
+    }
+    for (const key of shape.required)
+      if (!Object.prototype.hasOwnProperty.call(row, key)) return 'a value lacks a property its schema requires';
+  }
+  return undefined;
 }
 /**
  * Every problem with a declaration as the `describe` read answered it (D166 items 3 to 5), in English and naming no
@@ -694,8 +801,8 @@ export function toolDeclarationProblems(declaration: unknown): string[] {
     names.add(slot.name);
   });
   if (d.answer.kind === 'value') {
-    const properties = valueProperties(d.answer.view, d.answer.schema);
-    if (typeof properties === 'string') problems.push(properties);
+    const shape = toolValueShape(d.answer.view, d.answer.schema);
+    if (typeof shape === 'string') problems.push(shape);
   }
   return problems;
 }
@@ -704,9 +811,9 @@ export const isToolDocuments = (result: ToolResult): result is DocumentBundle =>
 /**
  * Why a result does not answer what its declaration says it answers (D166 items 5 and 10), in English and naming no
  * value; undefined when it does: a text for a text answer; a DocumentBundle for a document answer, every document of a
- * declared media type, and its `ref` the run when `run` is given; a value for a value answer, an object for `detail`
- * and a list for `table`, naming only properties its schema declares. Whether a value follows the rest of its schema
- * is for a JSON Schema validator, which the server has.
+ * declared media type, and its `ref` the run when `run` is given; a value for a value answer that follows its
+ * schema (`toolValueProblem`): an object for `detail` and a list for `table`, each property declared, of its type, and
+ * every required one there.
  */
 export function toolResultProblem(
   declaration: Pick<ToolDeclaration, 'answer'>,
@@ -723,13 +830,7 @@ export function toolResultProblem(
       : 'a document is of a media type the declaration does not answer';
   }
   if (!('value' in result)) return 'the declaration answers a value';
-  const properties = valueProperties(answer.view, answer.schema);
-  if (typeof properties === 'string') return 'the declaration of the value does not fit its view';
-  const rows = answer.view === 'table' ? result.value : [result.value];
-  if (!Array.isArray(rows) || (answer.view === 'detail' && Array.isArray(result.value)))
-    return answer.view === 'table' ? 'a table answers a list of objects' : 'a detail answers one object';
-  const declared = new Set(properties);
-  return (rows as ToolValueRecord[]).every(row => Object.keys(row).every(k => declared.has(k)))
-    ? undefined
-    : 'a value names a property its schema does not declare';
+  const shape = toolValueShape(answer.view, answer.schema);
+  if (typeof shape === 'string') return 'the declaration of the value does not fit its view';
+  return toolValueProblem(answer.view, shape, result.value);
 }

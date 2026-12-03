@@ -294,6 +294,8 @@ export type ToolStartAnswer =
   | { kind: 'started'; started: ToolRunStarted }
   | { kind: 'refused'; refused: ToolRunRefused }
   | { kind: 'changed'; changed: ToolRunChanged };
+/** What a read of a run's result answers that the page draws: the result, or the tool published again since the run. */
+export type ToolResultAnswer = { kind: 'result'; result: ToolRunResult } | { kind: 'changed'; changed: ToolRunChanged };
 /** One document of a run's result, by the revisions its DocumentBundle named (`ToolDocumentQuery`). */
 export interface ToolDocumentRequest {
   connector: string;
@@ -513,8 +515,28 @@ export const api = {
         `/api/tools/${encodeURIComponent(connector)}/runs/${encodeURIComponent(run)}`,
         signal ? { signal } : undefined,
       ),
-    result: (connector: string, tool: string, run: string) =>
-      call<ToolRunResult>(`${toolPath(connector, tool)}/runs/${encodeURIComponent(run)}/result`),
+    /**
+     * A run's result, with the version of the form it was started from (`ToolResultQuery`): a 409 says that the tool
+     * was published again since and its result no longer fits, with the new declaration, as a start's does.
+     */
+    result: async (connector: string, tool: string, run: string, version?: string): Promise<ToolResultAnswer> => {
+      const query = version ? `?${new URLSearchParams({ version })}` : '';
+      const response = await sessionFetch(
+        `${toolPath(connector, tool)}/runs/${encodeURIComponent(run)}/result${query}`,
+      );
+      let data: unknown;
+      try {
+        const text = await response.text();
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        throw new ApiError(response.status, 'Tjänsten svarade oväntat.');
+      }
+      if (response.ok) return { kind: 'result', result: data as ToolRunResult };
+      if (response.status === 409 && (data as ToolRunChanged | null)?.changed === true)
+        return { kind: 'changed', changed: data as ToolRunChanged };
+      const failure = data as { error?: string; code?: string } | null;
+      throw new ApiError(response.status, failure?.error ?? 'Något gick fel.', failure?.code);
+    },
     /** A document of a run's result, its bytes (D166 item 10): 404 once the run is erased. */
     document: async (request: ToolDocumentRequest, signal: AbortSignal): Promise<ArrayBuffer> => {
       const q = new URLSearchParams({ revision: request.revision, documentRevision: request.documentRevision });

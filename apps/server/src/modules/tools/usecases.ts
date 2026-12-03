@@ -1,8 +1,8 @@
 import { checkContract, type AuthenticatedContext, type DocumentContent } from '@clew/contracts';
 import {
+  TOOL_REFUSAL_FIELDS_MAX,
   ToolRefSchema,
   ToolRunRefSchema,
-  toolValueProblems,
   type ToolDeclaration,
   type ToolFieldProblem,
   type ToolResult,
@@ -16,7 +16,7 @@ import type {
 } from '@clew/contracts/tools-api';
 import { CapabilityError, ToolChangedError, ToolRunError } from '@clew/connectors';
 import { InputError } from '../../context';
-import type { ToolAuditEntry, ToolDeps, ToolStartOutcome } from './ports';
+import type { ToolEndedEntry, ToolDeps, ToolStartNames, ToolStartOutcome } from './ports';
 
 /**
  * Tools of connected systems (D166, D164), as the signed-in person reaches them: what they may run, a tool's form,
@@ -31,13 +31,23 @@ import type { ToolAuditEntry, ToolDeps, ToolStartOutcome } from './ports';
  *   and the new declaration is answered (`ToolChangedAnswer`); the person's answers are checked against it, and a
  *   refusal names the fields (`ToolRefusedError`), with nothing sent. Then the start goes to the source with the press's
  *   operation id, so a repeated press is the same run.
- * - Nothing of a run is kept in Clew (D166 item 9). The one thing written is the start's audit row (`tool.run`): who,
- *   the connector, the tool, its version, the operation id, the run and how the start ended, never a value, a file name
- *   or anything of the result. It is written after the source answered, in a transaction of its own, as a question to
- *   another system's assistant is audited once its answer is known (`conversation.handed`); the operation id stands in
- *   for that path's reservation, since the source gives the same run to a repeat of it. A start whose row is not
- *   written is answered as a failure and hands nothing on, so a retried press writes it; Clew's own refusals before
- *   anything is sent (a stale form, values that do not fit) and the reads write none.
+ * - Nothing of a run is kept in Clew (D166 item 9). What is written are a start's two audit rows, never a value, a file
+ *   name or anything of the result. As a decision is recorded before it is dispatched (D45/D47) and a question to
+ *   another system's assistant is reserved before the call (`claimHandover`), `tool.sent` (who, the connector, the
+ *   tool, its version, the operation id) is written in a transaction of its own in the registry's `beforeDispatch`,
+ *   once every check before the start is sent has passed and immediately before it is: when it cannot be written
+ *   nothing is sent. It is written once per person, tool and operation id: a repeat of the press finds it and goes on
+ *   to the source, which gives it the same run. After the source answered, `tool.ended` says how: the run's state with
+ *   the run, a refusal, a changed tool, or a run Clew does not pass on, with the run the registry's error names. When
+ *   that row cannot be written, the person still gets what Clew has for them and the log says so without a value.
+ * - A start Clew refuses before anything is sent writes no row: a stale form here, and the registry's own checks
+ *   (values or files that do not fit, with a Swedish line at each field, a start out of the profile's shape), which
+ *   throw before `beforeDispatch` is reached.
+ * - A run the source started that Clew does not pass on (its result out of the declaration's shape, or the person's
+ *   access gone while it answered) reaches nobody, so for a tool that is not kept Clew releases it, by the run the
+ *   registry's error names; the browser releases every other run (D166 item 9).
+ * - A result read with the version the run was started from, of a tool published again since, whose result no longer
+ *   fits, is `ToolChangedAnswer` with the new declaration, as a stale form's start is.
  */
 
 /** A tool, a run or a connector the person may not reach, or that nobody made: the same answer for each. Route: 404. */
@@ -47,14 +57,16 @@ export class UnknownToolError extends Error {
     this.name = 'UnknownToolError';
   }
 }
-/** A start whose values were refused, by Clew's check or the source's: Swedish, with the fields it names. Route: 400. */
+/**
+ * A start whose values were refused, by Clew's check or the source's: Swedish, with the fields it names, at most as many
+ * as the browser's contract holds (`TOOL_REFUSAL_FIELDS_MAX`). Route: 400.
+ */
 export class ToolRefusedError extends Error {
-  constructor(
-    message: string,
-    readonly fields: readonly ToolFieldProblem[] = [],
-  ) {
+  readonly fields: readonly ToolFieldProblem[];
+  constructor(message: string, fields: readonly ToolFieldProblem[] = []) {
     super(message);
     this.name = 'ToolRefusedError';
+    this.fields = fields.slice(0, TOOL_REFUSAL_FIELDS_MAX);
   }
 }
 /** The tool was published again since the form was drawn (D166 item 7): nothing ran, and this is the new form. Route: 409. */
@@ -80,6 +92,7 @@ const MESSAGE_MAX = 200;
 
 export function toolUsecases(deps: ToolDeps) {
   const { sources, store, clock } = deps;
+  const log = deps.log ?? (() => undefined);
   const down = (connector: string) =>
     new ToolSourceError(`${sources.source(connector) ?? 'Systemet'} svarar inte just nu.`);
   /**
@@ -114,10 +127,20 @@ export function toolUsecases(deps: ToolDeps) {
   }
   const declaration = (persona: AuthenticatedContext, connector: string, tool: string) =>
     reached(connector, () => sources.declaration(persona, connector, tool));
-  /** How a start that reached the source ended, for its audit row, from what the registry threw. */
-  function outcomeOf(error: unknown): Pick<ToolAuditEntry['details'], 'outcome' | 'code' | 'fields'> {
-    if (error instanceof ToolChangedError) return { outcome: 'changed' };
-    if (!(error instanceof CapabilityError)) return { outcome: 'error' };
+  /**
+   * The run a registry's error names: every error thrown after the source started a run carries it as its own `run`
+   * (`withToolRun`, `ToolAnswerRefusedError`); one thrown before carries none.
+   */
+  function runOf(error: unknown): string | undefined {
+    const run = error && typeof error === 'object' ? (error as { run?: unknown }).run : undefined;
+    return typeof run === 'string' && checkContract(ToolRunRefSchema, run) ? run : undefined;
+  }
+  /** How a start that was sent ended, for its second audit row, from what the registry threw. */
+  function outcomeOf(error: unknown): Pick<ToolEndedEntry['details'], 'outcome' | 'code' | 'fields' | 'run'> {
+    const run = runOf(error);
+    const named = run ? { run } : {};
+    if (error instanceof ToolChangedError) return { outcome: 'changed', ...named };
+    if (!(error instanceof CapabilityError)) return { outcome: 'error', ...named };
     const fields = error instanceof ToolRunError && error.fields.length ? { fields: error.fields.length } : {};
     const outcome: ToolStartOutcome =
       error.code === 'invalid'
@@ -125,8 +148,10 @@ export function toolUsecases(deps: ToolDeps) {
         : error.code === 'not-found' || error.code === 'denied'
           ? 'not-found'
           : 'unavailable';
-    return { outcome, ...(error.code ? { code: error.code } : {}), ...fields };
+    return { outcome, ...(error.code ? { code: error.code } : {}), ...fields, ...named };
   }
+  /** A failure of the log's own words and ids: an error by its name, never its message, which may hold a value. */
+  const failureOf = (error: unknown) => (error instanceof Error ? error.name : typeof error);
 
   return {
     /** Every tool the person may run now, across connectors; `complete` false when a source did not answer. */
@@ -143,9 +168,10 @@ export function toolUsecases(deps: ToolDeps) {
     },
     /**
      * Start a run as the person who pressed the button (D166 items 6 to 8). Read the declaration now: another version
-     * than the form's is `ToolChangedAnswer` and nothing is sent; answers that do not fit it are `ToolRefusedError`
-     * with the fields, and nothing is sent. Otherwise the start goes to the source, and its audit row is written
-     * however it ended, before anything of the answer is handed on.
+     * than the form's is `ToolChangedAnswer`, and nothing is sent or written. Otherwise the start goes to the registry,
+     * whose checks refuse answers or files that do not fit with the fields, before anything is sent or written; once
+     * they pass, `tool.sent` is written immediately before the start is sent (and nothing is sent when it cannot be),
+     * and `tool.ended` says how it ended.
      */
     async start(
       persona: AuthenticatedContext,
@@ -156,35 +182,67 @@ export function toolUsecases(deps: ToolDeps) {
       named(connector, tool);
       const now = await declaration(persona, connector, tool);
       if (now.version !== input.version) throw new ToolChangedAnswer(now);
-      const problems = toolValueProblems(now, input.values);
-      if (problems.length) throw new ToolRefusedError(FORM_NEEDS_FIXING, problems);
-      const began = clock().getTime();
-      const audit = (ended: Pick<ToolAuditEntry['details'], 'outcome' | 'code' | 'fields' | 'run'>) =>
-        store.audit({
-          actor: persona.principal.id,
-          action: 'tool.run',
-          subject: `tool:${connector}:${now.ref}`,
-          details: {
+      const names: ToolStartNames = {
+        connector,
+        tool: now.ref,
+        version: now.version,
+        operation: input.operationId,
+      };
+      const actor = persona.principal.id;
+      const subject = `tool:${connector}:${now.ref}`;
+      let sent = false;
+      let began = 0;
+      const ended = async (how: Pick<ToolEndedEntry['details'], 'outcome' | 'code' | 'fields' | 'run'>) => {
+        try {
+          await store.ended({
+            actor,
+            action: 'tool.ended',
+            subject,
+            details: { ...names, ...how, ms: Math.max(0, clock().getTime() - began) },
+          });
+        } catch (error) {
+          log('how a tool start ended was not recorded', {
             connector,
             tool: now.ref,
-            version: now.version,
             operation: input.operationId,
-            ...ended,
-            ms: Math.max(0, clock().getTime() - began),
-          },
-        });
+            outcome: how.outcome,
+            error: failureOf(error),
+          });
+        }
+      };
       let answer: ToolRunStarted;
       try {
         answer = await sources.start(persona, connector, {
           declaration: now,
           values: input.values,
           operationId: input.operationId,
+          // Every check before the start is sent has passed, and nothing has left Clew: a repeat of the press finds its
+          // row and goes on, and a row not written sends nothing.
+          beforeDispatch: async () => {
+            await store.sent({ actor, action: 'tool.sent', subject, details: names });
+            sent = true;
+            began = clock().getTime();
+          },
         });
       } catch (error) {
-        await audit(outcomeOf(error));
+        // Refused before anything was sent, or the sent row not written: nothing to record and nothing to release.
+        if (!sent) throw translated(error, connector);
+        const how = outcomeOf(error);
+        await ended(how);
+        // A run the source started that Clew does not pass on reaches nobody: one that is not kept is released.
+        if (how.run && !now.kept)
+          await sources.release(persona, connector, how.run).catch((failure: unknown) =>
+            log('a tool run nobody will read was not released', {
+              connector,
+              tool: now.ref,
+              operation: input.operationId,
+              error: failureOf(failure),
+            }),
+          );
         throw translated(error, connector);
       }
-      await audit({
+      // The person gets their answer whether or not its row could be written; the log says when it could not.
+      await ended({
         outcome: answer.state,
         run: answer.run,
         ...(answer.state === 'failed' ? { code: answer.code } : {}),
@@ -196,11 +254,23 @@ export function toolUsecases(deps: ToolDeps) {
       named(connector, undefined, run);
       return reached(connector, () => sources.state(persona, connector, run));
     },
-    /** A run's result, checked against the tool's declaration as it is now (D166 items 5 and 10). */
-    async result(persona: AuthenticatedContext, connector: string, tool: string, run: string): Promise<ToolResult> {
+    /**
+     * A run's result, checked against the tool's declaration as it is now (D166 items 5 and 10). With `version`, the
+     * version the run was started from, a result that no longer fits a tool published again since is
+     * `ToolChangedAnswer` with the new declaration.
+     */
+    async result(
+      persona: AuthenticatedContext,
+      connector: string,
+      tool: string,
+      run: string,
+      version?: string,
+    ): Promise<ToolResult> {
       named(connector, tool, run);
       const found = await declaration(persona, connector, tool);
-      return reached(connector, () => sources.result(persona, connector, { run, declaration: found }));
+      return reached(connector, () =>
+        sources.result(persona, connector, { run, declaration: found, ...(version !== undefined ? { version } : {}) }),
+      );
     },
     /**
      * The bytes of one document of a run's result (D166 item 10), through the document route that exists (D79): only
@@ -216,12 +286,9 @@ export function toolUsecases(deps: ToolDeps) {
     ): Promise<DocumentContent> {
       named(connector, tool, request.run);
       if (!request.document || request.document.length > DOCUMENT_ID_MAX) throw new UnknownToolError();
-      const [found, content] = await Promise.all([
-        declaration(persona, connector, tool),
-        reached(connector, () => sources.document(persona, connector, request, signal)),
-      ]);
-      if (found.answer.kind !== 'document') throw new UnknownToolError();
-      return content;
+      // The declaration as it is now: a tool that answers no document has none, and a document is of its media types.
+      const found = await declaration(persona, connector, tool);
+      return reached(connector, () => sources.document(persona, connector, { ...request, declaration: found }, signal));
     },
     /**
      * Release a run (D166 item 9): the person has what they need of its result, and the source erases a run that is not
