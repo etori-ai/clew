@@ -46,20 +46,19 @@ async function expectProfileRow(settings: Locator) {
   }
 }
 
-/** Att göra's count on the bell (D167 item 3): the suite's work items that wait under "Att agera på". */
-const WAITING = 7;
-const bellName = (waiting: number) => `Påminnelser, ${waiting} att agera på`;
+/** The bell's name: how many reminders are due (product owner, 2026-12-03; Att göra's count is on its card on Start). */
+const bellName = (due: number) => `Påminnelser: ${due}`;
 
 /**
  * The shell (D130, D167 item 3): no rail and no row of Clew's pages under the header. The shared header is the top bar
  * on every page, of one height on all of them: the band with the installation's name, the one field "Sök eller fråga",
- * the reminders' bell with Att göra's count and the person, whose menu leads to Administration for a person who may open
- * it. Below the header's breakpoint the field is the search's icon, and with no header connector there is no "Meny".
- * Clew's pages are found from the field, from Start's "Mina verktyg" and by each page's trail. With a header connector
- * the band also lists the connector's places (`header.spec.ts`).
+ * the reminders' bell with how many reminders are due and the person, whose menu leads to Administration for a person
+ * who may open it. Below the header's breakpoint the field is the search's icon, and with no header connector there is
+ * no "Meny". Clew's pages are found from the field, from Start's "Mina verktyg" and by each page's trail. With a header
+ * connector the band also lists the connector's places (`header.spec.ts`).
  */
 for (const viewport of [desktop, narrow])
-  test(`Påminnelser is the band's bell, named by Att göra's count, not a place among the places, and works by keyboard at ${viewport.width}px`, async ({
+  test(`Påminnelser is the band's bell, named by how many are due, not a place among the places, and works by keyboard at ${viewport.width}px`, async ({
     page,
     api: _,
   }) => {
@@ -71,18 +70,15 @@ for (const viewport of [desktop, narrow])
     await expect(home).toHaveAttribute('href', '/');
     await expect(home.locator('button')).toHaveCount(0);
     const reminders = bell(page);
-    await expect(reminders).toHaveAccessibleName(bellName(WAITING));
-    // The number is drawn as the bell's badge, and the name holds it (2.5.3).
-    await expect(reminders).toContainText(String(WAITING));
+    // Its own count, not Att göra's: the suite's work items wait in Att göra, and none is a reminder that is due.
+    await expect(reminders).toHaveAccessibleName(bellName(0));
+    await expect(reminders).toHaveText('');
     await reminders.focus();
     await page.keyboard.press('Enter');
     const list = page.getByRole('dialog', { name: 'Påminnelser', exact: true });
     await expect(list).toBeVisible();
-    // Where the number leads, said with the number.
-    await expect(list.getByRole('link', { name: `${WAITING} att agera på i Att göra`, exact: true })).toHaveAttribute(
-      'href',
-      '/todo',
-    );
+    // Att göra's count stands on its card on Start, and the reminders do not repeat it or lead there.
+    await expect(list.getByRole('link', { name: /Att göra/ })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(reminders).toBeFocused();
     // The places are found from the band's field, and the reminders are not one of them.
@@ -331,7 +327,7 @@ test('the phone bar holds the name, the search, the bell and the person, no "Men
 test('a reminder opens its work item in Att göra’s reading pane, with the focus on it', async ({ page, api }) => {
   api.threads = api.threads.map(t => (t.id === 'ledighet' ? { ...t, remindedAt: NOW } : t));
   await open(page, '/todo?area=budget');
-  await page.getByRole('button', { name: bellName(WAITING), exact: true }).click();
+  await page.getByRole('button', { name: bellName(1), exact: true }).click();
   const list = page.getByRole('dialog', { name: 'Påminnelser', exact: true });
   await expect(list).toBeVisible();
   await expectNoAxeViolations(page);
@@ -351,8 +347,8 @@ test('a reminder opens its work item in Att göra’s reading pane, with the foc
       .getByRole('complementary', { name: 'Valt ärende' })
       .getByRole('article', { name: 'Ärende: Ledighetsansökan från Johan Byström', exact: true }),
   ).toBeVisible();
-  // Handled, it is no longer among what waits for the person, and the bell counts one fewer.
-  await expect(page.getByRole('button', { name: bellName(WAITING - 1), exact: true })).toBeAttached();
+  // Handled, it is no longer a reminder that is due.
+  await expect(page.getByRole('button', { name: bellName(0), exact: true })).toBeAttached();
 });
 
 for (const [source, heading] of [['/calendar', 'Vecka']] as const)
@@ -362,7 +358,7 @@ for (const [source, heading] of [['/calendar', 'Vecka']] as const)
   }) => {
     api.threads = api.threads.map(t => (t.id === 'ledighet' ? { ...t, remindedAt: NOW } : t));
     await open(page, source);
-    const reminders = page.getByRole('button', { name: bellName(WAITING), exact: true });
+    const reminders = page.getByRole('button', { name: bellName(1), exact: true });
     await reminders.click();
     const list = page.getByRole('dialog', { name: 'Påminnelser', exact: true });
     await expect(list).toBeVisible();
@@ -378,16 +374,16 @@ for (const [source, heading] of [['/calendar', 'Vecka']] as const)
     api.threads = api.threads.map(t => (t.id === 'ledighet' ? { ...t, state: 'handled' } : t));
     await page.reload();
     await expect(page.getByRole('heading', { level: 1, name: /^Ledighetsansökan från Johan Byström/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: bellName(WAITING - 1), exact: true })).toBeAttached();
+    await expect(page.getByRole('button', { name: bellName(0), exact: true })).toBeAttached();
     await page.goBack();
     await expect(page.getByRole('heading', { level: 1, name: heading })).toBeAttached();
   });
 
-test('an empty list of reminders says what will appear, leads to the overview and restores focus on Escape', async ({
+test('an empty list of reminders says what will appear, holds no link to Att göra and restores focus on Escape', async ({
   page,
   api,
 }) => {
-  // Nothing waits for the person at all: the bell's number is nought and draws no badge.
+  // Nothing is due: the bell's number is nought and draws no badge.
   api.threads = [];
   await page.setViewportSize(narrow);
   await open(page, '/todo?area=personal');
@@ -397,21 +393,19 @@ test('an empty list of reminders says what will appear, leads to the overview an
   await reminders.click();
   const list = page.getByRole('dialog', { name: 'Påminnelser', exact: true });
   await expect(list.getByText('Inga aktuella påminnelser')).toBeVisible();
+  // Att göra is reached from its card on Start and from the band's field, not from the reminders.
+  await expect(list.getByRole('link')).toHaveCount(0);
   expect(await reflowProblems(page, list)).toEqual([]);
   await page.keyboard.press('Escape');
   await expect(reminders).toBeFocused();
-  await reminders.click();
-  await list.getByRole('link', { name: 'Öppna Att göra', exact: true }).click();
-  await expect(page).toHaveURL('/todo');
-  await expect(list).not.toBeVisible();
 });
 
 test('the reminders open under the bell at the desktop and the count is part of the bell', async ({ page, api }) => {
   api.threads = api.threads.map(t => (t.id === 'ledighet' ? { ...t, remindedAt: NOW } : t));
   await page.setViewportSize(desktop);
   await open(page, '/calendar');
-  const reminders = page.getByRole('button', { name: bellName(WAITING), exact: true });
-  await expect(reminders).toContainText(String(WAITING));
+  const reminders = page.getByRole('button', { name: bellName(1), exact: true });
+  await expect(reminders).toContainText('1');
   await reminders.click();
   const list = page.getByRole('dialog', { name: 'Påminnelser', exact: true });
   await expect(list.and(page.locator('.astryx-popover'))).toBeVisible();
@@ -565,15 +559,15 @@ test('a failed refresh keeps the visible count in the bell’s accessible name',
   api.threads = api.threads.map(t => (t.id === 'ledighet' || t.id === 'fakturor' ? { ...t, remindedAt: NOW } : t));
   await open(page, '/calendar');
   const reminders = bell(page);
-  await expect(reminders).toHaveAccessibleName(bellName(WAITING));
+  await expect(reminders).toHaveAccessibleName(bellName(2));
   await page.route('**/api/threads', route => route.fulfill({ status: 503, json: { error: FAILED } }));
   // Opening the queue after the cached read is stale refreshes it in the same session: moved to in the app, from the
   // band's field (D167 item 3).
   await page.clock.setFixedTime(new Date(Date.parse(NOW) + 60_000));
   await goTo(page, 'Att göra');
   await expect(page).toHaveURL('/todo');
-  await expect(reminders).toHaveAccessibleName(`${bellName(WAITING)} – kunde inte uppdateras`);
-  await expect(reminders).toContainText(String(WAITING));
+  await expect(reminders).toHaveAccessibleName(`${bellName(2)} – kunde inte uppdateras`);
+  await expect(reminders).toContainText('2');
   await reminders.click();
   const list = page.getByRole('dialog', { name: 'Påminnelser', exact: true });
   await expect(list.getByText(FAILED)).toBeVisible();

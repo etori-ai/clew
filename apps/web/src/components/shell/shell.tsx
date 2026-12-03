@@ -124,7 +124,7 @@ type Props = {
  * One shell for every surface (D31, D39, D88, D130, D167): Astryx owns navigation, overlays and focus restoration. There
  * is no rail, as the startsidan prototype has none, and no row of Clew's pages under the band (D167 item 3). The shared
  * header (`@clew/site-header`) is the top bar on every page, of one height on all of them: the installation's logo and
- * name, the one field "Sök eller fråga" in the middle (`nav.field`), the reminder bell with how much waits in Att göra
+ * name, the one field "Sök eller fråga" in the middle (`nav.field`), the reminder bell with how many reminders are due
  * and the person on the band, and the places the header connector lists under them (D88). Where no connector answers
  * the band is the heading row alone. On a phone the field is the search's icon among the band's marks (`nav.button`),
  * and the header's own "Meny" holds the connector's places, where it lists any. The person menu leads to Administration

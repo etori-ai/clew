@@ -1893,7 +1893,7 @@
       "number": 167,
       "path": "docs/decisions/D167-the-design-proposal-is-the-reference-for-clews-look-and-layout.md",
       "title": "D167 · The design proposal for the intranet and the start page is the reference for Clew's look and layout",
-      "status": "provisional (Alexander Andersson, product owner, 2026-12-03, who named the proposal \"the truth we work toward\" and answered the eleven choices of [the review](../reviews/2026-12-03-the-design-proposal-against-clew-and-a-plan-to-build-it.md) one at a time the same day; items 2 to 5 are built, see \"As built\"; accepted once the proposal's own open points are settled by those who own the graphic profile and a manager outside the team has used the header and Start as items 3 to 5 describe them)",
+      "status": "provisional (Alexander Andersson, product owner, 2026-12-03, who named the proposal \"the truth we work toward\" and answered the eleven choices of [the review](../reviews/2026-12-03-the-design-proposal-against-clew-and-a-plan-to-build-it.md) one at a time the same day; every item is built, see \"As built\", items 6 to 9 on the entrances' branch; accepted once the proposal's own open points are settled by those who own the graphic profile and a manager outside the team has used the header and Start as items 3 to 5 describe them)",
       "date": "2026-12-03",
       "area": "ui, product"
     }

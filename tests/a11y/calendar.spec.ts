@@ -256,7 +256,45 @@ test.describe('the levels and the mark (D71, artboard 6)', () => {
     await expect(panel.getByRole('link', { name: 'Öppna som sida' })).toHaveCount(0);
     // The old Förslag panel is gone from the end slot.
     await expect(page.getByRole('complementary', { name: 'Förslag' })).toHaveCount(0);
-    await expectNoAxeViolations(page);
+    // "Förslag, inte bokat" marks a proposal the assistant made: the assistant's light purple with its words and a thin
+    // purple edge, never info and never filled (D167 item 2, product owner 2026-12-03). Read as the browser draws it
+    // against what the page's purple tokens resolve to, and its words pass axe's contrast in both appearances.
+    const status = panel.locator('[data-variant="ai"]', { hasText: 'Förslag, inte bokat' });
+    const drawn = () =>
+      status.evaluate(element => {
+        const token = (name: string) => {
+          const probe = document.createElement('span');
+          probe.style.color = `var(${name})`;
+          element.append(probe);
+          const value = getComputedStyle(probe).color;
+          probe.remove();
+          return value;
+        };
+        const style = getComputedStyle(element);
+        return {
+          ground: style.backgroundColor,
+          ink: style.color,
+          shadow: style.boxShadow,
+          purple: token('--color-background-purple'),
+          text: token('--color-text-purple'),
+          border: token('--color-border-purple'),
+          info: token('--color-background-blue'),
+        };
+      });
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect
+        .poll(async () => {
+          const { ground, purple } = await drawn();
+          return ground === purple;
+        })
+        .toBe(true);
+      const badge = await drawn();
+      expect(badge.ground).not.toBe(badge.info);
+      expect(badge.ink).toBe(badge.text);
+      expect(badge.shadow).toContain(badge.border);
+      await expectNoAxeViolations(page);
+    }
   });
   test('a sent time whose invitee an erasure cleared is drawn and heard as Okänd, in the grid and in the panel (D123)', async ({
     page,
