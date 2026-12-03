@@ -139,6 +139,12 @@ export const THEME_BASE_COLORS = {
   'text-blue': ['#003978', '#a1caff'],
   'background-green': ['#f6fbf8', '#192b19'],
   'text-green': ['#00490b', '#90ca90'],
+  // The assistant's purple (D167). Neutral's light edge is as pale as its ground (`#f3bfff`, 1.5:1 on white), which
+  // cannot show a control's boundary, so Clew's base draws step 60 of Neutral's purple there (`theme.ts`).
+  'background-purple': ['#f7d5ff', '#4a2f51'],
+  'border-purple': ['#bb5fd1', '#d885eb'],
+  'icon-purple': ['#5c0e6c', '#e496f6'],
+  'text-purple': ['#5c0e6c', '#eaacf8'],
   track: ['#ccd3db', '#5a5e66'],
 } as const satisfies ThemeColors;
 /** A token a contrast pair names, which the base table carries. */
@@ -162,8 +168,9 @@ const WITH_MUTED = [...GROUNDS, 'background-muted'] as const;
 const on = (grounds: readonly ThemeContrastToken[], foreground: ThemeContrastToken, min: number): ContrastPair[] =>
   grounds.map(ground => [foreground, ground, min] as const);
 /**
- * What must be readable on what (WCAG 2.2 AA: 1.4.3 for text at 4.5:1, 1.4.11 for marks and the focus ring at 3:1),
- * in both appearances. The base theme passes every row; a file is refused when the theme it would make does not.
+ * What must be readable on what (WCAG 2.2 AA: 1.4.3 for text at 4.5:1, 1.4.11 for marks, a control's edge and the
+ * focus ring at 3:1), in both appearances. The base theme passes every row; a file is refused when the theme it would
+ * make does not.
  */
 export const THEME_CONTRAST_PAIRS: ReadonlyArray<ContrastPair> = [
   ...on(WITH_MUTED, 'text-primary', TEXT),
@@ -182,6 +189,12 @@ export const THEME_CONTRAST_PAIRS: ReadonlyArray<ContrastPair> = [
   ['on-info-muted', 'info-muted', TEXT],
   ['on-success-muted', 'success-muted', TEXT],
   ['text-primary', 'accent-muted', TEXT],
+  // The assistant is light purple and never a filled control (D167): its words and its sparkles mark on its purple
+  // ground (its button, its round mark, its rows), and its thin purple edge, which is what shows the button's and the
+  // ask pill's boundary, on every ground they stand on.
+  ['text-purple', 'background-purple', TEXT],
+  ['icon-purple', 'background-purple', MARK],
+  ...on(GROUNDS, 'border-purple', MARK),
   // The accent is also the focus ring (`--focus-outline-color`, `theme.ts`), Astryx's accent StatusDot and Kalender's
   // now line.
   ...on(WITH_MUTED, 'accent', MARK),

@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test';
 import {
   SITE,
   bell,
@@ -70,10 +71,14 @@ test.describe('the shared header on every page', () => {
     await open(page, '/calendar');
     const logo = page.getByRole('banner').getByRole('img', { name: mark.alt });
     await expect(logo).toHaveAttribute('src', mark.src);
+    // The ground the mark stands on: its own plate, else the band's, which in the dark appearance is the cards' dark
+    // surface (D167 item 2) and needs no plate.
     const contrastWithWhiteMark = async () => {
       const pixel = await logo.evaluate(img => {
+        let ground: Element | null = img;
+        while (ground && getComputedStyle(ground).backgroundColor === 'rgba(0, 0, 0, 0)') ground = ground.parentElement;
         const ctx = document.createElement('canvas').getContext('2d')!;
-        ctx.fillStyle = getComputedStyle(img).backgroundColor;
+        ctx.fillStyle = ground ? getComputedStyle(ground).backgroundColor : 'transparent';
         ctx.fillRect(0, 0, 1, 1);
         return Array.from(ctx.getImageData(0, 0, 1, 1).data);
       });
@@ -132,6 +137,55 @@ test.describe('the shared header on every page', () => {
     await expect(pages.getByRole('button', { name: /^Påminnelser/ })).toHaveCount(0);
     // The places come before Clew's pages, top to bottom and for the keyboard.
     expect((await places.boundingBox())!.y).toBeLessThan((await pages.boundingBox())!.y);
+    await expectNoAxeViolations(page);
+  });
+
+  // The band's places (D167 item 2): the selected one bold over a 4 px line, the others in the normal weight and a
+  // quieter colour; in the dark appearance the band is the cards' own surface with a line under it, not the light
+  // band's slab. The selected place is also `aria-current`, so the line is never the only sign (1.4.1).
+  test('the band’s selected place is bold over a thick line, the others quieter; in the dark the band is the cards’ surface with a line under it', async ({
+    page,
+    api,
+  }) => {
+    api.header = fromConnector();
+    await page.setViewportSize(desktop);
+    await open(page, '/calendar');
+    const places = page.getByRole('banner').getByRole('navigation', { name: 'Huvudmeny', exact: true });
+    const selected = places.getByRole('link', { name: 'Start', exact: true });
+    const other = places.getByRole('link', { name: 'Organisation' });
+    await expect(selected).toHaveAttribute('aria-current', 'page');
+    const look = (link: Locator) =>
+      link.evaluate(element => {
+        let band: Element | null = element.parentElement;
+        while (band && getComputedStyle(band).backgroundColor === 'rgba(0, 0, 0, 0)') band = band.parentElement;
+        const ground = getComputedStyle(band!);
+        const probe = document.createElement('span');
+        probe.style.color = 'var(--color-background-card)';
+        document.querySelector('main, [role="main"]')!.append(probe);
+        const card = getComputedStyle(probe).color;
+        probe.remove();
+        const style = getComputedStyle(element);
+        return {
+          line: style.boxShadow,
+          weight: Number(style.fontWeight),
+          color: style.color,
+          ground: ground.backgroundColor,
+          card,
+          divider: `${ground.borderBottomStyle} ${ground.borderBottomWidth}`,
+        };
+      });
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect
+        .poll(async () => (await look(selected)).ground === (await look(selected)).card)
+        .toBe(colorScheme === 'dark');
+      const [marked, rest] = [await look(selected), await look(other)];
+      expect(marked.line).toMatch(/0px -4px 0px( 0px)? inset/);
+      expect(rest.line).toBe('none');
+      expect(marked.weight).toBeGreaterThan(rest.weight);
+      expect(rest.color).not.toBe(marked.color);
+      expect(marked.divider).toMatch(colorScheme === 'dark' ? /^solid 1px$/ : / 0px$/);
+    }
     await expectNoAxeViolations(page);
   });
   for (const viewport of [desktop, phone])

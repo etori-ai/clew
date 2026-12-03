@@ -1,6 +1,6 @@
 # D130 · Clew's look and layout are the startsidan prototype's, built with Astryx
 
-**Status:** provisional (Oliver Borgström, 2026-11-18; first chosen 2026-11-11 and built on the branch `prototype-look`, PR #40, which did not land; accepted once a manager outside the team has used it); item 19 amended 2026-11-23: on a phone Att göra's queue is a list of rows, not a table (see the amendment) · **Date:** 2026-11-18 · **Area:** ui, product
+**Status:** provisional (Oliver Borgström, 2026-11-18; first chosen 2026-11-11 and built on the branch `prototype-look`, PR #40, which did not land; accepted once a manager outside the team has used it); item 19 amended 2026-11-23: on a phone Att göra's queue is a list of rows, not a table (see the amendment); amended by [D167](D167-the-design-proposal-is-the-reference-for-clews-look-and-layout.md) (2026-12-03, provisional: the design proposal is the reference where it and the prototype differ, and the assistant is purple, not the info blue) · **Date:** 2026-11-18 · **Area:** ui, product
 
 **Decision.** Clew is drawn after the startsidan prototype's Version 1.0 for managers (the portal in
 `startsidan-prototype/apps/portal`): its type, its form, its colours as an example theme, and its layout. It is built

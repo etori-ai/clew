@@ -148,12 +148,13 @@ test.describe('shared header on the intranet', () => {
         const root = el.shadowRoot!;
         return {
           logo: root.querySelector('img')!.getAttribute('src'),
-          item: getComputedStyle(root.querySelector('.astryx-top-nav-item')!).color,
+          item: getComputedStyle(root.querySelector('.astryx-top-nav-item[data-selected="selected"]')!).color,
         };
       });
     await page.emulateMedia({ colorScheme: 'dark' });
     await openIntranet(page, '/organisation');
-    // This band's dark ground calls for the white logo in both appearances.
+    // This band's dark ground calls for the white logo in both appearances: the theme's black band in the light one,
+    // the cards' dark surface in the dark one (D167 item 2). The selected place is in the band's white words.
     expect(await look()).toEqual({ logo: '/intranat/logo-dark.svg', item: 'rgb(255, 255, 255)' });
     await expectNoAxeViolations(page);
 
@@ -171,7 +172,9 @@ test.describe('shared header on the intranet', () => {
     await expect.poll(look).toEqual({ logo: '/intranat/logo-dark.svg', item: 'rgb(255, 255, 255)' });
   });
 
-  test('a light intranet band uses its light-ground logo in both page appearances', async ({ page }) => {
+  test('a light intranet band uses its light-ground logo, and the dark appearance’s band, the cards’ surface, the dark-ground one', async ({
+    page,
+  }) => {
     const theme = brandingFixtures.sundsvall.theme!;
     await page.setViewportSize(desktop);
     await openIntranet(page, '/organisation', {
@@ -181,8 +184,14 @@ test.describe('shared header on the intranet', () => {
     const header = page.locator('site-header');
     for (const mode of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: mode });
-      await expect(header.getByRole('img')).toHaveAttribute('src', '/intranat/logo.svg');
-      await expect(header.getByRole('link', { name: 'Organisation' })).toHaveCSS('color', 'rgb(0, 0, 0)');
+      await expect(header.getByRole('img')).toHaveAttribute(
+        'src',
+        mode === 'light' ? '/intranat/logo.svg' : '/intranat/logo-dark.svg',
+      );
+      await expect(header.getByRole('link', { name: 'Organisation' })).toHaveCSS(
+        'color',
+        mode === 'light' ? 'rgb(0, 0, 0)' : 'rgb(255, 255, 255)',
+      );
     }
   });
 

@@ -519,8 +519,8 @@ function AskingFrame({ about, ...frame }: Omit<PageFrameProps, 'ask'> & { about:
 }
 
 /**
- * The assistant's round mark (D130 item 14, D138 items 6 and 9): Hem's ask pill's, the theme's blue for the assistant
- * alone; over the pane's heading and the answer under Hem's line.
+ * The assistant's round mark (D130 item 14, D138 items 6 and 9): Hem's ask pill's, the assistant's light purple with its
+ * purple sparkles (D167 item 2); over the pane's heading and the answer under Hem's line.
  */
 export function AssistantMark() {
   return (

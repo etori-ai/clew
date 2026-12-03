@@ -27,7 +27,7 @@ import { useConversation } from './conversation-context';
 /**
  * An action the assistant filled in, drawn in the transcript (D112 item 8, D137 item 4, D138 item 8): a work item's
  * (`conversation.tsx`, `ActionDraftCard`) and a record's (`RecordDraftCard`). Beside a page it is the row of the board's
- * own kind that needs the person, its edge in the assistant's blue (`Drafted`); on the conversation's own page the card
+ * own kind that needs the person, its edge in the assistant's purple (`Drafted`); on the conversation's own page the card
  * a work item's draft has always had there (`DraftCard`). Its words are Clew's, never the model's: the action's own
  * title, what the action asks as the dialog labels it and each value as the dialog says it. Its one button opens the
  * action's own dialog with the values filled in, and nothing is sent before that dialog's last button.
@@ -79,7 +79,7 @@ export function Drafted({
   onReview: () => void;
 }) {
   return (
-    <Card variant="row-info" padding={3}>
+    <Card variant="row-ai" padding={3}>
       <VStack as="section" aria-label={`Ifyllt åt dig: ${title}`} gap={2} paddingInlineStart={2}>
         <VStack gap={0.5}>
           <Text type="eyebrow">Ifyllt åt dig</Text>

@@ -1,0 +1,93 @@
+# D167 · The design proposal for the intranet and the start page is the reference for Clew's look and layout
+
+**Status:** provisional (Alexander Andersson, product owner, 2026-12-03, who named the proposal "the truth we work toward" and answered the eleven choices of [the review](../reviews/2026-12-03-the-design-proposal-against-clew-and-a-plan-to-build-it.md) one at a time the same day; item 2 is built with this record, see "As built", and nothing else is; accepted once the proposal's own open points are settled by those who own the graphic profile and a manager outside the team has used the header and Start as items 3 to 5 describe them) · **Date:** 2026-12-03 · **Area:** ui, product
+
+**Decision.** Clew is drawn after the design and UX proposal for the intranet and the start page (step 3 of 4 in the
+municipality's design portal, with the intranet's design file beside it). Where the proposal and the startsidan
+prototype differ, the proposal holds; [D130](D130-clews-look-and-layout-are-the-startsidan-prototypes-built-with-astryx.md)
+stands for everything the proposal does not draw. Astryx is still the only way anything is drawn. The proposal gives
+colours, roles and structure and no measures, so `docs/reference/layout-measures.md` holds until something else is
+said.
+
+1. **One frame.** The header, the menu under it and a footer are the same on the intranet and in Clew; between them a
+   white surface is for reading and a grey-blue surface with white cards is for working.
+2. **A colour means one thing.** The band's navy says where you are, the accent blue what you can do, green, yellow
+   and red are status and always stand with a word, and the assistant is light purple: purple text and a thin purple
+   border on a light purple surface with Astryx's sparkles icon, never a filled control. The assistant's button, its
+   round mark, the ask pill's edge, its rows and its proposals in Kalender take the theme's purple family
+   (`background-purple`, `border-purple`, `icon-purple`, `text-purple`) and leave the info role, which is information
+   again. The theme file (`packages/contracts/src/theme-file.ts`) holds the purple text and icon to their surface and
+   the border to the grounds it stands on. A system's mark is the grey badge with its icon and name: a category has no
+   colour, which amends [D71](D71-three-type-levels-and-an-area-mark-whose-colour-is-the-system.md). In the band the
+   selected entry is bold over a thick underline, and in the dark appearance the band is the cards' surface with a
+   line under it, not a navy slab.
+3. **The header has one height.** The row "Mina sidor" goes
+   ([D116](D116-start-and-the-row-under-it-are-clews.md),
+   [D152](D152-an-administrator-may-move-a-view-of-the-menu-to-the-row-under-the-header.md)). Its places are reached
+   from "Mina verktyg" on Start, from the field and by the trail, which every work page then has; a view an
+   administrator moved to the row stands in "Mina verktyg"; Administration is in the person menu; the count Att göra
+   carried is on the reminders. The band holds one field, "Sök eller fråga": it searches what Clew has, and its first
+   row hands what was typed to the assistant, which answers in a conversation and not in the list. Hits from the
+   intranet come when a search connector for it exists. The menu stays the header connector's
+   ([D88](D88-the-web-app-draws-the-shared-header-and-an-administrator-owns-its-content.md)); a place in it may lead
+   to an entrance in Clew, and the list of entrances under "Verktyg" goes with the row.
+4. **Start.** The page is named Start. It has a part "Mina verktyg" with Att göra, Kalender, Personal, Samtal and the
+   person's tools, which amends rule 8 of
+   [D126](D126-one-page-per-thing-one-astryx-template-per-page-type.md). What waits for the person is "Att agera på",
+   on Start and as the pile's name in Att göra; "Behöver dig" is no longer used.
+5. **The assistant's door.** A page's door reads "Fråga om sidan" and stands on the title's line. The floating button
+   on Hem goes, and with it one of D130's two hand-written placements
+   ([D138](D138-the-corners-fraga-ai-opens-the-assistants-pane-a-card-in-the-shells-column.md)).
+6. **"Visa som".** One choice in the person menu, of an assignment the person has. It steers what Start and an
+   entrance lift forward and never what a list holds:
+   [D135](D135-a-person-with-several-assignments-sees-the-work-of-all-of-them.md) stands, and the choice an entrance
+   has of its own moves there.
+7. **One service card.** An entrance's cards, the tools' and "Mina verktyg" draw the same card: the whole card a link,
+   a name, one line, an arrow, and under a rule who owns the service and whether it is new or coming. Owner and state
+   are fields of an entrance's item, set by the administrator in the editor; a card that is coming is not a link. A
+   news picture waits for a source that has one. The two fields have one source outside Clew, the proposal, where the
+   narrowed vision asks for two before a presentation field is added; the product owner chose them with that said.
+8. **Reading and working.** A guidance page under an entrance stands on the white surface with a row of what a reader
+   does with it; every other page of Clew is a work page.
+9. **Two gaps in Astryx, recorded here before anything is written.** Astryx ships no footer: Clew's is composed of
+   Astryx's parts in an inverted theme, with no CSS of its own, and its content comes from the header connector's read
+   (D88, [D98](D98-the-installations-theme-and-logo-are-saved-in-clew-by-an-administrator.md)). And `ChatLayout`
+   docks the box of a conversation that scrolls with its page against the window, as wide as the window: the
+   conversation's page gives the box the shell's column with Astryx's stacks. Neither is filed as a gap report.
+
+**Why.** The proposal is the municipality's own frame for two sites that a person moves between all day, and Clew was
+already built on its base, the startsidan prototype: of its sixteen parts four were there, four are a theme change,
+six are a trade-off with how Astryx does a thing and two are gaps. What it conflicts with is not Astryx but records
+of our own, so each conflict was put to the product owner as a choice, with the alternative of keeping the record.
+Purple for the assistant frees blue to mean action and information only, and because the profile's purple is as dark
+as its blue, the form carries the meaning: the light surface, the border and the icon. The proposal calls that purple
+preliminary itself; a theme file carries the values, so a change of colour is a change of file.
+
+**Not decided.** Whether the header of a conversation with a pane beside it scrolls away; the footer's token in the
+theme file; where a favourite would be kept. The proposal's changes to the graphic profile wait for its owners.
+
+**As built.** Item 2, 2026-12-03, with unit tests of the theme file and the browser scenarios of Hem and the header
+in both appearances; seen signed in on the development stack in the light appearance, read with no screen reader.
+
+- `packages/ui/src/theme.ts`: the `ai` button is a pill on `background-purple` with a 1 px `border-purple` border and
+  `text-purple`, so its boundary holds in forced colours; `ai-mark`, `ask` and the new `row-ai` draw their purple edge
+  inside the card. Hover and pressed are Astryx's overlay. The base theme sets `border-purple` from Astryx Neutral's
+  own purple scale (its 60 and 70 steps), because Neutral's light value is 1.5:1 on white.
+- The theme file holds `text-purple` (4.5:1) and `icon-purple` (3:1) to `background-purple`, and `border-purple` (3:1)
+  to the body, a surface, a card and a popover. A file that leaves the purple family out gets the base's.
+- `themes/design-proposal` carries the proposal's values. Its purple border is one step darker than the proposal's,
+  which measures 1.9:1 on white where a control's boundary needs 3:1; that is for the profile's owners to see.
+- A system's mark (`mark.tsx`) is Astryx's neutral badge, Clew's own systems included: the outlined mark could not be
+  told from the grey one without colour. `system-hues.ts`, the swatch and the colour's word on Administration are
+  gone; `system-order.ts` keeps the ordinal's word.
+- A proposal in Kalender is purple with a dashed edge. The badge "Förslag, inte bokat" is a status and stays info, as
+  do notices, "Skickas" and "Väntar".
+- `packages/site-header`: the selected place is bold over a 4 px line and the others are lighter and dimmed, at
+  4.5:1 or more; in the dark appearance the band is the card's surface with a line under it.
+
+Items 3 to 9 are the phases of the review's plan and are not built; the entrances they change are on the branches of
+pull requests 181 and 183, not on `main`.
+
+**Replaces.** D130 as the reference where the two differ; its item on the assistant's blue. D71's hue per system.
+The row of D116 ("Start and the row under it are Clew's") and D152 once item 3 is built, rule 8 of D126 once item 4
+is, and the floating door of D138 once item 5 is. D135 is clarified, not changed.

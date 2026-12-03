@@ -766,7 +766,7 @@ export function WorkItem({
   const head = (
     <VStack gap={4}>
       <HStack gap={3} vAlign="start">
-        {marked && <AreaMark ordinal={item.mark.ordinal} icon={item.mark.icon} />}
+        {marked && <AreaMark icon={item.mark.icon} />}
         <StackItem size="fill">
           <VStack gap={1}>
             <Text type="supporting" color="secondary">

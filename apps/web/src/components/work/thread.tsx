@@ -247,7 +247,7 @@ export function ThreadCard({ thread, compact, headingLevel = 3, beside = false, 
     >
       {/* The mark row (D71, artboard 5): the area's chip, the source and the time in supporting, then where it stands. */}
       <HStack gap={2} vAlign="center" wrap="wrap">
-        <AreaChip ordinal={mark.ordinal} icon={mark.icon} label={mark.title} />
+        <AreaChip icon={mark.icon} label={mark.title} />
         <Text type="supporting">
           {mark.source}
           {DOT}

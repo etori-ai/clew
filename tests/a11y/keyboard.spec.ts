@@ -62,7 +62,7 @@ test.describe('2.4.7 focus visible', () => {
     api.appearance = {
       ...api.appearance,
       revision: 1,
-      theme: { name: null, colors: { info: ['#ffffff', '#1b1b1b'], 'on-info': ['#000000', '#ffffff'] } },
+      theme: { name: null, colors: { 'icon-purple': ['#ffffff', '#1b1b1b'] } },
     };
     await open(page, '/');
     const field = page.getByRole('textbox', { name: 'Fråga assistenten' });

@@ -221,8 +221,8 @@ export {
 export { signInHref, signInTarget } from './sign-in-address';
 export { tabTitle } from './tab-title';
 // The area mark (D71): the system's hue in registration order, the area's icon, the word always beside them.
-export { AreaChip, AreaGlyph, AreaLine, AreaMark, SystemSwatch, clewIcon, swatchWords } from './components/mark';
-export { hueOf, hueWord, ordinalWord, systemHues, type SystemHue } from './system-hues';
+export { AreaChip, AreaGlyph, AreaLine, AreaMark, clewIcon } from './components/mark';
+export { ordinalWord, systemOrderWords } from './system-order';
 export { WeekAgenda, type AgendaItem } from './week-agenda';
 export { EventCalendar, type CalendarView } from './calendar';
 // The calendar family (D32): the page's grid, the embedded day and list, the date picker, and the one item mapping.

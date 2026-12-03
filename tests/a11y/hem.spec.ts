@@ -452,6 +452,69 @@ test.describe('Hem’s line', () => {
     await expectNoAxeViolations(page);
   });
 
+  // The assistant is light purple and never filled (D167 item 2): its words and a thin edge in the theme's purple on
+  // its light purple ground, the round mark the same, and the pill's edge purple. Read as the browser draws it, in
+  // both appearances, against what the page's own purple tokens resolve to.
+  test('Fråga AI, its mark and the pill are the assistant’s light purple with a purple edge, never filled, in both appearances', async ({
+    page,
+    api: _,
+  }) => {
+    await open(page, '/');
+    const ask = askButton(page);
+    const mark = page.getByRole('main').locator('[data-variant="ai-mark"]').first();
+    const pill = page.getByRole('main').locator('[data-variant="ask"]').first();
+    const drawn = (target: Locator) =>
+      target.evaluate(element => {
+        const token = (name: string) => {
+          const probe = document.createElement('span');
+          probe.style.color = `var(${name})`;
+          element.append(probe);
+          const value = getComputedStyle(probe).color;
+          probe.remove();
+          return value;
+        };
+        const style = getComputedStyle(element);
+        return {
+          ground: style.backgroundColor,
+          ink: style.color,
+          edge: style.borderTopColor,
+          edgeWidth: style.borderTopWidth,
+          shadow: style.boxShadow,
+          height: element.getBoundingClientRect().height,
+          purple: token('--color-background-purple'),
+          text: token('--color-text-purple'),
+          icon: token('--color-icon-purple'),
+          border: token('--color-border-purple'),
+          info: token('--color-info'),
+        };
+      });
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      // The button eases its ground from one appearance's to the other's.
+      await expect
+        .poll(async () => {
+          const { ground, purple } = await drawn(ask);
+          return ground === purple;
+        })
+        .toBe(true);
+      const button = await drawn(ask);
+      expect(button.ground).toBe(button.purple);
+      expect(button.ground).not.toBe(button.info);
+      expect(button.ink).toBe(button.text);
+      expect(button.edge).toBe(button.border);
+      expect(button.edgeWidth).toBe('1px');
+      // The border is inside the button's set height: 46 px in the pill, as before.
+      expect(button.height).toBe(46);
+      const round = await drawn(mark);
+      expect(round.ground).toBe(round.purple);
+      expect(round.ink).toBe(round.icon);
+      expect(round.shadow).toContain(round.border);
+      const edged = await drawn(pill);
+      expect(edged.shadow).toContain(edged.border);
+    }
+    await expectNoAxeViolations(page);
+  });
+
   test('with nothing written the button opens Ny fråga, where the pages mark Samtal; a question half written stays through a visit elsewhere, and the button asks it under the line', async ({
     page,
     api,

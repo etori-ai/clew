@@ -56,7 +56,13 @@ export function AskClew({
   const ask = onAsk ?? (subject ? () => askAbout(subject) : undefined);
   if (!model || !ask) return null;
   return (
-    <Button size={size} variant="ghost" label={label} icon={<Icon icon={SparklesIcon} size="sm" />} onClick={ask} />
+    <Button
+      size={size}
+      variant="ghost"
+      label={label}
+      icon={<Icon icon={SparklesIcon} size="sm" color="purple" />}
+      onClick={ask}
+    />
   );
 }
 
