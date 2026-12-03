@@ -23,6 +23,9 @@ import {
   moveView,
   newKey,
   newestOf,
+  pageChoiceProblem,
+  pageChoices,
+  pageItem,
   placedRefs,
   removeItem,
   removeSection,
@@ -283,6 +286,71 @@ describe('an offer placed', () => {
   });
 });
 
+describe('a page the entrance already has, placed in a section', () => {
+  /** Two pages, the first with a card in Din enhet. */
+  const withPages = (): EntranceDocument => {
+    const document = addItem(doc(), 'section-a', { kind: 'page', key: 'item-4', page: 'page-a' });
+    return {
+      ...document,
+      pages: [
+        { key: 'page-a', slug: 'kom-igang', title: 'Kom igång', blocks: [] },
+        { key: 'page-b', slug: 'rehabilitering', title: 'Rehabilitering', line: 'Steg för steg.', blocks: [] },
+      ],
+    };
+  };
+  test("is a card to the page by its key, its line the editor's and empty at first, not the page's own", () => {
+    expect(pageItem('item-9', { page: 'page-b', line: '' })).toEqual({ kind: 'page', key: 'item-9', page: 'page-b' });
+    expect(pageItem('item-9', { page: 'page-b', line: ' Läs först. ' })).toEqual({
+      kind: 'page',
+      key: 'item-9',
+      page: 'page-b',
+      line: 'Läs först.',
+    });
+    const before = withPages();
+    const placed = addItem(before, 'section-b', pageItem('item-9', { page: 'page-b', line: '' }));
+    expect(placed.views[0]!.sections[1]!.items).toEqual([{ kind: 'page', key: 'item-9', page: 'page-b' }]);
+    // The page itself is untouched, and so is the document given.
+    expect(placed.pages).toEqual(before.pages);
+    expect(before).toEqual(withPages());
+    valid(placed);
+  });
+  test('offers every page in the entrance’s order, one the section already leads to marked, in that section only', () => {
+    const offered = (document: EntranceDocument, section: string) =>
+      pageChoices(document, section).map(({ page, placed }) => [page.key, placed]);
+    expect(offered(withPages(), 'section-a')).toEqual([
+      ['page-a', true],
+      ['page-b', false],
+    ]);
+    // The same page may stand in another section and another view.
+    expect(offered(withPages(), 'section-b')).toEqual([
+      ['page-a', false],
+      ['page-b', false],
+    ]);
+    expect(offered(withPages(), 'gone')).toEqual([
+      ['page-a', false],
+      ['page-b', false],
+    ]);
+    expect(pageChoices(doc(), 'section-a')).toEqual([]);
+  });
+  test('says why there is nothing to offer: no page yet, or a card to every page in the section already', () => {
+    expect(pageChoiceProblem([])).toBe('Ingången har ingen sida ännu.');
+    expect(pageChoiceProblem(pageChoices(withPages(), 'section-a'))).toBeUndefined();
+    const both = addItem(withPages(), 'section-a', pageItem('item-9', { page: 'page-b', line: '' }));
+    expect(pageChoiceProblem(pageChoices(both, 'section-a'))).toBe(
+      'Avsnittet har redan ett kort till varje sida i ingången.',
+    );
+    expect(pageChoiceProblem(pageChoices(both, 'section-b'))).toBeUndefined();
+  });
+  test("its new card's key is unlike every key the document holds, the pages' among them", () => {
+    const taken = keysOf(withPages());
+    expect(taken.has('page-a')).toBe(true);
+    expect(taken.has('item-4')).toBe(true);
+    const key = newKey('item', taken, counting(0));
+    expect(taken.has(key)).toBe(false);
+    expect(key).toMatch(KEY_PATTERN);
+  });
+});
+
 describe("the entrance's own fields", () => {
   test('are its name, its line and who may read it; an emptied line is not kept', () => {
     const changed = withDetails(doc(), {
@@ -311,6 +379,9 @@ describe('the addresses of Ingångar', () => {
     expect(entranceHref('managers')).toBe('/admin/entrances/managers');
     expect(entranceHref('managers', { view: 'view-a', item: 'item-1' })).toBe(
       '/admin/entrances/managers?view=view-a&item=item-1',
+    );
+    expect(entranceHref('managers', { view: 'view-a', place: 'section-b' })).toBe(
+      '/admin/entrances/managers?view=view-a&place=section-b',
     );
     expect(settingsHref('managers', { view: 'new' })).toBe('/admin/entrances/managers/settings?view=new');
     expect(settingsHref('managers', { editors: true })).toBe('/admin/entrances/managers/settings?editors=change');

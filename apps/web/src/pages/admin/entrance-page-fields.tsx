@@ -50,7 +50,7 @@ import {
 } from '@clew/ui';
 import { DialogFrame } from '../../components/shell/dialog-frame';
 import { cardOffersHref } from './entrance-address';
-import { browserBytes, isAddress, keysOf, lineOf, newKey } from './entrance-draft';
+import { browserBytes, isAddress, keysOf, lineOf, newKey, pageItem } from './entrance-draft';
 import {
   ADDRESS_WORDS,
   KIND_NAME,
@@ -1070,7 +1070,7 @@ function CardsFields({ context, ...props }: FieldsProps<Entry<'cards'>> & { cont
   const card = (c: Card, next: Card) =>
     ({ ...entry, cards: entry.cards.map(x => (x.id === c.id ? next : x)) }) as Entry<'cards'>;
   const full = entry.cards.length >= ENTRANCE_CARDS_MAX;
-  const otherPages = (context.document.pages ?? []).some(p => p.key !== context.page.key);
+  const others = (context.document.pages ?? []).filter(p => p.key !== context.page.key);
   const addCard = (next: Card) => set({ ...entry, cards: [...entry.cards, next] }, 'cards', fieldId(next.id, 'first'));
   const menu = (
     <HStack>
@@ -1096,7 +1096,7 @@ function CardsFields({ context, ...props }: FieldsProps<Entry<'cards'>> & { cont
           {
             id: 'page',
             label: 'Sida i ingången',
-            ...(otherPages
+            ...(others.length
               ? { onClick: () => setAdding('page') }
               : { isDisabled: true, description: 'Ingången har ingen annan sida ännu.' }),
           },
@@ -1181,11 +1181,15 @@ function CardsFields({ context, ...props }: FieldsProps<Entry<'cards'>> & { cont
       </Rows>
       <CardTargetDialog
         kind={adding}
-        context={context}
+        document={context.document}
+        pages={others.map(page => ({ page }))}
+        where="En annan sida i den här ingången."
+        none="Ingången har ingen annan sida ännu."
         onClose={() => setAdding(null)}
         onAdd={item => {
           setAdding(null);
           addCard({ id: id('card'), item });
+          return null;
         }}
       />
     </VStack>
@@ -1256,26 +1260,49 @@ function LeadingCardFields({
   );
 }
 
+/** A page a new card may lead to; `placed`, when given, says where a card to it already stands, and it is not offered. */
+export interface PageChoice {
+  page: EntrancePage;
+  placed?: string;
+}
 /**
  * A new card that leads to a page of the entrance or to a link: what it leads to, and the line under its name. Its
- * item's key is unique in the whole document, as every item's is.
+ * item's key is unique in the whole document, as every item's is. A group of cards on a page adds both kinds with it;
+ * a section on Innehåll adds a card to a page the entrance already has ("Sida i ingången"), where a page the section
+ * already leads to is shown and not offered again. Why nothing more fits where the card goes, and a refusal, are said
+ * in the dialog, which keeps what was chosen.
  */
-function CardTargetDialog({
+export function CardTargetDialog({
   kind,
-  context,
+  document,
+  pages,
+  where,
+  none,
+  problem,
   onClose,
   onAdd,
 }: {
   kind: 'page' | 'link' | null;
-  context: FieldsContext;
+  /** The entrance's draft: the new item's key is unlike every key it holds. */
+  document: EntranceDocument;
+  /** The pages a card may lead to, in the entrance's order. */
+  pages: readonly PageChoice[];
+  /** Under the title of a card to a page: what the page is and where its card goes. */
+  where: string;
+  /** Said in place of the choice when there is no page to lead to. */
+  none: string;
+  /** Why nothing more fits where the card goes, said when it is added. */
+  problem?: string | undefined;
   onClose: () => void;
-  onAdd: (item: LeadingCard['item']) => void;
+  /** Adds the card's item: null once it is added, or why it was not, which the dialog says. */
+  onAdd: (item: LeadingCard['item']) => string | null;
 }) {
   const [page, setPage] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
   const [line, setLine] = useState('');
   const [pressed, setPressed] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
   useEffect(() => {
     if (!kind) return;
     setPage(null);
@@ -1283,8 +1310,8 @@ function CardTargetDialog({
     setAddress('');
     setLine('');
     setPressed(false);
+    setRefused(null);
   }, [kind]);
-  const others = (context.document.pages ?? []).filter(p => p.key !== context.page.key);
   const problems = {
     page: pressed && kind === 'page' && !page ? 'Välj sidan kortet leder till.' : undefined,
     name: pressed && kind === 'link' && !name.trim() ? 'Ge länken ett namn.' : undefined,
@@ -1292,10 +1319,11 @@ function CardTargetDialog({
   };
   const submit = () => {
     setPressed(true);
-    const key = newKey('item', keysOf(context.document), browserBytes);
-    if (kind === 'page' && page) onAdd({ kind: 'page', key, page, ...lineOf(line) });
+    if (problem) return;
+    const key = newKey('item', keysOf(document), browserBytes);
+    if (kind === 'page' && page) setRefused(onAdd(pageItem(key, { page, line })));
     if (kind === 'link' && name.trim() && isAddress(address))
-      onAdd({ kind: 'link', key, name: name.trim(), address: address.trim(), ...lineOf(line) });
+      setRefused(onAdd({ kind: 'link', key, name: name.trim(), address: address.trim(), ...lineOf(line) }));
   };
   const close = (open: boolean) => {
     if (!open) onClose();
@@ -1306,21 +1334,26 @@ function CardTargetDialog({
         header={
           <DialogHeader
             title={kind === 'page' ? 'Kort till en sida' : 'Kort med en länk'}
-            subtitle={kind === 'link' ? 'Länken öppnas i en ny flik.' : 'En annan sida i den här ingången.'}
+            subtitle={kind === 'link' ? 'Länken öppnas i en ny flik.' : where}
             onOpenChange={close}
             hasDivider={false}
           />
         }
-        error={null}
+        error={refused ?? (pressed && problem ? problem : null)}
         secondary={<Button variant="ghost" label="Avbryt" onClick={onClose} />}
         primary={<Button variant="primary" label="Lägg till" onClick={submit} />}
       >
         <FormLayout>
           {kind === 'page' &&
-            (others.length ? (
+            (pages.length ? (
               <Selector
                 label="Sida"
-                options={others.map(p => ({ value: p.key, label: p.title }))}
+                // A page the card would stand beside is shown, said, and not chosen again.
+                options={pages.map(({ page: p, placed }) => ({
+                  value: p.key,
+                  label: p.title,
+                  ...(placed ? { description: placed, disabled: true } : {}),
+                }))}
                 value={page}
                 hasClear
                 placeholder="Välj en sida"
@@ -1329,7 +1362,7 @@ function CardTargetDialog({
                 status={problems.page ? { type: 'error', message: problems.page } : undefined}
               />
             ) : (
-              <Text as="p">Ingången har ingen annan sida ännu.</Text>
+              <Text as="p">{none}</Text>
             ))}
           {kind === 'link' && (
             <>

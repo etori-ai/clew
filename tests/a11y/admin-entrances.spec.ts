@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import type { EntranceDocument } from '@clew/contracts/entrances';
 import { COMMUNICATION, EntrancesAdminMock, MANAGERS } from './entrances-admin';
 import {
   desktop,
@@ -36,6 +37,20 @@ const administrator = (api: MockApi) => {
   api.capabilities = [...api.capabilities, 'admin.entrances'];
   api.entrancesAdmin = new EntrancesAdminMock();
   return api.entrancesAdmin;
+};
+/**
+ * The managers' draft with two guidance pages: "Kom igång som chef", with a card in Ny som chef, and "Rehabilitering",
+ * which no view places.
+ */
+const withPages = (api: MockApi) => {
+  const mock = administrator(api);
+  const draft = mock.draft(MANAGERS);
+  draft.pages = [
+    { key: 'page-start', slug: 'kom-igang', title: 'Kom igång som chef', blocks: [] },
+    { key: 'page-rehab', slug: 'rehabilitering', title: 'Rehabilitering', line: 'Steg för steg.', blocks: [] },
+  ];
+  draft.views[0]!.sections[2]!.items.push({ kind: 'page', key: 'item-start', page: 'page-start' });
+  return mock;
 };
 /** An entrance's editor who holds no capability at all: the session says nothing of administration. */
 const editorOnly = (api: MockApi, keeps: string[]) => {
@@ -191,6 +206,8 @@ test.describe('Administration › Ingångar', () => {
     await expect(linkDialog).toBeHidden();
     await expect(notices(page).getByText('Länken Rutiner är tillagd i Ditt pass.')).toBeAttached();
     const items = section(page, 'Ditt pass').getByRole('list', { name: 'Ditt pass' });
+    // The focus goes to the new card's name, as it does for a page placed from the same menu.
+    await expect(items.getByRole('link', { name: 'Rutiner' })).toBeFocused();
     await expect(items.getByRole('link')).toHaveText(['Sjukfrånvaro', 'Rutiner']);
     await expectNoAxeViolations(page);
 
@@ -268,6 +285,102 @@ test.describe('Administration › Ingångar', () => {
     await expect
       .poll(() => mock.draft(MANAGERS).views[0]!.sections.map(s => s.heading))
       .toEqual(['Ta hjälp av HR', 'Ny som chef']);
+  });
+
+  test('by keyboard: a page the entrance already has is placed in a section; one already there is shown, not offered', async ({
+    page,
+    api,
+  }) => {
+    test.slow();
+    const mock = withPages(api);
+    await open(page, CONTENT);
+    // "Sidor" says which page no view places: the state this resolves.
+    const rehab = page
+      .getByRole('region', { name: /^Sidor/ })
+      .getByRole('listitem')
+      .filter({ hasText: 'Rehabilitering' });
+    await expect(rehab).toContainText('Står inte i någon vy, och inget kort leder hit.');
+    const newcomer = section(page, 'Ny som chef');
+    await newcomer.getByRole('button', { name: 'Lägg till' }).focus();
+    await page.keyboard.press('Enter');
+    // The ways to a page read together: a new one, one the entrance has, something of a connected system.
+    const items = page.getByRole('menuitem');
+    await expect(items).toHaveText([/^Ny sida$/, /^Sida i ingången/, /^Något som redan finns/, /^Länk$/]);
+    await expect(items.nth(1)).toContainText('En sida som ingången redan har');
+    await expect(items.nth(2)).toContainText('Från ett anslutet system');
+    await expect(items.first()).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(items.nth(1)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(`${CONTENT}?view=view-chef&place=section-new`);
+    // The page editor's own chooser of a page, for a card in the section.
+    const dialog = page.getByRole('dialog', { name: 'Kort till en sida' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText('I avsnittet Ny som chef. En sida som ingången redan har.')).toBeVisible();
+    await expectNoAxeViolations(page);
+    const choice = dialog.getByRole('combobox', { name: /^Sida/ });
+    await choice.focus();
+    await page.keyboard.press('Enter');
+    // A page the section already leads to is shown, says so, and is not offered again.
+    const already = page.getByRole('option', { name: /^Kom igång som chef/ });
+    await expect(already).toHaveAttribute('aria-disabled', 'true');
+    await expect(already).toContainText('Finns redan i avsnittet.');
+    await expect(page.getByRole('option', { name: /^Rehabilitering/ })).not.toHaveAttribute('aria-disabled', 'true');
+    await expectNoAxeViolations(page);
+    await page.keyboard.type('Reh');
+    await page.keyboard.press('Enter');
+    await expect(choice).toContainText('Rehabilitering');
+    await dialog.getByRole('button', { name: 'Lägg till' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(dialog).toBeHidden();
+    await expect(page).toHaveURL(`${CONTENT}?view=view-chef`);
+    // The card is in the section, the focus on its name, and it is said once.
+    const placed = newcomer.getByRole('link', { name: 'Rehabilitering', exact: true });
+    await expect(placed).toBeFocused();
+    await expect(notices(page).getByText('Sidan Rehabilitering är tillagd i Ny som chef.')).toHaveCount(1);
+    // Each row's name, the link that leads to the page's editor (a page's line is behind its pencil).
+    await expect(newcomer.getByRole('list', { name: 'Ny som chef' }).locator('[id^="entrance-item-"]')).toHaveText([
+      'Kom igång som chef',
+      'Rehabilitering',
+    ]);
+    // What was sent: the whole draft with a card to the page, by its key, under a key of its own; its line empty.
+    const puts = mock.writes.filter(w => w.method === 'PUT');
+    expect(puts).toHaveLength(1);
+    const sent = (puts[0]!.body as { document: EntranceDocument }).document;
+    expect(sent.views[0]!.sections[2]!.items.at(-1)).toEqual({
+      kind: 'page',
+      key: expect.stringMatching(/^item-[a-z0-9]{6}$/),
+      page: 'page-rehab',
+    });
+    expect(sent.pages).toEqual(mock.draft(MANAGERS).pages);
+    await expect(rehab).toContainText('Kort till sidan finns i Chef › Ny som chef.');
+    // With a card to every page here, the choice says why it offers nothing.
+    await newcomer.getByRole('button', { name: 'Lägg till' }).focus();
+    await page.keyboard.press('Enter');
+    const none = page.getByRole('menuitem', { name: /^Sida i ingången/ });
+    await expect(none).toHaveAttribute('aria-disabled', 'true');
+    await expect(none).toContainText('Avsnittet har redan ett kort till varje sida i ingången.');
+    await page.keyboard.press('Escape');
+    // The same page may stand in another section: there both are offered.
+    await open(page, `${CONTENT}?view=view-chef&place=section-unit`);
+    await page.getByRole('dialog', { name: 'Kort till en sida' }).getByRole('combobox', { name: /^Sida/ }).click();
+    await expect(page.getByRole('option')).toHaveCount(2);
+    for (const option of await page.getByRole('option').all())
+      await expect(option).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  test('"Sida i ingången" is disabled with its reason while the entrance has no page', async ({ page, api }) => {
+    administrator(api);
+    await open(page, CONTENT);
+    await section(page, 'Din enhet').getByRole('button', { name: 'Lägg till' }).focus();
+    await page.keyboard.press('Enter');
+    const choice = page.getByRole('menuitem', { name: /^Sida i ingången/ });
+    await expect(choice).toHaveAttribute('aria-disabled', 'true');
+    await expect(choice).toContainText('Ingången har ingen sida ännu.');
+    await expect(choice).not.toHaveAttribute('href');
+    await expectNoAxeViolations(page);
+    await page.keyboard.press('Escape');
+    await expect(section(page, 'Din enhet').getByRole('button', { name: 'Lägg till' })).toBeFocused();
   });
 
   test("an item's dialog: the line under its name, and one that no longer resolves says so", async ({ page, api }) => {
@@ -535,7 +648,7 @@ test.describe('Administration › Ingångar', () => {
     await expect(
       page
         .getByRole('dialog', { name: 'Ändra vyn' })
-        .getByText('Vyn öppnas först för alla som inte hör till en vy längre upp i listan.'),
+        .getByText('Vyn öppnas först för alla som inte är med i någon annan vy.'),
     ).toBeVisible();
     await page.keyboard.press('Escape');
   });
@@ -704,5 +817,17 @@ test.describe('Administration › Ingångar on small screens', () => {
     await page.setViewportSize(phone);
     await open(page, LIST);
     await expect(page.getByRole('list', { name: 'Ingångar' }).getByRole('link', { name: 'Chefer' })).toBeVisible();
+  });
+  test('"Sida i ingången" reflows at 320 px, its choice open', async ({ page, api }) => {
+    withPages(api);
+    await open(page, `${CONTENT}?view=view-chef&place=section-new`);
+    const dialog = page.getByRole('dialog', { name: 'Kort till en sida' });
+    await expect(dialog).toBeVisible();
+    expect(await reflowProblems(page)).toEqual([]);
+    await expectNoAxeViolations(page);
+    await dialog.getByRole('combobox', { name: /^Sida/ }).click();
+    await expect(page.getByRole('option', { name: /^Kom igång som chef/ })).toContainText('Finns redan i avsnittet.');
+    expect(await reflowProblems(page)).toEqual([]);
+    await expectNoAxeViolations(page);
   });
 });

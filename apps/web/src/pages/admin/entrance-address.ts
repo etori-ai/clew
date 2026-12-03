@@ -1,10 +1,11 @@
 /**
  * Where Administration › Ingångar is (D165, D43, D83 rule 8): `/admin/entrances` is the list, with `?entrance=new` the
  * dialog that makes one over it. `/admin/entrances/<slug>` is one entrance's first tab, Innehåll, with `view` the view
- * shown, `section` a section's dialog (`new` for a new one), `item` an item's dialog, and `link` and `page` the dialogs
- * that add a link or a new guidance page to the section they name. `/admin/entrances/<slug>/settings` is its second
- * tab, Inställningar, with `view` a view's dialog (`new` for a new one) and `editors` the editors' dialog.
- * `/admin/entrances/<slug>/add` is the page that places things of connected systems, a list that grows with every
+ * shown, `section` a section's dialog (`new` for a new one), `item` an item's dialog, and `link`, `page` and `place` the
+ * dialogs that add a link, a new guidance page or a card to a page the entrance already has to the section they name.
+ * `/admin/entrances/<slug>/settings` is its second tab, Inställningar, with `view` a view's dialog (`new` for a new
+ * one) and `editors` the editors' dialog. `/admin/entrances/<slug>/add` is the page that places things of connected
+ * systems, a list that grows with every
  * system, with `view` and `section` where they go (or `page` and `block`, a group of cards on a guidance page) and
  * `from` and `kind` its filters. `/admin/entrances/<slug>/pages/<page>` is the editor of one guidance page, with
  * `block` the entry selected on its canvas. The reader's page is `/entrances/<slug>`. Pure, so a unit test reads it.
@@ -18,6 +19,8 @@ export const ITEM_PARAM = 'item';
 export const LINK_PARAM = 'link';
 /** On Innehåll, the dialog that makes a new guidance page in the section it names; on the offers' page, the page whose group of cards is added to. */
 export const PAGE_PARAM = 'page';
+/** On Innehåll, the dialog that places a page the entrance already has in the section it names ("Sida i ingången"). */
+export const PLACE_PARAM = 'place';
 /** The entry selected on a guidance page's canvas, and on the offers' page the group of cards added to. */
 export const BLOCK_PARAM = 'block';
 export const EDITORS_PARAM = 'editors';
@@ -45,6 +48,7 @@ export const entranceHref = (
     item?: string | null;
     link?: string | null;
     page?: string | null;
+    place?: string | null;
   } = {},
 ) =>
   address(base(slug), {
@@ -53,6 +57,7 @@ export const entranceHref = (
     [ITEM_PARAM]: params.item,
     [LINK_PARAM]: params.link,
     [PAGE_PARAM]: params.page,
+    [PLACE_PARAM]: params.place,
   });
 /** An entrance's Inställningar, with a view's or the editors' dialog over it. */
 export const settingsHref = (slug: string, params: { view?: string | null; editors?: boolean } = {}) =>

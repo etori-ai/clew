@@ -41,7 +41,7 @@ const wording = {
   },
   view: {
     label: 'Visas först för',
-    all: 'Vyn öppnas först för alla som inte hör till en vy längre upp i listan.',
+    all: 'Vyn öppnas först för alla som inte är med i någon annan vy.',
     selected:
       'Vyn öppnas först för den som är med, om ingen vy ovanför den gör det. Alla som får läsa ingången kan välja vyn.',
   },

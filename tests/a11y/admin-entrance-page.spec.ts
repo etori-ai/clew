@@ -327,11 +327,17 @@ test.describe('Writing a guidance page', () => {
     test.slow();
     const mock = withGuide(api);
     await open(page, `/admin/entrances/${MANAGERS}`);
-    // "Lägg till" in a section offers the three things an entrance places: a page, something of a system, a link.
+    // "Lägg till" in a section offers the three things an entrance places: a page (a new one, or one the entrance has),
+    // something of a system, a link.
     const section = page.getByRole('region', { name: 'Ny som chef', exact: true });
     await section.getByRole('button', { name: 'Lägg till' }).focus();
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('menuitem')).toHaveText(['Ny sida', 'Något som redan finns', 'Länk']);
+    await expect(page.getByRole('menuitem')).toHaveText([
+      /^Ny sida$/,
+      /^Sida i ingången/,
+      /^Något som redan finns/,
+      /^Länk$/,
+    ]);
     await page.getByRole('menuitem', { name: 'Ny sida' }).focus();
     await page.keyboard.press('Enter');
     const dialog = page.getByRole('dialog', { name: 'Ny sida' });

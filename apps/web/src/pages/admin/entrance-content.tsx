@@ -49,6 +49,7 @@ import {
   ITEM_PARAM,
   LINK_PARAM,
   PAGE_PARAM,
+  PLACE_PARAM,
   SECTION_PARAM,
   VIEW_PARAM,
   entranceHref,
@@ -73,6 +74,8 @@ import {
   moveItem,
   moveSection,
   newKey,
+  pageChoiceProblem,
+  pageChoices,
   removeItem,
   removeSection,
   sectionOf,
@@ -80,6 +83,7 @@ import {
   isSlug,
   viewOf,
 } from './entrance-draft';
+import { CardTargetDialog } from './entrance-page-fields';
 import {
   SLUG_WORDS,
   addPage,
@@ -98,14 +102,16 @@ import { useFocusLater, useSaidWhenSaved } from './entrance-parts';
  * order, each a card with its heading, and in each the items in order. A section is added, renamed, moved and removed
  * by the buttons on its heading's line; an item is moved by its handle (Astryx's reorderable list: the handle, then
  * the arrow keys or the buttons its hint shows, or a drag, never a drag alone) and removed by its button. "Lägg till"
- * on a section offers the three things an entrance places (the system design, section 19): a new guidance page, made
- * with its title and address and opened in its editor; something of a connected system (a page of its own, board 30);
- * or a link. An item's name opens its dialog, where the line under it is written, except a page's, which leads to the
- * page's editor and has its line behind its pencil; an item that does not resolve for the editor says so, as does one
- * that no reader would be offered. Under the view's sections, "Sidor" lists every page of the entrance, placed in a
- * view or not, each removed behind a confirmation that says which cards go with it. Every dialog lies over the page in
- * the address (D83 rule 8) and gives the focus back to what opened it; a removal sends it to the row after, or the
- * heading over it.
+ * on a section offers the three things an entrance places (the system design, section 19): a guidance page, either a
+ * new one, made with its title and address and opened in its editor, or one the entrance already has ("Sida i
+ * ingången", chosen with the page editor's own chooser, a page the section already leads to shown and not offered
+ * again); something of a connected system (a page of its own, board 30); or a link. An item's name opens its dialog,
+ * where the line under it is written, except a page's, which leads to the page's editor and has its line behind its
+ * pencil; an item that does not resolve for the editor says so, as does one that no reader would be offered. Under the
+ * view's sections, "Sidor" lists every page of the entrance, placed in a view or not (which it says), each removed
+ * behind a confirmation that says which cards go with it. Every dialog lies over the page in the address (D83 rule 8)
+ * and gives the focus back to what opened it; a card added from one takes the focus to its name in the section, and a
+ * removal sends it to the row after, or the heading over it.
  */
 const NEW_SECTION_ID = 'entrance-new-section';
 const and = new Intl.ListFormat('sv', { type: 'conjunction' });
@@ -148,7 +154,7 @@ export function EntranceContent({
       }),
     [change, stopped, announce],
   );
-  const here = (extra: { section?: string; item?: string; link?: string; page?: string } = {}) =>
+  const here = (extra: { section?: string; item?: string; link?: string; page?: string; place?: string } = {}) =>
     entranceHref(slug, { view: shown?.key ?? null, ...extra });
   // Closing replaces the dialog's address, so Back never opens it again (D83 rule 8); the view shown stays.
   const close = () => navigate(here(), { replace: true });
@@ -158,18 +164,21 @@ export function EntranceContent({
   const editingItem = itemOf(doc, params.get(ITEM_PARAM));
   const linkTo = sectionOf(doc, params.get(LINK_PARAM));
   const pageTo = sectionOf(doc, params.get(PAGE_PARAM));
+  const placeTo = sectionOf(doc, params.get(PLACE_PARAM));
   // An address that names a view, a section or an item the draft no longer has loses that part, in place of the
   // address before (D83 rule 8): the page shows what it can, and Back never returns to what is gone.
   const viewParam = params.get(VIEW_PARAM);
   const itemParam = params.get(ITEM_PARAM);
   const linkParam = params.get(LINK_PARAM);
   const pageParam = params.get(PAGE_PARAM);
+  const placeParam = params.get(PLACE_PARAM);
   const gone = [
     viewParam && !viewOf(doc, viewParam) ? VIEW_PARAM : null,
     sectionParam && sectionParam !== NEW && !editingSection ? SECTION_PARAM : null,
     itemParam && !editingItem ? ITEM_PARAM : null,
     linkParam && !linkTo ? LINK_PARAM : null,
     pageParam && !pageTo ? PAGE_PARAM : null,
+    placeParam && !placeTo ? PLACE_PARAM : null,
   ].filter((name): name is string => !!name);
   useEffect(() => {
     if (!gone.length) return;
@@ -182,6 +191,15 @@ export function EntranceContent({
       { replace: true },
     );
   }, [gone.join(), setParams]);
+  // A card added from a dialog takes the focus, to its name in the section, once the dialog has closed and given the
+  // focus back to what opened it (Astryx: an effect that runs once it is closed); closing waits for the address.
+  const [focusAfter, setFocusAfter] = useState<string | null>(null);
+  const adding = !!linkTo || !!placeTo;
+  useEffect(() => {
+    if (!focusAfter || adding) return;
+    focusLater(focusAfter);
+    setFocusAfter(null);
+  }, [focusAfter, adding, focusLater]);
 
   if (!shown)
     return (
@@ -290,15 +308,24 @@ export function EntranceContent({
       />
     );
   };
+  // A page the entrance already has, placed in the section: offered while one is not in it yet, otherwise it says why.
+  const placePage = (section: EntranceSection) => {
+    const none = pageChoiceProblem(pageChoices(doc, section.key));
+    return none
+      ? { isDisabled: true, description: none }
+      : { description: 'En sida som ingången redan har', href: here({ place: section.key }) };
+  };
   const sectionActions = (section: EntranceSection, index: number) => (
     <HStack gap={2} vAlign="center" wrap="wrap">
       <DropdownMenu
         button={{ label: 'Lägg till', variant: 'secondary', size: 'sm', isDisabled: stopped, tooltip: why }}
         items={[
           { id: 'page', label: 'Ny sida', href: here({ page: section.key }) },
+          { id: 'placed-page', label: 'Sida i ingången', ...placePage(section) },
           {
             id: 'existing',
             label: 'Något som redan finns',
+            description: 'Från ett anslutet system',
             href: offersHref(slug, { view: shown.key, section: section.key }),
           },
           { id: 'link', label: 'Länk', href: here({ link: section.key }) },
@@ -454,8 +481,39 @@ export function EntranceContent({
           const answer = change(d => addItem(d, linkTo.section.key, linkItem(key, fields)));
           if (!answer) return false;
           said(`Länken ${fields.name.trim()} är tillagd i ${linkTo.section.heading}.`, answer);
+          // The card is drawn at once, while it is saved: the focus goes to its name once the dialog has closed.
+          setFocusAfter(itemElementId(key));
           close();
           return true;
+        }}
+      />
+      {/* "Sida i ingången": the page editor's own chooser of a page, here for a card in a section. */}
+      <CardTargetDialog
+        kind={placeTo ? 'page' : null}
+        document={doc}
+        pages={
+          placeTo
+            ? pageChoices(doc, placeTo.section.key).map(({ page, placed }) =>
+                placed ? { page, placed: 'Finns redan i avsnittet.' } : { page },
+              )
+            : []
+        }
+        where={placeTo ? `I avsnittet ${placeTo.section.heading}. En sida som ingången redan har.` : ''}
+        none="Ingången har ingen sida ännu."
+        problem={placeTo ? addProblem(doc, placeTo.section.key, 'page') : undefined}
+        onClose={close}
+        onAdd={item => {
+          if (!placeTo || item.kind !== 'page') return 'Avsnittet finns inte längre.';
+          const answer = change(d => addItem(d, placeTo.section.key, item));
+          if (!answer) return STOPPED;
+          said(
+            `Sidan ${pageByKey(doc, item.page)?.title ?? item.page} är tillagd i ${placeTo.section.heading}.`,
+            answer,
+          );
+          // As for a link: the card is drawn at once, while it is saved, and the focus goes to its name.
+          setFocusAfter(itemElementId(item.key));
+          close();
+          return null;
         }}
       />
       <PageDialog
@@ -844,10 +902,13 @@ function PagesCard({
 }) {
   const pages = doc.pages ?? [];
   const where = (page: EntrancePage) => {
-    const places = pointersTo(doc, page.key).map(p =>
-      p.kind === 'section' ? `i ${p.view} › ${p.section}` : `på sidan ${p.page}`,
-    );
-    return places.length ? `Kort till sidan finns ${and.format(places)}.` : 'Inget kort leder hit.';
+    const pointers = pointersTo(doc, page.key);
+    const places = pointers.map(p => (p.kind === 'section' ? `i ${p.view} › ${p.section}` : `på sidan ${p.page}`));
+    // A page no view places is reached only from here or from another page: said, since "Sida i ingången" places it.
+    if (pointers.some(p => p.kind === 'section')) return `Kort till sidan finns ${and.format(places)}.`;
+    return places.length
+      ? `Står inte i någon vy. Kort till sidan finns ${and.format(places)}.`
+      : 'Står inte i någon vy, och inget kort leder hit.';
   };
   return (
     <BoardCard id={PAGES_ID} title="Sidor" count={pages.length} list>

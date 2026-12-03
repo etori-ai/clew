@@ -12,6 +12,7 @@ import {
   type EntranceItem,
   type EntranceItemKind,
   type EntranceOffer,
+  type EntrancePage,
   type EntranceSection,
   type EntranceView,
 } from '@clew/contracts/entrances';
@@ -318,6 +319,40 @@ export const linkItem = (key: string, link: { name: string; address: string; lin
  */
 export const placedRefs = (document: EntranceDocument, sectionKey: string): Set<string> =>
   new Set(sectionOf(document, sectionKey)?.section.items.map(entranceItemRef) ?? []);
+/**
+ * A card to a page the entrance already has, as "Sida i ingången" places it in a section or among a page's cards: the
+ * page by its key, and the line under its name, which starts empty as the card of a new page does ("Ny sida").
+ */
+export const pageItem = (
+  key: string,
+  place: { page: string; line: string },
+): Extract<EntranceItem, { kind: 'page' }> => ({
+  kind: 'page',
+  key,
+  page: place.page,
+  ...lineOf(place.line),
+});
+/**
+ * The entrance's pages as a section's "Sida i ingången" offers them, in the entrance's order, each marked when the
+ * section already has a card to it: that page is shown and not offered twice. The same page may stand in another
+ * section or another view, as the server allows.
+ */
+export function pageChoices(
+  document: EntranceDocument,
+  sectionKey: string,
+): Array<{ page: EntrancePage; placed: boolean }> {
+  const placed = placedRefs(document, sectionKey);
+  return (document.pages ?? []).map(page => ({
+    page,
+    placed: placed.has(entranceItemRef({ kind: 'page', page: page.key })),
+  }));
+}
+/** Why "Sida i ingången" has no page to offer the section, or undefined when it has one. */
+export function pageChoiceProblem(choices: ReadonlyArray<{ placed: boolean }>): string | undefined {
+  if (!choices.length) return 'Ingången har ingen sida ännu.';
+  if (choices.every(choice => choice.placed)) return 'Avsnittet har redan ett kort till varje sida i ingången.';
+  return undefined;
+}
 /** An address outside Clew as the contract takes one: http or https, and no space. */
 export const isAddress = (address: string) => /^https?:\/\/[^\s]+$/.test(address.trim());
 /**
