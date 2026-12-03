@@ -383,6 +383,22 @@ test.describe('Administration › Ingångar', () => {
     await expect(section(page, 'Din enhet').getByRole('button', { name: 'Lägg till' })).toBeFocused();
   });
 
+  test('an item that does not resolve for the editor is drawn by its title where they may know its system', async ({
+    page,
+    api,
+  }) => {
+    const mock = administrator(api);
+    mock.knownLost = true;
+    await open(page, CONTENT);
+    const unit = section(page, 'Din enhet');
+    const lost = unit.getByRole('listitem').filter({ hasText: 'Lönerevision' });
+    await expect(lost.getByRole('link', { name: 'Lönerevision' })).toBeVisible();
+    await expect(lost.getByText('Verktyg · Personalsystemet')).toBeVisible();
+    await expect(lost.getByText('Visas inte för dig')).toBeVisible();
+    await expect(unit.getByText('hr.salaryReview')).toHaveCount(0);
+    await expectNoAxeViolations(page);
+  });
+
   test("an item's dialog: the line under its name, and one that no longer resolves says so", async ({ page, api }) => {
     const mock = administrator(api);
     await open(page, CONTENT);

@@ -225,6 +225,13 @@ export interface EntranceCatalogue {
    * source failed or did not answer in time makes the answer not `complete`. Without it no placed tool resolves.
    */
   placedTools?(persona: AuthenticatedContext, ids: readonly string[]): Promise<CatalogueTools>;
+  /**
+   * The name and the system of a view, an action or a figure that the person may not use, when they may know its
+   * connector exists (D23: the connector switched on and the person in its audience) and its manifest still has the
+   * capability or the area: what an editor's check names an item by that does not resolve for them. Undefined
+   * otherwise, so nothing is said of a connector the person may not know of. Without it no such item is named.
+   */
+  named?(persona: AuthenticatedContext, target: ReachTarget): { name: string; source: string } | undefined;
   /** The one rule for audiences (D160): by role, by any unit the person belongs to or leads, or by group. */
   inAudience(audience: ConnectorAudience, persona: AuthenticatedContext): boolean;
 }

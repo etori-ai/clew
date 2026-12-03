@@ -988,12 +988,18 @@ export type EntranceAdminList = Static<typeof EntranceAdminListSchema>;
 /**
  * Whether a draft item resolves for the editor reading it (the system design, section 4: the editor is told), with
  * the source's name and label when it does. A link always resolves. An item that does not may still resolve for
- * others: it was placed by someone who may use it.
+ * others: it was placed by someone who may use it. It is named too, without resolving, where the editor may know of its
+ * connector (D23).
  */
 export const EntranceItemCheckSchema = object({
   resolves: Type.Boolean(),
-  name: Type.Optional(Type.String()),
-  source: Type.Optional(Type.String()),
+  name: Type.Optional(
+    Type.String({
+      description:
+        "The thing's name as its source gives it. Given when the item resolves for the editor, and for a view, a figure or an action that does not when its connector is switched on and the editor is in its audience and its manifest still has the capability or the area: then `resolves` is false. Never for an assistant or a tool the source does not list for the editor, nor for a connector the editor may not know of.",
+    }),
+  ),
+  source: Type.Optional(Type.String({ description: 'The label of the system the thing lives in, given with `name`.' })),
   nobody: Type.Optional(
     Type.Literal(true, {
       description:

@@ -8,6 +8,7 @@ import {
 } from '@clew/connectors';
 import type { EntranceCatalogue } from '../modules/entrances/ports';
 import { registryEntranceTools } from '../connectors/tools';
+import { registryItemNames } from '../connectors/entrance-names';
 
 /**
  * The entrances' catalogue over the connector registry (D165, the system design for entrances, sections 3 and 6): what
@@ -27,6 +28,8 @@ import { registryEntranceTools } from '../connectors/tools';
  *   checked by its declaration as the person (`Registry.toolDeclaration`), never looked for in a listing (D166 item 2):
  *   `not-found`, `denied` and `invalid` say they may not run it; a source that failed or did not answer in time makes
  *   the answer not complete (`registryEntranceTools`).
+ * - An item that does not resolve for an editor is still named when its connector is one they may know of (D23),
+ *   by `registryItemNames`.
  *
  * The governance is read again once per answer (`refresh`), by the use case before its reads, not by each read.
  *
@@ -110,6 +113,7 @@ export function registryCatalogue(registry: Registry): EntranceCatalogue {
       };
     },
     ...registryEntranceTools(registry),
+    named: registryItemNames(registry),
     inAudience: (audience, persona) => inAudience(audience, audiencedActorOf(persona)),
   };
 }

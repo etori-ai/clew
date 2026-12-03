@@ -35,6 +35,7 @@ import {
   documentProblem,
   itemChecks,
   itemCounts,
+  namedUnresolved,
   normalizeDocument,
   pageCardItems,
   placedAnew,
@@ -357,7 +358,10 @@ export function entranceUsecases(deps: EntranceDeps) {
       ),
       tolerated('names', () => namesOf([record]), { units: {}, groups: {} }),
     ]);
-    const checks = answer ? itemChecks(record.draft, answer) : {};
+    // An item that does not resolve for the editor is still named where they may know its connector (D23).
+    const checks = answer
+      ? namedUnresolved(record.draft, itemChecks(record.draft, answer), target => catalogue.named?.(persona, target))
+      : {};
     return {
       ...recordFields(record),
       draft: record.draft,

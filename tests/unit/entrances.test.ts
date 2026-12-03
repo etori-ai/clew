@@ -33,6 +33,9 @@ import {
   entranceUsecases,
 } from '../../apps/server/src/modules/entrances/usecases';
 import { compiledChecks } from '../../apps/server/src/modules/entrances/adapters/checks';
+import { registryItemNames } from '../../apps/server/src/connectors/entrance-names';
+import { fixtureConnectors } from '../fixture-connectors';
+import { Registry } from '../registry';
 
 /**
  * Audience entrances (D165) on the memory store and a catalogue of the test's own: who may make, keep, publish and read
@@ -1050,5 +1053,151 @@ describe('an editor', () => {
     );
     expect(await s.usecases.read(s.people.hillevi, 'kommunikation')).toBeUndefined();
     expect(s.logs).toEqual([['a published entrance does not fit the contract and is not drawn', { entrance: 'e1' }]]);
+  });
+});
+
+describe("an editor's check names what they may not use, where they may know of its connector (D23)", () => {
+  /**
+   * The HR and communication fixtures in a registry of the test's own, which names what an item points at
+   * (`registryItemNames`); a catalogue that lets only the administrator use anything, so every item is placed by them
+   * and none resolves for the editor reading the draft, an employee on the communication unit.
+   */
+  function named() {
+    const registry = new Registry();
+    for (const c of fixtureConnectors({ only: ['hr', 'communication'] }).connectors) registry.register(c);
+    const forMikael =
+      <T>(things: T[]) =>
+      (p: AuthenticatedContext) =>
+        p.id === 'mikael' ? things : [];
+    const catalogue: EntranceCatalogue = {
+      views: async p =>
+        forMikael(
+          ['hr.leaveRequests', 'hr.rehabRoutine', 'communication.notices', 'hr.gone'].map(capability => ({
+            capability,
+            name: capability,
+            connector: capability.split('.')[0]!,
+            source: 'Källan',
+          })),
+        )(p),
+      figures: async p =>
+        forMikael([
+          { connector: 'hr', area: 'employees', name: 'Medarbetare', source: 'Personalsystemet' },
+          { connector: 'hr', area: 'gone', name: 'Borta', source: 'Personalsystemet' },
+        ])(p),
+      figure: async () => null,
+      actions: async p =>
+        forMikael([{ capability: 'hr.bookTalk', name: 'Boka samtalet', connector: 'hr', source: 'Personalsystemet' }])(
+          p,
+        ),
+      assistants: async p => ({
+        assistants: forMikael([{ id: 'eneo:hr', name: 'HR-assistenten', connector: 'eneo', source: 'Eneo' }])(p),
+        complete: true,
+      }),
+      placedTools: async (p, ids) => ({
+        tools: forMikael([
+          {
+            id: 'communication:mailing',
+            connector: 'communication',
+            tool: 'mailing',
+            name: 'Utskick',
+            model: false,
+            kept: false,
+            source: 'Kommunikation',
+          },
+        ])(p).filter(t => ids.includes(t.id)),
+        complete: true,
+      }),
+      named: registryItemNames(registry),
+      inAudience: (audience, p) => inAudience(audience, audiencedActorOf(p)),
+    };
+    let n = 0;
+    const s = stack();
+    const usecases = entranceUsecases({
+      checks: compiledChecks(),
+      store: memoryEntranceStore(),
+      catalogue,
+      clock: () => new Date(T),
+      ids: () => `e${++n}`,
+    });
+    const items: EntranceItem[] = [
+      { kind: 'view', key: 'ledighet', capability: 'hr.leaveRequests' },
+      { kind: 'view', key: 'rehab', capability: 'hr.rehabRoutine' },
+      { kind: 'figure', key: 'medarbetare', connector: 'hr', area: 'employees' },
+      { kind: 'action', key: 'samtal', capability: 'hr.bookTalk' },
+      { kind: 'view', key: 'viktigt', capability: 'communication.notices' },
+      { kind: 'view', key: 'borta', capability: 'hr.gone' },
+      { kind: 'figure', key: 'borta-siffra', connector: 'hr', area: 'gone' },
+      { kind: 'assistant', key: 'hr-assistent', id: 'eneo:hr' },
+      { kind: 'tool', key: 'utskick', id: 'communication:mailing' },
+    ];
+    const checked = async () => {
+      await usecases.create(s.people.mikael, { slug: 'chef', name: 'Chef' });
+      const made = await usecases.setEditors(s.people.mikael, 'chef', {
+        editors: { mode: 'selected', units: ['unit-kommunikation'] },
+        publishKept: false,
+      });
+      const saved = await usecases.change(s.people.mikael, 'chef', {
+        revision: made.revision,
+        document: document({
+          views: [
+            {
+              key: 'chef',
+              name: 'Chef',
+              opensFirstFor: { mode: 'all' },
+              sections: [section('verktyg', 'Verktyg', items)],
+            },
+          ],
+        }),
+      });
+      expect(saved.items.ledighet).toEqual({ resolves: true, name: 'hr.leaveRequests', source: 'Källan' });
+      const view = await usecases.draft(s.people.karin, 'chef');
+      expect(checkContract(EntranceAdminViewSchema, view)).toBe(true);
+      return view.items;
+    };
+    return { registry, checked };
+  }
+  const nameless = { resolves: false };
+
+  test("a view, a figure or an action out of the editor's scope is named by its title and system, and still does not resolve", async () => {
+    const t = named();
+    const checks = await t.checked();
+    expect(checks.ledighet).toEqual({ resolves: false, name: 'Ledighetsansökningar', source: 'Personalsystemet' });
+    // A view is named by its menu row where it has one, as it is where it resolves.
+    expect(checks.rehab).toEqual({ resolves: false, name: 'Rehabrutinen', source: 'Personalsystemet' });
+    expect(checks.medarbetare).toEqual({ resolves: false, name: 'Medarbetare', source: 'Personalsystemet' });
+    expect(checks.samtal).toEqual({ resolves: false, name: 'Boka samtalet', source: 'Personalsystemet' });
+    expect(checks.viktigt).toEqual({ resolves: false, name: 'Viktigt nu', source: 'Kommunikation' });
+  });
+
+  test('a connector the editor is outside the audience of names nothing beyond the id the document holds', async () => {
+    const t = named();
+    t.registry.govern('communication', {
+      ...t.registry.governance('communication'),
+      audience: { mode: 'selected', units: ['unit-skola'] },
+    });
+    const checks = await t.checked();
+    expect(checks.viktigt).toEqual(nameless);
+    expect(checks.ledighet).toMatchObject({ name: 'Ledighetsansökningar' });
+  });
+
+  test('a connector switched off or removed, and a capability or an area its manifest no longer has, name nothing', async () => {
+    const t = named();
+    t.registry.govern('hr', { ...t.registry.governance('hr'), state: 'disabled' });
+    const checks = await t.checked();
+    for (const key of ['ledighet', 'rehab', 'medarbetare', 'samtal', 'borta', 'borta-siffra'])
+      expect(checks[key]).toEqual(nameless);
+    const u = named();
+    u.registry.unregister('communication');
+    const after = await u.checked();
+    expect(after.viktigt).toEqual(nameless);
+    expect(after.borta).toEqual(nameless);
+    expect(after['borta-siffra']).toEqual(nameless);
+  });
+
+  test('an assistant or a tool its source does not list for the editor names nothing', async () => {
+    const t = named();
+    const checks = await t.checked();
+    expect(checks['hr-assistent']).toEqual(nameless);
+    expect(checks.utskick).toEqual(nameless);
   });
 });

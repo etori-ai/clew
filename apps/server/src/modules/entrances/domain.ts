@@ -1058,6 +1058,25 @@ export function itemChecks(document: EntranceDocument, answer: CatalogueAnswer):
   const check = checker(answer, document);
   return Object.fromEntries(placements(document).map(({ item }) => [item.key, check(item)]));
 }
+/**
+ * The checks with a name and a system given to each view, figure and action that does not resolve for the editor and
+ * that `named` names for them: one whose connector they may know of (the catalogue's `named`). It still does not
+ * resolve. An assistant, a tool, a page and a link are left as they are.
+ */
+export function namedUnresolved(
+  document: EntranceDocument,
+  checks: Record<string, EntranceItemCheck>,
+  named: (target: ReachTarget) => { name: string; source: string } | undefined,
+): Record<string, EntranceItemCheck> {
+  const out = { ...checks };
+  for (const { item } of placements(document)) {
+    if (out[item.key]?.resolves !== false) continue;
+    const target = reachTarget(item);
+    const known = target && named(target);
+    if (known) out[item.key] = { resolves: false, name: known.name, source: known.source };
+  }
+  return out;
+}
 /** The items that do not resolve for the person the catalogue answered for: what they may not place. */
 export const unresolved = (items: readonly EntranceItem[], answer: CatalogueAnswer): EntranceItem[] => {
   const check = checker(answer);

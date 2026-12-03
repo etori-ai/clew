@@ -99,6 +99,13 @@ export const offers = (): EntranceOffer[] => [
 ];
 /** Things that exist and were placed by someone who may use them, but not the editor reading the draft. */
 const LOST = new Set(['view:hr.salaryReview']);
+/**
+ * What the server names a lost thing by when the editor may know of its system (D23: switched on and they in its
+ * audience): its title and the system. Said only while `knownLost` is set; otherwise the editor is outside its audience.
+ */
+const LOST_NAMES: Record<string, { name: string; source: string }> = {
+  'view:hr.salaryReview': { name: 'Lönerevision', source: 'Personalsystemet' },
+};
 
 interface Record_ {
   id: string;
@@ -257,6 +264,8 @@ export class EntrancesAdminMock {
    * follow-up reads failed: every item is then unknown, not unresolved.
    */
   bare = false;
+  /** The editor may know of the system of a lost thing: the check names it by its title, and it still does not resolve. */
+  knownLost = false;
 
   constructor(options: { empty?: boolean } = {}) {
     if (options.empty) this.records = [];
@@ -274,7 +283,8 @@ export class EntrancesAdminMock {
     }
     const ref = entranceItemRef(item);
     const offer = this.offers.find(o => o.ref === ref);
-    if (!offer || LOST.has(ref)) return { resolves: false };
+    if (!offer || LOST.has(ref))
+      return this.knownLost && LOST_NAMES[ref] ? { resolves: false, ...LOST_NAMES[ref] } : { resolves: false };
     return {
       resolves: true,
       name: offer.name,

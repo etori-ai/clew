@@ -139,6 +139,11 @@ describe('an item', () => {
     expect(itemName(link, { resolves: true })).toBe('Handboken');
     expect(itemName(view, { resolves: true, name: 'Frånvaro', source: 'HR' })).toBe('Frånvaro');
     expect(itemName(view, { resolves: false })).toBe('hr.absence');
+    // One that does not resolve for the editor is drawn by the name the server gives where they may know its system.
+    expect(itemName(view, { resolves: false, name: 'Frånvaro', source: 'Personalsystemet' })).toBe('Frånvaro');
+    expect(itemKindLine(view, { resolves: false, name: 'Frånvaro', source: 'Personalsystemet' })).toBe(
+      'Verktyg · Personalsystemet',
+    );
     expect(itemName({ kind: 'figure', key: 'f', connector: 'hr', area: 'sick' }, undefined)).toBe('hr/sick');
   });
   test('says its kind and where it is from over its name', () => {
