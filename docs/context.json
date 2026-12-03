@@ -1875,6 +1875,15 @@
       "status": "provisional (product owner, 2026-12-02; nothing is built; accepted when two entrances are published in an installation by their own departments: one for managers, made of things of connected systems, and the communication department's guide moved in with its pages)",
       "date": "2026-12-02",
       "area": "product, ui"
+    },
+    {
+      "key": "D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run",
+      "number": 166,
+      "path": "docs/decisions/D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md",
+      "title": "D166 · The tools profile: a connector lists, declares and runs tools as the person, and Clew keeps nothing of a run",
+      "status": "proposed (drafted on 2026-12-03 from the proposal of the session that builds Eneo's side, after the product owner answered that a run erased once its result is read keeps D164 item 9; nothing is built in Clew or in Eneo, and the shapes below are not yet agreed by Eneo's builder)",
+      "date": "2026-12-03",
+      "area": "integrations"
     }
   ],
   "documents": [
@@ -2973,6 +2982,12 @@
     {
       "path": "docs/decisions/D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md",
       "title": "D165 · An entrance is a page per profession that its department keeps, made of closed kinds of item and of block",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md",
+      "title": "D166 · The tools profile: a connector lists, declares and runs tools as the person, and Clew keeps nothing of a run",
       "category": "decision-history",
       "headings": []
     },
