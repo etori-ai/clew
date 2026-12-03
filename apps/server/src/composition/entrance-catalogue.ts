@@ -93,8 +93,10 @@ export function registryCatalogue(registry: Registry): EntranceCatalogue {
       }));
     },
     async assistants(persona) {
+      // The person's own token for the source goes with it, as on Ny fråga: a source that decides by it lists nothing without.
       const listed = await registry.assistantsListed(audiencedActorOf(persona), {
         authorize: () => persona.authorize(),
+        ...(persona.delegate ? { delegate: persona.delegate } : {}),
       });
       return {
         assistants: listed.assistants.map(assistant => ({
