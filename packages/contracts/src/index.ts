@@ -4210,11 +4210,14 @@ export const ExecutionSummarySchema = object({
 export type ExecutionSummary = Static<typeof ExecutionSummarySchema>;
 /** The longest a record's input may be as JSON for it to be sent as the open thing (D136 item 1). */
 export const OPEN_THING_INPUT_MAX = 2000;
+/** The longest key a page that holds several things may be named by as the open thing (`OpenThing` of kind `page`). */
+export const OPEN_PAGE_KEY_MAX = 200;
 /**
  * The thing that stands open on the page a question is asked beside (D136 item 1): a person or a unit by Clew's id, a
- * record by its read and the input that draws it. It says only which thing: the server resolves it again on every turn,
- * as the asker, and a thing it cannot resolve for them is told to the model as nothing. A work item and a calendar entry
- * are not sent this way: they go as the chip that stands open (`ConversationInput.beside`).
+ * record by its read and the input that draws it, or a page that holds several things by its subject's key and the
+ * part of it shown. It says only which thing: the server resolves it again on every turn, as the asker, and a thing it
+ * cannot resolve for them is told to the model as nothing. A work item and a calendar entry are not sent this way: they
+ * go as the chip that stands open (`ConversationInput.beside`).
  */
 export const OpenThingSchema = Type.Union([
   object({ kind: Type.Literal('person'), id: Type.String({ minLength: 1, maxLength: ENTITY_KEY_MAX }) }),
@@ -4224,6 +4227,18 @@ export const OpenThingSchema = Type.Union([
     capability: Type.String({ minLength: 1, maxLength: 120 }),
     /** The read's input as the page's address holds it; refused when its JSON is longer than `OPEN_THING_INPUT_MAX`. */
     input: Type.Record(Type.String(), Type.Unknown()),
+  }),
+  object({
+    kind: Type.Literal('page'),
+    /**
+     * The page, by the key its subject has (`AskedBeside.subject`): the kind of page before the colon and the page's
+     * own key after it (`entrance:chef`, `entrance-page:chef/rehabilitering`). The server tells the model what is on a
+     * page of a kind it has a resolver for, read for the asker by the page's own module; any other key, and a page the
+     * asker may not read, is told as nothing. What the page shows is never sent.
+     */
+    page: Type.String({ minLength: 3, maxLength: OPEN_PAGE_KEY_MAX, pattern: '^[a-z][a-z-]*:\\S+$' }),
+    /** The part of the page shown, by the page's own key for it (an entrance's view, `?view=`). */
+    part: Type.Optional(Type.String({ minLength: 1, maxLength: 40, pattern: '^[a-z0-9][a-z0-9-]*$' })),
   }),
 ]);
 export type OpenThing = Static<typeof OpenThingSchema>;

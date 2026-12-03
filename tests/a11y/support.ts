@@ -319,7 +319,14 @@ export class MockApi {
     /** The page the question was asked beside (`ConversationInput.page`, D141): its subject and its words. */
     page?: { subject: string; label: string };
     /** The thing that stands open where the question was asked (`ConversationInput.thing`, D136 item 1). */
-    thing?: { kind: string; id?: string; capability?: string; input?: Record<string, unknown> };
+    thing?: {
+      kind: string;
+      id?: string;
+      capability?: string;
+      input?: Record<string, unknown>;
+      page?: string;
+      part?: string;
+    };
   }[] = [];
   /** The conversations the conversation's page marked as opened (`POST /conversations/:id/opened`, D141 rule 6). */
   opened: string[] = [];
@@ -2306,15 +2313,19 @@ export class MockApi {
             this.threads,
             body.text,
             // Asked in place, a new conversation is one per thing, as the server makes a new one per question asked: by
-            // the thing that stands open where there is one (D136: a person, a unit, one record of a read), else by
-            // what stands open beside it.
+            // the thing that stands open where there is one (D136: a person, a unit, one record of a read, a page that
+            // holds several things), else by what stands open beside it.
             body.conversationId ??
               (body.own && (body.thing || body.beside)
                 ? 'om-' +
                   (body.thing
                     ? [
                         body.thing.kind,
-                        body.thing.kind === 'record' ? body.thing.capability : body.thing.id,
+                        body.thing.kind === 'record'
+                          ? body.thing.capability
+                          : body.thing.kind === 'page'
+                            ? body.thing.page
+                            : body.thing.id,
                         JSON.stringify(body.thing.kind === 'record' ? body.thing.input : ''),
                       ]
                         .join('-')

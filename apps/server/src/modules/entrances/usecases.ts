@@ -44,8 +44,11 @@ import {
   resolveAssistants,
   resolvePage,
   resolveReading,
+  shownOfPage,
+  shownOfReading,
   unresolved,
   type CatalogueAnswer,
+  type EntranceShown,
 } from './domain';
 import type { CatalogueAssistant, EntranceDeps, EntranceRecord, EntranceSummary, ReachTarget } from './ports';
 
@@ -381,6 +384,14 @@ export function entranceUsecases(deps: EntranceDeps) {
       return changed.record;
     });
   }
+  async function read(persona: AuthenticatedContext, slug: string): Promise<EntranceReading | undefined> {
+    const found = await readable(persona, slug);
+    if (!found) return undefined;
+    const answer = await answerFor(persona, kindsOf(placedItems(found.published).map(p => p.item)));
+    return resolveReading(found.record.slug, found.published, answer, audience =>
+      catalogue.inAudience(audience, persona),
+    );
+  }
 
   return {
     /** The published entrances the reader may read, by name: where entrances are reached from. */
@@ -399,13 +410,28 @@ export function entranceUsecases(deps: EntranceDeps) {
       return { entrances: entrances.sort((a, b) => a.name.localeCompare(b.name, 'sv') || (a.slug < b.slug ? -1 : 1)) };
     },
     /** A reader's page: the published entrance resolved for them, or undefined, as for a name nobody made. */
-    async read(persona: AuthenticatedContext, slug: string): Promise<EntranceReading | undefined> {
+    read,
+    /**
+     * What a reader has open at one view of the entrance, by name only, as the assistant beside the page is told it (the
+     * system design, section 8; `shownOfReading`): read as `read` reads it, so only what resolves for them, and
+     * undefined where `read` is, outside the audience as for a name nobody made.
+     */
+    async shown(
+      persona: AuthenticatedContext,
+      slug: string,
+      view: string | undefined,
+    ): Promise<EntranceShown | undefined> {
+      const reading = await read(persona, slug);
+      return reading && shownOfReading(reading, view);
+    },
+    /**
+     * A guidance page the reader has open, by its title and its entrance's name (`shownOfPage`), as the assistant beside
+     * it is told it; nothing of its blocks is read. Undefined where `page` is.
+     */
+    async shownPage(persona: AuthenticatedContext, slug: string, pageSlug: string): Promise<EntranceShown | undefined> {
       const found = await readable(persona, slug);
-      if (!found) return undefined;
-      const answer = await answerFor(persona, kindsOf(placedItems(found.published).map(p => p.item)));
-      return resolveReading(found.record.slug, found.published, answer, audience =>
-        catalogue.inAudience(audience, persona),
-      );
+      const page = found && isSlug(pageSlug) ? found.published.pages?.find(p => p.slug === pageSlug) : undefined;
+      return found && page ? shownOfPage(found.published.name, page.title) : undefined;
     },
     /** One placed figure's value for the reader, read after the page's first answer, with the time Clew read it. */
     async figure(persona: AuthenticatedContext, slug: string, key: string): Promise<EntranceFigureValue | undefined> {

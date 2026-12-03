@@ -766,6 +766,72 @@ export function resolveReading(
 /** A guidance page's address in Clew: under its entrance (D165 item 8). */
 export const pagePath = (entrance: string, page: string) => `/entrances/${entrance}/${page}`;
 /**
+ * What a reader has open in an entrance, told beyond its page by name only: to the assistant beside the page (the
+ * system design for entrances, section 8). The page's name, the part of it shown (a view's name), what it is a page of
+ * (a guidance page's entrance), what it shows the reader in its order, and whether it holds text of its own that is not
+ * told (`withheld`).
+ */
+export interface EntranceShown {
+  name: string;
+  part?: string;
+  within?: string;
+  things: Array<{
+    kind: 'view' | 'figure' | 'action' | 'link' | 'page';
+    name: string;
+    source?: string;
+    capability?: string;
+    address?: string;
+  }>;
+  withheld?: true;
+}
+/**
+ * An entrance at one view as it is told beyond its page (`EntranceShown`), from the reading resolved for the reader, so
+ * every item in it is one they are given: the entrance's and the view's names, and each item of the view in its
+ * sections' order, by its kind, its name (the source's; a link's and a guidance page's own), the system it lives in,
+ * the capability a view is read by or an action started by, and a link's address. A figure by its area's title, never
+ * its value, which is a read of its system; a guidance page by its title alone. Neither the editors' lines nor the
+ * sections' headings: no free text of an owned domain reaches a model until the installation's rule says it may (D95
+ * item 7), and nobody has said that an entrance's lines may. No assistant: the entrance's assistants are asked of their
+ * sources, not read with the entrance. A view the reading does not have (an address's `?view=` that is gone) gives way
+ * to the one that opens first, as the page does.
+ */
+export function shownOfReading(reading: EntranceReading, view: string | undefined): EntranceShown {
+  const shown =
+    reading.views.find(v => v.key === view) ??
+    reading.views.find(v => v.key === reading.opensFirst) ??
+    reading.views[0];
+  return {
+    name: reading.name,
+    ...(shown ? { part: shown.name } : {}),
+    things: (shown?.sections ?? []).flatMap(section =>
+      section.items.map((item): EntranceShown['things'][number] => {
+        switch (item.kind) {
+          case 'view':
+          case 'action':
+            return { kind: item.kind, name: item.name, source: item.source, capability: item.capability };
+          case 'figure':
+            return { kind: 'figure', name: item.name, source: item.source };
+          case 'link':
+            return { kind: 'link', name: item.name, address: item.address };
+          case 'page':
+            return { kind: 'page', name: item.name };
+        }
+      }),
+    ),
+  };
+}
+/**
+ * A guidance page as it is told beyond itself (`EntranceShown`): by its title and its entrance's name, and that it holds
+ * text that is not told. Whether a published page's text may be given to Clew's assistant is the product owner's open
+ * question (D165, "Not established"), so nothing of its blocks is.
+ */
+export const shownOfPage = (entrance: string, title: string): EntranceShown => ({
+  name: title,
+  within: entrance,
+  things: [],
+  withheld: true,
+});
+/**
  * How one item of a document is resolved for a reader, wherever it is placed: against what the catalogue answered for
  * them, or, for a page, against the document's own pages; undefined when it resolves to nothing. An assistant is left
  * for its own read.

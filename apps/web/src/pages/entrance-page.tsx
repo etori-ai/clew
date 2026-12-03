@@ -18,7 +18,7 @@ import { Shell, shortQuery } from '../components/shell/shell';
 import { useNav } from '../components/shell/nav';
 import { PageFrame } from '../components/shell/page-frame';
 import { ContentSkeleton } from '../components/shell/loading';
-import { pageSubject } from '../components/conversation/page-conversation';
+import { pageSubject, withPageThing } from '../components/conversation/page-conversation';
 import { PageEntries } from '../components/entrances/page-entries';
 import { PageMenuButton, PageMenuPanel } from '../components/entrances/page-menu';
 
@@ -119,14 +119,17 @@ function Guidance({ reading }: { reading: EntrancePageReading }) {
   );
   useQuery({ ...standaloneActionsQuery, enabled: placesActions });
   const actions = useStandaloneAction();
-  // What the assistant's pane beside the page is about (D141): this page, by its title. Its text is not given to the
+  // What the assistant's pane beside the page is about (D141): this page, by its title. It stands open as itself (D136
+  // item 1), and the server tells the assistant its title and its entrance's name; its text is not given to the
   // assistant (D165, "Not established").
-  const subject = pageSubject({
-    key: `entrance-page:${reading.entrance.slug}/${reading.slug}`,
-    title: reading.title,
-    reads: [],
-    views: catalogue?.views,
-  });
+  const subject = withPageThing(
+    pageSubject({
+      key: `entrance-page:${reading.entrance.slug}/${reading.slug}`,
+      title: reading.title,
+      reads: [],
+      views: catalogue?.views,
+    }),
+  );
   const parted = pageMenu(reading.blocks).length > 0;
   return (
     <>

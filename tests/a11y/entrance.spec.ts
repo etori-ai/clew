@@ -425,6 +425,40 @@ test.describe('an audience entrance', () => {
     await expect(views(page)).toHaveCount(0);
     await expectNoAxeViolations(page);
   });
+
+  test('Fråga AI asks about the entrance with the entrance and the view shown standing open: the request names them and nothing the page shows', async ({
+    page,
+    api,
+  }) => {
+    given(api);
+    await open(page, `${MANAGERS_PATH}?view=${NEW_MANAGER_VIEW}`);
+    await expect(sectionHeadings(page)).toHaveText(['Din första tid']);
+    await page.getByRole('button', { name: 'Fråga AI', exact: true }).click();
+    const pane = page.getByRole('complementary', { name: 'Fråga AI', exact: true });
+    const box = pane.getByRole('textbox', { name: 'Skriv din fråga om chef' });
+    await expect(box).toBeFocused();
+    // The view stays the one shown while the pane stands beside the page.
+    await expect(page).toHaveURL(new RegExp(`\\?view=${NEW_MANAGER_VIEW}&ask=1$`));
+    const standing = { kind: 'page', page: 'entrance:chef', part: NEW_MANAGER_VIEW };
+    // What the pane may fill in is asked with the same: an entrance has nothing to fill in, and says so by no list.
+    await expect.poll(() => api.reachAsked).toContainEqual({ thing: standing });
+    await expect(pane.getByRole('list')).toHaveCount(0);
+    await box.fill('Vad kan jag göra här?');
+    await box.press('Enter');
+    await expect.poll(() => api.asked.length).toBe(1);
+    const asked = api.asked[0]!;
+    // The entrance by its subject's key and the view by its key (D136 item 1): the server reads what is on it for the
+    // reader. One conversation about the entrance, whichever view; Clew's own turn, never another system's assistant.
+    expect(asked.thing).toEqual(standing);
+    expect(asked.page).toEqual({ subject: 'entrance:chef', label: 'Om Chef' });
+    expect(asked.own).toBe(true);
+    expect(asked.chips ?? []).toEqual([]);
+    expect(asked.beside).toBeUndefined();
+    // Nothing the page shows goes with the question: no card's name, no line, no address.
+    for (const shown of ['Telefonbok', 'Din första tid', 'kompetens.example.se'])
+      expect(JSON.stringify(asked)).not.toContain(shown);
+    await expectNoAxeViolations(page);
+  });
 });
 
 test.describe('an action on an entrance, about nobody', () => {

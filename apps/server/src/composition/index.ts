@@ -390,6 +390,15 @@ export const assistant = assistantUsecases({
   trace: currentTraceId,
   // `run`, `handover`, `people` and `start` as the unit suite binds them too (`assistantFunctions`, AM-13).
   units: async persona => assistantUnits(await staff.reach(persona)),
+  // What a page that holds several things shows the asker, by its kind (D136 item 1): an entrance at its view and a
+  // guidance page (`entrance-page:<entrance>/<page>`), read by the entrances module as the asker, by name only.
+  pages: {
+    entrance: (persona, key, part) => entrances.shown(persona, key, part),
+    'entrance-page': async (persona, key) => {
+      const [slug, page, ...rest] = key.split('/');
+      return slug && page && !rest.length ? entrances.shownPage(persona, slug, page) : undefined;
+    },
+  },
   ...assistantFunctions({
     registry,
     people: { reach: staff.reach, userNameOf: personKey },

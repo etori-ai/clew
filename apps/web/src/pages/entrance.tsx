@@ -62,7 +62,7 @@ import { useNav } from '../components/shell/nav';
 import { PageFrame } from '../components/shell/page-frame';
 import { AsyncContent, ContentSkeleton } from '../components/shell/loading';
 import { ItemCard } from '../components/entrances/item-card';
-import { pageSubject } from '../components/conversation/page-conversation';
+import { pageSubject, withPageThing } from '../components/conversation/page-conversation';
 import { useAskAbout } from '../components/conversation/thing-panel';
 
 /** The page's heading when the entrance cannot be read, in the browser's tab too. */
@@ -97,7 +97,9 @@ const NO_ASSISTANTS: readonly EntranceReadAssistant[] = [];
  *
  * An entrance the reader may not read, one not published and an address nobody made are the same page, "Ingången finns
  * inte", as a work item or a tool the reader may not see is (D23): it never tells that an entrance exists. "Fråga AI" at
- * the end of the title's line opens the assistant's pane about the entrance (D141), as on every page.
+ * the end of the title's line opens the assistant's pane about the entrance (D141), as on every page, and every question
+ * asked there goes with the entrance and the view shown as what stands open (D136 item 1), which the server reads for
+ * the reader to tell the assistant what is on the page.
  */
 export function EntrancePage({ user, admin = false }: { user: SessionUser; admin?: boolean }) {
   const short = useMediaQuery(shortQuery);
@@ -222,13 +224,18 @@ function Entrance({ reading }: { reading: EntranceReading }) {
       chips: [],
       search: `?${ASSISTANT_PARAM}=${encodeURIComponent(assistant.id)}`,
     });
-  // What the assistant's pane beside the page is about (D141): this entrance, by its name.
-  const subject = pageSubject({
-    key: `entrance:${reading.slug}`,
-    title: reading.name,
-    reads: [],
-    views: catalogue?.views,
-  });
+  // What the assistant's pane beside the page is about (D141): this entrance, by its name, one conversation whichever
+  // view is shown. The entrance stands open with the view shown (D136 item 1), so the server tells the assistant what
+  // the view holds for the reader, read for them; nothing the page shows is sent.
+  const subject = withPageThing(
+    pageSubject({
+      key: `entrance:${reading.slug}`,
+      title: reading.name,
+      reads: [],
+      views: catalogue?.views,
+    }),
+    view.key,
+  );
   // Another view replaces this one in the address, as a choice does: one step back leaves the entrance (D43). The
   // sections under the control change, which is said once.
   // Said once the chosen view is drawn: a selector's list has closed by then, and words said while it stood open over the
