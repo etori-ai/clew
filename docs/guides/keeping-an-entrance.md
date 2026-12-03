@@ -143,7 +143,7 @@ A text block holds at most 12 000 characters, and the text of a notice, a card, 
 
 "Förhandsvisa" in the page editor's head draws the page whole, as its reader will meet it, with the page's own menu. A card to a view leads to the view with the editor as its way back; a card to another page of the entrance leads to that page's editor, since a draft page has no reader's page yet; and an action's card says that no action is started from a preview. "Förhandsvisa" again goes back to editing.
 
-Readers are only ever given what was last published. Until the entrance is first published, it is listed under "Verktyg" for nobody, and its address shows "Ingången finns inte", as an address nobody made does. "Publicera" in the entrance's head (on its Innehåll and Inställningar, not in the page editor) publishes the whole draft, its guidance pages with it, and says the entrance's name with "är publicerad. Läsarna ser nu ingången så som den ser ut här." From then on the entrance is listed under "Verktyg" › "Ingångar" for everyone who may read it, opens at the view meant for them, and shows each reader only the cards they may use. "Visa ingången" opens it as a reader does.
+Readers are only ever given what was last published. Until the entrance is first published, it is listed for nobody, and its address shows "Ingången finns inte", as an address nobody made does. "Publicera" in the entrance's head (on its Innehåll and Inställningar, not in the page editor) publishes the whole draft, its guidance pages with it, and says the entrance's name with "är publicerad. Läsarna ser nu ingången så som den ser ut här." From then on the entrance is listed under "Ingångar" in the search of the header's field and as a card in "Mina verktyg" on Start for everyone who may read it, opens at the view meant for them, and shows each reader only the cards they may use. "Visa ingången" opens it as a reader does.
 
 What you change after that stays in the draft until you publish again; the state says "Ändringar är inte publicerade". The states are "Utkast" (never published), "Publicerad" and "Ändringar är inte publicerade".
 
@@ -164,7 +164,7 @@ The file's format is published as JSON Schema; see the [reference](../reference/
 ## What is not built
 
 - Files and pictures on a page, and an assistant on a page, wait for their questions.
-- An entrance has no assistant of its own, and there is no choice of where an entrance shows: it is always under "Verktyg" › "Ingångar", never on Hem.
+- An entrance has no assistant of its own, and there is no choice of where an entrance shows: it is always under "Ingångar" in the header's search and a card of "Mina verktyg" on Start, never a block of its own there.
 - Tools of Eneo's are not placed yet ([D164](../decisions/D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md), step 3).
 - The assistant does not change an entrance or a page. "Fråga AI" on an entrance is told the entrance, the view open and the cards on it the reader may use, by their names, never the lines you wrote under them; on a guidance page it is told the page's title and not its text.
 - Search does not find an entrance or a guidance page.

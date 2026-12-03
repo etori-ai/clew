@@ -4,7 +4,7 @@ import { neutralPalettes, neutralTheme } from '@astryxdesign/theme-neutral';
 import { THEME_BASE_COLORS, contrastRatio, isThemeHex, type ThemeColors, type ThemeMode } from '@clew/contracts';
 import type { Branding } from './branding';
 
-const { red, green, white, neutral } = neutralPalettes;
+const { red, green, purple, white, neutral } = neutralPalettes;
 
 /**
  * A focused field that has a status shows its focus (WCAG 2.4.7). Astryx 0.7.13 draws a field's focus as an accent
@@ -93,13 +93,17 @@ const clewBaseTheme = defineTheme({
     '--color-border-red': ['#fca5a5', red.dark[40]],
     '--color-background-green': ['#f6fbf8', green.dark[15]],
     '--color-border-green': ['#bfe5cf', green.dark[40]],
-    // The red badge ("i dag", "Påminnelse", "behöver dig"): Neutral's dark error is a salmon as light as its info blue
+    // The red badge ("i dag", "Påminnelse", "att agera på"): Neutral's dark error is a salmon as light as its info blue
     // (relative luminance 0.34 both), so the two differed by hue alone. Step 50 of its dark red with white text, as the
     // light appearance has, is darker than info and warning (0.17 against 0.34 and 0.66), keeps 4.8:1 for the badge's
     // words and at least 3.1:1 as a mark on the dark grounds (D63 item 15, amended 2026-11-07). The light half repeats
     // Neutral's own light error, a hand-picked value outside its palette, since a token is set for both appearances.
     '--color-error': ['#c9303a', red.dark[50]],
     '--color-on-error': white,
+    // The assistant's edge (D167 item 2): its button's border, its mark's and its rows' edge stand on the page's
+    // grounds. Neutral's light purple border is step 85, 1.5:1 on white; step 60 holds the 3:1 the theme file asks of
+    // it (`border-purple` on every ground). The dark half is Neutral's own.
+    '--color-border-purple': [purple.light[60], purple.light[70]],
   },
   // Astryx's own control sizes are drawn for a mouse. Under a finger every size reaches the 44 px of docs/history/handover.md §6 (WCAG 2.5.5).
   // By the pointer, not the width: a narrow window on a computer keeps its compact controls, a tablet does not.
@@ -122,6 +126,8 @@ const clewBaseTheme = defineTheme({
             'segmented-control-item': { base: { minHeight: '44px' } },
             item: { base: { minHeight: '44px' } },
             'collapsible-trigger': { base: { minHeight: '44px' } },
+            // A row of the band's palette with one line of words ("Start", D167 item 3).
+            'command-palette-item': { base: { minHeight: '44px' } },
           },
         },
       },
@@ -146,9 +152,9 @@ const clewBaseTheme = defineTheme({
     markdown: { base: { fontSize: 'inherit' } },
     'markdown-paragraph': { base: { fontSize: 'inherit' } },
     'markdown-list': { base: { fontSize: 'inherit' } },
-    // The area mark (D71, `mark.tsx`): gray, the sixth system hue, on Astryx's own gray tokens, which its Badge has no
-    // variant for; and the house, Clew's own systems, outlined with no hue. New `variant:value` keys are Astryx's
-    // documented way to extend a component's variants from the theme.
+    // New `variant:value` keys are Astryx's documented way to extend a component's variants from the theme. The area
+    // mark (D71 as amended by D167, `mark.tsx`) needs none: a category has no colour, and every mark is Astryx's own
+    // grey `neutral` badge with its icon and its word.
     badge: {
       // A badge as the startsidan prototype draws a chip (D130 item 11): 6 px corners and the heading face in bold.
       base: {
@@ -180,12 +186,6 @@ const clewBaseTheme = defineTheme({
         color: 'var(--color-text-blue)',
         boxShadow: 'inset 0 0 0 1px var(--color-border-blue)',
       },
-      'variant:gray': { backgroundColor: 'var(--color-background-gray)', color: 'var(--color-text-gray)' },
-      'variant:house': {
-        backgroundColor: 'var(--color-background-card)',
-        color: 'var(--color-text-primary)',
-        boxShadow: 'inset 0 0 0 1px var(--color-border-emphasized)',
-      },
     },
     card: {
       // A card rests on the low shadow, as every card of the prototype does (D130 item 3).
@@ -202,24 +202,28 @@ const clewBaseTheme = defineTheme({
       // nearly the page's own colour (1.02:1), so the card has the hue's border as its edge, 2 px as the prototype
       // draws it, and the card's shadow.
       'variant:blue': { boxShadow: 'inset 0 0 0 2px var(--color-border-blue), var(--shadow-low)' },
+      // The assistant is light purple and never filled (D167 item 2): purple words and a thin purple edge on a light
+      // purple ground, with Astryx's sparkles icon. The info role is information again.
       // Hem's question (D130 item 14, `start.tsx`): the field, its mark and its button stand in one pill on the card's
-      // ground with the assistant's blue as its edge and the card's shadow, as the startsidan prototype draws its ask
-      // field. Its focus outline survives forced colours. createAskFieldTheme chooses its colour against the card.
+      // ground with the assistant's purple edge and the card's shadow, as the startsidan prototype draws its ask field.
+      // Its focus outline survives forced colours. createAskFieldTheme chooses its colour against the card.
       'variant:ask': {
         backgroundColor: 'var(--color-background-card)',
         borderRadius: 'var(--radius-full)',
-        boxShadow: 'inset 0 0 0 1px var(--color-border-blue), var(--shadow-low)',
+        boxShadow: 'inset 0 0 0 1px var(--color-border-purple), var(--shadow-low)',
         ':focus-within': { outline: '2px solid var(--focus-outline-color)', outlineOffset: '-3px' },
       },
+      // The assistant's round mark: its light ground, its edge and the sparkles in its icon colour, not a filled disc.
       'variant:ai-mark': {
-        backgroundColor: 'var(--color-info)',
-        color: 'var(--color-on-info)',
+        backgroundColor: 'var(--color-background-purple)',
+        color: 'var(--color-icon-purple)',
         borderRadius: 'var(--radius-full)',
-        boxShadow: 'none',
+        boxShadow: 'inset 0 0 0 1px var(--color-border-purple)',
       },
       // A row in a card that lists what needs the person (D130 item 13, `status-row.tsx`), as the startsidan prototype
       // draws one: the ground's colour, 6 px corners, no shadow, and a 4 px edge at its start in the row's status
-      // colour. The row's badge and words still say the status (1.4.1).
+      // colour. The row's badge and words still say the status (1.4.1). `row-ai` is a row the assistant made (a
+      // filled-in action, `drafted.tsx`), its edge the assistant's purple and its eyebrow the words that say so.
       ...Object.fromEntries(
         (
           [
@@ -228,6 +232,7 @@ const clewBaseTheme = defineTheme({
             ['info', 'var(--color-info)'],
             ['success', 'var(--color-success)'],
             ['neutral', 'var(--color-border-emphasized)'],
+            ['ai', 'var(--color-border-purple)'],
           ] as const
         ).map(([status, edge]) => [
           `variant:row-${status}`,
@@ -249,19 +254,24 @@ const clewBaseTheme = defineTheme({
         color: 'var(--color-text-accent)',
         boxShadow: 'inset 0 0 0 1px var(--color-border-emphasized)',
       },
-      // The assistant's button (D130 item 14): a pill in the assistant's blue, the theme's info colour, with the text
-      // the theme file is held to on it (`on-info` on `info`, 4.5:1). The documented `variant:value` extension.
+      // The assistant's button (D130 item 14, D167 item 2): a pill on the assistant's light purple ground with its purple
+      // words, held to 4.5:1 on that ground by the theme file, and a thin purple border, held to 3:1 on the page's
+      // grounds. A border and not an inset shadow, so the pill keeps its edge under forced colours and a floating
+      // button (`elevation`) keeps its shadow; the button's height is set, so the border takes nothing from its size.
+      // Hover and press are Astryx's own overlay on the ground, under which the words stay above 4.5:1, and the focus
+      // ring is the shared one. The documented `variant:value` extension.
       'variant:ai': {
-        backgroundColor: 'var(--color-info)',
-        color: 'var(--color-on-info)',
+        backgroundColor: 'var(--color-background-purple)',
+        color: 'var(--color-text-purple)',
+        border: 'var(--border-width) solid var(--color-border-purple)',
         borderRadius: 'var(--radius-full)',
       },
       // In the ask pill and in the corner it is the reference's size: 46 px high with 24 px at each side.
       'variant:ai+size:lg': { minHeight: '46px', paddingInline: '24px' },
     },
-    // The current place and the current page in the header are marked with a line under the word, as the reference
-    // draws its tabs, not with a filled pill (D130 item 5). The line is the accent: white on the band, whose theme
-    // sets the accent to the band's text, and the installation's blue in the row under it.
+    // The current page in the row under the band is marked with a line under the word, as the reference draws its tabs,
+    // not with a filled pill (D130 item 5): the installation's accent. The band's own places have a thicker line in
+    // the band's colours (`createHeaderBandTheme`).
     'top-nav-item': {
       selected: {
         backgroundColor: 'transparent',
@@ -361,13 +371,33 @@ export function createClewTheme(branding: Branding): ClewTheme {
   return theme;
 }
 
+/** `ink` moved a little toward `ground`, at most a fifth of the way and only as far as it still reads on it as text (1.4.3). */
+function dimmed(ink: string, ground: string): string {
+  if (!isThemeHex(ink) || !isThemeHex(ground)) return ink;
+  const channel = (hex: string, at: number) => parseInt(hex.trim().slice(at, at + 2), 16);
+  for (const share of [0.2, 0.15, 0.1, 0.05]) {
+    const mixed =
+      '#' +
+      [1, 3, 5]
+        .map(at =>
+          Math.round(channel(ink, at) * (1 - share) + channel(ground, at) * share)
+            .toString(16)
+            .padStart(2, '0'),
+        )
+        .join('');
+    if (contrastRatio(mixed, ground) >= 4.5) return mixed;
+  }
+  return ink;
+}
+
 /**
- * The band of the shared header (D88): the installation's accent as the ground with its on-accent text and icons, or
- * the theme's inverted background when it sets one (D130), the same in both appearances, as the reference draws a dark
- * blue bar on every page. Nested inside the page's theme by
- * `SiteHeader`, so only the bar changes: Astryx's own selected mark and focus ring swap to the on-accent colour, and
+ * The band of the shared header (D88): in the light appearance the installation's accent as the ground with its
+ * on-accent text and icons, or the theme's inverted background when it sets one (D130), as the reference draws a dark
+ * blue bar; in the dark appearance the cards' own dark surface with the page's own words on it, not a slab of the
+ * light band's colour (D167 item 2), and `SiteHeader` draws a line under it there. Nested inside the page's theme by
+ * `SiteHeader`, so only the bar changes: Astryx's own selected mark and focus ring swap to the band's colours, and
  * every token a `TopNav` and its items read is set, so nothing of the page's surface shows through. Without an accent
- * of the installation's own the bar is Neutral's accent, a near-black, with white text.
+ * of the installation's own the light bar is Neutral's accent, a near-black, with white text.
  */
 export function createHeaderBandTheme(branding: Branding): ClewTheme {
   const colors = branding.theme?.colors;
@@ -387,44 +417,78 @@ export function createHeaderBandTheme(branding: Branding): ClewTheme {
   let theme = bands.get(key);
   if (theme) return theme;
   const page = createClewTheme(branding);
-  const tokens: Record<string, string> = {
-    '--color-background-body': band,
-    '--color-background-surface': band,
-    '--color-background-card': band,
-    '--color-background-muted': band,
-    '--color-text-primary': on,
-    '--color-text-secondary': on,
-    '--color-text-accent': on,
-    '--color-icon-primary': on,
-    '--color-icon-secondary': on,
-    '--color-icon-accent': on,
-    '--color-accent': on,
-    '--color-on-accent': band,
+  const light = resolveThemeTokens(page, { mode: 'light' }) as Record<string, string | undefined>;
+  const dark = resolveThemeTokens(page, { mode: 'dark' }) as Record<string, string | undefined>;
+  // The dark band is the page's card with everything on it as the page draws it on a card.
+  const card = dark['--color-background-card'] ?? band;
+  const wash = 'color-mix(in srgb, ' + on + ' 18%, ' + band + ')';
+  const banded: Record<string, readonly [light: string, dark: string | undefined]> = {
+    '--color-background-body': [band, card],
+    '--color-background-surface': [band, card],
+    '--color-background-card': [band, card],
+    '--color-background-muted': [band, card],
+    '--color-text-primary': [on, dark['--color-text-primary']],
+    '--color-text-secondary': [on, dark['--color-text-secondary']],
+    '--color-text-accent': [on, dark['--color-text-accent']],
+    '--color-icon-primary': [on, dark['--color-icon-primary']],
+    '--color-icon-secondary': [on, dark['--color-icon-secondary']],
+    '--color-icon-accent': [on, dark['--color-icon-accent']],
+    '--color-accent': [on, dark['--color-accent']],
+    '--color-on-accent': [band, dark['--color-on-accent']],
     // The selected item's and a secondary button's ground: a lighter wash of the band, white text still above 4.5:1.
-    '--color-accent-muted': 'color-mix(in srgb, ' + on + ' 18%, ' + band + ')',
-    '--color-neutral': 'color-mix(in srgb, ' + on + ' 18%, ' + band + ')',
-    '--color-border': on,
-    '--color-border-emphasized': on,
-    '--focus-outline-color': on,
+    '--color-accent-muted': [wash, dark['--color-accent-muted']],
+    '--color-neutral': [wash, dark['--color-neutral']],
+    '--color-border': [on, dark['--color-border']],
+    '--color-border-emphasized': [on, dark['--color-border-emphasized']],
+    '--focus-outline-color': [on, dark['--focus-outline-color']],
   };
+  const tokens = Object.fromEntries(
+    Object.entries(banded).map(([token, [l, d = l]]) => [token, l === d ? l : [l, d]]),
+  ) as Tokens;
   // What opens from a control on the band (the reminders, the person's settings) is the page's surface, not the band's:
   // an anchored popover with a pointer, a sheet on a touch phone. Astryx draws both inside the theme of their trigger,
   // so every token the band changes is set back on the surface itself to what the page resolves it to, in both
   // appearances and whether or not a theme is saved. Its ground, its text, its close button and its focus ring are
   // then drawn as anywhere else on the page (1.4.3, 2.4.7), and nothing that opens there wraps itself in a theme.
-  const light = resolveThemeTokens(page, { mode: 'light' }) as Record<string, string | undefined>;
-  const dark = resolveThemeTokens(page, { mode: 'dark' }) as Record<string, string | undefined>;
   const asPage = Object.fromEntries(
-    Object.keys(tokens).flatMap(token => {
+    Object.keys(banded).flatMap(token => {
       const [l, d] = [light[token], dark[token]];
       return l && d ? [[token, l === d ? l : `light-dark(${l}, ${d})`]] : [];
     }),
   );
+  // The band's places (D167 item 2): the selected one bold over a 4 px line in the band's words, which in the dark
+  // appearance is the theme's accent text; the others in the normal weight and their words a little toward the ground,
+  // still at 4.5:1 on it. The selected place's name and `aria-current` say it without the line (1.4.1).
+  const quiet = `light-dark(${dimmed(on, band)}, ${dimmed(dark['--color-text-primary'] ?? on, card)})`;
   theme = defineTheme({
     name: `clew-header-band-${colors ? key : 'neutral'}`,
     extends: page,
     tokens,
-    components: { popover: { base: asPage }, 'bottom-sheet': { base: asPage } },
+    components: {
+      popover: { base: asPage },
+      'bottom-sheet': { base: asPage },
+      // The band's one field, "Sök eller fråga" (D167 item 3, the web app's `search.tsx`): Astryx's
+      // `CommandPaletteInput` standing alone, which inside its palette has no edge of its own. On the band it is drawn
+      // as a field on the page's own surface: the page's words, icons and focus ring (`asPage`), the card's ground and
+      // the page's emphasized edge, a pill as the assistant's controls are. The palette it opens is drawn outside the
+      // band and keeps Astryx's own input.
+      'command-palette-input': {
+        base: {
+          ...asPage,
+          backgroundColor: 'var(--color-background-card)',
+          border: 'var(--border-width) solid var(--color-border-emphasized)',
+          borderRadius: 'var(--radius-full)',
+        },
+      },
+      'top-nav-item': {
+        base: { color: quiet, fontWeight: 'var(--font-weight-normal)' },
+        selected: {
+          color: 'var(--color-text-primary)',
+          fontWeight: 'var(--font-weight-bold)',
+          boxShadow: 'inset 0 -4px 0 var(--color-text-accent)',
+        },
+      },
+    },
   });
   bands.set(key, theme);
   return theme;
@@ -452,11 +516,12 @@ export function createAskFieldTheme(branding: Branding): ClewTheme {
   let theme = asks.get(key);
   if (theme) return theme;
   const colors = branding.theme?.colors;
-  const info = colors?.info ?? THEME_BASE_COLORS.info;
+  // The ring is the assistant's purple, the colour its sparkles are drawn in (D167 item 2).
+  const mark = colors?.['icon-purple'] ?? THEME_BASE_COLORS['icon-purple'];
   const card = colors?.['background-card'] ?? THEME_BASE_COLORS['background-card'];
   const accentText = colors?.['text-accent'] ?? THEME_BASE_COLORS['text-accent'];
   // The accent text is validated on the card. Use it where the assistant colour disappears against that ground.
-  const focus = (mode: 0 | 1) => (contrastRatio(info[mode], card[mode]) >= 3 ? info[mode] : accentText[mode]);
+  const focus = (mode: 0 | 1) => (contrastRatio(mark[mode], card[mode]) >= 3 ? mark[mode] : accentText[mode]);
   theme = defineTheme({
     name: `clew-ask-field-${branding.theme?.colors ? key : 'neutral'}`,
     extends: createClewTheme(branding),
@@ -480,6 +545,9 @@ export function createAskFieldTheme(branding: Branding): ClewTheme {
 /** The values a theme's tokens resolve to in one appearance, without React: what `THEME_BASE_COLORS` is held to (D98). */
 export const resolveClewTokens = (branding: Branding, mode: 'light' | 'dark') =>
   resolveThemeTokens(createClewTheme(branding), { mode }) as Record<string, string>;
+/** The same for the header's band, which differs between the appearances (D167 item 2). */
+export const resolveBandTokens = (branding: Branding, mode: 'light' | 'dark') =>
+  resolveThemeTokens(createHeaderBandTheme(branding), { mode }) as Record<string, string>;
 /**
  * The component rules Astryx generates from a theme, as the browser gets them, without React: what a test reads to see
  * that a key in `components` became the rule it was written for, not only that the key is in the object.

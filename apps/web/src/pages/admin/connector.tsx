@@ -34,7 +34,6 @@ import {
   Selector,
   StatusDot,
   Switch,
-  SystemSwatch,
   Tab,
   TabList,
   Table,
@@ -43,7 +42,7 @@ import {
   Timestamp,
   Toolbar,
   VStack,
-  swatchWords,
+  systemOrderWords,
   useMediaQuery,
   useToast,
   proportional,
@@ -407,14 +406,14 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
       section="anslutningar"
       title={c.source}
       thing={{
-        // The system's colour beside its name, its place in the order and its address on the trail's line (artboard 9, D71).
-        icon: <SystemSwatch ordinal={c.ordinal} />,
+        // The system's place in the order and its address on the trail's line (artboard 9, D71); a system has no colour of
+        // its own (D167 item 2).
         place: (
           <>
             <Text type="supporting" color="secondary">
               {/* Whose a source of Clew's own is, is said once, in labels.ts's words ("Egen i …"), not also "Clews egen". */}
               {[
-                c.ordinal === null && c.kind ? null : swatchWords(c.ordinal),
+                c.ordinal === null && c.kind ? null : systemOrderWords(c.ordinal),
                 c.kind ? kindLabel(c.kind, site) : null,
                 c.protocol ? `protokoll ${c.protocol}` : null,
               ]
@@ -834,7 +833,7 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
                     ))}
                   </List>
                 )}
-                {/* Each area with its chip, where the area is governed (artboard 9): the system's colour, the area's icon and word, and "Visa nyckeltalet" (D54) for an area with a figure. */}
+                {/* Each area with its chip, where the area is governed (artboard 9): the area's icon and word, and "Visa nyckeltalet" (D54) for an area with a figure. */}
                 {c.areas.length === 0 ? (
                   <Text type="supporting">Anslutningen har inga områden i sidopanelen.</Text>
                 ) : (
@@ -844,7 +843,7 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
                         key={a.id}
                         label={
                           <HStack>
-                            <AreaChip ordinal={c.ordinal} icon={a.icon} label={a.title} />
+                            <AreaChip icon={a.icon} label={a.title} />
                           </HStack>
                         }
                         description={
@@ -853,7 +852,7 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
                             {a.standing.length ? `\u00a0· Gör själv: ${a.standing.join(', ')}` : ''}
                             {a.figure
                               ? a.figureShown
-                                ? '\u00a0· nyckeltalet är en ruta på Hem'
+                                ? '\u00a0· nyckeltalet är en ruta på Start'
                                 : '\u00a0· nyckeltalet visas inte'
                               : ''}
                           </Text>
@@ -870,8 +869,8 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
                                 run(async () => {
                                   await save({ figures: { [a.id]: on } });
                                   return on
-                                    ? `Nyckeltalet för ${a.title} visas på Hem.`
-                                    : `Nyckeltalet för ${a.title} visas inte längre på Hem.`;
+                                    ? `Nyckeltalet för ${a.title} visas på Start.`
+                                    : `Nyckeltalet för ${a.title} visas inte längre på Start.`;
                                 })
                               }
                             />

@@ -231,7 +231,7 @@ function Plan({
           : access === 'owner'
             ? { label: 'Att göra', href: '/todo' }
             : access === 'person'
-              ? { label: 'Hem', href: '/' }
+              ? { label: 'Start', href: '/' }
               : access === 'manager' || person?.canStart
                 ? { label: 'Personal', href: '/staff' }
                 : null));

@@ -9,8 +9,8 @@ import {
   heading,
   narrow,
   open,
+  openSearch,
   reflowProblems,
-  searchButton,
   test,
 } from './support';
 import { NOW, competenceConversation, conversation, thread } from './data';
@@ -220,9 +220,9 @@ test.describe('the answer on its way', () => {
     const greeting = (await heading(page, 1, GREETING).boundingBox())!;
     const top = (await input.boundingBox())!.y;
     expect(top).toBeGreaterThan(greeting.y);
-    // The quiet page (D112 item 2): Behöver dig says that nothing does, and the day stands beside it.
+    // The quiet page (D112 item 2): Att agera på says that nothing does, and the day stands beside it.
     await expect(
-      page.getByRole('region', { name: 'Behöver dig' }).getByText('Inget behöver dig just nu.'),
+      page.getByRole('region', { name: 'Att agera på' }).getByText('Inget att agera på just nu.'),
     ).toBeVisible();
     await expect(page.getByRole('region', { name: 'I dag' })).toBeVisible();
     await input.fill('attestera');
@@ -236,10 +236,10 @@ test.describe('the answer on its way', () => {
   }) => {
     api.threadsDelay = 1_500;
     await page.goto('/');
-    await expect(page.getByText('Hämtar det som behöver dig …')).toBeAttached();
+    await expect(page.getByText('Hämtar det du har att agera på …')).toBeAttached();
     await expect(page.getByText(/Lugnt läge|Inget brådskar/)).toHaveCount(0);
     await expect(page.locator('#work-fakturor')).toBeVisible();
-    await expect(page.getByText('Hämtar det som behöver dig …')).toHaveCount(0);
+    await expect(page.getByText('Hämtar det du har att agera på …')).toHaveCount(0);
   });
 });
 
@@ -451,7 +451,7 @@ test.describe('a conversation about a thing', () => {
   });
   /** The thing's page asks through the frame's pane (D136 item 9, D138 item 3), which leads to the conversation's page. */
   const asConversation = async (page: Page) => {
-    await page.getByRole('button', { name: 'Fråga AI', exact: true }).click();
+    await page.getByRole('button', { name: 'Fråga om sidan', exact: true }).click();
     // Beside the page from 1180 px, a drawer over it below: the same pane either way.
     await page.getByRole('link', { name: 'Öppna som samtal' }).click();
   };
@@ -553,9 +553,9 @@ test.describe('a conversation about a thing', () => {
     await expect(page).toHaveURL(/\/conversations\/tva-saker\?card=ledighet$/);
     await expect(page.getByRole('complementary', { name: OTHER })).toBeVisible();
     await expect(log.getByText('Visas bredvid samtalet', { exact: true })).toHaveCount(1);
-    // The conversation's own page has its box: no "Fråga AI" by its title.
-    await expect(page.getByRole('main').getByRole('link', { name: 'Fråga AI', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('main').getByRole('button', { name: 'Fråga AI', exact: true })).toHaveCount(0);
+    // The conversation's own page has its box and no subject: no door by its title (D167 item 5).
+    await expect(page.getByRole('main').getByRole('link', { name: /^Fråga (AI|om sidan)$/ })).toHaveCount(0);
+    await expect(page.getByRole('main').getByRole('button', { name: /^Fråga (AI|om sidan)$/ })).toHaveCount(0);
   });
 
   test('the pane has a menu over what the conversation has named, a row where the item was drawn, and a width of its own', async ({
@@ -820,11 +820,14 @@ test.describe('the open conversation as the server has it', () => {
     return { ...turn, thread: { ...turn.thread, title: 'Vem har jour i helgen?' } };
   };
   const second = () => conversation([], 'Hur många semesterdagar har jag?', 'samtal-b');
-  /** Another conversation from the header's search: the person moves on without leaving the page. */
+  /**
+   * Another conversation from the band's field (D167 item 3): the person moves on without leaving the page. The palette
+   * lists it under Samtal, after the assistant's row that would ask the words.
+   */
   async function viaSearch(page: Page, words: string, title: RegExp) {
-    await searchButton(page).click();
-    await page.getByRole('combobox', { name: 'Sök i samtal och ärenden' }).fill(words);
-    await page.getByRole('option', { name: title }).click();
+    const dialog = await openSearch(page);
+    await dialog.getByRole('combobox').fill(words);
+    await dialog.getByRole('group', { name: 'Samtal' }).getByRole('option').filter({ hasText: title }).first().click();
   }
   test('a conversation asked for is the one on the page at once: while it is read its shape is drawn, and a question written meanwhile continues it', async ({
     page,

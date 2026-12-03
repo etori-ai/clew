@@ -62,7 +62,7 @@ const chefOf = (facts: Locator) => facts.getByText('Chef', { exact: true });
 const tabs = (page: Page, name = 'Johan Byström') => page.getByRole('navigation', { name: `Om ${name}` });
 /** The way back at the top of the page's header (board Person: "← Personal"). */
 const wayBack = (page: Page, name: string) => page.getByRole('main').getByRole('link', { name, exact: true });
-const OVERVIEW = ['Behöver dig', 'Utvecklingssamtal', 'Frånvaro', 'Kontakt', 'Kompetenser'];
+const OVERVIEW = ['Att agera på', 'Utvecklingssamtal', 'Frånvaro', 'Kontakt', 'Kompetenser'];
 /** The tabs by their names, in order: Astryx draws a tab's label twice (once for its width), so its text is not its name. */
 async function expectTabs(page: Page, names: Array<string | RegExp>, who?: string) {
   const links = tabs(page, who).getByRole('link');
@@ -86,8 +86,9 @@ test.describe('the person as a page', () => {
     await expect(main.getByText('Lärare 4–6 · Bergsåkers skola', { exact: true })).toBeVisible();
     // The avatar is decoration: the name beside it says who it is.
     await expect(main.locator('.astryx-avatar').first()).toHaveAttribute('aria-hidden', 'true');
-    // The actions: one menu, "Åtgärder", beside "Fråga AI", and no action a button of its own (D126 rule 1 as amended
-    // 2026-11-21); no way to ask the assistant stands among them (D138 item 1: the door is the frame's "Fråga AI").
+    // The actions: one menu, "Åtgärder", beside "Fråga om sidan", and no action a button of its own (D126 rule 1 as
+    // amended 2026-11-21); no way to ask the assistant stands among them (D138 item 1: the door is the frame's "Fråga om
+    // sidan", D167 item 5).
     const actions = main.getByRole('button', { name: 'Åtgärder för Johan Byström', exact: true });
     await expect(actions).toBeVisible();
     await expect(actions).toHaveText('Åtgärder');
@@ -95,7 +96,7 @@ test.describe('the person as a page', () => {
     await expect(main.getByRole('button', { name: 'Registrera frånvaro', exact: true })).toHaveCount(0);
     await expect(main.getByRole('button', { name: /Fler åtgärder/ })).toHaveCount(0);
     await expect(main.getByRole('button', { name: 'Fråga assistenten' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Fråga AI', exact: true })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'Fråga om sidan', exact: true })).toHaveCount(1);
     await actions.click();
     await expect(page.getByRole('menuitem')).toHaveText(['Boka möte', 'Registrera frånvaro', 'Boka samtal']);
     await page.keyboard.press('Escape');
@@ -107,7 +108,7 @@ test.describe('the person as a page', () => {
       'href',
       `/people/johan?section=${PRESENCE_LENS}&from=%2Fstaff`,
     );
-    // Översikt: Behöver dig and each source in short, each with its way to its tab.
+    // Översikt: Att agera på and each source in short, each with its way to its tab.
     expect(await sectionsOf(page)).toEqual(OVERVIEW);
     await expect(region(page, 'Frånvaro').getByRole('link', { name: 'Visa allt om frånvaro' })).toHaveAttribute(
       'href',
@@ -196,7 +197,7 @@ test.describe('the person as a page', () => {
   }) => {
     await new People().route(page);
     await open(page, '/people/johan?section=needs-you&from=%2Fstaff');
-    const rows = page.getByRole('main').getByRole('list', { name: 'Behöver dig' });
+    const rows = page.getByRole('main').getByRole('list', { name: 'Att agera på' });
     await expect(rows.getByRole('listitem')).toHaveCount(2);
     const title = rows.getByRole('link').first();
     await expect(title).toHaveAttribute('href', /^\/items\/[^?]+\?from=%2Fpeople%2Fjohan%3Fsection%3Dneeds-you$/);
@@ -244,10 +245,10 @@ test.describe('the person as a page', () => {
     await open(page, '/people/johan?from=%2Fstaff');
     const main = page.getByRole('main');
     const button = main.getByRole('button', { name: 'Åtgärder för Johan Byström', exact: true });
-    // The menu stands beside "Fråga AI", on the title's line.
+    // The menu stands beside "Fråga om sidan", on the title's line.
     const [menuBox, doorBox] = await Promise.all([
       button.boundingBox(),
-      page.getByRole('button', { name: 'Fråga AI', exact: true }).boundingBox(),
+      page.getByRole('button', { name: 'Fråga om sidan', exact: true }).boundingBox(),
     ]);
     expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(doorBox!.x);
     expect(Math.abs(menuBox!.y - doorBox!.y)).toBeLessThan(menuBox!.height);
@@ -531,7 +532,7 @@ test.describe('the person’s page where the window is narrow', () => {
     await expect(facts).toContainText('Användarnamn');
     const [top, needs] = await Promise.all([
       facts.boundingBox(),
-      page.getByRole('heading', { level: 2, name: 'Behöver dig' }).boundingBox(),
+      page.getByRole('heading', { level: 2, name: 'Att agera på' }).boundingBox(),
     ]);
     expect(top!.y).toBeLessThan(needs!.y);
     await expect(page.getByRole('button', { name: 'Visa detaljer' })).toHaveCount(0);
@@ -541,7 +542,7 @@ test.describe('the person’s page where the window is narrow', () => {
 
 test.describe('the person on a phone', () => {
   test.use({ viewport: phoneSize });
-  test('Åtgärder holds every action, the way to the assistant is the corner’s Fråga AI, and the tabs scroll in their strip', async ({
+  test('Åtgärder holds every action, the way to the assistant is the door Fråga om sidan, and the tabs scroll in their strip', async ({
     page,
     api: _,
   }) => {
@@ -556,7 +557,7 @@ test.describe('the person on a phone', () => {
     await page.keyboard.press('Escape');
     await expect(main.getByRole('button', { name: 'Boka möte', exact: true })).toHaveCount(0);
     await expect(main.getByRole('button', { name: 'Fråga assistenten' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Fråga AI', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Fråga om sidan', exact: true })).toBeVisible();
     await expect(tabs(page).getByRole('link', { name: 'Översikt' })).toBeInViewport();
   });
 });
@@ -640,7 +641,7 @@ test.describe('a long person’s page scrolls as one with its tabs sticking', ()
     await page.setViewportSize({ width: 1440, height: 720 });
     await new People().route(page);
     await open(page, '/people/johan?from=%2Fstaff');
-    const door = page.getByRole('button', { name: 'Fråga AI', exact: true });
+    const door = page.getByRole('button', { name: 'Fråga om sidan', exact: true });
     await door.click();
     const pane = page.getByRole('complementary', { name: 'Fråga AI', exact: true });
     await expect(pane).toBeVisible();
@@ -681,7 +682,7 @@ test.describe('a conversation about a person', () => {
       [CONTACT, 'Kontakt'],
     ] as const) {
       await open(page, `/people/johan?section=${section}&from=%2Fstaff`);
-      await page.getByRole('button', { name: 'Fråga AI', exact: true }).click();
+      await page.getByRole('button', { name: 'Fråga om sidan', exact: true }).click();
       await page
         .getByRole('complementary', { name: 'Fråga AI', exact: true })
         .getByRole('link', { name: 'Öppna som samtal' })

@@ -107,7 +107,7 @@ for (const state of ['queued', 'blocked'] as const)
     // (D126 item 13), and never that it will remind.
     const row = page.getByRole('main').locator('#work-ledighet');
     if (state === 'queued') await expect(row).toContainText('påminnelsen väntar på schemaläggning');
-    else await expect(row).toContainText('Behöver dig\u00a0· påminnelsen stoppad');
+    else await expect(row).toContainText('Att agera på\u00a0· påminnelsen stoppad');
     // The line is not clamped: at this width it takes the lines it needs, and all of it is drawn.
     expect(await workRowLines(row)).toMatchObject([{ cut: false }]);
     await expect(row).not.toContainText('påminner dig');
@@ -136,17 +136,17 @@ test('an empty local view with an unavailable source says it is awaiting evidenc
   await open(page, '/');
   // Hem never says that nothing needs the person while a source has not answered (D8); with nothing to draw it names the
   // source where its work items would be (D116, amended 2026-11-12), by its system's name or, unseen, as a source.
-  const needs = page.getByRole('region', { name: 'Behöver dig' });
+  const needs = page.getByRole('region', { name: 'Att agera på' });
   await expect(needs.getByText('Inväntar källornas besked.')).toBeVisible();
   await expect(needs.getByText('En källa svarar inte.', { exact: true })).toBeVisible();
-  await expect(page.getByText('Inget behöver dig just nu.', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Inget att agera på just nu.', { exact: true })).toHaveCount(0);
   await expectNoAxeViolations(page);
 });
 test('a source not read yet is said over the work, and the pile is never called empty', async ({ page, api }) => {
   api.threads = [];
   api.sources = [{ connector: 'finance', lastSuccess: null, state: 'pending', error: null }];
   await open(page, '/');
-  const needs = page.getByRole('region', { name: 'Behöver dig' });
+  const needs = page.getByRole('region', { name: 'Att agera på' });
   await expect(needs.getByRole('status')).toHaveText('Källorna kontrolleras. Sparade uppgifter visas under tiden.');
   await expect(needs.getByText('Inväntar källornas besked.')).toBeVisible();
   await expectNoAxeViolations(page);

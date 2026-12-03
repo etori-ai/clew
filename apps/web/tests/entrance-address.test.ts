@@ -77,16 +77,16 @@ describe('an entrance has an address, with the view shown in it (D165 item 8, D4
   });
 });
 
-describe('the entrances under Verktyg in the header (D165 item 8 as amended 2026-12-02)', () => {
-  test('each the person may read is a page of the header by its name, kept under Verktyg, in the listing’s order', () => {
+describe('the entrances as places, for "Mina verktyg" and the search (D165 item 8, D167 items 3 and 4)', () => {
+  test('each the person may read is a place by its name and its own line, in the listing’s order', () => {
     expect(
       entrancePages([
         { slug: 'chef', name: 'Chef', line: 'Läget på din enhet.' },
         { slug: 'kommunikation', name: 'Kommunikation' },
       ]),
     ).toEqual([
-      { id: 'entrance:chef', label: 'Chef', href: '/entrances/chef', more: true },
-      { id: 'entrance:kommunikation', label: 'Kommunikation', href: '/entrances/kommunikation', more: true },
+      { id: 'entrance:chef', label: 'Chef', href: '/entrances/chef', line: 'Läget på din enhet.' },
+      { id: 'entrance:kommunikation', label: 'Kommunikation', href: '/entrances/kommunikation' },
     ]);
     expect(entrancePageId('chef')).toBe('entrance:chef');
   });
@@ -122,7 +122,7 @@ describe('"Visa som" is drawn as segments only while every view’s name fits wh
     expect(width(viewsFitQuery(['Medarbetare', 'Kommunikatör', 'Chef'], true))).toBeGreaterThan(390);
   });
 
-  test('six realistic names fit a 1440 px window beside "Fråga AI", and not a 960 px one', () => {
+  test('six realistic names fit a 1440 px window beside "Fråga om sidan", and not a 960 px one', () => {
     const six = ['Chef', 'Ny som chef', 'Rektor', 'Förskolechef', 'Enhetschef i äldreomsorgen', 'Avdelningschef'];
     expect(width(viewsFitQuery(six, false))).toBeLessThanOrEqual(1440);
     expect(width(viewsFitQuery(six, false))).toBeGreaterThan(960);

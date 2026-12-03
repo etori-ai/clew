@@ -80,14 +80,14 @@ export function withViewParam(search: URLSearchParams | string, view: string | n
 const segmentWidth = (name: string) => Math.ceil(name.length * 8.5) + 28;
 /** The track around the segments. */
 const TRACK = 8;
-/** What stands beside the control on the title's line on a wide window: "Fråga AI" and the gap before it. */
-const BESIDE_ON_LINE = 160;
+/** What stands beside the control on the title's line on a wide window: the door "Fråga om sidan" and the gap before it. */
+const BESIDE_ON_LINE = 210;
 /** The page's inset at both sides of the header: 32 px of the shell's column on a wide window, 24 px on a phone. */
 const WIDE_INSET = 64;
 const PHONE_INSET = 48;
 /**
  * The window query under which "Visa som" can be drawn as segments with every label whole (1.4.10: a label is never
- * cut): on a wide window the segments as wide as their labels, on the title's line beside "Fråga AI"; on a phone the
+ * cut): on a wide window the segments as wide as their labels, on the title's line beside "Fråga om sidan"; on a phone the
  * segments share the column's width equally (`layout="fill"`), so the widest label decides. Where it does not hold the
  * page draws a selector instead. A window query, moved by the assistant's pane where it stands beside the page
  * (`useColumnQuery`), since Astryx has no container query and a width measured by hand would rebuild `useMediaQuery`.
@@ -172,18 +172,23 @@ export function guidanceOrigin(
     : null;
 }
 
-/** An entrance among Clew's pages in the header (`ShellNav.pages`), so the one that is open is the one marked. */
+/** An entrance among Clew's places (`usePlaces`), the id "Mina verktyg" and the search key it by. */
 export const entrancePageId = (slug: string) => 'entrance:' + slug;
 /**
- * The entrances the person may read as pages of the header under Verktyg (D165 item 8 as amended by the product owner,
- * 2026-12-02), in the listing's order, each by its name and leading to its page. They are `more`: on a wide window the
- * Verktyg menu holds them, and on a phone the header's "Meny" lists them with the other pages. None for a person with
- * no entrance.
+ * The entrances the person may read as places (D165 item 8; D167 items 3 and 4, which took away the row under the
+ * header and the list of entrances under its "Verktyg"): in the listing's order, each by its name, leading to its page,
+ * with the entrance's own line when it has one. "Mina verktyg" on Start draws them as cards after the person's tools,
+ * and the search lists them under "Ingångar". None for a person with no entrance.
  */
 export function entrancePages(
   entrances: Pick<EntranceListing, 'entrances'>['entrances'],
-): Array<{ id: string; label: string; href: string; more: true }> {
-  return entrances.map(e => ({ id: entrancePageId(e.slug), label: e.name, href: entranceHref(e.slug), more: true }));
+): Array<{ id: string; label: string; href: string; line?: string }> {
+  return entrances.map(e => ({
+    id: entrancePageId(e.slug),
+    label: e.name,
+    href: entranceHref(e.slug),
+    ...(e.line ? { line: e.line } : {}),
+  }));
 }
 
 /** Where a page was opened from, named as its way back: an entrance by its name, as the reader's listing gives it. */

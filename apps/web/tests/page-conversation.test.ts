@@ -270,12 +270,12 @@ describe('a page’s subject goes with the reads the assistant may make, and say
   test('the box asks about what the page names, and nothing is known before the person’s reads are', () => {
     const queue = pageSubject({
       key: 'todo:needs-you',
-      title: 'Att göra · Behöver dig',
+      title: 'Att göra · Att agera på',
       reads: [{ capability: 'people.reports', own: true, label: 'Att göra' }],
       views,
       named: 'ärendena',
     })!;
-    expect(queue.about).toBe('Om Att göra · Behöver dig');
+    expect(queue.about).toBe('Om Att göra · Att agera på');
     expect(queue.placeholder).toBe('Fråga om ärendena');
     expect(queue.chips).toEqual([{ ref: 'capability:people.reports', kind: 'capability', label: 'Att göra' }]);
     expect(pageSubject({ key: 'tools', title: 'Alla verktyg', reads: [], views: undefined })).toBeNull();
@@ -367,12 +367,12 @@ describe('before anything is asked the pane says what it can do here, every line
   test('before the server has answered, or where it says nothing, nothing is said to be filled in', () => {
     const subject = pageSubject({
       key: 'todo:needs-you',
-      title: 'Att göra · Behöver dig',
+      title: 'Att göra · Att agera på',
       reads: [{ capability: 'clew.work', own: true, label: 'Att göra' }],
       views,
       named: 'ärendena',
     })!;
-    // The one read is the page the header names ("Om Att göra · Behöver dig"): a sentence, not a list of one.
+    // The one read is the page the header names ("Om Att göra · Att agera på"): a sentence, not a list of one.
     expect(paneReach(subject)).toEqual({ reads: ['Att göra'], readsPage: true, prepares: [], cannotRead: [] });
     expect(paneReach(subject, [])).toEqual({ reads: ['Att göra'], readsPage: true, prepares: [], cannotRead: [] });
   });

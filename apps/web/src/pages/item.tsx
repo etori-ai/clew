@@ -73,7 +73,7 @@ export function ItemPage({ user, admin }: { user: SessionUser; admin: boolean })
   const back = origin ?? (from ? { label: 'Tillbaka', href: from } : { label: 'Att göra', href: todoHref({}) });
   // The rail marks the place the item was opened from; without one, Att göra.
   const tool = toolOf(from);
-  // An audience entrance is a row under Verktyg, as a tool is (D165 item 8).
+  // An audience entrance is a place of its own, as a tool is (D165 item 8).
   const entrance = entranceOf(from) ?? entrancePageOf(from)?.entrance;
   const current: NavCurrent = from?.startsWith('/staff')
     ? { surface: 'staff' }

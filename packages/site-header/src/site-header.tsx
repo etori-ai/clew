@@ -9,8 +9,6 @@ import { Link } from '@astryxdesign/core/Link';
 import { Text } from '@astryxdesign/core/Text';
 import { HStack, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Icon } from '@astryxdesign/core/Icon';
-import { Badge } from '@astryxdesign/core/Badge';
-import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { DEFAULT_WIDTH_BREAKPOINTS, Theme, ThemeContext, type DefinedTheme } from '@astryxdesign/core/theme';
 import { isDarkHeaderBand, logoPlate } from '@clew/ui/theme';
@@ -39,7 +37,8 @@ function bandLink(href: string, home: URL | undefined) {
 /**
  * Below this Astryx width breakpoint the bar is compact and the places go into a drawer. `md` (768 px), the line every
  * phone decision in the web app follows (D88): the places have a row of their own under the heading, so the heading
- * row no longer has to hold them, and the row wraps when the installation has more places than fit.
+ * row no longer has to hold them, and the row wraps when the installation has more places than fit. Below it the host's
+ * field in the middle of the band (`center`) is not drawn: the host puts its compact form among its end controls.
  */
 export const SITE_HEADER_BREAKPOINT = 'md' as const;
 
@@ -59,19 +58,6 @@ export function useDarkSiteHeader(): boolean {
   return mode === 'dark' || (mode === 'system' && prefersDark);
 }
 
-/**
- * A page of the host's own under the selected place (D130): the web app's tools under Start. `more` keeps a page out of
- * the row on a wide window, where the host offers it another way (`pagesEnd`); a drawer lists every page.
- */
-export type SiteHeaderPage = Readonly<{
-  id: string;
-  label: string;
-  href: string;
-  more?: boolean;
-  /** How much waits on the page (Att göra's count), drawn after the label; `countLabel` says what it counts to a screen reader. */
-  count?: number;
-  countLabel?: string;
-}>;
 /** An installation supplies a logo for light ground and optionally one for dark. A header connector supplies its dark-ground mark (D88). */
 export type SiteHeaderLogo = Readonly<
   { src: string; alt: string } & ({ ground?: 'light'; darkSrc?: string } | { ground: 'dark'; darkSrc?: never })
@@ -89,6 +75,12 @@ export type SiteHeaderProps = Readonly<{
   subheading?: string;
   /** The host's own controls at the end of the bar: the person, the bell, or "Logga in". */
   end?: ReactNode;
+  /**
+   * The host's one control in the middle of the band on a wide window (Astryx `TopNav`'s `centerContent`): the web app's
+   * field "Sök eller fråga" (D167 item 3). It is not drawn below `SITE_HEADER_BREAKPOINT`, where the host gives its
+   * compact form among the controls at the end (`end`).
+   */
+  center?: ReactNode;
   /** The navigation landmark's name for the places. */
   label?: string;
   /**
@@ -96,17 +88,6 @@ export type SiteHeaderProps = Readonly<{
    * Without it the bar keeps the page's surface, as the first build drew it.
    */
   band?: DefinedTheme;
-  /**
-   * The host's own pages under the selected place (D130), drawn in the row under the band in place of the pages the
-   * menu lists for it. Like the host's home, they go through its router (Astryx's `LinkProvider`).
-   */
-  pages?: readonly SiteHeaderPage[];
-  /** The id of the page among `pages` that is the current one. */
-  currentPage?: string | null;
-  /** What the host puts at the end of that row on a wide window: a menu with the pages marked `more`. */
-  pagesEnd?: ReactNode;
-  /** The navigation landmark's name for the host's own pages; the site's name when not given. */
-  pagesLabel?: string;
   /**
    * The width the rows' content is bounded to and centred in, gutters included, so the header stands on the same lines
    * as the page under it (D130). The band and the row under it still paint the whole width.
@@ -126,62 +107,48 @@ function Bounded({ width, children }: { width: number | undefined; children: Rea
   );
 }
 
-/** The band around the heading row and the places: a nested Astryx `Theme` over a `Section`, which paints the theme's ground. */
+/**
+ * The band around the heading row and the places: a nested Astryx `Theme` over a `Section`, which paints the theme's
+ * ground. In the dark appearance the band is the cards' surface (D167 item 2, `createHeaderBandTheme`), so a line under
+ * it parts it from the row and the page below; the light band's own colour does that without one.
+ */
 function Band({ theme, children }: { theme: DefinedTheme | undefined; children: ReactNode }) {
   const mode = use(ThemeContext)?.mode ?? 'system';
+  const dark = useDarkSiteHeader();
   if (!theme) return <>{children}</>;
   return (
     <Theme theme={theme} mode={mode}>
-      <Section variant="section" padding={0}>
+      <Section variant="section" padding={0} {...(dark ? { dividers: ['bottom' as const] } : {})}>
         {children}
       </Section>
     </Theme>
   );
 }
 
-/** A link under the band, and whether it is the host's own (drawn through the host's router). */
-type RowLink = Readonly<{
-  id: string;
-  label: string;
-  href: string;
-  more?: boolean;
-  count?: number;
-  countLabel?: string;
-}>;
-/** A page's count after its label: a badge, and for a screen reader what the number counts ("Att göra 2 behöver dig"). */
-const counted = (link: RowLink) =>
-  link.count ? (
-    <HStack as="span" gap={2} vAlign="center">
-      {link.label}
-      <Badge variant="error" label={String(link.count)} />
-      {link.countLabel ? <VisuallyHidden>{link.countLabel}</VisuallyHidden> : null}
-    </HStack>
-  ) : undefined;
-/** The links under the band: the host's own pages when it gives any, else the current place's pages, the one that is the page marked. */
+/** The selected place and its own pages, the one that is the page marked: the row under the band, where it has any. */
 function linksOf(
   menu: SiteMenu,
   selected: string | null,
   location: string | URL | undefined,
-  pages: readonly SiteHeaderPage[] | undefined,
-  currentPage: string | null,
-): { place: SiteMenuItem | undefined; links: readonly RowLink[]; current: string | null; own: boolean } {
+): { place: SiteMenuItem | undefined; links: readonly SiteMenuItem[]; current: string | null } {
   const place = menu.items.find(item => item.id === selected);
-  // The host's own pages stand under the band on every one of its addresses, whether or not the menu has a place for it.
-  if (pages) return { place, links: pages, current: currentPage, own: true };
   const links = place?.children ?? [];
   const current = place && location && links.length ? selectedItem({ ...menu, items: links }, location) : null;
-  return { place, links, current, own: false };
+  return { place, links, current };
 }
 
 /**
  * The header Clew's web app and the intranet share (D87, D88), as the reference draws it: a band with the logo and the
- * site's name at the start and the host's controls at the end, the places as a row under them, and under the band a
- * row with the current place's own pages, or the host's own pages there when it gives any (D130: the web app's tools
- * under Start). The wide rows use Astryx's `TopNav`; the band is a nested `Theme`. Inside an
- * `AppShell` with mobile navigation the shell turns the bar into its compact phone bar below the breakpoint, so only
- * the heading row is drawn there and the host puts the places in the shell's drawer. Standing alone (the intranet's
- * page, where there is no shell), the header does the same with Astryx's `MobileNav` below the same breakpoint, as the
- * `MobileNavBasicMobileNav` block composes it, with the places and their pages in the drawer.
+ * site's name at the start, the host's one field in the middle (`center`: the web app's "Sök eller fråga", D167 item 3)
+ * and the host's controls at the end, the places as a row under them, and under the band a row with the current place's
+ * own pages where the menu lists any. The host has no row of its own under the band (D167 item 3: the web app's row
+ * "Mina sidor" is gone), so a host whose pages are no place of the menu has a header of one height on all of them. The
+ * wide rows use Astryx's `TopNav`; the band is a nested `Theme`. Inside an `AppShell` with mobile navigation the shell
+ * turns the bar into its compact phone bar below the breakpoint, so only the heading row is drawn there and the host
+ * puts the places in the shell's drawer. Standing alone (the intranet's page, and the web app, whose shell has no
+ * drawer), the header does the same with Astryx's `MobileNav` below the same breakpoint, as the
+ * `MobileNavBasicMobileNav` block composes it, with the places and their pages in the drawer; with no places there is
+ * no drawer and no "Meny".
  */
 export function SiteHeader({
   menu,
@@ -191,15 +158,11 @@ export function SiteHeader({
   logo,
   subheading,
   end,
+  center,
   label = 'Huvudmeny',
   band,
-  pages,
-  currentPage = null,
-  pagesEnd,
-  pagesLabel,
   contentWidth,
 }: SiteHeaderProps) {
-  const ownLabel = pagesLabel ?? menu.site.name;
   const shell = useAppShellMobile();
   const narrow = useCompactSiteHeader();
   const compact = shell.isMobileNavEnabled ? shell.isMobile : narrow;
@@ -233,7 +196,9 @@ export function SiteHeader({
         onError={() => setFailedLogo(logoSrc)}
       />
     ) : undefined;
-  const { place, links, current, own } = linksOf(menu, selected, location, pages, currentPage);
+  const { place, links, current } = linksOf(menu, selected, location);
+  // A drawer holds the menu's places; a menu with none has no drawer and no button for it.
+  const hasPlaces = menu.items.length > 0;
   if (compact) {
     const bar = (
       <Band theme={band}>
@@ -258,7 +223,7 @@ export function SiteHeader({
           {end}
           {shell.isMobileNavEnabled ? (
             shell.hasAutoToggle && <MobileNavToggle label="Meny" />
-          ) : (
+          ) : hasPlaces ? (
             <Button
               label="Meny"
               icon={<Icon icon="menu" color="inherit" />}
@@ -267,11 +232,11 @@ export function SiteHeader({
               aria-expanded={isOpen}
               onClick={() => setIsOpen(true)}
             />
-          )}
+          ) : null}
         </HStack>
       </Band>
     );
-    if (shell.isMobileNavEnabled) return bar;
+    if (shell.isMobileNavEnabled || !hasPlaces) return bar;
     return (
       <>
         {bar}
@@ -287,34 +252,12 @@ export function SiteHeader({
             </StackItem>
           }
         >
-          {/* The host's own pages first, every one of them (the wide row keeps some under a menu), then the places. */}
-          {own && links.length ? (
-            <SideNavSection title={ownLabel}>
-              {links.map(link => (
-                <SideNavItem
-                  key={link.id}
-                  label={link.label}
-                  href={link.href}
-                  isSelected={link.id === current}
-                  endContent={
-                    link.count ? (
-                      <>
-                        <Badge variant="error" label={String(link.count)} />
-                        {link.countLabel ? <VisuallyHidden>{link.countLabel}</VisuallyHidden> : null}
-                      </>
-                    ) : undefined
-                  }
-                />
-              ))}
-            </SideNavSection>
-          ) : null}
-          {menu.items.length > 0 ? (
-            <SideNavSection title={label} isHeaderHidden={!own}>
-              {menu.items.map(item => (
-                <PlaceRow key={item.id} item={item} selected={selected} current={own ? null : current} home={home} />
-              ))}
-            </SideNavSection>
-          ) : null}
+          {/* The menu's places, each with its own pages under it (D88): the header connector's menu and nothing else. */}
+          <SideNavSection title={label} isHeaderHidden>
+            {menu.items.map(item => (
+              <PlaceRow key={item.id} item={item} selected={selected} current={current} home={home} />
+            ))}
+          </SideNavSection>
         </MobileNav>
       </>
     );
@@ -335,11 +278,11 @@ export function SiteHeader({
                 logo={mark}
               />
             }
+            centerContent={center}
             endContent={end}
           />
         </Bounded>
-        {/* A menu with no places has no row for them: the band is the heading row alone, and the host's own pages
-            stand under it (D130: a host with no header connector lists its Start among its own pages). */}
+        {/* A menu with no places has no row for them: the band is the heading row alone. */}
         {menu.items.length > 0 ? (
           <Bounded width={contentWidth}>
             <TopNav
@@ -361,29 +304,24 @@ export function SiteHeader({
           </Bounded>
         ) : null}
       </Band>
-      {(place || own) && links.length ? (
+      {place && links.length ? (
         // The row stands on the surface colour with a line under it, as the reference draws its white strip under the band.
         <Section variant="section" padding={0} dividers={['bottom']}>
           <Bounded width={contentWidth}>
             <TopNav
-              label={own ? ownLabel : place!.label}
+              label={place.label}
               startContent={
                 <HStack gap={0} wrap="wrap" vAlign="center">
-                  {links
-                    .filter(link => !link.more)
-                    .map(link => (
-                      <TopNavItem
-                        key={link.id}
-                        label={link.label}
-                        {...(own ? { href: link.href } : bandLink(link.href, home))}
-                        isSelected={link.id === current}
-                      >
-                        {counted(link)}
-                      </TopNavItem>
-                    ))}
+                  {links.map(link => (
+                    <TopNavItem
+                      key={link.id}
+                      label={link.label}
+                      {...bandLink(link.href, home)}
+                      isSelected={link.id === current}
+                    />
+                  ))}
                 </HStack>
               }
-              endContent={own ? pagesEnd : undefined}
             />
           </Bounded>
         </Section>

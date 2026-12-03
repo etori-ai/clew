@@ -8,6 +8,7 @@ import {
   hiddenFocusStops,
   narrow,
   open,
+  openSettings,
   phone,
   reflowProblems,
   test,
@@ -735,9 +736,10 @@ test.describe('Administration › Ingångar', () => {
     test.slow();
     const mock = editorOnly(api, [COMMUNICATION]);
     await open(page, '/');
-    // The session says they keep an entrance: the row is there, and the shell asked nothing more for it.
+    // The session says they keep an entrance: Administration is in the person menu (D167 item 3), and the shell asked
+    // nothing more for it.
     expect(mock.listReads).toBe(0);
-    await page.getByRole('link', { name: 'Administration' }).first().click();
+    await (await openSettings(page)).getByRole('link', { name: 'Administration', exact: true }).click();
     // `/admin` leads them to the one section that is theirs.
     await expect(page).toHaveURL(LIST);
     await expect(panel(page).getByRole('link')).toHaveText(['Ingångar']);
@@ -795,34 +797,36 @@ test.describe('Administration › Ingångar', () => {
     await expect(page.getByRole('dialog', { name: 'Ny ingång' })).toHaveCount(0);
   });
 
-  test('made an editor, the Administration row comes with the session after the entrances change, without a reload', async ({
+  test('made an editor, Administration comes into the person menu with the session after the entrances change, without a reload', async ({
     page,
     api,
   }) => {
     const mock = editorOnly(api, []);
     await open(page, '/');
-    const row = page.getByRole('link', { name: 'Administration' });
-    await expect(row).toHaveCount(0);
-    // A mark that a reload would wipe, and a watch for the row coming and going while nothing is the person's.
-    await page.evaluate(() => {
-      const w = window as unknown as { stayed: boolean; sawAdmin: boolean };
-      w.stayed = true;
-      w.sawAdmin = false;
-      new MutationObserver(() => {
-        if ([...document.querySelectorAll('a')].some(a => a.textContent?.trim() === 'Administration'))
-          w.sawAdmin = true;
-      }).observe(document.body, { subtree: true, childList: true });
-    });
+    const administration = async () =>
+      (await openSettings(page)).getByRole('link', { name: 'Administration', exact: true });
+    await expect(await administration()).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    // A mark that a reload would wipe.
+    await page.evaluate(() => ((window as unknown as { stayed: boolean }).stayed = true));
     // Someone else's entrance changes: the session is read again, and says nothing new for this person.
     const first = page.waitForResponse(r => r.url().endsWith('/api/auth/session'));
     await api.entrancesChanged();
     await first;
     await page.waitForTimeout(300);
-    expect(await page.evaluate(() => (window as unknown as { sawAdmin: boolean }).sawAdmin)).toBe(false);
-    // Now they are made an editor: the row comes, and the page was never loaded again.
+    await expect(await administration()).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    // Now they are made an editor: Administration comes, and the page was never loaded again.
     mock.keeps = [COMMUNICATION];
+    const second = page.waitForResponse(r => r.url().endsWith('/api/auth/session'));
     await api.entrancesChanged();
-    await expect(row.first()).toBeVisible();
+    await second;
+    await expect(async () => {
+      const link = await administration();
+      const seen = await link.isVisible();
+      if (!seen) await page.keyboard.press('Escape');
+      expect(seen).toBe(true);
+    }).toPass();
     expect(await page.evaluate(() => (window as unknown as { stayed?: boolean }).stayed)).toBe(true);
     expect(mock.listReads).toBe(0);
   });
@@ -851,7 +855,7 @@ test.describe('Administration › Ingångar', () => {
       page.getByRole('heading', { level: 1, name: 'Du saknar behörighet till administrationen' }),
     ).toBeVisible();
     await open(page, '/');
-    await expect(page.getByRole('link', { name: 'Administration' })).toHaveCount(0);
+    await expect((await openSettings(page)).getByRole('link', { name: 'Administration', exact: true })).toHaveCount(0);
   });
 });
 

@@ -18,8 +18,8 @@ Where an entrance stands among Clew's places:
 
 | Place | What it has of entrances |
 |---|---|
-| Hem | Nothing. There is no setting of where an entrance shows (D165 item 8). |
-| The menu under "Verktyg" | The entrances the person may read, under the heading "Ingångar", after the tools and before "Alla verktyg"; on a phone, rows of "Meny". |
+| Start | A card for each entrance the person may read in "Mina verktyg", after the tools, with the entrance's own line ([D167](../decisions/D167-the-design-proposal-is-the-reference-for-clews-look-and-layout.md) item 4). There is no setting of where an entrance shows (D165 item 8). |
+| The band's field "Sök eller fråga" | The entrances the person may read, in the palette's group "Ingångar" after the tools, listed before anything is typed and found by name (D167 item 3, which took away the row under the header and the list under its "Verktyg"). |
 | `/entrances/<name>` | The entrance, a board as Start is ([interface spaces](../reference/interface-spaces.md)). |
 | `/entrances/<name>/<page>` | One of its guidance pages. |
 | Administration › Ingångar | The entrances the person keeps, their drafts, the page that places things of connected systems and the editor of a guidance page. |

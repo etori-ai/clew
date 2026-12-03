@@ -13,7 +13,6 @@ import {
   PhoneIcon,
   UsersIcon,
 } from '@heroicons/react/24/outline';
-import { hueOf, hueWord, ordinalWord } from '../system-hues';
 
 /**
  * Clew's icons (D40, D41): a connector names one for its row in the menu or for its area, Clew draws it. Astryx's
@@ -35,30 +34,22 @@ export const clewIcon = {
 } as const satisfies Record<MenuIcon, unknown>;
 
 /**
- * The area mark's chip (D71): the colour says the system, the icon the area, and the word is always there, so the
- * colour never stands alone (1.4.1). Above a card's title, in a view's header, in a figure's corner. A system with no
- * ordinal is Clew's own and gets the outlined house mark.
+ * The area mark's chip (D71 as amended by D167): Astryx's grey badge with the area's icon and its word. A category has
+ * no colour, so every system's chip and Clew's own look the same and the word says which. Above a card's title, in a
+ * view's header, in a figure's corner.
  */
-export function AreaChip({ ordinal, icon, label }: { ordinal: number | null; icon?: MenuIcon; label: string }) {
-  return (
-    <Badge
-      variant={hueOf(ordinal) ?? 'house'}
-      icon={icon ? <Icon icon={clewIcon[icon]} size="sm" /> : undefined}
-      label={label}
-    />
-  );
+export function AreaChip({ icon, label }: { icon?: MenuIcon; label: string }) {
+  return <Badge variant="neutral" icon={icon ? <Icon icon={clewIcon[icon]} size="sm" /> : undefined} label={label} />;
 }
 /**
- * The area mark on its own (D71), at the start of a pane's header beside a conversation: the colour says the system and
- * the icon the area, as on the chip, and the source line next to it says both in words, so the mark is decoration and
- * hidden from assistive technology (1.4.1 holds through the line). An area without an icon draws none.
+ * The area mark on its own (D71), at the start of a pane's header beside a conversation: the grey badge with the area's
+ * icon, as on the chip. The source line next to it says the area and the system in words, so the mark is decoration and
+ * hidden from assistive technology. An area without an icon draws none.
  */
-export function AreaMark({ ordinal, icon }: { ordinal: number | null; icon?: MenuIcon | undefined }) {
-  return icon ? (
-    <Badge variant={hueOf(ordinal) ?? 'house'} icon={<Icon icon={clewIcon[icon]} size="sm" />} label="" aria-hidden />
-  ) : null;
+export function AreaMark({ icon }: { icon?: MenuIcon | undefined }) {
+  return icon ? <Badge variant="neutral" icon={<Icon icon={clewIcon[icon]} size="sm" />} label="" aria-hidden /> : null;
 }
-/** The area mark in a row (D71): the area's icon in secondary at the start of the meta line, always followed by the word. No hue in a row, so a list stays calm. */
+/** The area mark in a row (D71): the area's icon in secondary at the start of the meta line, always followed by the word. */
 export function AreaGlyph({ icon }: { icon?: MenuIcon }) {
   return icon ? <Icon icon={clewIcon[icon]} color="secondary" size="sm" /> : null;
 }
@@ -73,19 +64,4 @@ export function AreaLine({ icon, children }: { icon?: MenuIcon; children: ReactN
       <Text type="supporting">{children}</Text>
     </HStack>
   );
-}
-/** Where a system stands in the order and what colour that gives it, in words: "2:a anslutna systemet · färg lila", or "Clews egen". */
-export const swatchWords = (ordinal: number | null) => {
-  const hue = hueOf(ordinal);
-  return hue && ordinal ? `${ordinalWord(ordinal)} anslutna systemet · färg ${hueWord[hue]}` : 'Clews egen';
-};
-/**
- * The system's colour on its own (artboard 9): Astryx's colour-only Badge (a Badge with no label keeps its geometry),
- * the house's white with its outline. Its accessible name says the colour and the ordinal, since the administration is
- * where a person learns which colour is which system.
- */
-export function SystemSwatch({ ordinal }: { ordinal: number | null }) {
-  const hue = hueOf(ordinal);
-  const name = hue && ordinal ? `Färg ${hueWord[hue]}, ${ordinalWord(ordinal)} anslutna systemet` : 'Vit, Clews egen';
-  return <Badge variant={hue ?? 'house'} label="" role="img" aria-label={name} />;
 }

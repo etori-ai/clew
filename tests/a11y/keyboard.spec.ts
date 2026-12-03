@@ -9,6 +9,7 @@ import {
   focused,
   hiddenFocusStops,
   open,
+  palette,
   snoozeFirst,
   test,
 } from './support';
@@ -46,7 +47,7 @@ async function openInteNu(page: Page) {
  */
 async function openSnoozeRows(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.getByRole('table', { name: 'Behöver dig' }).getByRole('link').first().focus();
+  await page.getByRole('table', { name: 'Att agera på' }).getByRole('link').first().focus();
   await page.keyboard.press('Enter');
   await expect(
     readingPane(page).getByRole('heading', { level: 2, name: 'Attestera 3 fakturor, 48 200 kr' }),
@@ -62,7 +63,7 @@ test.describe('2.4.7 focus visible', () => {
     api.appearance = {
       ...api.appearance,
       revision: 1,
-      theme: { name: null, colors: { info: ['#ffffff', '#1b1b1b'], 'on-info': ['#000000', '#ffffff'] } },
+      theme: { name: null, colors: { 'icon-purple': ['#ffffff', '#1b1b1b'] } },
     };
     await open(page, '/');
     const field = page.getByRole('textbox', { name: 'Fråga assistenten' });
@@ -244,7 +245,7 @@ test.describe('2.4.3 focus order', () => {
     await undo.focus();
     await page.keyboard.press('Enter');
     // The item is back in its pile.
-    await expect(page.getByRole('table', { name: 'Behöver dig' }).locator('#work-fakturor')).toBeVisible();
+    await expect(page.getByRole('table', { name: 'Att agera på' }).locator('#work-fakturor')).toBeVisible();
   });
 
   test('a name on a tool’s page leads to its own page, and Back hands the focus back to the name (D126 rule 1)', async ({
@@ -273,6 +274,39 @@ test.describe('2.4.3 focus order', () => {
     await page.keyboard.press('Escape');
     await expect(answer(page)).toBeHidden();
     await expect(input).toBeFocused();
+  });
+});
+
+/**
+ * Ctrl+K or ⌘K (D167 item 3): outside a conversation it opens the band's palette "Sök eller fråga", where it used to take
+ * the focus to Start's line; on a conversation's page it keeps starting a new conversation (the conversation's own keys).
+ * The palette itself is `search.spec.ts`'s.
+ */
+test.describe('2.1.1 the shortcut', () => {
+  test('on Start it opens the palette, not Start’s line, and Esc gives the focus back where it was', async ({
+    page,
+    api: _,
+  }) => {
+    await open(page, '/');
+    const line = page.getByRole('textbox', { name: 'Fråga assistenten' });
+    const row = page.locator('#work-fakturor').getByRole('link');
+    await row.focus();
+    await page.keyboard.press('ControlOrMeta+k');
+    const dialog = palette(page);
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('combobox')).toBeFocused();
+    await expect(line).not.toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(row).toBeFocused();
+  });
+
+  test('on a conversation’s page it starts a new conversation and opens no palette', async ({ page, api: _ }) => {
+    await open(page, '/conversations/fraga');
+    await expect(page.getByRole('heading', { level: 1, name: 'Vem är på plats i dag?' })).toBeVisible();
+    await page.keyboard.press('ControlOrMeta+k');
+    await expect(page).toHaveURL('/');
+    await expect(palette(page)).toHaveCount(0);
   });
 });
 

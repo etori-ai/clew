@@ -226,7 +226,7 @@ test.describe('the plan for others who read it', () => {
     await open(page, `/boarding/${ANNA}`);
     await expect(heading(page, 'Introduktion för Anna Lindqvist')).toBeVisible();
     const main = page.getByRole('main');
-    await expect(main.getByRole('link', { name: 'Hem', exact: true })).toHaveAttribute('href', '/');
+    await expect(main.getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
     await expect(main.getByRole('checkbox')).toHaveCount(2);
     await expect(item(page, 'Logga in och byt lösenord')).toBeVisible();
     // Another's item is read, its state said by its dot's name; nothing of the manager's is offered.

@@ -8,9 +8,10 @@ import {
   focused,
   narrow,
   open,
-  openTools,
-  pagesNav,
+  openSearch,
+  palette,
   phone,
+  trail,
   reflowProblems,
   tabTo,
   test,
@@ -134,7 +135,7 @@ test.describe('an audience entrance', () => {
     await expectNoAxeViolations(page);
   });
 
-  test('keyboard: one stop for the views, then Fråga AI, then the figures and the cards in their order; an arrow chooses the other view, which is said, kept in the address and on a reload', async ({
+  test('keyboard: one stop for the views, then Fråga om sidan, then the figures and the cards in their order; an arrow chooses the other view, which is said, kept in the address and on a reload', async ({
     page,
     api,
   }) => {
@@ -148,7 +149,7 @@ test.describe('an audience entrance', () => {
       stops.push((await focused(page)).text);
     }
     expect(stops).toEqual([
-      'Fråga AI',
+      'Fråga om sidan',
       'Sjukfrånvaro 6,2 %, Bevaka',
       'Öppna tillbud 2',
       'Telefonbok',
@@ -410,24 +411,31 @@ test.describe('an audience entrance', () => {
     await expect(main(page).getByRole('region', { name: 'Fråga om ditt uppdrag' })).toBeVisible();
   });
 
-  test('from the menu to the entrance: Verktyg lists it under Ingångar, its page opens, and a view opened from it keeps it named as where the person is', async ({
+  test('from the palette to the entrance: it is listed under Ingångar, its page opens with its trail from Start, and a view opened from it names it as the way back (D167 item 3)', async ({
     page,
     api,
   }) => {
     given(api);
     await open(page, '/');
-    const menu = await openTools(page);
-    await menu.getByRole('group', { name: 'Ingångar' }).getByRole('menuitem', { name: 'Chef' }).click();
+    await openSearch(page);
+    await palette(page)
+      .getByRole('group', { name: 'Ingångar', exact: true })
+      .getByRole('option', { name: /^Chef/ })
+      .click();
     await expect(page).toHaveURL(MANAGERS_PATH);
     await expect(page.getByRole('heading', { level: 1, name: 'Chef', exact: true })).toBeVisible();
-    const button = pagesNav(page).getByRole('button', { name: 'Chef', exact: true });
-    await expect(button).toBeVisible();
-    // A view's page opened from the entrance stands on it, as one opened from a tool stands on the tool.
+    await expect(trail(page).getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
+    await expect(trail(page)).toContainText('Chef');
+    // A view's page opened from the entrance names it as its way back, as one opened from a tool names the tool.
     const telefonbok = card(page, 'link', 'Telefonbok');
     await telefonbok.focus();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('heading', { level: 1, name: 'Telefonbok' })).toBeVisible();
-    await expect(button).toBeVisible();
+    // At the view it was opened from.
+    await expect(main(page).getByRole('link', { name: 'Chef', exact: true })).toHaveAttribute(
+      'href',
+      `${MANAGERS_PATH}?view=chef`,
+    );
     await expectNoAxeViolations(page);
   });
 
@@ -482,14 +490,14 @@ test.describe('an audience entrance', () => {
     await expectNoAxeViolations(page);
   });
 
-  test('Fråga AI asks about the entrance with the entrance and the view shown standing open: the request names them and nothing the page shows', async ({
+  test('Fråga om sidan asks about the entrance with the entrance and the view shown standing open: the request names them and nothing the page shows', async ({
     page,
     api,
   }) => {
     given(api);
     await open(page, `${MANAGERS_PATH}?view=${NEW_MANAGER_VIEW}`);
     await expect(sectionHeadings(page)).toHaveText(['Din första tid']);
-    await page.getByRole('button', { name: 'Fråga AI', exact: true }).click();
+    await page.getByRole('button', { name: 'Fråga om sidan', exact: true }).click();
     const pane = page.getByRole('complementary', { name: 'Fråga AI', exact: true });
     const box = pane.getByRole('textbox', { name: 'Skriv din fråga om chef' });
     await expect(box).toBeFocused();

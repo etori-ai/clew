@@ -209,7 +209,7 @@ function useAboutNames(threads: readonly Thread[]): { nameOf: (thread: Thread) =
 
 /**
  * Att göra (D126 rule 2, board Att göra, the `table-inbox` template): a queue that indexes a reading pane. The title
- * with how much needs the person and waits on others; the piles (Behöver dig, Väntar på andra, Klart) as tabs that are
+ * with how much needs the person and waits on others; the piles (Att agera på, Väntar på andra, Klart) as tabs that are
  * links, so the address names the pile; a filter field and the system in the title's row narrow the rows. The filter's words stay off the address. Astryx's
  * `Table`: the item's name is the row's link, in semibold while it is due now, with whom it is about under it; the
  * system as a token; when it is due as a badge, or for Klart when it was done. Choosing a row shows the work item in the
@@ -510,7 +510,7 @@ export function TodoPage({ user, admin = false }: { user: SessionUser; admin?: b
       });
 
   const empty: Record<TodoTab, string> = {
-    'needs-you': 'Inget behöver dig just nu.',
+    'needs-you': 'Inget att agera på just nu.',
     waiting: 'Inget väntar. Det som väntar på andra, eller som du lagt åt sidan, kommer tillbaka av sig självt.',
     done: 'Inget är klart ännu.',
   };
@@ -644,10 +644,10 @@ export function TodoPage({ user, admin = false }: { user: SessionUser; admin?: b
     !countsKnown || beside ? null : (
       <FigureRow>
         <KeyFigure
-          label="Behöver dig"
+          label="Att agera på"
           value={String(count('needs-you'))}
           href={href({ tab: 'needs-you', item: null })}
-          name={`Behöver dig: ${itemCount(count('needs-you'))}`}
+          name={`Att agera på: ${itemCount(count('needs-you'))}`}
         />
         <KeyFigure
           label="Försenade"

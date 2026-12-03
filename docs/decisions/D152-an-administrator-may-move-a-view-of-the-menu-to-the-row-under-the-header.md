@@ -1,6 +1,6 @@
 # D152 · An administrator may move a view of the menu to the row under the header
 
-**Status:** provisional (Oliver Borgström, 2026-11-30; built with unit tests and the menu's browser scenarios; tried by nobody outside the repository and not read with a screen reader; accepted when an installation has placed a real source's page in the row and people have used it) · **Date:** 2026-11-30 · **Area:** ui
+**Status:** provisional (Oliver Borgström, 2026-11-30; built with unit tests and the menu's browser scenarios; tried by nobody outside the repository and not read with a screen reader; accepted when an installation has placed a real source's page in the row and people have used it); amended by [D167](D167-the-design-proposal-is-the-reference-for-clews-look-and-layout.md) (2026-12-03, provisional: a view moved to the row stands in "Mina verktyg" on Start once the row goes) · **Date:** 2026-11-30 · **Area:** ui
 
 **Decision.** A view an administrator has chosen as a tool ([D40](D40-views-can-be-tools-in-the-menu-and-an-administrator-chooses-which.md))
 stands in one of two places: under "Verktyg" at the end of the row "Mina sidor", as before, or as a page of that row,

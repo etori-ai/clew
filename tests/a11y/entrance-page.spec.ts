@@ -7,8 +7,8 @@ import {
   expectNoAxeViolations,
   narrow,
   open,
-  openTools,
-  pagesNav,
+  openSearch,
+  palette,
   reflowProblems,
   tabTo,
   test,
@@ -117,13 +117,19 @@ test.describe('a guidance page', () => {
     await expectNoAxeViolations(page);
   });
 
-  test('the menu under Verktyg marks the entrance while one of its pages is open', async ({ page, api }) => {
+  test('one of its pages says where it stands by its way back to the entrance, nothing in the header marks a place, and the palette lists the entrance under Ingångar (D167 item 3)', async ({
+    page,
+    api,
+  }) => {
     given(api);
     await open(page, PAGE_PATH);
     await expect(title(page)).toBeVisible();
-    await expect(pagesNav(page).getByRole('button', { name: 'Chef', exact: true })).toBeVisible();
-    const menu = await openTools(page);
-    await expect(menu.getByRole('group', { name: 'Ingångar' }).getByRole('menuitem', { name: 'Chef' })).toBeVisible();
+    await expect(main(page).getByRole('link', { name: 'Chef', exact: true })).toHaveAttribute('href', MANAGERS_PATH);
+    await expect(page.getByRole('banner').locator('[aria-current="page"]')).toHaveCount(0);
+    await openSearch(page);
+    await expect(
+      palette(page).getByRole('group', { name: 'Ingångar', exact: true }).getByRole('option', { name: /^Chef/ }),
+    ).toBeVisible();
   });
 
   test('a link of the menu takes the reader to the part and gives its heading the focus; the part in view is marked', async ({
@@ -415,8 +421,8 @@ test.describe('a guidance page', () => {
     await card.focus();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('heading', { level: 1, name: 'Telefonbok' })).toBeVisible();
-    // The entrance stays marked under Verktyg.
-    await expect(pagesNav(page).getByRole('button', { name: 'Chef', exact: true })).toBeVisible();
+    // The way back says where the view was opened from; nothing in the header marks a place (D167 item 3).
+    await expect(page.getByRole('banner').locator('[aria-current="page"]')).toHaveCount(0);
     const back = main(page).getByRole('link', { name: PAGE_TITLE });
     await expect(back).toHaveAttribute('href', PAGE_PATH);
     await back.click();

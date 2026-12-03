@@ -424,7 +424,7 @@ export function threadUsecases(deps: ThreadDeps) {
   /**
    * The person says that the next step, which is someone else's and is taken outside Clew, is taken (D139): "Jag har
    * bett min chef". Only on an open card whose source offers it (`handOn`), that waits on nobody yet and has nothing
-   * decided or on its way. The card then waits on whom the source named, so it leaves Behöver dig for Väntar på andra
+   * decided or on its way. The card then waits on whom the source named, so it leaves Att agera på for Väntar på andra
    * with "Påminn mig" as its one time action (D49); nothing is sent to the source and nobody is told. The person's own
    * statement: reached by its route alone, never a tool and never a capability, so the assistant cannot make it.
    */

@@ -20,18 +20,29 @@ import {
   Timestamp,
   VStack,
 } from '@clew/ui';
+import { stockholmDate } from '@clew/contracts';
 import { threadsQuery } from '../../queries';
 import { errorMessage } from '../../query-policy';
-import { activeReminders } from '../../stream';
+import { activeReminders, groupThreads } from '../../stream';
 import { cardOverPage } from '../../panel-address';
+import { needsYouOf } from '../../work-items';
+import { COUNT_LABEL } from './places';
 
-/** The active reminders and what is said about them: the session's cache, as the start page has it (no read state). */
+/**
+ * The active reminders, how much waits for the person in Att göra, and what the bell is named by: the session's cache,
+ * as the start page has it (no read state). The bell carries one number (D167 item 3), Att göra's: what stands under
+ * Att agera på, the count the row under the header carried. A reminder that is due is one of those (`activeReminders` is
+ * drawn from the same piles), so the one number holds every reminder and never adds a second number beside it.
+ */
 function useReminders() {
   const threadsQ = useQuery(threadsQuery);
-  const reminders = activeReminders(threadsQ.data?.threads ?? [], new Date().toISOString());
-  const label = threadsQ.data ? `Påminnelser: ${reminders.length}` : 'Påminnelser';
+  const threads = threadsQ.data?.threads ?? [];
+  const now = new Date().toISOString();
+  const reminders = activeReminders(threads, now);
+  const waiting = needsYouOf(groupThreads(threads, now, stockholmDate(now))).length;
+  const label = threadsQ.data ? `Påminnelser, ${waiting} ${COUNT_LABEL}` : 'Påminnelser';
   const name = threadsQ.isError ? `${label} – kunde inte uppdateras` : label;
-  return { threadsQ, reminders, name };
+  return { threadsQ, reminders, waiting, name };
 }
 
 /**
@@ -47,7 +58,7 @@ function RemindersPopover({
 }) {
   const [open, setOpen] = useState(false);
   const location = useLocation();
-  const { threadsQ, reminders, name } = useReminders();
+  const { threadsQ, reminders, waiting, name } = useReminders();
   useEffect(() => {
     setOpen(false);
   }, [location.key]);
@@ -123,21 +134,24 @@ function RemindersPopover({
             ))}
           <Divider />
           <HStack padding={3}>
+            {/* What the bell's number counts, said where it leads. */}
             <Link href="/todo" hasUnderline>
-              Öppna Att göra
+              {waiting ? `${waiting} ${COUNT_LABEL} i Att göra` : 'Öppna Att göra'}
             </Link>
           </HStack>
         </VStack>
       }
-      trigger={press => trigger(reminders.length, name, press)}
+      trigger={press => trigger(waiting, name, press)}
     />
   );
 }
 
 /**
- * The bell on the shared header's band (D88): how many are due as a badge beside it (D130). The button is named by
- * what it is and how many are due ("Påminnelser: 2"); with a count the badge is its only visible text, and the name
- * holds that number (2.5.3), so the visible label is empty and Astryx's `Button` names it by `label`.
+ * The bell on the shared header's band (D88): how much waits for the person in Att göra as a badge beside it (D167 item
+ * 3, the count the row under the header carried), Astryx's button with a trailing badge (`ButtonWithEndSlot`). The
+ * button is named by what it is and what the number counts ("Påminnelser, 4 att agera på"); with a count the badge is its
+ * only visible text, and the name holds that number (2.5.3), so the visible label is empty and Astryx's `Button` names
+ * it by `label`. What it opens lists the reminders that are due and leads to Att göra with the same number.
  */
 export function ReminderBell() {
   return (

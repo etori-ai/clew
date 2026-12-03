@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 import { NEXT_WEEK, assistantStatus } from './data';
 import { appraisals } from './protocol-preview-data';
-import { FAILED, SITE, desktop, expect, expectNoAxeViolations, open, test } from './support';
+import { FAILED, SITE, desktop, expect, expectNoAxeViolations, open, test, trail } from './support';
 
 /*
  * The notices a page draws when something it asked for was refused or is not there (WA-M5): the sign-in page's
@@ -161,13 +161,13 @@ test.describe('a notice says what happened where it happened', () => {
     await expectNoAxeViolations(page);
   });
 
-  test('an address Clew has no page for draws Hem, whole, under its own heading', async ({ page, api: _ }) => {
+  test('an address Clew has no page for draws Start, whole, under its own heading', async ({ page, api: _ }) => {
     await open(page, '/finns-inte/alls');
     await expect(page).toHaveURL('/finns-inte/alls');
     await expect(main(page).getByRole('heading', { level: 1 })).toHaveCount(1);
-    await expect(
-      page.getByRole('navigation', { name: 'Mina sidor', exact: true }).getByRole('link', { name: 'Start' }),
-    ).toHaveAttribute('aria-current', 'page');
+    // Start, named so in the browser's tab, and with no trail, as Start alone has none (D167 item 3).
+    await expect(page).toHaveTitle(`Start · ${SITE}`);
+    await expect(trail(page)).toHaveCount(0);
     await expectNoAxeViolations(page);
   });
 });

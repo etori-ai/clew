@@ -103,7 +103,7 @@ export { Markdown } from '@astryxdesign/core/Markdown';
 // A guidance page's Markdown rule as one transform of the parsed text (D165), so Astryx still draws every part itself.
 export { createMarkdownPlugin } from '@astryxdesign/core/Markdown/plugins';
 export { Typeahead, TypeaheadItem, createStaticSource } from '@astryxdesign/core/Typeahead';
-export { CommandPalette, CommandPaletteInput } from '@astryxdesign/core/CommandPalette';
+export { CommandPalette, CommandPaletteInput, useCommandPaletteContext } from '@astryxdesign/core/CommandPalette';
 export type { SearchSource, SearchableItem } from '@astryxdesign/core/Typeahead';
 export { Overlay } from '@astryxdesign/core/Overlay';
 export { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
@@ -237,8 +237,8 @@ export {
 export { signInHref, signInTarget } from './sign-in-address';
 export { tabTitle } from './tab-title';
 // The area mark (D71): the system's hue in registration order, the area's icon, the word always beside them.
-export { AreaChip, AreaGlyph, AreaLine, AreaMark, SystemSwatch, clewIcon, swatchWords } from './components/mark';
-export { hueOf, hueWord, ordinalWord, systemHues, type SystemHue } from './system-hues';
+export { AreaChip, AreaGlyph, AreaLine, AreaMark, clewIcon } from './components/mark';
+export { ordinalWord, systemOrderWords } from './system-order';
 export { WeekAgenda, type AgendaItem } from './week-agenda';
 export { EventCalendar, type CalendarView } from './calendar';
 // The calendar family (D32): the page's grid, the embedded day and list, the date picker, and the one item mapping.
@@ -260,6 +260,7 @@ export {
 } from './components/editor-workspace';
 export { BoardSection, BoardSections, CardGrid } from './components/board-section';
 export { KeyFigure } from './components/key-figure';
+export { ToolCard } from './components/tool-card';
 export { StatusRow, type RowStatus } from './components/status-row';
 export { UntrustedMarkdown } from './components/untrusted-markdown';
 export {

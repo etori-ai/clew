@@ -16,6 +16,8 @@ import {
 } from '@clew/contracts/tools';
 import type { ToolPage, ToolRunStarted } from '@clew/contracts/tools-api';
 import {
+  BreadcrumbItem,
+  Breadcrumbs,
   Button,
   EmptyState,
   Heading,
@@ -129,10 +131,11 @@ const busy = (run: RunState) => run.phase === 'starting' || run.phase === 'runni
 
 /**
  * A tool of a connected system as its own page (D164, D166; canvas boards 1 to 5 and 20), at `/tools/<connector>/<ref>`
- * (`toolPagePath`), with `from` the page it was opened from as its way back (an entrance, a guidance page), whose row
- * under Verktyg the rail marks. The page is drawn from the tool's declaration alone, with no code for any one tool.
- * A tool the person may not run and one that does not exist are the same page, "Verktyget finns inte", and are never
- * told apart (D23). The assistant reads nothing on it (D166 item 6): "Fråga AI" starts a new question.
+ * (`toolPagePath`), with `from` the page it was opened from as its way back (an entrance, a guidance page); opened
+ * from nowhere, it opens with its trail from Start (D167 item 3). The page is drawn from the tool's declaration alone,
+ * with no code for any one tool. A tool the person may not run and one that does not exist are the same page,
+ * "Verktyget finns inte", and are never told apart (D23). The assistant reads nothing on it (D166 item 6), so it has no
+ * door: a new question is asked from the header's field.
  */
 export function SourceToolPage({ user, admin = false }: { user: SessionUser; admin?: boolean }) {
   const short = useMediaQuery(shortQuery);
@@ -155,7 +158,7 @@ export function SourceToolPage({ user, admin = false }: { user: SessionUser; adm
       entranceOrigin(from, entrances) ??
       guidanceOrigin(from, guidance) ?? { label: 'Tillbaka', href: from })
     : null;
-  // A tool is a row under Verktyg as an entrance is (D165 item 8): the entrance it was opened from is marked.
+  // A tool opened from an entrance belongs to it (D165 item 8), which the page says to the shell.
   const entrance = entranceOf(from) ?? guided?.entrance ?? null;
   const nav = useNav({
     current: entrance ? { surface: 'verktyg', view: null, entrance } : { surface: 'verktyg', view: null },
@@ -600,10 +603,20 @@ function ToolRun({
     <PageFrame
       ask={{ none: 'tool' }}
       back={back}
+      // The source stands after the way back. Opened from nowhere, the page opens with its trail from Start first, as
+      // every work page does (D167 item 3), and the source after it.
       trail={
-        <Text type="supporting" color="secondary">
-          {source}
-        </Text>
+        <>
+          {!back && (
+            <Breadcrumbs label="Du är här" variant="supporting" separator="›">
+              <BreadcrumbItem href="/">Start</BreadcrumbItem>
+              <BreadcrumbItem isCurrent>{declaration.name}</BreadcrumbItem>
+            </Breadcrumbs>
+          )}
+          <Text type="supporting" color="secondary">
+            {source}
+          </Text>
+        </>
       }
       title={declaration.name}
       titleId={TITLE_ID}

@@ -7,7 +7,7 @@ import { publishedDay } from './news';
 
 /**
  * The work item Hem lifts as its callout: of what needs the person, in Att göra's order, the first that asks for a read
- * receipt, so with several the most urgent one is lifted and the rest stay rows under "Behöver dig".
+ * receipt, so with several the most urgent one is lifted and the rest stay rows under "Att agera på".
  */
 export const focusOf = (needsYou: readonly Thread[]): Thread | undefined => needsYou.find(t => !!receiptAction(t));
 
@@ -20,7 +20,7 @@ export function FocusNews({ thread, href }: { thread: Thread; href: string }) {
     thread.receipt?.headline ?? executionStatus(thread.execution) ?? `${thread.trigger.source}${DOT}läskvitto krävs`;
   return (
     <VStack gap={2} as="section" aria-labelledby="fokusnyhet">
-      {/* The reference's focus news (D130 item 13): a wide card in the assistant's pale blue, a line in small capitals
+      {/* The reference's focus news (D130 item 13): a wide card in the pale blue of information, a line in small capitals
           saying what it is and when it was published, the headline large, and its buttons. Clew's news carries no
           picture and no lead, so the card holds none. */}
       <Card variant="blue" padding={8}>

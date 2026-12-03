@@ -10,7 +10,7 @@ export const hasValue = (area: Area): boolean => !!area.figure && !area.figure.u
 
 /**
  * Which figures Läget shows on Hem and in what order (the product owner, 2026-11-14: eight tiles in two rows of uneven
- * shapes were too many): only those with a value, worst status first ("Behöver dig", then "Bevaka", then the calm ones),
+ * shapes were too many): only those with a value, worst status first ("Att agera på", then "Bevaka", then the calm ones),
  * in the areas' own order within a status, at most `max`. `total` counts every figure the unit's page lists, the calm,
  * the empty and the silent ones too, so Hem can say how many there are in all.
  */

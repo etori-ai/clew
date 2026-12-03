@@ -60,9 +60,11 @@ test.describe('the work item as a page', () => {
     const title = page.getByRole('heading', { level: 1, name: INVOICES });
     await expect(title).toBeFocused();
     await expect(page).toHaveTitle(`${INVOICES} · ${SITE}`);
-    // The rail says where the page belongs: Att göra.
-    const rail = page.getByRole('navigation', { name: 'Mina sidor', exact: true });
-    await expect(rail.getByRole('link', { name: /^Att göra/ })).toHaveAttribute('aria-current', 'page');
+    // Its way back says where the page belongs, Att göra, now that no row under the header marks it (D167 item 3).
+    await expect(page.getByRole('main').getByRole('link', { name: 'Att göra', exact: true })).toHaveAttribute(
+      'href',
+      '/todo?item=fakturor',
+    );
     // One outline: the title, then the main column's sections and the rail's, each one level under it.
     const levels = await outline(page);
     expect(levels.filter(l => l === 1)).toHaveLength(1);
@@ -108,12 +110,13 @@ test.describe('the work item as a page', () => {
     ).toBeVisible();
     await page.keyboard.press('Escape');
     await expectNoAxeViolations(page);
-    // From the title the keyboard reaches "Fråga AI" at the end of the title's line (D138, amended 2026-11-20) and then
-    // the decision: the buttons stand directly under the title, and the item's own row has no button to ask.
+    // From the title the keyboard reaches "Fråga om sidan" at the end of the title's line (D138, amended 2026-11-20;
+    // D167 item 5) and then the decision: the buttons stand directly under the title, and the item's own row has no
+    // button to ask.
     await expect(page.getByRole('main').getByRole('button', { name: 'Fråga assistenten' })).toHaveCount(0);
     await title.focus();
     await page.keyboard.press('Tab');
-    await expect(page.getByRole('button', { name: 'Fråga AI' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Fråga om sidan', exact: true })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(page.getByRole('button', { name: 'Attestera 2 valda' })).toBeFocused();
     // The trail leads back to the pane it was opened from.
@@ -152,7 +155,7 @@ test.describe('the work item as a page', () => {
     await expect(page).toHaveURL(`/items/${proposal.id}?from=%2F`);
     await expect(page.getByRole('heading', { level: 1, name: proposal.title })).toBeVisible();
     await expect(page.getByRole('main').getByRole('heading', { level: 1 }).getByRole('link')).toHaveCount(0);
-    await expect(page.getByRole('main').getByRole('link', { name: 'Hem', exact: true })).toHaveAttribute('href', '/');
+    await expect(page.getByRole('main').getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
     await expectNoAxeViolations(page);
   });
 
@@ -244,13 +247,13 @@ test.describe('the work item as a page', () => {
     const card = api.threads.find(t => t.id === 'ledighet')!;
     card.deadline = null;
     card.remindedAt = NOW;
-    // The row: in its Status column what the state concerns, the reminder; under Behöver dig the state's word is the
+    // The row: in its Status column what the state concerns, the reminder; under Att agera på the state's word is the
     // tab's, said by the dot's name. Under the title, whom it is about by the directory's name, never the source row's
     // label ("Ansökan"), and the reason with it.
     await open(page, '/todo');
     const row = page.getByRole('main').locator('#work-ledighet');
     await expect(row).toContainText('påminnelse');
-    await expect(row.getByRole('img', { name: 'Behöver dig, påminnelse' })).toBeVisible();
+    await expect(row.getByRole('img', { name: 'Att agera på, påminnelse' })).toBeVisible();
     await expect(row).toContainText('Johan Byström · Ansökan väntar på beslut');
     await expect(row).not.toContainText(/Ansökan ·|· Ansökan$/);
     // The page: a plain to-do, so no notice, and no badge that says the word beside the title.

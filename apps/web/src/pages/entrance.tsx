@@ -99,15 +99,15 @@ const NO_ARRIVED: readonly EntranceArrived[] = [];
  * reader is not drawn (D165 item 2).
  *
  * An entrance the reader may not read, one not published and an address nobody made are the same page, "Ingången finns
- * inte", as a work item or a tool the reader may not see is (D23): it never tells that an entrance exists. "Fråga AI" at
- * the end of the title's line opens the assistant's pane about the entrance (D141), as on every page, and every question
+ * inte", as a work item or a tool the reader may not see is (D23): it never tells that an entrance exists. The door "Fråga om
+ * sidan" at the end of the title's line opens the assistant's pane about the entrance (D141), as on every page, and every question
  * asked there goes with the entrance and the view shown as what stands open (D136 item 1), which the server reads for
  * the reader to tell the assistant what is on the page.
  */
 export function EntrancePage({ user, admin = false }: { user: SessionUser; admin?: boolean }) {
   const short = useMediaQuery(shortQuery);
   const { slug = '' } = useParams<{ slug: string }>();
-  // The entrance is a row under Verktyg (D165 item 8 as amended 2026-12-02), marked while its page is open.
+  // The entrance is a place of its own (D165 item 8): its page says so to the shell, and opens with its trail from Start.
   const nav = useNav({
     current: { surface: 'verktyg', view: null, entrance: slug },
     admin,

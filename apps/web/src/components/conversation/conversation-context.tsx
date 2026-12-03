@@ -127,7 +127,7 @@ export interface ConversationState {
   stop(): void;
   performActions(actions: ClewAction[]): Promise<void>;
   cancelActions(): void;
-  /** "Lägg under Behöver dig" under a cited answer (D26): the sources become a card under Behöver dig; nothing is executed. */
+  /** "Lägg under Att agera på" under a cited answer (D26): the sources become a card under Att agera på; nothing is executed. */
   makeCard(messageId: string): Promise<void>;
   openConversation(threadId: string): Promise<void>;
   /**
