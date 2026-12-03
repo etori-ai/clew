@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import type { DocumentBundle } from '@clew/contracts';
-import { isToolDocuments, type ToolAnswer, type ToolResult } from '@clew/contracts/tools';
+import { isToolDocuments, type ToolAnswer, type ToolProgress, type ToolResult } from '@clew/contracts/tools';
 import {
   ArrowDownTrayIcon,
   Button,
   DocumentSurface,
   HStack,
   Icon,
+  ProgressBar,
   Selector,
   StackItem,
   Text,
@@ -19,7 +20,14 @@ import { ApiError } from '../../api';
 import { toolDocumentQuery } from '../../queries';
 import { errorMessage } from '../../query-policy';
 import { saveFile } from '../../save-file';
-import { documentFileName, markdownHeadingStart, valueOutput, valueView } from '../../tool-run';
+import {
+  documentFileName,
+  markdownHeadingStart,
+  progressCount,
+  progressLine,
+  valueOutput,
+  valueView,
+} from '../../tool-run';
 import { DeclaredView } from '../views/view';
 
 /** The tool whose result is drawn: its connector, its key in the source, the system's name, and the run. */
@@ -159,6 +167,29 @@ function ToolDocuments({ bundle, tool }: { bundle: DocumentBundle; tool: ToolOfR
           document={document}
         />
       )}
+    </VStack>
+  );
+}
+
+/**
+ * How far a running run has come (D166, amended 2026-12-03), as the source says it: Astryx's `ProgressBar`, the one
+ * documented progress indicator for a task whose amount of work is known, determinate at `done` of `of`, named by the
+ * tool that runs, its value said in words and never as a percentage the page would invent (`progressCount`); and one
+ * line of plain text under it, the step's name as the source's author wrote it, with the count. The name is another
+ * system's text: a string child, never Markdown or HTML, and it wraps within the panel however long its words are.
+ */
+export function RunProgress({ name, progress }: { name: string; progress: ToolProgress }) {
+  const count = progressCount(progress);
+  return (
+    <VStack gap={2}>
+      <ProgressBar
+        label={`${name} körs`}
+        isLabelHidden
+        value={progress.done}
+        max={progress.of}
+        formatValueLabel={() => count}
+      />
+      <Text type="supporting">{progressLine(progress)}</Text>
     </VStack>
   );
 }

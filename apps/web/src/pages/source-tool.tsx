@@ -10,6 +10,7 @@ import {
   toolValueProblems,
   type ToolDeclaration,
   type ToolFailureCode,
+  type ToolProgress,
   type ToolResult,
   type ToolValues,
 } from '@clew/contracts/tools';
@@ -44,8 +45,15 @@ import {
   failureWords,
   filesLine,
   firstProblem,
+  isNewStep,
   keptDrafts,
   needsFile,
+  progressOf,
+  progressSaid,
+  saying,
+  PROGRESS_SAID_MS,
+  type Saying,
+  type SayingEvent,
   problemsWords,
   refusalPlaces,
   savedLine,
@@ -57,7 +65,7 @@ import { useNav } from '../components/shell/nav';
 import { PageFrame, type WayBackTarget } from '../components/shell/page-frame';
 import { ContentSkeleton } from '../components/shell/loading';
 import { ToolForm, focusToolField } from '../components/tools/tool-form';
-import { ToolResultBody } from '../components/tools/tool-result';
+import { RunProgress, ToolResultBody } from '../components/tools/tool-result';
 import { NEVER } from '../components/views/panel';
 
 /** The heading a page arrived at from a link sends the focus to. */
@@ -108,7 +116,7 @@ type Retry = { kind: 'start' | 'read'; again: () => void };
 type RunState =
   | { phase: 'idle' }
   | { phase: 'starting' }
-  | { phase: 'running'; run: string }
+  | { phase: 'running'; run: string; progress?: ToolProgress | undefined }
   | { phase: 'reading'; run: string }
   | { phase: 'done'; run: string; result: ToolResult }
   | { phase: 'failed'; code: ToolFailureCode }
@@ -215,7 +223,9 @@ export function SourceToolPage({ user, admin = false }: { user: SessionUser; adm
  *   under the title and draws the new form, keeping what the person filled in where a field is the same.
  * - A run that does not end within the start is asked about every `TOOL_POLL_MS`, said once while it runs, until
  *   `TOOL_RUN_LIMIT_MS` on a timer of its own; then the page says that the tool did not answer. Each request is bounded
- *   (`REQUEST_MS`). A failed run says why by its code.
+ *   (`REQUEST_MS`). A failed run says why by its code. Where the source says how far a run has come (D166, amended
+ *   2026-12-03), the notice holds a progress indicator and one line (`RunProgress`), and a new step is said politely, at
+ *   most once every five seconds; nothing of it is kept.
  * - The result's heading takes the focus when it arrives, if the focus is still on "Kör" or nowhere; otherwise the
  *   result's arrival is said and the focus stays where the person put it.
  * - A run that is not kept is released (D166 item 9): a text or a value once drawn; a document when "Kör" or "Börja om"
@@ -340,6 +350,7 @@ function ToolRun({
         if (controller.signal.aborted) return;
         if (state.state === 'done') return void readResult(running);
         if (state.state === 'failed') return void ended(running, state.code);
+        progressed(running, progressOf(state));
       } catch (error) {
         if (controller.signal.aborted) return;
         // A run the source no longer knows is not coming back; anything else is asked again until the limit.
@@ -355,6 +366,37 @@ function ToolRun({
     };
   }, [running]);
 
+  // How far the run has come, as last drawn, and the saying of its new steps: politely, at most once every
+  // `PROGRESS_SAID_MS`, the latest change winning (`saying`), never a question that changed nothing or a step backwards.
+  const shown = useRef<ToolProgress | null>(null);
+  const said = useRef<Saying>({ quiet: false, waiting: null });
+  const quiet = useRef<number | undefined>(undefined);
+  const say = (event: SayingEvent) => {
+    const next = saying(said.current, event);
+    said.current = next.state;
+    if (!next.say) return;
+    announce(next.say);
+    window.clearTimeout(quiet.current);
+    quiet.current = window.setTimeout(() => say({ kind: 'quiet-over' }), PROGRESS_SAID_MS);
+  };
+  /** Nothing of a run's progress is said once it no longer runs, or once the page is gone. */
+  const hush = () => {
+    window.clearTimeout(quiet.current);
+    quiet.current = undefined;
+    said.current = { quiet: false, waiting: null };
+  };
+  useEffect(() => {
+    if (run.phase !== 'running') hush();
+  }, [run.phase]);
+  useEffect(() => hush, []);
+  /** A question about the run answered `running`: drawn as it says, and a new step said. */
+  const progressed = (ref: string, progress: ToolProgress | undefined) => {
+    if (!alive.current) return;
+    setRun(current => (current.phase === 'running' && current.run === ref ? { ...current, progress } : current));
+    const previous = shown.current;
+    shown.current = progress ?? null;
+    if (progress && isNewStep(previous, progress)) say({ kind: 'change', text: progressSaid(progress) });
+  };
   /** A run has ended without a result: released, and the page says why, aloud too. */
   const ended = (ref: string, code: ToolFailureCode) => {
     release(ref);
@@ -397,8 +439,11 @@ function ToolRun({
     if (answer.state === 'done') setRun({ phase: 'done', run: answer.run, result: answer.result });
     else if (answer.state === 'failed') ended(answer.run, answer.code);
     else {
-      setRun({ phase: 'running', run: answer.run });
-      // Said once, while the run is going; the questions after it say nothing.
+      // The run's start is said once; how far it has come is drawn, and only a new step after it is said.
+      const progress = progressOf(answer);
+      shown.current = progress ?? null;
+      hush();
+      setRun({ phase: 'running', run: answer.run, progress });
       announce(`Verktyget körs i ${source}.`);
     }
   };
@@ -634,6 +679,12 @@ function ResultArea({
       body = <StatusNotice kind="sending" title={`Skickar till ${tool.source} …`} />;
       break;
     case 'running':
+      body = (
+        <StatusNotice kind="waiting" title={`Verktyget körs i ${tool.source}`}>
+          {run.progress && <RunProgress name={declaration.name} progress={run.progress} />}
+        </StatusNotice>
+      );
+      break;
     case 'reading':
       body = <StatusNotice kind="waiting" title={`Verktyget körs i ${tool.source}`} />;
       break;

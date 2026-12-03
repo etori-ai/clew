@@ -8,6 +8,13 @@ import {
   firstProblem,
   documentFileName,
   entryErrorWords,
+  isNewStep,
+  progressCount,
+  progressLine,
+  progressOf,
+  progressSaid,
+  saying,
+  type Saying,
   filesLine,
   keptDrafts,
   markdownHeadingStart,
@@ -331,5 +338,66 @@ describe('the name a document is saved under', () => {
     const name = documentFileName(long, PDF);
     expect(Array.from(name.slice(0, -4))).toHaveLength(120);
     expect(name.endsWith('.pdf')).toBe(true);
+  });
+});
+
+describe('how far a running run has come (D166, amended 2026-12-03)', () => {
+  test('is read from an answer only within the profile’s bounds, its name as plain text held to 120 code points', () => {
+    expect(progressOf({ state: 'running' })).toBeUndefined();
+    expect(progressOf({ progress: { done: 1, of: 3, label: '  Läser texten ' } })).toEqual({
+      done: 1,
+      of: 3,
+      label: 'Läser texten',
+    });
+    expect(progressOf({ progress: { done: 0, of: 3, label: '' } })).toEqual({ done: 0, of: 3 });
+    for (const progress of [
+      { done: 4, of: 3 },
+      { done: -1, of: 3 },
+      { done: 0, of: 0 },
+      { done: 0, of: 51 },
+      { done: 1.5, of: 3 },
+      { done: '1', of: 3 },
+    ])
+      expect(progressOf({ progress })).toBeUndefined();
+    expect(Array.from(progressOf({ progress: { done: 0, of: 1, label: '🙂'.repeat(200) } })!.label!)).toHaveLength(120);
+  });
+  test('is said in words a person reads, never as a percentage', () => {
+    expect(progressCount({ done: 0, of: 3 })).toBe('Väntar på att starta');
+    expect(progressCount({ done: 0, of: 3, label: 'Läser texten' })).toBe('Steg 1 av 3');
+    expect(progressCount({ done: 1, of: 3 })).toBe('Steg 2 av 3');
+    expect(progressCount({ done: 3, of: 3 })).toBe('3 av 3 steg klara');
+    expect(progressLine({ done: 1, of: 3, label: 'Sammanfattar' })).toBe('Sammanfattar\u00a0· Steg 2 av 3');
+    expect(progressLine({ done: 0, of: 3 })).toBe('Väntar på att starta');
+    expect(progressSaid({ done: 1, of: 3, label: 'Sammanfattar' })).toBe('Steg 2 av 3: Sammanfattar.');
+    expect(progressSaid({ done: 2, of: 3 })).toBe('Steg 3 av 3.');
+  });
+  test('a new step is more done, or a new name with as many done; never the first, a step back or a count alone', () => {
+    const waiting = { done: 0, of: 3 };
+    expect(isNewStep(null, waiting)).toBe(false);
+    expect(isNewStep(waiting, waiting)).toBe(false);
+    expect(isNewStep(waiting, { done: 0, of: 3, label: 'Läser' })).toBe(true);
+    expect(isNewStep({ done: 0, of: 3, label: 'Läser' }, { done: 0, of: 3, label: 'Läser' })).toBe(false);
+    expect(isNewStep({ done: 0, of: 3, label: 'Läser' }, { done: 1, of: 3, label: 'Läser' })).toBe(true);
+    expect(isNewStep({ done: 2, of: 3, label: 'Skriver' }, { done: 1, of: 3, label: 'Sammanfattar' })).toBe(false);
+    expect(isNewStep({ done: 1, of: 3 }, { done: 1, of: 4 })).toBe(false);
+    expect(isNewStep({ done: 1, of: 3, label: 'A' }, { done: 1, of: 3 })).toBe(false);
+  });
+  test('a new step is said at once, then not again for a while: the latest change waits and wins', () => {
+    let state: Saying = { quiet: false, waiting: null };
+    const step = (event: Parameters<typeof saying>[1]) => {
+      const next = saying(state, event);
+      state = next.state;
+      return next.say;
+    };
+    expect(step({ kind: 'change', text: 'Steg 1 av 3: A.' })).toBe('Steg 1 av 3: A.');
+    expect(step({ kind: 'change', text: 'Steg 2 av 3: B.' })).toBeNull();
+    expect(step({ kind: 'change', text: 'Steg 3 av 3: C.' })).toBeNull();
+    // The quiet time is over: the latest is said, and the quiet time starts again.
+    expect(step({ kind: 'quiet-over' })).toBe('Steg 3 av 3: C.');
+    expect(state).toEqual({ quiet: true, waiting: null });
+    // Over again with nothing waiting: the next change is said at once.
+    expect(step({ kind: 'quiet-over' })).toBeNull();
+    expect(state).toEqual({ quiet: false, waiting: null });
+    expect(step({ kind: 'change', text: 'Steg 3 av 3.' })).toBe('Steg 3 av 3.');
   });
 });

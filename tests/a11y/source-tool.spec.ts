@@ -90,6 +90,12 @@ async function runSummary(page: Page) {
     .check();
   await run(page).click();
 }
+/**
+ * The page's clock held still from here on (after `page.clock.install` and the page's first load): a fake clock that is
+ * installed keeps ticking with real time, so a slow step of the test (axe) would let questions about a run through
+ * unasked for. Held, time moves only by `runFor`.
+ */
+const holdClock = (page: Page) => page.clock.pauseAt(new Date(Date.parse(NOW) + 60_000));
 /** What was said aloud from the `from`-th announcement on. */
 const saidSince = async (page: Page, from: number) => (await announcements(page)).slice(from);
 
@@ -410,6 +416,8 @@ test.describe("a tool's page: a queued run", () => {
     ).toBeVisible();
     await runSummary(page);
     await expect(panel(page).getByText(`Verktyget körs i ${SOURCE}`)).toBeVisible();
+    // A source that says nothing of how far it has come: the notice as it always was, no indicator.
+    await expect(panel(page).getByRole('progressbar')).toHaveCount(0);
     await expect(result(page)).toBeFocused({ timeout: 15_000 });
     await expect(panel(page).getByRole('heading', { name: 'Sammanfattning' })).toBeVisible();
     expect(tools.states.length).toBe(4);
@@ -510,6 +518,134 @@ test.describe("a tool's page: a queued run", () => {
     await expect(panel(page).getByText('Verktyget svarade inte')).toBeVisible();
     await expect(panel(page).getByText(`${SOURCE} gav inget svar inom 10 minuter.`, { exact: false })).toBeVisible();
     await expect.poll(() => tools.released).toEqual(['run-1']);
+  });
+});
+
+test.describe("a tool's page: how far a run has come", () => {
+  test.use({ viewport: desktop });
+  const STEPS = [
+    { done: 0, of: 3 },
+    { done: 0, of: 3 },
+    { done: 0, of: 3, label: 'Läser texten' },
+    { done: 0, of: 3, label: 'Läser texten' },
+    { done: 0, of: 3, label: 'Läser texten' },
+    { done: 1, of: 3, label: 'Sammanfattar' },
+    { done: 1, of: 3, label: 'Sammanfattar' },
+    { done: 1, of: 3, label: 'Sammanfattar' },
+    { done: 2, of: 3, label: 'Skriver punkterna' },
+    { done: 2, of: 3, label: 'Skriver punkterna' },
+  ];
+  const bar = (page: Page) => panel(page).getByRole('progressbar', { name: 'Sammanfatta en text körs' });
+  /**
+   * Moves the page's held time on a tenth of a second at a time until the run has been asked about `n` times: an
+   * answer is drawn in real time while the clock is held, so time is never moved past a question still being answered.
+   */
+  const askedUntil = async (page: Page, tools: ToolMock, n: number) => {
+    for (let i = 0; i < 60 && tools.states.length < n; i++) await page.clock.runFor(100);
+    expect(tools.states.length).toBe(n);
+  };
+  /** The page's own words of steps, in the order said. */
+  const stepsSaid = async (page: Page) => (await announcements(page)).filter(s => /^Steg \d/.test(s));
+
+  test('waiting, three named steps, then the result: each drawn as the source says it and each new step said once', async ({
+    page,
+    api,
+  }) => {
+    const tools = given(api);
+    tools.progress = STEPS;
+    tools.runningFor = STEPS.length - 1;
+    await page.clock.install({ time: new Date(NOW) });
+    await open(page, SUMMARY_PATH);
+    await holdClock(page);
+    await runSummary(page);
+    // The start: the run is said once, and it waits to start.
+    await expect(bar(page)).toHaveAttribute('aria-valuenow', '0');
+    await expect(bar(page)).toHaveAttribute('aria-valuemax', '3');
+    await expect(bar(page)).toHaveAttribute('aria-valuetext', 'Väntar på att starta');
+    await expect(panel(page).getByText('Väntar på att starta', { exact: true })).toBeVisible();
+    // What is said is put in the live region a moment later, on the page's own (held) time.
+    await page.clock.runFor(100);
+    await expect.poll(() => announcements(page)).toContain(`Verktyget körs i ${SOURCE}.`);
+    /** Moves the page's time on by one question, and waits for its answer to be drawn. */
+    const question = async (n: number, line: string, value: number) => {
+      await askedUntil(page, tools, n);
+      await expect(panel(page).getByText(line, { exact: true })).toBeVisible();
+      await expect(bar(page)).toHaveAttribute('aria-valuenow', String(value));
+    };
+    await question(1, 'Väntar på att starta', 0);
+    await question(2, 'Läser texten\u00a0· Steg 1 av 3', 0);
+    await expect(bar(page)).toHaveAttribute('aria-valuetext', 'Steg 1 av 3');
+    await question(3, 'Läser texten\u00a0· Steg 1 av 3', 0);
+    await question(4, 'Läser texten\u00a0· Steg 1 av 3', 0);
+    await question(5, 'Sammanfattar\u00a0· Steg 2 av 3', 1);
+    await question(6, 'Sammanfattar\u00a0· Steg 2 av 3', 1);
+    await question(7, 'Sammanfattar\u00a0· Steg 2 av 3', 1);
+    await question(8, 'Skriver punkterna\u00a0· Steg 3 av 3', 2);
+    await question(9, 'Skriver punkterna\u00a0· Steg 3 av 3', 2);
+    // One announcement per new step, none for a question that changed nothing, and the start's once.
+    expect(await stepsSaid(page)).toEqual([
+      'Steg 1 av 3: Läser texten.',
+      'Steg 2 av 3: Sammanfattar.',
+      'Steg 3 av 3: Skriver punkterna.',
+    ]);
+    expect((await announcements(page)).filter(s => s.startsWith('Verktyget körs i'))).toHaveLength(1);
+    // Done: the result takes the focus from Kör, as it always has, and the indicator is gone.
+    await askedUntil(page, tools, 10);
+    await expect(result(page)).toBeFocused();
+    await expect(panel(page).getByRole('progressbar')).toHaveCount(0);
+    expect(await stepsSaid(page)).toHaveLength(3);
+  });
+
+  test('steps closer together than five seconds: the latest is said once the quiet time is over, never a step back', async ({
+    page,
+    api,
+  }) => {
+    const tools = given(api);
+    tools.progress = [
+      { done: 0, of: 3 },
+      { done: 0, of: 3, label: 'Läser texten' },
+      { done: 1, of: 3, label: 'Sammanfattar' },
+      { done: 2, of: 3, label: 'Skriver punkterna' },
+      { done: 1, of: 4, label: 'Sammanfattar igen' },
+      { done: 1, of: 4, label: 'Sammanfattar igen' },
+      { done: 1, of: 4, label: 'Sammanfattar igen' },
+    ];
+    tools.runningFor = 6;
+    await page.clock.install({ time: new Date(NOW) });
+    await open(page, SUMMARY_PATH);
+    await holdClock(page);
+    await runSummary(page);
+    await expect(bar(page)).toBeVisible();
+    // Each answer drawn before time moves on; the fourth went back a step and changed the count: drawn, not said.
+    for (const [n, line] of [
+      [1, 'Läser texten\u00a0· Steg 1 av 3'],
+      [2, 'Sammanfattar\u00a0· Steg 2 av 3'],
+      [3, 'Skriver punkterna\u00a0· Steg 3 av 3'],
+      [4, 'Sammanfattar igen\u00a0· Steg 2 av 4'],
+    ] as const) {
+      await askedUntil(page, tools, n);
+      await expect(panel(page).getByText(line, { exact: true })).toBeVisible();
+    }
+    await expect(bar(page)).toHaveAttribute('aria-valuemax', '4');
+    await page.clock.runFor(6000);
+    // Said: the first step at once; of the two in its quiet time only the latest, "Skriver punkterna"; nothing after.
+    expect(await stepsSaid(page)).toEqual(['Steg 1 av 3: Läser texten.', 'Steg 3 av 3: Skriver punkterna.']);
+  });
+
+  test("a step's name is another system's text, drawn as plain text, never as HTML or Markdown; axe with the indicator", async ({
+    page,
+    api,
+  }) => {
+    const tools = given(api);
+    const hostile = '<b>fet</b> **fet** [länk](javascript:alert(1)) <img src=x onerror=alert(1)>';
+    tools.progress = [{ done: 0, of: 2, label: hostile }];
+    tools.runningFor = 50;
+    await open(page, SUMMARY_PATH);
+    await runSummary(page);
+    const notice = panel(page).getByRole('region', { name: 'Resultat' });
+    await expect(notice.getByText(`${hostile}\u00a0· Steg 1 av 2`, { exact: true })).toBeVisible();
+    await expect(notice.locator('b, strong, a, img')).toHaveCount(0);
+    await expectNoAxeViolations(page);
   });
 });
 
@@ -722,6 +858,22 @@ test.describe("a tool's page at 320 px", () => {
     await fillMailing(page);
     await run(page).click();
     await expect(result(page)).toBeFocused();
+    expect(await reflowProblems(page)).toEqual([]);
+    await expectNoAxeViolations(page);
+  });
+
+  test('reflows with a run’s progress in the section under the form, however long the name of its step', async ({
+    page,
+    api,
+  }) => {
+    const tools = given(api);
+    tools.progress = [{ done: 1, of: 50, label: `Hämtar${'adresserförområdet'.repeat(6)}` }];
+    tools.runningFor = 50;
+    await open(page, SUMMARY_PATH);
+    await runSummary(page);
+    const progress = page.getByRole('progressbar', { name: 'Sammanfatta en text körs' });
+    await expect(progress).toBeVisible();
+    await progress.scrollIntoViewIfNeeded();
     expect(await reflowProblems(page)).toEqual([]);
     await expectNoAxeViolations(page);
   });

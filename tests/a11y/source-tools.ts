@@ -268,6 +268,13 @@ export class ToolMock {
   };
   /** How many questions about a queued run answer `running` before it is `done`. */
   runningFor = 1;
+  /**
+   * How far a queued run has come (D166, amended 2026-12-03): the start answers the first, the n-th question about it
+   * the n-th after that (the last again once they run out). None: the source says nothing of it.
+   */
+  progress: Array<{ done: number; of: number; label?: string }> | null = null;
+  private progressAt = (n: number) =>
+    this.progress?.length ? { progress: this.progress[Math.min(n, this.progress.length - 1)]! } : {};
   /** A queued run ends `failed` with this code instead of `done`. */
   failWith: ToolFailureCode | null = null;
   /** A question about a run answers 404, as for a run the source no longer knows. */
@@ -372,7 +379,7 @@ export class ToolMock {
       if (this.stateMissing) return unknown();
       const asked = (this.asked.get(third) ?? 0) + 1;
       this.asked.set(third, asked);
-      if (asked <= this.runningFor) return json({ state: 'running' });
+      if (asked <= this.runningFor) return json({ state: 'running', ...this.progressAt(asked) });
       return json(this.failWith ? { state: 'failed', code: this.failWith } : { state: 'done' });
     }
     const page = this.pages[`${connector}/${second}`];
@@ -398,7 +405,9 @@ export class ToolMock {
       this.runs.set(run, { tool: second, values: body.values });
       // The mailing and the tally have no model in them and end within the start; the summary is queued.
       return json(
-        second === 'summary' ? { run, state: 'running' } : { run, state: 'done', result: this.resultOf(run) },
+        second === 'summary'
+          ? { run, state: 'running', ...this.progressAt(0) }
+          : { run, state: 'done', result: this.resultOf(run) },
       );
     }
     if (!fourth || !this.runs.has(fourth) || method !== 'GET') return unknown();

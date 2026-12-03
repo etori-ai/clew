@@ -1,15 +1,19 @@
 import type { PanelViewSpec, ViewField, ViewFormat } from '@clew/contracts';
 import {
   TOOL_LIST_ENTRIES_MAX,
+  TOOL_PROGRESS_LABEL_MAX,
+  TOOL_PROGRESS_STEPS_MAX,
   TOOL_UNKEPT_ERASE_MS,
   type ToolAnswer,
   type ToolDeclaration,
   type ToolFailureCode,
   type ToolField,
+  type ToolProgress,
   type ToolValue,
   type ToolValueRecord,
   type ToolValues,
 } from '@clew/contracts/tools';
+import { DOT } from './dot';
 
 /**
  * What a tool's page reads and sends (D166), from the declaration alone: its address, the form's state before it is
@@ -362,4 +366,70 @@ export function documentFileName(name: string, mediaType: string): string {
     .join('')
     .replace(/[.\s]+$/, '');
   return `${base || 'dokument'}${extension ? `.${extension}` : ''}`;
+}
+
+/** How often at most a new step is said aloud: the latest change in that time wins. */
+export const PROGRESS_SAID_MS = 5000;
+
+/**
+ * The progress an answer of a running run carries (its start, or a question about it; `ToolProgress`, D166 amended
+ * 2026-12-03), or undefined: none sent, or one outside the profile's bounds, which the server refuses already and the
+ * page draws as no progress rather than as something it cannot be. A label is plain text, trimmed and held to its bound;
+ * an empty one is none.
+ */
+export function progressOf(answer: unknown): ToolProgress | undefined {
+  const given = answer && typeof answer === 'object' ? (answer as { progress?: unknown }).progress : undefined;
+  if (!given || typeof given !== 'object') return undefined;
+  const { done, of, label } = given as { done?: unknown; of?: unknown; label?: unknown };
+  if (typeof of !== 'number' || !Number.isInteger(of) || of < 1 || of > TOOL_PROGRESS_STEPS_MAX) return undefined;
+  if (typeof done !== 'number' || !Number.isInteger(done) || done < 0 || done > of) return undefined;
+  const named = typeof label === 'string' ? Array.from(label.trim()).slice(0, TOOL_PROGRESS_LABEL_MAX).join('') : '';
+  return { done, of, ...(named ? { label: named } : {}) };
+}
+/** A run that has said it has steps and has not begun the first: no step done and none named. */
+const waiting = (p: ToolProgress) => p.done === 0 && !p.label;
+/**
+ * The count as a person reads it, the progress indicator's value in words: "Väntar på att starta", "Steg 2 av 3" (the
+ * step now running, one after those done) or, every step done, "3 av 3 steg klara". Never a percentage.
+ */
+export function progressCount(p: ToolProgress): string {
+  if (waiting(p)) return 'Väntar på att starta';
+  if (p.done >= p.of) return `${p.of} av ${p.of} steg klara`;
+  return `Steg ${p.done + 1} av ${p.of}`;
+}
+/** The line beside the indicator: the step's name with the count after it, or the count alone. */
+export const progressLine = (p: ToolProgress): string =>
+  p.label ? `${p.label}${DOT}${progressCount(p)}` : progressCount(p);
+/** What is said aloud of a new step: "Steg 2 av 3: Sammanfattar." */
+export const progressSaid = (p: ToolProgress): string =>
+  p.label ? `${progressCount(p)}: ${p.label}.` : `${progressCount(p)}.`;
+/**
+ * Whether an answer is a new step, to be said: more steps done than before, or a new step named with as many done. The
+ * first progress of a run is none (the run's start is said), a step backwards is drawn and not said, and a count of
+ * steps that changes alone says nothing.
+ */
+export function isNewStep(previous: ToolProgress | null | undefined, next: ToolProgress): boolean {
+  if (!previous) return false;
+  if (next.done !== previous.done) return next.done > previous.done;
+  return !!next.label && next.label !== previous.label;
+}
+/**
+ * Saying new steps politely, at most once every `PROGRESS_SAID_MS` (the throttle's decision; the page keeps the timer).
+ * A change while nothing was said lately is said at once, and the quiet time starts; a change during it waits, the
+ * latest replacing any before it; when the quiet time is over, what waits is said and the quiet time starts again, and
+ * with nothing waiting the next change is said at once.
+ */
+export interface Saying {
+  quiet: boolean;
+  waiting: string | null;
+}
+export type SayingEvent = { kind: 'change'; text: string } | { kind: 'quiet-over' };
+export function saying(state: Saying, event: SayingEvent): { state: Saying; say: string | null } {
+  if (event.kind === 'change')
+    return state.quiet
+      ? { state: { quiet: true, waiting: event.text }, say: null }
+      : { state: { quiet: true, waiting: null }, say: event.text };
+  return state.waiting
+    ? { state: { quiet: true, waiting: null }, say: state.waiting }
+    : { state: { quiet: false, waiting: null }, say: null };
 }
