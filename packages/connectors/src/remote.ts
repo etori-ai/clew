@@ -43,9 +43,10 @@ import {
   TOOL_FILE_CALL_MS,
   ToolFileAnswerSchema,
   ToolRefusalSchema,
-  ToolRunAnswerSchema,
   ToolRunRefSchema,
-  ToolRunStateSchema,
+  toolRunAnswerProblem,
+  type ToolRunAnswer,
+  type ToolRunState,
   type ToolFileClaim,
 } from '@clew/contracts/tools';
 
@@ -735,13 +736,15 @@ export function remoteConnector(manifest: ConnectorManifest, given: RemoteTransp
                 clew,
                 { operationId, timeoutMs: transport.toolCallMs ?? TOOL_CALL_MS },
               );
-              if (!Value.Check(ToolRunAnswerSchema, answer)) {
+              // Its progress too (D166, amended 2026-12-03): only beside `running`, and no more steps done than it has.
+              const problem = toolRunAnswerProblem('start', answer);
+              if (problem) {
                 // An answer out of shape that still names a run: the source has started it, so its reference goes
                 // with the refusal and the run can be released. Nothing else of the answer does.
                 const named = (answer as { run?: unknown } | null)?.run;
-                throw new ToolAnswerRefusedError(Value.Check(ToolRunRefSchema, named) ? named : undefined);
+                throw new ToolAnswerRefusedError(Value.Check(ToolRunRefSchema, named) ? named : undefined, problem);
               }
-              return answer;
+              return answer as ToolRunAnswer;
             },
             state: async (actor: Actor, run, clew) => {
               const answer = await toolCall(
@@ -751,8 +754,9 @@ export function remoteConnector(manifest: ConnectorManifest, given: RemoteTransp
                 clew,
                 { timeoutMs: transport.toolCallMs ?? TOOL_CALL_MS },
               );
-              if (!Value.Check(ToolRunStateSchema, answer)) throw unverified();
-              return answer;
+              const problem = toolRunAnswerProblem('state', answer);
+              if (problem) throw new ToolAnswerRefusedError(run, problem);
+              return answer as ToolRunState;
             },
             release: async (actor: Actor, run, clew) => {
               await toolCall(TOOLS_RELEASE_ROUTE, actor, JSON.stringify({ actor: published(actor), run }), clew, {

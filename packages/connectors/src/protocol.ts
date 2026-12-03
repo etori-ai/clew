@@ -59,6 +59,7 @@ import {
   ToolFileAnswerSchema,
   ToolFileClaimSchema,
   ToolFileSlotSchema,
+  ToolProgressSchema,
   ToolRefusalSchema,
   ToolResultInputSchema,
   ToolResultSchema,
@@ -863,6 +864,7 @@ export function protocolSchema() {
       ToolRunRequest: ToolRunRequestSchema,
       ToolRunAnswer: ToolRunAnswerSchema,
       ToolRunState: ToolRunStateSchema,
+      ToolProgress: ToolProgressSchema,
       ToolResultInput: ToolResultInputSchema,
       ToolResult: ToolResultSchema,
       ToolFileClaim: ToolFileClaimSchema,
@@ -1407,7 +1409,7 @@ export function openApiDocument(options: OpenApiOptions = {}) {
           operationId: 'startToolRun',
           summary: 'Start a run of a tool as the person',
           description:
-            "Only when the manifest declares `tools` (D166). The person who pressed the button is the decision: there is no approval step, and nothing but a person's press starts a run; Clew's model starts none. Authorize the actor for the tool as your system itself would and check `run.values` against the published declaration again. Repeat-safe: the request carries `X-Clew-Operation-Id`, the same id as the assertion's `operationId` claim. The same id gives the same run only for the same person, the same tool and the same values: answer such a repeat with the run the first start made, never a second run. A repeat of the id by another person, or with another tool or other values, is refused, `invalid` or `not-found`, and never carries the first run or its result. `run.version` is the version Clew drew the form from: when the tool has been published again since, answer `invalid` and run nothing; Clew then reads the declaration again and tells the person the tool has changed. A refusal of the values is `invalid` with `fields`, each a field or slot name and a Swedish line Clew draws at it. Wait at most 8 seconds for the run to end, inside Clew's limit of 10: answer `done` with the `result`, `failed` with its `code`, or `running` (a queue too), after which Clew asks for the state at most every 2 seconds for at most 10 minutes. A run that outlives them goes on in your system and its result is not shown. A run of a tool that is not `kept` is erased with everything it took in and gave back when Clew releases it, and at the latest 15 minutes after it ended; your audit keeps who, which tool and version, when and the outcome, with no content. The assertion carries no `callback` grant.",
+            "Only when the manifest declares `tools` (D166). The person who pressed the button is the decision: there is no approval step, and nothing but a person's press starts a run; Clew's model starts none. Authorize the actor for the tool as your system itself would and check `run.values` against the published declaration again. Repeat-safe: the request carries `X-Clew-Operation-Id`, the same id as the assertion's `operationId` claim. The same id gives the same run only for the same person, the same tool and the same values: answer such a repeat with the run the first start made, never a second run. A repeat of the id by another person, or with another tool or other values, is refused, `invalid` or `not-found`, and never carries the first run or its result. `run.version` is the version Clew drew the form from: when the tool has been published again since, answer `invalid` and run nothing; Clew then reads the declaration again and tells the person the tool has changed. A refusal of the values is `invalid` with `fields`, each a field or slot name and a Swedish line Clew draws at it. Wait at most 8 seconds for the run to end, inside Clew's limit of 10: answer `done` with the `result`, `failed` with its `code`, or `running` (a queue too), after which Clew asks for the state at most every 2 seconds for at most 10 minutes. While the run is `running` an answer may say how far it has come, `progress`: `{ done, of, label? }`, `of` from 1 to 50 steps and `done` from 0 to `of`, `done` never going down and `of` never changing during one run, and `label` the tool's author's own name of the step now running, plain text of at most 120 characters with no control or invisible character, never anything of the run's content (no value, no file's name, nothing a model wrote). `done: 0` without a label is read as waiting to start. Clew draws it as one line and a progress indicator and stores none of it. `progress` beside `done` or `failed` is out of the profile's shape, and the answer is refused. A source that cannot say sends none. A run that outlives them goes on in your system and its result is not shown. A run of a tool that is not `kept` is erased with everything it took in and gave back when Clew releases it, and at the latest 15 minutes after it ended; your audit keeps who, which tool and version, when and the outcome, with no content. The assertion carries no `callback` grant.",
           security: signed,
           parameters: [
             {
@@ -1439,7 +1441,7 @@ export function openApiDocument(options: OpenApiOptions = {}) {
           operationId: 'toolRunState',
           summary: 'The state of a run',
           description:
-            'Only when the manifest declares `tools`. Answer the person who started the run; anyone else, and a run that is erased, is answered `not-found` (404), as if it never existed. `failed` carries one of `invalid`, `denied`, `unavailable` and `unknown`. Read the result with the `tools.result` read. Clew asks at most every 2 seconds. The assertion carries no `callback` grant.',
+            "Only when the manifest declares `tools`. Answer the person who started the run; anyone else, and a run that is erased, is answered `not-found` (404), as if it never existed. `failed` carries one of `invalid`, `denied`, `unavailable` and `unknown`. While the run is `running` an answer may say how far it has come, `progress`: `{ done, of, label? }`, `of` from 1 to 50 steps and `done` from 0 to `of`, `done` never going down and `of` never changing during one run, and `label` the tool's author's own name of the step now running, plain text of at most 120 characters with no control or invisible character, never anything of the run's content (no value, no file's name, nothing a model wrote). `done: 0` without a label is read as waiting to start. Clew draws it as one line and a progress indicator and stores none of it. `progress` beside `done` or `failed` is out of the profile's shape, and the answer is refused. A source that cannot say sends none. Read the result with the `tools.result` read. Clew asks at most every 2 seconds. The assertion carries no `callback` grant.",
           security: signed,
           parameters: [delegated],
           requestBody: body('ToolRunRequest'),

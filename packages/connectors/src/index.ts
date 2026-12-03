@@ -745,11 +745,14 @@ export class ToolRunError extends CapabilityError {
  */
 export class ToolAnswerRefusedError extends CapabilityError {
   declare readonly run?: string;
-  constructor(run?: string) {
+  /** Why, in English and naming nothing of the run: for the registry's report (`onRefused`). */
+  declare readonly reason?: string;
+  constructor(run?: string, reason?: string) {
     super('Källans svar kunde inte verifieras.', 'unavailable');
     this.name = 'ToolAnswerRefusedError';
     // Its own property only when a run is known: a refusal before anything started has none.
     if (run !== undefined) Object.defineProperty(this, 'run', { value: run, enumerable: true });
+    if (reason !== undefined) Object.defineProperty(this, 'reason', { value: reason });
   }
 }
 /**
@@ -2430,7 +2433,11 @@ export class Registry implements HoldingsReader {
     } catch (error) {
       // A run the source named in an answer Clew did not take carries its reference already (the transport's).
       if (error instanceof ToolAnswerRefusedError)
-        this.options.onRefused?.(holder.id, 'tools', 'start refused: the answer is not a ToolRunAnswer');
+        this.options.onRefused?.(
+          holder.id,
+          'tools',
+          `start refused: ${error.reason ?? 'the answer is not a ToolRunAnswer'}`,
+        );
       if (error instanceof CapabilityError && error.code === 'invalid') {
         const now = await this.declared(actor, holder, declaration.ref, carried).catch(() => undefined);
         if (now && now.version !== declaration.version) throw new ToolChangedError(now);
@@ -2460,7 +2467,19 @@ export class Registry implements HoldingsReader {
     this.notForModel(context);
     const { holder, clew } = await this.toolsCall(actor, connectorId, context);
     if (!Value.Check(ToolRunRefSchema, run)) throw new CapabilityError('Körningen finns inte.', 'not-found');
-    const state = await holder.tools.state(actor, run, clew);
+    let state: ToolRunState;
+    try {
+      state = await holder.tools.state(actor, run, clew);
+    } catch (error) {
+      // Out of shape, its progress included (D166, amended 2026-12-03): reported without a word of the run.
+      if (error instanceof ToolAnswerRefusedError)
+        this.options.onRefused?.(
+          holder.id,
+          'tools',
+          `state refused: ${error.reason ?? 'the answer is not a ToolRunState'}`,
+        );
+      throw error;
+    }
     await this.toolsStill(actor, holder, context);
     return state;
   }

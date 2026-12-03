@@ -15,6 +15,6 @@ export declare function createConnector(options?: {
   fresh?: boolean;
   /** The clock a tool run's 15 minutes are measured by, in milliseconds; `Date.now` by default. */
   toolClock?: () => number;
-  /** How long the summary tool takes to answer, in milliseconds; 4000 by default. */
+  /** How long the summary tool takes to answer, in milliseconds; 8000 by default, so a person sees its steps. */
   summaryMs?: number;
 }): { manifest: unknown; handle(request: Request): Promise<Response>; sweep(): void; close(): void };

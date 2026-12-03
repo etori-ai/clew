@@ -47,8 +47,14 @@ Helvetica and Helvetica-Bold with WinAnsiEncoding, Swedish letters as octal esca
 and a page added when the letter is longer than one. "Sammanfatta en text" has no model behind it, whatever its
 declaration says: it answers the text's first sentences as a list under a heading, and with a file a section of its own,
 a text file's first sentences the same way and a PDF acknowledged by its name and size. It stands for a tool with a model in
-it, so it is put in a queue: its start answers `running` at once and the run is `done` about four seconds later
-(`summaryMs`), which makes Clew ask for the state. A tool without a model is waited for, at most 8 seconds.
+it, so it is put in a queue: its start answers `running` at once and the run is `done` about eight seconds later
+(`summaryMs`), which makes Clew ask for the state. Meanwhile it says how far it has come (D166, amended 2026-12-03),
+from the tool clock alone: its time in four parts, first `{ done: 0, of: 3 }` (waiting to start), then
+`{ done: 0, of: 3, label: "Läser texten" }`, `{ done: 1, of: 3, label: "Väljer det viktigaste" }` and
+`{ done: 2, of: 3, label: "Skriver sammanfattningen" }`, on its start's answer and on every state answer while it is
+`running`, and never on `done`. A run whose time has run out by that clock is done when it is next asked about, so a
+test that moves the clock sees every step. The mailing says nothing of progress: it is done within its start. A tool
+without a model is waited for, at most 8 seconds.
 
 The routes, as D166 items 6 to 11 give them, for the verified person and never the body's `actor`:
 

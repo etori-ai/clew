@@ -285,7 +285,8 @@ describe('the tools routes (D166) over the communication fixture', () => {
         operationId: press(),
       })
     ).json();
-    expect(started).toEqual({ run: expect.any(String), state: 'running' });
+    // How far it has come passes through as the source said it (D166, amended 2026-12-03): waiting to start.
+    expect(started).toEqual({ run: expect.any(String), state: 'running', progress: { done: 0, of: 3 } });
     expect(s.store.rows.map(r => r.action)).toEqual(['tool.sent', 'tool.ended']);
     expect(s.store.rows[1]!.details).toMatchObject({ tool: 'summary', outcome: 'running', run: started.run });
     let state: { state: string } = { state: 'running' };
@@ -300,6 +301,54 @@ describe('the tools routes (D166) over the communication fixture', () => {
     const result = await (await s.get(`/communication/summary/runs/${started.run}/result`)).json();
     expect(typeof result.text).toBe('string');
     expect(JSON.stringify(s.store.rows)).not.toContain('Första meningen');
+    // No audit row holds how far a run came.
+    expect(JSON.stringify(s.store.rows)).not.toContain('progress');
+  });
+
+  test("a run's state passes its progress through while it runs, as the source said it, and holds none for a cache", async () => {
+    // A summary that only the tool clock would end: every state answer is running, with its steps as the source says.
+    const registry = new Registry();
+    let clock = Date.parse('2026-12-03T09:00:00Z');
+    const service = createConnector({
+      jwks: testJwks,
+      secret: FIXTURE_SECRET,
+      state: memoryState(),
+      summaryMs: 600_000,
+      toolClock: () => clock,
+    });
+    registry.register(
+      remoteConnector(parseManifest(manifest, 'communication'), {
+        url: 'http://communication',
+        key: FIXTURE_SECRET,
+        assert: assertionFor('communication', FIXTURE_SECRET),
+        fetch: (input, init) => service.handle(new Request(input, init)),
+      }),
+    );
+    const store = memoryToolStore();
+    const usecases = toolUsecases({ sources: registryToolSources(registry), store, clock: () => new Date(clock) });
+    const routes = toolRoutes({ tools: usecases, guard: protectedRoute(read) });
+    const get = (path: string) => routes.request('http://clew.test' + path, { headers: headers('hillevi') });
+    const page = await (await get('/communication/summary')).json();
+    const started = await (
+      await routes.request('http://clew.test/communication/summary/runs', {
+        method: 'POST',
+        headers: headers('hillevi'),
+        body: JSON.stringify({
+          version: page.declaration.version,
+          values: { text: 'En mening.', length: 'short' },
+          operationId: press(),
+        }),
+      })
+    ).json();
+    clock += 300_000;
+    const response = await get(`/communication/runs/${started.run}`);
+    noStore(response);
+    const state = await response.json();
+    expect(state).toEqual({ state: 'running', progress: { done: 1, of: 3, label: 'Väljer det viktigaste' } });
+    expect(checkContract(ToolRunStateAnswerSchema, state)).toBe(true);
+    expect(JSON.stringify(store.rows)).not.toContain('progress');
+    expect(JSON.stringify(store.rows)).not.toContain('Väljer');
+    service.close();
   });
 
   test('a form drawn from another version is 409 with the tool as it is now, and nothing runs or is written', async () => {

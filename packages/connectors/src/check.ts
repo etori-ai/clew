@@ -17,6 +17,7 @@ import {
   type SourceTool,
   type ToolDeclaration,
   type ToolField,
+  type ToolProgress,
   type ToolResult,
   type ToolValue,
   type ToolValues,
@@ -928,12 +929,54 @@ export async function checkConnector(options: CheckOptions): Promise<
       const pollMs = options.toolWait?.pollMs ?? TOOL_POLL_MS;
       const limitMs = options.toolWait?.limitMs ?? TOOL_CHECK_WAIT_MS;
       let state = first.state;
+      // How far the run said it had come (D166, amended 2026-12-03), answer by answer while it ran: each in shape and
+      // only beside `running` (the transport refuses anything else), `done` never going down and `of` never changing.
+      const progress: ToolProgress[] = [];
+      let running = first.state === 'running' ? 1 : 0;
+      if (first.state === 'running' && first.progress) progress.push(first.progress);
+      let refusedState = false;
       for (const until = Date.now() + limitMs; state === 'running' && Date.now() < until;) {
         await new Promise(resolve => setTimeout(resolve, pollMs));
-        state = (await registry.toolState(runner, manifest.id, first.run)).state;
+        try {
+          const answered = await registry.toolState(runner, manifest.id, first.run);
+          state = answered.state;
+          if (answered.state === 'running') {
+            running++;
+            if (answered.progress) progress.push(answered.progress);
+          }
+        } catch (error) {
+          if (!(error instanceof ToolAnswerRefusedError)) throw error;
+          // Its reason is reported already (`onRefused`).
+          runRow.note('fail', 'Ett svar om hur långt körningen kommit hade inte protokollets form.');
+          refusedState = true;
+          break;
+        }
       }
+      const back = progress.findIndex((p, i) => i > 0 && p.done < progress[i - 1]!.done);
+      const resized = progress.findIndex((p, i) => i > 0 && p.of !== progress[i - 1]!.of);
+      if (back > 0) {
+        fail(
+          `tools: the progress of the run of ${ref} went back from ${progress[back - 1]!.done} to ${progress[back]!.done} steps done; done never goes down`,
+        );
+        runRow.note('fail', 'Körningen sa att den kommit kortare än förut.');
+      }
+      if (resized > 0) {
+        fail(
+          `tools: the progress of the run of ${ref} changed its number of steps from ${progress[resized - 1]!.of} to ${progress[resized]!.of}; of does not change while the run goes on`,
+        );
+        runRow.note('fail', 'Körningen bytte antal steg medan den pågick.');
+      }
+      if (progress.length && back < 0 && resized < 0) {
+        ok(
+          `tools: the run of ${ref} said how far it had come in ${progress.length} of ${running} running answers, in shape and never going back`,
+        );
+        runRow.note('ok', 'Körningen säger hur långt den kommit, utan att gå bakåt.');
+      } else if (!progress.length && running && !refusedState)
+        ok(`tools: the run of ${ref} says nothing of how far it has come, which is allowed`);
       let result: ToolResult | undefined;
-      if (state === 'running') {
+      if (refusedState) {
+        warn(`tools: an answer about the run of ${ref} was refused; its result is not read`);
+      } else if (state === 'running') {
         warn(`tools: the run of ${ref} did not end within ${limitMs / 1000} s; its result is not read`);
         runRow.note('warn', 'Körningen blev inte klar inom kontrollens tid, så resultatet är inte prövat.');
       } else if (state === 'done')
@@ -1025,7 +1068,7 @@ export async function checkConnector(options: CheckOptions): Promise<
           'warn',
           'Att en släppt körning försvinner är inte prövat, eftersom verktyget sparar sina körningar. Kontrollens körning finns kvar i systemet.',
         );
-      } else if (state === 'running') {
+      } else if (state === 'running' || refusedState) {
         // A run that is not kept is released all the same (below); whether a running run is erased then is not said.
         warn(`tools: skipped "a released run answers not-found": the run of ${ref} had not ended`);
         runRow.note('warn', 'Att en släppt körning försvinner är inte prövat, eftersom körningen inte blev klar.');

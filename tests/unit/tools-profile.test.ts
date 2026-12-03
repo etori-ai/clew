@@ -170,6 +170,10 @@ interface Options {
   servedAfterRelease?: boolean;
   /** The media type of the mailing's document. */
   documentMedia?: string;
+  /** How far a running run says it has come, by how many times its state was asked (0 on the start). */
+  progress?: (states: number) => unknown;
+  /** A progress sent beside `done` as well, which the profile refuses. */
+  progressWhenDone?: unknown;
 }
 interface Run {
   id: string;
@@ -233,8 +237,14 @@ function service(options: Options = {}) {
               },
             ],
           };
+  const progressOf = (run: Run) => {
+    const progress = run.state === 'running' ? options.progress?.(run.states) : options.progressWhenDone;
+    return progress === undefined ? {} : { progress };
+  };
   const answerOf = (run: Run) =>
-    run.state === 'done' ? { run: run.id, state: 'done', result: resultOf(run) } : { run: run.id, state: 'running' };
+    run.state === 'done'
+      ? { run: run.id, state: 'done', result: resultOf(run), ...progressOf(run) }
+      : { run: run.id, state: 'running', ...progressOf(run) };
   const mine = (id: unknown, actor: string, served = false) => {
     const run = runs.get(String(id));
     return run &&
@@ -340,7 +350,7 @@ function service(options: Options = {}) {
       case '/clew/tools/run/state': {
         const run = mine(json.run, actor);
         if (run && options.doneAfterStates && ++run.states >= options.doneAfterStates) run.state = 'done';
-        return run ? Response.json({ state: run.state }) : notFound();
+        return run ? Response.json({ state: run.state, ...progressOf(run) }) : notFound();
       }
       case '/clew/tools/run/release': {
         const run = options.othersRelease ? runs.get(String(json.run)) : mine(json.run, actor);
@@ -937,6 +947,66 @@ describe('a start the source took carries its run on every refusal after it; one
   });
 });
 
+describe('a running run says how far it has come (D166, amended 2026-12-03)', () => {
+  const steps = (states: number) => ({ done: Math.min(states, 2), of: 3, label: `Steg ${Math.min(states, 2) + 1}` });
+  test('a progress in shape passes through the start and the state unchanged, and nothing of it is reported', async () => {
+    const { registry, refused } = world({ startState: 'running', progress: steps });
+    const started = await registry.startTool(hillevi, 'flows', { declaration: mailing, values, operationId: 'op-p1' });
+    expect(started).toEqual({ run: 'run-1', state: 'running', progress: { done: 0, of: 3, label: 'Steg 1' } });
+    expect(await registry.toolState(hillevi, 'flows', 'run-1')).toEqual({
+      state: 'running',
+      progress: { done: 0, of: 3, label: 'Steg 1' },
+    });
+    expect(refused).toEqual([]);
+    // A source that sends none changes nothing.
+    const quiet = world({ startState: 'running' });
+    expect(
+      await quiet.registry.startTool(hillevi, 'flows', { declaration: mailing, values, operationId: 'op-p2' }),
+    ).toEqual({ run: 'run-1', state: 'running' });
+  });
+  test('a progress beside done, a hostile label or more steps done than there are is refused, with the run', async () => {
+    const cases: Array<[Options, string]> = [
+      [
+        { startState: 'running', doneAfterStates: 1, progressWhenDone: { done: 3, of: 3 } },
+        'progress only while the run is running',
+      ],
+      [
+        { startState: 'running', progress: () => ({ done: 0, of: 3, label: 'Läser\u0007texten' }) },
+        "a progress is out of the profile's shape",
+      ],
+      [
+        { startState: 'running', progress: () => ({ done: 0, of: 3, label: 'x'.repeat(121) }) },
+        "a progress is out of the profile's shape",
+      ],
+      [
+        { startState: 'running', progress: () => ({ done: 0, of: 3, label: '' }) },
+        "a progress is out of the profile's shape",
+      ],
+      [
+        { startState: 'running', progress: () => ({ done: 4, of: 3 }) },
+        'a progress says more steps are done than it has',
+      ],
+      [{ startState: 'running', progress: () => ({ done: 0, of: 51 }) }, "a progress is out of the profile's shape"],
+    ];
+    for (const [options, reason] of cases) {
+      const { registry, refused } = world(options);
+      // The state is asked about the run the in-test source made: the start went through or was itself refused.
+      const start = await registry
+        .startTool(hillevi, 'flows', { declaration: mailing, values, operationId: 'op-p3' })
+        .catch(e => e);
+      const asked = start instanceof Error ? start : await registry.toolState(hillevi, 'flows', 'run-1').catch(e => e);
+      expect({ reason, refusal: asked instanceof ToolAnswerRefusedError, run: asked.run }).toEqual({
+        reason,
+        refusal: true,
+        run: 'run-1',
+      });
+      expect(refused.at(-1)).toMatch(
+        new RegExp(`(start|state) refused: ${reason.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`),
+      );
+    }
+  });
+});
+
 describe("the installation's assertion on the files route (D166 item 11)", () => {
   test('binds the bytes and the file claim there, and refuses either anywhere else or the route without them', async () => {
     const authority = await testAuthority(secret);
@@ -1054,6 +1124,23 @@ describe('the conformance check of the tools profile (D166 item 12)', () => {
     expect(row.level).toBe('warn');
     expect(row.description).toContain('Kontrollens körning finns kvar i systemet.');
   });
+  test('a run that says how far it has come, in shape and never going back, passes; one that says nothing passes too', async () => {
+    const { report } = await check({
+      onlyKept: true,
+      startState: 'running',
+      doneAfterStates: 3,
+      progress: (n: number) => ({ done: Math.min(n, 2), of: 3, label: 'Steg' }),
+    });
+    expect(fails(report)).toEqual([]);
+    expect(report.findings.map(f => f.text)).toContain(
+      'tools: the run of notes said how far it had come in 3 of 3 running answers, in shape and never going back',
+    );
+    const quiet = await check({ onlyKept: true, startState: 'running', doneAfterStates: 2 });
+    expect(fails(quiet.report)).toEqual([]);
+    expect(quiet.report.findings.map(f => f.text)).toContain(
+      'tools: the run of notes says nothing of how far it has come, which is allowed',
+    );
+  });
   test("a kept run that does not end in the check's time is a note, not a failure, and is still released", async () => {
     const { report, source } = await check({ onlyKept: true, startState: 'running' });
     expect(fails(report)).toEqual([]);
@@ -1068,6 +1155,22 @@ describe('the conformance check of the tools profile (D166 item 12)', () => {
     [{ answerOthers: true }, /another person asked about the run/],
     [{ refuseRelease: true }, /releasing the kept run of notes: .*; answer a release with 2xx/],
     [{ looseOperations: true }, /repeated with other values, was answered with the first run/],
+    [
+      { startState: 'running', doneAfterStates: 4, progress: (n: number) => ({ done: n === 2 ? 0 : 1, of: 3 }) },
+      /went back from 1 to 0 steps done/,
+    ],
+    [
+      { startState: 'running', doneAfterStates: 4, progress: (n: number) => ({ done: 0, of: n > 1 ? 4 : 3 }) },
+      /changed its number of steps from 3 to 4/,
+    ],
+    [
+      { startState: 'running', doneAfterStates: 2, progressWhenDone: { done: 3, of: 3 } },
+      /state refused: progress only while the run is running/,
+    ],
+    [
+      { startState: 'running', progress: () => ({ done: 0, of: 3, label: ' Läser texten' }) },
+      /start refused: a progress is out of the profile's shape/,
+    ],
   ] as Array<[Options, RegExp]>)(
     'a source of kept tools that breaks a case fails it (%o)',
     async (broken, expected) => {

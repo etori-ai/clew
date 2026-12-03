@@ -1,7 +1,7 @@
 // The communication fixture's tools (D166): what the tools profile lists, declares and runs, so that Clew's tool page
 // has something real to list, run and read. Two tools: "Utskick", a letter to households answered at once as a PDF,
 // not kept; and "Sammanfatta en text", which stands for a tool with a model in it: it goes to a queue, answers Markdown
-// about four seconds later and is kept, and takes a file besides its text. Runs and the files handed in live in this
+// about eight seconds later, saying meanwhile which of its three steps it is at, and is kept, and takes a file besides its text. Runs and the files handed in live in this
 // process's memory and nowhere else. connector.mjs routes to these handlers; pdf.mjs writes the document.
 import { createHash, randomUUID } from 'node:crypto';
 import { TOOL_READS } from './manifest.mjs';
@@ -18,6 +18,11 @@ export const ERASE_AFTER_MS = 15 * 60 * 1000;
 export const START_WAIT_MS = 8000;
 /** How long an operation id is remembered, as a pointer to its run and nothing of what the run holds. */
 const OPERATION_MS = 24 * 60 * 60 * 1000;
+/**
+ * The steps the summary says it is at while it runs (D166, amended 2026-12-03: how far a running run has come): the
+ * author's own names of them, never anything of the text. Before the first, the run is waiting to start.
+ */
+export const SUMMARY_STEPS = ['Läser texten', 'Väljer det viktigaste', 'Skriver sammanfattningen'];
 /** How long a file handed in waits for a start to take it, at the latest (D166 item 11). */
 export const FILE_WAIT_MS = 15 * 60 * 1000;
 
@@ -322,7 +327,7 @@ export function summarise({ text, length }, file) {
  * how long the summary takes. Every handler takes the person, the key the connector knows the verified actor by: a run
  * is that person's, and anyone else is told it does not exist.
  */
-export function createTools({ now = () => Date.now(), summaryMs = 4000 } = {}) {
+export function createTools({ now = () => Date.now(), summaryMs = 8000 } = {}) {
   /** run id -> { id, person, tool, kept, state, digest, endedAt?, values?, result?, document?, finished } */
   const runs = new Map();
   /** operation id -> { person, run, at } */
@@ -352,7 +357,29 @@ export function createTools({ now = () => Date.now(), summaryMs = 4000 } = {}) {
     run.endedAt = now();
     run.done();
   };
-  const answer = run => ({ run: run.id, state: run.state, ...(run.state === 'done' ? { result: run.result } : {}) });
+  /**
+   * How far a running summary has come, from the clock alone: its time split in four, waiting first and then one step
+   * after another. A run that is not the summary's, or not running, says nothing.
+   */
+  const progressOf = run => {
+    if (run.state !== 'running' || run.startedAt === undefined) return undefined;
+    const quarter = Math.min(3, Math.max(0, Math.floor(((now() - run.startedAt) / summaryMs) * 4)));
+    const of = SUMMARY_STEPS.length;
+    return quarter === 0 ? { done: 0, of } : { done: quarter - 1, of, label: SUMMARY_STEPS[quarter - 1] };
+  };
+  /** A queued run whose time has run out by the clock is done, whether or not its timer fired yet. */
+  const due = run => {
+    if (run.state === 'running' && run.startedAt !== undefined && now() - run.startedAt >= summaryMs) run.finish();
+  };
+  const answer = run => {
+    const progress = progressOf(run);
+    return {
+      run: run.id,
+      state: run.state,
+      ...(run.state === 'done' ? { result: run.result } : {}),
+      ...(progress ? { progress } : {}),
+    };
+  };
 
   function work(tool, run, values, taken = []) {
     if (tool === mailing) {
@@ -381,9 +408,13 @@ export function createTools({ now = () => Date.now(), summaryMs = 4000 } = {}) {
     // A tool with a model in it is queued: it is `running` until the model would have answered. Kept, so its values
     // stay with the run in the source, as a kept run's do.
     run.values = values;
+    run.startedAt = now();
+    run.finish = () => {
+      if (run.state === 'running') end(run, { text: summarise(values, taken[0]) });
+    };
     const timer = setTimeout(() => {
       timers.delete(timer);
-      if (runs.get(run.id) === run) end(run, { text: summarise(values, taken[0]) });
+      if (runs.get(run.id) === run) run.finish();
     }, summaryMs);
     timer.unref?.();
     timers.add(timer);
@@ -423,6 +454,7 @@ export function createTools({ now = () => Date.now(), summaryMs = 4000 } = {}) {
     /** `communication.toolResult`: a run's result, once it is done; a text, or the bundle of its documents. */
     result(person, input) {
       const run = own(person, input.run);
+      due(run);
       if (run.state !== 'done') throw conflict('Körningen är inte klar än.');
       return run.result;
     },
@@ -519,7 +551,10 @@ export function createTools({ now = () => Date.now(), summaryMs = 4000 } = {}) {
     },
     /** `POST /clew/tools/run/state`. */
     state(person, body) {
-      return { state: own(person, body?.run).state };
+      const run = own(person, body?.run);
+      due(run);
+      const progress = progressOf(run);
+      return { state: run.state, ...(progress ? { progress } : {}) };
     },
     /** `POST /clew/tools/run/release`: a run that is not kept is erased now; a kept one stays, and nothing is said. */
     release(person, body) {

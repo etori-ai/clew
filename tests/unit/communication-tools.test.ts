@@ -8,6 +8,7 @@ import {
   ToolRunStateSchema,
   toolDeclarationProblems,
   toolResultProblem,
+  toolRunAnswerProblem,
   toolValueProblems,
   type ToolDeclaration,
   type ToolResult,
@@ -499,10 +500,11 @@ describe('the communication fixture serves the tools profile (D166)', () => {
     const started = await json<Started>(response);
     expect(checkContract(ToolRunAnswerSchema, started)).toBe(true);
     expect(started.state).toBe('running');
-    expect(Object.keys(started).sort()).toEqual(['run', 'state']);
+    // Waiting to start: how far it has come, and nothing of the text (D166, amended 2026-12-03).
+    expect(started as unknown).toEqual({ run: expect.any(String), state: 'running', progress: { done: 0, of: 3 } });
     const state = await json(await s.state(hassan, started.run));
     expect(checkContract(ToolRunStateSchema, state)).toBe(true);
-    expect(state).toEqual({ state: 'running' });
+    expect(state).toEqual({ state: 'running', progress: { done: 0, of: 3 } });
     const early = await s.read(hassan, 'communication.toolResult', { run: started.run });
     expect(early.status).toBe(409);
     await wait(250);
@@ -536,7 +538,35 @@ describe('the communication fixture serves the tools profile (D166)', () => {
     expect(text.split('\n').filter(line => line.startsWith('- '))).toHaveLength(8);
   });
 
-  test('by default the summary takes about four seconds, so the start answers running at once', async () => {
+  test('the summary says which of its three steps it is at, from the tool clock, and nothing once it is done', async () => {
+    // A summary that would take ten minutes by the timer, so only the tool clock moves it.
+    const s = service({ summaryMs: 600_000 });
+    const started = await json<Started & { progress?: unknown }>(await s.start(hassan, summary(), 'op-steps'));
+    expect(started.progress).toEqual({ done: 0, of: 3 });
+    const seen: unknown[] = [];
+    for (let i = 0; i < 4; i++) {
+      const answer = await json<{ state: string; progress?: unknown }>(await s.state(hassan, started.run));
+      expect(checkContract(ToolRunStateSchema, answer)).toBe(true);
+      expect(toolRunAnswerProblem('state', answer)).toBeUndefined();
+      seen.push(answer.progress);
+      s.advance(150_000);
+    }
+    expect(seen).toEqual([
+      { done: 0, of: 3 },
+      { done: 0, of: 3, label: 'Läser texten' },
+      { done: 1, of: 3, label: 'Väljer det viktigaste' },
+      { done: 2, of: 3, label: 'Skriver sammanfattningen' },
+    ]);
+    // Its time is up by the clock: done, with no progress, and its result readable.
+    expect(await json(await s.state(hassan, started.run))).toEqual({ state: 'done' });
+    expect((await s.read(hassan, 'communication.toolResult', { run: started.run })).status).toBe(200);
+    // The mailing, done within its start, says nothing of progress.
+    const mailed = await json<Record<string, unknown>>(await s.start(hassan, mailing(), 'op-steps-mail'));
+    expect(mailed.progress).toBeUndefined();
+    s.connector.close();
+  });
+
+  test('by default the summary takes about eight seconds, so the start answers running at once', async () => {
     const s = service({ summaryMs: undefined });
     const before = Date.now();
     const started = await json<Started>(await s.start(hassan, summary(), 'op-default'));

@@ -31,7 +31,7 @@ export function createConnector({
   personMap = {},
   fresh = false,
   toolClock = () => Date.now(),
-  summaryMs = 4000,
+  summaryMs = 8000,
 } = {}) {
   if (!FAULTS.includes(fault)) throw new Error(`FIXTURE_FAULT must be one of ${FAULTS.filter(Boolean).join(', ')}`);
   const verify = createVerifier({ secret, jwks, clewUrl, fetch: fetchImpl }, CONNECTOR);

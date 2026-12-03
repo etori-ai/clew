@@ -5825,6 +5825,36 @@
             "state": {
               "type": "string",
               "const": "running"
+            },
+            "progress": {
+              "type": "object",
+              "required": [
+                "done",
+                "of"
+              ],
+              "properties": {
+                "done": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 50,
+                  "description": "How many steps are done, from 0 to `of`. `done: 0` without a label is a run waiting to start."
+                },
+                "of": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 50,
+                  "description": "How many steps the run has, from 1 to 50. It does not change while the run goes on."
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120,
+                  "pattern": "^[^\\s\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff](?:[^\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff]*[^\\s\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff])?$",
+                  "description": "The tool's author's own name of the step now running, as plain text of at most 120 characters, trimmed: no control or invisible character. Never anything of the run's content: no value, no file's name and nothing a model wrote."
+                }
+              },
+              "additionalProperties": false,
+              "description": "How far a running run has come (D166, amended 2026-12-03): legal only while the state is `running`. Clew draws it as one line and a progress indicator and keeps none of it. A source that cannot say sends none."
             }
           },
           "additionalProperties": false
@@ -6091,7 +6121,7 @@
           "additionalProperties": false
         }
       ],
-      "description": "What `POST /clew/tools/run` answers: the run and its state, `running` (a queue too), `done` with the `result`, or `failed` with its `code`. Wait at most 8 seconds for the run to end before answering."
+      "description": "What `POST /clew/tools/run` answers: the run and its state, `running` (a queue too) with optionally its `progress`, `done` with the `result`, or `failed` with its `code`. `progress` only with `running`. Wait at most 8 seconds for the run to end before answering."
     },
     "ToolRunState": {
       "anyOf": [
@@ -6104,6 +6134,36 @@
             "state": {
               "type": "string",
               "const": "running"
+            },
+            "progress": {
+              "type": "object",
+              "required": [
+                "done",
+                "of"
+              ],
+              "properties": {
+                "done": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 50,
+                  "description": "How many steps are done, from 0 to `of`. `done: 0` without a label is a run waiting to start."
+                },
+                "of": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 50,
+                  "description": "How many steps the run has, from 1 to 50. It does not change while the run goes on."
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120,
+                  "pattern": "^[^\\s\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff](?:[^\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff]*[^\\s\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff])?$",
+                  "description": "The tool's author's own name of the step now running, as plain text of at most 120 characters, trimmed: no control or invisible character. Never anything of the run's content: no value, no file's name and nothing a model wrote."
+                }
+              },
+              "additionalProperties": false,
+              "description": "How far a running run has come (D166, amended 2026-12-03): legal only while the state is `running`. Clew draws it as one line and a progress indicator and keeps none of it. A source that cannot say sends none."
             }
           },
           "additionalProperties": false
@@ -6157,7 +6217,37 @@
           "additionalProperties": false
         }
       ],
-      "description": "What `POST /clew/tools/run/state` answers: `running`, `done` (read the result with the `result` read) or `failed` with its `code`."
+      "description": "What `POST /clew/tools/run/state` answers: `running` with optionally its `progress`, `done` (read the result with the `result` read) or `failed` with its `code`. `progress` only with `running`."
+    },
+    "ToolProgress": {
+      "type": "object",
+      "required": [
+        "done",
+        "of"
+      ],
+      "properties": {
+        "done": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50,
+          "description": "How many steps are done, from 0 to `of`. `done: 0` without a label is a run waiting to start."
+        },
+        "of": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "description": "How many steps the run has, from 1 to 50. It does not change while the run goes on."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[^\\s\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff](?:[^\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff]*[^\\s\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff])?$",
+          "description": "The tool's author's own name of the step now running, as plain text of at most 120 characters, trimmed: no control or invisible character. Never anything of the run's content: no value, no file's name and nothing a model wrote."
+        }
+      },
+      "additionalProperties": false,
+      "description": "How far a running run has come (D166, amended 2026-12-03): legal only while the state is `running`. Clew draws it as one line and a progress indicator and keeps none of it. A source that cannot say sends none."
     },
     "ToolResultInput": {
       "type": "object",

@@ -78,6 +78,11 @@ export const TOOL_RUN_LIMIT_MS = 10 * 60_000;
 /** When a source erases a run that is not kept and was not released, from `done` (D166 item 9). */
 export const TOOL_UNKEPT_ERASE_MS = 15 * 60_000;
 
+/** The most steps a running run may say it has (D166, amended 2026-12-03: how far a running run has come). */
+export const TOOL_PROGRESS_STEPS_MAX = 50;
+/** The longest name of the step a running run is at: the tool's author's own words. */
+export const TOOL_PROGRESS_LABEL_MAX = 120;
+
 /** The kinds of field a form is declared in (D166 item 3), a closed list. */
 export const TOOL_FIELD_KINDS = ['text', 'long-text', 'date', 'number', 'choice', 'choices', 'list'] as const;
 export type ToolFieldKind = (typeof TOOL_FIELD_KINDS)[number];
@@ -407,6 +412,41 @@ export const ToolResultSchema = Type.Union(
   },
 );
 export type ToolResult = Static<typeof ToolResultSchema>;
+/**
+ * Characters a progress label never holds: control characters, the invisible ones, and those that turn the direction of
+ * text, so the line a person reads is the line the author wrote.
+ */
+const HIDDEN = '\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff';
+/**
+ * How far a running run has come (D166, amended 2026-12-03): `done` of `of` steps, and the step now running by the
+ * name its author gave it. Never anything of the run's content.
+ */
+export const ToolProgressSchema = object(
+  {
+    done: Type.Integer({
+      minimum: 0,
+      maximum: TOOL_PROGRESS_STEPS_MAX,
+      description: 'How many steps are done, from 0 to `of`. `done: 0` without a label is a run waiting to start.',
+    }),
+    of: Type.Integer({
+      minimum: 1,
+      maximum: TOOL_PROGRESS_STEPS_MAX,
+      description: 'How many steps the run has, from 1 to 50. It does not change while the run goes on.',
+    }),
+    label: Type.Optional(
+      Type.String({
+        minLength: 1,
+        maxLength: TOOL_PROGRESS_LABEL_MAX,
+        pattern: `^[^\\s${HIDDEN}](?:[^${HIDDEN}]*[^\\s${HIDDEN}])?$`,
+        description:
+          "The tool's author's own name of the step now running, as plain text of at most 120 characters, trimmed: no control or invisible character. Never anything of the run's content: no value, no file's name and nothing a model wrote.",
+      }),
+    ),
+  },
+  'How far a running run has come (D166, amended 2026-12-03): legal only while the state is `running`. Clew draws it as one line and a progress indicator and keeps none of it. A source that cannot say sends none.',
+);
+export type ToolProgress = Static<typeof ToolProgressSchema>;
+
 const failureCode = literals(TOOL_FAILURE_CODES, {
   description:
     "Why the run failed, one of the protocol's codes: `invalid`, `denied`, `unavailable` or `unknown`. A cancelled run is `failed`.",
@@ -414,29 +454,56 @@ const failureCode = literals(TOOL_FAILURE_CODES, {
 /** What a start answers (D166 items 6 and 8). */
 export const ToolRunAnswerSchema = Type.Union(
   [
-    object({ run: ToolRunRefSchema, state: Type.Literal('running') }),
+    object({ run: ToolRunRefSchema, state: Type.Literal('running'), progress: Type.Optional(ToolProgressSchema) }),
     object({ run: ToolRunRefSchema, state: Type.Literal('done'), result: ToolResultSchema }),
     object({ run: ToolRunRefSchema, state: Type.Literal('failed'), code: failureCode }),
   ],
   {
     description:
-      'What `POST /clew/tools/run` answers: the run and its state, `running` (a queue too), `done` with the `result`, or `failed` with its `code`. Wait at most 8 seconds for the run to end before answering.',
+      'What `POST /clew/tools/run` answers: the run and its state, `running` (a queue too) with optionally its `progress`, `done` with the `result`, or `failed` with its `code`. `progress` only with `running`. Wait at most 8 seconds for the run to end before answering.',
   },
 );
 export type ToolRunAnswer = Static<typeof ToolRunAnswerSchema>;
 /** What a question about a run answers (D166 item 8). */
 export const ToolRunStateSchema = Type.Union(
   [
-    object({ state: Type.Literal('running') }),
+    object({ state: Type.Literal('running'), progress: Type.Optional(ToolProgressSchema) }),
     object({ state: Type.Literal('done') }),
     object({ state: Type.Literal('failed'), code: failureCode }),
   ],
   {
     description:
-      'What `POST /clew/tools/run/state` answers: `running`, `done` (read the result with the `result` read) or `failed` with its `code`.',
+      'What `POST /clew/tools/run/state` answers: `running` with optionally its `progress`, `done` (read the result with the `result` read) or `failed` with its `code`. `progress` only with `running`.',
   },
 );
 export type ToolRunState = Static<typeof ToolRunStateSchema>;
+/** Why a progress is not one Clew takes beyond its schema (D166, amended 2026-12-03): more steps done than it has. */
+export function toolProgressProblem(progress: ToolProgress): string | undefined {
+  return progress.done > progress.of ? 'a progress says more steps are done than it has' : undefined;
+}
+/**
+ * Why an answer of a start (`'start'`) or of a run's state (`'state'`) is out of the profile's shape, in English and
+ * naming nothing of the run; undefined when it is in shape: its schema, `progress` beside a state that is not
+ * `running`, and a progress with more steps done than it has. For the transport, the check and the browser alike.
+ */
+export function toolRunAnswerProblem(kind: 'start' | 'state', answer: unknown): string | undefined {
+  const schema = kind === 'start' ? ToolRunAnswerSchema : ToolRunStateSchema;
+  if (!Value.Check(schema, answer)) {
+    const said = answer as { state?: unknown; progress?: unknown } | null;
+    if (said && typeof said === 'object' && 'progress' in said && said.state !== 'running')
+      return 'progress only while the run is running';
+    if (
+      said &&
+      typeof said === 'object' &&
+      said.progress !== undefined &&
+      !Value.Check(ToolProgressSchema, said.progress)
+    )
+      return "a progress is out of the profile's shape";
+    return kind === 'start' ? 'the answer is not a ToolRunAnswer' : 'the answer is not a ToolRunState';
+  }
+  const progress = (answer as { progress?: ToolProgress }).progress;
+  return progress ? toolProgressProblem(progress) : undefined;
+}
 
 /** The `file` claim of the assertion on `POST /clew/tools/files` (D166 item 11): the only place the file is named. */
 export const ToolFileClaimSchema = object(

@@ -26,6 +26,11 @@ import {
   toolFilesProblems,
   toolResultProblem,
   toolSizeWords,
+  TOOL_PROGRESS_LABEL_MAX,
+  TOOL_PROGRESS_STEPS_MAX,
+  ToolProgressSchema,
+  toolProgressProblem,
+  toolRunAnswerProblem,
   toolValueProblem,
   toolValueProblems,
   toolValueShape,
@@ -500,5 +505,73 @@ describe("a value answer's schema is a closed allowlist, and its value is walked
     expect(whole).toBeLessThan(500);
     const half = toolValueProblem('table', shape, value.slice(0, TOOL_VALUE_ROWS_MAX / 2));
     expect(half).toBeUndefined();
+  });
+});
+
+describe('how far a running run has come (D166, amended 2026-12-03)', () => {
+  const progress = (value: unknown) => checkContract(ToolProgressSchema, value);
+  test("done of of steps, with an optional label of the step: the author's plain words, trimmed", () => {
+    expect(progress({ done: 0, of: 3 })).toBe(true);
+    expect(progress({ done: 2, of: 3, label: 'Skriver sammanfattningen' })).toBe(true);
+    expect(progress({ done: 0, of: 1, label: 'x'.repeat(TOOL_PROGRESS_LABEL_MAX) })).toBe(true);
+    expect(
+      progress({ done: TOOL_PROGRESS_STEPS_MAX, of: TOOL_PROGRESS_STEPS_MAX, label: 'Väljer det viktigaste' }),
+    ).toBe(true);
+    for (const bad of [
+      { done: 0, of: 0 },
+      { done: 0, of: TOOL_PROGRESS_STEPS_MAX + 1 },
+      { done: -1, of: 3 },
+      { done: 1.5, of: 3 },
+      { done: 0, of: 3, extra: true },
+    ])
+      expect(progress(bad)).toBe(false);
+  });
+  test('a hostile label is refused: control or invisible characters, a turned direction, too long, empty, untrimmed', () => {
+    for (const label of [
+      '',
+      ' ',
+      'x'.repeat(TOOL_PROGRESS_LABEL_MAX + 1),
+      ' Läser texten',
+      'Läser texten ',
+      'Läser\ntexten',
+      'Läser\u0007texten',
+      'Läser\u0000',
+      'Läser\u0085texten',
+      'Läser\u200btexten',
+      '\u202eLäser texten',
+      'Läser\u2066texten',
+      '\ufeffLäser',
+    ])
+      expect({ label, ok: progress({ done: 0, of: 3, label }) }).toEqual({ label, ok: false });
+  });
+  test('more steps done than there are is the one rule a schema cannot say', () => {
+    expect(toolProgressProblem({ done: 3, of: 3 })).toBeUndefined();
+    expect(toolProgressProblem({ done: 4, of: 3 })).toBe('a progress says more steps are done than it has');
+  });
+  test('a progress belongs beside running only, on a start and on a state alike; none at all changes nothing', () => {
+    expect(toolRunAnswerProblem('state', { state: 'running' })).toBeUndefined();
+    expect(
+      toolRunAnswerProblem('state', { state: 'running', progress: { done: 1, of: 3, label: 'Steg 2' } }),
+    ).toBeUndefined();
+    expect(
+      toolRunAnswerProblem('start', { run: 'r1', state: 'running', progress: { done: 0, of: 3 } }),
+    ).toBeUndefined();
+    expect(toolRunAnswerProblem('state', { state: 'done', progress: { done: 3, of: 3 } })).toBe(
+      'progress only while the run is running',
+    );
+    expect(toolRunAnswerProblem('state', { state: 'failed', code: 'unknown', progress: { done: 1, of: 3 } })).toBe(
+      'progress only while the run is running',
+    );
+    expect(
+      toolRunAnswerProblem('start', { run: 'r1', state: 'done', result: { text: 'x' }, progress: { done: 3, of: 3 } }),
+    ).toBe('progress only while the run is running');
+    expect(toolRunAnswerProblem('state', { state: 'running', progress: { done: 0, of: 3, label: '' } })).toBe(
+      "a progress is out of the profile's shape",
+    );
+    expect(toolRunAnswerProblem('state', { state: 'running', progress: { done: 5, of: 3 } })).toBe(
+      'a progress says more steps are done than it has',
+    );
+    expect(toolRunAnswerProblem('start', { state: 'running' })).toBe('the answer is not a ToolRunAnswer');
+    expect(toolRunAnswerProblem('state', { state: 'paused' })).toBe('the answer is not a ToolRunState');
   });
 });
