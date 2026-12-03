@@ -123,12 +123,22 @@ Eneo is its first.
     and a slot allows more. The assertion's `body` claim is the SHA-256 of the bytes, as for any body, and a `file`
     claim names the tool, the slot, the file's name and its media type, which the connector takes from the assertion
     and nowhere else. At most 25 MiB, and Clew waits 60 seconds for this route. Clew checks the size and the type
-    against the slot before it sends, passes the bytes on as they arrive and stores none of them. The reference that
+    against the slot before it sends and stores none of the bytes. It holds them in memory while they are sent
+    (amended 2026-12-03, when the profile was built: the assertion carries the digest of the body and is signed
+    before the body goes, so the bytes cannot be passed on as they arrive). The reference that
     comes back holds for the same person and tool, in one start, and the source erases a file no run took.
 12. **The profile is checked like the rest of the protocol.** Reading a manifest refuses a `tools` field that names
     anything but three of the manifest's own reads; `bun scripts/connector-check.ts` gets cases for the listing, a
     declaration over the bounds, a start that is repeated, a stale version, another person's run and a released run
     that answers `not-found`; and the published schema and the guide for a connector's author describe it.
+
+**Shapes fixed when the profile was built** (2026-12-03, `packages/contracts/src/tools.ts`, which is what binds):
+a slot's bounds are `maxFiles`, `maxBytes` and `mediaTypes`; `files` in a start is an object of file references by
+slot; a start's answer carries `result` when it is `done` and a `code` when it is `failed`; a refusal is the
+protocol's error with optional `fields`; a release answers any 2xx. All three reads are `model: false`, and none of
+the run's routes carries a `callback` grant. Bounds this record did not give: a name 120 characters, a description
+400, a label 200, an option's value 200, a file's name 255, a text answer 100 000, and a value at most 50 properties
+with ASCII names, 500 rows and 20 000 characters in a cell.
 
 **Built in this order.** The reads, the start, the state and the release, with a text and a document as answers: what
 the first tool, a mailing with no model in it, needs. Then the route for a file and a value as an answer, with the
