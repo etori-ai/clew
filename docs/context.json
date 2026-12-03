@@ -1881,7 +1881,7 @@
       "number": 166,
       "path": "docs/decisions/D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md",
       "title": "D166 · The tools profile: a connector lists, declares and runs tools as the person, and Clew keeps nothing of a run",
-      "status": "proposed (drafted on 2026-12-03 from the proposal of the session that builds Eneo's side, after the product owner answered that a run erased once its result is read keeps D164 item 9; nothing is built in Clew or in Eneo, and the shapes below are not yet agreed by Eneo's builder)",
+      "status": "proposed (drafted on 2026-12-03 from the proposal of the session that builds Eneo's side, after the product owner answered that a run erased once its result is read keeps D164 item 9; the session that builds Eneo's side accepted it as drafted the same day, with the notes now written into items 3, 5, 8 and 9; the product owner has not yet said yes to the record as a whole; nothing is built in Clew or in Eneo)",
       "date": "2026-12-03",
       "area": "integrations"
     }

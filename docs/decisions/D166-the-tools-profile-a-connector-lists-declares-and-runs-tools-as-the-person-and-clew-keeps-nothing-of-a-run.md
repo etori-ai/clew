@@ -1,6 +1,6 @@
 # D166 · The tools profile: a connector lists, declares and runs tools as the person, and Clew keeps nothing of a run
 
-**Status:** proposed (drafted on 2026-12-03 from the proposal of the session that builds Eneo's side, after the product owner answered that a run erased once its result is read keeps D164 item 9; nothing is built in Clew or in Eneo, and the shapes below are not yet agreed by Eneo's builder) · **Date:** 2026-12-03 · **Area:** integrations
+**Status:** proposed (drafted on 2026-12-03 from the proposal of the session that builds Eneo's side, after the product owner answered that a run erased once its result is read keeps D164 item 9; the session that builds Eneo's side accepted it as drafted the same day, with the notes now written into items 3, 5, 8 and 9; the product owner has not yet said yes to the record as a whole; nothing is built in Clew or in Eneo) · **Date:** 2026-12-03 · **Area:** integrations
 
 Written under the working number D166, since `entrances-step-1` already holds D164 and D165; the number is taken from
 the index on the day the record lands on `main`, by
@@ -59,10 +59,11 @@ Eneo is its first.
    options, 4000 characters) stay as they are for actions. A source does not list a tool whose form goes over them,
    and Clew refuses a declaration that does. There are no fields that depend on another field's value and no
    prefilled values in this version; a field's answer is checked by Clew against its declaration before a run is
-   started, and by the source again.
+   started, and by the source again. A source whose form does not tell a line from a paragraph declares `long-text`.
 4. **A file is declared as a slot**: a `name`, a Swedish `label`, `required`, how many files it takes (at most 10),
    the largest size of one, and the media types it accepts. A declaration holds at most 5 slots.
-5. **An answer is declared as one of three kinds**: `{ kind: "text" }`, `{ kind: "document", mediaTypes }` with PDF
+5. **An answer is declared as one of three kinds**: `{ kind: "text" }`, which Clew draws as Markdown, as it draws an
+   assistant's answer, with no format declared; `{ kind: "document", mediaTypes }` with PDF
    and Word only, or `{ kind: "value", view, schema }` where `view` is `detail` (an object of plain values) or `table`
    (a list of such objects). Clew's view catalogue is closed
    ([D100](D100-the-vision-is-narrowed-to-what-clew-can-keep-today.md)): a source offers a tool with a value as its
@@ -90,7 +91,8 @@ Eneo is its first.
    `denied`, `unavailable`, `unknown`). A source's queue is `running` and a cancelled run is `failed`. A start waits
    at most 8 seconds for the run to end, inside Clew's limit of 10, so a short tool with no model in it is answered in
    one call. Otherwise Clew asks for the state, no more often than every 2 seconds and for at most 10 minutes from the
-   start, and then says that the tool did not answer. A run is asked about, read and released only by the person who
+   start, and then says that the tool did not answer. A run that outlives those 10 minutes goes on in the source and its
+   result is not shown later; when it is not kept it is erased unread. A run is asked about, read and released only by the person who
    started it; anyone else is answered `not-found`. There is no cancel in this version.
 9. **Nothing of a run is kept in Clew, and a run the source marks `kept: false` is erased there once its result has
    been read.** This is how D164 item 9 is kept, as the product owner settled on 2026-12-03 ("erased after read is
@@ -101,10 +103,13 @@ Eneo is its first.
      handed in when Clew releases the run, and at the latest 15 minutes after it ended. Its own audit keeps who, which
      tool and version, when and the outcome, with no content.
    - Clew sends `release` when a text or a value has reached the person's browser, and for documents when the person
-     leaves the result or starts the tool again. A run nobody releases is caught by the source's 15 minutes. Clew
-     sends no `release` for a kept run.
+     leaves the result or starts the tool again. A run nobody releases is caught by the source's 15 minutes, which
+     run from `done` and not from the last read: a document left open for longer answers `not-found` when it is
+     fetched again, and the page then says that the result is erased, which is not an error. Clew sends no `release`
+     for a kept run.
    - The page of such a tool says that what was handed in and the result are not saved after the answer has been
-     given. It does not say that nothing is ever saved: until the release the content is in the source's database, and
+     given, and where the answer is a document, that it is erased when the person leaves the page and at the latest
+     after 15 minutes. It does not say that nothing is ever saved: until the release the content is in the source's database, and
      in a backup taken in those minutes. The page of a kept tool says that the run is saved in the source, by its
      name.
    - Clew's audit row for a start holds who, the connector, the tool, its version, the run and how it ended. It holds
@@ -140,11 +145,8 @@ that is never written down could not.
 
 **Not established.**
 
-- Eneo's builder has not answered this record. Where it differs from the proposal: a listing of 100 and not 50;
-  bounds of 30 fields, 50 options and the lengths of item 3; a `file` claim in the assertion and not headers; 60
-  seconds for a file; refusals that name fields; and when Clew sends `release` for a document.
+- Whether the product owner takes the record as written; until then it is proposed and Eneo builds nothing to it.
 - Whether two views are enough for a tool whose answer is findings beside a document, which the canvas draws.
-- How a text answer is drawn: as plain text or as the Markdown an assistant's answer is drawn from.
 - The page that draws a tool, its address, whether it can be reloaded while a run is going, "Mina verktyg" and tools
   beside a conversation: each is its own change, and none is decided here.
 - How long a first run takes for a person who waits; Eneo measures it with the mailing.
