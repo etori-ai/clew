@@ -8,13 +8,15 @@ import {
   narrow,
   open,
   openSearch,
+  openSettings,
   palette,
   reflowProblems,
   tabTo,
   test,
   type MockApi,
 } from './support';
-import { MANAGERS_PATH, NEW_MANAGER_VIEW, ORDER } from './entrances';
+import { user } from './data';
+import { MANAGERS, MANAGERS_PATH, NEW_MANAGER_VIEW, ORDER } from './entrances';
 import {
   CONTACT,
   GuidanceMock,
@@ -28,7 +30,7 @@ import {
 
 /**
  * A guidance page as its reader meets it (D165 items 3, 8 and 9; canvas boards 12, 12b and 29): a page of its own under
- * its entrance, `/entrances/<entrance>/<page>`, the way back to the entrance at the view it was opened from, the title
+ * its entrance, `/entrances/<entrance>/<page>`, the way back to the entrance it was opened from, the title
  * and its line, the page's own menu of its parts (Astryx's `Outline`, and on a phone a button that opens the list), and
  * every kind of block a reader can be given. The mock's page (`entrance-pages.ts`) holds them all. Axe, keyboard,
  * reflow at 320 px, and the page staying put once drawn.
@@ -65,8 +67,11 @@ const portrait = (page: Page) =>
   page.route('**/api/people/*/photo', route =>
     route.fulfill({ path: resolve(import.meta.dirname, '../fixtures/portrait.png') }),
   );
-/** The page from the entrance: the view "Ny som chef" holds its card, and the card's link has that view as its way back. */
-const FROM_VIEW = `${MANAGERS_PATH}?view=${NEW_MANAGER_VIEW}`;
+/**
+ * The page from the entrance: the view "Ny som chef" holds its card, and the card's link has the entrance as its way
+ * back. The entrance's address names no view (D167 item 6): the view is the one "Visa som" in the person menu gives.
+ */
+const FROM_VIEW = MANAGERS_PATH;
 const OPENED = `${PAGE_PATH}?from=${encodeURIComponent(FROM_VIEW)}`;
 
 // The contact person has a published portrait, read through the person's photo route: routed after the suite's mock,
@@ -668,12 +673,30 @@ test.describe('a guidance page', () => {
 test.describe('a guidance page on the entrance', () => {
   test.use({ viewport: wide });
 
-  test('the page is a card "Vägledning" of its view, which opens it with the view as its way back, and back with the focus on the card', async ({
+  test('the page is a card "Vägledning" of its view, which opens it with the entrance as its way back, and back to the same view with the focus on the card', async ({
     page,
     api,
   }) => {
-    given(api);
+    // The test person with two assignments (D135): "Ny som chef" opens first as Hagaskolan's employee, and is chosen
+    // under "Visa som" in the person menu.
+    api.assignments = [
+      { unitId: user.unitId, unitLabel: user.unitLabel, role: 'manager' },
+      { unitId: 'unit-haga', unitLabel: 'Hagaskolan', role: 'employee' },
+    ];
+    const entrances = given(api);
+    entrances.readings[MANAGERS] = {
+      ...entrances.readings[MANAGERS]!,
+      opensFirstAs: [
+        { unitId: user.unitId, view: 'chef' },
+        { unitId: 'unit-haga', view: NEW_MANAGER_VIEW },
+      ],
+    };
     await open(page, FROM_VIEW);
+    const settings = await openSettings(page);
+    await settings.getByRole('radiogroup', { name: 'Visa som' }).getByRole('radio', { name: 'Hagaskolan' }).click();
+    await page.keyboard.press('Escape');
+    await expect(settings).toBeHidden();
+    await expect(main(page).getByRole('heading', { level: 2, name: 'Din första tid' })).toBeVisible();
     const card = main(page).getByRole('link', { name: PAGE_TITLE, exact: true });
     await expect(card).toHaveAttribute('href', OPENED);
     await expect(main(page).getByRole('heading', { level: 3, name: PAGE_TITLE, exact: true })).toBeVisible();
@@ -685,9 +708,8 @@ test.describe('a guidance page on the entrance', () => {
     await expect(back).toHaveAttribute('href', FROM_VIEW);
     await back.click();
     await expect(page).toHaveURL(FROM_VIEW);
-    await expect(
-      page.getByRole('radiogroup', { name: 'Visa som' }).getByRole('radio', { name: 'Ny som chef' }),
-    ).toBeChecked();
+    // Back at the view the choice gives, the one the page was opened from.
+    await expect(main(page).getByRole('heading', { level: 2, name: 'Din första tid' })).toBeVisible();
     await expect(main(page).getByRole('link', { name: PAGE_TITLE, exact: true })).toBeFocused();
     await expectNoAxeViolations(page);
   });

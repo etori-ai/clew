@@ -109,7 +109,7 @@
           "name": {
             "type": "string",
             "maxLength": 40,
-            "description": "Swedish. The view's name in the page's \"Visa som\" control."
+            "description": "Swedish. The view's name, as the editor and the assistant beside the page know it."
           },
           "opensFirstFor": {
             "anyOf": [
@@ -177,7 +177,7 @@
                 "additionalProperties": false
               }
             ],
-            "description": "Whom the view opens first for, tested by the one rule for audiences (D160). Of the views whose audience names people, the first in order the reader is in opens; otherwise the first view for everyone; otherwise the first view. Anyone who may read the entrance may look at every view."
+            "description": "Whom the view opens first for, tested by the one rule for audiences (D160). Of the views whose audience names people, the first in order the reader is in opens; otherwise the first view for everyone; otherwise the first view. A reader with several assignments is shown the view that opens first for the one they chose under \"Visa som\" in the person menu (D167 item 6), tested as that assignment alone."
           },
           "sections": {
             "type": "array",

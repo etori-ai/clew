@@ -240,44 +240,6 @@ export const managersEntrance = (): EntranceReading => ({
   ],
 });
 
-/**
- * An entrance with six views (the contract allows six of 40 letters), realistic names for a municipality's managers:
- * what "Visa som" has to hold on a phone (the review of 2026-12-02 found its segments cut to "C… N… R…").
- */
-export const SIX_VIEWS = [
-  'Chef',
-  'Ny som chef',
-  'Rektor',
-  'Förskolechef',
-  'Enhetschef i äldreomsorgen',
-  'Avdelningschef',
-];
-export const sixViewsEntrance = (): EntranceReading => ({
-  slug: 'chefer',
-  name: 'Chefer',
-  line: 'Vägledning för chefer i alla förvaltningar.',
-  opensFirst: 'v0',
-  views: SIX_VIEWS.map((name, i) => ({
-    key: `v${i}`,
-    name,
-    sections: [
-      {
-        key: `s${i}`,
-        heading: `Stöd för ${name.toLocaleLowerCase('sv-SE')}`,
-        items: [
-          {
-            kind: 'link' as const,
-            key: `l${i}`,
-            order: 0,
-            address: `https://kompetens.example.se/${i}`,
-            name: `Introduktion: ${name}`,
-          },
-        ],
-      },
-    ],
-  })),
-});
-
 /** What each placed figure's system answers; `vikarier` answers none for the reader, so its tile is not drawn. */
 const figures = (): Record<string, AreaFigure | null> => ({
   sjukfranvaro: {

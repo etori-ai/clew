@@ -14,17 +14,20 @@ import { toolPagePath } from './tool-run';
 
 /**
  * Where an audience entrance is and what its page draws (D165 items 2, 5 and 8; the system design for entrances,
- * sections 4 and 6). An entrance is a page of its own, `/entrances/<slug>`, a board as Start is; the view the reader
- * looks at is in the address (`view`, D43), so a reload and the way back from what a card opened show the same view.
- * Pure: no React, no request.
+ * sections 4 and 6). An entrance is a page of its own, `/entrances/<slug>`, a board as Start is. Which of its views it
+ * shows is not in the address: it is the one that opens first for the reader, as the assignment chosen under "Visa
+ * som" in the person menu for a reader with several (D167 item 6). Pure: no React, no request.
  */
-export const ENTRANCE_VIEW_PARAM = 'view';
 const ENTRANCES = '/entrances/';
+/**
+ * Where an address from before D167 item 6 named the view shown. Such an address still opens the entrance, which drops
+ * it from the address in place and shows the view the reader's choice gives.
+ */
+export const OLD_VIEW_PARAM = 'view';
 
-/** The entrance's page at a view; without one, at the view that opens first for the reader. */
-export function entranceHref(slug: string, view?: string | null): string {
-  const path = ENTRANCES + encodeURIComponent(slug);
-  return view ? `${path}?${ENTRANCE_VIEW_PARAM}=${encodeURIComponent(view)}` : path;
+/** The entrance's page. */
+export function entranceHref(slug: string): string {
+  return ENTRANCES + encodeURIComponent(slug);
 }
 
 /** The entrance an address is the page of (`/entrances/<slug>`, with or without a view), or null for any other. */
@@ -39,67 +42,30 @@ export function entranceOf(path: string | null | undefined): string | null {
 }
 
 /**
- * The view the page shows: the one the address names when the entrance has it, else the one the server says opens first
- * for the reader (by the views' audiences, D165 item 5), else the first. A view the address names that is gone (the
- * entrance was changed since the link was made) is no error: the page opens as it would without it.
+ * The view the page shows (D165 item 5, D167 item 6): for a reader with several assignments, the one that opens first
+ * for the assignment chosen under "Visa som" (`as`, as `viewAsOf` gives it), from the server's answer for each of the
+ * session's own; else the one that opens first for the reader; else the first. A choice the answer has no view for (an
+ * assignment gained since the page was read) is no error: the page shows what opens first for the reader.
  */
-export function shownView(reading: Pick<EntranceReading, 'views' | 'opensFirst'>, named: string | null) {
-  const { views, opensFirst } = reading;
-  return views.find(v => v.key === named) ?? views.find(v => v.key === opensFirst) ?? views[0]!;
+export function shownView(
+  reading: Pick<EntranceReading, 'views' | 'opensFirst' | 'opensFirstAs'>,
+  as: string | null,
+): EntranceReadView {
+  const { views, opensFirst, opensFirstAs } = reading;
+  const chosen = as ? opensFirstAs?.find(a => a.unitId === as)?.view : undefined;
+  return views.find(v => v.key === chosen) ?? views.find(v => v.key === opensFirst) ?? views[0]!;
 }
 
-/**
- * What the address's `view` should be once the page shows `shown`: `undefined` while it names no view or the one shown.
- * A view it names that is gone is replaced by the one shown in its place, or dropped (`null`) when that is the one that
- * opens first, so the address never keeps a view as if it were open.
- */
-export function viewParamFor(
-  reading: Pick<EntranceReading, 'opensFirst'>,
-  named: string | null,
-  shown: string,
-): string | null | undefined {
-  if (named === null || named === shown) return undefined;
-  return shown === reading.opensFirst ? null : shown;
-}
-
-/** The page's search with `view` set, or without it for `null`; every other part of it (the assistant's pane) kept. */
-export function withViewParam(search: URLSearchParams | string, view: string | null): string {
+/** The page's search without the view an address from before D167 item 6 named; every other part of it kept. */
+export function withoutOldViewParam(search: URLSearchParams | string): string {
   const q = new URLSearchParams(search);
-  if (view) q.set(ENTRANCE_VIEW_PARAM, view);
-  else q.delete(ENTRANCE_VIEW_PARAM);
+  q.delete(OLD_VIEW_PARAM);
   const s = q.toString();
   return s ? `?${s}` : '';
 }
 
 /**
- * About how wide one segment of "Visa som" is for its label, in px: Astryx's `SegmentedControl` at its middle size sets a
- * label in about 8 px a letter, the selected one bold, inside 14 px at each side. Generous on purpose: a segment estimated
- * too wide only gives the selector a little earlier, one estimated too narrow cuts its label.
- */
-const segmentWidth = (name: string) => Math.ceil(name.length * 8.5) + 28;
-/** The track around the segments. */
-const TRACK = 8;
-/** What stands beside the control on the title's line on a wide window: the door "Fråga om sidan" and the gap before it. */
-const BESIDE_ON_LINE = 210;
-/** The page's inset at both sides of the header: 32 px of the shell's column on a wide window, 24 px on a phone. */
-const WIDE_INSET = 64;
-const PHONE_INSET = 48;
-/**
- * The window query under which "Visa som" can be drawn as segments with every label whole (1.4.10: a label is never
- * cut): on a wide window the segments as wide as their labels, on the title's line beside "Fråga om sidan"; on a phone the
- * segments share the column's width equally (`layout="fill"`), so the widest label decides. Where it does not hold the
- * page draws a selector instead. A window query, moved by the assistant's pane where it stands beside the page
- * (`useColumnQuery`), since Astryx has no container query and a width measured by hand would rebuild `useMediaQuery`.
- */
-export function viewsFitQuery(names: readonly string[], phone: boolean): string {
-  const need = phone
-    ? names.length * Math.max(...names.map(segmentWidth)) + TRACK + PHONE_INSET
-    : names.reduce((sum, n) => sum + segmentWidth(n), 0) + TRACK + BESIDE_ON_LINE + WIDE_INSET;
-  return `(min-width: ${need}px)`;
-}
-
-/**
- * The page a card opens inside Clew, with the entrance at the view shown as its way back (`from`, D116): the page the
+ * The page a card opens inside Clew, with the entrance as its way back (`from`, D116): the page the
  * server resolved for the item, its own query kept. A view's own page (`/tools/<capability>`) is also given the name the
  * card showed (`title`, the name it was opened under, `viewPageHref`), so the page is called what the card called it.
  * A path that is not inside Clew is not followed: null.
@@ -134,7 +100,7 @@ export function entrancePageOf(path: string | null | undefined): { entrance: str
 
 /**
  * Where a guidance page leads back to (D116): the place it was opened from inside its own entrance, named by it, the
- * entrance at the view it was opened at, or another of its pages by that page's title; from anywhere else, or opened
+ * entrance, or another of its pages by that page's title; from anywhere else, or opened
  * by its address alone, the entrance as it opens. A page of an entrance is a page under it, so its way back never
  * leaves the entrance.
  */

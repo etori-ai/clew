@@ -406,7 +406,7 @@ function ViewDialog({
           <FormLayout>
             <TextInput
               label="Namn"
-              description="Vyns namn i ingångens val Visa som, till exempel Kommunikatör."
+              description="Vyns namn, till exempel Kommunikatör. Läsaren ser vyn som visas först för hen."
               value={name}
               onChange={value => setName(value.slice(0, ENTRANCE_VIEW_NAME_MAX))}
               isRequired

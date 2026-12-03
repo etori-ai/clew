@@ -26,6 +26,7 @@ import {
 } from '@clew/contracts/entrances';
 import { ForbiddenError, InputError } from '../../context';
 import {
+  asAssignment,
   audienceIds,
   canonical,
   changeSummary,
@@ -461,8 +462,18 @@ export function entranceUsecases(deps: EntranceDeps) {
       persona,
       placedItems(found.published).map(p => p.item),
     );
-    return resolveReading(found.record.slug, found.published, answer, audience =>
-      catalogue.inAudience(audience, persona),
+    // A reader with several assignments (D135) is told, for each, the view that opens first as that assignment alone
+    // (D167 item 6): the assignments are the session's own, so nothing the browser says decides what is in the answer.
+    const held = (persona.assignments?.length ?? 0) > 1 ? persona.assignments! : [];
+    return resolveReading(
+      found.record.slug,
+      found.published,
+      answer,
+      audience => catalogue.inAudience(audience, persona),
+      held.map(assignment => {
+        const as = asAssignment(persona, assignment);
+        return { unitId: assignment.unitId, inAudience: audience => catalogue.inAudience(audience, as) };
+      }),
     );
   }
 

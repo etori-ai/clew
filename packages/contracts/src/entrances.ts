@@ -1,5 +1,5 @@
 import { Type, type Static, type TSchema } from 'typebox';
-import { AreaFigureSchema, ConnectorAudienceSchema } from './index';
+import { AreaFigureSchema, ConnectorAudienceSchema, PROVISIONED_KEY_LENGTH } from './index';
 import { HandoverAssistantSchema } from './handover';
 import { TOOL_REF_MAX, ToolRefSchema } from './tools';
 
@@ -211,11 +211,14 @@ export const EntranceSectionSchema = object({
 export type EntranceSection = Static<typeof EntranceSectionSchema>;
 export const EntranceViewSchema = object({
   key,
-  name: text(ENTRANCE_VIEW_NAME_MAX, 'Swedish. The view\'s name in the page\'s "Visa som" control.'),
+  name: text(
+    ENTRANCE_VIEW_NAME_MAX,
+    "Swedish. The view's name, as the editor and the assistant beside the page know it.",
+  ),
   opensFirstFor: {
     ...ConnectorAudienceSchema,
     description:
-      'Whom the view opens first for, tested by the one rule for audiences (D160). Of the views whose audience names people, the first in order the reader is in opens; otherwise the first view for everyone; otherwise the first view. Anyone who may read the entrance may look at every view.',
+      'Whom the view opens first for, tested by the one rule for audiences (D160). Of the views whose audience names people, the first in order the reader is in opens; otherwise the first view for everyone; otherwise the first view. A reader with several assignments is shown the view that opens first for the one they chose under "Visa som" in the person menu (D167 item 6), tested as that assignment alone.',
   },
   sections: Type.Array(EntranceSectionSchema, { maxItems: ENTRANCE_SECTIONS_MAX }),
 });
@@ -805,6 +808,12 @@ export const EntranceReadingSchema = object({
   name: Type.String(),
   line: Type.Optional(Type.String()),
   opensFirst: key,
+  opensFirstAs: Type.Optional(
+    Type.Array(object({ unitId: Type.String({ minLength: 1, maxLength: PROVISIONED_KEY_LENGTH }), view: key }), {
+      description:
+        'For a reader who holds several assignments (D135): for each of them, by its unit, the view that opens first when the reader is taken as that assignment alone, its unit and its role with their groups (D167 item 6). The page shows the one for the assignment chosen under "Visa som" in the person menu, a choice the browser keeps and the server never reads; the assignments are the session\'s own. Absent for a reader with one.',
+    }),
+  ),
   views: Type.Array(EntranceReadViewSchema, { minItems: 1, maxItems: ENTRANCE_VIEWS_MAX }),
 });
 export type EntranceReading = Static<typeof EntranceReadingSchema>;

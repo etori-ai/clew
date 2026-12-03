@@ -858,6 +858,68 @@ describe('a reader', () => {
     expect((await s2.usecases.read(s2.people.otto, 'chef'))?.opensFirst).toBe('kommunikator');
     expect((await s2.usecases.read(s2.people.hassan, 'chef'))?.opensFirst).toBe('medarbetare');
   });
+  test('a reader with several assignments is told, for each of the session’s own, the view that opens first as that assignment alone (D167 item 6)', async () => {
+    const s = stack();
+    const doc = managers();
+    // A view for managers, one for the care unit by unit, one for a group, one for everyone; every key the document's own.
+    const own = (key: string) => [section(`${key}-s`, key, [{ ...media, key: `${key}-media` }])];
+    doc.views = [
+      {
+        key: 'skolchef',
+        name: 'Skolchef',
+        opensFirstFor: { mode: 'selected', roles: ['manager'] },
+        sections: own('a'),
+      },
+      {
+        key: 'omsorg',
+        name: 'Omsorg',
+        opensFirstFor: { mode: 'selected', units: ['unit-omsorg'] },
+        sections: own('b'),
+      },
+      doc.views[1]!,
+      doc.views[0]!,
+    ];
+    await published(s, doc, 'chef');
+    // A manager of the school who is also employed in care: as a whole the first view that names her opens; as each
+    // assignment, the one for its role and its unit alone.
+    const both = s.persona('vera', 'Vera Ek', 'unit-skola', 'manager', {
+      assignments: [
+        { unitId: 'unit-omsorg', unitLabel: 'Omsorgen', role: 'employee' },
+        { unitId: 'unit-skola', unitLabel: 'Skolan', role: 'manager' },
+      ],
+    });
+    const reading = (await s.usecases.read(both, 'chef'))!;
+    expect(checkContract(EntranceReadingSchema, reading)).toBe(true);
+    expect(reading.opensFirst).toBe('skolchef');
+    expect(reading.opensFirstAs).toEqual([
+      { unitId: 'unit-omsorg', view: 'omsorg' },
+      { unitId: 'unit-skola', view: 'skolchef' },
+    ]);
+    // A group is the person's whatever assignment she is taken as: a view for it stands before the others' for both.
+    const inGroup = { ...both, groups: ['ad:kommunikatorer'] };
+    doc.views = [doc.views[2]!, doc.views[0]!, doc.views[1]!, doc.views[3]!];
+    const s2 = stack();
+    await published(s2, doc, 'chef');
+    expect((await s2.usecases.read(inGroup, 'chef'))!.opensFirstAs).toEqual([
+      { unitId: 'unit-omsorg', view: 'kommunikator' },
+      { unitId: 'unit-skola', view: 'kommunikator' },
+    ]);
+    // What she is offered is her whole authority, the same in every view: the narrowing decides only what opens first.
+    const views = (r: typeof reading) => r.views.map(v => v.sections.flatMap(x => x.items.map(i => i.key)));
+    expect(views(reading)).toEqual(views((await s.usecases.read({ ...both, assignments: undefined }, 'chef'))!));
+    // One assignment, or none beyond the unit and the role: nothing to choose between, and no `opensFirstAs`.
+    expect(await s.usecases.read(s.people.hillevi, 'chef')).not.toHaveProperty('opensFirstAs');
+    expect(
+      await s.usecases.read(
+        { ...both, assignments: [{ unitId: 'unit-skola', unitLabel: 'Skolan', role: 'manager' }] },
+        'chef',
+      ),
+    ).not.toHaveProperty('opensFirstAs');
+    // Reading writes nothing: the choice is the browser's, and no row is audited for it.
+    const audited = s.store.audit.length;
+    await s.usecases.read(both, 'chef');
+    expect(s.store.audit.length).toBe(audited);
+  });
   test("one placed figure's value is read by itself, with the time Clew read it; any other key is unknown", async () => {
     const s = stack();
     await published(s, managers(), 'chef');

@@ -34,6 +34,19 @@ export type SiteHeaderAppearance = Readonly<{
   isPersistent?: boolean;
 }>;
 
+/** One row of "Visa som": what the host chooses by (`value`), its name, and a word under it. */
+export type SiteHeaderViewAsOption = Readonly<{ value: string; label: string; description?: string }>;
+/**
+ * "Visa som" (D167 item 6): one choice among what the host says the person may be seen as, such as the web app's
+ * assignments, with the one chosen. The host decides what a choice steers and keeps it; the header only draws the
+ * group, and only when there are two options or more.
+ */
+export type SiteHeaderViewAs = Readonly<{
+  options: readonly SiteHeaderViewAsOption[];
+  value: string;
+  onChange: (value: string) => void;
+}>;
+
 type PersonProps = AvatarPerson & {
   /** Under the name on the band and in the settings: the person's unit or role, as the host knows it. */
   description?: string;
@@ -54,6 +67,8 @@ type PersonProps = AvatarPerson & {
    * host's router: the web app's Administration, for a person who may open any of its sections (D167 item 3).
    */
   links?: readonly SiteHeaderPersonLink[];
+  /** "Visa som" first in the settings, when the host gives two options or more (D167 item 6). */
+  viewAs?: SiteHeaderViewAs;
   /** What the settings open in: under the person (the web app), or a dialog where a popover cannot hold the focus (the embed). */
   surface?: 'popover' | 'dialog';
 };
@@ -64,8 +79,9 @@ type PersonProps = AvatarPerson & {
  * each with one job:
  *
  * - `PersonButton`: the control on the band, one button for the whole of the person.
- * - `AppearanceChoice` and the ways on (`pageHref`, the host's `links`, `onSignOut`): what the settings hold. The web
- *   app's Administration is among the links (D167 item 3), so it is reached from the person on every page.
+ * - "Visa som" when the host gives two options or more (`viewAs`, D167 item 6), `AppearanceChoice` and the ways on
+ *   (`pageHref`, the host's `links`, `onSignOut`): what the settings hold. The web app's Administration is among the
+ *   links (D167 item 3), so it is reached from the person on every page.
  * - The surface they open in. In the web app a `Flyout` (`@clew/ui`): directly under the person with a pointer, a low
  *   sheet with a close button beside the name on a touch phone. Inside the intranet's shadow root an Astryx `Dialog`
  *   (`surface="dialog"`): Astryx's popover and its `DropdownMenu` find the focus through `document.activeElement`,
@@ -82,6 +98,7 @@ export function SiteHeaderPerson({
   pageHref,
   links = [],
   detail,
+  viewAs,
   surface = 'popover',
   ...person
 }: PersonProps) {
@@ -89,7 +106,9 @@ export function SiteHeaderPerson({
   const compact = useCompactSiteHeader();
   const PageLink = useLinkComponent();
   const [isOpen, setIsOpen] = useState(false);
-  if (!onSignOut && !appearance && !pageHref && !links.length)
+  // "Visa som" is a choice only between two options or more: with one or none there is no group (D167 item 6).
+  const choice = viewAs && viewAs.options.length > 1 ? viewAs : null;
+  if (!onSignOut && !appearance && !pageHref && !links.length && !choice)
     return (
       <HStack gap={2} vAlign="center">
         <PersonAvatar person={person} size={compact ? 'xsm' : 'sm'} decorative={!compact} />
@@ -100,6 +119,12 @@ export function SiteHeaderPerson({
   const close = () => setIsOpen(false);
   const accountRows = (
     <>
+      {choice ? (
+        <>
+          <ViewAsChoice viewAs={choice} />
+          {pageHref || links.length || appearance ? <Divider /> : null}
+        </>
+      ) : null}
       {pageHref ? (
         <Item
           as={PageLink}
@@ -186,7 +211,7 @@ export function SiteHeaderPerson({
       }
       content={
         <>
-          {pageHref || links.length || appearance ? <Divider /> : null}
+          {pageHref || links.length || appearance || choice ? <Divider /> : null}
           {accountRows}
         </>
       }
@@ -243,6 +268,28 @@ function PersonButton({
         ) : null}
       </VStack>
     </Button>
+  );
+}
+
+/**
+ * "Visa som" (D167 item 6): Astryx's `RadioList`, a group named by its visible label with one native radio per option,
+ * so the chosen one is said as checked and the arrows choose, in the popover as inside the embed's shadow root. A
+ * choice applies at once and keeps the settings open and the focus on the radio; Esc closes them onto the person.
+ */
+function ViewAsChoice({ viewAs }: { viewAs: SiteHeaderViewAs }) {
+  return (
+    <VStack paddingInline={3} paddingBlock={2}>
+      <RadioList label="Visa som" value={viewAs.value} onChange={viewAs.onChange}>
+        {viewAs.options.map(option => (
+          <RadioListItem
+            key={option.value}
+            value={option.value}
+            label={option.label}
+            {...(option.description ? { description: option.description } : {})}
+          />
+        ))}
+      </RadioList>
+    </VStack>
   );
 }
 

@@ -20,10 +20,8 @@ import {
   runsOf,
   sectionsOf,
   shownView,
-  viewParamFor,
-  viewsFitQuery,
   withFrom,
-  withViewParam,
+  withoutOldViewParam,
   type FigureState,
 } from '../src/entrance-address';
 import { NOT_STARTABLE, standaloneOf } from '../src/standalone-actions';
@@ -33,7 +31,7 @@ const view = (key: string, sections: EntranceReadView['sections'] = []): Entranc
   name: key,
   sections,
 });
-const reading: Pick<EntranceReading, 'views' | 'opensFirst'> = {
+const reading: Pick<EntranceReading, 'views' | 'opensFirst' | 'opensFirstAs'> = {
   views: [view('alla'), view('chef'), view('ny')],
   opensFirst: 'chef',
 };
@@ -49,11 +47,10 @@ const assistant = (key: string, section: string, order: number, at = 'chef'): En
   source: 'Eneo',
 });
 
-describe('an entrance has an address, with the view shown in it (D165 item 8, D43)', () => {
-  test('the page at a view, and without one at the view that opens first', () => {
+describe('an entrance has an address, and the view shown is not in it (D165 item 8, D167 item 6)', () => {
+  test('the page by its name alone', () => {
     expect(entranceHref('chef')).toBe('/entrances/chef');
-    expect(entranceHref('chef', 'ny-som-chef')).toBe('/entrances/chef?view=ny-som-chef');
-    expect(entranceHref('chef', null)).toBe('/entrances/chef');
+    expect(entranceHref('ny som chef')).toBe('/entrances/ny%20som%20chef');
   });
 
   test('the entrance an address is the page of, and none for any other page', () => {
@@ -66,12 +63,30 @@ describe('an entrance has an address, with the view shown in it (D165 item 8, D4
     expect(entranceOf(null)).toBeNull();
   });
 
-  test('the view shown: the address’s when the entrance has it, else the one that opens first, else the first', () => {
-    expect(shownView(reading, 'ny').key).toBe('ny');
+  test('the view shown: the one that opens first for the reader, else the first', () => {
     expect(shownView(reading, null).key).toBe('chef');
-    // A view the address names that is gone opens the entrance as it would without it.
-    expect(shownView(reading, 'borttagen').key).toBe('chef');
     expect(shownView({ ...reading, opensFirst: 'okand' }, null).key).toBe('alla');
+  });
+
+  test('for a reader with several assignments, the one that opens first for the assignment chosen under "Visa som"', () => {
+    const several = {
+      ...reading,
+      opensFirstAs: [
+        { unitId: 'unit-skola', view: 'chef' },
+        { unitId: 'unit-haga', view: 'ny' },
+      ],
+    };
+    expect(shownView(several, 'unit-skola').key).toBe('chef');
+    expect(shownView(several, 'unit-haga').key).toBe('ny');
+    // No choice, or one the answer has no view for (an assignment gained since it was read): what opens first.
+    expect(shownView(several, null).key).toBe('chef');
+    expect(shownView(several, 'unit-ny').key).toBe('chef');
+    // A view the answer names for the choice that is not among the views gives way the same.
+    expect(shownView({ ...several, opensFirstAs: [{ unitId: 'unit-haga', view: 'borttagen' }] }, 'unit-haga').key).toBe(
+      'chef',
+    );
+    // A choice with no `opensFirstAs` at all (a reader the server sees with one assignment): what opens first.
+    expect(shownView(reading, 'unit-haga').key).toBe('chef');
   });
 });
 
@@ -94,41 +109,12 @@ describe('the entrances as places, for "Mina verktyg" and the search (D165 item 
   });
 });
 
-describe('the address says the view that is shown (D43)', () => {
-  test('a view that is gone is replaced by the one shown, and dropped when that is the one that opens first', () => {
-    // Gone, and the first view shown in its place, the one that opens first: no `view`.
-    expect(viewParamFor(reading, 'borttagen', 'chef')).toBeNull();
-    // Gone, and the entrance's first view shown since the one that opens first is gone too: named.
-    expect(viewParamFor({ opensFirst: 'okand' }, 'borttagen', 'alla')).toBe('alla');
-    // Already right: nothing to change, a link that names the view that opens first included.
-    expect(viewParamFor(reading, 'ny', 'ny')).toBeUndefined();
-    expect(viewParamFor(reading, null, 'chef')).toBeUndefined();
-    expect(viewParamFor(reading, 'chef', 'chef')).toBeUndefined();
-  });
-
-  test('the view is set or dropped, and the rest of the address (the assistant’s pane) kept', () => {
-    expect(withViewParam('?view=borttagen&ask=1', null)).toBe('?ask=1');
-    expect(withViewParam('?ask=1', 'ny')).toBe('?ask=1&view=ny');
-    expect(withViewParam('', null)).toBe('');
-  });
-});
-
-describe('"Visa som" is drawn as segments only while every view’s name fits whole (1.4.10)', () => {
-  const width = (query: string) => Number(/\(min-width: (\d+)px\)/.exec(query)?.[1]);
-  test('two short names fit a 320 px phone; three of a dozen letters do not fit a 390 px one', () => {
-    expect(width(viewsFitQuery(['Chef', 'Ny som chef'], true))).toBeLessThanOrEqual(320);
-    expect(width(viewsFitQuery(['Medarbetare', 'Kommunikatör', 'Chef'], true))).toBeGreaterThan(390);
-  });
-
-  test('six realistic names fit a 1440 px window beside "Fråga om sidan", and not a 960 px one', () => {
-    const six = ['Chef', 'Ny som chef', 'Rektor', 'Förskolechef', 'Enhetschef i äldreomsorgen', 'Avdelningschef'];
-    expect(width(viewsFitQuery(six, false))).toBeLessThanOrEqual(1440);
-    expect(width(viewsFitQuery(six, false))).toBeGreaterThan(960);
-    expect(width(viewsFitQuery(['Medarbetare', 'Kommunikatör'], false))).toBeLessThanOrEqual(768);
-  });
-
-  test('a longer name needs more room', () => {
-    expect(width(viewsFitQuery(['A', 'Bb'], true))).toBeLessThan(width(viewsFitQuery(['A', 'Bbbbbbbbbbbb'], true)));
+describe('an address from before D167 item 6 named the view shown (`view`)', () => {
+  test('the name is dropped and the rest of the address (the assistant’s pane) kept', () => {
+    expect(withoutOldViewParam('?view=ny-som-chef&ask=1')).toBe('?ask=1');
+    expect(withoutOldViewParam('?view=ny-som-chef')).toBe('');
+    expect(withoutOldViewParam('?ask=1')).toBe('?ask=1');
+    expect(withoutOldViewParam('')).toBe('');
   });
 });
 

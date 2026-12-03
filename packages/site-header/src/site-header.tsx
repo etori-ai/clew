@@ -15,9 +15,10 @@ import { isDarkHeaderBand, logoPlate } from '@clew/ui/theme';
 import { selectedItem, type SiteMenu, type SiteMenuItem } from './menu';
 
 /**
- * A place owned by another site loads its document, even when the intranet shares the host's origin.
+ * A place owned by another site loads its document, even when the intranet shares the host's origin: the band's places
+ * and the footer's links (D167).
  */
-function PageLink({
+export function PageLink({
   ref,
   to: _to,
   ...props

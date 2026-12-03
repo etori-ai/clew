@@ -1,4 +1,4 @@
-import type { ConnectorAudience, ManifestBreak, ManifestLoss } from '@clew/contracts';
+import type { ConnectorAudience, ManifestBreak, ManifestLoss, UserAssignment } from '@clew/contracts';
 import {
   ENTRANCE_BLOCKS_NOT_YET,
   ENTRANCE_MARKDOWN_BRACKETS_MAX,
@@ -758,15 +758,33 @@ const lookups = (answer: CatalogueAnswer) => ({
 export const viewPath = (view: Pick<CatalogueView, 'capability' | 'page'>) =>
   view.page ?? `/tools/${encodeURIComponent(view.capability)}`;
 /**
+ * A reader taken as one of their assignments alone (D167 item 6): that unit and their role there, with their groups,
+ * and none of their other units, so a view's audience is tested as it would be for someone who holds only that one.
+ * Used for nothing but which view opens first: what an item resolves to stays the reader's whole authority.
+ */
+export function asAssignment<P extends AssignedReader>(reader: P, assignment: UserAssignment): P {
+  const { assignments: _assignments, units: _units, leads: _leads, ...rest } = reader;
+  return { ...rest, unitId: assignment.unitId, unitLabel: assignment.unitLabel, role: assignment.role } as unknown as P;
+}
+/** What `asAssignment` narrows: the unit and role a reader acts as, and the lists that name their other units. */
+type AssignedReader = Pick<UserAssignment, 'unitId' | 'unitLabel' | 'role'> & {
+  assignments?: unknown;
+  units?: unknown;
+  leads?: unknown;
+};
+/**
  * The published document resolved for one reader (the system design, section 6): every item against what the catalogue
  * answered for them, dropped when it resolves to nothing, for whatever reason. Assistants and tools are left for their
  * own reads. A section with nothing left is left out unless it holds an assistant or a tool, which may still arrive.
+ * For a reader with several assignments, the view that opens first for each of them (`as`, D167 item 6), which the page
+ * shows for the one chosen under "Visa som".
  */
 export function resolveReading(
   slug: string,
   document: EntranceDocument,
   answer: CatalogueAnswer,
   inAudience: (audience: ConnectorAudience) => boolean,
+  as: ReadonlyArray<{ unitId: string; inAudience: (audience: ConnectorAudience) => boolean }> = [],
 ): EntranceReading {
   const resolve = resolver(slug, document, answer);
   return {
@@ -774,6 +792,9 @@ export function resolveReading(
     name: document.name,
     ...(document.line ? { line: document.line } : {}),
     opensFirst: opensFirst(document.views, inAudience)!,
+    ...(as.length
+      ? { opensFirstAs: as.map(a => ({ unitId: a.unitId, view: opensFirst(document.views, a.inAudience)! })) }
+      : {}),
     views: document.views.map(view => ({
       key: view.key,
       name: view.name,
@@ -818,8 +839,8 @@ export interface EntranceShown {
  * its value, which is a read of its system; a guidance page by its title alone. Neither the editors' lines nor the
  * sections' headings: no free text of an owned domain reaches a model until the installation's rule says it may (D95
  * item 7), and nobody has said that an entrance's lines may. No assistant: the entrance's assistants are asked of their
- * sources, not read with the entrance. A view the reading does not have (an address's `?view=` that is gone) gives way
- * to the one that opens first, as the page does.
+ * sources, not read with the entrance. A view the reading does not have (one the page named that is gone since) gives
+ * way to the one that opens first, as the page does.
  */
 export function shownOfReading(reading: EntranceReading, view: string | undefined): EntranceShown {
   const shown =

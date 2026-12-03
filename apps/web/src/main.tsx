@@ -40,6 +40,7 @@ import { ConversationProvider } from './components/conversation/conversation-con
 import { formerReviewPage, legacyReview, reviewPageFrom } from './review-address';
 import { clearDrafts } from './review-session';
 import { forgetShown } from './conversation-shown';
+import { forgetViewAs } from './view-as';
 import { CalendarPage } from './pages/calendar';
 import { ToolPage } from './pages/tool';
 import { ToolsPage } from './pages/tools';
@@ -342,6 +343,7 @@ function Protected({ children }: { children: (shell: Shell) => React.ReactNode }
         client.clear();
         clearDrafts();
         forgetShown();
+        forgetViewAs();
       }}
     >
       <QueryClientProvider client={client}>

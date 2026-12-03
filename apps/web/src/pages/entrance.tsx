@@ -1,4 +1,4 @@
-import { Fragment, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { stockholmClock, type SessionUser } from '@clew/contracts';
@@ -15,13 +15,9 @@ import {
   Heading,
   HStack,
   KeyFigure,
-  SegmentedControl,
-  SegmentedControlItem,
-  Selector,
   Text,
   TONE_WORDS,
   VStack,
-  useAnnounce,
   useMediaQuery,
   type FigureTileItem,
 } from '@clew/ui';
@@ -37,10 +33,9 @@ import {
 } from '../queries';
 import { errorMessage } from '../query-policy';
 import { usePageTitle } from '../page-title';
-import { mobileQuery } from '../media';
 import { DOT } from '../dot';
 import {
-  ENTRANCE_VIEW_PARAM,
+  OLD_VIEW_PARAM,
   entranceHref,
   figureOpensHref,
   drawnSections,
@@ -48,9 +43,7 @@ import {
   keptFigureStates,
   runsOf,
   shownView,
-  viewParamFor,
-  viewsFitQuery,
-  withViewParam,
+  withoutOldViewParam,
   type EntranceArrived,
   type EntranceCard,
   type EntranceSectionShown,
@@ -58,14 +51,14 @@ import {
 } from '../entrance-address';
 import { ASSISTANT_PARAM } from '../conversation-about';
 import { useStandaloneAction } from '../standalone-actions';
-import { Shell, SiteName, shortQuery } from '../components/shell/shell';
-import { useColumnQuery } from '../components/shell/page-frame-context';
+import { Shell, shortQuery } from '../components/shell/shell';
 import { useNav } from '../components/shell/nav';
 import { PageFrame } from '../components/shell/page-frame';
 import { AsyncContent, ContentSkeleton } from '../components/shell/loading';
 import { ItemCard } from '../components/entrances/item-card';
 import { pageSubject, withPageThing } from '../components/conversation/page-conversation';
 import { useAskAbout } from '../components/conversation/thing-panel';
+import { useViewAs } from '../view-as';
 
 /** The page's heading when the entrance cannot be read, in the browser's tab too. */
 const FAILED_TITLE = 'Ingången kunde inte läsas';
@@ -76,25 +69,26 @@ const NO_ARRIVED: readonly EntranceArrived[] = [];
 /**
  * An audience entrance as its reader meets it (D165 items 2, 5 and 8; canvas boards 10, 11 and 13, and 18 and 19 for
  * the managers' entrance): a page per profession at `/entrances/<slug>`, a board as Start is, its cards standing on the
- * ground under the title. The entrance's name is the page's one level-1 heading with its line under it, and "Visa som"
- * at the end of the title's line (under the title on a phone) lets the reader look at another of its views; the view
- * the server says opens first for the reader (by the views' audiences) is shown until they choose, and the chosen one is
- * in the address (`view`), so a reload and the way back show it again. Under the title the view's sections, each a
- * heading with its line, and its items in order: a key figure as a tile in a row of figures, and every other item as a
- * card that is one target named by its name (the canvas's `ItemCard`). A view opens on its own page with the entrance at this view as
- * the way back (D116, D126 rule 1); a link leaves for its site in a new tab, as every link out does (D111 rule 8);
+ * ground under the title. The entrance's name is the page's one level-1 heading with its line under it. The page
+ * shows one of its views, the one the server says opens first for the reader (by the views' audiences); for a reader
+ * with several assignments, the one that opens first for the assignment chosen under "Visa som" in the person menu (D167
+ * item 6), which the page follows at once when the choice changes. The entrance has no choice of its own, and an address
+ * from before that named a view (`view`) opens the page as any other, the name dropped. Under the title the view's
+ * sections, each a heading with its line, and its items in order: a key figure as a tile in a row of figures, and every
+ * other item as a card, the one service card (D167 item 7), that is one target named by its name (`ItemCard`). A view
+ * opens on its own page with the entrance as the way back (D116, D126 rule 1); a link leaves for its site in a new tab, as every link out does (D111 rule 8);
  * another system's assistant opens a new conversation with that assistant beside it (D128), with this page as where it
  * closes to; a tool of a connected system opens on its own page with the entrance as the way back (D166); an action
  * that stands by itself opens the action dialog (`useStandaloneAction`), whose last button makes the work item and opens
  * it on its page.
  *
- * The page draws once and stays put (the product owner, 2026-12-02). The title, its line and "Visa som" stand from the
- * server's first answer; the sections are drawn when the entrance's assistants and tools have answered too (or their
+ * The page draws once and stays put (the product owner, 2026-12-02). The title and its line stand from the server's
+ * first answer; the sections are drawn when the entrance's assistants and tools have answered too (or their
  * reads failed or ended), all at once with every assistant's and tool's card in its place, and until then their place is the app's loading shape,
  * said once. A row of figures is drawn once, when every figure in it has answered (a system that does not answer within
  * the bound is one that "Svarar inte"), with those that have something to show; until then it keeps Hem's loading row.
  * After that nothing is put in or taken away under the reader: a later answer is applied when the page is next drawn
- * (another view, or the page opened again); a figure's value updates in place. The one movement left is a row whose
+ * (another view, by another choice under "Visa som", or the page opened again); a figure's value updates in place. The one movement left is a row whose
  * figures all answer nothing: it is not drawn, nor a section left with nothing. An item that resolves to nothing for the
  * reader is not drawn (D165 item 2).
  *
@@ -122,7 +116,7 @@ export function EntrancePage({ user, admin = false }: { user: SessionUser; admin
   return (
     <Shell user={user} nav={nav} height={short ? 'auto' : 'fill'}>
       {reading ? (
-        <Entrance key={reading.slug} reading={reading} />
+        <Entrance key={reading.slug} reading={reading} user={user} />
       ) : (
         // Until the entrance is read, and when it is missing, the page has no subject yet and no button.
         <PageFrame ask={{ subject: null }}>
@@ -163,21 +157,22 @@ export function EntrancePage({ user, admin = false }: { user: SessionUser; admin
 const failureOf = (q: { isError: boolean; error: unknown }): 'missing' | 'failed' | null =>
   !q.isError ? null : q.error instanceof ApiError && q.error.status === 404 ? 'missing' : 'failed';
 
-/** The entrance once its first answer is here: the title with its views, and the view's sections. */
-function Entrance({ reading }: { reading: EntranceReading }) {
-  const mobile = useMediaQuery(mobileQuery);
+/** The entrance once its first answer is here: the title, and the sections of the view shown. */
+function Entrance({ reading, user }: { reading: EntranceReading; user: SessionUser }) {
   const [search] = useSearchParams();
   const navigate = useNavigate();
-  const announce = useAnnounce();
-  const named = search.get(ENTRANCE_VIEW_PARAM);
-  const view = shownView(reading, named);
-  // The address says the view that is shown: a view it names that is gone is replaced by it, in place (D43).
-  const param = viewParamFor(reading, named, view.key);
+  // The view shown (D167 item 6): what opens first for the reader, as the assignment chosen under "Visa som" in the
+  // person menu for a reader with several. A choice there draws the other view here at once.
+  const as = useViewAs(user).value;
+  const view = shownView(reading, as);
+  // An address from before that named a view still opens the page: the name is dropped in place, since the address no
+  // longer says which view is shown (D43).
+  const old = search.has(OLD_VIEW_PARAM);
   useEffect(() => {
-    if (param !== undefined) navigate({ search: withViewParam(search, param) }, { replace: true });
-  }, [param]);
-  // The way back from whatever a card opens: this entrance at the view shown, so it is the same view on the way back.
-  const here = entranceHref(reading.slug, view.key);
+    if (old) navigate({ search: withoutOldViewParam(search) }, { replace: true });
+  }, [old]);
+  // The way back from whatever a card opens: this entrance, which shows the same view while the choice stands.
+  const here = entranceHref(reading.slug);
   const catalogue = useQuery(areasQuery).data;
   // The reader's entrances by name, read now, so the page a card opens names its way back at once; and, where the
   // entrance places an action, the actions the reader may start, so a card's press opens its dialog at once.
@@ -190,8 +185,8 @@ function Entrance({ reading }: { reading: EntranceReading }) {
   // The page draws once and stays put (the product owner, 2026-12-02). Its sections are drawn when the assistants and
   // the tools have answered, or their reads have failed or ended, since the first answer cannot say whether the entrance
   // places one: no card or section is put in after. What was drawn is kept (`drawn`), the view's sections with the
-  // assistants and the tools as they were, and taken again only when the page is next drawn: another view, or the page
-  // opened again. A later answer (the server's kept answer running out, a change notice) changes nothing under the
+  // assistants and the tools as they were, and taken again only when the page is next drawn: another view (another
+  // choice under "Visa som"), or the page opened again. A later answer (the server's kept answer running out, a change notice) changes nothing under the
   // reader until then.
   const arrivedIn = (assistantsQ.isSuccess || assistantsQ.isError) && (toolsQ.isSuccess || toolsQ.isError);
   const [drawn, setDrawn] = useState<{ view: EntranceReadView; arrived: readonly EntranceArrived[] } | null>(null);
@@ -242,62 +237,9 @@ function Entrance({ reading }: { reading: EntranceReading }) {
     }),
     view.key,
   );
-  // Another view replaces this one in the address, as a choice does: one step back leaves the entrance (D43). The
-  // sections under the control change, which is said once.
-  // Said once the chosen view is drawn: a selector's list has closed by then, and words said while it stood open over the
-  // page were not heard.
-  const chosen = useRef<string | null>(null);
-  const choose = (key: string | null) => {
-    const next = reading.views.find(v => v.key === key);
-    if (!next || next.key === view.key) return;
-    chosen.current = next.key;
-    navigate({ search: withViewParam(search, next.key) }, { replace: true });
-  };
-  useEffect(() => {
-    if (chosen.current !== view.key) return;
-    chosen.current = null;
-    announce(`Visar vyn ${view.name}.`);
-  }, [view.key]);
-  // "Visa som" (boards 10, 11 and 13): the segments while every label fits whole beside the title (on a phone under
-  // it, sharing the column), else a selector named the same, so no view's name is ever cut (1.4.10).
-  const names = reading.views.map(v => v.name);
-  const segmentsFitWide = useColumnQuery(viewsFitQuery(names, false));
-  const segmentsFitPhone = useColumnQuery(viewsFitQuery(names, true));
-  const segments = mobile ? segmentsFitPhone : segmentsFitWide;
-  const views =
-    reading.views.length < 2 ? null : segments ? (
-      <SegmentedControl
-        label="Visa som"
-        value={view.key}
-        onChange={choose}
-        {...(mobile ? { layout: 'fill' as const } : {})}
-      >
-        {reading.views.map(v => (
-          <SegmentedControlItem key={v.key} value={v.key} label={v.name} />
-        ))}
-      </SegmentedControl>
-    ) : (
-      <Selector
-        label="Visa som"
-        variant="secondary"
-        options={reading.views.map(v => ({ value: v.key, label: v.name }))}
-        value={view.key}
-        onChange={choose}
-      />
-    );
-  // A link on the address Clew is served at says the site's name rather than the host every page has.
-  const site = { origin: window.location.origin, site: useContext(SiteName) };
   return (
     <>
-      <PageFrame
-        ask={{ subject }}
-        cards
-        title={reading.name}
-        meta={reading.line}
-        actions={mobile ? undefined : views}
-        below={mobile ? views : undefined}
-        label={reading.name}
-      >
+      <PageFrame ask={{ subject }} cards title={reading.name} meta={reading.line} label={reading.name}>
         {/* While the assistants and the tools are asked the sections' place is the app's loading shape, said once
             (`ContentSkeleton`). */}
         <AsyncContent
@@ -317,7 +259,6 @@ function Entrance({ reading }: { reading: EntranceReading }) {
                   <ItemCard
                     item={item}
                     from={here}
-                    site={site}
                     onAction={actions.start}
                     reading={item.kind === 'action' && actions.reading === item.capability}
                     refusal={item.kind === 'action' ? actions.refusals[item.capability] : undefined}

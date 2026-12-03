@@ -489,6 +489,32 @@ test.describe('on a touch phone', () => {
     await expect(personButton(page)).toBeFocused();
   });
 
+  test('the account sheet holds "Visa som" first for a person with two assignments: a finger chooses by the unit’s name, the sheet stays, and it reflows (D167 item 6)', async ({
+    page,
+    api,
+  }) => {
+    api.assignments = [
+      { unitId: user.unitId, unitLabel: user.unitLabel, role: 'manager' },
+      { unitId: 'unit-haga', unitLabel: 'Hagaskolan', role: 'employee' },
+    ];
+    await open(page, '/calendar');
+    const settings = await openSettings(page);
+    const group = settings.getByRole('radiogroup', { name: 'Visa som' });
+    await expect(group).toBeVisible();
+    // The unit she leads and acts as is chosen until she chooses; each row names the unit with the role under it.
+    await expect(group.getByRole('radio', { name: user.unitLabel })).toBeChecked();
+    await expect(group).toContainText('Chef');
+    await expect(group).toContainText('Medarbetare');
+    // First in the sheet, before "Min sida".
+    const first = (await group.boundingBox())!;
+    expect(first.y).toBeLessThan((await settings.getByRole('link', { name: 'Min sida' }).boundingBox())!.y);
+    await settings.getByText('Hagaskolan', { exact: true }).tap();
+    await expect(group.getByRole('radio', { name: 'Hagaskolan' })).toBeChecked();
+    await expect(settings).toBeVisible();
+    expect(await reflowProblems(page, settings)).toEqual([]);
+    await expectNoAxeViolations(page);
+  });
+
   test('a backdrop tap, Escape and a downward swipe dismiss the account sheet', async ({ page, api: _ }) => {
     await open(page, '/calendar');
     const settings = await openSettings(page);
