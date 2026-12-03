@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Card, Heading, HStack, RadioList, RadioListItem, Text, VStack, useAnnounce } from '@clew/ui';
-import { questionsResult, resultWords, rightAnswer, type BlockOf } from '../../entrance-page';
+import { NO_OUTCOME, questionsResult, resultWords, rightAnswer, type BlockOf } from '../../entrance-page';
 import { PageMarkdown } from './page-markdown';
 
 /**
@@ -61,7 +61,7 @@ export function QuestionsBlock({ block, level }: { block: BlockOf<'questions'>; 
                 <RadioListItem key={a.id} value={a.id} label={a.label} />
               ))}
             </RadioList>
-            {done && answer?.explanation && <PageMarkdown>{answer.explanation}</PageMarkdown>}
+            {done && answer?.explanation && <PageMarkdown level={level}>{answer.explanation}</PageMarkdown>}
           </VStack>
         );
       })}
@@ -85,10 +85,10 @@ export function QuestionsBlock({ block, level }: { block: BlockOf<'questions'>; 
             {result.outcome ? (
               <>
                 <Text weight="bold">{result.outcome.title}</Text>
-                {result.outcome.text && <PageMarkdown>{result.outcome.text}</PageMarkdown>}
+                {result.outcome.text && <PageMarkdown level={level}>{result.outcome.text}</PageMarkdown>}
               </>
             ) : result.kind === 'points' ? (
-              <Text>Inget av utfallen gäller för dina svar.</Text>
+              <Text>{NO_OUTCOME}</Text>
             ) : null}
           </VStack>
         </Card>

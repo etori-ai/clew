@@ -58,6 +58,36 @@ export const KIND_NAME: Record<EntryKind, string> = {
   contact: 'Kontaktperson',
   assistant: 'Assistent',
 };
+/** An entry named as the thing it is, for a question about it: "Ta bort notisen?". */
+export const KIND_THE: Record<EntryKind, string> = {
+  part: 'delen',
+  text: 'texten',
+  notice: 'notisen',
+  cards: 'korten',
+  comparison: 'jämförelsen',
+  checklist: 'checklistan',
+  chooser: 'väljaren',
+  questions: 'frågorna',
+  copy: 'texten att kopiera',
+  files: 'filerna',
+  contact: 'kontaktpersonen',
+  assistant: 'assistenten',
+};
+/**
+ * The removal's question and what it says (every kind): "Ta bort notisen?", and under it the entry's place and first
+ * words and what removing it does.
+ */
+export function removalWords(
+  entry: EntrancePageEntry,
+  place: string,
+  summary: string,
+): { title: string; description: string } {
+  const the = KIND_THE[entry.kind];
+  return {
+    title: `Ta bort ${the}?`,
+    description: `${place}${summary ? `: ${summary}` : ''}. ${the[0]!.toUpperCase()}${the.slice(1)} tas bort ur sidan i utkastet.`,
+  };
+}
 /** The Blocks tab's "Lägg till": each kind's name and the one line that says what it is for (board 17b). */
 export const ADD_WORDS: Record<AddableKind, { label: string; about: string }> = {
   part: { label: 'Ny del', about: 'Rubrik, och kort namn i sidans meny' },
@@ -549,12 +579,60 @@ function questionsProblem(entry: Entry<'questions'>): FieldProblem | undefined {
     if (entry.scoring === 'correct' && question.answers.filter(answer => answer.correct).length !== 1)
       return { field: `questions.${question.id}.answers`, message: ONE_RIGHT };
   }
+  return outcomesProblem(entry);
+}
+/** Whether an outcome has a range: a least or a greatest value. */
+const ranged = (outcome: Outcome) => outcome.min !== undefined || outcome.max !== undefined;
+/** Two ranges share a value; a side left out reaches as far as there are values. */
+const overlaps = (a: Outcome, b: Outcome) =>
+  (a.min ?? -Infinity) <= (b.max ?? Infinity) && (b.min ?? -Infinity) <= (a.max ?? Infinity);
+/**
+ * The server's rule for the outcomes (`ENTRANCE_QUESTIONS_RULES`), in its words and order, so a change it would refuse is
+ * not sent: no two ranges share a result; every outcome is reached, by a range some result falls in or, with points, by
+ * an answer that leads to it; and with points every result the answers can give falls in a range. A test may have no
+ * outcome, and its outcomes need not hold every number right.
+ */
+function outcomesProblem(entry: Entry<'questions'>): FieldProblem | undefined {
+  const withRange = entry.outcomes.filter(ranged);
+  for (let i = 0; i < withRange.length; i++)
+    for (let j = i + 1; j < withRange.length; j++)
+      if (overlaps(withRange[i]!, withRange[j]!))
+        return {
+          field: `outcomes.${withRange[j]!.id}.min`,
+          message: 'Två utfall gäller för samma resultat. Låt varje resultat höra till ett utfall.',
+        };
+  const results = reachableValues(entry);
+  const named = new Set(entry.questions.flatMap(q => q.answers.flatMap(a => (a.outcome ? [a.outcome] : []))));
+  for (const outcome of entry.outcomes) {
+    if (!ranged(outcome) && !named.has(outcome.id))
+      return {
+        field: `outcomes.${outcome.id}.min`,
+        message:
+          entry.scoring === 'correct'
+            ? 'Ett utfall i ett test nås aldrig: ge det ett lägsta eller högsta antal rätt.'
+            : 'Ett utfall nås aldrig: ge det ett lägsta eller högsta värde, eller låt ett svar leda till det.',
+      };
+    if (ranged(outcome) && !named.has(outcome.id) && !results.some(value => holds(outcome, value)))
+      return {
+        field: `outcomes.${outcome.id}.min`,
+        message: 'Ett utfall gäller bara för resultat som svaren aldrig kan ge.',
+      };
+  }
+  if (entry.scoring === 'points') {
+    const uncovered = results.find(value => !withRange.some(o => holds(o, value)));
+    if (uncovered !== undefined)
+      return {
+        field: 'outcomes',
+        message: `Svaren kan ge ${uncovered} poäng, och inget utfall gäller för det. Låt utfallen täcka varje summa, eller låt ett svar leda till ett utfall.`,
+      };
+  }
   return undefined;
 }
 /**
  * Questions changed to another way of scoring, with what the other way does not hold taken away (as the server refuses
  * it): to a test, the points and the answers' own outcomes go and each question's first answer is right where none is;
- * to points, the right answers go, and an outcome for any sum is added where there is none.
+ * to points, the right answers go, and where there is no outcome one is added whose range holds every sum the answers
+ * can come to, so the questions always end in an outcome.
  */
 export function withScoring(
   entry: Entry<'questions'>,
@@ -577,15 +655,116 @@ export function withScoring(
         };
       }),
     };
-  return {
+  const pointed: Entry<'questions'> = {
     ...entry,
     scoring,
-    outcomes: entry.outcomes.length ? entry.outcomes : [{ id: id('outcome'), title: 'Resultat' }],
     questions: entry.questions.map(question => ({
       ...question,
       answers: question.answers.map(({ correct: _c, ...answer }) => answer),
     })),
   };
+  if (entry.outcomes.length) return pointed;
+  const values = reachableValues(pointed);
+  return {
+    ...pointed,
+    outcomes: [
+      {
+        id: id('outcome'),
+        title: 'Resultat',
+        ...(values.length ? { min: values[0]!, max: values[values.length - 1]! } : {}),
+      },
+    ],
+  };
+}
+
+type Outcome = Entry<'questions'>['outcomes'][number];
+/** Whether an outcome's range holds a value, by the reader's rule: an outcome with no range holds none. */
+const holds = (outcome: Outcome, value: number) =>
+  (outcome.min !== undefined || outcome.max !== undefined) &&
+  (outcome.min === undefined || value >= outcome.min) &&
+  (outcome.max === undefined || value <= outcome.max);
+/**
+ * Every value a reader's answers can come to, which an outcome is looked up by, from the least to the greatest: for a
+ * test the number of right answers (0 to every question), for points every sum of one answer a question, counted only
+ * over the answers that lead to no outcome of their own (an answer that does decides the outcome, whatever the sum).
+ */
+export function reachableValues(entry: Entry<'questions'>): number[] {
+  if (entry.scoring === 'correct') return Array.from({ length: entry.questions.length + 1 }, (_, i) => i);
+  let sums = new Set([0]);
+  for (const question of entry.questions) {
+    const points = [...new Set(question.answers.filter(a => !a.outcome).map(a => a.points ?? 0))];
+    const next = new Set<number>();
+    for (const sum of sums) for (const p of points) next.add(sum + p);
+    sums = next;
+  }
+  return [...sums].sort((a, b) => a - b);
+}
+/**
+ * Which values the answers can come to that no outcome holds, as runs of what can be reached ([from, to]), which
+ * outcomes no answer can reach, by the reader's rule (the first outcome in order whose range holds the value; an answer
+ * that names an outcome reaches it), and which two outcomes' ranges share a value. A test's page says the number right
+ * whatever happens, so for a test no value is missing.
+ */
+export function outcomeReach(entry: Entry<'questions'>): {
+  open: Array<[number, number]>;
+  unreached: Outcome[];
+  shared: Array<[Outcome, Outcome]>;
+} {
+  const values = reachableValues(entry);
+  const reached = new Set<string>();
+  const open: Array<[number, number]> = [];
+  let run: [number, number] | null = null;
+  for (const value of values) {
+    const outcome = entry.outcomes.find(o => holds(o, value));
+    if (outcome) {
+      reached.add(outcome.id);
+      run = null;
+    } else if (run) run[1] = value;
+    else open.push((run = [value, value]));
+  }
+  if (entry.scoring === 'points')
+    for (const question of entry.questions)
+      for (const answer of question.answers) if (answer.outcome) reached.add(answer.outcome);
+  const withRange = entry.outcomes.filter(ranged);
+  const shared: Array<[Outcome, Outcome]> = [];
+  for (let i = 0; i < withRange.length; i++)
+    for (let j = i + 1; j < withRange.length; j++)
+      if (overlaps(withRange[i]!, withRange[j]!)) shared.push([withRange[i]!, withRange[j]!]);
+  // A test's page says the number right whatever happens, so its outcomes need not hold every number.
+  return {
+    open: entry.scoring === 'correct' ? [] : open,
+    unreached: entry.outcomes.filter(o => !reached.has(o.id)),
+    shared,
+  };
+}
+/**
+ * A new outcome, placed where an outcome is missing: its range the first result the answers can give that no outcome
+ * holds, so it is reached and shares no result; with every result held, no range, which the check then names.
+ */
+export function newOutcome(entry: Entry<'questions'>, id: (prefix: string) => string): Outcome {
+  const free = reachableValues(entry).find(value => !entry.outcomes.some(o => ranged(o) && holds(o, value)));
+  return { id: id('outcome'), title: 'Nytt utfall', ...(free === undefined ? {} : { min: free, max: free }) };
+}
+/**
+ * What the editor is told of questions' outcomes before they are saved, in their words: the sums (or numbers right)
+ * that lead to no outcome, and each outcome that no answer can reach. Empty when every answer ends in an outcome.
+ */
+export function outcomeReachWords(entry: Entry<'questions'>): string[] {
+  const { open, unreached, shared } = outcomeReach(entry);
+  const what = entry.scoring === 'correct' ? 'antalet rätt' : 'summan';
+  const span = ([from, to]: [number, number]) => (from === to ? `${from}` : `${from} till ${to}`);
+  const either = new Intl.ListFormat('sv', { type: 'disjunction' });
+  const named = (o: Outcome) => o.title || `${entry.outcomes.indexOf(o) + 1}`;
+  return [
+    ...shared.map(([a, b]) => `Utfallen ${named(a)} och ${named(b)} gäller för samma ${what}.`),
+    ...(open.length ? [`Inget utfall gäller när ${what} är ${either.format(open.map(span))}.`] : []),
+    ...unreached.map(
+      (o, i) =>
+        `Utfallet ${o.title || `${i + 1}`} nås aldrig: ${
+          entry.scoring === 'correct' ? 'inget antal rätt' : 'ingen summa'
+        } hamnar i det${entry.scoring === 'points' ? ', och inget svar leder dit' : ''}.`,
+    ),
+  ];
 }
 
 // --- The page as its reader will get it ----------------------------------------------------------------------------
@@ -601,6 +780,11 @@ export interface PreviewContext {
   entrance: string;
   checks: Readonly<Record<string, EntranceItemCheck>>;
   positions: Readonly<Record<string, string>>;
+  /**
+   * Where a card to another page of the entrance leads, by that page's address name: by default the reader's page; the
+   * editor's preview leads to the page's editor, since a draft page has no reader's page yet.
+   */
+  pagePath?: (slug: string) => string;
 }
 type CardItem = Extract<EntrancePageCard, { item: unknown }>['item'];
 /** The name a card that leads somewhere is drawn by: the source's, the link's own, the page's title, or what it points at. */
@@ -618,7 +802,7 @@ export function cardName(document: EntranceDocument, item: CardItem, check: Entr
 /** A card that leads somewhere as the reader's page gets it, resolved from the draft and the editor's check. */
 function readCard(
   document: EntranceDocument,
-  entrance: string,
+  context: PreviewContext,
   card: Extract<EntrancePageCard, { item: unknown }>,
   order: number,
   check: EntranceItemCheck | undefined,
@@ -671,7 +855,7 @@ function readCard(
           slug,
           name,
           ...line,
-          path: `/entrances/${entrance}/${slug}`,
+          path: context.pagePath ? context.pagePath(slug) : `/entrances/${context.entrance}/${slug}`,
         },
       };
     }
@@ -709,7 +893,7 @@ export function draftPreview(document: EntranceDocument, page: EntrancePage, con
             unknown++;
           } else if (check?.nobody) marks.push(`Kortet ${name} erbjuds ingen av ingångens läsare.`);
           else reach++;
-          return readCard(document, context.entrance, card, order, check);
+          return readCard(document, context, card, order, check);
         });
         if (!reach)
           marks.unshift(
@@ -730,9 +914,9 @@ export function draftPreview(document: EntranceDocument, page: EntrancePage, con
             kind: 'contact',
             id: entry.id,
             ...lineOf(entry.line),
-            person: { id: '', name: roleWords(entry.role, context.positions) },
+            person: { name: roleWords(entry.role, context.positions) },
           },
-          marks: ['Läsaren ser den som har rollen närmast sig. Har ingen rollen visas inte blocket.'],
+          marks: ['Läsaren ser den som har rollen närmast sig. Om ingen har rollen visas inte blocket.'],
         };
       case 'files':
       case 'assistant':

@@ -46,7 +46,7 @@ const WRITTEN_MIN = 240;
  * as every fold-out in the app does). Cards that lead somewhere stand in the order written: one alone has the column's
  * width (board 12's "Informationsutskick"), several the entrance's grid.
  */
-export function CardsBlock({ block, leads }: { block: BlockOf<'cards'>; leads: CardLeads }) {
+export function CardsBlock({ block, leads, level }: { block: BlockOf<'cards'>; leads: CardLeads; level: 2 | 3 }) {
   const layout = block.layout ?? 'grid';
   if (layout === 'steps')
     return (
@@ -55,7 +55,9 @@ export function CardsBlock({ block, leads }: { block: BlockOf<'cards'>; leads: C
           <ListItem
             key={card.id}
             label={written(card) ? <WrittenTitle card={card} /> : <Lead card={card} leads={leads} />}
-            {...(written(card) && card.text ? { description: <PageMarkdown>{card.text}</PageMarkdown> } : {})}
+            {...(written(card) && card.text
+              ? { description: <PageMarkdown level={level}>{card.text}</PageMarkdown> }
+              : {})}
           />
         ))}
       </List>
@@ -65,11 +67,11 @@ export function CardsBlock({ block, leads }: { block: BlockOf<'cards'>; leads: C
       {runs(block.cards).map(run =>
         run.written ? (
           layout === 'folds' ? (
-            <Folds key={run.cards[0]!.id} cards={run.cards} />
+            <Folds key={run.cards[0]!.id} cards={run.cards} level={level} />
           ) : (
             <Grid key={run.cards[0]!.id} columns={{ minWidth: WRITTEN_MIN }} gap={3}>
               {run.cards.map(card => (
-                <WrittenCard key={card.id} card={card} />
+                <WrittenCard key={card.id} card={card} level={level} />
               ))}
             </Grid>
           )
@@ -116,12 +118,12 @@ function WrittenTitle({ card }: { card: Written }) {
 }
 
 /** A written card (board 12's "Besökarna"): its title, its figure where it has one, and its text. */
-function WrittenCard({ card }: { card: Written }) {
+function WrittenCard({ card, level }: { card: Written; level: 2 | 3 }) {
   return (
     <Card padding={4} height="100%">
       <VStack gap={2}>
         <WrittenTitle card={card} />
-        {card.text && <PageMarkdown>{card.text}</PageMarkdown>}
+        {card.text && <PageMarkdown level={level}>{card.text}</PageMarkdown>}
       </VStack>
     </Card>
   );
@@ -132,7 +134,7 @@ function WrittenCard({ card }: { card: Written }) {
  * fold-outs (its dividers) and the glide every fold-out in the app has. A card without text has nothing to open and
  * stands as its title.
  */
-function Folds({ cards }: { cards: Written[] }) {
+function Folds({ cards, level }: { cards: Written[]; level: 2 | 3 }) {
   const area = useRef<HTMLDivElement>(null);
   const animatedLayout = useAnimatedLayout({ containerRef: area });
   return (
@@ -147,7 +149,7 @@ function Folds({ cards }: { cards: Written[] }) {
               trigger={<WrittenTitle card={card} />}
             >
               <VStack paddingBlockEnd={3}>
-                <PageMarkdown>{card.text}</PageMarkdown>
+                <PageMarkdown level={level}>{card.text}</PageMarkdown>
               </VStack>
             </Collapsible>
           ) : (

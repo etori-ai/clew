@@ -162,11 +162,11 @@ export function AdminFrame({
   /** What the content is named while it scrolls: the page's title. */
   label: string;
   /**
-   * A workspace's own panel in place of the sections' (the page editor's, D165 step 2, Astryx's `editor` template):
-   * given, even as null (on a phone, where it folds into a dialog), the page's header stays and the panel and the
-   * content each scroll by themselves, where the screen is tall enough (1.4.10).
+   * A page's own panel in place of the sections' (the page editor's, D165 step 2, Astryx's `editor` template, and its
+   * preview's menu of parts). `pinned`: the page's header stays and the panel and the content each scroll by
+   * themselves, where the screen is tall enough (1.4.10); otherwise the page scrolls as one.
    */
-  workspace?: ReactNode;
+  workspace?: { panel: ReactNode; pinned: boolean } | undefined;
   children: ReactNode;
 }) {
   const mobile = useMediaQuery(mobileQuery);
@@ -210,10 +210,8 @@ export function AdminFrame({
       // wherever it scrolls under a pinned head it is a tab stop of its own (2.1.1). The section scrolls as one page
       // (D130 item 8 as amended 2026-11-21), so that is only when the frame is told to pin.
       scrollTabStop
-      start={
-        workspace !== undefined ? (workspace ?? undefined) : mobile ? undefined : <SectionsPanel current={section} />
-      }
-      {...(workspace !== undefined ? { pinned: !short } : {})}
+      start={workspace ? workspace.panel : mobile ? undefined : <SectionsPanel current={section} />}
+      {...(workspace?.pinned ? { pinned: !short } : {})}
     >
       {children}
     </PageFrame>

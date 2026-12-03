@@ -3,7 +3,13 @@ import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { SessionUser } from '@clew/contracts';
 import { POSITION_KEY, readScimGroupKey } from '@clew/contracts/scim-group-key';
-import type { EntranceAdminView, EntranceDocument, EntrancePage, EntrancePageEntry } from '@clew/contracts/entrances';
+import type {
+  EntranceAdminView,
+  EntranceDocument,
+  EntrancePage,
+  EntrancePageEntry,
+  EntranceReadBlock,
+} from '@clew/contracts/entrances';
 import {
   AcademicCapIcon,
   AdjustmentsHorizontalIcon,
@@ -12,6 +18,7 @@ import {
   Badge,
   Bars3BottomLeftIcon,
   Button,
+  Card,
   ClipboardDocumentIcon,
   Divider,
   EditorBlock,
@@ -29,8 +36,10 @@ import {
   List,
   ListBulletIcon,
   ListItem,
+  PersonAvatar,
   QuestionMarkCircleIcon,
   Squares2X2Icon,
+  StackItem,
   Text,
   ToggleButton,
   TrashIcon,
@@ -71,13 +80,17 @@ import {
   pageProblem,
   placeWords,
   removeEntry,
+  removalWords,
+  roleWords,
   type AddableKind,
   type FieldProblem,
 } from './entrance-page-draft';
 import { EntryFields, FieldsHead, PageFields, type FieldsContext, type PageCopy } from './entrance-page-fields';
 import { stateOf } from './entrance-words';
-// The reader's own drawing of a page's entries: the canvas draws a page with the components its reader's page draws it with.
+// The reader's own drawing of a page's entries and its menu: the canvas and the preview draw a page with the components
+// its reader's page draws it with.
 import { PageEntries } from '../../components/entrances/page-entries';
+import { PageMenuButton, PageMenuPanel } from '../../components/entrances/page-menu';
 
 /**
  * The editor of one guidance page (D165 items 3 and 8, step 2; canvas boards 17 and 17b), at
@@ -111,6 +124,9 @@ const ICONS: Record<AddableKind, typeof HashtagIcon> = {
   copy: ClipboardDocumentIcon,
   contact: UserIcon,
 };
+/** What an action's card in preview says when pressed: no action is started from a preview. */
+const PREVIEW_ACTION =
+  'I förhandsvisningen startas ingen åtgärd. Läsaren startar den från sidan när ingången är publicerad.';
 const date = new Intl.DateTimeFormat('sv-SE', { day: 'numeric', month: 'short', year: 'numeric' });
 /** The positions the directory pushes (`position:<code>` groups, D108 item 5), by code, from the audience editor's list. */
 const positionsOf = (groups: ReadonlyArray<{ id: string; label: string }> | undefined) =>
@@ -237,7 +253,7 @@ function useEdits(draft: EntranceDraft) {
       const { [id]: _gone, ...rest } = p;
       return rest;
     });
-  const { change, refusal } = draft;
+  const { changePlaced } = draft;
   // While a conflict stops the page, a field left (the focus going to "Läs in igen") sends nothing and says nothing:
   // the page has said why, and what was written stays in the field.
   const halted = useRef(!!draft.conflict);
@@ -258,20 +274,24 @@ function useEdits(draft: EntranceDraft) {
         announce(`Inte sparat. ${problem.message}`, 'assertive');
         return;
       }
-      const answer = change(d => how.apply(d, value));
+      // Its refusal is this change's alone (the saving sends a refused run of changes again one by one), so the
+      // server's words go on the field that was left and are said once, here; the page's line does not say them.
+      const answer = changePlaced(d => how.apply(d, value));
       if (!answer) {
         announce(STOPPED, 'assertive');
         return;
       }
       clearProblem(id);
-      if (await answer) {
+      const { saved, refusal } = await answer;
+      if (saved) {
         if (current.current[id] === value) forget(id);
         return;
       }
-      const words = refusal();
-      if (words) setProblems(p => ({ ...p, [id]: { field, message: words } }));
+      if (!refusal) return;
+      setProblems(p => ({ ...p, [id]: { field, message: refusal } }));
+      announce(`Inte sparat. ${refusal}`, 'assertive');
     },
-    [change, refusal, announce],
+    [changePlaced, announce],
   );
   // A conflict read in again starts from what the server has: what was written over the old draft is not kept.
   const stopped = !!draft.conflict;
@@ -337,6 +357,11 @@ function Workspace({
   const [viewport, setViewport] = useState<EditorViewport>('desktop');
   const [preview, setPreview] = useState(false);
   const [folded, setFolded] = useState(false);
+  // The block whose selection on the canvas opened the fold: closing gives the focus back to the block selected then,
+  // not to what a tap left it on (the column).
+  const foldedFrom = useRef<string | null>(null);
+  // An action's card in preview, pressed: what its card says (no action is started from a preview).
+  const [previewRefusals, setPreviewRefusals] = useState<Record<string, string>>({});
   const [removing, setRemoving] = useState<{ id: string; from: 'list' | 'properties' } | null>(null);
   // The page as the editor has it now: what is saved, with what is written in Egenskaper and not yet saved.
   const working: EntrancePage = useMemo(
@@ -373,7 +398,10 @@ function Workspace({
     );
     setTab('properties');
     // On a phone a block selected on the canvas opens its fields over it, as the template does.
-    if (mobile && from === 'canvas' && id) setFolded(true);
+    if (mobile && from === 'canvas' && id) {
+      foldedFrom.current = id;
+      setFolded(true);
+    }
     // The row or the button pressed in the first tab is gone with it: the focus goes to what is now edited.
     if (from !== 'canvas') after(() => document.getElementById(PROPERTIES_HEAD)?.focus());
   };
@@ -475,6 +503,12 @@ function Workspace({
     );
   };
 
+  // A row's words wrap rather than being cut, so the whole of them is seen in a 320 px fold too (1.4.10).
+  const wrapped = (words: string) => (
+    <Text type="supporting" color="secondary">
+      {words}
+    </Text>
+  );
   const blocksTab = (
     <VStack gap={5}>
       <VStack gap={1}>
@@ -486,8 +520,8 @@ function Workspace({
             {ADDABLE.map(kind => (
               <ListItem
                 key={kind}
-                label={ADD_WORDS[kind].label}
-                description={ADD_WORDS[kind].about}
+                label={<Text>{ADD_WORDS[kind].label}</Text>}
+                description={wrapped(ADD_WORDS[kind].about)}
                 startContent={<Icon icon={ICONS[kind]} color="secondary" />}
                 isDisabled={stopped}
                 onClick={() => add(kind)}
@@ -503,8 +537,8 @@ function Workspace({
         <List aria-label="Sidans block" density="compact">
           <ListItem
             id={rowElementId(PAGE)}
-            label="Sidans rubrik och adress"
-            description={pageCopy.title}
+            label={<Text>Sidans rubrik och adress</Text>}
+            description={wrapped(pageCopy.title)}
             isSelected={!selected}
             onClick={() => select(null, 'list')}
           />
@@ -512,8 +546,8 @@ function Workspace({
             <ListItem
               key={entry.id}
               id={rowElementId(entry.id)}
-              label={entry.kind === 'part' ? entry.heading : KIND_NAME[entry.kind]}
-              description={entry.kind === 'part' ? `Del · ${entry.short}` : entrySummary(entry, positionNames)}
+              label={<Text>{entry.kind === 'part' ? entry.heading : KIND_NAME[entry.kind]}</Text>}
+              description={wrapped(entry.kind === 'part' ? `Del · ${entry.short}` : entrySummary(entry, positionNames))}
               isSelected={selected?.id === entry.id}
               onClick={() => select(entry.id, 'list')}
               endContent={moveButtons(entry, index, 'list')}
@@ -603,7 +637,12 @@ function Workspace({
     const words = [...marks, ...(edits.unsaved(id) ? ['Det som står här är inte sparat ännu.'] : [])];
     return words.length || problem ? (
       <VStack gap={1}>
-        {problem && <Badge variant="error" label={problem.message} />}
+        {problem && (
+          <HStack gap={2} vAlign="center" wrap="wrap">
+            <Badge variant="error" label="Inte sparat" />
+            <Text type="supporting">{problem.message}</Text>
+          </HStack>
+        )}
         {words.map(word => (
           <Text key={word} type="supporting" color="secondary">
             {word}
@@ -612,15 +651,59 @@ function Workspace({
       </VStack>
     ) : undefined;
   };
-  // In preview the page is live, as its reader meets it: a card leads on with the editor as its way back, and the
-  // checklists' ticks are kept only while it is drawn.
+  // What the canvas and the preview draw with the reader's components: every part of the page by id (a link in a text
+  // to a part leads there), and where a block stands after a part (its headings start a level down, as on the page).
+  const partIds = entries.flatMap(e => (e.kind === 'part' ? [e.id] : []));
+  const firstPart = entries.findIndex(e => e.kind === 'part');
+  const afterPart = (index: number) => firstPart >= 0 && index > firstPart;
+  const roleOf = (entry: EntrancePageEntry) =>
+    entry.kind === 'contact' ? <RoleContact words={roleWords(entry.role, positionNames)} line={entry.line} /> : null;
+  // In preview the page is live, as its reader meets it: a card to a view leads there with the editor as its way back,
+  // a card to another page of the entrance leads to that page's editor (a draft page has no reader's page yet), an
+  // action's card says in the card that no action is started from a preview, the checklists' ticks are kept only while
+  // it is drawn, and the page's own menu stands where the reader's page has it. A contact person stands as the role.
+  const previewed = draftPreview(doc, working, {
+    entrance: slug,
+    checks: view.items,
+    positions: positionNames,
+    pagePath: pageSlug => pageEditorHref(slug, pageSlug),
+  });
+  const reads = previewed.flatMap(p => (p.read ? [p.read] : []));
+  const runs: ReactNode[] = [];
+  let run: { reads: EntranceReadBlock[]; at: number } | null = null;
+  const endRun = () => {
+    if (run?.reads.length) runs.push(drawn(run.reads, run.at, runs.length));
+    run = null;
+  };
+  const drawn = (part: EntranceReadBlock[], at: number, key: number) => (
+    <PageEntries
+      key={`run-${key}`}
+      entries={part}
+      from={pageEditorHref(slug, page.slug)}
+      afterPart={afterPart(at) && part[0]?.kind !== 'part'}
+      partIds={partIds}
+      onAction={capability => {
+        setPreviewRefusals(r => ({ ...r, [capability]: PREVIEW_ACTION }));
+        announce(PREVIEW_ACTION);
+      }}
+      actionRefusals={previewRefusals}
+    />
+  );
+  previewed.forEach((entry, index) => {
+    const stored = entries[index]!;
+    if (stored.kind === 'contact') {
+      endRun();
+      runs.push(<VStack key={`role-${entry.id}`}>{roleOf(stored)}</VStack>);
+    } else if (entry.read) {
+      if (!run) run = { reads: [], at: index };
+      run.reads.push(entry.read);
+    }
+  });
+  endRun();
   const canvas = preview ? (
     <EditorCanvas viewport="desktop" label="Förhandsvisning">
-      <PageEntries
-        entries={shown.flatMap(p => (p.read ? [p.read] : []))}
-        from={pageEditorHref(slug, page.slug)}
-        personHref={id => (id ? `/people/${encodeURIComponent(id)}` : null)}
-      />
+      {mobile && <PageMenuButton entries={reads} />}
+      <VStack gap={4}>{runs}</VStack>
     </EditorCanvas>
   ) : (
     <EditorCanvas viewport={mobile ? 'desktop' : viewport} label="Sidan">
@@ -638,9 +721,8 @@ function Workspace({
       {shown.map((entry, index) => {
         const stored = entries[index]!;
         const summary = entrySummary(stored, positionNames);
-        // Each entry drawn alone by the reader's components, inside a card that is a picture of it (`EditorBlock`): a
-        // block after a part is drawn at the level a block before the first part is, which no outline hears, since a
-        // block's inside is inert on the canvas.
+        // Each entry drawn alone by the reader's components, inside a card that is a picture of it (`EditorBlock`), at
+        // the heading level it has on the page; a contact person as its role.
         return (
           <EditorBlock
             key={entry.id}
@@ -650,7 +732,15 @@ function Workspace({
             onSelectedChange={on => select(on ? entry.id : null, 'canvas')}
             marks={marksOf(entry.id, entry.marks)}
           >
-            {entry.read ? <PageEntries entries={[entry.read]} /> : null}
+            {stored.kind === 'contact' ? (
+              roleOf(stored)
+            ) : entry.read ? (
+              <PageEntries
+                entries={[entry.read]}
+                afterPart={afterPart(index) && stored.kind !== 'part'}
+                partIds={partIds}
+              />
+            ) : null}
           </EditorBlock>
         );
       })}
@@ -659,6 +749,7 @@ function Workspace({
 
   const state = stateOf(view);
   const removal = removing ? entries.find(e => e.id === removing.id) : undefined;
+  const removalText = removal ? removalWords(removal, place(removal), entrySummary(removal, positionNames)) : null;
   return (
     <AdminShell
       user={user}
@@ -680,25 +771,48 @@ function Workspace({
                 variant="secondary"
                 label="Redigera sidan"
                 icon={<Icon icon={AdjustmentsHorizontalIcon} />}
-                onClick={() => setFolded(true)}
+                onClick={() => {
+                  foldedFrom.current = null;
+                  setFolded(true);
+                }}
               />
             )}
           </>
         ),
       }}
       workspace={
-        mobile ? undefined : preview ? null : (
-          <EditorPanel label="Redigera sidan" viewport={viewport} onViewportChange={setViewport}>
-            {tabs}
-          </EditorPanel>
-        )
+        mobile
+          ? undefined
+          : preview
+            ? // The page's own menu where the reader's page has it, and the page scrolls as one, as the reader's does.
+              { panel: reads.some(r => r.kind === 'part') ? <PageMenuPanel entries={reads} /> : null, pinned: false }
+            : {
+                panel: (
+                  <EditorPanel label="Redigera sidan" viewport={viewport} onViewportChange={setViewport}>
+                    {tabs}
+                  </EditorPanel>
+                ),
+                pinned: true,
+              }
       }
     >
       <DraftTrouble draft={draft} />
       {canvas}
       {/* Only on a phone: elsewhere the same tabs stand in the panel, and one set of them is in the page. */}
       {mobile && (
-        <EditorFold isOpen={folded && !preview} onOpenChange={setFolded} title="Redigera sidan">
+        <EditorFold
+          isOpen={folded && !preview}
+          onOpenChange={open => {
+            setFolded(open);
+            if (open) return;
+            // Opened by a block selected on the canvas, it gives the focus back to the block selected now.
+            const from = foldedFrom.current;
+            foldedFrom.current = null;
+            const back = selected?.id ?? from;
+            if (from && back) after(() => focusEditorBlock(blockElementId(back)));
+          }}
+          title="Redigera sidan"
+        >
           {tabs}
         </EditorFold>
       )}
@@ -707,14 +821,8 @@ function Workspace({
         onOpenChange={open => {
           if (!open) setRemoving(null);
         }}
-        title={removal ? `Ta bort ${place(removal)}` : 'Ta bort'}
-        description={
-          removal
-            ? `${KIND_NAME[removal.kind]} tas bort ur sidan i utkastet${
-                entrySummary(removal, positionNames) ? `: ${entrySummary(removal, positionNames)}` : ''
-              }.`
-            : ''
-        }
+        title={removalText?.title ?? 'Ta bort?'}
+        description={removalText?.description ?? ''}
         actionLabel="Ta bort"
         cancelLabel="Avbryt"
         onAction={() => {
@@ -723,5 +831,30 @@ function Workspace({
         }}
       />
     </AdminShell>
+  );
+}
+
+/**
+ * A contact person on the canvas and in preview: the role in words where a person would stand (a role is no person, so
+ * no initials), with Astryx's avatar for no one in particular, and the editor's line; drawn as the reader's card is
+ * (`contact-block.tsx`), which shows the person who holds the role for each reader.
+ */
+function RoleContact({ words, line }: { words: string; line?: string | undefined }) {
+  return (
+    <Card padding={4}>
+      <HStack gap={3} vAlign="center" wrap="wrap">
+        <PersonAvatar size="lg" />
+        <StackItem size="fill">
+          <VStack gap={0}>
+            <Text weight="bold">{words}</Text>
+            {line && (
+              <Text type="supporting" color="secondary">
+                {line}
+              </Text>
+            )}
+          </VStack>
+        </StackItem>
+      </HStack>
+    </Card>
   );
 }

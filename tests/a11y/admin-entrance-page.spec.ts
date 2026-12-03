@@ -106,6 +106,14 @@ test.describe('A guidance page’s editor', () => {
     // What the editor is told: the part's name in the page's menu, and a card that does not resolve for them.
     await expect(canvas(page).getByText('I sidans meny: Första veckan')).toBeVisible();
     await expect(canvas(page).getByText('Kortet hr.salaryReview visas inte för dig.')).toBeVisible();
+    // A contact person is the role in words with Astryx's figure for no one in particular, never a person's initials.
+    const contact = canvas(page).locator('#page-block-contact-boss');
+    await expect(contact.getByText('LC', { exact: true })).toHaveCount(0);
+    // A block is drawn at the width its reader gets it at: the banner fills its card's inside, the reader's column.
+    const card = (await canvas(page).locator('#page-block-notice-hr').boundingBox())!;
+    const banner = (await canvas(page).locator('#page-block-notice-hr .astryx-banner').first().boundingBox())!;
+    expect(Math.round(card.width)).toBe(860 + 2 * 16);
+    expect(Math.abs(banner.width - (card.width - 2 * 16))).toBeLessThanOrEqual(2);
     // The canvas is a picture: every link and button the reader's page draws in a block is inert there, so the keyboard
     // goes from block to block, and nothing in a block is followed or pressed.
     expect(
@@ -176,6 +184,30 @@ test.describe('A guidance page’s editor on small screens', () => {
     await fold.getByRole('tab', { name: 'Block' }).click();
     await expect(fold.getByRole('list', { name: 'Sidans block' })).toBeVisible();
     await expectNoAxeViolations(page);
+    // The fold's head has an inset: its heading and its close button stand off the screen's edges.
+    const heading = (await fold.getByRole('heading', { name: 'Redigera sidan' }).boundingBox())!;
+    const close = (await fold.getByRole('button', { name: 'Stäng' }).boundingBox())!;
+    expect(heading.x).toBeGreaterThanOrEqual(12);
+    expect(close.x + close.width).toBeLessThanOrEqual(phone.width - 12);
+    await fold.getByRole('button', { name: 'Stäng' }).click();
+  });
+
+  test('at 390 px a block tapped opens the fold, and closing it gives the focus back to that block', async ({
+    page,
+    api,
+  }) => {
+    await page.setViewportSize(phone);
+    withGuide(api);
+    await open(page, EDITOR);
+    // A press on the block's surface, not on its control: where a tap lands.
+    await canvas(page)
+      .locator('#page-block-notice-hr')
+      .click({ position: { x: 60, y: 30 } });
+    const fold = page.getByRole('dialog', { name: 'Redigera sidan' });
+    await expect(fold.getByRole('tab', { name: 'Egenskaper', selected: true })).toBeVisible();
+    await fold.getByRole('button', { name: 'Stäng' }).click();
+    await expect(fold).toBeHidden();
+    await expect(block(page, /^Notis, 3 av 5/)).toBeFocused();
   });
 
   test('at 320 px the editor reflows', async ({ page, api }) => {
@@ -188,6 +220,12 @@ test.describe('A guidance page’s editor on small screens', () => {
     await page.getByRole('button', { name: 'Redigera sidan' }).click();
     const fold = page.getByRole('dialog', { name: 'Redigera sidan' });
     await expect(fold.getByRole('tab', { name: 'Egenskaper', selected: true })).toBeVisible();
+    expect(await reflowProblems(page)).toEqual([]);
+    await expectNoAxeViolations(page);
+    // The Block tab too: a row's words wrap, and none of them is cut.
+    await fold.getByRole('tab', { name: 'Block' }).click();
+    await expect(fold.getByRole('list', { name: 'Sidans block' })).toBeVisible();
+    await expect(fold.getByText('Välkommen som chef. Läs chefshandboken.')).toBeVisible();
     expect(await reflowProblems(page)).toEqual([]);
     await expectNoAxeViolations(page);
   });
@@ -217,6 +255,16 @@ const everyKind = (): EntrancePage => ({
         { id: 'card-a', title: 'Ett', figure: '70 %' },
         { id: 'card-b', item: { kind: 'link', key: 'item-link-a', name: 'Rutiner', address: 'https://intranat.se' } },
         { id: 'card-c', item: { kind: 'page', key: 'item-page-a', page: 'page-start' } },
+      ],
+    },
+    {
+      kind: 'cards',
+      id: 'cards-b',
+      cards: [
+        {
+          id: 'card-d',
+          item: { kind: 'action', key: 'item-order-a', capability: 'servicedesk.orderForNewcomer' },
+        },
       ],
     },
     {
@@ -404,8 +452,12 @@ test.describe('Writing a guidance page', () => {
     // Removed from its row, behind a confirmation: the focus goes to the row after.
     await blocks(page).getByRole('button', { name: 'Ta bort Notis, 3 av 10' }).focus();
     await page.keyboard.press('Enter');
-    const confirm = page.getByRole('alertdialog', { name: 'Ta bort Notis, 3 av 10' });
+    // A question about the thing, with its place and first words under it.
+    const confirm = page.getByRole('alertdialog', { name: 'Ta bort notisen?' });
     await expect(confirm).toBeVisible();
+    await expect(
+      confirm.getByText('Notis, 3 av 10: Sekretess gäller. Notisen tas bort ur sidan i utkastet.'),
+    ).toBeVisible();
     await expectNoAxeViolations(page);
     await confirm.getByRole('button', { name: 'Ta bort' }).focus();
     await page.keyboard.press('Enter');
@@ -426,17 +478,31 @@ test.describe('Writing a guidance page', () => {
       .toEqual(['part', 'text', 'cards', 'comparison', 'checklist', 'chooser', 'questions', 'copy']);
   });
 
-  test('Egenskaper of every kind, and the page drawn in preview as a reader can use it', async ({ page, api }) => {
+  // Egenskaper of every kind, with axe on each, in two halves so each stays within its time.
+  for (const [half, kinds] of [
+    ['first', everyKind().blocks.slice(0, 6)],
+    ['second', everyKind().blocks.slice(6)],
+  ] as const)
+    test(`Egenskaper of every kind, the ${half} half`, async ({ page, api }) => {
+      test.slow();
+      const mock = withGuide(api);
+      mock.records.find(r => r.slug === MANAGERS)!.draft.pages!.push(everyKind());
+      for (const entry of kinds) {
+        await open(page, `/admin/entrances/${MANAGERS}/pages/alla?block=${entry.id}`);
+        await expect(tab(page, 'Egenskaper')).toHaveAttribute('aria-selected', 'true');
+        await expect(panel(page).getByRole('heading', { level: 2 }).first()).toBeVisible();
+        await expectNoAxeViolations(page);
+      }
+    });
+
+  test("each kind's fields hold what the draft holds, and the page drawn in preview as a reader can use it", async ({
+    page,
+    api,
+  }) => {
     test.slow();
     const mock = withGuide(api);
     mock.records.find(r => r.slug === MANAGERS)!.draft.pages!.push(everyKind());
     const all = `/admin/entrances/${MANAGERS}/pages/alla`;
-    for (const entry of everyKind().blocks) {
-      await open(page, `${all}?block=${entry.id}`);
-      await expect(tab(page, 'Egenskaper')).toHaveAttribute('aria-selected', 'true');
-      await expect(panel(page).getByRole('heading', { level: 2 }).first()).toBeVisible();
-      await expectNoAxeViolations(page);
-    }
     // What each kind's fields hold, read back from the draft.
     await open(page, `${all}?block=cards-a`);
     await expect(panel(page).getByRole('combobox', { name: /^Hur korten visas/ })).toContainText('Steg i ordning');
@@ -461,6 +527,22 @@ test.describe('Writing a guidance page', () => {
     const point = preview.getByRole('checkbox', { name: /^Boka lokal/ });
     await point.check();
     await expect(point).toBeChecked();
+    // The page's own menu stands where the reader's page has it.
+    await expect(
+      page.getByRole('navigation', { name: 'På den här sidan' }).getByRole('link', { name: 'Första' }),
+    ).toBeVisible();
+    // A card to another page of the entrance leads to that page's editor, since a draft page has no reader's page.
+    await expect(preview.getByRole('link', { name: /Kom igång som chef/ })).toHaveAttribute(
+      'href',
+      new RegExp(`^/admin/entrances/${MANAGERS}/pages/kom-igang`),
+    );
+    // An action's card says, where it is, that no action is started from a preview.
+    await preview.getByRole('button', { name: /Beställ till ny medarbetare/ }).focus();
+    await page.keyboard.press('Enter');
+    await expect(preview.getByText('I förhandsvisningen startas ingen åtgärd.', { exact: false })).toBeVisible();
+    // A contact person is the role in words, never a person's initials.
+    await expect(preview.getByText('Kommunikatör, närmast läsaren')).toBeVisible();
+    await expect(preview.getByText('KN', { exact: true })).toHaveCount(0);
     await expectNoAxeViolations(page);
   });
 
@@ -475,12 +557,16 @@ test.describe('Writing a guidance page', () => {
     await expect(panel(page).getByText(/Skrivs i Markdown\. Länkar får gå till https:\/\//)).toBeVisible();
     await typeOver(page, text, 'Läs [handboken](javascript:alert(1)).');
     const words =
-      'En länk i en text får bara gå till en adress som börjar med https://, http:// eller mailto:, eller till en sida i Clew.';
+      'En länk i en text får bara gå till en adress som börjar med https://, http:// eller mailto:, till en sida i Clew eller till en del av sidan.';
     // On the field, where it was written, and the text is still there; nothing of it was saved.
     await expect(panel(page).getByText(words, { exact: true })).toBeVisible();
     await expect(text).toHaveValue('Läs [handboken](javascript:alert(1)).');
     await expect(text).toHaveAttribute('aria-invalid', 'true');
     await expect(canvas(page).getByText('Det som står här är inte sparat ännu.')).toBeVisible();
+    // On the canvas a short badge, and the server's words beside it as text.
+    const marked = canvas(page).locator('#page-block-text-intro');
+    await expect(marked.getByText('Inte sparat', { exact: true })).toBeVisible();
+    await expect(marked.getByText(words, { exact: true })).toBeVisible();
     expect((pageOf(mock).blocks[0] as { text: string }).text).toBe((guide().blocks[0] as { text: string }).text);
     // Written right, it is saved, and the field says nothing more.
     await typeOver(page, text, 'Läs [handboken](https://intranat.kommunen.se/handbok).');
@@ -510,6 +596,22 @@ test.describe('Writing a guidance page', () => {
       0,
     );
     await panel(page).getByRole('button', { name: 'Nytt utfall' }).click();
+    // A new outcome is placed where one is missing: the first number right that no outcome holds, so it is reached.
+    await expect(panel(page).getByRole('spinbutton', { name: /^Från antal rätt/ })).toHaveValue('0');
+    await expect(panel(page).getByRole('spinbutton', { name: /^Till antal rätt/ })).toHaveValue('0');
+    await expect
+      .poll(() => (pageOf(mock).blocks.find(e => e.kind === 'questions') as { outcomes: unknown[] }).outcomes)
+      .toHaveLength(1);
+    // An outcome nothing reaches is said beside the outcomes as it is written, and the server's own words go on its field.
+    await typeOver(page, panel(page).getByRole('spinbutton', { name: /^Från antal rätt/ }), '2');
+    await typeOver(page, panel(page).getByRole('spinbutton', { name: /^Till antal rätt/ }), '5');
+    await expect(
+      panel(page).getByText('Utfallet Nytt utfall nås aldrig: inget antal rätt hamnar i det.'),
+    ).toBeVisible();
+    await expect(
+      panel(page).getByText('Ett utfall gäller bara för resultat som svaren aldrig kan ge.', { exact: true }),
+    ).toBeVisible();
+    // A range the wrong way round, in the server's words.
     await typeOver(page, panel(page).getByRole('spinbutton', { name: /^Från antal rätt/ }), '3');
     await typeOver(page, panel(page).getByRole('spinbutton', { name: /^Till antal rätt/ }), '1');
     await expect(
@@ -557,17 +659,21 @@ test.describe('Writing a guidance page', () => {
     const salary = panel(page).getByRole('group', { name: 'Kort', exact: true });
     await expect(salary.getByText('Visas inte för dig')).toBeVisible();
     await salary.getByRole('button', { name: 'Lägg till kort' }).click();
-    await expect(page.getByRole('menuitem')).toHaveText([
-      'Skrivet kort',
-      'Sida i ingången',
-      'Länk',
-      'Något som redan finns',
-    ]);
+    await expect(page.getByRole('menuitem')).toHaveCount(4);
+    // With no other page in the entrance, a card to one is not offered, and says why.
+    const toPage = page.getByRole('menuitem', { name: /^Sida i ingången/ });
+    await expect(toPage).toHaveAttribute('aria-disabled', 'true');
+    await expect(toPage).toContainText('Ingången har ingen annan sida ännu.');
     await page.getByRole('menuitem', { name: 'Något som redan finns' }).click();
     await expect(page).toHaveURL(`/admin/entrances/${MANAGERS}/add?page=page-start&block=cards-tools`);
     await expect(
       page.getByText('Till korten på sidan Kom igång som chef. Du ser det du själv får använda.'),
     ).toBeVisible();
+    // The way back is named by where it leads: the page's editor.
+    await expect(page.getByRole('main').getByRole('link', { name: 'Kom igång som chef' })).toHaveAttribute(
+      'href',
+      `${EDITOR}?block=cards-tools`,
+    );
     const offers = page.getByRole('table', { name: 'Att lägga till' });
     // A card leads to a view or an action: no figure, no assistant.
     await expect(offers.getByRole('row')).toHaveCount(5);
@@ -669,7 +775,9 @@ test.describe('Pages on Innehåll, export and import', () => {
     const input = dialog.locator('input[type="file"]');
     // A file that is no exported entrance is said so where it was chosen.
     await input.setInputFiles(file('anteckningar.json', 'inte json'));
-    await expect(dialog.getByText('Filen går inte att läsa som en exporterad ingång.', { exact: false })).toBeVisible();
+    await expect(
+      dialog.getByText('Filen går inte att läsa som en exporterad ingång.', { exact: false }).first(),
+    ).toBeVisible();
     await expectNoAxeViolations(page);
     // One the server refuses: its words in the dialog, and nothing made.
     const exported: EntranceDocument = {
@@ -683,12 +791,14 @@ test.describe('Pages on Innehåll, export and import', () => {
       ],
     };
     await input.setInputFiles(file('chefer.entrance.json', JSON.stringify(exported)));
-    await expect(dialog.getByText('2 vyer och 1 sida tas in.')).toBeVisible();
+    await expect(dialog.getByText('2 vyer och 1 sida tas in.').first()).toBeVisible();
     await expect(dialog.getByRole('textbox', { name: /^Namn/ })).toHaveValue('Chefer i Sundsvall');
     await expect(dialog.getByRole('textbox', { name: /^Adress/ })).toHaveValue('chefer-i-sundsvall');
     await dialog.getByRole('button', { name: 'Skapa ingången' }).click();
     await expect(
-      dialog.getByText('Filer kan inte läggas på en sida ännu: var filer och bilder ska sparas är inte bestämt.'),
+      dialog
+        .getByText('Filer kan inte läggas på en sida ännu: var filer och bilder ska sparas är inte bestämt.')
+        .first(),
     ).toBeVisible();
     expect(mock.records.map(r => r.slug)).not.toContain('chefer-i-sundsvall');
     await expectNoAxeViolations(page);
@@ -702,5 +812,89 @@ test.describe('Pages on Innehåll, export and import', () => {
     await expect(
       unit.getByRole('listitem').filter({ hasText: 'hr.salaryReview' }).getByText('Visas inte för dig'),
     ).toBeVisible();
+  });
+
+  test('Ny ingång: a file too large is said in the dialog and never leaves an empty entrance named after another file', async ({
+    page,
+    api,
+  }) => {
+    const mock = withGuide(api);
+    await open(page, '/admin/entrances?entrance=new');
+    const dialog = page.getByRole('dialog', { name: 'Ny ingång' });
+    const input = dialog.locator('input[type="file"]');
+    const exported: EntranceDocument = { ...structuredClone(mock.draft(MANAGERS)), name: 'Chefer i Sundsvall' };
+    await input.setInputFiles({
+      name: 'chefer.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(exported)),
+    });
+    await expect(dialog.getByRole('textbox', { name: /^Namn/ })).toHaveValue('Chefer i Sundsvall');
+    // A second file, too large: said where it was chosen, and the name the first file offered goes with it.
+    await input.setInputFiles({ name: 'stor.json', mimeType: 'application/json', buffer: Buffer.alloc(3_000_001, 32) });
+    // Under the field (and spoken by the dialog's live region).
+    await expect(dialog.getByText('Filen är för stor: en exporterad ingång är högst 3 MB.').first()).toBeVisible();
+    await expect(dialog.getByRole('textbox', { name: /^Namn/ })).toHaveValue('');
+    await dialog.getByRole('textbox', { name: /^Namn/ }).fill('Mitt namn');
+    const posts = () => mock.writes.filter(w => w.method === 'POST' && w.path === '/admin/entrances').length;
+    await dialog.getByRole('button', { name: 'Skapa ingången' }).click();
+    await page.waitForTimeout(300);
+    // A file chosen that cannot be taken in: the button makes nothing in its place.
+    expect(posts()).toBe(0);
+    await expect(dialog).toBeVisible();
+    await expectNoAxeViolations(page);
+  });
+});
+
+test.describe('A refused run of changes', () => {
+  test.use({ viewport: wide });
+
+  test('a refusal costs no other change its place, and lands only on the field whose change was refused, said once', async ({
+    page,
+    api,
+  }) => {
+    test.slow();
+    const mock = withGuide(api);
+    // Each save takes long enough that the next changes go together, in one run.
+    mock.changeDelay = 2500;
+    await open(page, `${EDITOR}?block=notice-hr`);
+    await page.evaluate(() => {
+      const w = window as unknown as { heard: string[] };
+      w.heard = [];
+      new MutationObserver(() => {
+        for (const region of document.querySelectorAll('[aria-live]')) {
+          const said = region.textContent?.trim();
+          if (said && w.heard.at(-1) !== said) w.heard.push(said);
+        }
+      }).observe(document.body, { subtree: true, childList: true, characterData: true });
+    });
+    await typeOver(page, panel(page).getByRole('textbox', { name: /^Rubrik/ }), 'Boka ett möte med HR snart');
+    // Made while the first save is on its way: these two go together.
+    await typeOver(page, panel(page).getByRole('textbox', { name: /^Text/ }), 'De går igenom ditt ansvar.');
+    await block(page, /^Text, 1 av 5/).focus();
+    await page.keyboard.press('Space');
+    const text = panel(page).getByRole('textbox', { name: /^Text/ });
+    await expect(text).toHaveValue(/Välkommen som chef/);
+    await typeOver(page, text, 'Läs [filen](ftp://filer.kommunen.se/plan).');
+    const words =
+      'En länk i en text får bara gå till en adress som börjar med https://, http:// eller mailto:, till en sida i Clew eller till en del av sidan.';
+    // The refusal is about the text's change: on its field, with what was written kept.
+    await expect(panel(page).getByText(words, { exact: true })).toBeVisible({ timeout: 12_000 });
+    await expect(text).toHaveValue('Läs [filen](ftp://filer.kommunen.se/plan).');
+    // Every other change keeps its place: the notice's title and its valid text are saved.
+    await expect
+      .poll(() => pageOf(mock).blocks.find(e => e.id === 'notice-hr'), { timeout: 12_000 })
+      .toMatchObject({ title: 'Boka ett möte med HR snart', text: 'De går igenom ditt ansvar.' });
+    expect((pageOf(mock).blocks[0] as { text: string }).text).toBe((guide().blocks[0] as { text: string }).text);
+    // The notice's fields say nothing of it, and the page's line does not say it again.
+    await block(page, /^Notis, 3 av 5/).focus();
+    await page.keyboard.press('Space');
+    await expect(panel(page).getByRole('textbox', { name: /^Text/ })).toHaveValue('De går igenom ditt ansvar.');
+    await expect(panel(page).getByText(words, { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('main').getByText(`${words} Det som inte hann sparas är taget tillbaka.`)).toHaveCount(
+      0,
+    );
+    // Said once.
+    const heard = await page.evaluate(() => (window as unknown as { heard: string[] }).heard);
+    expect(heard.filter(said => said.includes(words))).toHaveLength(1);
   });
 });

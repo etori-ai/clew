@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useLocation, useParams, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { SessionUser } from '@clew/contracts';
@@ -31,10 +31,9 @@ const MISSING_TITLE = 'Sidan finns inte';
  * its entrance, `/entrances/<entrance>/<page>`. The way back names the entrance, at the view the page was opened from
  * (`from`), or the entrance's other page it was opened from; the title and its line; "Fråga AI" about the page, as on
  * every page; the page's own menu of its parts, Astryx's `Outline` in a panel before the column that marks the part in
- * view as the column scrolls (board 12b), and on a phone a button under the title that opens the list (board 29); then
- * the page's parts and blocks (`PageEntries`). Where the window is wide and tall enough the header and the menu stay
- * while the column scrolls, so the menu is there to use and says where the reader is; on a phone and a short screen the
- * page scrolls as one.
+ * view (board 12b), and on a phone a button under the title that opens the list (board 29); then the page's parts and
+ * blocks (`PageEntries`). The page is a read and scrolls as one under the shell's header (D130 item 8 as amended
+ * 2026-11-21), its title and its menu with it: no header is pinned to leave a small window for the text.
  *
  * The page draws once, when its one read is in, and stays put (the product owner, 2026-12-02): a later answer (a change
  * notice, the read again) is used when the page is next opened. A checklist's tick, a chooser's choice and a question's
@@ -105,7 +104,6 @@ function GuidancePage({ user, admin, slug, page }: { user: SessionUser; admin: b
 /** The page once its one read is in: the frame with its way back, title and menu, and the page's entries. */
 function Guidance({ reading }: { reading: EntrancePageReading }) {
   const mobile = useMediaQuery(mobileQuery);
-  const short = useMediaQuery(shortQuery);
   const { pathname, search } = useLocation();
   const [params] = useSearchParams();
   const address = pathname + search;
@@ -129,10 +127,7 @@ function Guidance({ reading }: { reading: EntrancePageReading }) {
     reads: [],
     views: catalogue?.views,
   });
-  const menu = pageMenu(reading.blocks);
-  // The column's own scroller while the header stays: the menu marks the part in view by it.
-  const scroller = useRef<HTMLDivElement>(null);
-  const pinned = !mobile && !short;
+  const parted = pageMenu(reading.blocks).length > 0;
   return (
     <>
       <PageFrame
@@ -141,12 +136,11 @@ function Guidance({ reading }: { reading: EntrancePageReading }) {
         title={reading.title}
         meta={reading.line}
         label="Vägledning"
-        scrollTabStop
-        scrollRef={scroller}
+        // A read scrolls as one page under the shell's header, its title and its menu with it (D130 item 8 as amended
+        // 2026-11-21): the column keeps the window's height.
         read
-        {...(pinned ? { pinned: true } : {})}
-        below={mobile && menu.length > 0 ? <PageMenuButton items={menu} /> : undefined}
-        start={mobile || menu.length === 0 ? undefined : <PageMenuPanel items={menu} scroller={scroller} />}
+        below={mobile && parted ? <PageMenuButton entries={reading.blocks} /> : undefined}
+        start={mobile || !parted ? undefined : <PageMenuPanel entries={reading.blocks} />}
       >
         <PageEntries
           entries={reading.blocks}

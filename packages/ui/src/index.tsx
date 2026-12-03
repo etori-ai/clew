@@ -100,6 +100,8 @@ export {
   type ChatToolCallItem,
 } from '@astryxdesign/core/Chat';
 export { Markdown } from '@astryxdesign/core/Markdown';
+// A guidance page's Markdown rule as one transform of the parsed text (D165), so Astryx still draws every part itself.
+export { createMarkdownPlugin } from '@astryxdesign/core/Markdown/plugins';
 export { Typeahead, TypeaheadItem, createStaticSource } from '@astryxdesign/core/Typeahead';
 export { CommandPalette, CommandPaletteInput } from '@astryxdesign/core/CommandPalette';
 export type { SearchSource, SearchableItem } from '@astryxdesign/core/Typeahead';
@@ -260,7 +262,15 @@ export { BoardSection, BoardSections, CardGrid } from './components/board-sectio
 export { KeyFigure } from './components/key-figure';
 export { StatusRow, type RowStatus } from './components/status-row';
 export { UntrustedMarkdown } from './components/untrusted-markdown';
-export { CARD_GAP, CARD_INSET, FIGURES_IN_A_ROW, FigureRow, SECTION_GAP, registerTable } from './components/measures';
+export {
+  CARD_GAP,
+  CARD_INSET,
+  FIGURES_IN_A_ROW,
+  FigureRow,
+  READING_COLUMN,
+  SECTION_GAP,
+  registerTable,
+} from './components/measures';
 export {
   figureItems,
   retryWhen,

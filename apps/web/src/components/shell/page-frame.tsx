@@ -291,12 +291,6 @@ interface PageFrameProps {
    */
   scrollTabStop?: boolean;
   /**
-   * The column's own scroller while it has one (`scrollTabStop` on a page whose header stays): what a part that follows
-   * the scroll reads it from, as a guidance page's menu marks the part in view (Astryx's `Outline`). Null while the page
-   * scrolls as one, where the shell's column is the scroller.
-   */
-  scrollRef?: Ref<HTMLDivElement> | undefined;
-  /**
    * What stays under the column (a `LayoutFooter`): the review's decision. On a page with a subject the frame draws the
    * corner's "Fråga AI" at its start (`withDoor`), since the corner gives way to it.
    */
@@ -639,7 +633,6 @@ function FrameBody({
   bare = false,
   bleed = false,
   scrollTabStop = false,
-  scrollRef,
   footer,
   entry,
   layoutRef,
@@ -913,13 +906,7 @@ function FrameBody({
     // a ScrollableArea is never taller than its box, so a bleed over the frame's whole inset stopped the read 48 px
     // short of the foot (Astryx gap: ScrollableArea has no `maxHeight` to lift its 100% cap).
     <LayoutContent padding={0.5} isScrollable={false}>
-      <ScrollableArea
-        label={label ?? 'Innehåll'}
-        height="100%"
-        isFullBleed
-        padding={gutter}
-        {...(scrollRef ? { ref: scrollRef } : {})}
-      >
+      <ScrollableArea label={label ?? 'Innehåll'} height="100%" isFullBleed padding={gutter}>
         {closed}
       </ScrollableArea>
     </LayoutContent>

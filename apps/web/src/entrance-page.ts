@@ -44,8 +44,8 @@ export function pageMenu(entries: readonly PageEntry[]): Array<{ id: string; lab
 /**
  * Where a link in a page's text may lead (the contract's Markdown rule, `markdownProblem` on the server): the web
  * (`out`, opened in a new tab), an e-mail (`mail`), a page inside Clew (`inside`, never `//…` or `/\…`, which a browser
- * reads as another host), or a part of this page (`part`, `#<part id>`). Anything else is null and drawn as its text,
- * whatever the page was given.
+ * reads as another host, and never Clew's API, `/api…`, which is no page), or a part of this page (`part`,
+ * `#<part id>`). Anything else is null and drawn as its text, whatever the page was given.
  */
 export type MarkdownAddress =
   | { kind: 'out'; href: string }
@@ -54,20 +54,65 @@ export type MarkdownAddress =
   | { kind: 'part'; id: string };
 export function markdownAddress(href: string | null | undefined): MarkdownAddress | null {
   const address = (href ?? '').trim();
-  if (!address || /\s/.test(address)) return null;
-  if (/^https?:\/\/[^/\\]/i.test(address)) return { kind: 'out', href: address };
+  // White space, a backslash or a control character anywhere is refused, as the server refuses it.
+  if (!address || /[\s\\\u0000-\u001f\u007f]/.test(address)) return null;
+  if (/^https?:\/\/[^/?#\\]/i.test(address)) return { kind: 'out', href: address };
   if (/^mailto:\S+$/i.test(address)) return { kind: 'mail', href: address };
-  if (/^\/(?![/\\])/.test(address)) return { kind: 'inside', href: address };
+  if (/^\/(?![/\\])/.test(address) && !/^\/api(?:[/?#]|$)/i.test(address)) return { kind: 'inside', href: address };
   const part = /^#([\w-]+)$/.exec(address);
   return part ? { kind: 'part', id: part[1]! } : null;
 }
 
 /**
- * The level a heading in a page's text is drawn at (the contract's Markdown rule): never the first or the second, which
- * are the page's title and its parts, so `#`, `##` and `###` are all of the third level and the rest keep theirs.
+ * The level a heading in a page's text is drawn at (the contract's Markdown rule): `###`, the highest a text may hold,
+ * is the block's own level (`floor`: the second before the page's first part, the third after one, so the page's
+ * headings never skip a level), the rest follow under it, and a `#` or `##` that predates the rule is drawn at the
+ * block's level too. Never above the sixth.
  */
-export const markdownHeadingLevel = (level: number): 3 | 4 | 5 | 6 =>
-  Math.min(6, Math.max(3, Math.round(level))) as 3 | 4 | 5 | 6;
+export const markdownHeadingLevel = (depth: number, floor: 2 | 3): 2 | 3 | 4 | 5 | 6 =>
+  Math.min(6, Math.max(floor, Math.round(depth) - 3 + floor)) as 2 | 3 | 4 | 5 | 6;
+
+/** A node of Astryx's Markdown tree as the page's rule reads it: its kind, what it holds, and what the rule changes. */
+export interface MarkdownNode {
+  readonly type: string;
+  readonly children?: readonly MarkdownNode[];
+  readonly depth?: number;
+  readonly checked?: boolean;
+}
+/** Whether a part of the tree holds any words: a link with none (its picture taken away) is not drawn. */
+const hasWords = (node: MarkdownNode): boolean =>
+  ('value' in node && typeof node.value === 'string' && node.value.trim() !== '') ||
+  (node.children ?? []).some(hasWords);
+/**
+ * The contract's Markdown rule on the parsed text, as one transform of Astryx's tree, so Astryx still draws every part
+ * with its own spacing: a picture is taken away, and a link left with no words with it; a heading is set to its level on
+ * the page (`markdownHeadingLevel`), built anew without the place in the source that would pin it to the level written;
+ * and a task-list item ("- [ ] …", which the server refuses since) is an ordinary item with no checkbox. A part the rule
+ * does not change is returned as it was, the whole tree too when nothing changed. The links' addresses are judged where
+ * they are drawn (`markdownAddress`), since only the page knows its parts.
+ */
+export function pageMarkdownRule<T extends MarkdownNode>(root: T, floor: 2 | 3): T {
+  const visit = (node: MarkdownNode): MarkdownNode | null => {
+    if (node.type === 'image') return null;
+    let next = node;
+    if (node.children) {
+      const children = node.children.map(visit).filter((child): child is MarkdownNode => child !== null);
+      if (children.length !== node.children.length || children.some((child, i) => child !== node.children![i]))
+        next = { ...node, children };
+    }
+    if (next.type === 'link' && !hasWords(next)) return null;
+    if (next.type === 'heading') {
+      const depth = markdownHeadingLevel(next.depth ?? 3, floor);
+      if (depth !== next.depth) next = { type: 'heading', depth, children: next.children ?? [] };
+    }
+    if (next.type === 'listItem' && 'checked' in next) {
+      const { checked: _checked, ...item } = next;
+      next = item;
+    }
+    return next;
+  };
+  return (visit(root) ?? root) as T;
+}
 
 /**
  * Where a checklist's ticks are kept in the reader's browser (D165 item 9: nothing about a person is kept in Clew): one
@@ -105,6 +150,16 @@ export function ticksAfter(kept: readonly string[], items: readonly string[], ti
 }
 
 /**
+ * The ticks kept for a page once it is read, with an item the page no longer has (removed since it was ticked) left out,
+ * or null when nothing is to be forgotten.
+ */
+export function ticksStillOnPage(kept: readonly string[], onPage: Iterable<string>): string[] | null {
+  const here = new Set(onPage);
+  const still = kept.filter(id => here.has(id));
+  return still.length === kept.length ? null : still;
+}
+
+/**
  * Keeps a page's ticks, or forgets them when none is left. A storage that refuses is let be: the ticks then last while
  * the page is open, which is what the page says nothing about.
  */
@@ -137,6 +192,7 @@ export type QuestionsOutcome = Questions['outcomes'][number];
  * of the answers' points (an answer without points gives 0). An outcome with neither a least nor a greatest value is
  * reached only by an answer that names it; the first outcome in order whose range holds the value is the one.
  */
+// The rule is the contract's (`ENTRANCE_QUESTIONS_RULES`), which the server holds a block to when it is saved.
 export type QuestionsResult =
   | { kind: 'incomplete'; unanswered: string[] }
   | { kind: 'correct'; right: number; of: number; outcome: QuestionsOutcome | null }
@@ -173,6 +229,12 @@ const total = (answers: ReadonlyArray<{ points?: number | undefined }>) =>
 /** The right answer of a question in a test, for what the page says under a wrong one. */
 export const rightAnswer = (question: Questions['questions'][number]) => question.answers.find(a => a.correct === true);
 
+/**
+ * What the page says where the answers lead to nothing it has written (a page saved before the server refused such
+ * questions): what the reader can do next, in the reader's own words.
+ */
+export const NO_OUTCOME = 'Sidan har inget besked för just de här svaren. Ändra ett svar eller börja om.';
+
 /** What the page says once the result is shown, for a screen reader: the count or the outcome, in a sentence. */
 export function resultWords(result: Exclude<QuestionsResult, { kind: 'incomplete' }>): string {
   const outcome = result.outcome ? result.outcome.title : null;
@@ -180,7 +242,7 @@ export function resultWords(result: Exclude<QuestionsResult, { kind: 'incomplete
     const count = `${result.right} av ${result.of} rätt`;
     return outcome ? `Resultat: ${count}. ${outcome}.` : `Resultat: ${count}.`;
   }
-  return outcome ? `Resultat: ${outcome}.` : 'Inget av utfallen gäller för dina svar.';
+  return outcome ? `Resultat: ${outcome}.` : NO_OUTCOME;
 }
 
 /** A read-only field of text to copy is as tall as its text, within reason: two lines at least, eight at most. */

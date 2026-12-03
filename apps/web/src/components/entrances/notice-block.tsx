@@ -18,7 +18,7 @@ const TONES: Record<Tone, { status: 'info' | 'success' | 'warning'; word: string
  * A notice (D165 item 3; board 12 draws one of each of two tones): Astryx's `Banner`, open, its title and the text under
  * it. Nothing in it moves or can be put away: it is part of the page.
  */
-export function NoticeBlock({ block }: { block: BlockOf<'notice'> }) {
+export function NoticeBlock({ block, level }: { block: BlockOf<'notice'>; level: 2 | 3 }) {
   const tone = TONES[block.tone];
   return (
     <Banner
@@ -30,7 +30,7 @@ export function NoticeBlock({ block }: { block: BlockOf<'notice'> }) {
           {block.title}
         </>
       }
-      {...(block.text ? { description: <PageMarkdown>{block.text}</PageMarkdown> } : {})}
+      {...(block.text ? { description: <PageMarkdown level={level}>{block.text}</PageMarkdown> } : {})}
       collapsible={false}
     />
   );

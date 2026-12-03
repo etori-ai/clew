@@ -2,9 +2,11 @@ import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { EntrancePageReading } from '@clew/contracts/entrances';
 import {
+  NO_OUTCOME,
   copyRows,
   markdownAddress,
   markdownHeadingLevel,
+  pageMarkdownRule,
   pageMenu,
   partAnchor,
   partsOf,
@@ -13,12 +15,14 @@ import {
   resultWords,
   ticksAfter,
   ticksKey,
+  ticksStillOnPage,
   writeTicks,
   type BlockOf,
   type TickStorage,
 } from '../src/entrance-page';
 import { entrancePageOf, guidanceOrigin, guidanceWayBack } from '../src/entrance-address';
-import { PageMarkdown } from '../src/components/entrances/page-markdown';
+import { PageMarkdown, PageParts } from '../src/components/entrances/page-markdown';
+import { PageMenu, PageMenuButton } from '../src/components/entrances/page-menu';
 
 const entries: EntrancePageReading['blocks'] = [
   { kind: 'text', id: 'inledning', text: 'Först.' },
@@ -44,6 +48,17 @@ describe('a guidance page’s parts and its menu (boards 12 and 12b)', () => {
     ]);
     expect(partAnchor('sjuk')).toBe('part-sjuk');
   });
+
+  test('the menu the page and the editor’s preview draw: the parts as links to their headings, nothing without parts', () => {
+    const html = renderToStaticMarkup(<PageMenu entries={entries} />);
+    expect(html).toContain('På den här sidan');
+    expect(html).toMatch(/<a [^>]*href="#part-sjuk"[^>]*>[\s\S]*?Sjukperioden/);
+    expect(html).toMatch(/<a [^>]*href="#part-tom"[^>]*>[\s\S]*?En del utan kort namn/);
+    expect(html).not.toMatch(/href="(?!#part-)/);
+    const none: EntrancePageReading['blocks'] = [{ kind: 'text', id: 't', text: 'Bara text.' }];
+    expect(renderToStaticMarkup(<PageMenu entries={none} />)).toBe('');
+    expect(renderToStaticMarkup(<PageMenuButton entries={none} />)).toBe('');
+  });
 });
 
 describe('the Markdown rule as the page holds it', () => {
@@ -63,6 +78,11 @@ describe('the Markdown rule as the page holds it', () => {
       'ftp://example.se',
       'tel:123',
       'foo/bar',
+      '/api/people/anna/photo',
+      '/api',
+      '/API/entrances',
+      '/people\\anna',
+      'https://example.se/a\u0007b',
       '#',
       '#a b',
       '',
@@ -71,21 +91,99 @@ describe('the Markdown rule as the page holds it', () => {
       expect(markdownAddress(refused)).toBeNull();
   });
 
-  test('a heading is never of the first two levels', () => {
-    expect([1, 2, 3, 4, 6, 9].map(markdownHeadingLevel)).toEqual([3, 3, 3, 4, 6, 6]);
+  test('`###` is the block’s own level, the second before the first part and the third after one, never higher', () => {
+    expect([1, 2, 3, 4, 6, 9].map(depth => markdownHeadingLevel(depth, 3))).toEqual([3, 3, 3, 4, 6, 6]);
+    expect([1, 2, 3, 4, 6, 9].map(depth => markdownHeadingLevel(depth, 2))).toEqual([2, 2, 2, 3, 5, 6]);
+    expect(markdownHeadingLevel(5, 2)).toBe(4);
   });
 
-  test('raw HTML is drawn as text, a picture is dropped, a link that is not allowed is its words, a heading is level 3', () => {
+  test('the rule on the parsed text: no picture, no link left with no words, headings at the page’s level, no task boxes', () => {
+    type Tree = {
+      readonly type: string;
+      readonly children?: readonly Tree[];
+      readonly depth?: number;
+      readonly checked?: boolean;
+      readonly [key: string]: unknown;
+    };
+    const position = { start: { line: 1, column: 1, offset: 0 }, end: { line: 1, column: 9, offset: 8 } };
+    const text = (value: string): Tree => ({ type: 'text', value });
+    const heading: Tree = { type: 'heading', depth: 3, position, children: [text('Rubrik')] };
+    const item: Tree = {
+      type: 'listItem',
+      checked: false,
+      children: [{ type: 'paragraph', children: [text('uppgift')] }],
+    };
+    const root: Tree = {
+      type: 'root',
+      children: [
+        heading,
+        {
+          type: 'paragraph',
+          children: [
+            text('Se '),
+            { type: 'link', url: 'https://x.se', children: [{ type: 'image', url: 'https://x.se/a.png', alt: 'a' }] },
+            { type: 'link', url: 'https://y.se', children: [text('y')] },
+            { type: 'image', url: 'https://x.se/b.png', alt: 'b' },
+          ],
+        },
+        { type: 'list', ordered: false, children: [item] },
+      ],
+    };
+    const [ruledHeading, paragraph, list] = pageMarkdownRule(root, 2).children!;
+    // The heading is built anew at the page's level, without the place in the source that held its written level.
+    expect(ruledHeading).toEqual({ type: 'heading', depth: 2, children: [text('Rubrik')] });
+    expect(paragraph!.children).toEqual([text('Se '), { type: 'link', url: 'https://y.se', children: [text('y')] }]);
+    const ruledItem = list!.children![0]!;
+    expect('checked' in ruledItem).toBe(false);
+    expect(ruledItem.children).toBe(item.children);
+    // After a part `###` is the third level already: the heading is kept as it was.
+    expect(pageMarkdownRule(root, 3).children![0]).toBe(heading);
+    // A text the rule changes nothing in is returned as it was.
+    const plain: Tree = { type: 'root', children: [{ type: 'paragraph', children: [text('Bara text.')] }] };
+    expect(pageMarkdownRule(plain, 3)).toBe(plain);
+  });
+
+  test('drawn by Astryx: headings keep Astryx’s own spacing at the page’s level; autolinks are links; a task list has no boxes', () => {
+    const draw = (level: 2 | 3) =>
+      renderToStaticMarkup(
+        <PageMarkdown level={level}>
+          {[
+            '### Rubrik',
+            '#### Underrubrik',
+            'Se <https://auto.example.se>, <hr@example.se> och www.bare.example.se.',
+            '- [ ] uppgift\n- [x] klar',
+          ].join('\n\n')}
+        </PageMarkdown>,
+      );
+    const after = draw(3);
+    // Astryx's own Markdown heading (its block's `data-density`), not one drawn in its place.
+    expect(after).toMatch(/<h3 [^>]*data-density="default"[^>]*>Rubrik<\/h3>/);
+    expect(after).toMatch(/<h4 [^>]*>Underrubrik<\/h4>/);
+    expect(draw(2)).toMatch(/<h2 [^>]*data-density="default"[^>]*>Rubrik<\/h2>/);
+    expect(draw(2)).toMatch(/<h3 [^>]*>Underrubrik<\/h3>/);
+    expect(after).toMatch(/<a [^>]*href="https:\/\/auto\.example\.se"/);
+    expect(after).toMatch(/<a [^>]*href="mailto:hr@example\.se"/);
+    expect(after).toMatch(/<a [^>]*href="http:\/\/www\.bare\.example\.se"/);
+    expect(after).not.toContain('&lt;https://');
+    expect(after).not.toMatch(/type="checkbox"/);
+    expect(after).toContain('uppgift');
+    expect(after).toContain('klar');
+  });
+
+  test('raw HTML is drawn as text, a picture is dropped, a link that is not allowed is its words', () => {
     const html = renderToStaticMarkup(
-      <PageMarkdown>
-        {[
-          '# Rubrik',
-          'Text med <b>fet</b> och <script>alert(1)</script>.',
-          '<img src=x onerror=alert(1)>',
-          '![Bild](https://example.se/bild.png)',
-          '[ut](https://example.se) [post](mailto:hr@example.se) [inne](/people/anna) [del](#stod) [ftp](ftp://example.se) [två](//evil.example) [js](javascript:alert(1))',
-        ].join('\n\n')}
-      </PageMarkdown>,
+      <PageParts.Provider value={new Set(['stod'])}>
+        <PageMarkdown level={3}>
+          {[
+            '# Rubrik',
+            'Text med <b>fet</b> och <script>alert(1)</script>.',
+            '<img src=x onerror=alert(1)>',
+            '![Bild](https://example.se/bild.png)',
+            '[ut](https://example.se) [post](mailto:hr@example.se) [inne](/people/anna) [del](#stod) [ftp](ftp://example.se) [två](//evil.example) [js](javascript:alert(1))',
+            '[api](/api/people/anna/photo) [saknas](#finns-inte) [![bara bild](https://example.se/b.png)](https://example.se/bild)',
+          ].join('\n\n')}
+        </PageMarkdown>
+      </PageParts.Provider>,
     );
     expect(html).toMatch(/<h3[^>]*>Rubrik<\/h3>/);
     expect(html).not.toMatch(/<h[12]\b/);
@@ -97,7 +195,10 @@ describe('the Markdown rule as the page holds it', () => {
     expect(html).toContain('href="mailto:hr@example.se"');
     expect(html).toContain('href="/people/anna"');
     expect(html).toContain('href="#part-stod"');
-    expect(html).not.toMatch(/href="(ftp:|\/\/evil|javascript:)/);
+    expect(html).not.toMatch(/href="(ftp:|\/\/evil|javascript:|\/api\/|#part-finns-inte|https:\/\/example\.se\/bild)/);
+    expect(html).toContain('api');
+    expect(html).toContain('saknas');
+    expect(html).not.toContain('bara bild');
     expect(html).toContain('ftp');
     expect(html).toContain('två');
   });
@@ -125,6 +226,12 @@ describe('a checklist’s ticks in the reader’s browser (D165 item 9)', () => 
     expect(readTicks(storage, 'k')).toEqual(['a', 'b']);
     writeTicks(storage, 'k', []);
     expect(kept.has('k')).toBe(false);
+  });
+
+  test('once the page is read, a tick of an item it no longer has is forgotten', () => {
+    expect(ticksStillOnPage(['borta', 'p1', 'p2'], ['p1', 'p2', 'p3'])).toEqual(['p1', 'p2']);
+    expect(ticksStillOnPage(['p1'], ['p1', 'p2'])).toBeNull();
+    expect(ticksStillOnPage(['borta'], [])).toEqual([]);
   });
 
   test('one checklist’s change keeps the page’s other checklists’ ticks', () => {
@@ -260,9 +367,10 @@ describe('questions with an outcome, computed in the browser', () => {
       { manga: 'manga-ja', arbetet: 'arbetet-ja' },
     );
     expect(none).toMatchObject({ kind: 'points', sum: 3, outcome: null });
-    expect(resultWords(none as Exclude<typeof none, { kind: 'incomplete' }>)).toBe(
-      'Inget av utfallen gäller för dina svar.',
-    );
+    // A page saved before the server refused such questions: the reader is told what to do next, in their own words.
+    expect(resultWords(none as Exclude<typeof none, { kind: 'incomplete' }>)).toBe(NO_OUTCOME);
+    expect(NO_OUTCOME).toBe('Sidan har inget besked för just de här svaren. Ändra ett svar eller börja om.');
+    expect(NO_OUTCOME).not.toMatch(/utfall/i);
   });
 });
 

@@ -18,9 +18,18 @@ export const OTHER_TITLE = 'Introduktion för nya chefer';
 /** The contact person the directory gives the reader for the page's contact block (`data.ts` has her page). */
 export const CONTACT = { id: 'anna', name: 'Anna Lindqvist' };
 
-/** The page's text block that holds what the Markdown rule keeps out: an image, raw HTML and links not allowed. */
+/**
+ * The page's text block before its first part: a heading (of the second level there, under the page's title), and what
+ * the Markdown rule keeps out: an image, a link that held only one, raw HTML, links not allowed, a link to a part the
+ * page does not have, and a task list (refused by the server since, drawn as an ordinary list for a page saved before).
+ * Addresses written bare and in angle brackets are links.
+ */
+export const LEAD_HEADING = 'Innan du börjar';
 export const UNSAFE_TEXT = [
+  `### ${LEAD_HEADING}`,
   'Läs [kommunens rutin](https://intranat.example.se/rehab) och skriv till [HR](mailto:hr@example.se). Se också [stödet längre ned](#stod) och [din personal](/staff).',
+  'Skriv till <hr-stod@example.se> eller läs <https://intranat.example.se/franvaro>. Ett [stycke som inte finns](#finns-inte), [bilden](/api/people/anna/photo) och [![Bara en bild](https://bilder.example.se/knapp.png)](https://intranat.example.se/bild).',
+  '- [ ] Läs rutinen\n- [x] Prata med HR',
   '![Diagram över sjukfrånvaron](https://bilder.example.se/diagram.png)',
   'Det här är <b>fetstil i HTML</b> och <script>window.harmed = true</script> som inte körs.',
   '<img src="https://bilder.example.se/spar.png" onerror="window.harmed = true">',

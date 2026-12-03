@@ -54,8 +54,8 @@ export function AdminShell({
    * own name is known (`ContentSkeleton`'s `name`).
    */
   name?: string;
-  /** A workspace's own panel in place of the sections' (`AdminFrame`): the page editor's. */
-  workspace?: ReactNode;
+  /** A page's own panel in place of the sections' (`AdminFrame`): the page editor's, and its preview's menu. */
+  workspace?: { panel: ReactNode; pinned: boolean } | undefined;
   children: ReactNode;
 }) {
   // Only an administrator, or an entrance's editor on Ingångar, reaches this shell: `main.tsx` draws NotAdmin for
@@ -72,7 +72,7 @@ export function AdminShell({
         action={action}
         thing={thing}
         label={title ?? own.label}
-        {...(workspace !== undefined ? { workspace } : {})}
+        {...(workspace ? { workspace } : {})}
       >
         <AsyncContent pending={pending} fallback={<ContentSkeleton heading={false} name={name} />} gap={5}>
           {children}

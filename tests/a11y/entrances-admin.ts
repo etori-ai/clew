@@ -186,7 +186,7 @@ const cardItemsOf = (document: EntranceDocument): EntranceItem[] =>
     ),
   );
 const LINK_PROBLEM =
-  'En länk i en text får bara gå till en adress som börjar med https://, http:// eller mailto:, eller till en sida i Clew.';
+  'En länk i en text får bara gå till en adress som börjar med https://, http:// eller mailto:, till en sida i Clew eller till en del av sidan.';
 /** What the server refuses of a draft's pages that a spec reaches, in its words (`modules/entrances/domain.ts`). */
 export function pagesProblem(document: EntranceDocument): string | undefined {
   for (const page of document.pages ?? [])

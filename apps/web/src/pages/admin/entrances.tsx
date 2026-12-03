@@ -248,6 +248,8 @@ function NewEntranceDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () =
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const own = useRef(false);
+  // The name the chosen file offered, while the person has not written their own: it goes with the file.
+  const offered = useRef<string | null>(null);
   const [pressed, setPressed] = useState(false);
   // An exported entrance taken in: the file chosen, its document as read, and why it could not be read.
   const [file, setFile] = useState<File | null>(null);
@@ -260,19 +262,37 @@ function NewEntranceDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () =
     setName('');
     setSlug('');
     own.current = false;
+    offered.current = null;
     setPressed(false);
     setFile(null);
     setImported(null);
     setUnreadable(null);
     reset();
   }, [isOpen, reset]);
+  /**
+   * A file chosen, or the file taken away. Whatever was taken in from a file before goes first, the name it offered
+   * with it, so the button never makes an empty entrance named after a file no longer chosen. A file too large is the
+   * dialog's to say (no `maxSize` on the field, which would take the file away and say it only in its own line).
+   */
   const choose = async (chosen: File | File[] | null) => {
     const one = Array.isArray(chosen) ? (chosen[0] ?? null) : chosen;
     setFile(one);
     setImported(null);
     setUnreadable(null);
     reset();
+    const before = offered.current;
+    const fromFile = before !== null && name === before;
+    const free = fromFile || !name.trim();
+    if (fromFile) {
+      setName('');
+      if (!own.current) setSlug('');
+    }
+    offered.current = null;
     if (!one) return;
+    if (one.size > ENTRANCE_BODY_MAX) {
+      setUnreadable(`Filen är för stor: en exporterad ingång är högst ${ENTRANCE_BODY_MAX / 1_000_000} MB.`);
+      return;
+    }
     setReading(true);
     try {
       const read: unknown = JSON.parse(await one.text());
@@ -287,8 +307,9 @@ function NewEntranceDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () =
       const taken = read as EntranceDocument;
       setImported(taken);
       // The name and the address are offered from the file until the person writes their own.
-      if (!name.trim()) {
+      if (free) {
         const named = taken.name.slice(0, ENTRANCE_NAME_MAX);
+        offered.current = named;
         setName(named);
         if (!own.current) setSlug(slugOf(named));
       }
@@ -315,7 +336,8 @@ function NewEntranceDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () =
       : undefined;
   const submit = () => {
     setPressed(true);
-    if (!name.trim() || !isSlug(slug) || unreadable || reading) return;
+    // A file chosen that cannot be taken in stops the button: it never makes an empty entrance in the file's place.
+    if (!name.trim() || !isSlug(slug) || (file && !imported) || unreadable || reading) return;
     void run(async () => {
       const made = await api.admin.createEntrance({
         slug,
@@ -390,7 +412,6 @@ function NewEntranceDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () =
             value={file}
             onChange={chosen => void choose(chosen)}
             accept=".json,application/json"
-            maxSize={ENTRANCE_BODY_MAX}
             placeholder="Välj en fil"
             isOptional
             isLoading={reading}

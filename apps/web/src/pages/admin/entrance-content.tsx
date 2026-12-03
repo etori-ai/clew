@@ -468,7 +468,8 @@ export function EntranceContent({
           const taken = keysOf(doc);
           const pageKey = newKey('page', taken, browserBytes);
           const itemKey = newKey('item', new Set([...taken, pageKey]), browserBytes);
-          const answer = change(d =>
+          // A refusal is said in the dialog, where the page was made, and not again in the page's line.
+          const answer = draft.changePlaced(d =>
             addPage(
               d,
               { key: pageKey, slug: fields.slug, title: fields.title },
@@ -477,8 +478,12 @@ export function EntranceContent({
           );
           if (!answer) return STOPPED;
           // The page is made in the draft only once the server holds it: then its editor opens, in place of the dialog.
-          if (!(await answer)) return draft.refusal() ?? 'Sidan kunde inte sparas.';
-          said(`Sidan ${fields.title.trim()} är tillagd i ${pageTo.section.heading}.`, answer);
+          const { saved, refusal } = await answer;
+          if (!saved) return refusal ?? 'Sidan kunde inte sparas.';
+          said(
+            `Sidan ${fields.title.trim()} är tillagd i ${pageTo.section.heading}.`,
+            answer.then(a => a.saved),
+          );
           navigate(pageEditorHref(slug, fields.slug.trim()), { replace: true });
           return null;
         }}
@@ -949,7 +954,7 @@ function PageDialog({
         header={
           <DialogHeader
             title="Ny sida"
-            subtitle={section ? `En vägledande sida, med ett kort till den i avsnittet ${section.heading}.` : undefined}
+            subtitle={section ? `En sida i ingången, med ett kort till den i avsnittet ${section.heading}.` : undefined}
             onOpenChange={open => {
               if (!open) onClose();
             }}

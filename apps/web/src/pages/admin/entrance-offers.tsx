@@ -265,7 +265,8 @@ export function AdminEntranceOffersPage({ user }: { user: SessionUser }) {
       {...(doc ? {} : { name: 'Lägg till från anslutna system' })}
       pending={query.isPending || offers.isPending}
       thing={{
-        back: { label: doc?.name ?? 'Ingången', href: back },
+        // The way back is named by where it leads: the page's editor, or the entrance.
+        back: { label: cards ? cards.page.title : (doc?.name ?? 'Ingången'), href: back },
         meta: cards
           ? `Till korten på sidan ${cards.page.title}. Du ser det du själv får använda.`
           : target

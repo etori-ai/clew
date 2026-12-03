@@ -18,7 +18,7 @@ const COLUMN_MIN = 300;
  * A comparison (D165 item 3; board 12's "Gör så här" and "Undvik"): two titled columns side by side as cards, each with
  * its text, and the mark of a good or a bad one where it has one.
  */
-export function ComparisonBlock({ block }: { block: BlockOf<'comparison'> }) {
+export function ComparisonBlock({ block, level }: { block: BlockOf<'comparison'>; level: 2 | 3 }) {
   return (
     <Grid columns={{ minWidth: COLUMN_MIN }} gap={3}>
       {block.columns.map((column, i) => {
@@ -30,7 +30,7 @@ export function ComparisonBlock({ block }: { block: BlockOf<'comparison'> }) {
                 {mark && <Icon icon={mark.icon} color={mark.icon} size="sm" label={mark.word} />}
                 <Text weight="bold">{column.title}</Text>
               </HStack>
-              <PageMarkdown>{column.text}</PageMarkdown>
+              <PageMarkdown level={level}>{column.text}</PageMarkdown>
             </VStack>
           </Card>
         );

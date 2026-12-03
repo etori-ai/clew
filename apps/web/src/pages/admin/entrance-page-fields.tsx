@@ -27,6 +27,7 @@ import {
 } from '@clew/contracts/entrances';
 import {
   Badge,
+  Banner,
   Button,
   CheckboxInput,
   Dialog,
@@ -58,6 +59,8 @@ import {
   TONE_WORDS,
   cardName,
   moveById,
+  newOutcome,
+  outcomeReachWords,
   withScoring,
   type Entry,
   type FieldProblem,
@@ -101,7 +104,7 @@ export interface FieldsContext {
 
 /** The Markdown rule, said briefly under every field that takes Markdown. */
 export const MARKDOWN_RULE =
-  'Skrivs i Markdown. Länkar får gå till https://, http://, mailto: eller en sida i Clew. Inga bilder, ingen HTML och inga rubriker på nivå 1 och 2: de görs med en ny del.';
+  'Skrivs i Markdown. Länkar får gå till https://, http://, mailto: eller en sida i Clew. Inga bilder, ingen HTML, inga listor med rutor att kryssa i (de görs med en checklista) och inga rubriker på nivå 1 och 2 (de görs med en ny del).';
 const status = (problem: FieldProblem | undefined, field: string) =>
   problem?.field === field ? { type: 'error' as const, message: problem.message } : undefined;
 const disabled = (stopped: boolean) => (stopped ? { isDisabled: true, disabledMessage: STOPPED } : {});
@@ -513,8 +516,9 @@ function ComparisonFields(props: FieldsProps<Entry<'comparison'>>) {
               label="Markering"
               options={[
                 { value: 'none', label: 'Ingen' },
-                { value: 'good', label: 'Gör så här (grön)' },
-                { value: 'bad', label: 'Undvik (röd)' },
+                // The reader's own words for the marks (`comparison-block.tsx`), which never name a colour.
+                { value: 'good', label: 'Bra' },
+                { value: 'bad', label: 'Inte bra' },
               ]}
               value={c.mark ?? 'none'}
               onChange={mark => {
@@ -712,6 +716,7 @@ function QuestionsFields(props: FieldsProps<Entry<'questions'>>) {
   type Answer = Question['answers'][number];
   type Outcome = Entry<'questions'>['outcomes'][number];
   const test = entry.scoring === 'correct';
+  const reach = outcomeReachWords(entry);
   const question = (q: Question, change: Partial<Question>) =>
     ({
       ...entry,
@@ -886,7 +891,7 @@ function QuestionsFields(props: FieldsProps<Entry<'questions'>>) {
         min={test ? 0 : 1}
         max={ENTRANCE_OUTCOMES_MAX}
         stopped={stopped}
-        add={{ label: 'Nytt utfall', row: () => ({ id: id('outcome'), title: 'Nytt utfall' }) }}
+        add={{ label: 'Nytt utfall', row: () => newOutcome(entry, id) }}
         onChange={(outcomes, focus) => {
           const kept = new Set(outcomes.map(o => o.id));
           // An answer that led to an outcome now gone leads nowhere of its own: the sum decides.
@@ -948,6 +953,16 @@ function QuestionsFields(props: FieldsProps<Entry<'questions'>>) {
         )}
       </Rows>
       <GroupProblem problem={problem} field="outcomes" />
+      {/* What the answers come to that no outcome holds, and an outcome nothing reaches: seen before it is saved. */}
+      {reach.length > 0 && (
+        <Banner
+          status="warning"
+          container="card"
+          collapsible={false}
+          title={reach[0]!}
+          {...(reach.length > 1 ? { description: reach.slice(1).join(' ') } : {})}
+        />
+      )}
     </VStack>
   );
 }
@@ -1055,6 +1070,7 @@ function CardsFields({ context, ...props }: FieldsProps<Entry<'cards'>> & { cont
   const card = (c: Card, next: Card) =>
     ({ ...entry, cards: entry.cards.map(x => (x.id === c.id ? next : x)) }) as Entry<'cards'>;
   const full = entry.cards.length >= ENTRANCE_CARDS_MAX;
+  const otherPages = (context.document.pages ?? []).some(p => p.key !== context.page.key);
   const addCard = (next: Card) => set({ ...entry, cards: [...entry.cards, next] }, 'cards', fieldId(next.id, 'first'));
   const menu = (
     <HStack>
@@ -1076,7 +1092,14 @@ function CardsFields({ context, ...props }: FieldsProps<Entry<'cards'>> & { cont
             label: 'Skrivet kort',
             onClick: () => addCard({ id: id('card'), title: 'Nytt kort' }),
           },
-          { id: 'page', label: 'Sida i ingången', onClick: () => setAdding('page') },
+          // Offered only where there is another page to lead to; otherwise it says why, and does nothing.
+          {
+            id: 'page',
+            label: 'Sida i ingången',
+            ...(otherPages
+              ? { onClick: () => setAdding('page') }
+              : { isDisabled: true, description: 'Ingången har ingen annan sida ännu.' }),
+          },
           { id: 'link', label: 'Länk', onClick: () => setAdding('link') },
           {
             id: 'existing',

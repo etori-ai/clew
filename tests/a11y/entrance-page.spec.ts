@@ -15,7 +15,15 @@ import {
   type MockApi,
 } from './support';
 import { MANAGERS_PATH, NEW_MANAGER_VIEW, ORDER } from './entrances';
-import { CONTACT, GuidanceMock, OTHER_TITLE, PAGE_PATH, PAGE_TITLE, guidancePage } from './entrance-pages';
+import {
+  CONTACT,
+  GuidanceMock,
+  LEAD_HEADING,
+  OTHER_TITLE,
+  PAGE_PATH,
+  PAGE_TITLE,
+  guidancePage,
+} from './entrance-pages';
 
 /**
  * A guidance page as its reader meets it (D165 items 3, 8 and 9; canvas boards 12, 12b and 29): a page of its own under
@@ -73,6 +81,7 @@ test.describe('a guidance page', () => {
       .evaluateAll(list => list.map(h => `${h.tagName.toLowerCase()} ${(h.textContent ?? '').trim()}`));
     expect(headings).toEqual([
       `h1 ${PAGE_TITLE}`,
+      `h2 ${LEAD_HEADING}`,
       'h2 Det här gäller under sjukperioden',
       'h2 Vad du gör beror på hur länge och hur ofta',
       'h3 Behöver du starta en rehabiliteringsutredning?',
@@ -135,12 +144,39 @@ test.describe('a guidance page', () => {
     await expect(main(page).getByRole('link', { name: CONTACT.name })).toBeFocused();
   });
 
-  test('a link in the text to a part of the page does the same', async ({ page, api }) => {
+  test('a link in the text to a part of the page does the same, and the address keeps its way back and adds no step', async ({
+    page,
+    api,
+  }) => {
     given(api);
-    await open(page, PAGE_PATH);
+    await open(page, OPENED);
+    const steps = await page.evaluate(() => history.length);
     await main(page).getByRole('link', { name: 'stödet längre ned' }).click();
     await expect(main(page).getByRole('heading', { level: 2, name: 'Behöver du stöd?' })).toBeFocused();
-    await expect(page).toHaveURL(/#part-stod$/);
+    await expect(page).toHaveURL(`${OPENED}#part-stod`);
+    expect(await page.evaluate(() => history.length)).toBe(steps);
+    await expect(main(page).getByRole('link', { name: 'Chef', exact: true })).toHaveAttribute('href', FROM_VIEW);
+  });
+
+  test('the page scrolls as one: at 1280 × 720 the title scrolls away and the text has the window', async ({
+    page,
+    api,
+  }) => {
+    given(api);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await open(page, PAGE_PATH);
+    // No region inside the page scrolls by itself: what scrolls is the shell's column, the title and the menu with it.
+    const scrollers = await main(page).evaluate(
+      root =>
+        [...root.querySelectorAll<HTMLElement>('*')].filter(el => {
+          const overflow = getComputedStyle(el).overflowY;
+          return (overflow === 'auto' || overflow === 'scroll') && el.scrollHeight > el.clientHeight + 1;
+        }).length,
+    );
+    expect(scrollers).toBe(0);
+    await main(page).getByText('Din närmaste chef, om ett ärende blir svårt.').scrollIntoViewIfNeeded();
+    await expect(title(page)).not.toBeInViewport();
+    await expect(menuNav(page)).not.toBeInViewport();
   });
 
   test('the text’s Markdown is held to the rule: no picture, raw HTML as text, a link that is not allowed as its words', async ({
@@ -159,6 +195,28 @@ test.describe('a guidance page', () => {
     await expect(text.getByRole('link', { name: /kommunens rutin/ })).toContainText('(öppnas i ny flik)');
     await expect(text.getByRole('link', { name: 'HR', exact: true })).toHaveAttribute('href', 'mailto:hr@example.se');
     await expect(text.getByRole('link', { name: 'din personal' })).toHaveAttribute('href', '/staff');
+    // Addresses in angle brackets are links, not text with brackets.
+    await expect(text.getByRole('link', { name: 'hr-stod@example.se' })).toHaveAttribute(
+      'href',
+      'mailto:hr-stod@example.se',
+    );
+    await expect(text.getByRole('link', { name: /intranat\.example\.se\/franvaro/ })).toHaveAttribute(
+      'href',
+      'https://intranat.example.se/franvaro',
+    );
+    await expect(text.getByText('<https://', { exact: false })).toHaveCount(0);
+    // A heading in the text keeps Astryx's own air under it.
+    const heading = (await text.getByRole('heading', { name: LEAD_HEADING }).boundingBox())!;
+    const next = (await text.getByText('Läs kommunens rutin', { exact: false }).boundingBox())!;
+    expect(next.y - (heading.y + heading.height)).toBeGreaterThanOrEqual(8);
+    // A part the page does not have, Clew's API and a link that held only a picture lead nowhere.
+    for (const name of ['stycke som inte finns', 'bilden', 'Bara en bild'])
+      await expect(text.getByRole('link', { name })).toHaveCount(0);
+    await expect(text.getByText('stycke som inte finns', { exact: false })).toBeVisible();
+    await expect(text.getByText('Bara en bild')).toHaveCount(0);
+    // A task list is an ordinary list, with no box to tick.
+    await expect(text.getByRole('checkbox')).toHaveCount(0);
+    await expect(text.getByText('Läs rutinen')).toBeVisible();
     // What the rule keeps out is inert.
     await expect(text.locator('img, script, b')).toHaveCount(0);
     await expect(text.getByText('<b>fetstil i HTML</b>', { exact: false })).toBeVisible();
@@ -202,6 +260,21 @@ test.describe('a guidance page', () => {
     await expect.poll(() => announcements(page)).toContainEqual('Checklistan är nollställd.');
     await page.reload();
     await expect(main(page).getByText('0 av 3 avbockade')).toBeVisible();
+  });
+
+  test('a tick of an item the page no longer has is forgotten once the page is read', async ({ page, api }) => {
+    given(api);
+    await page.addInitScript(() => {
+      if (!sessionStorage.getItem('seeded')) {
+        localStorage.setItem('clew:entrance-ticks:chef:rehab', '["borttagen","registrera","togs-bort"]');
+        sessionStorage.setItem('seeded', '1');
+      }
+    });
+    await open(page, PAGE_PATH);
+    await expect(main(page).getByText('1 av 3 avbockade')).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => localStorage.getItem('clew:entrance-ticks:chef:rehab')))
+      .toBe('["registrera"]');
   });
 
   test('the checklist works where the browser keeps nothing', async ({ page, api }) => {
@@ -397,11 +470,17 @@ test.describe('a guidance page', () => {
     await expect(card.getByText('Din närmaste chef, om ett ärende blir svårt.')).toBeVisible();
     const show = card.getByRole('button', { name: 'Visa kontaktuppgifter' });
     await expect(show).toHaveAttribute('aria-expanded', 'false');
+    // What the button says it controls is on the page, closed or open.
+    const controlled = async () => {
+      const id = await show.getAttribute('aria-controls');
+      return id === null || (await page.locator(`[id="${id}"]`).count()) === 1;
+    };
+    expect(await controlled()).toBe(true);
     await show.focus();
     await page.keyboard.press('Enter');
-    const hide = card.getByRole('button', { name: 'Dölj kontaktuppgifter' });
-    await expect(hide).toHaveAttribute('aria-expanded', 'true');
-    await expect(hide).toBeFocused();
+    await expect(show).toHaveAttribute('aria-expanded', 'true');
+    await expect(show).toBeFocused();
+    expect(await controlled()).toBe(true);
     await expect(card.getByRole('link', { name: 'anna.lindqvist@example.se' })).toHaveAttribute(
       'href',
       'mailto:anna.lindqvist@example.se',

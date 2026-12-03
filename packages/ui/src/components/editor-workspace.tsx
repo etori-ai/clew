@@ -11,6 +11,7 @@ import { SelectableCard } from '@astryxdesign/core/SelectableCard';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { Toolbar } from '@astryxdesign/core/Toolbar';
 import { ComputerDesktopIcon, DevicePhoneMobileIcon, DeviceTabletIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { READING_COLUMN } from './measures';
 
 /**
  * The workspace a guidance page is written in (D165 step 2; canvas boards 17 and 17b), after Astryx's page template
@@ -20,8 +21,8 @@ import { ComputerDesktopIcon, DevicePhoneMobileIcon, DeviceTabletIcon, XMarkIcon
  * its tabs open in a dialog over the whole window, and a block selected on the canvas opens them there.
  *
  * Generic over what a block is: the page says what the tabs hold and draws each block. Made of Astryx components only,
- * and with no inline style of its own. The template writes four that "Astryx has no prop for", which D130 ("Astryx
- * gaps", 2026-12-02) allowed in this file; each has a prop or a component in the Astryx Clew runs, so none is taken:
+ * and with no inline style of its own. The template writes four that "Astryx has no prop for"; each has a prop or a
+ * component in the Astryx Clew runs, so none is taken (D130, "Astryx gaps", says so):
  * the selected block's ring and the pointer over it are `SelectableCard`'s own (the template's `selectedCard` and
  * `clickable`), the canvas's width is `VStack`'s `maxWidth` (the template's `canvasStyle`), the panel's width is
  * `LayoutPanel`'s `width` (the template's `style={{width: isMobile ? '100%' : 320}}`), and the workspace's height is the
@@ -30,8 +31,13 @@ import { ComputerDesktopIcon, DevicePhoneMobileIcon, DeviceTabletIcon, XMarkIcon
  * query: whether the panel is folded is the page's to say (`folded`), from the window's width the app decides by.
  */
 
-/** The widths the canvas is shown at, the template's own (`VIEWPORT_MAX`). */
-export const EDITOR_VIEWPORTS = { desktop: 960, tablet: 768, phone: 375 } as const;
+/** A block's inset inside its card on the canvas: `SelectableCard`'s padding step 4, in pixels. */
+const BLOCK_INSET = 16;
+/**
+ * The widths the canvas is shown at. Wide, a block's card holds the reader's column (`READING_COLUMN`), so a block is
+ * drawn at the width its reader gets it at; a tablet's and a phone's are the template's own (`VIEWPORT_MAX`).
+ */
+export const EDITOR_VIEWPORTS = { desktop: READING_COLUMN + 2 * BLOCK_INSET, tablet: 768, phone: 375 } as const;
 export type EditorViewport = keyof typeof EDITOR_VIEWPORTS;
 /** The side panel's width beside the canvas, the template's. */
 export const EDITOR_PANEL_WIDTH = 320;
@@ -173,7 +179,8 @@ export function EditorFold({
       <Layout
         height="fill"
         header={
-          <LayoutHeader hasDivider>
+          // The dialog has no inset of its own (the tabs run to its edges, as in the panel), so its head takes one.
+          <LayoutHeader hasDivider padding={4}>
             <HStack gap={3} vAlign="center" hAlign="between">
               <Heading level={2}>{title}</Heading>
               <IconButton

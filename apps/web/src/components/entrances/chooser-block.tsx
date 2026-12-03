@@ -6,11 +6,11 @@ import { PageMarkdown } from './page-markdown';
 type Option = BlockOf<'chooser'>['options'][number];
 
 /** What holds for the chosen situation: its heading where it has one, and its text. */
-function Holds({ option }: { option: Option }) {
+function Holds({ option, level }: { option: Option; level: 2 | 3 }) {
   return (
     <VStack gap={2}>
       {option.title && <Text weight="bold">{option.title}</Text>}
-      <PageMarkdown>{option.text}</PageMarkdown>
+      <PageMarkdown level={level}>{option.text}</PageMarkdown>
     </VStack>
   );
 }
@@ -22,7 +22,7 @@ function Holds({ option }: { option: Option }) {
  * pattern with the first situation chosen, and what holds for the chosen one as the panel under it. A choice changes
  * only this block; nothing of it is kept.
  */
-export function ChooserBlock({ block }: { block: BlockOf<'chooser'> }) {
+export function ChooserBlock({ block, level }: { block: BlockOf<'chooser'>; level: 2 | 3 }) {
   const ids = useId();
   const tabs = block.as === 'tabs';
   const [chosen, setChosen] = useState(tabs ? (block.options[0]?.id ?? '') : '');
@@ -40,7 +40,7 @@ export function ChooserBlock({ block }: { block: BlockOf<'chooser'> }) {
           ))}
         </TabList>
         <VStack id={panel} role="tabpanel" aria-label={option?.label ?? block.question} tabIndex={0}>
-          {option && <Holds option={option} />}
+          {option && <Holds option={option} level={level} />}
         </VStack>
       </VStack>
     );
@@ -54,7 +54,7 @@ export function ChooserBlock({ block }: { block: BlockOf<'chooser'> }) {
       </RadioList>
       {option && (
         <Card variant="muted" padding={4}>
-          <Holds option={option} />
+          <Holds option={option} level={level} />
         </Card>
       )}
     </VStack>

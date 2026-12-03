@@ -217,6 +217,18 @@ dig.
   layout, and no block is drawn with the circle. So no exception is taken and none stands:
   `packages/ui/src/components/editor-workspace.tsx` has no inline style, and one written there later needs a gap
   recorded here first, as everywhere.
+- Astryx has no card that is one choice of several (recorded 2026-12-03, Astryx 0.7.17). In the page editor a
+  block on the canvas is chosen with `SelectableCard`, whose own guidance says not to use it for a single-select
+  group: it is a checkbox, and here at most one is ever checked. Looked for and found unfit: `RadioList` (meant
+  for two to seven options; its arrow keys would choose every block they pass; a radio cannot be let go, which is
+  how the page's own fields are reached), `ToggleButtonGroup` (holds buttons, not content), `List` (marks a row
+  current and has no selection or roving focus), the `editor` template's own `Card` with `onClick` (not reached by
+  the keyboard), and `SelectableCardGroup`, which makes the card a radio and is the fitting pattern, but stands
+  in Astryx's Lab package, published only as a placeholder version. The product owner allowed the exception on
+  2026-12-03 ("record the SelectableCard gap in D130"), for the canvas of the page editor and nothing else
+  (`packages/ui/src/components/editor-workspace.tsx`): each block is one stop for the keyboard, named by its
+  kind, its place and its first words, and says whether it is chosen. It goes the day Astryx ships a
+  single-select group of cards outside Lab.
 
 **Why.** Oliver Borgström asked on 2026-11-18 for the same look and layout as the startsidan prototype, and whether
 to build Clew's own components for it. Composing Clew's components from Astryx's keeps the rule that makes Clew one

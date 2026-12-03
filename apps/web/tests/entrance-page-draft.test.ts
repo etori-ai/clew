@@ -36,6 +36,11 @@ import {
   removePage,
   roleWords,
   withScoring,
+  newOutcome,
+  outcomeReach,
+  outcomeReachWords,
+  reachableValues,
+  removalWords,
   type Entry,
 } from '../src/pages/admin/entrance-page-draft';
 import { cardOffersHref, exportHref, pageEditorHref } from '../src/pages/admin/entrance-address';
@@ -317,7 +322,9 @@ describe("the browser's check, in the server's words", () => {
     });
     const points = withScoring(questions(), 'points', () => 'outcome-a');
     expect(entryProblem(points)).toBeUndefined();
-    expect(points.outcomes).toEqual([{ id: 'outcome-a', title: 'Resultat' }]);
+    // The outcome added holds every sum the answers can come to: here every answer gives 0.
+    expect(points.outcomes).toEqual([{ id: 'outcome-a', title: 'Resultat', min: 0, max: 0 }]);
+    expect(outcomeReachWords(points)).toEqual([]);
     expect(points.questions[0]!.answers.some(a => a.correct)).toBe(false);
     expect(entryProblem({ ...points, outcomes: [] })).toEqual({
       field: 'outcomes',
@@ -441,7 +448,7 @@ describe('what the editor reads', () => {
       kind: 'contact',
       id: 'contact-a',
       line: 'Din chef',
-      person: { id: '', name: 'Läsarens chef' },
+      person: { name: 'Läsarens chef' },
     });
   });
   test('a card that does not resolve is drawn and said; a group a reader would not get says so', () => {
@@ -483,5 +490,148 @@ describe('what the editor reads', () => {
       '/admin/entrances/managers/add?page=page-a&block=cards-a',
     );
     expect(exportHref('managers')).toBe('/api/admin/entrances/managers/export');
+  });
+});
+
+describe("questions' outcomes, as the editor is told before saving", () => {
+  const points = (): Entry<'questions'> => ({
+    kind: 'questions',
+    id: 'q',
+    scoring: 'points',
+    questions: [
+      {
+        id: 'q1',
+        text: 'A?',
+        answers: [
+          { id: 'a1', label: 'Ja', points: 2 },
+          { id: 'a2', label: 'Nej' },
+        ],
+      },
+      {
+        id: 'q2',
+        text: 'B?',
+        answers: [
+          { id: 'b1', label: 'Ja', points: 1 },
+          { id: 'b2', label: 'Nej' },
+          { id: 'b3', label: 'Vet inte', outcome: 'o-help' },
+        ],
+      },
+    ],
+    outcomes: [
+      { id: 'o-low', title: 'Lågt', min: 0, max: 1 },
+      { id: 'o-high', title: 'Högt', min: 5 },
+      { id: 'o-help', title: 'Prata med HR' },
+    ],
+  });
+  test('the values the answers come to: every sum over answers that lead to no outcome of their own', () => {
+    expect(reachableValues(points())).toEqual([0, 1, 2, 3]);
+    const test: Entry<'questions'> = { ...points(), scoring: 'correct', outcomes: [] };
+    expect(reachableValues(test)).toEqual([0, 1, 2]);
+  });
+  test('which sums no outcome holds, and which outcome nothing reaches, in words', () => {
+    expect(outcomeReach(points())).toEqual({ open: [[2, 3]], unreached: [points().outcomes[1]!], shared: [] });
+    expect(outcomeReachWords(points())).toEqual([
+      'Inget utfall gäller när summan är 2 till 3.',
+      'Utfallet Högt nås aldrig: ingen summa hamnar i det, och inget svar leder dit.',
+    ]);
+    // Covered: nothing is said. An outcome named by an answer is reached even with no range.
+    const covered = { ...points(), outcomes: [{ id: 'o-all', title: 'Alla', min: 0, max: 3 }, points().outcomes[2]!] };
+    expect(outcomeReachWords(covered)).toEqual([]);
+    // A test with no outcome has its number right as its result: nothing is missing.
+    expect(outcomeReachWords({ ...points(), scoring: 'correct', outcomes: [] })).toEqual([]);
+    // A test's page says the number right whatever happens: its outcomes need not hold every number.
+    expect(
+      outcomeReachWords({ ...points(), scoring: 'correct', outcomes: [{ id: 'x', title: 'Klart', min: 2, max: 2 }] }),
+    ).toEqual([]);
+    // Two ranges that share a sum are said; the second is reached by nothing, the first holding the sum.
+    const shadowed = { ...covered, outcomes: [covered.outcomes[0]!, { id: 'o-two', title: 'Två', min: 2, max: 2 }] };
+    expect(outcomeReachWords(shadowed)).toEqual([
+      'Utfallen Alla och Två gäller för samma summan.',
+      'Utfallet Två nås aldrig: ingen summa hamnar i det, och inget svar leder dit.',
+    ]);
+  });
+  test("the browser's check holds the outcomes to the server's rule, in its words", () => {
+    const at = (entry: Entry<'questions'>) => entryProblem(entry);
+    expect(at(points())).toEqual({
+      field: 'outcomes.o-high.min',
+      message: 'Ett utfall gäller bara för resultat som svaren aldrig kan ge.',
+    });
+    const overlapping = {
+      ...points(),
+      outcomes: [{ id: 'a', title: 'A', min: 0, max: 2 }, { id: 'b', title: 'B', min: 2 }, points().outcomes[2]!],
+    };
+    expect(at(overlapping)?.message).toBe(
+      'Två utfall gäller för samma resultat. Låt varje resultat höra till ett utfall.',
+    );
+    const unranged = { ...points(), outcomes: [...points().outcomes, { id: 'o-none', title: 'Ingen' }] };
+    expect(
+      at({
+        ...unranged,
+        outcomes: [{ id: 'all', title: 'Alla', min: 0, max: 3 }, points().outcomes[2]!, unranged.outcomes[3]!],
+      })?.message,
+    ).toBe('Ett utfall nås aldrig: ge det ett lägsta eller högsta värde, eller låt ett svar leda till det.');
+    const short = { ...points(), outcomes: [{ id: 'low', title: 'Lågt', min: 0, max: 2 }, points().outcomes[2]!] };
+    expect(at(short)).toEqual({
+      field: 'outcomes',
+      message:
+        'Svaren kan ge 3 poäng, och inget utfall gäller för det. Låt utfallen täcka varje summa, eller låt ett svar leda till ett utfall.',
+    });
+    const fine = { ...points(), outcomes: [{ id: 'all', title: 'Alla', min: 0, max: 3 }, points().outcomes[2]!] };
+    expect(at(fine)).toBeUndefined();
+    // A new outcome goes where one is missing, so it is reached and shares nothing.
+    expect(newOutcome(short, () => 'o-new')).toEqual({ id: 'o-new', title: 'Nytt utfall', min: 3, max: 3 });
+    expect(newOutcome(fine, () => 'o-new')).toEqual({ id: 'o-new', title: 'Nytt utfall' });
+    const unreachedTest = { ...points(), scoring: 'correct' as const, outcomes: [{ id: 't', title: 'T' }] };
+    expect(
+      at({
+        ...unreachedTest,
+        questions: [
+          {
+            id: 'q',
+            text: 'Q',
+            answers: [
+              { id: 'r', label: 'R', correct: true },
+              { id: 'w', label: 'W' },
+            ],
+          },
+        ],
+      })?.message,
+    ).toBe('Ett utfall i ett test nås aldrig: ge det ett lägsta eller högsta antal rätt.');
+  });
+});
+
+describe('the words of a removal and of a role', () => {
+  test('a removal asks about the thing, every kind by its own name, with its place and first words under it', () => {
+    expect(removalWords({ kind: 'notice', id: 'n', tone: 'info', title: 'Boka' }, 'Notis, 3 av 6', 'Boka')).toEqual({
+      title: 'Ta bort notisen?',
+      description: 'Notis, 3 av 6: Boka. Notisen tas bort ur sidan i utkastet.',
+    });
+    expect(
+      removalWords({ kind: 'cards', id: 'c', cards: [{ id: 'x', title: 'X' }] }, 'Kort, 1 av 2', '1 kort').title,
+    ).toBe('Ta bort korten?');
+    expect(removalWords({ kind: 'part', id: 'p', heading: 'A', short: 'A' }, 'Del, 1 av 1', '').description).toBe(
+      'Del, 1 av 1. Delen tas bort ur sidan i utkastet.',
+    );
+  });
+  test('a contact person on the canvas is its role, and the block says it is left out where nobody holds it', () => {
+    const document = doc();
+    document.pages![0]!.blocks = [{ kind: 'contact', id: 'c', role: { kind: 'manager' } }];
+    const [shown] = draftPreview(document, pageByKey(document, 'page-a')!, {
+      entrance: 'e',
+      checks: {},
+      positions: {},
+    });
+    expect(shown!.marks).toEqual([
+      'Läsaren ser den som har rollen närmast sig. Om ingen har rollen visas inte blocket.',
+    ]);
+  });
+  test("a card to another page leads, in the editor's preview, to that page's editor", () => {
+    const [, , cards] = draftPreview(doc(), pageByKey(doc(), 'page-a')!, {
+      entrance: 'managers',
+      checks: {},
+      positions: {},
+      pagePath: slug => `/admin/entrances/managers/pages/${slug}`,
+    });
+    expect(cards!.read).toMatchObject({ cards: [{}, {}, { item: { path: '/admin/entrances/managers/pages/rehab' } }] });
   });
 });
