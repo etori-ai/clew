@@ -85,6 +85,11 @@ export interface CheckOptions {
    * registry as given: the CLI passes the person's whole context, as the refresh and a connector's callback do.
    */
   about?: { keys?: string[]; as?: Actor; relations?: RelationResolver };
+  /**
+   * How the check waits for its own run of a tool to end (D166 item 12): how often it asks for the state and for how
+   * long at most. `TOOL_POLL_MS` and `TOOL_CHECK_WAIT_MS` unless a test says otherwise.
+   */
+  toolWait?: { pollMs?: number; limitMs?: number };
 }
 /** How long a read about an entity may take before Clew shows its section as not answering (D97 item 7, D75). */
 export const ABOUT_BUDGET_MS = 1500;
@@ -660,12 +665,16 @@ export async function checkConnector(options: CheckOptions): Promise<
   };
   /**
    * The tools profile (D166 item 12), as Clew uses it: the listing for each of the check's people in the profile's
-   * shape; the declaration of each tool listed, at most `TOOLS_DESCRIBED_MAX`, inside the profile's bounds; and, with
-   * one tool that is not kept and takes no file, preferring one without a model, its required fields answered with
-   * the check's samples: a start repeated with the same operation id gives the same run, a start with a version that
-   * is not the published one is refused `invalid` and runs nothing, the run answers `not-found` to the check's other
-   * person, its result is in the profile's shape, and once released it answers `not-found`. Every run the check started
-   * is released, so none is left behind. What the answers hold stays out of the administrator's rows (D23, D44).
+   * shape; the declaration of each tool listed, at most `TOOLS_DESCRIBED_MAX`, inside the profile's bounds; and one
+   * run of one tool that takes no file, its required fields answered with the check's samples. The tool is one that is
+   * not kept when one is listed, else one that is kept, either way preferring one without a model. A start repeated
+   * with the same operation id gives the same run, a start with a version that is not the published one is refused
+   * `invalid` and runs nothing, the run answers `not-found` to the check's other person, and once it is `done`
+   * (asked for within a bounded time; a run that does not end in it is a note, not a failure) its result is in the
+   * profile's shape. A run that is not kept answers `not-found` once released. A kept run is released too, and the
+   * release must be answered 2xx, but it stays in the source by design, so that case is skipped and the output says
+   * the run is left there. Every other run the check started is released. What the answers hold stays out of the
+   * administrator's rows (D23, D44).
    */
   async function probeTools(tools: NonNullable<ConnectorManifest['tools']>) {
     const label = 'Verktyg';
@@ -754,28 +763,41 @@ export async function checkConnector(options: CheckOptions): Promise<
         ? `${refused} av ${count(described, 'beskrivning', 'beskrivningar')} av verktyg godtas inte av Clew.`
         : `${count(described, 'beskrivning', 'beskrivningar')} av verktyg lästa, alla inom protokollets gränser.`,
     );
+    // One tool that takes no file: one that is not kept when there is one, so nothing stays behind, else one that is
+    // kept; either way one without a model first.
     const runnable = accepted
-      .filter(({ declaration: d }) => !d.kept && !d.files.some(s => s.required))
-      .sort((a, b) => Number(a.declaration.model) - Number(b.declaration.model))[0];
+      .filter(({ declaration: d }) => !d.files.some(s => s.required))
+      .sort(
+        (a, b) =>
+          Number(a.declaration.kept) - Number(b.declaration.kept) ||
+          Number(a.declaration.model) - Number(b.declaration.model),
+      )[0];
     if (!runnable) {
-      warn(
-        'tools: no tool the check can run (one that is not kept and takes no file); starts, states and releases are not checked',
-      );
+      warn('tools: no tool the check can run (one that takes no file); starts, states and releases are not checked');
       item(
         'warn',
         'surfaces',
         label,
-        'Inget verktyg kan köras av kontrollen utan att något sparas eller en fil skickas, så körningarna är inte prövade.',
+        'Inget verktyg kan köras av kontrollen utan att en fil skickas, så körningarna är inte prövade.',
       );
       return;
     }
     const { declaration, actor: runner } = runnable;
     const other = people.find(p => p !== runner)!;
     const ref = declaration.ref;
+    const kept = declaration.kept;
     const values = sampleValues(declaration);
     const runRow = newRow();
     const started = new Set<string>();
     const operationId = 'clew-check-' + crypto.randomUUID();
+    ok(
+      `tools: the check runs ${ref}, a tool that ${kept ? 'is kept (no tool that is not kept and takes no file is listed)' : 'is not kept'}, takes no file and ${declaration.model ? 'has' : 'has no'} model step`,
+    );
+    if (kept)
+      runRow.note(
+        'warn',
+        'Kontrollen prövar ett verktyg som sparar sina körningar, eftersom inget verktyg som inte sparar dem listas.',
+      );
     try {
       let first;
       try {
@@ -854,19 +876,18 @@ export async function checkConnector(options: CheckOptions): Promise<
         ok("tools: the run answers not-found to the check's other person, its state and its result alike");
         runRow.note('ok', 'En annan persons körning finns inte för den personen.');
       }
+      // The state is asked for as Clew asks for it, within a bounded time.
+      const pollMs = options.toolWait?.pollMs ?? TOOL_POLL_MS;
+      const limitMs = options.toolWait?.limitMs ?? TOOL_CHECK_WAIT_MS;
       let state = first.state;
-      for (const until = Date.now() + TOOL_CHECK_WAIT_MS; state === 'running' && Date.now() < until;) {
-        await new Promise(resolve => setTimeout(resolve, TOOL_POLL_MS));
+      for (const until = Date.now() + limitMs; state === 'running' && Date.now() < until;) {
+        await new Promise(resolve => setTimeout(resolve, pollMs));
         state = (await registry.toolState(runner, manifest.id, first.run)).state;
       }
       if (state === 'running') {
-        warn(
-          `tools: the run of ${ref} did not end within ${TOOL_CHECK_WAIT_MS / 1000} s; its result and release are not checked`,
-        );
-        runRow.note('warn', 'Körningen blev inte klar i tid, så resultatet är inte prövat.');
-        return;
-      }
-      if (state === 'done')
+        warn(`tools: the run of ${ref} did not end within ${limitMs / 1000} s; its result is not read`);
+        runRow.note('warn', 'Körningen blev inte klar inom kontrollens tid, så resultatet är inte prövat.');
+      } else if (state === 'done')
         try {
           const result = await registry.toolResult(runner, manifest.id, { run: first.run, declaration });
           ok(
@@ -878,21 +899,46 @@ export async function checkConnector(options: CheckOptions): Promise<
           runRow.note('fail', 'Resultatet har inte protokollets form eller är inte det som utlovas.');
         }
       else warn(`tools: the check's run of ${ref} failed; its result is not read`);
-      try {
-        await profile.release(runner, first.run, direct);
-        started.delete(first.run);
-        const after = await notFound('the released run', () => profile.state(runner, first.run, direct));
-        if (after) {
-          fail(`tools: ${after} after its release; a run that is not kept answers not-found once released`);
-          runRow.note('fail', 'En släppt körning som inte sparas finns kvar.');
-        } else {
-          ok('tools: a released run that is not kept answers not-found');
-          runRow.note('ok', 'En körning som inte sparas finns inte kvar när den har släppts.');
+      if (kept) {
+        // A kept run stays in the source by design (D166 item 9): the release is sent and must be taken, but nothing
+        // says the run is gone afterwards, so that case is not checked, and the check's run is left there.
+        try {
+          await profile.release(runner, first.run, direct);
+          ok(`tools: the release of the kept run of ${ref} was answered 2xx`);
+          runRow.note('ok', 'Att släppa en körning som sparas godtas.');
+        } catch (error) {
+          fail(`tools: releasing the kept run of ${ref}: ${(error as Error).message}; answer a release with 2xx`);
+          runRow.note('fail', 'Körningen kunde inte släppas.');
         }
-      } catch (error) {
-        fail(`tools: releasing the run of ${ref}: ${(error as Error).message}`);
-        runRow.note('fail', 'Körningen kunde inte släppas.');
-      }
+        started.delete(first.run);
+        warn(
+          `tools: skipped "a released run answers not-found": ${ref} is kept, so its runs stay in the source by design`,
+        );
+        warn(`tools: the check's run ${first.run} of the kept tool ${ref} stays in the source after the check`);
+        runRow.note(
+          'warn',
+          'Att en släppt körning försvinner är inte prövat, eftersom verktyget sparar sina körningar. Kontrollens körning finns kvar i systemet.',
+        );
+      } else if (state === 'running') {
+        // A run that is not kept is released all the same (below); whether a running run is erased then is not said.
+        warn(`tools: skipped "a released run answers not-found": the run of ${ref} had not ended`);
+        runRow.note('warn', 'Att en släppt körning försvinner är inte prövat, eftersom körningen inte blev klar.');
+      } else
+        try {
+          await profile.release(runner, first.run, direct);
+          started.delete(first.run);
+          const after = await notFound('the released run', () => profile.state(runner, first.run, direct));
+          if (after) {
+            fail(`tools: ${after} after its release; a run that is not kept answers not-found once released`);
+            runRow.note('fail', 'En släppt körning som inte sparas finns kvar.');
+          } else {
+            ok('tools: a released run that is not kept answers not-found');
+            runRow.note('ok', 'En körning som inte sparas finns inte kvar när den har släppts.');
+          }
+        } catch (error) {
+          fail(`tools: releasing the run of ${ref}: ${(error as Error).message}`);
+          runRow.note('fail', 'Körningen kunde inte släppas.');
+        }
     } catch (error) {
       fail(`tools: the runs of ${ref}: ${(error as Error).message}`);
       runRow.note('fail', `Körningarna kunde inte prövas.`);

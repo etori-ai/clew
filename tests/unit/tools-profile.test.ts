@@ -112,6 +112,17 @@ const mailing: ToolDeclaration = {
   ],
   answer: { kind: 'document', mediaTypes: ['application/pdf'] },
 };
+/** A kept tool without a model, answering text: what the check runs of a source that lists only kept tools. */
+const notes: ToolDeclaration = {
+  ref: 'notes',
+  version: '2',
+  name: 'Anteckning',
+  model: false,
+  kept: true,
+  fields: [{ kind: 'text', name: 'rubrik', label: 'Rubrik', required: true }],
+  files: [],
+  answer: { kind: 'text' },
+};
 const summary: ToolDeclaration = {
   ref: 'summary',
   version: '1',
@@ -141,6 +152,12 @@ interface Options {
   wrongDigest?: boolean;
   /** How a start answers. */
   startState?: 'done' | 'running';
+  /** A running run is done once its state has been asked for this many times. */
+  doneAfterStates?: number;
+  /** Only tools that are kept are listed, as the first real source lists them: one with a model, one without. */
+  onlyKept?: boolean;
+  /** A release is refused, the run's own starter's included. */
+  refuseRelease?: boolean;
 }
 interface Run {
   id: string;
@@ -149,6 +166,7 @@ interface Run {
   values: Record<string, unknown>;
   erased: boolean;
   state: 'running' | 'done';
+  states: number;
 }
 /** A tools service in the process: one in-memory source of the profile, verifying every request as a connector must. */
 function service(options: Options = {}) {
@@ -162,26 +180,28 @@ function service(options: Options = {}) {
   const runs = new Map<string, Run>();
   const byOperation = new Map<string, string>();
   let next = 0;
-  const declarations: Record<string, ToolDeclaration> = {
-    mailing: options.overBounds
-      ? {
-          ...mailing,
-          fields: Array.from({ length: 31 }, (_, i) => ({
-            kind: 'text' as const,
-            name: `f${i}`,
-            label: `Fält ${i}`,
-            required: false,
-          })),
-        }
-      : mailing,
-    summary,
-  };
+  const declarations: Record<string, ToolDeclaration> = options.onlyKept
+    ? { summary, notes }
+    : {
+        mailing: options.overBounds
+          ? {
+              ...mailing,
+              fields: Array.from({ length: 31 }, (_, i) => ({
+                kind: 'text' as const,
+                name: `f${i}`,
+                label: `Fält ${i}`,
+                required: false,
+              })),
+            }
+          : mailing,
+        summary,
+      };
   const error = (status: number, code: string, message: string) =>
     Response.json({ error: { code, message } }, { status });
   const notFound = () => error(404, 'not-found', 'Körningen finns inte.');
   const resultOf = (run: Run) =>
-    run.tool === 'summary'
-      ? { text: `# ${String(run.values.text).slice(0, 20)}` }
+    run.tool !== 'mailing'
+      ? { text: `# ${String(run.values.text ?? run.values.rubrik).slice(0, 20)}` }
       : options.malformedResult
         ? { value: { rubrik: run.values.rubrik } }
         : {
@@ -284,6 +304,7 @@ function service(options: Options = {}) {
           values: run.values,
           erased: false,
           state: options.startState ?? 'done',
+          states: 0,
         };
         runs.set(created.id, created);
         byOperation.set(operationId!, created.id);
@@ -291,11 +312,12 @@ function service(options: Options = {}) {
       }
       case '/clew/tools/run/state': {
         const run = mine(json.run, actor);
+        if (run && options.doneAfterStates && ++run.states >= options.doneAfterStates) run.state = 'done';
         return run ? Response.json({ state: run.state }) : notFound();
       }
       case '/clew/tools/run/release': {
         const run = mine(json.run, actor);
-        if (!run) return notFound();
+        if (!run || options.refuseRelease) return notFound();
         if (!declarations[run.tool]!.kept && !options.keepAfterRelease) run.erased = true;
         return new Response(null, { status: 204 });
       }
@@ -679,6 +701,7 @@ describe('the conformance check of the tools profile (D166 item 12)', () => {
       assertForeign: async actor =>
         (await testAuthority('another-installation')).assert('flows', actor, [], [], { path: '/x', body: '' }),
       fetch,
+      toolWait: { pollMs: 5, limitMs: 300 },
     }).then(report => ({ report, source }));
   };
   const fails = (report: Awaited<ReturnType<typeof checkConnector>>) =>
@@ -714,7 +737,54 @@ describe('the conformance check of the tools profile (D166 item 12)', () => {
     const { report, source } = await check(options);
     expect(fails(report).some(f => expected.test(f))).toBe(true);
     expect(report.ok).toBe(false);
-    // Nothing is left behind that the check could release.
-    if (!options.keepAfterRelease) expect([...source.runs.values()].filter(r => !r.erased).map(r => r.id)).toEqual([]);
+    // Nothing is left behind that the check could release: a run of the kept tool, run when the mailing's declaration
+    // is refused, stays by design.
+    if (!options.keepAfterRelease)
+      expect([...source.runs.values()].filter(r => !r.erased && r.tool === 'mailing').map(r => r.id)).toEqual([]);
   });
+  test('a source that lists only kept tools has a kept one run, without a model, and every case but the erasure checked', async () => {
+    const { report, source } = await check({ onlyKept: true, startState: 'running', doneAfterStates: 2 });
+    expect(fails(report)).toEqual([]);
+    expect(report.ok).toBe(true);
+    const texts = report.findings.map(f => f.text);
+    for (const said of [
+      'tools: the check runs notes, a tool that is kept (no tool that is not kept and takes no file is listed), takes no file and has no model step',
+      'tools: a start repeated with the same operation id gave the same run',
+      'tools: a start with a version that is not the published one is refused invalid, and nothing runs',
+      "tools: the run answers not-found to the check's other person, its state and its result alike",
+      'tools: the result of notes is text, as declared',
+      'tools: the release of the kept run of notes was answered 2xx',
+      'tools: skipped "a released run answers not-found": notes is kept, so its runs stay in the source by design',
+      "tools: the check's run run-1 of the kept tool notes stays in the source after the check",
+    ])
+      expect(texts).toContain(said);
+    expect(texts).not.toContain('tools: a released run that is not kept answers not-found');
+    // One run of the tool without a model, released and left in the source as it keeps it.
+    expect([...source.runs.values()].map(r => [r.tool, r.state, r.erased])).toEqual([['notes', 'done', false]]);
+    expect(source.calls.filter(c => c.path === '/clew/tools/run/release').map(c => c.body.run)).toEqual(['run-1']);
+    const row = report.items.filter(i => i.group === 'surfaces' && i.label === 'Verktyg').at(-1)!;
+    expect(row.level).toBe('warn');
+    expect(row.description).toContain('Kontrollens körning finns kvar i systemet.');
+  });
+  test("a kept run that does not end in the check's time is a note, not a failure, and is still released", async () => {
+    const { report, source } = await check({ onlyKept: true, startState: 'running' });
+    expect(fails(report)).toEqual([]);
+    expect(report.findings.map(f => f.text)).toContain(
+      'tools: the run of notes did not end within 0.3 s; its result is not read',
+    );
+    expect(source.calls.filter(c => c.path === '/clew/tools/run/release').length).toBe(1);
+  });
+  test.each([
+    [{ newRunOnRepeat: true }, /gave another run/],
+    [{ ignoreVersion: true }, /with the version "clew-check-stale-version" ran/],
+    [{ answerOthers: true }, /another person asked about the run/],
+    [{ refuseRelease: true }, /releasing the kept run of notes: .*; answer a release with 2xx/],
+  ] as Array<[Options, RegExp]>)(
+    'a source of kept tools that breaks a case fails it (%o)',
+    async (broken, expected) => {
+      const { report } = await check({ onlyKept: true, ...broken });
+      expect(fails(report).some(f => expected.test(f))).toBe(true);
+      expect(report.ok).toBe(false);
+    },
+  );
 });
