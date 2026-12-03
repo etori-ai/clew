@@ -11,7 +11,7 @@ import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/Segme
 import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
 import { Text } from '@astryxdesign/core/Text';
 import { Tooltip } from '@astryxdesign/core/Tooltip';
-import { Icon } from '@astryxdesign/core/Icon';
+import { Icon, type IconType } from '@astryxdesign/core/Icon';
 import {
   ArrowRightStartOnRectangleIcon,
   ChevronRightIcon,
@@ -23,6 +23,9 @@ import {
 import type { ColorMode } from '@clew/ui/appearance-preference';
 import { Flyout } from '@clew/ui/flyout';
 import { useCompactSiteHeader } from './site-header';
+
+/** A page of the host's in the person's settings: its name, its address and its icon (`Icon`'s `icon`). */
+export type SiteHeaderPersonLink = Readonly<{ label: string; href: string; icon: IconType }>;
 
 export type SiteHeaderAppearance = Readonly<{
   mode: ColorMode;
@@ -46,6 +49,11 @@ type PersonProps = AvatarPerson & {
    * Without a rail the band's person is the one place of the shell that leads there.
    */
   pageHref?: string;
+  /**
+   * The host's pages that belong to the person's account rather than to a place, after "Min sida" and through the
+   * host's router: the web app's Administration, for a person who may open any of its sections (D167 item 3).
+   */
+  links?: readonly SiteHeaderPersonLink[];
   /** What the settings open in: under the person (the web app), or a dialog where a popover cannot hold the focus (the embed). */
   surface?: 'popover' | 'dialog';
 };
@@ -56,7 +64,8 @@ type PersonProps = AvatarPerson & {
  * each with one job:
  *
  * - `PersonButton`: the control on the band, one button for the whole of the person.
- * - `AppearanceChoice` and the two ways on (`pageHref`, `onSignOut`): what the settings hold.
+ * - `AppearanceChoice` and the ways on (`pageHref`, the host's `links`, `onSignOut`): what the settings hold. The web
+ *   app's Administration is among the links (D167 item 3), so it is reached from the person on every page.
  * - The surface they open in. In the web app a `Flyout` (`@clew/ui`): directly under the person with a pointer, a low
  *   sheet with a close button beside the name on a touch phone. Inside the intranet's shadow root an Astryx `Dialog`
  *   (`surface="dialog"`): Astryx's popover and its `DropdownMenu` find the focus through `document.activeElement`,
@@ -71,6 +80,7 @@ export function SiteHeaderPerson({
   onSignOut,
   appearance,
   pageHref,
+  links = [],
   detail,
   surface = 'popover',
   ...person
@@ -79,7 +89,7 @@ export function SiteHeaderPerson({
   const compact = useCompactSiteHeader();
   const PageLink = useLinkComponent();
   const [isOpen, setIsOpen] = useState(false);
-  if (!onSignOut && !appearance && !pageHref)
+  if (!onSignOut && !appearance && !pageHref && !links.length)
     return (
       <HStack gap={2} vAlign="center">
         <PersonAvatar person={person} size={compact ? 'xsm' : 'sm'} decorative={!compact} />
@@ -101,6 +111,18 @@ export function SiteHeaderPerson({
           endContent={<Icon icon={ChevronRightIcon} size="sm" />}
         />
       ) : null}
+      {links.map(link => (
+        <Item
+          key={link.href}
+          as={PageLink}
+          role="link"
+          href={link.href}
+          onClick={close}
+          label={<Text weight="bold">{link.label}</Text>}
+          startContent={<Icon icon={link.icon} />}
+          endContent={<Icon icon={ChevronRightIcon} size="sm" />}
+        />
+      ))}
       {appearance ? <AppearanceChoice appearance={appearance} embedded={surface === 'dialog'} /> : null}
       {onSignOut ? (
         <>
@@ -164,7 +186,7 @@ export function SiteHeaderPerson({
       }
       content={
         <>
-          {pageHref || appearance ? <Divider /> : null}
+          {pageHref || links.length || appearance ? <Divider /> : null}
           {accountRows}
         </>
       }

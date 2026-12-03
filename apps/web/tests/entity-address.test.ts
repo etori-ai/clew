@@ -52,7 +52,7 @@ describe('a person is a page only (D111 rule 3)', () => {
     expect(fromPersonBeside('/staff', '?show=x')).toBeNull();
     expect(fromPersonBeside('/staff', '?person=')).toBeNull();
   });
-  test('an address that listed the person’s cards beside the list leads to their page at Behöver dig, a card kept', () => {
+  test('an address that listed the person’s cards beside the list leads to their page at Att agera på, a card kept', () => {
     expect(fromCardsBeside('/staff', '?cards=johan')).toBe('/people/johan?section=needs-you&from=%2Fstaff');
     expect(fromCardsBeside('/staff', '?show=clew.talkPeople&cards=johan&cards-kind=act')).toBe(
       '/people/johan?section=needs-you&from=%2Fstaff%3Fshow%3Dclew.talkPeople',

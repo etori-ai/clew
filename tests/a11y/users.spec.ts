@@ -11,6 +11,7 @@ import {
   phone,
   reflowProblems,
   test,
+  trail,
 } from './support';
 import type { Locator, Page } from '@playwright/test';
 
@@ -191,12 +192,9 @@ test.describe('users administration', () => {
       api.admin = true;
       await open(page, '/admin/users');
       await expect(page).toHaveTitle(`Användare · ${SITE}`);
-      // The rail has one row for Administration (D126 rule 10), marked; the section is marked in Administration's panel.
-      await expect(
-        page
-          .getByRole('navigation', { name: 'Mina sidor', exact: true })
-          .getByRole('link', { name: 'Administration', exact: true }),
-      ).toHaveAttribute('aria-current', 'page');
+      // The section opens with its trail (D167 item 3) and is marked in Administration's panel.
+      await expect(trail(page).getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
+      await expect(trail(page)).toContainText('Användare');
       await expect(
         page
           .getByRole('navigation', { name: 'Administration', exact: true })

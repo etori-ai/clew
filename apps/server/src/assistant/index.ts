@@ -905,7 +905,7 @@ export function assistantUsecases(deps: AssistantDeps) {
         return {
           ...base,
           shape: 'svar',
-          body: `Vill du att jag avfärdar ärendet "${chipped.title}"? Det försvinner från Behöver dig och ligger kvar under Klart; du kan ångra i tio minuter.`,
+          body: `Vill du att jag avfärdar ärendet "${chipped.title}"? Det försvinner från Att agera på och ligger kvar under Klart; du kan ångra i tio minuter.`,
           clewActions: [{ n: 1, kind: 'dismiss', threadId: chipped.id, label: `Avfärda "${chipped.title}"` }],
         };
       case 'snooze':

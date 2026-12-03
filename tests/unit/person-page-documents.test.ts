@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 /**
  * The documents that describe the person page name what the page draws of its own, in the order it draws it (O1 of the
  * review of users and the organisation; D126 rule 1, board Person): its own tabs ("Översikt" first, a source's tab
- * between them is the source's own name), the overview's own section ("Behöver dig") before the sources' rows, and the
+ * between them is the source's own name), the overview's own section ("Att agera på") before the sources' rows, and the
  * facts of the end panel ("Anställning", "Kontakt", "Enhet", D114, D124 item 6, then "Leder", D155; whom a person
  * reports to is no part of its own, it stands under Anställning). A tab, section or fact the page gains or renames
  * fails here until the documents say so too. How the page itself draws them is the person scenarios'
@@ -42,7 +42,7 @@ describe('the person page as the documents describe it', () => {
   test('the page writes out its own tabs, the overview section and the facts', () => {
     expect(tabs[0]).toBe('Översikt');
     expect(tabs.at(-1)).toBe('Ärenden');
-    expect(sections).toContain('Behöver dig');
+    expect(sections).toContain('Att agera på');
     expect(facts).toEqual(expect.arrayContaining(['Anställning', 'Kontakt']));
   });
 

@@ -440,7 +440,7 @@ test.describe('the shared document and semantic catalogue', () => {
     await expect(main.getByRole('combobox', { name: 'Dokument och bilagor' })).toBeVisible();
     // The facts in the end panel (board Ärende).
     await expect(page.getByRole('complementary', { name: 'Uppgifter' })).toBeVisible();
-    await expect(main.getByRole('link', { name: 'Hem', exact: true })).toHaveAttribute('href', '/');
+    await expect(main.getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
     expect(
       (
         await new AxeBuilder({ page })

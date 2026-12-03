@@ -4,12 +4,12 @@ import {
   desktop,
   expect,
   expectNoAxeViolations,
+  goTo,
   narrow,
   open,
-  pagesNav,
+  openSearch,
   phone,
   reflowProblems,
-  searchButton,
   test,
 } from './support';
 import { conversation, hrAssistant } from './data';
@@ -172,9 +172,8 @@ test.describe('another system’s assistant beside the conversation', () => {
     const release = api.holdAnswer();
     await askBeside(page, QUESTION);
     await expect(panel(page).getByRole('button', { name: 'Stoppa' })).toBeVisible();
-    await pagesNav(page)
-      .getByRole('link', { name: /^Att göra/ })
-      .click();
+    // Another of Clew's places, by the band's field (D167 item 3).
+    await goTo(page, 'Att göra');
     await expect(page).toHaveURL(/\/todo/);
     release();
     await page.waitForTimeout(500);
@@ -212,7 +211,7 @@ test.describe('another system’s assistant beside the conversation', () => {
     await expect(transcript(page).getByText('Vem är på plats?', { exact: true })).toBeVisible();
     expect(api.asked.at(-1)).toMatchObject({ text: 'Vem är på plats?', conversationId: 'overlamnad' });
   });
-  test('a question in the panel is let go of when the panel goes, by Back or for Hem: its answer does not pull the person to it and is not said', async ({
+  test('a question in the panel is let go of when the panel goes, by Back or for Start: its answer does not pull the person to it and is not said', async ({
     page,
     api,
   }) => {
@@ -233,13 +232,13 @@ test.describe('another system’s assistant beside the conversation', () => {
     release();
     await page.waitForTimeout(500);
     await expect(page).toHaveURL(/\/conversations\/new$/);
-    // Hem, which shows no panel, though the conversation's column is Hem's too.
+    // Start, which shows no panel, though the conversation's column is Start's too.
     await page.goForward();
     await expect(panel(page)).toBeVisible();
     release = api.holdAnswer();
     await askBeside(page, QUESTION);
     await expect(panel(page).getByRole('button', { name: 'Stoppa' })).toBeVisible();
-    await pagesNav(page).getByRole('link', { name: 'Start', exact: true }).click();
+    await goTo(page, 'Start');
     await expect(page).toHaveURL(/\/$/);
     await expect.poll(() => aborted).toBe(2);
     release();
@@ -263,9 +262,14 @@ test.describe('another system’s assistant beside the conversation', () => {
     const release = api.holdAnswer();
     await askBeside(page, 'Och om jag är över 40?');
     await expect(panel(page).getByRole('button', { name: 'Stoppa' })).toBeVisible();
-    await searchButton(page).click();
-    await page.getByRole('combobox', { name: 'Sök i samtal och ärenden' }).fill('jour');
-    await page.getByRole('option', { name: /Vem har jour i helgen/ }).click();
+    // The other conversation, found under Samtal in the band's palette (D167 item 3).
+    const dialog = await openSearch(page);
+    await dialog.getByRole('combobox').fill('jour');
+    await dialog
+      .getByRole('group', { name: 'Samtal' })
+      .getByRole('option')
+      .filter({ hasText: 'Vem har jour i helgen?' })
+      .click();
     await expect(page).toHaveURL('/conversations/samtal-a');
     await expect(transcript(page)).toContainText('Tio personer är på plats i dag.');
     const before = (await announcements(page)).length;
@@ -420,7 +424,7 @@ test.describe('another system’s assistant beside the conversation', () => {
     // The answer is the assistant's, with its sources; no model wrote it and Clew offers nothing of its own under it.
     await expect(answer.getByRole('link', { name: 'Semesterregler' })).toBeVisible();
     await expect(answer.getByText(/Svar från/)).toHaveCount(0);
-    await expect(answer.getByRole('button', { name: 'Lägg under Behöver dig' })).toHaveCount(0);
+    await expect(answer.getByRole('button', { name: 'Lägg under Att agera på' })).toHaveCount(0);
     // Nothing sticks: the box under the transcript is Clew's and has the focus, and nothing opened by itself.
     await expect(composer(page)).toBeFocused();
     await expect(page.getByRole('button', { name: /^Till: / })).toHaveCount(0);

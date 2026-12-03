@@ -1,17 +1,18 @@
 import {
   SITE,
   announcements,
+  bell,
   desktop,
   expect,
   expectNoAxeViolations,
   hiddenFocusStops,
   narrow,
   open,
-  openNav,
   phone,
   reflowProblems,
   silentSaidIn,
   test,
+  trail,
   FAILED,
 } from './support';
 import { ASKED_MANAGER, CERTIFICATE_TITLE, NOTICE_REASON, NOTICE_TEXT, asNotice, expiredCertificate } from './data';
@@ -29,18 +30,18 @@ const wide = { width: 1440, height: 900 };
 /** The page's box is under 900 px beside the rail: one surface. */
 /** Under the `table-inbox` template's own line: with no rail the pane fits beside the list from about 950 px (D130). */
 const tablet = { width: 900, height: 768 };
-const queue = (page: import('@playwright/test').Page, name = 'Behöver dig') => page.getByRole('table', { name });
+const queue = (page: import('@playwright/test').Page, name = 'Att agera på') => page.getByRole('table', { name });
 /** The queue's rows, each with its one link (the header row has none). */
-const rows = (page: import('@playwright/test').Page, name = 'Behöver dig') =>
+const rows = (page: import('@playwright/test').Page, name = 'Att agera på') =>
   queue(page, name)
     .getByRole('row')
     .filter({ has: page.getByRole('link') });
 const row = (page: import('@playwright/test').Page, title: string) =>
   page.getByRole('table').getByRole('link', { name: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) });
 /** A phone's queue: a list named by its pile, each row a list item with its one link. */
-const phoneQueue = (page: import('@playwright/test').Page, name = 'Behöver dig') =>
+const phoneQueue = (page: import('@playwright/test').Page, name = 'Att agera på') =>
   page.getByRole('main').getByRole('list', { name, exact: true });
-const phoneRows = (page: import('@playwright/test').Page, name = 'Behöver dig') =>
+const phoneRows = (page: import('@playwright/test').Page, name = 'Att agera på') =>
   phoneQueue(page, name).getByRole('listitem');
 const phoneRow = (page: import('@playwright/test').Page, title: string) =>
   page.getByRole('main').getByRole('listitem').getByRole('link', { name: title, exact: true });
@@ -84,7 +85,7 @@ test.describe('Att göra: the piles', () => {
       deadline,
     }));
     await open(page, '/todo');
-    await expect(page.getByRole('link', { name: 'Behöver dig: 3 ärenden', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Att agera på: 3 ärenden', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: /^Försenade: 1\b/ })).toBeVisible();
     for (const viewport of [wide, narrow]) {
       await page.setViewportSize(viewport);
@@ -102,49 +103,53 @@ test.describe('Att göra: the piles', () => {
     await expectNoAxeViolations(page);
     // No pile says a number it does not know: the tabs carry no counts.
     const piles = page.getByRole('navigation', { name: 'Urval' });
-    for (const name of ['Behöver dig', 'Väntar på andra', 'Klart'])
+    for (const name of ['Att agera på', 'Väntar på andra', 'Klart'])
       await expect(piles.getByRole('link', { name, exact: true })).toBeVisible();
   });
 
-  test('the piles are tabs that lead to their address, each with its rows; the rail says how much needs the person', async ({
+  test('the piles are tabs that lead to their address, each with its rows; the bell says how much needs the person', async ({
     page,
     api: _,
   }) => {
     await open(page, '/todo');
     await expect(page.getByRole('heading', { level: 1, name: 'Att göra' })).toBeVisible();
     await expect(page).toHaveTitle(/^Att göra/);
-    const rail = page.getByRole('navigation', { name: 'Mina sidor', exact: true });
-    await expect(rail.getByRole('link', { name: /^Att göra/ })).toHaveAttribute('aria-current', 'page');
-    await expect(rail.getByRole('link', { name: /^Att göra/ })).toContainText('7');
+    // The page opens with its trail, and the bell carries Att göra's count (D167 item 3).
+    const crumbs = trail(page);
+    await expect(crumbs.getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
+    await expect(crumbs).toContainText('Att göra');
+    await expect(bell(page)).toHaveAccessibleName('Påminnelser, 7 att agera på');
     // The tabs are the navigation pattern (no tablist): links, the current one marked, with how many as a badge.
     const tabs = page.getByRole('navigation', { name: 'Urval' });
-    await expect(tabs.getByRole('link', { name: /^Behöver dig\s*7 ärenden$/ })).toHaveAttribute('aria-current', 'true');
+    await expect(tabs.getByRole('link', { name: /^Att agera på\s*7 ärenden$/ })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
     await expect(tabs.getByRole('link', { name: /^Väntar på andra\s*3 ärenden$/ })).toBeVisible();
     await expect(tabs.getByRole('link', { name: 'Klart', exact: true })).toBeVisible();
-    // The tabs carry the counts: no line under the title says them a second time, and no trail repeats the row
-    // over the page (D130 items 17 and 19 as amended 2026-11-21).
-    await expect(page.getByText(/behöver dig\s*· \d+ väntar på andra/)).toHaveCount(0);
-    await expect(page.getByRole('navigation', { name: 'Du är här' })).toHaveCount(0);
-    // Behöver dig in Hem's order: what is due, what comes later, the proposal, the notice.
+    // The tabs carry the counts: no line under the title says them a second time (D130 items 17 and 19 as amended
+    // 2026-11-21).
+    await expect(page.getByText(/att agera på\s*· \d+ väntar på andra/)).toHaveCount(0);
+    // Att agera på in Hem's order: what is due, what comes later, the proposal, the notice.
     const all = rows(page);
     await expect(all).toHaveCount(7);
     await expect(all.first()).toContainText('Attestera 3 fakturor, 48 200 kr');
     await expect(all.first()).toContainText('Ekonomisystemet');
     // An item about nobody in particular says why it is here, and its state in the Status column (1.4.1, D126 item 13).
-    // Under Behöver dig the state's word is the tab's name, so the row draws only what it concerns beside the dot, and
+    // Under Att agera på the state's word is the tab's name, so the row draws only what it concerns beside the dot, and
     // the dot's name says the whole mark, heard once; a row with nothing more to say draws the dot alone.
     await expect(queue(page).getByRole('columnheader', { name: 'Status' })).toBeVisible();
     await expect(all.first()).toHaveText(/Fakturorna förfaller i veckan.*i dag$/);
-    await expect(all.first()).not.toContainText('Behöver dig');
-    await expect(all.first().getByRole('img')).toHaveAccessibleName('Behöver dig, i dag');
+    await expect(all.first()).not.toContainText('Att agera på');
+    await expect(all.first().getByRole('img')).toHaveAccessibleName('Att agera på, i dag');
     let quiet = 0;
     for (const r of await all.all()) {
-      const mark = r.getByRole('img', { name: /^Behöver dig/ });
+      const mark = r.getByRole('img', { name: /^Att agera på/ });
       if ((await mark.count()) === 0) continue;
       quiet++;
       const name = (await mark.getAttribute('aria-label'))!;
       await expect(r.getByRole('cell').last()).toHaveText(
-        name === 'Behöver dig' ? '' : name.slice('Behöver dig, '.length),
+        name === 'Att agera på' ? '' : name.slice('Att agera på, '.length),
       );
     }
     expect(quiet).toBeGreaterThan(0);
@@ -164,7 +169,7 @@ test.describe('Att göra: the piles', () => {
     await expect(snoozed).toContainText('Väntar\u00a0· inte nu');
     await tabs.getByRole('link', { name: 'Klart', exact: true }).click();
     await expect(page).toHaveURL(/\/todo\?tab=done$/);
-    // A decision with a row in doubt waits on the person's check under Behöver dig, so Klart holds the dismissal.
+    // A decision with a row in doubt waits on the person's check under Att agera på, so Klart holds the dismissal.
     await expect(rows(page, 'Klart')).toHaveCount(1);
     await expect(row(page, 'Påminnelse om brandskyddsrond')).toBeVisible();
     await expectNoAxeViolations(page);
@@ -194,7 +199,7 @@ test.describe('Att göra: the piles', () => {
     await expect(rows(page)).toHaveCount(3);
     await expect(row(page, 'Attestera 3 fakturor, 48 200 kr')).toHaveCount(0);
     await expect.poll(() => announcements(page)).toContainEqual('Visar Personal: 3 ärenden');
-    await expect(page.getByRole('link', { name: /^Behöver dig\s*3 ärenden$/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: /^Att agera på\s*3 ärenden$/ })).toBeVisible();
     await page.reload();
     await expect(page.getByRole('button', { name: 'Personal', exact: true })).toBeVisible();
     await expect(rows(page)).toHaveCount(3);
@@ -240,17 +245,14 @@ test.describe('Att göra: the reading pane', () => {
       const pane = page.getByRole('complementary', { name: 'Valt ärende' });
       await expect(pane).toBeVisible();
       // One row over the list and the pane (D130 items 17 and 19 as amended 2026-11-21): the title with the piles on
-      // its line; no trail, no counts line.
+      // its line, the trail over it (D167 item 3); no counts line.
       const title = (await page.getByRole('heading', { level: 1, name: 'Att göra' }).boundingBox())!;
       const tabs = (await page.getByRole('navigation', { name: 'Urval' }).boundingBox())!;
       expect(tabs.x).toBeGreaterThan(title.x + title.width);
       expect(tabs.y).toBeLessThan(title.y + title.height);
       expect(tabs.y + tabs.height).toBeGreaterThan(title.y);
-      await expect(page.getByRole('navigation', { name: 'Du är här' })).toHaveCount(0);
-      // Where the person is, is still said (2.4.8): by the row's current page, the title and the document's title.
-      await expect(
-        page.getByRole('navigation', { name: 'Mina sidor', exact: true }).getByRole('link', { name: /^Att göra/ }),
-      ).toHaveAttribute('aria-current', 'page');
+      // Where the person is, is said (2.4.8): by the trail, the title and the document's title.
+      await expect(trail(page)).toContainText('Att göra');
       await expect(page).toHaveTitle(/Att göra/);
       // Measured 2026-11-21: six rows and 452 px at 1440 × 1000, three rows and 172 px at 1280 × 720 (344 px and 64 px
       // before the header became one row); the bounds stand a little under.
@@ -322,8 +324,8 @@ test.describe('Att göra: the reading pane', () => {
     for (let i = 0; i < (await all.count()); i++) await expect(all.nth(i).getByRole('link')).toHaveCount(1);
     const fakturor = page.locator('#work-fakturor');
     await expect(fakturor.getByRole('link')).toHaveAccessibleName('Attestera 3 fakturor, 48 200 kr');
-    // The state and the source are read in the row, beside its link: under Behöver dig the dot names the whole mark.
-    await expect(fakturor.getByRole('img', { name: 'Behöver dig, i dag' })).toBeVisible();
+    // The state and the source are read in the row, beside its link: under Att agera på the dot names the whole mark.
+    await expect(fakturor.getByRole('img', { name: 'Att agera på, i dag' })).toBeVisible();
     // The row names its system, as the same row on Hem does.
     await expect(fakturor).toContainText('Ekonomisystemet');
     expect((await fakturor.boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -395,7 +397,7 @@ test.describe('Att göra where the pane does not fit', () => {
     await expect(page).toHaveURL('/items/omtanke?from=%2Ftodo');
   });
 
-  test('on a phone the rail is the drawer, the piles fit with their short names, and a row opens the item’s page', async ({
+  test('on a phone the trail says where the person is, the piles fit with their short names, and a row opens the item’s page', async ({
     page,
     api: _,
   }) => {
@@ -404,11 +406,12 @@ test.describe('Att göra where the pane does not fit', () => {
     // The short words on a phone, so the three piles fit 320 px also with the text-spacing overrides (1.4.12).
     const piles = page.getByRole('navigation', { name: 'Urval' });
     await expect(piles.getByRole('link')).toHaveCount(3);
-    for (const name of [/^Behöver dig/, /^Väntar/, /^Klart/])
+    for (const name of [/^Agera/, /^Väntar/, /^Klart/])
       await expect(piles.getByRole('link', { name })).toBeInViewport({ ratio: 1 });
-    const nav = await openNav(page);
-    await expect(nav.getByRole('link', { name: /^Att göra/ })).toHaveAttribute('aria-current', 'page');
-    await page.keyboard.press('Escape');
+    // No header connector, so no "Meny" on the band: the page's trail says where the person is (D167 item 3).
+    await expect(page.getByRole('banner').getByRole('button', { name: 'Meny', exact: true })).toHaveCount(0);
+    await expect(trail(page).getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
+    await expect(trail(page)).toContainText('Att göra');
     await phoneRow(page, 'Omtankesamtal med Anna Lindqvist').click();
     await expect(page.getByRole('heading', { level: 1, name: 'Omtankesamtal med Anna Lindqvist' })).toBeVisible();
     // The decision under the title (D126 rule 1).
@@ -453,12 +456,12 @@ test.describe('the addresses of Hem’s old tabs', () => {
 test.describe('Hem leads to Att göra', () => {
   test.use({ viewport: wide });
 
-  test('a row of Behöver dig on Hem leads to its item’s page, and the way to all of them to Att göra', async ({
+  test('a row of Att agera på on Hem leads to its item’s page, and the way to all of them to Att göra', async ({
     page,
     api: _,
   }) => {
     await open(page, '/');
-    const block = page.getByRole('region', { name: 'Behöver dig' });
+    const block = page.getByRole('region', { name: 'Att agera på' });
     // How many Hem shows is Hem's (`hem.spec.ts`). A row's "Öppna" is the link to its item's page, with Hem as the way back (D126 rule 1).
     await expect(block.getByRole('link', { name: /^Öppna Attestera 3 fakturor/ })).toHaveAttribute(
       'href',
@@ -509,15 +512,16 @@ test.describe('Att göra on a phone: the queue is a list', () => {
     await expect(page.locator('#work-samtal')).not.toContainText('\u00a0· ');
     // The pile's heading is not drawn, since the current tab over the card says it; it still names the region and
     // says how many rows there are to a screen reader, and the outline keeps its level 2.
-    const heading = page.getByRole('heading', { level: 2, name: 'Behöver dig' });
+    const heading = page.getByRole('heading', { level: 2, name: 'Att agera på' });
     await expect(heading).toHaveCount(1);
     expect(await isDrawn(heading)).toBe(false);
-    const card = page.getByRole('region', { name: 'Behöver dig' });
+    const card = page.getByRole('region', { name: 'Att agera på' });
     await expect(card).toContainText('· 7 ärenden');
-    await expect(card.getByRole('list', { name: 'Behöver dig', exact: true })).toBeVisible();
-    await expect(
-      page.getByRole('navigation', { name: 'Urval' }).getByRole('link', { name: /^Behöver dig/ }),
-    ).toHaveAttribute('aria-current', 'true');
+    await expect(card.getByRole('list', { name: 'Att agera på', exact: true })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Urval' }).getByRole('link', { name: /^Agera/ })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
     await expectNoAxeViolations(page);
     expect(await reflowProblems(page)).toEqual([]);
     // What waits says so in the vocabulary's word (D126 item 13), with what it concerns after it.
@@ -533,7 +537,7 @@ test.describe('Att göra on a phone: the queue is a list', () => {
     await expect(page.locator('#work-brandskydd')).toContainText('Väntar\u00a0· inte nu');
     await expectNoAxeViolations(page);
     await page.getByRole('navigation', { name: 'Urval' }).getByRole('link', { name: 'Klart', exact: true }).click();
-    // A decision with a row in doubt waits on the person's check under Behöver dig, so Klart holds the dismissal.
+    // A decision with a row in doubt waits on the person's check under Att agera på, so Klart holds the dismissal.
     await expect(phoneRows(page, 'Klart')).toHaveCount(1);
     await expect(page.locator('#work-attest')).toHaveCount(0);
     await expect(page.locator('#work-avfardad')).toContainText('Klart\u00a0· avfärdat');
@@ -564,7 +568,7 @@ test.describe('Att göra on a phone: the queue is a list', () => {
     await page.keyboard.press('Tab');
     await expect(page.locator('#work-ledighet').getByRole('link')).toBeFocused();
     // The walk goes on from where the focus last was, so it starts at the top of the page: after the rows nothing
-    // floats over this page to end on, since "Fråga AI" stands on the title's line (D138 as amended 2026-11-20).
+    // floats over this page to end on, since "Fråga om sidan" stands on the title's line (D138 as amended 2026-11-20).
     await page.locator('a[href], button').first().focus();
     const { hidden, unmarked } = await hiddenFocusStops(page);
     expect({ hidden, unmarked }).toEqual({ hidden: [], unmarked: [] });
@@ -607,7 +611,7 @@ test.describe('Att göra on a phone: the queue is a list', () => {
     await expect(page).toHaveURL(/\/todo$/);
     await expect.poll(() => announcements(page)).toContainEqual('2 ärenden');
     // The count the filter left stays with the pile's name for a screen reader.
-    await expect(page.getByRole('region', { name: 'Behöver dig' })).toContainText('· 2 ärenden');
+    await expect(page.getByRole('region', { name: 'Att agera på' })).toContainText('· 2 ärenden');
     await filter.fill('');
     await expect(phoneRows(page)).toHaveCount(7);
     await system.click();
@@ -759,7 +763,7 @@ test.describe('Att göra when a system does not answer', () => {
     // The most recent successful read is still a usable snapshot even though the source is unavailable now.
     await expect(page.getByRole('link', { name: 'Försenade: 0 ärenden', exact: true })).toBeVisible();
     await expect(page.getByText('Personalsystemet svarar inte sedan 06:00.', { exact: true })).toBeVisible();
-    await expect(page.getByText('Inget behöver dig just nu.', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Inget att agera på just nu.', { exact: true })).toHaveCount(0);
     await expectNoAxeViolations(page);
   });
 
@@ -788,7 +792,7 @@ test.describe('Att göra: an item with nothing to decide', () => {
     await open(page, '/todo');
     const item = queue(page).locator('#work-intyg');
     await expect(item.getByRole('link', { name: CERTIFICATE_TITLE })).toBeVisible();
-    await expect(item.getByRole('img')).toHaveAccessibleName('Behöver dig, har gått ut');
+    await expect(item.getByRole('img')).toHaveAccessibleName('Att agera på, har gått ut');
     await expect(item.getByRole('cell').last()).toHaveText('har gått ut');
     await expect(item).not.toContainText(/försenad/i);
     // Its day is a last day, not an answer's: the pile's count of late items does not count it.

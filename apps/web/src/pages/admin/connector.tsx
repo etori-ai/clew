@@ -794,7 +794,7 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
                             {a.standing.length ? `\u00a0· Gör själv: ${a.standing.join(', ')}` : ''}
                             {a.figure
                               ? a.figureShown
-                                ? '\u00a0· nyckeltalet är en ruta på Hem'
+                                ? '\u00a0· nyckeltalet är en ruta på Start'
                                 : '\u00a0· nyckeltalet visas inte'
                               : ''}
                           </Text>
@@ -811,8 +811,8 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
                                 run(async () => {
                                   await save({ figures: { [a.id]: on } });
                                   return on
-                                    ? `Nyckeltalet för ${a.title} visas på Hem.`
-                                    : `Nyckeltalet för ${a.title} visas inte längre på Hem.`;
+                                    ? `Nyckeltalet för ${a.title} visas på Start.`
+                                    : `Nyckeltalet för ${a.title} visas inte längre på Start.`;
                                 })
                               }
                             />

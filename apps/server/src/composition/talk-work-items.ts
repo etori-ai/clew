@@ -26,7 +26,7 @@ import { removeCards } from './card-removal';
  * The card carries no action-point text and no other person's name in its title, summary, trigger or messages, since
  * those are what the assistant reads; the audit rows carry ids only. The employee of the talk is the card's own
  * `subjects` (D97 item 6), a key that is never drawn on the card and never read by the assistant, so the card shows under
- * "Behöver dig" on that person for its owner. The card is `core` (the `talks` connector) and has
+ * "Att agera på" on that person for its owner. The card is `core` (the `talks` connector) and has
  * no `sourceAuthorization`, so it stays with its owner when they change unit; the timer records the owner's unit and
  * authorisation version as every timer does, but nothing blocks a `due` timer on them (D96).
  */

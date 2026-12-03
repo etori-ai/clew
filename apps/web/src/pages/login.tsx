@@ -121,7 +121,7 @@ export function LoginPage({ returnTo }: { returnTo: string }) {
             <Card padding={8} width="100%" maxWidth={420}>
               <VStack gap={4}>
                 <Heading level={1}>{site}</Heading>
-                <Text as="p">Logga in med ditt kommunkonto för att se vad som behöver dig i dag.</Text>
+                <Text as="p">Logga in med ditt kommunkonto för att se vad du har att agera på i dag.</Text>
                 {reason && Object.hasOwn(reasons, reason) && (
                   <Text as="p" color="secondary" role="status">
                     {reasons[reason]!(site)}

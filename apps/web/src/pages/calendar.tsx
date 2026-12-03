@@ -1202,6 +1202,8 @@ export function CalendarPage({ user, admin = false }: { user: SessionUser; admin
           prepared: p => <PreparedRow prepared={p} action={preparedAction(p, rangeAsked)} />,
         }}
         title={head.title}
+        // The title is the week; the trail names the page (D167 item 3).
+        crumb="Kalender"
         titleId={TITLE_ID}
         status={head.status}
         meta={head.meta}

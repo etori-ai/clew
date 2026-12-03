@@ -1,4 +1,4 @@
-import { announcements, composer, desktop, expect, open, snoozeFirst, test } from './support';
+import { announcements, composer, desktop, expect, goTo, open, snoozeFirst, test } from './support';
 
 test.use({ viewport: desktop });
 
@@ -23,15 +23,9 @@ test.describe('4.1.3 status messages', () => {
 
   test('moving between pages is spoken, and so is the system Att göra is narrowed to', async ({ page, api: _ }) => {
     await open(page, '/calendar');
-    await page
-      .getByRole('navigation', { name: 'Mina sidor', exact: true })
-      .getByRole('link', { name: 'Start', exact: true })
-      .click();
-    await expect.poll(() => announcements(page)).toContainEqual(expect.stringContaining('Hem'));
-    await page
-      .getByRole('navigation', { name: 'Mina sidor', exact: true })
-      .getByRole('link', { name: /^Att göra/ })
-      .click();
+    await goTo(page, 'Start');
+    await expect.poll(() => announcements(page)).toContainEqual(expect.stringContaining('Start'));
+    await goTo(page, 'Att göra');
     await expect.poll(() => announcements(page)).toContainEqual(expect.stringContaining('Att göra'));
     await page.getByRole('button', { name: 'Alla system' }).click();
     await page.getByRole('menuitemradio', { name: 'Personal' }).click();
@@ -57,12 +51,11 @@ test.describe('4.1.3 status messages', () => {
     const said = async () => (await announcements(page)).filter(text => text.includes('svarar inte'));
     await open(page, '/');
     await expect.poll(said).toEqual(['Personalsystemet svarar inte']);
-    const rail = page.getByRole('navigation', { name: 'Mina sidor', exact: true });
-    await rail.getByRole('link', { name: /^Att göra/ }).click();
+    await goTo(page, 'Att göra');
     await expect(page).toHaveURL('/todo');
-    await rail.getByRole('link', { name: 'Kalender', exact: true }).click();
+    await goTo(page, 'Kalender');
     await expect(page).toHaveURL(/\/calendar/);
-    await rail.getByRole('link', { name: 'Start', exact: true }).click();
+    await goTo(page, 'Start');
     await expect(page).toHaveURL('/');
     expect(await said()).toEqual(['Personalsystemet svarar inte']);
   });

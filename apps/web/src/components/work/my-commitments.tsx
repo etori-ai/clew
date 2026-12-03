@@ -88,7 +88,7 @@ export function MyCommitments() {
     return (
       <VStack gap={3} as="section" aria-labelledby="mina-atgardspunkter">
         {head(null)}
-        {/* The failure stands where the points would be, in the block's card, as Behöver dig says its own. */}
+        {/* The failure stands where the points would be, in the block's card, as Att agera på says its own. */}
         <Card padding={0}>
           <VStack gap={2} padding={4}>
             <Text as="p" role="alert">

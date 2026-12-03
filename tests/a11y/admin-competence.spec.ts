@@ -89,24 +89,21 @@ test.describe('Administration › Kompetens', () => {
     });
   test.describe('desktop', () => {
     test.use({ viewport: desktop });
-    test('an administrator reaches it from the rail and reads each type with its area, kind and validity', async ({
+    test('an administrator reaches it from the administration’s panel and reads each type with its area, kind and validity', async ({
       page,
       api,
     }) => {
       api.admin = true;
       api.competenceTypes = competenceCatalogue();
       await open(page, '/admin/connectors');
-      // The section in the administration's own panel (D126): the place Kompetens in the rail is the reader's own
-      // (D120 item 8), another link.
+      // The section in the administration's own panel (D126); the band has no rail (D167 item 3).
       const sections = page.getByRole('navigation', { name: 'Administration', exact: true });
       const row = sections.getByRole('link', { name: 'Kompetens', exact: true });
       await row.click();
       await expect(page).toHaveURL(/\/admin\/competence$/);
       await expect(page).toHaveTitle(`Kompetens · ${SITE}`);
-      // Astryx marks the row, not its link, as the current one.
-      await expect(
-        sections.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Kompetens', exact: true }) }),
-      ).toHaveAttribute('aria-current', 'true');
+      // Astryx marks the row's link, the element that takes the focus, as the current one (Astryx 0.7.17).
+      await expect(row).toHaveAttribute('aria-current', 'true');
       await expect(page.getByRole('status').filter({ hasText: 'att registrera' })).toHaveText(
         '3 kompetenser att registrera, 1 arkiverade',
       );
@@ -123,7 +120,7 @@ test.describe('Administration › Kompetens', () => {
       await expect(table.getByRole('row', { name: /Heta arbeten/ })).toContainText('Ingen regel');
       await expect(table.getByRole('row', { name: /Äldre brandskydd/ }).getByText('Arkiverad')).toBeVisible();
     });
-    test('the rail draws Kompetens only while the module is on and the person holds admin.competence; an old link still gets the page’s answer', async ({
+    test('the administration’s panel draws Kompetens only while the module is on and the person holds admin.competence; an old link still gets the page’s answer', async ({
       page,
       api,
     }) => {

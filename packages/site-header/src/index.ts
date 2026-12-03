@@ -5,7 +5,6 @@ export {
   useDarkSiteHeader,
   type SiteHeaderProps,
   type SiteHeaderLogo,
-  type SiteHeaderPage,
 } from './site-header';
 export {
   flattenSiteMenu,
@@ -16,5 +15,5 @@ export {
   type SiteMenu,
   type SiteMenuItem,
 } from './menu';
-export { SiteHeaderPerson } from './person';
+export { SiteHeaderPerson, type SiteHeaderPersonLink } from './person';
 export { menuSource, menuSources, withListing, type MenuSource, type MenuSourceRequest } from './sources';

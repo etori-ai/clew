@@ -11,13 +11,12 @@ import {
   hemLine,
   narrow,
   open,
-  openTools,
-  pagesNav,
   personButton,
   phone,
   reflowProblems,
   silentSaidIn,
   test,
+  trail,
   workRowLines,
   type MockApi,
 } from './support';
@@ -36,17 +35,21 @@ import { menuRows } from './phonebook';
 import { Units } from './unit-data';
 
 /**
- * Hem (D126, D130, boards Hem and HemFraga): the greeting and the day, one line to ask Clew, the item that asks for a
- * read receipt as one focus card, "Läget på <enhet>" for a manager, and then two columns: "Behöver dig" with the
- * person's action points under it, and beside them "I dag" with "Nyheter" under it. No tool tiles, no digest sentence,
- * no suggestion chips, nothing beside or over the page: every row and tile leads to the page of what it names, with
- * Hem as the way back.
+ * Start (D126, D130, D167, boards Hem and HemFraga): the greeting and the day, one line to ask Clew, the item that asks
+ * for a read receipt as one focus card, "Läget på <enhet>" for a manager, then two columns: "Att agera på" with the
+ * person's action points under it, and beside them "I dag"; then "Mina verktyg", the person's places and tools as cards
+ * (D167 item 4), and "Nyheter". No digest sentence, no suggestion chips, nothing beside or over the page: every row,
+ * tile and card leads to the page of what it names, with Start as the way back.
  */
-const rail = pagesNav;
-const needs = (page: Page) => page.getByRole('region', { name: 'Behöver dig' });
+const needs = (page: Page) => page.getByRole('region', { name: 'Att agera på' });
 const today = (page: Page) => page.getByRole('region', { name: 'I dag' });
 const lage = (page: Page) => page.getByRole('region', { name: `Läget på ${user.unitLabel}` });
 const news = (page: Page) => page.getByRole('region', { name: 'Nyheter' });
+/** Mina verktyg (D167 item 4): a list of links named by its heading, one card to a link. */
+const myTools = (page: Page) => page.getByRole('main').getByRole('list', { name: 'Mina verktyg', exact: true });
+const toolCards = (page: Page) => myTools(page).getByRole('listitem').getByRole('link');
+/** A card of Mina verktyg pressed where its name is drawn: ClickableCard lays its text over the card's own link. */
+const pressTool = (page: Page, name: string) => myTools(page).getByText(name, { exact: true }).click();
 /** The focus card (D130 item 13): a region named by the item it lifts, its heading. */
 const callout = (page: Page) => page.getByRole('main').locator('section[aria-labelledby="fokusnyhet"]');
 const toasts = (page: Page) => page.getByRole('region', { name: 'Aviseringar' });
@@ -89,7 +92,7 @@ const box = async (l: Locator) => (await l.boundingBox())!;
 test.describe('Hem', () => {
   test.use({ viewport: desktop });
 
-  test('the header and board share the wider desktop frame and most of the extra room goes to Behöver dig', async ({
+  test('the header and board share the wider desktop frame and most of the extra room goes to Att agera på', async ({
     page,
     api: _,
   }) => {
@@ -111,7 +114,7 @@ test.describe('Hem', () => {
     }
   });
 
-  test('the greeting, the line to ask Clew, the focus card, Läget, then Behöver dig beside I dag with Nyheter under it, in one heading order and nothing else', async ({
+  test('the greeting, the line to ask Clew, the focus card, Läget, then Att agera på beside I dag, then Mina verktyg and Nyheter, in one heading order and nothing else', async ({
     page,
     api,
   }) => {
@@ -123,21 +126,25 @@ test.describe('Hem', () => {
     ).toBeVisible();
     await expect(hemLine(page)).toHaveCount(1);
     await expect(callout(page)).toBeVisible();
-    // The focus card under the line, Läget under it, then the two columns: Behöver dig, and beside it I dag with
-    // Nyheter under it (D130 item 13).
+    // The focus card under the line, Läget under it, then the two columns, Att agera på and beside it I dag (D130
+    // item 13); under the columns Mina verktyg, and the news last (D167 item 4), each across the column.
     const b = await box(hemLine(page)),
       lifted = await box(callout(page)),
       n = await box(needs(page)),
       d = await box(today(page)),
       l = await box(lage(page)),
+      t = await box(myTools(page)),
       w = await box(news(page));
     expect(lifted.y).toBeGreaterThan(b.y + b.height);
     expect(l.y).toBeGreaterThan(lifted.y + lifted.height);
     expect(n.y).toBeGreaterThan(l.y + l.height);
     expect(Math.abs(d.y - n.y)).toBeLessThan(2);
     expect(d.x).toBeGreaterThanOrEqual(n.x + n.width);
-    expect(Math.abs(w.x - d.x)).toBeLessThan(2);
-    expect(w.y).toBeGreaterThan(d.y + d.height);
+    expect(t.y).toBeGreaterThan(Math.max(n.y + n.height, d.y + d.height));
+    expect(Math.abs(t.x - n.x)).toBeLessThan(2);
+    expect(Math.abs(t.x + t.width - (d.x + d.width))).toBeLessThan(2);
+    expect(Math.abs(w.x - n.x)).toBeLessThan(2);
+    expect(w.y).toBeGreaterThan(t.y + t.height);
     // One h1, then the blocks' h2s in the board's order, never a level skipped (the critique found h1 to h3).
     const headings = await headingsOf(page);
     expect(headings[0]).toEqual({ level: 1, text: GREETING });
@@ -149,15 +156,16 @@ test.describe('Hem', () => {
     const order = [
       at('Ny rutin för läkemedelshantering'),
       at(/^Läget på /),
-      at('Behöver dig'),
+      at('Att agera på'),
       at(/^Mina åtgärdspunkter/),
       at('I dag'),
+      at('Mina verktyg'),
       at('Nyheter'),
     ];
     expect(order.every(i => i > 0)).toBe(true);
     expect([...order].sort((x, y) => x - y)).toEqual(order);
-    // Gone from Hem (D126 rule 8): the tool tiles, the digest, the errands and what the person ordered (tools in the
-    // menu), the chips, and anything beside the page.
+    // Gone from Start: the old toolbox, the digest, the errands and what the person ordered as blocks of their own
+    // (they are cards of Mina verktyg), the chips, and anything beside the page.
     await expect(page.getByRole('region', { name: 'Verktygslådan' })).toHaveCount(0);
     await expect(page.getByRole('region', { name: 'Mina ärenden' })).toHaveCount(0);
     await expect(page.getByRole('region', { name: 'Sedan i går' })).toHaveCount(0);
@@ -167,7 +175,7 @@ test.describe('Hem', () => {
     await expectNoAxeViolations(page);
   });
 
-  test('Behöver dig: the most urgent rows, each with one link to its item’s page with Hem as the way back, the count and Visa alla', async ({
+  test('Att agera på: the most urgent rows, each with one link to its item’s page with Hem as the way back, the count and Visa alla', async ({
     page,
     api: _,
   }) => {
@@ -177,7 +185,7 @@ test.describe('Hem', () => {
     await expect(rows).toHaveCount(4);
     for (const i of [0, 1, 2, 3]) await expect(rows.nth(i).getByRole('link')).toHaveCount(1);
     // How many need the person in all, beside the heading, and the way to all of them in Att göra.
-    await expect(block.getByText(/^·\s*7\s*behöver dig$/)).toBeVisible();
+    await expect(block.getByText(/^·\s*7\s*att agera på$/)).toBeVisible();
     await expect(block.getByRole('link', { name: 'Visa alla' })).toHaveAttribute('href', '/todo');
     const fakturor = block.getByRole('link', { name: /^Öppna Attestera 3 fakturor/ });
     await expect(fakturor).toHaveAttribute('href', '/items/fakturor?from=%2F');
@@ -193,7 +201,7 @@ test.describe('Hem', () => {
     await expect(heading(page, 1, GREETING)).toBeVisible();
   });
 
-  test('Behöver dig: an item with nothing to decide says the source’s reason as its badge, once, and never Försenad (D139)', async ({
+  test('Att agera på: an item with nothing to decide says the source’s reason as its badge, once, and never Försenad (D139)', async ({
     page,
     api,
   }) => {
@@ -258,22 +266,27 @@ test.describe('Hem', () => {
     await expect(page).toHaveURL(/\/tools\/clew\.news$/);
     await expect(heading(page, 1, 'Nyheter')).toBeVisible();
     await expect(page.getByRole('main').getByText('Enkät om matsalen')).toBeVisible();
-    await expect(rail(page).getByRole('link', { name: 'Nyheter' })).toHaveCount(0);
     await expectNoAxeViolations(page);
+    // Not placed in the menu, it is not among the person's tools on Start.
+    await open(page, '/');
+    await expect(myTools(page).getByRole('link', { name: 'Nyheter', exact: true })).toHaveCount(0);
   });
 
-  test('Alla nyheter placed in the menu by an administrator is a tool like any other, named by the menu’s button on its page', async ({
+  test('Alla nyheter placed in the menu by an administrator is a tool like any other, a card of Mina verktyg that leads to its page, and Back to Start', async ({
     page,
     api,
   }) => {
     api.news = newsOutput();
     api.menu = [newsMenuRow, ...menuRows];
     await open(page, '/');
-    const row = (await openTools(page)).getByRole('menuitem', { name: 'Nyheter' });
-    await expect(row).toHaveAttribute('href', '/tools/clew.news');
-    await row.click();
+    const card = myTools(page).getByRole('link', { name: 'Nyheter', exact: true });
+    await expect(card).toHaveAttribute('href', /^\/tools\/clew\.news\?(.*&)?from=%2F$/);
+    await pressTool(page, 'Nyheter');
+    await expect(page).toHaveURL(/\/tools\/clew\.news\?(.*&)?from=%2F$/);
     await expect(heading(page, 1, 'Nyheter')).toBeVisible();
-    await expect(rail(page).getByRole('button', { name: 'Nyheter', exact: true })).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL('/');
+    await expect(myTools(page).getByRole('link', { name: 'Nyheter', exact: true })).toBeFocused();
   });
 
   test('without a news source there is no Nyheter block, no error, and I dag stands alone in its column', async ({
@@ -515,7 +528,7 @@ test.describe('Hem’s line', () => {
     await expectNoAxeViolations(page);
   });
 
-  test('with nothing written the button opens Ny fråga, where the pages mark Samtal; a question half written stays through a visit elsewhere, and the button asks it under the line', async ({
+  test('with nothing written the button opens Ny fråga, named in the document’s title; a question half written stays through a visit elsewhere, and the button asks it under the line', async ({
     page,
     api,
   }) => {
@@ -527,19 +540,20 @@ test.describe('Hem’s line', () => {
     await ask.click();
     await expect(page).toHaveURL(/\/conversations\/new$/);
     await expect(page.getByRole('combobox', { name: 'Vad vill du göra' })).toBeFocused();
-    await expect(rail(page).getByRole('link', { name: 'Samtal', exact: true })).toHaveAttribute('aria-current', 'page');
+    // Nothing in the header marks the open page (D167 item 3); the document's title names it (2.4.2).
+    await expect(page.getByRole('banner').locator('[aria-current="page"]')).toHaveCount(0);
+    await expect(page).toHaveTitle(`Ny fråga · ${SITE}`);
     expect(api.asked).toHaveLength(0);
     await page.goBack();
     await expect(heading(page, 1, GREETING)).toBeVisible();
-    // Either home link keeps the question half written while the person looks at another page.
+    // Either way home, the trail's Start or the site's name on the band, keeps the question half written while the
+    // person looks at another page, reached by its card under Mina verktyg.
     await hemLine(page).fill('Vem är på plats?');
     for (const home of [
-      rail(page).getByRole('link', { name: 'Start', exact: true }),
+      trail(page).getByRole('link', { name: 'Start', exact: true }),
       page.getByRole('banner').getByRole('link', { name: SITE }),
     ]) {
-      await rail(page)
-        .getByRole('link', { name: /^Att göra/ })
-        .click();
+      await pressTool(page, 'Att göra');
       await expect(page.getByRole('heading', { level: 1, name: 'Att göra' })).toBeVisible();
       await home.click();
       await expect(hemLine(page)).toHaveValue('Vem är på plats?');
@@ -584,8 +598,8 @@ test.describe('Hem’s line', () => {
 /**
  * The answer under Hem's line (D138 items 2 and 9): one card directly under the line with the board below it. It shows
  * the conversation's newest exchange, with the question as its heading, the work items the answer names as the rows
- * "Behöver dig" has, "Öppna som samtal" and "Stäng". The line is the box: the next question goes on in the same
- * conversation while the card stands, and the corner's "Fråga AI" still leads to the line.
+ * "Att agera på" has, "Öppna som samtal" and "Stäng". The line is the box: the next question goes on in the same
+ * conversation while the card stands, and nothing floats over the page (D167 item 5).
  */
 test.describe('the answer under Hem’s line', () => {
   test.use({ viewport: desktop });
@@ -632,8 +646,8 @@ test.describe('the answer under Hem’s line', () => {
       'Du har 18 semesterdagar kvar i år.',
     );
     expect(api.asked[1]!.conversationId).toBeUndefined();
-    // The conversation stays where conversations are found (D138 item 10).
-    await rail(page).getByRole('link', { name: 'Samtal', exact: true }).click();
+    // The conversation stays where conversations are found (D138 item 10), Samtal under Mina verktyg.
+    await pressTool(page, 'Samtal');
     await expect(page.getByRole('main').locator('a[href^="/conversations/konversation"]').first()).toBeVisible();
   });
 
@@ -688,7 +702,7 @@ test.describe('the answer under Hem’s line', () => {
     await expect(page.getByRole('main').getByRole('log')).toHaveCount(0);
   });
 
-  test('the work items an answer names are rows as Behöver dig has them, each a link to its item with Hem as the way back', async ({
+  test('the work items an answer names are rows as Att agera på has them, each a link to its item with Hem as the way back', async ({
     page,
     api: _,
   }) => {
@@ -707,19 +721,19 @@ test.describe('the answer under Hem’s line', () => {
     await expectNoAxeViolations(page);
   });
 
-  test('the corner’s Fråga AI still leads to the line while the card stands', async ({ page, api: _ }) => {
+  test('nothing floats over Start while the card stands, with the line in view or scrolled away (D167 item 5)', async ({
+    page,
+    api: _,
+  }) => {
     await open(page, '/');
     await askOnLine(page, 'Vem är på plats?');
     const card = answerCard(page, 'Vem är på plats?');
     await expect(card.getByRole('log')).toContainText('Tio personer är på plats i dag.');
-    const corner = page.getByRole('button', { name: 'Fråga AI: gå till frågefältet', exact: true });
+    const corner = page.getByRole('button', { name: /^Fråga AI: gå till/ });
     await hemLine(page).scrollIntoViewIfNeeded();
     await expect(corner).toHaveCount(0);
     await needs(page).scrollIntoViewIfNeeded();
-    await expect(corner).toBeVisible();
-    await corner.focus();
-    await page.keyboard.press('Enter');
-    await expect(hemLine(page)).toBeFocused();
+    await expect(corner).toHaveCount(0);
     await expect(card).toBeVisible();
   });
 
@@ -742,6 +756,109 @@ test.describe('the answer under Hem’s line', () => {
 });
 
 /**
+ * Mina verktyg on Start (D167 item 4, amending rule 8 of D126): Clew's places the person has, in the order the row under
+ * the header drew them, then the tools an administrator placed in the menu (D40), each a card that is one link with its
+ * icon, its name and a line; Att göra's count is a badge whose words the link says too. A list of links named by its
+ * heading, one column at 320 px.
+ */
+test.describe('Mina verktyg on Start', () => {
+  test.use({ viewport: desktop });
+  const PLACES: ReadonlyArray<[string, string | RegExp]> = [
+    ['Att göra, 7 att agera på', '/todo'],
+    ['Kalender', '/calendar'],
+    ['Personal', '/staff'],
+    ['Läget', /^\/units/],
+    ['Organisation', '/organisation'],
+    ['Samtal', '/conversations'],
+  ];
+  const directory = menuRows.find(r => r.label === 'Telefonbok')!;
+
+  test('the places, then the tools, each card one link to its page in that order, the count in words; the keyboard reaches each, and no axe violations in light or dark', async ({
+    page,
+    api,
+  }) => {
+    api.menu = menuRows;
+    await open(page, '/');
+    await expect(heading(page, 2, 'Mina verktyg')).toBeVisible();
+    const names = [...PLACES.map(([name]) => name), ...menuRows.map(r => r.label)];
+    const links = toolCards(page);
+    await expect(links).toHaveCount(names.length);
+    for (const [i, name] of names.entries()) await expect(links.nth(i)).toHaveAccessibleName(name);
+    for (const [i, [, href]] of PLACES.entries()) await expect(links.nth(i)).toHaveAttribute('href', href);
+    // A tool opens on its own page with Start as the way back (D116).
+    const tool = links.nth(names.indexOf('Telefonbok'));
+    await expect(tool).toHaveAttribute('href', new RegExp(`^/tools/${directory.capability}\\?(.*&)?from=%2F$`));
+    // Att göra's count is a badge in view; the link and the words after the badge say what it counts.
+    const todo = myTools(page).getByRole('listitem').first();
+    await expect(todo.locator('.astryx-badge')).toHaveText('7');
+    await expect(todo.getByText('Dina ärenden från alla system', { exact: true })).toBeVisible();
+    // Every tool the person may open is one link away from the heading's line.
+    await expect(
+      page.getByRole('region', { name: 'Mina verktyg' }).getByRole('link', { name: 'Alla verktyg', exact: true }),
+    ).toHaveAttribute('href', '/tools');
+    // Each card is one tab stop, in the list's order.
+    await links.first().focus();
+    for (const i of names.keys()) {
+      if (i > 0) await page.keyboard.press('Tab');
+      await expect(links.nth(i)).toBeFocused();
+    }
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expectNoAxeViolations(page);
+    }
+    await page.emulateMedia({ colorScheme: 'light' });
+    // A card leads to its page, and Back returns to Start with the focus on the card that was pressed.
+    await tool.focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/tools\/phonebook\./);
+    await expect(page.getByRole('main').getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
+    await page.goBack();
+    await expect(page).toHaveURL('/');
+    await expect(toolCards(page).nth(names.indexOf('Telefonbok'))).toBeFocused();
+  });
+
+  test('a person without Personal, Läget or a calendar has no card for them, and with no tools no Alla verktyg', async ({
+    page,
+    api,
+  }) => {
+    api.employee = true;
+    api.calendar = 'hidden';
+    await open(page, '/');
+    const links = toolCards(page);
+    await expect(links).toHaveCount(3);
+    await expect(links.nth(0)).toHaveAccessibleName(/^Att göra/);
+    await expect(links.nth(1)).toHaveAccessibleName('Organisation');
+    await expect(links.nth(2)).toHaveAccessibleName('Samtal');
+    for (const gone of ['Personal', 'Läget', 'Kalender'])
+      await expect(myTools(page).getByRole('link', { name: gone, exact: true })).toHaveCount(0);
+    await expect(page.getByRole('main').getByRole('link', { name: 'Alla verktyg' })).toHaveCount(0);
+  });
+
+  test('at 320 px the cards stand in one column, nothing scrolls sideways or is cut, and axe finds nothing', async ({
+    page,
+    api,
+  }) => {
+    api.menu = menuRows;
+    await page.setViewportSize(narrow);
+    await open(page, '/');
+    const items = myTools(page).getByRole('listitem');
+    await expect(items).toHaveCount(PLACES.length + menuRows.length);
+    const list = await box(myTools(page));
+    let below = -1;
+    for (const item of await items.all()) {
+      const b = await box(item);
+      expect(Math.abs(b.x - list.x)).toBeLessThan(2);
+      expect(Math.abs(b.width - list.width)).toBeLessThan(2);
+      expect(b.y).toBeGreaterThan(below);
+      below = b.y + b.height - 1;
+    }
+    expect(await reflowProblems(page)).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await expectNoAxeViolations(page);
+  });
+});
+
+/**
  * Läget on Hem (D126, the product owner 2026-11-14): one row of at most four tiles, the worst status first, every tile
  * the same shape and a link to its figure's page; a figure with nothing to show is not drawn here, and the unit's page,
  * where every figure is, is "Visa alla (N)" when there are more.
@@ -750,7 +867,7 @@ test.describe('Läget on Hem', () => {
   test.use({ viewport: desktop });
   const tile = (page: Page, name: string) => lage(page).getByRole('link', { name, exact: true });
   const TILES = [
-    'Öppna tillbud 3, Behöver dig',
+    'Öppna tillbud 3, Att agera på',
     'Sjukfrånvaro 4,2 %, Bevaka',
     'Utvecklingssamtal hållna 1 av 4',
     'Förbrukat av ramen 98 %, Lugnt',
@@ -867,9 +984,9 @@ test.describe('Läget leads to a figure’s page', () => {
     await expect(main.getByRole('columnheader')).toHaveText(['Namn', 'Samtal', 'När']);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByRole('complementary')).toHaveCount(0);
-    // The way back names Hem, and the pages' row stands on the place it came from.
-    await expect(main.getByRole('link', { name: 'Hem', exact: true })).toHaveAttribute('href', '/');
-    await expect(rail(page).locator('a[aria-current="page"]')).toHaveText('Start');
+    // The way back names Start; nothing in the header marks a page (D167 item 3).
+    await expect(main.getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
+    await expect(page.getByRole('banner').locator('[aria-current="page"]')).toHaveCount(0);
     await expectNoAxeViolations(page);
     await page.goBack();
     await expect(page).toHaveURL('/');
@@ -877,7 +994,7 @@ test.describe('Läget leads to a figure’s page', () => {
     // A tile is pressed where its text is drawn: ClickableCard lays it over the card's own link.
     await lage(page).getByText('1 av 4', { exact: true }).click();
     await expect(page).toHaveURL(PAGE);
-    await page.getByRole('main').getByRole('link', { name: 'Hem', exact: true }).click();
+    await page.getByRole('main').getByRole('link', { name: 'Start', exact: true }).click();
     await expect(page).toHaveURL('/');
     await expect(tileOf(page)).toBeFocused();
   });
@@ -921,7 +1038,7 @@ test.describe('Hem, narrow', () => {
     await expect(news(page)).toBeVisible();
     expect(await reflowProblems(page)).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    // `reflowProblems` sees what is cut sideways, not what a line clamp cuts downwards: every row under Behöver dig
+    // `reflowProblems` sees what is cut sideways, not what a line clamp cuts downwards: every row under Att agera på
     // draws its whole line, the system first, the one with the queued reminder too, none of it behind an ellipsis.
     const lines = await workRowLines(needs(page).locator('[id^="work-"]'));
     expect(lines.length).toBeGreaterThan(1);
@@ -1025,12 +1142,11 @@ test.describe('I dag when the calendar does not answer, and for a person with no
     expect(await silentSaidIn(page)).toEqual(['I dag']);
     await expect.poll(() => said(page, 'Kalendern svarar inte')).toBe(1);
     await expectNoAxeViolations(page);
-    // To Att göra and back by the pages' row: the session has said it once, so it is not said again.
-    await rail(page)
-      .getByRole('link', { name: /^Att göra/ })
-      .click();
+    // To Att göra by its card under Mina verktyg and back by the trail: the session has said it once, so it is not said
+    // again.
+    await pressTool(page, 'Att göra');
     await expect(page).toHaveURL('/todo');
-    await rail(page).getByRole('link', { name: 'Start', exact: true }).click();
+    await trail(page).getByRole('link', { name: 'Start', exact: true }).click();
     await expect(day(page).getByText('Kalendern svarar inte', { exact: true })).toBeVisible();
     expect(await said(page, 'Kalendern svarar inte')).toBe(1);
     // The calendar answers again: Försök igen reads the day, and the meetings stand where the sentence was.
@@ -1056,7 +1172,7 @@ test.describe('I dag when the calendar does not answer, and for a person with no
     await expectNoAxeViolations(page);
   });
 
-  test('a person whose calendar is not switched on for them: I dag says so and who connects one, with no warning, and the pages have no Kalender', async ({
+  test('a person whose calendar is not switched on for them: I dag says so and who connects one, with no warning, and Mina verktyg has no Kalender', async ({
     page,
     api,
   }) => {
@@ -1070,11 +1186,11 @@ test.describe('I dag when the calendar does not answer, and for a person with no
     await expect(day(page).getByRole('link', { name: 'Kalender', exact: true })).toHaveCount(0);
     expect(await silentSaidIn(page)).toEqual([]);
     expect(await said(page, 'svarar inte')).toBe(0);
-    await expect(rail(page).getByRole('link', { name: 'Kalender', exact: true })).toHaveCount(0);
+    await expect(myTools(page).getByRole('link', { name: 'Kalender', exact: true })).toHaveCount(0);
     await expectNoAxeViolations(page);
   });
 
-  test('an account with no calendar bound: I dag says so and who binds one, and the pages keep Kalender', async ({
+  test('an account with no calendar bound: I dag says so and who binds one, and Mina verktyg keeps Kalender', async ({
     page,
     api,
   }) => {
@@ -1084,7 +1200,7 @@ test.describe('I dag when the calendar does not answer, and for a person with no
     await expect(day(page).getByText('En administratör kopplar ditt kalenderkonto.', { exact: true })).toBeVisible();
     expect(await silentSaidIn(page)).toEqual([]);
     expect(await said(page, 'svarar inte')).toBe(0);
-    await expect(rail(page).getByRole('link', { name: 'Kalender', exact: true })).toBeVisible();
+    await expect(myTools(page).getByRole('link', { name: 'Kalender', exact: true })).toBeVisible();
     await expectNoAxeViolations(page);
   });
 
@@ -1156,13 +1272,13 @@ test.describe('the way back from Kalender (D126 rule 7)', () => {
       dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
     });
 
-  test('I dag’s Kalender, then Back: the focus is on the link pressed, not on the pages’ Kalender ahead of it; the pages’ own is given back as well', async ({
+  test('I dag’s Kalender, then Back: the focus is on the link pressed, not on the card Kalender under Mina verktyg; the card is given back as well', async ({
     page,
     api: _,
   }) => {
     await open(page, '/');
     const ours = today(page).getByRole('link', { name: 'Kalender', exact: true });
-    const pages = rail(page).getByRole('link', { name: 'Kalender', exact: true });
+    const pages = myTools(page).getByRole('link', { name: 'Kalender', exact: true });
     await expect(pages).toBeVisible();
     await ours.focus();
     await page.keyboard.press('Enter');
@@ -1172,15 +1288,15 @@ test.describe('the way back from Kalender (D126 rule 7)', () => {
     await expect(page).toHaveURL('/');
     await expect(ours).toBeFocused();
     await expect(pages).not.toBeFocused();
-    // The pages' Kalender pressed: it has the focus back.
-    await pages.click();
+    // The card Kalender pressed: it has the focus back.
+    await pressTool(page, 'Kalender');
     await expect(heading(page, 1, 'Vecka 45')).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL('/');
     await expect(pages).toBeFocused();
   });
 
-  test('Kalender reached without a link: Back gives the focus to a link to it in the page’s own content, never to the pages’ Kalender', async ({
+  test('Kalender reached without a link: Back gives the focus to a link to it in the page’s own content, and with none leaves it to the page', async ({
     page,
     api: _,
   }) => {
@@ -1192,7 +1308,7 @@ test.describe('the way back from Kalender (D126 rule 7)', () => {
     await page.goBack();
     await expect(page).toHaveURL('/');
     await expect(ours).toBeFocused();
-    // Att göra has no link to Kalender but the pages': the focus is left to the page.
+    // Att göra has no link to Kalender: the focus is left to the page.
     await open(page, '/todo');
     await expect(heading(page, 1, 'Att göra')).toBeVisible();
     await reachKalender(page);
@@ -1200,6 +1316,6 @@ test.describe('the way back from Kalender (D126 rule 7)', () => {
     await page.goBack();
     await expect(heading(page, 1, 'Att göra')).toBeVisible();
     await page.waitForTimeout(600);
-    await expect(rail(page).getByRole('link', { name: 'Kalender', exact: true })).not.toBeFocused();
+    expect(await page.evaluate(() => document.activeElement?.getAttribute('href') ?? null)).not.toBe('/calendar');
   });
 });

@@ -394,7 +394,7 @@ export function entityTabs(detail: EntityDetail, drawn: SectionAnswer[], own: Pe
             badge: (
               <HStack gap={0} vAlign="center">
                 <Badge variant="error" label={String(detail.cards.length)} />
-                <VisuallyHidden> behöver dig</VisuallyHidden>
+                <VisuallyHidden> att agera på</VisuallyHidden>
               </HStack>
             ),
           },
@@ -443,7 +443,7 @@ export function OverviewSection({ answer, href, level }: { answer: SectionAnswer
  * avatar, name, title and unit, the actions at the end of the title's line (every one in the one menu "Åtgärder",
  * rule 1 as amended 2026-11-21; the frame's "Fråga AI" beside it opens the assistant's pane about the person beside
  * the page, D136, D138), then the person's
- * sections as tabs, each a link with its own address (`?section=`, D126 rule 9): Översikt (Behöver dig and each
+ * sections as tabs, each a link with its own address (`?section=`, D126 rule 9): Översikt (Att agera på and each
  * source's row in short with "Visa allt"), one tab per source that has something about them (its row and its fuller
  * read; the talk's tab is the talk itself, D126 rule 3), Ärenden (the reader's work items about them) and, on the
  * reader's own page, their own competences (Kompetens) and their own introduction or leaving (Introduktion) (rule 7).
@@ -642,7 +642,7 @@ export function PersonPage({ user, admin }: { user: SessionUser; admin: boolean 
                 key: NEEDS_YOU,
                 node: (
                   <PageSection
-                    title="Behöver dig"
+                    title="Att agera på"
                     end={
                       <Link href={tabHref(NEEDS_YOU)} isStandalone>
                         Visa allt

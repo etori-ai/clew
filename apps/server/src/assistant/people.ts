@@ -17,7 +17,7 @@ export type { ManagedPerson };
  * title, source, last day and buttons. Never a source's rows about the person, and never a card's text or rows when the
  * card is about someone the conversation names: a work item's summary and rows may say what a source knows about a
  * person's health, and the model is not handed that (D97 item 7, D115). Whether a card is about such a person is read
- * from the card in hand (`guards`), so it holds wherever the card lies: under Behöver dig, set aside under Inte nu,
+ * from the card in hand (`guards`), so it holds wherever the card lies: under Att agera på, set aside under Inte nu,
  * waiting on someone else, or handled.
  */
 
@@ -195,7 +195,7 @@ export interface PeopleInTurn {
    * list it might be missing from: a card pointed at may be set aside, waiting or handled.
    */
   guards: (thread: Pick<Thread, 'id' | 'items' | 'subjects'>) => boolean;
-  /** The asker's open work about one of them: their cards under Behöver dig whose rows name them (D97 item 6). */
+  /** The asker's open work about one of them: their cards under Att agera på whose rows name them (D97 item 6). */
   work: (person: ManagedPerson) => Thread[];
   /**
    * The person whose page stands open beside the question (D136 item 2), when they are one of the asker's people: a
@@ -313,8 +313,8 @@ const swedishList = (items: string[]) =>
 const workLine = (turn: PeopleInTurn, person: ManagedPerson, now: string) => {
   const work = turn.work(person);
   return work.length
-    ? `Öppna ärenden om medarbetaren under Behöver dig: ${work.map(t => workItemLine(t, now)).join(' ')}`
-    : 'Inga öppna ärenden om medarbetaren under Behöver dig.';
+    ? `Öppna ärenden om medarbetaren under Att agera på: ${work.map(t => workItemLine(t, now)).join(' ')}`
+    : 'Inga öppna ärenden om medarbetaren under Att agera på.';
 };
 /**
  * The prompt's lines about the people the question names (Swedish, as the prompt is): who each name is, with the user
@@ -363,7 +363,7 @@ export function personTool(
     name: PERSON_TOOL,
     description:
       'Ta reda på vem en medarbetare som personen nämnt är, bland dem personen är chef för, och vilka öppna ärenden om ' +
-      'medarbetaren som väntar på personen under Behöver dig. Svarar med namnet, användarnamnet som ett verktyg om en ' +
+      'medarbetaren som väntar på personen under Att agera på. Svarar med namnet, användarnamnet som ett verktyg om en ' +
       'medarbetare tar som person, och ärendenas titel, sista dag och knappar, aldrig med uppgifter om hälsa eller frånvaro.',
     input: {
       type: 'object',
@@ -412,7 +412,7 @@ export function personTool(
 const routerLine = (t: Thread) => `"${t.title}"${t.deadline ? `, senast ${dueLabel(t.deadline)}` : ''}`;
 /**
  * The router's answer about the people a question names (D115), without a model: the asker's open work about each one
- * person, by title and last day under Behöver dig, or, when a name may be several people, the question which. Undefined
+ * person, by title and last day under Att agera på, or, when a name may be several people, the question which. Undefined
  * when there is neither, and the router goes on as before.
  */
 export function personAnswer(turn: PeopleInTurn): { body: string; source: string } | undefined {
@@ -426,8 +426,8 @@ export function personAnswer(turn: PeopleInTurn): { body: string; source: string
       body: withWork
         .map(({ person, work }) =>
           work.length === 1
-            ? `Under Behöver dig finns ett öppet ärende om ${person.name}: ${routerLine(work[0]!)}.`
-            : `Under Behöver dig finns ${work.length} öppna ärenden om ${person.name}: ${work.map(routerLine).join('; ')}.`,
+            ? `Under Att agera på finns ett öppet ärende om ${person.name}: ${routerLine(work[0]!)}.`
+            : `Under Att agera på finns ${work.length} öppna ärenden om ${person.name}: ${work.map(routerLine).join('; ')}.`,
         )
         .join(' '),
       source: [...new Set(withWork.flatMap(w => w.work.map(t => t.trigger.source)))].join(', '),

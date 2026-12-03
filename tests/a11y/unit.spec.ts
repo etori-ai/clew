@@ -18,7 +18,7 @@ import { BELOW_UNIT, MEMBER_UNIT, SICK_UNIT, TALK_UNITS, Units, unitAction, unit
  * manager who follows up one unit. The way back and the unit's place among the units the reader follows up, its name,
  * its actions under the name, its tabs as links with their own address (Översikt, one per source, Ärenden), and its
  * facts in the end panel. Översikt lists every figure of the reader's own unit (Hem shows at most four), the sources'
- * key figures, Behöver dig and each source in short with "Visa allt". `unit-data.ts` answers the unit and its sections
+ * key figures, Att agera på and each source in short with "Visa allt". `unit-data.ts` answers the unit and its sections
  * over the shared mock.
  */
 const wide = { width: 1440, height: 900 };
@@ -49,7 +49,7 @@ test.describe('the unit as a page', () => {
     await open(page, `${school}?from=%2F`);
     await expect(page).toHaveTitle(`${ENTITY_UNIT.label} · ${SITE}`);
     await expect(heading(page, 1, ENTITY_UNIT.label)).toBeVisible();
-    await expect(wayBack(page, 'Hem')).toHaveAttribute('href', '/');
+    await expect(wayBack(page, 'Start')).toHaveAttribute('href', '/');
     const strip = page.getByRole('navigation', { name: `Om ${ENTITY_UNIT.label}` });
     await expect(strip.getByRole('link')).toHaveCount(3);
     for (const [i, name] of ['Översikt', 'Sjukfrånvaro', 'Utvecklingssamtal'].entries())
@@ -185,7 +185,7 @@ test.describe('the unit as a page', () => {
     await expectNoAxeViolations(page);
   });
 
-  test('a work item under Behöver dig is a link to its own page with the unit as the way back', async ({
+  test('a work item under Att agera på is a link to its own page with the unit as the way back', async ({
     page,
     api: _,
   }) => {
@@ -193,7 +193,7 @@ test.describe('the unit as a page', () => {
     units.cards = [unitCard];
     await units.route(page);
     await open(page, `${school}?from=%2F`);
-    const needs = region(page, 'Behöver dig');
+    const needs = region(page, 'Att agera på');
     await expect(needs.getByRole('link', { name: unitCard.title })).toHaveAttribute(
       'href',
       `/items/${unitCard.threadId}?from=${encodeURIComponent(school)}`,
@@ -230,7 +230,7 @@ test.describe('the unit as a page', () => {
     await new Units().route(page);
     await open(page, `/units/${user.unitId}?from=%2F`);
     await expect(heading(page, 1, ENTITY_UNIT.label)).toBeVisible();
-    await wayBack(page, 'Hem').click();
+    await wayBack(page, 'Start').click();
     await expect(page).toHaveURL(/\/$/);
   });
 });

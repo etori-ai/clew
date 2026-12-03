@@ -26,8 +26,9 @@ Spacing is written in Astryx's steps (`gap={6}` is 24 px).
 
 | What | Measure | Set in |
 |---|---|---|
-| The shell's column | 1600 px at most, centred, with 32 px gutters. The header rows align with the page content | `SHELL_WIDTH` in `shell.tsx`, `PageFrame` |
-| Over a title: the trail or the way back | 12 px to the title. A page of the row "Mina sidor" itself has neither: the row marks it (D130 item 17 as amended 2026-11-21) | `PageFrame`, `RowPage` in `shell.tsx` |
+| The shell's column | 1600 px at most, centred, with 32 px gutters. The header's band and the connector's places under it align with the page content; the header has one height on every page | `SHELL_WIDTH` in `shell.tsx`, `PageFrame` |
+| Over a title: the trail or the way back | 12 px to the title. Every work page but Start has one: its way back, its own trail, or "Start › <title>" (D167 item 3, which took away the row that marked a page) | `PageFrame` |
+| The band's field "Sök eller fråga" | 440 px, or 40 % of a narrower window, in the band's middle; a pill on the card's ground with the page's emphasized edge; below the header's breakpoint the search's icon (D167 item 3) | `FIELD_WIDTH` in `search.tsx`, `createHeaderBandTheme` in `theme.ts` |
 | Tabs on a title's line | Att göra's piles, 24 px after the title, from 1025 px of window; under the title below that and on a phone (D130 item 19 as amended 2026-11-21) | `PageFrame` (`tabsOnLine`) |
 | Page title | 32 px, 800; 24 px below `md` | `theme.ts` |
 | Facts line under a title | 17 px in the secondary colour, 8 px under the title | `PageFrame` |
@@ -46,7 +47,7 @@ Spacing is written in Astryx's steps (`gap={6}` is 24 px).
 | Badge | 6 px corners, bold in the heading face, a tint with its colour's own words | `theme.ts` |
 | Button | 8 px corners, bold in the heading face; the assistant's is a pill | `theme.ts` |
 | The ask pill | 62 px high, a 36 px round mark, the button inside it | `start.tsx`, `theme.ts` |
-| The assistant's button | 46 px high with 24 px at each side, a pill, in the ask pill and in the corner | `theme.ts` (`variant:ai` with `size:lg`) |
+| The assistant's button | 46 px high with 24 px at each side, a pill, in Start's ask pill | `theme.ts` (`variant:ai` with `size:lg`) |
 | Focus news | 32 px inset, the headline 30 px | `focus-news.tsx` |
 | Closing line | 12 px. A short page places it at the foot of the available space. On a longer page it follows the content with a divider on boards and phones. | `PageFrame` |
 | What scrolls | A board and a read with facts, sections or tabs (a work item, a record, a person, a unit, a plan, Administration) scroll as one page under the shell's header; a fixed work surface (Kalender, Att göra with its reading pane, a conversation, the review) and every page beside the assistant's pane keep their header while their column scrolls; a short screen pins nothing (D130 item 8 as amended 2026-11-21) | `PageFrame` (`asOne`, `pin`) |

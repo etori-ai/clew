@@ -28,7 +28,7 @@ type Props = {
 };
 
 /**
- * One figure as Hem's tile (D130 item 9): the shared key figure, with its status (Lugnt, Bevaka or Behöver dig, D54) as
+ * One figure as Hem's tile (D130 item 9): the shared key figure, with its status (Lugnt, Bevaka or Att agera på, D54) as
  * its colour and its word, what it is compared with, and the area it is from. A figure with an available detail view links to it;
  * otherwise the value stands on its own. Named by the label, the value and the status.
  */

@@ -47,7 +47,7 @@ describe('Att göra as a read (clew.work)', () => {
       label: 'Ärende a',
       system: 'Ekonomisystemet',
       connector: 'ekonomi',
-      state: 'Behöver dig',
+      state: 'Att agera på',
       deadline: '2026-11-12',
       late: 'försenad',
       fact: 'Tre fakturor väntar på attest.',
@@ -84,7 +84,7 @@ describe('Att göra as a read (clew.work)', () => {
   test('a long pile says how many it holds and lists the first fifty', () => {
     const many = Array.from({ length: 60 }, (_, i) => item({ id: String(i).padStart(2, '0') }));
     const list = workList(many, 'needs-you', NOW, TODAY);
-    expect(list.pile).toBe('Behöver dig');
+    expect(list.pile).toBe('Att agera på');
     expect(list.total).toBe(60);
     expect(list.rows).toHaveLength(50);
     expect(list).not.toHaveProperty('withheld');

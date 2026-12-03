@@ -121,7 +121,7 @@ export interface DialogueExport {
 /**
  * The owner's card of an activity (D118 item 4): a pushed thread in the owner's stream with no activity text and no
  * name in its title, summary or messages, since those are what the assistant reads. Its subject is the unit, so it
- * shows under "Behöver dig" on the unit's page. A dated activity's card has a `dialogue-due` timer that brings it back
+ * shows under "Att agera på" on the unit's page. A dated activity's card has a `dialogue-due` timer that brings it back
  * the morning after the due date while the activity is open; an undated one has none and says so (D49). Implemented in
  * composition over the thread store's transaction, on the same database transaction as the `DialogueTx`.
  */

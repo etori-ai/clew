@@ -399,7 +399,7 @@ export function useTurns(onThreadChange: (thread: Thread) => void): Turns {
               : 'Klart. Båda är gjorda.',
           undo: async () => {
             for (const a of actions) apply(await api.reopen(a.threadId));
-            setDone({ text: 'Ångrat. Ärendet är tillbaka under Behöver dig.' });
+            setDone({ text: 'Ångrat. Ärendet är tillbaka under Att agera på.' });
           },
         });
       } catch (e) {
@@ -425,7 +425,7 @@ export function useTurns(onThreadChange: (thread: Thread) => void): Turns {
         const thread = await api.thread((output as { threadId: string }).threadId);
         apply(thread);
         setDone({
-          text: `Klart. Ärendet "${thread.title}" ligger under Behöver dig. Knappen i ärendet öppnar källan.`,
+          text: `Klart. Ärendet "${thread.title}" ligger under Att agera på. Knappen i ärendet öppnar källan.`,
         });
       } catch (e) {
         setError(errorMessage(e, 'Ärendet kunde inte skapas.'));

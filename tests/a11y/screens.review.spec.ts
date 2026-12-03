@@ -1,19 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { NEXT_WEEK } from './data';
-import {
-  composer,
-  desktop,
-  type MockApi,
-  open,
-  openNav,
-  openTools,
-  personButton,
-  phone,
-  searchButton,
-  test,
-  toolsButton,
-} from './support';
+import { composer, desktop, type MockApi, open, openSearch, personButton, phone, test } from './support';
 import { menuRows } from './phonebook';
 
 /**
@@ -413,7 +401,8 @@ test.describe('review', () => {
     async (page, api) => {
       full(api);
       await open(page, '/');
-      await openNav(page);
+      // On a phone the band's search icon opens the palette, the way to every page (D167 item 3).
+      await openSearch(page);
     },
     ['375'],
   );
@@ -422,8 +411,8 @@ test.describe('review', () => {
     async (page, api) => {
       full(api);
       await open(page, '/');
-      // The tools' menu at the end of the pages' row (D130), where the installation has placed any.
-      if (await toolsButton(page).count()) await openTools(page);
+      // The palette lists the pages, then the tools the installation has placed (D167 item 3), where the row's menu was.
+      await openSearch(page);
     },
     ['1280', 'tall'],
   );
@@ -431,8 +420,8 @@ test.describe('review', () => {
     '75-search',
     async page => {
       await open(page, '/');
-      await searchButton(page).click();
-      await page.getByRole('combobox', { name: 'Sök i samtal och ärenden' }).fill('fak');
+      const dialog = await openSearch(page);
+      await dialog.getByRole('combobox').fill('fak');
     },
     ['1280'],
   );

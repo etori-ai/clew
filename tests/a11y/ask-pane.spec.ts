@@ -4,9 +4,10 @@ import {
   expectNoAxeViolations,
   narrow,
   open,
-  pagesNav,
+  openSearch,
   phone,
   reflowProblems,
+  searchButton,
   test,
   type MockApi,
 } from './support';
@@ -19,13 +20,14 @@ import { SICK_UNIT, TALK_UNITS, Units } from './unit-data';
 
 /**
  * The assistant beside every page (D141, D138; canvas boards AttGora-tom and Arende-tom), on the first
- * page that has it, a register: the phone book's directory, a table, as a tool. The corner's floating "Fråga AI" is the
- * door (D138 items 1, 3 and 5): it opens the assistant's pane, a card at the end of the shell's column, in the address
- * (`ask=1`), with the focus in its box, and is not drawn while the pane stands. The pane says what it is about and what
- * the assistant can do here (item 7), sends every question with the list's chip, as what stands open and with the
- * page's subject, and finds the conversation again after a reload. Back, Esc and ✕ close it. "Öppna som samtal" leads
- * to the conversation's page, which marks it opened. Below 1180 px the pane is a drawer, and on a phone the corner
- * leads to a conversation (item 11).
+ * page that has it, a register: the phone book's directory, a table, as a tool. The door is "Fråga om sidan" at the end
+ * of the title's line (D167 item 5, D138 items 1 and 3): it opens the assistant's pane, a card at the end of the shell's
+ * column, in the address (`ask=1`), with the focus in its box, and is not drawn while the pane stands. The pane, still
+ * "Fråga AI", says what it is about and what the assistant can do here (item 7), sends every question with the list's
+ * chip, as what stands open and with the page's subject, and finds the conversation again after a reload. Back, Esc and
+ * ✕ close it. "Öppna som samtal" leads to the conversation's page, which marks it opened. Below 1180 px the pane is a
+ * drawer, and on a phone the door, its mark alone, leads to a conversation (item 11). Without a model there is no door,
+ * and a question is asked from the band's field "Sök eller fråga" (D167 item 3).
  */
 const directory = '/tools/phonebook.directory';
 const WIDE = { width: 1440, height: 900 };
@@ -34,10 +36,13 @@ const BESIDE = 1180;
 /** The conversation the mock makes for the first question beside the directory: one per thing asked in place. */
 const ASKED = 'om-capability-phonebook-directory';
 /**
- * The door to the pane: the corner's floating "Fråga AI", or the same button at the start of a footer the page pins
- * (the review's decision), where the corner gives way.
+ * The door to the pane (D167 item 5): "Fråga om sidan" at the end of the title's line (over a tool's register, which
+ * draws its own title, on a line of its own), or the page's own words for it (Samtal's "Fråga om listan"); on a phone
+ * its mark alone, named the same.
  */
-const door = (page: Page) => page.getByRole('button', { name: /^(Fråga AI|Fråga om listan)$/ });
+const door = (page: Page) => page.getByRole('button', { name: /^(Fråga om sidan|Fråga om listan)$/ });
+/** The door's words, as the frame draws them on a page that gives none of its own. */
+const DOOR = 'Fråga om sidan';
 /** A way to ask drawn by the page itself: none stands after D138 (item 1). */
 const ownButton = (page: Page) => page.getByRole('button', { name: /^Fråga (assistenten|Clew)/ });
 const pane = (page: Page) => page.getByRole('complementary', { name: 'Fråga AI', exact: true });
@@ -71,20 +76,22 @@ test.describe('the assistant’s pane beside a register', () => {
     api.menu = menuRows;
   });
 
-  test('the corner’s Fråga AI opens the pane beside the list, with the focus in its box, ask in the address and what the assistant can do here in words; no button stands on the title’s line', async ({
+  test('Fråga om sidan opens the pane beside the list, with the focus in its box, ask in the address and what the assistant can do here in words', async ({
     page,
   }) => {
     await open(page, directory);
     const title = page.getByRole('heading', { level: 1, name: 'Telefonbok' });
-    // The door is the corner's (D138 item 1): the page draws no way to ask of its own.
+    // The door is the frame's (D167 item 5): the page draws no way to ask of its own. A tool's register draws its own
+    // title (D74), so the frame's header holds the door alone, over the register.
     await expect(door(page)).toHaveCount(1);
+    await expect(door(page)).toHaveAccessibleName(DOOR);
     await expect(door(page)).toBeInViewport({ ratio: 1 });
     await expect(ownButton(page)).toHaveCount(0);
     await expect(page.getByRole('table')).toHaveCount(1);
     await door(page).click();
     await expect(page).toHaveURL(/\/tools\/phonebook\.directory\?ask=1$/);
     await expect(pane(page)).toBeVisible();
-    // The corner is not drawn while the pane stands (item 5).
+    // The door is not drawn while the pane stands (D138 item 5).
     await expect(door(page)).toHaveCount(0);
     await expect(box(page)).toBeFocused();
     // Its heading and what it is about; "Öppna som samtal" and ✕ at the end of its line (item 6).
@@ -174,7 +181,7 @@ test.describe('the assistant’s pane beside a register', () => {
     await expect(page.getByRole('separator', { name: GRIP })).toHaveAttribute('aria-valuenow', String(wider));
   });
 
-  test('Back closes the pane and Forward opens it again without moving the focus; Esc and ✕ close it and give the focus back to the corner’s button, which opens it again by keyboard', async ({
+  test('Back closes the pane and Forward opens it again without moving the focus; Esc and ✕ close it and give the focus back to the door, which opens it again by keyboard', async ({
     page,
   }) => {
     await open(page, directory);
@@ -202,7 +209,7 @@ test.describe('the assistant’s pane beside a register', () => {
     await expect(toggle).toBeFocused();
   });
 
-  test('Öppna som samtal leads to the conversation’s page, which marks it opened and stands under Samtal in the row of pages; Back finds the pane again', async ({
+  test('Öppna som samtal leads to the conversation’s page, which marks it opened and is found under Samtal in the band’s palette; Back finds the pane again', async ({
     page,
     api,
   }) => {
@@ -215,12 +222,17 @@ test.describe('the assistant’s pane beside a register', () => {
     await expect(page).toHaveURL(new RegExp(`/conversations/${ASKED}$`));
     await expect(page.getByRole('main').getByText('Vad väntar de på från mig?', { exact: true }).first()).toBeVisible();
     await expect.poll(() => api.opened).toEqual([ASKED]);
-    // A conversation is found under Samtal (D138 item 10): the shell lists no latest conversations.
-    await expect(pagesNav(page).getByRole('link', { name: 'Samtal', exact: true })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
-    await expect(pagesNav(page).locator(`a[href="/conversations/${ASKED}"]`)).toHaveCount(0);
+    // A conversation is found under Samtal (D138 item 10): the header lists no latest conversations, and the band's
+    // palette finds it among Samtal by its title (D167 item 3). The mock titles this answer's conversation as the one
+    // it already has ("Vem är på plats i dag?"), so the palette finds two of that title: that one and this.
+    await expect(page.getByRole('banner').locator(`a[href="/conversations/${ASKED}"]`)).toHaveCount(0);
+    const dialog = await openSearch(page);
+    await dialog.getByRole('combobox').fill('på plats i dag');
+    await expect(
+      dialog.getByRole('group', { name: 'Samtal' }).getByRole('option').filter({ hasText: 'Vem är på plats i dag?' }),
+    ).toHaveCount(2);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
     // Back on the list the pane stands again with the conversation in it.
     await page.goBack();
     await expect(pane(page)).toBeVisible();
@@ -270,7 +282,7 @@ test.describe('the assistant’s pane on smaller screens', () => {
     await expect(door(page)).toHaveCount(1);
   });
 
-  test('below 1180 px, closing the drawer gives the focus back to the corner’s button', async ({ page }) => {
+  test('below 1180 px, closing the drawer gives the focus back to the door', async ({ page }) => {
     await page.setViewportSize({ width: BESIDE - 1, height: 800 });
     await open(page, directory);
     await door(page).click();
@@ -294,12 +306,15 @@ test.describe('the assistant’s pane on smaller screens', () => {
     );
   });
 
-  test('on a phone the corner’s button leads to a conversation about the list, and there is no pane', async ({
+  test('on a phone the door is its mark alone, named Fråga om sidan, and leads to a conversation about the list; there is no pane', async ({
     page,
   }) => {
     await page.setViewportSize(phone);
     await open(page, directory);
     await expect(door(page)).toBeVisible();
+    await expect(door(page)).toHaveAccessibleName(DOOR);
+    // Its mark alone: the words are its name, not text beside the mark.
+    await expect(door(page)).toHaveText('');
     await expect(ownButton(page)).toHaveCount(0);
     await door(page).click();
     await expect(page).toHaveURL(/\/conversations\/new$/);
@@ -307,14 +322,14 @@ test.describe('the assistant’s pane on smaller screens', () => {
     await expect(page.getByRole('dialog', { name: 'Fråga AI', exact: true })).toHaveCount(0);
   });
 
-  test('at 320 px the register with the corner’s button reflows with nothing cut', async ({ page }) => {
+  test('at 320 px the register with the door reflows with nothing cut', async ({ page }) => {
     await page.setViewportSize(narrow);
     await open(page, directory);
     await expect(door(page)).toBeVisible();
     expect(await reflowProblems(page)).toEqual([]);
   });
 
-  test('without a model an address with the pane opens nothing, and the corner starts a new question instead', async ({
+  test('without a model an address with the pane opens nothing and there is no door; a question is asked from the band’s field instead', async ({
     page,
     api,
   }) => {
@@ -324,19 +339,26 @@ test.describe('the assistant’s pane on smaller screens', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Telefonbok' })).toBeVisible();
     await expect(pane(page)).toHaveCount(0);
     await expect(page.getByRole('table')).toHaveCount(1);
-    // No pane to open: the corner is the link to a new question, as on a page with no subject.
+    // No pane to open, so no door (D167 item 5), and no link to a new question in its place.
     await expect(door(page)).toHaveCount(0);
     await expect(ownButton(page)).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Fråga AI', exact: true })).toHaveAttribute(
-      'href',
-      '/conversations/new',
-    );
+    await expect(page.getByRole('main').getByRole('link', { name: /^Fråga (AI|om sidan)$/ })).toHaveCount(0);
+    // The band's field asks: its first row hands what was typed to the assistant, which answers in a conversation.
+    await expect(searchButton(page)).toBeVisible();
+    const dialog = await openSearch(page);
+    await dialog.getByRole('combobox').fill('Vem är på plats?');
+    await expect(dialog.getByRole('option').first()).toHaveText('Fråga AI: «Vem är på plats?»');
+    await page.keyboard.press('Enter');
+    await expect(dialog).toBeHidden();
+    await expect(page).toHaveURL(/\/conversations\/(?!new)[^/?]+$/);
+    await expect(page.getByRole('log')).toContainText('Vem är på plats?');
+    expect(api.asked.at(-1)).toMatchObject({ text: 'Vem är på plats?' });
   });
 });
 
 /**
  * Stage 2 (D141 rules 1, 4 and 11, D138): the registers, Läget and Att göra's queue say what they show,
- * and the frame provides the pane that the corner's "Fråga AI" opens. On every one the pane opens beside the page with
+ * and the frame provides the pane that its door "Fråga om sidan" opens (D167 item 5). On every one the pane opens beside the page with
  * what it is about in words and its box, the page stays and never scrolls sideways while its column is 400 px narrower
  * (a table scrolls inside itself or becomes its list), and nothing breaks axe. Where the assistant cannot read what a
  * page shows, the pane lists it by name before anything is asked ("Det här kan jag inte läsa", D138 item 7); where it
@@ -430,20 +452,20 @@ const REGISTERS: Array<{
     },
   },
   { name: 'Läget', path: '/units', about: 'Om Läget', box: 'Fråga om läget', setup: (_, page) => units(page) },
-  { name: 'Att göra', path: '/todo', about: 'Om Att göra · Behöver dig', box: 'Fråga om ärendena' },
+  { name: 'Att göra', path: '/todo', about: 'Om Att göra · Att agera på', box: 'Fråga om ärendena' },
 ];
 
 test.describe('the assistant’s pane beside every register, Läget and Att göra (D141 stage 2)', () => {
   test.use({ viewport: WIDE });
 
   for (const r of REGISTERS)
-    test(`${r.name}: the corner’s button opens the pane beside the page, which says what it is about, and the page never scrolls sideways`, async ({
+    test(`${r.name}: the frame’s door opens the pane beside the page, which says what it is about, and the page never scrolls sideways`, async ({
       page,
       api,
     }) => {
       await r.setup?.(api, page);
       await open(page, r.path);
-      // One way to ask on the page: the corner's (a page that draws its own is a defect against D138).
+      // One way to ask on the page: the frame's door (a page that draws its own is a defect against D138).
       await expect(door(page)).toHaveCount(1);
       await expect(ownButton(page)).toHaveCount(0);
       await door(page).click();
@@ -630,7 +652,7 @@ test.describe('the assistant’s pane beside every register, Läget and Att gör
     await expectNoAxeViolations(page);
   });
 
-  test('Att göra: the corner’s button with no item; beside the pane a row leads to the item’s page, and with the pane closed an item opened takes the end slot, where no corner is drawn, and closing it leaves the queue as it was', async ({
+  test('Att göra: the door with no item; beside the pane a row leads to the item’s page, and with the pane closed an item opened takes the end slot, where no door is drawn, and closing it leaves the queue as it was', async ({
     page,
     api,
   }) => {
@@ -638,10 +660,10 @@ test.describe('the assistant’s pane beside every register, Läget and Att gör
     await open(page, '/todo');
     await door(page).click();
     await expect(page).toHaveURL(/\/todo\?ask=1$/);
-    await expect(pane(page).getByText('Om Att göra · Behöver dig', { exact: true })).toBeVisible();
+    await expect(pane(page).getByText('Om Att göra · Att agera på', { exact: true })).toBeVisible();
     // The queue holds beside the pane in the width that is left, as in a narrower window (D138 item 4): its rows are
     // links, and the table drops the column it already drops there.
-    const table = page.getByRole('table', { name: 'Behöver dig' });
+    const table = page.getByRole('table', { name: 'Att agera på' });
     await expect(table.getByRole('columnheader')).toHaveText(['Ärende', 'Status']);
     expect(await sideways(page)).toBe(0);
     const field = pane(page).getByRole('textbox', { name: 'Fråga om ärendena' });
@@ -651,7 +673,7 @@ test.describe('the assistant’s pane beside every register, Läget and Att gör
     expect(api.asked.at(-1)!).toMatchObject({
       chips: [{ ref: 'capability:clew.work', kind: 'capability', label: 'Att göra' }],
       beside: 'capability:clew.work',
-      page: { subject: 'todo:needs-you', label: 'Om Att göra · Behöver dig' },
+      page: { subject: 'todo:needs-you', label: 'Om Att göra · Att agera på' },
     });
     // Beside the pane the queue is laid out as in a narrower window (D138 item 4): the reading pane has no room, so a
     // row leads to the item's page, with the queue and its pane as the way back.
@@ -673,12 +695,12 @@ test.describe('the assistant’s pane beside every register, Läget and Att gör
     await expect(reading).toBeVisible();
     await expect(page).toHaveURL(/\/todo\?item=[^&]+$/);
     await expect(pane(page)).toHaveCount(0);
-    // With an item picked the corner is not drawn (D138 item 5): the box is on the page already.
+    // With an item picked the door is not drawn (D138 item 5): the box is on the page already.
     await expect(door(page)).toHaveCount(0);
     await expect(ownButton(page)).toHaveCount(0);
     await expect(reading.getByRole('textbox', { name: 'Fråga om ärendet' })).toBeVisible();
     await expectNoAxeViolations(page);
-    // Closed, the queue is as it was before the pane was opened, with the corner's button back.
+    // Closed, the queue is as it was before the pane was opened, with the door back.
     await reading
       .getByRole('button', { name: /^Stäng/ })
       .first()
@@ -693,7 +715,7 @@ test.describe('the assistant’s pane beside every register, Läget and Att gör
     api,
   }) => {
     await open(page, '/todo');
-    const table = page.getByRole('table', { name: 'Behöver dig' });
+    const table = page.getByRole('table', { name: 'Att agera på' });
     await table.getByRole('row').nth(1).getByRole('link').first().click();
     const reading = page.getByRole('complementary', { name: 'Valt ärende' });
     const id = new URL(page.url()).searchParams.get('item')!;
@@ -746,7 +768,7 @@ test.describe('the assistant’s pane beside every register, Läget and Att gör
     api: _,
   }) => {
     await open(page, '/todo');
-    await page.getByRole('table', { name: 'Behöver dig' }).getByRole('row').nth(1).getByRole('link').first().click();
+    await page.getByRole('table', { name: 'Att agera på' }).getByRole('row').nth(1).getByRole('link').first().click();
     const reading = page.getByRole('complementary', { name: 'Valt ärende' });
     const grip = reading.getByRole('separator', { name: 'Ändra samtalets höjd' });
     // The grip comes with the conversation: before anything is asked the part is as low as its box.
@@ -793,7 +815,7 @@ test.describe('the assistant’s pane beside every register, Läget and Att gör
   }) => {
     api.modelChoices = 0;
     await open(page, '/todo');
-    await page.getByRole('table', { name: 'Behöver dig' }).getByRole('row').nth(1).getByRole('link').first().click();
+    await page.getByRole('table', { name: 'Att agera på' }).getByRole('row').nth(1).getByRole('link').first().click();
     const reading = page.getByRole('complementary', { name: 'Valt ärende' });
     await expect(reading.getByRole('heading', { level: 2 }).first()).toBeFocused();
     await expect(reading.getByRole('textbox')).toHaveCount(0);
@@ -816,8 +838,8 @@ test.describe('the assistant’s pane beside every register, Läget and Att gör
 
 /**
  * Stage 3 (D136, D138): a thing's page asks through the frame too. A work item, a work item whose page is the review of
- * its rows (D142), a record, a person, a unit and a plan each say what stands open; the door is the one "Fråga AI" on
- * the title's line, on the review too, which pins its decision at the window's foot; no thing has a "Fråga assistenten"
+ * its rows (D142), a record, a person, a unit and a plan each say what stands open; the door is the one "Fråga om sidan"
+ * on the title's line (D167 item 5), on the review too, which pins its decision at the window's foot; no thing has a "Fråga assistenten"
  * among its actions (D136 item 9, D138 item 1); the pane opens about the thing in its words, with the facts above the
  * read (on the review the item's "Uppgifter" after its step, as where the window is narrow), and the page never scrolls
  * sideways. A question
@@ -871,7 +893,7 @@ const THINGS: Array<{
     path: '/people/johan?from=%2Fstaff',
     about: 'Om Johan Byström',
     box: 'Fråga om Johan Byström',
-    order: ['Anställning', 'Behöver dig'],
+    order: ['Anställning', 'Att agera på'],
     setup: (_, page) => new People().route(page),
   },
   {
@@ -912,14 +934,15 @@ test.describe('the assistant’s pane beside a thing’s page (D141 stage 3, D13
   test.use({ viewport: WIDE });
 
   for (const t of THINGS)
-    test(`${t.name}: one Fråga AI is the only way to ask on the page, the pane says what stands open, the facts stand above the read, and nothing scrolls sideways`, async ({
+    test(`${t.name}: one Fråga om sidan is the only way to ask on the page, the pane says what stands open, the facts stand above the read, and nothing scrolls sideways`, async ({
       page,
       api,
     }) => {
       await t.setup?.(api, page);
       await open(page, t.path);
-      // One door, the corner's or the footer's, and no "Fråga assistenten" among the thing's actions (D136 item 9).
+      // One door, on the title's line, and no "Fråga assistenten" among the thing's actions (D136 item 9).
       await expect(door(page)).toHaveCount(1);
+      await expect(door(page)).toHaveAccessibleName(DOOR);
       await expect(ownButton(page)).toHaveCount(0);
       await door(page).click();
       await expect(page).toHaveURL(/[?&]ask=1(&|$)/);
@@ -1166,7 +1189,7 @@ test.describe('the assistant’s pane beside a thing’s page (D141 stage 3, D13
 test.describe('a thing’s page on a phone (D141 rule 11, D136 item 1)', () => {
   test.use({ viewport: phone });
 
-  test('the corner’s button leads to the conversation with the thing beside its address, and a question there carries the thing', async ({
+  test('the door leads to the conversation with the thing beside its address, and a question there carries the thing', async ({
     page,
     api,
   }) => {
@@ -1196,7 +1219,7 @@ test.describe('a thing’s page on a phone (D141 rule 11, D136 item 1)', () => {
     });
   });
 
-  test('on a person’s page the corner’s button leads to the conversation about them, which carries the person', async ({
+  test('on a person’s page the door leads to the conversation about them, which carries the person', async ({
     page,
     api,
   }) => {
@@ -1212,7 +1235,7 @@ test.describe('a thing’s page on a phone (D141 rule 11, D136 item 1)', () => {
   });
 
   for (const viewport of [phone, narrow])
-    test(`the review on a phone has Fråga AI on its title’s line and not in the pinned footer, whose buttons keep their order; nothing scrolls sideways at ${viewport.width} px and it leads to the conversation`, async ({
+    test(`the review on a phone has Fråga om sidan on its title’s line and not in the pinned footer, whose buttons keep their order; nothing scrolls sideways at ${viewport.width} px and it leads to the conversation`, async ({
       page,
       api,
     }) => {
@@ -1222,7 +1245,7 @@ test.describe('a thing’s page on a phone (D141 rule 11, D136 item 1)', () => {
       await expect(page.getByRole('heading', { level: 1, name: REVIEWED })).toBeVisible();
       const footer = decision(page);
       await expect(door(page)).toHaveCount(1);
-      await expect(footer.getByRole('button', { name: 'Fråga AI', exact: true })).toHaveCount(0);
+      await expect(footer.getByRole('button', { name: DOOR, exact: true })).toHaveCount(0);
       await expect(ownButton(page)).toHaveCount(0);
       // The footer holds the page's own controls alone, in the order they had; the door stands above, by the title.
       const names = await footer.getByRole('button').evaluateAll(all => all.map(b => b.textContent?.trim() ?? ''));
@@ -1242,13 +1265,13 @@ test.describe('a thing’s page on a phone (D141 rule 11, D136 item 1)', () => {
 
 /**
  * A page that pins its controls at the window's foot (the review's decision) has the same one door as every page:
- * "Fråga AI" at the end of the title's line (the product owner, 2026-11-20, in place of the footer's door of
- * 2026-11-19). Nothing floats over the footer and nothing of the assistant's stands in it.
+ * "Fråga om sidan" at the end of the title's line (D167 item 5; the product owner, 2026-11-20, in place of the footer's
+ * door of 2026-11-19). Nothing floats over the footer and nothing of the assistant's stands in it.
  */
 test.describe('the review has its door on the title’s line, not in its footer', () => {
   test.use({ viewport: WIDE });
 
-  test('Fråga AI stands on the title’s line and neither in the decision’s footer nor over it; it opens the pane with the focus in its box, and ✕ and Esc give the focus back to it', async ({
+  test('Fråga om sidan stands on the title’s line and neither in the decision’s footer nor over it; it opens the pane with the focus in its box, and ✕ and Esc give the focus back to it', async ({
     page,
     api,
   }) => {
@@ -1259,8 +1282,10 @@ test.describe('the review has its door on the title’s line, not in its footer'
     await expect(inFooter).toBeVisible();
     // The only one, above the page's content: on the line of the title, at its end.
     await expect(door(page)).toHaveCount(1);
-    await expect(footer.getByRole('button', { name: 'Fråga AI', exact: true })).toHaveCount(0);
+    await expect(footer.getByRole('button', { name: DOOR, exact: true })).toHaveCount(0);
+    // Nothing of the assistant's floats over the page either (D167 item 5: the corner's "Fråga AI" went).
     await expect(page.getByRole('link', { name: 'Fråga AI', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Fråga AI', exact: true })).toHaveCount(0);
     const [title, at] = await Promise.all([
       page.getByRole('heading', { level: 1, name: REVIEWED }).boundingBox(),
       inFooter.boundingBox(),
@@ -1269,7 +1294,7 @@ test.describe('the review has its door on the title’s line, not in its footer'
     expect(at!.y).toBeLessThan(title!.y + title!.height);
     expect(at!.y + at!.height).toBeGreaterThan(title!.y);
     const names = await footer.getByRole('button').evaluateAll(all => all.map(b => b.textContent?.trim() ?? ''));
-    expect(names).not.toContain('Fråga AI');
+    expect(names).not.toContain(DOOR);
     expect(names).toContain('Hoppa över');
     expect(names).toContain('Lämna kvar');
     await expectNoAxeViolations(page);
@@ -1292,15 +1317,19 @@ test.describe('the review has its door on the title’s line, not in its footer'
     await expect(inFooter).toBeFocused();
   });
 
-  test('without a model the title’s line starts a new question, and the footer has no door', async ({ page, api }) => {
+  test('without a model neither the title’s line nor the footer has a door, and a question is asked from the band’s field', async ({
+    page,
+    api,
+  }) => {
     api.modelChoices = 0;
     reviewed(api);
     await open(page, REVIEW);
     await expect(decision(page).getByRole('button', { name: 'Lämna kvar' })).toBeVisible();
     await expect(door(page)).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Fråga AI', exact: true })).toHaveAttribute(
-      'href',
-      '/conversations/new',
-    );
+    await expect(page.getByRole('main').getByRole('link', { name: /^Fråga (AI|om sidan)$/ })).toHaveCount(0);
+    // The band's field is there on this page too, and its first row asks what was typed (D167 item 3).
+    const dialog = await openSearch(page);
+    await dialog.getByRole('combobox').fill('Vilken är störst?');
+    await expect(dialog.getByRole('option').first()).toHaveText('Fråga AI: «Vilken är störst?»');
   });
 });

@@ -7,6 +7,7 @@ import {
   desktop,
   expect,
   expectNoAxeViolations,
+  goTo,
   hiddenFocusStops,
   narrow,
   open,
@@ -114,10 +115,7 @@ test.describe('appearance administration', () => {
       await expect(page.getByText(/Senast ändrat av Mikael Lund/)).toBeVisible();
       await expect(page.getByRole('heading', { level: 3, name: 'Ljust läge' })).toHaveCount(0);
       // The saved theme is every page's, and the next visit starts in it.
-      await page
-        .getByRole('navigation', { name: 'Mina sidor', exact: true })
-        .getByRole('link', { name: 'Kalender', exact: true })
-        .click();
+      await goTo(page, 'Kalender');
       await expect(page).toHaveURL('/calendar');
       // The calendar page is a chunk of its own: its `main` is there when the chunk has loaded.
       await expect.poll(() => accent(page)).toContain('#005595');

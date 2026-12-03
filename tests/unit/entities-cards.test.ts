@@ -20,7 +20,7 @@ import { refreshScan } from '../refresh-scan';
 import { hold, unitsHeld } from '../held-units';
 
 /**
- * "Behöver dig" on a person and "Just nu" on the list (D97 items 5 and 6) as the person meets them: a source's scan pushes
+ * "Att agera på" on a person and "Just nu" on the list (D97 items 5 and 6) as the person meets them: a source's scan pushes
  * cards whose rows name people, through the real registry and the stream's own use cases on the memory store, and the
  * entities use cases read them back through the index from entity to cards, wired as composition wires them. A row names
  * a person by the source's key, their user name, and the card keeps the person's id (D122). Whose cards show, which
@@ -230,7 +230,7 @@ function world(scans: Record<string, ThreadDraft[]> = SCANS) {
 }
 
 describe('the cards about a person', () => {
-  test('a card whose row names a person shows under "Behöver dig" on that person and counts under "Just nu" on the list', async () => {
+  test('a card whose row names a person shows under "Att agera på" on that person and counts under "Just nu" on the list', async () => {
     const w = world();
     await w.scan('hillevi');
     const hillevi = w.people.persona('hillevi');

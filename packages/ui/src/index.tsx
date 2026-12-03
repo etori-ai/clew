@@ -99,7 +99,7 @@ export {
 } from '@astryxdesign/core/Chat';
 export { Markdown } from '@astryxdesign/core/Markdown';
 export { Typeahead, TypeaheadItem, createStaticSource } from '@astryxdesign/core/Typeahead';
-export { CommandPalette, CommandPaletteInput } from '@astryxdesign/core/CommandPalette';
+export { CommandPalette, CommandPaletteInput, useCommandPaletteContext } from '@astryxdesign/core/CommandPalette';
 export type { SearchSource, SearchableItem } from '@astryxdesign/core/Typeahead';
 export { Overlay } from '@astryxdesign/core/Overlay';
 export { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
@@ -231,6 +231,7 @@ export { agendaItems, CHOSEN_ID, entryOf, inviteeName, PROPOSAL_MARK } from './a
 export { FigureLine, FigureTile, FigureTileSkeleton } from './components/figure';
 export { BoardCard } from './components/board-card';
 export { KeyFigure } from './components/key-figure';
+export { ToolCard } from './components/tool-card';
 export { StatusRow, type RowStatus } from './components/status-row';
 export { UntrustedMarkdown } from './components/untrusted-markdown';
 export { CARD_GAP, CARD_INSET, FIGURES_IN_A_ROW, FigureRow, SECTION_GAP, registerTable } from './components/measures';

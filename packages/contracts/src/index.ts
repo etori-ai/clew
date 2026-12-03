@@ -2565,7 +2565,7 @@ export const EntityRowsSchema = object({
   note: Type.Optional(Type.String()),
 });
 export type EntityRows = Static<typeof EntityRowsSchema>;
-/** A card of the reader's whose rows name the entity: "Behöver dig" on the opened entity (D97 item 5). */
+/** A card of the reader's whose rows name the entity: "Att agera på" on the opened entity (D97 item 5). */
 export const EntityCardSchema = object({
   threadId: id,
   title: Type.String(),
@@ -4255,7 +4255,7 @@ export const ThreadSchema = object({
   /**
    * The entities a card of Clew's own is about while none of its rows may name them (D97 item 6, D96 item 6): an action
    * point's card is about the employee of the talk. Never drawn on the card and never read by the assistant; it only
-   * places the card under "Behöver dig" on that entity for its owner.
+   * places the card under "Att agera på" on that entity for its owner.
    */
   subjects: Type.Optional(Type.Array(SubjectSchema, { maxItems: 20 })),
   actions: Type.Array(CardActionSchema),
@@ -5409,7 +5409,7 @@ export interface ProviderTestReport {
   health: ProviderHealth;
 }
 
-/** A figure's tone (D54): the connector sends it, Clew says it in its own words (Lugnt, Bevaka, Behöver dig) or not at all. */
+/** A figure's tone (D54): the connector sends it, Clew says it in its own words (Lugnt, Bevaka, Att agera på) or not at all. */
 export const FigureToneSchema = Type.Union([
   Type.Literal('ok'),
   Type.Literal('warn'),
