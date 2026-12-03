@@ -156,6 +156,7 @@ import { deskRequestOutput, deskRequestSpec, requestsOutput, requestsSpec } from
 import { BoardingMock, boardingOff, equipmentAnswer, orderReceipt } from './boarding';
 import { EntrancesAdminMock } from './entrances-admin';
 import type { EntranceMock } from './entrances';
+import type { ToolMock } from './source-tools';
 import { manifestReference } from '../../packages/connectors/src/reference';
 import { previewManifest } from '../../packages/connectors/src/preview';
 import { parseManifest } from '../../packages/connectors/src/remote';
@@ -648,6 +649,8 @@ export class MockApi {
   entrancesAdmin = new EntrancesAdminMock({ empty: true });
   /** Audience entrances (D165) and the actions that stand by themselves (`entrances.ts`). Null: a spec has none. */
   entrances: EntranceMock | null = null;
+  /** Tools of connected systems (D166, `source-tools.ts`). Null: a spec has none, and any read of one fails it. */
+  tools: ToolMock | null = null;
   /** Utvecklingssamtal (D96). False: the person has no talks system, so both reads are refused as the registry refuses them. */
   talksOffered = true;
   /** False: another system answers the profile; the reads are read-only (no `id`, a `link` on every row) and the writes refused. */
@@ -2166,6 +2169,11 @@ export class MockApi {
       const answered = await this.entrances.handle(route, path, this);
       if (answered !== null) return answered;
     } else if (path === '/entrances' && !post) return json({ entrances: [] });
+    // Tools of connected systems (D166, `source-tools.ts`), when a spec gives the person some.
+    if (this.tools) {
+      const answered = await this.tools.handle(route, path);
+      if (answered !== null) return answered;
+    }
     // Introduktion och avslut (D124): the module's own routes, refused while it is off; the layers are an
     // administrator's with `admin.boarding` alone.
     if (path.startsWith('/boarding/')) {

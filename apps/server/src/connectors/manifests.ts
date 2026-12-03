@@ -141,9 +141,9 @@ export function manifestDiff(approved: ConnectorManifest | undefined, offered: C
  * What of a connector the offered manifest takes away that an audience entrance may point at (D165; the system design
  * for entrances, section 4), as the warning beside the offered change names it: a view that goes or would no longer
  * open without input, an action that goes or would no longer stand by itself, an area's figure whose area goes or that
- * is no longer declared, and the connector's assistants when its assistants' list goes. Only what qualifies under the
- * approved manifest: a thing that could not be placed before breaks nothing now. Scope and roles are not losses: a
- * narrower one still resolves for whoever it reaches.
+ * is no longer declared, the connector's assistants when its assistants' list goes, and its tools when its tools
+ * profile goes, or when it keeps them and stops serving documents (D166). Only what qualifies under the approved manifest: a thing that could not be placed before breaks
+ * nothing now. Scope and roles are not losses: a narrower one still resolves for whoever it reaches.
  */
 export function manifestLosses(approved: ConnectorManifest | undefined, offered: ConnectorManifest): ManifestLoss[] {
   if (!approved) return [];
@@ -164,6 +164,12 @@ export function manifestLosses(approved: ConnectorManifest | undefined, offered:
   }
   const lists = (m: ConnectorManifest) => !!m.assistants && m.capabilities.some(c => c.name === m.assistants!.list);
   if (lists(approved) && !lists(offered)) losses.push({ kind: 'assistant', reason: 'removed' });
+  const hasTools = (m: ConnectorManifest) => !!m.tools && m.capabilities.some(c => c.name === m.tools!.list);
+  if (hasTools(approved) && !hasTools(offered)) losses.push({ kind: 'tool', reason: 'removed' });
+  // A manifest cannot say which of its tools answer a document (they are listed per person, D166 item 2): once it no
+  // longer serves documents, every placed tool of it may stop working, and each is said so.
+  else if (hasTools(approved) && approved.documents && !offered.documents)
+    losses.push({ kind: 'tool', reason: 'no-documents' });
   return losses;
 }
 

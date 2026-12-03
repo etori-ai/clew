@@ -92,19 +92,32 @@ step where a person chooses the assistant a file goes to, and the pane where not
 
 It begins when Eneo has what D164 lists, which is work in Eneo's repository:
 
-| In Eneo | State on 2026-12-02 |
+| In Eneo | State on 2026-12-03, as the session building Eneo's side reports it; not read in Eneo's code from here |
 |---|---|
-| Flows on `develop` | On `feat/flows-core-integration`; the product owner says they land very shortly |
-| Eneo served as a connector, the draft [eneo-ai/eneo#1438](https://github.com/eneo-ai/eneo/pull/1438), finished | 37 commits behind `develop`, in conflict, names protocol 3 where it is 1, assistants only |
-| The tools profile on the connector routes, a file in and a document out through the connector | New |
-| A run that is not kept (D164 item 9) | New, and not designed: who allows it, what Eneo's audit holds, what becomes of the files |
+| Flows on `develop` | Still on `feat/flows-core-integration`; `develop` has no Flows package |
+| Eneo served as a connector | The draft [eneo-ai/eneo#1438](https://github.com/eneo-ai/eneo/pull/1438) is to be closed and its code carried to a branch off the Flows branch (`feat/connector-on-flows`, not pushed). It names protocol 1, verifies the assertion's path and operation, accepts each assertion once, and has no hand-back. Clew's conformance check and Eneo's full backend suite are not run. Assistants only |
+| The tools profile on the connector routes, a file in and a document out through the connector | Not built; Eneo builds it to D166 |
+| A run that is not kept (D164 item 9) | Proposed: an ordinary run, erased when its result has been read and at the latest 15 minutes after it ended. Set by the Flow's author on the Flow, never by the caller. Eneo's audit keeps who, which Flow, when and the outcome, without content |
 
-And in Clew, in this order: a numbered decision for the tools profile of the connector protocol, written together
-with whoever builds Eneo's side; the profile in `packages/connectors/src/protocol.ts` (an ask that is a number,
-several choices, a list or a file; bytes sent to a connector; a run that is started and then asked about); the page
-that draws a tool from its declaration; then Mina verktyg and the conversation.
+Eneo's proposal for the profile was handed over on 2026-12-03, and the product owner answered the same day that a
+run erased after its result is read keeps D164 item 9. The profile is drafted from both as
+[D166](../decisions/D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md),
+which Eneo's builder accepted as drafted and the product owner took as provisional the same day.
+
+And in Clew, in this order: the profile of D166 in
+`packages/connectors/src/protocol.ts` (a form's fields, a file's bytes sent to a connector, a run that is started and
+then asked about); the page that draws a tool from its declaration; then Mina verktyg and the conversation.
 
 The mailing is the first tool, since it has no model in it.
+
+Built in Clew against the communication fixture, and seen once against a local Eneo on 2026-12-03 (a Flow placed on
+the managers' entrance, run by a manager, its PDF read in the page): the profile in
+the protocol and the registry, and the server's part
+([status](../reference/status/entrances.md#tools-on-the-server)): Clew's routes under `/api/tools` (what the person
+may run, a tool's form, a start by the person's press with its audit row and nothing else of the run kept, a run's
+state, its result, its documents and its release), and a tool as an entrance's item, offered to an editor from the
+sources' listing and drawn for a reader the source lets run it. Not built: a file handed in, Mina verktyg and tools
+beside a conversation.
 
 ## What no step builds
 
@@ -124,6 +137,5 @@ settles it.
 |---|---|---|
 | Where a file or a picture on a guidance page is kept | The product owner | Step 2 |
 | May a published page's text be given to Clew's own assistant, which answers beside the page? | The product owner | The assistant on a guidance page |
-| Who continues the draft in Eneo, and who designs the tools profile with them | The product owner | Step 3 |
-| How a run that is not kept is built in Eneo | Eneo's maintainers | A tool whose page says nothing is saved |
+| Are two views enough for a tool whose answer is findings beside a document (D166) | The product owner | The second tool |
 | No manual pass with a screen reader has been made | Whoever builds each step | Acceptance of each step |

@@ -383,6 +383,22 @@ test.describe('Administration › Ingångar', () => {
     await expect(section(page, 'Din enhet').getByRole('button', { name: 'Lägg till' })).toBeFocused();
   });
 
+  test('an item that does not resolve for the editor is drawn by its title where they may know its system', async ({
+    page,
+    api,
+  }) => {
+    const mock = administrator(api);
+    mock.knownLost = true;
+    await open(page, CONTENT);
+    const unit = section(page, 'Din enhet');
+    const lost = unit.getByRole('listitem').filter({ hasText: 'Lönerevision' });
+    await expect(lost.getByRole('link', { name: 'Lönerevision' })).toBeVisible();
+    await expect(lost.getByText('Verktyg · Personalsystemet')).toBeVisible();
+    await expect(lost.getByText('Visas inte för dig')).toBeVisible();
+    await expect(unit.getByText('hr.salaryReview')).toHaveCount(0);
+    await expectNoAxeViolations(page);
+  });
+
   test("an item's dialog: the line under its name, and one that no longer resolves says so", async ({ page, api }) => {
     const mock = administrator(api);
     await open(page, CONTENT);
@@ -503,6 +519,52 @@ test.describe('Administration › Ingångar', () => {
     ]);
     await expect(page.getByText('Ingången har ändrats sedan du öppnade den.', { exact: false })).toHaveCount(0);
     expect(mock.draft(MANAGERS).views[0]!.sections[2]!.items.map(i => i.kind)).toEqual(['figure']);
+  });
+
+  test('a tool of a connected system is offered as a tool whose readers its source decides, and placed it is checked as one', async ({
+    page,
+    api,
+  }) => {
+    const mock = administrator(api);
+    mock.offers.push({
+      kind: 'tool',
+      ref: 'tool:communication:mailing',
+      id: 'communication:mailing',
+      tool: 'mailing',
+      connector: 'communication',
+      name: 'Utskick',
+      description: 'Ett brev till hushållen i de områden du väljer.',
+      source: 'Kommunikation',
+      model: false,
+      kept: false,
+      personal: false,
+      offered: 'source-decides',
+    });
+    await open(page, `${OFFERS}&kind=tool`);
+    const offers = page.getByRole('table', { name: 'Att lägga till' });
+    const row = offers.getByRole('row', { name: /^Utskick/ });
+    await expect(row).toContainText('Verktyg');
+    await expect(row).toContainText('Avgörs i Kommunikation');
+    await expectNoAxeViolations(page);
+    const add = page.getByRole('button', { name: 'Lägg till Utskick', exact: true });
+    await add.focus();
+    await page.keyboard.press('Enter');
+    await expect(row).toContainText('Tillagd');
+    // The item is the tool by its connector and key, its line the source's description, until the editor changes it.
+    await expect
+      .poll(() => mock.draft(MANAGERS).views[0]!.sections[2]!.items)
+      .toEqual([
+        {
+          kind: 'tool',
+          key: expect.stringMatching(/^item-[a-z0-9]{6}$/),
+          id: 'communication:mailing',
+          line: 'Ett brev till hushållen i de områden du väljer.',
+        },
+      ]);
+    await page.getByRole('link', { name: 'Klar' }).click();
+    const placed = section(page, 'Ny som chef');
+    await expect(placed.getByRole('link', { name: 'Utskick' })).toBeVisible();
+    await expect(placed.getByText('Verktyg · Kommunikation')).toBeVisible();
   });
 
   test('"Tillagd" is about the section added to: the same thing may stand in another; a refused add gives the focus back', async ({

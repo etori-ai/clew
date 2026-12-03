@@ -44,6 +44,14 @@ export const keys = {
   records: {
     actions: (read: string, input: string) => ['records', read, input, 'actions'] as const,
   },
+  /**
+   * A tool's page (D166): its declaration and a document of a run's result. Under `tool`, which a change notice never
+   * reads again (`thread-cache.ts`): the page holds what the person filled in against the form it drew.
+   */
+  tools: {
+    page: (connector: string, tool: string) => ['tool', 'page', connector, tool] as const,
+    document: (request: unknown) => ['tool', 'document', request] as const,
+  },
   /** The actions that stand by themselves, about nobody, which the reader may start (`GET /api/actions`). */
   standaloneActions: ['actions', 'standalone'] as const,
   /**
@@ -56,6 +64,7 @@ export const keys = {
     one: (slug: string) => ['entrances', 'one', slug] as const,
     figure: (slug: string, key: string) => ['entrances', 'one', slug, 'figure', key] as const,
     assistants: (slug: string) => ['entrances', 'one', slug, 'assistants'] as const,
+    tools: (slug: string) => ['entrances', 'one', slug, 'tools'] as const,
     page: (slug: string, page: string) => ['entrances', 'one', slug, 'pages', page] as const,
   },
   /**

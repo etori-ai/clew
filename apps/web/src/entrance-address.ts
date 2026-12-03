@@ -5,10 +5,12 @@ import type {
   EntranceReadAssistant,
   EntranceReadItem,
   EntranceReading,
+  EntranceReadTool,
   EntranceReadView,
 } from '@clew/contracts/entrances';
 import { insideClew, wayBack } from './person-address';
 import { declaredPage, offersView, viewPageHref } from './view-address';
+import { toolPagePath } from './tool-run';
 import { DOT } from './dot';
 
 /**
@@ -194,8 +196,16 @@ export function entranceOrigin(
   return name && from ? { label: name, href: from } : null;
 }
 
-/** One card of a section: an item resolved for the reader, or an assistant the reader may ask, which arrives later. */
-export type EntranceCard = EntranceReadItem | EntranceReadAssistant;
+/**
+ * One card of a section: an item resolved for the reader, or what arrives later because its source is asked for the
+ * reader: an assistant they may ask, a tool they may run (D166 item 2).
+ */
+export type EntranceCard = EntranceReadItem | EntranceReadAssistant | EntranceReadTool;
+/** What arrives after the entrance's first answer, each with the view, the section and the place it is drawn at. */
+export type EntranceArrived = EntranceReadAssistant | EntranceReadTool;
+/** A tool's page (D166), as its card leads to it: the connector and the tool's key, which the tool's read gives. */
+export const entranceToolPath = (tool: Pick<EntranceReadTool, 'connector' | 'tool'>) =>
+  toolPagePath(tool.connector, tool.tool);
 export interface EntranceSectionShown {
   key: string;
   heading: string;
@@ -205,17 +215,17 @@ export interface EntranceSectionShown {
 
 /**
  * A view's sections as the page draws them (the system design, section 6): each section's items in their stored order,
- * the assistants the reader may ask put in at theirs once that answer is here, and an item the page has found resolves
- * to nothing (`gone`: a figure whose system answered none) left out. A section with nothing to draw is not drawn: one
- * that holds only an assistant appears once the assistant does.
+ * the assistants the reader may ask and the tools they may run put in at theirs once those answers are here, and an
+ * item the page has found resolves to nothing (`gone`: a figure whose system answered none) left out. A section with
+ * nothing to draw is not drawn: one that holds only an assistant or a tool appears once it does.
  */
 export function sectionsOf(
   view: EntranceReadView,
-  assistants: readonly EntranceReadAssistant[] | undefined,
+  later: readonly EntranceArrived[] | undefined,
   gone: (item: EntranceCard) => boolean = () => false,
 ): EntranceSectionShown[] {
   return view.sections.flatMap(section => {
-    const arrived = (assistants ?? []).filter(a => a.view === view.key && a.section === section.key);
+    const arrived = (later ?? []).filter(a => a.view === view.key && a.section === section.key);
     const items = [...section.items, ...arrived].filter(item => !gone(item)).sort((a, b) => a.order - b.order);
     return items.length
       ? [{ key: section.key, heading: section.heading, ...(section.line ? { line: section.line } : {}), items }]
@@ -267,6 +277,7 @@ export function kindLine(item: EntranceCard, here?: { origin: string; site: stri
   switch (item.kind) {
     case 'view':
     case 'action':
+    case 'tool':
       return `Verktyg${DOT}${item.source}`;
     case 'assistant':
       return `Assistent${DOT}${item.source}`;
@@ -351,17 +362,17 @@ export function keptFigureStates(
  */
 export function drawnSections(
   view: EntranceReadView,
-  assistants: readonly EntranceReadAssistant[] | undefined,
+  later: readonly EntranceArrived[] | undefined,
   states: ReadonlyMap<string, FigureState>,
 ): { sections: EntranceSectionShown[]; waiting: ReadonlySet<string> } {
   const waiting = new Set<string>();
-  for (const section of sectionsOf(view, assistants))
+  for (const section of sectionsOf(view, later))
     for (const run of runsOf(section.items))
       if (run.figures && run.items.some(item => !states.has(item.key)))
         for (const item of run.items) waiting.add(item.key);
   const sections = sectionsOf(
     view,
-    assistants,
+    later,
     item => item.kind === 'figure' && !waiting.has(item.key) && states.get(item.key)?.kind === 'gone',
   );
   return { sections, waiting };

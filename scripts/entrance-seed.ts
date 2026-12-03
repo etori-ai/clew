@@ -2,12 +2,13 @@
  * Seed the development stack's audience entrance for managers (D165; boards 18 and 19 of the canvas "Clew · audience
  * entrances and their tools"): "Chef", read by managers, kept by HR-avdelningen, with a view that opens first for
  * managers and one for everyone, made only of what the fixture connectors declare (the figures of the statistics, time
- * reporting and deviations, views of the HR, finance, time, communication and statistics fixtures, and the standalone
- * action `incidents.report`) and two links to the intranet stand-in's places (`connectors/intranet/menu.json`), and
- * one guidance page (build plan, step 2), "Rehabilitering steg för steg", placed in "Ny som chef": written in Clew of
- * the kinds of block that are usable, with cards to the entrance's own tools and the reader's manager as its contact
- * person. What the board draws that no fixture declares (tools and a Flow of Eneo's, its assistant, files) is left
- * out: nothing points nowhere.
+ * reporting and deviations, views of the HR, finance, time, communication and statistics fixtures, the standalone
+ * action `incidents.report`, and the communication fixture's two tools, "Utskick" and "Sammanfatta en text", under
+ * "Verktyg" (build plan, step 3; D166)) and two links to the intranet stand-in's places
+ * (`connectors/intranet/menu.json`), and one guidance page (build plan, step 2), "Rehabilitering steg för steg", placed
+ * in "Ny som chef": written in Clew of the kinds of block that are usable, with cards to the entrance's own tools and
+ * the reader's manager as its contact person. What the board draws that no fixture declares (a Flow of Eneo's, its
+ * assistant, files) is left out: nothing points nowhere.
  *
  * Through the entrances' own use cases, so every step writes its audit row: the operator (`operator:cli`, holding
  * `admin.entrances`) makes the entrance and sets its editors; then one of its editors, the first manager among them by
@@ -16,7 +17,7 @@
  * registered, say, is left out and said. Idempotent: an entrance at the address that an editor has changed or published
  * is kept as it is; one only made, by an earlier run that stopped, is finished. `--replace` removes the entrance at the
  * address first, through the use case and with its audit row, and seeds it anew: how an entrance seeded before the
- * guidance page existed gets it.
+ * guidance page or the tools existed gets them.
  *
  * Runs inside the app container with the server's local settings (DATABASE_URL, MASTER_KEY, PUBLIC_URL), after the
  * provisioner has pushed the directory and `bun run dev:connectors` has registered the fixtures; that command runs it
@@ -73,6 +74,8 @@ const action = (key: string, capability: string, line: string): EntranceItem => 
   capability,
   line,
 });
+/** A tool of a connected system (D166), `<connector>:<ref>`. */
+const tool = (key: string, id: string, line: string): EntranceItem => ({ kind: 'tool', key, id, line });
 /** A place of the intranet stand-in by its id in the fixture's menu, on Clew's own address; none without one. */
 function intranetLink(key: string, place: string, line: string): EntranceItem[] {
   const origin = process.env.PUBLIC_URL?.replace(/\/+$/, '');
@@ -351,6 +354,8 @@ export function managersEntrance(): EntranceDocument {
               view('fakturor', 'finance.invoices', 'Fakturor som väntar på din attest.'),
               view('franvaro', 'hr.absenceOverview', 'Vem som är frånvarande och hur länge.'),
               view('pass', 'timesheet.today', 'Dagens pass på din enhet.'),
+              tool('utskick', 'communication:mailing', 'Ett brev till hushållen i områdena du väljer, som en PDF.'),
+              tool('sammanfatta', 'communication:summary', 'En kort sammanfattning i punktform av en text.'),
             ],
           },
           {

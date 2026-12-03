@@ -78,9 +78,10 @@ const FACTS_WIDTH = 340;
  * own holds the end slot (Att göra's item). `none` is a page with no subject and why: Administration, where nothing is a
  * read the assistant may make; the assistant's own pages, Hem, Ny fråga and a conversation; a frame that is no page of
  * the person's work, the first load's or a missing calendar's. On those the corner's "Fråga AI" starts a new question
- * (`CornerDoor`).
+ * (`CornerDoor`). A tool's page (`tool`, D166 item 6) has none either: what is filled in on it and its result are never
+ * the assistant's to read.
  */
-export type PageAsk = AskAbout | { none: 'administration' | 'assistant' | 'no-page' };
+export type PageAsk = AskAbout | { none: 'administration' | 'assistant' | 'no-page' | 'tool' };
 /** A page with the assistant's pane (D141 rules 2 to 4, D138 items 3 and 4). */
 export interface AskAbout {
   subject: PageSubject | null;

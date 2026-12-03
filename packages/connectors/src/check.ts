@@ -12,8 +12,22 @@ import type {
 } from '@clew/contracts';
 import { aboutEntity, aboutRecord } from '@clew/contracts';
 import {
+  TOOL_POLL_MS,
+  isToolDocuments,
+  type SourceTool,
+  type ToolDeclaration,
+  type ToolField,
+  type ToolProgress,
+  type ToolResult,
+  type ToolValue,
+  type ToolValues,
+} from '@clew/contracts/tools';
+import {
   CapabilityError,
   InstallationReadError,
+  ToolAnswerRefusedError,
+  ToolChangedError,
+  ToolRunError,
   installationReadText,
   type SourceErrorCode,
   Registry,
@@ -22,6 +36,7 @@ import {
   namedInputs,
   openGovernance,
   type Actor,
+  type Clew,
   type NamedInputs,
   type RelationResolver,
 } from './index';
@@ -71,6 +86,11 @@ export interface CheckOptions {
    * registry as given: the CLI passes the person's whole context, as the refresh and a connector's callback do.
    */
   about?: { keys?: string[]; as?: Actor; relations?: RelationResolver };
+  /**
+   * How the check waits for its own run of a tool to end (D166 item 12): how often it asks for the state and for how
+   * long at most. `TOOL_POLL_MS` and `TOOL_CHECK_WAIT_MS` unless a test says otherwise.
+   */
+  toolWait?: { pollMs?: number; limitMs?: number };
 }
 /** How long a read about an entity may take before Clew shows its section as not answering (D97 item 7, D75). */
 export const ABOUT_BUDGET_MS = 1500;
@@ -145,6 +165,41 @@ export const asInProduction = (actor: Actor): AuthenticatedContext => ({
   expiresAt: '2099-01-01T00:00:00.000Z',
   authorize: async () => ({ version: 'check' }),
 });
+/** The most listed tools the check reads the declaration of (D166 item 12): enough to find one out of bounds. */
+export const TOOLS_DESCRIBED_MAX = 20;
+/** How long the check waits for its own run of a tool to end, asking for its state as Clew does. */
+export const TOOL_CHECK_WAIT_MS = 30_000;
+/** A version no source publishes: a start with it must be refused `invalid`, and nothing run (D166 item 7). */
+export const STALE_TOOL_VERSION = 'clew-check-stale-version';
+/**
+ * What the check answers a tool's required field with, to start one run of it (D166 item 12): a line, a date, the
+ * smallest number the field takes, the first option. Optional fields are left out. A source that refuses these is
+ * not failed for it; the runs are then not checked.
+ */
+function sampleValue(field: ToolField): ToolValue {
+  switch (field.kind) {
+    case 'text':
+      return 'Kontroll';
+    case 'long-text':
+      return 'Kontroll från Clew.';
+    case 'date':
+      return new Date().toISOString().slice(0, 10);
+    case 'number': {
+      const { minimum, maximum, integer } = field;
+      if (minimum !== undefined) return integer ? Math.ceil(minimum) : minimum;
+      if (maximum !== undefined && maximum < 0) return integer ? Math.floor(maximum) : maximum;
+      return 0;
+    }
+    case 'choice':
+      return field.options[0]!.value;
+    case 'choices':
+      return [field.options[0]!.value];
+    case 'list':
+      return ['Kontroll'];
+  }
+}
+const sampleValues = (declaration: ToolDeclaration): ToolValues =>
+  Object.fromEntries(declaration.fields.filter(f => f.required).map(f => [f.name, sampleValue(f)]));
 const UNAVAILABLE = /svarar inte just nu/;
 const ROLE: Record<Role, string> = { manager: 'chef', employee: 'medarbetare' };
 const VIEW: Record<NonNullable<ConnectorManifest['capabilities'][number]['view']>['kind'], string> = {
@@ -295,10 +350,18 @@ export async function checkConnector(options: CheckOptions): Promise<
   });
   /** While the header is asked below, why it failed for that role: the header reports it, not as a refused draft. */
   let header: { problem?: string } | undefined;
+  /** How many answers of the tools profile the registry refused (D166), each reported as a failure with its reason. */
+  let toolsRefused = 0;
   const registry = new Registry({
     onRefused: (_id, topic, problem) => {
       if (header && topic === 'header') {
         header.problem = problem;
+        return;
+      }
+      // The tools profile's own rows say what failed (D166 item 12); this is why, for the builder.
+      if (topic === 'tools') {
+        toolsRefused++;
+        fail(`tools: ${problem}`);
         return;
       }
       if (topic.startsWith('figure:')) {
@@ -604,7 +667,458 @@ export async function checkConnector(options: CheckOptions): Promise<
     }
     offeredToModel(c, head, "an action on a record's page", row);
   };
+  /**
+   * The tools profile (D166 item 12), as Clew uses it, through the registry's tools entry points: the listing for each
+   * of the check's people in the profile's shape; the declaration of each tool listed, at most `TOOLS_DESCRIBED_MAX`,
+   * inside the profile's bounds; and one run of one tool that takes no file, its required fields answered with the
+   * check's samples. The tool is one that is not kept when one is listed, else one that is kept, either way preferring
+   * one without a model. A start repeated with the same operation id gives the same run, and the same id from the
+   * check's other person or with other values is refused and never answers the run; a start with a version that is not
+   * the published one is refused `invalid` and runs nothing; the run answers `not-found` to the other person, its
+   * state, its result and its document alike, and their release erases nothing; and once it is `done` (asked for
+   * within a bounded time; a run that does not end in it is a note, not a failure) its result is in the profile's
+   * shape and its document is served to its starter. A run that is not kept answers `not-found` once released: its
+   * state, its result and its document. A kept run is released too, and the release must be answered 2xx, but it stays
+   * in the source by design, so that case is skipped and the output says the run is left there. Every other run the
+   * check learnt of is released, one whose answer Clew withheld included. What the answers hold stays out of the
+   * administrator's rows (D23, D44).
+   */
+  async function probeTools(tools: NonNullable<ConnectorManifest['tools']>) {
+    const label = 'Verktyg';
+    const profile = remote.tools!;
+    // A call straight to the service, as `unvouched` makes one: what the source itself answers, past the registry.
+    const direct: Clew = {
+      chain: [],
+      call: async () => {
+        throw new CapabilityError(UNKNOWN);
+      },
+    };
+    const holds = (actor: Actor) => registry.toolSources(actor).some(s => s.connector === manifest.id);
+    const listed = new Map<Actor, SourceTool[]>();
+    for (const actor of people) {
+      if (!holds(actor)) continue;
+      const before = toolsRefused;
+      try {
+        const tools = await registry.toolListing(actor, manifest.id);
+        listed.set(actor, tools);
+        ok(`tools: the listing as ${actor.role} is a SourceToolsOutput with ${tools.length} tools`);
+      } catch (error) {
+        if (toolsRefused > before)
+          item('fail', 'surfaces', label, `Listan över verktyg för ${ROLE[actor.role]} har inte protokollets form.`);
+        else
+          warn(`tools: the listing as ${actor.role} did not answer (${(error as Error).message}); not checked further`);
+      }
+    }
+    if (listed.size)
+      item(
+        'ok',
+        'surfaces',
+        label,
+        `Listar ${[...listed].map(([a, t]) => `${count(t.length, 'verktyg', 'verktyg')} för ${ROLE[a.role]}`).join(' och ')}.`,
+      );
+    // Each tool once, described as the first of the check's people who has it listed.
+    const tried = new Map<string, Actor>();
+    for (const [actor, listing] of listed) for (const t of listing) if (!tried.has(t.ref)) tried.set(t.ref, actor);
+    if (!tried.size) {
+      warn("tools: no tool is listed for the check's people, so no declaration or run is checked");
+      item(
+        'warn',
+        'surfaces',
+        label,
+        'Inga verktyg listas för kontrollens personer, så beskrivningar och körningar är inte prövade.',
+      );
+      return;
+    }
+    if (tried.size > TOOLS_DESCRIBED_MAX)
+      warn(`tools: ${tried.size} tools listed; the declarations of the first ${TOOLS_DESCRIBED_MAX} are read`);
+    const accepted: Array<{ declaration: ToolDeclaration; actor: Actor }> = [];
+    let refused = 0;
+    for (const [ref, actor] of [...tried].slice(0, TOOLS_DESCRIBED_MAX)) {
+      const before = toolsRefused;
+      try {
+        const declaration = await registry.toolDeclaration(actor, manifest.id, ref);
+        accepted.push({ declaration, actor });
+        ok(
+          `tools: the declaration of ${ref} (version ${declaration.version}) is inside the bounds: ${declaration.fields.length} fields, ${declaration.files.length} file slots, answers ${declaration.answer.kind}`,
+        );
+      } catch (error) {
+        refused++;
+        // A declaration the registry refused was reported with its reason; anything else is said here.
+        if (toolsRefused === before) fail(`tools: describing ${ref} as ${actor.role}: ${(error as Error).message}`);
+      }
+    }
+    const described = accepted.length + refused;
+    item(
+      refused ? 'fail' : 'ok',
+      'surfaces',
+      label,
+      refused
+        ? `${refused} av ${count(described, 'beskrivning', 'beskrivningar')} av verktyg godtas inte av Clew.`
+        : `${count(described, 'beskrivning', 'beskrivningar')} av verktyg lästa, alla inom protokollets gränser.`,
+    );
+    // One tool that takes no file: one that is not kept when there is one, so nothing stays behind, else one that is
+    // kept; either way one without a model first.
+    const runnable = accepted
+      .filter(({ declaration: d }) => !d.files.some(s => s.required))
+      .sort(
+        (a, b) =>
+          Number(a.declaration.kept) - Number(b.declaration.kept) ||
+          Number(a.declaration.model) - Number(b.declaration.model),
+      )[0];
+    if (!runnable) {
+      warn('tools: no tool the check can run (one that takes no file); starts, states and releases are not checked');
+      item(
+        'warn',
+        'surfaces',
+        label,
+        'Inget verktyg kan köras av kontrollen utan att en fil skickas, så körningarna är inte prövade.',
+      );
+      return;
+    }
+    const { declaration, actor: runner } = runnable;
+    const other = people.find(p => p !== runner)!;
+    const ref = declaration.ref;
+    const kept = declaration.kept;
+    const values = sampleValues(declaration);
+    const runRow = newRow();
+    /** Every run the check learnt of and has not released, with who started it: released at the end as them. */
+    const started = new Map<string, Actor>();
+    const learnt = (error: unknown) => {
+      if (error instanceof ToolAnswerRefusedError && error.run) started.set(error.run, runner);
+    };
+    const operationId = 'clew-check-' + crypto.randomUUID();
+    ok(
+      `tools: the check runs ${ref}, a tool that ${kept ? 'is kept (no tool that is not kept and takes no file is listed)' : 'is not kept'}, takes no file and ${declaration.model ? 'has' : 'has no'} model step`,
+    );
+    if (kept)
+      runRow.note(
+        'warn',
+        'Kontrollen prövar ett verktyg som sparar sina körningar, eftersom inget verktyg som inte sparar dem listas.',
+      );
+    /** Whether a probe was answered `not-found`; else what it was answered. */
+    const notFound = async (what: string, probe: () => Promise<unknown>) => {
+      try {
+        await probe();
+        return `${what} was answered`;
+      } catch (error) {
+        return error instanceof CapabilityError && error.code === 'not-found'
+          ? undefined
+          : `${what} was answered ${error instanceof CapabilityError ? error.code : (error as Error).message}`;
+      }
+    };
+    /** Whether a probe served no bytes: a document must not reach anyone but its starter, nor outlive its release. */
+    const noBytes = async (what: string, probe: () => Promise<unknown>) => {
+      try {
+        await probe();
+        return `${what} was served`;
+      } catch {
+        return undefined;
+      }
+    };
+    const readResult = remote.capabilities.find(c => c.name === tools.result)!;
+    try {
+      let first;
+      try {
+        first = await registry.startTool(runner, manifest.id, { declaration, values, operationId });
+      } catch (error) {
+        learnt(error);
+        if (error instanceof ToolRunError && error.code === 'invalid') {
+          warn(`tools: ${ref} refused the check's sample values (${error.message}); its runs are not checked`);
+          item(
+            'warn',
+            'surfaces',
+            label,
+            'Verktyget som kontrollen prövar godtog inte kontrollens svar, så körningarna är inte prövade.',
+          );
+        } else {
+          fail(`tools: starting ${ref} as ${runner.role}: ${(error as Error).message}`);
+          item('fail', 'surfaces', label, 'Kontrollen kunde inte starta en körning.');
+        }
+        return;
+      }
+      started.set(first.run, runner);
+      ok(`tools: ${ref} started as ${runner.role}: ${first.state}`);
+      try {
+        const again = await registry.startTool(runner, manifest.id, { declaration, values, operationId });
+        if (again.run === first.run) {
+          ok('tools: a start repeated with the same operation id gave the same run');
+          runRow.note('ok', 'En start som upprepas med samma id ger samma körning.');
+        } else {
+          started.set(again.run, runner);
+          fail('tools: a start repeated with the same operation id gave another run');
+          runRow.note('fail', 'En start som upprepas med samma id gav en ny körning.');
+        }
+      } catch (error) {
+        learnt(error);
+        fail(`tools: a start repeated with the same operation id: ${(error as Error).message}`);
+        runRow.note('fail', 'En start som upprepas med samma id gav fel.');
+      }
+      // The same id from someone else, or with other values, is refused and never answers the run (D166 item 7).
+      const repeats: Array<[string, Actor, () => Promise<{ run: string }>]> = [
+        [
+          "from the check's other person",
+          other,
+          () => profile.start(other, { tool: ref, version: declaration.version, values }, operationId, direct),
+        ],
+      ];
+      const varied = declaration.fields.find(f => (f.kind === 'text' || f.kind === 'long-text') && f.required);
+      if (varied)
+        repeats.push([
+          'with other values',
+          runner,
+          () =>
+            profile.start(
+              runner,
+              { tool: ref, version: declaration.version, values: { ...values, [varied.name]: 'Kontroll, ändrad' } },
+              operationId,
+              direct,
+            ),
+        ]);
+      for (const [how, by, repeat] of repeats)
+        try {
+          const answered = await repeat();
+          if (answered.run !== first.run) started.set(answered.run, by);
+          fail(
+            `tools: the operation id of a start, repeated ${how}, was answered ${answered.run === first.run ? 'with the first run' : 'with a run'}; refuse it (invalid or not-found)`,
+          );
+          runRow.note(
+            'fail',
+            how.startsWith('from')
+              ? 'Samma id från en annan person gav en körning.'
+              : 'Samma id med andra svar gav en körning.',
+          );
+        } catch (error) {
+          if (error instanceof CapabilityError && (error.code === 'invalid' || error.code === 'not-found')) {
+            ok(`tools: the operation id of a start, repeated ${how}, is refused ${error.code}`);
+            runRow.note(
+              'ok',
+              how.startsWith('from') ? 'Samma id från en annan person nekas.' : 'Samma id med andra svar nekas.',
+            );
+          } else {
+            fail(
+              `tools: the operation id of a start, repeated ${how}, was answered ${error instanceof CapabilityError ? error.code : (error as Error).message}; refuse it as invalid or not-found`,
+            );
+            runRow.note('fail', 'Ett upprepat id nekades inte som ogiltigt.');
+          }
+        }
+      try {
+        const stale = await registry.startTool(runner, manifest.id, {
+          declaration: { ...declaration, version: STALE_TOOL_VERSION },
+          values,
+          operationId: 'clew-check-' + crypto.randomUUID(),
+        });
+        started.set(stale.run, runner);
+        fail(
+          `tools: a start with the version "${STALE_TOOL_VERSION}" ran; answer a version that is not the published one as invalid`,
+        );
+        runRow.note('fail', 'En start mot en annan version än den publicerade kördes.');
+      } catch (error) {
+        learnt(error);
+        if (error instanceof ToolChangedError) {
+          ok('tools: a start with a version that is not the published one is refused invalid, and nothing runs');
+          runRow.note('ok', 'En start mot en äldre version av formuläret nekas.');
+        } else {
+          const code = error instanceof CapabilityError ? error.code : undefined;
+          fail(
+            `tools: a start with a stale version was answered ${code ?? (error as Error).message}, expected invalid`,
+          );
+          runRow.note('fail', 'En start mot en äldre version av formuläret nekades inte som ogiltig.');
+        }
+      }
+      // The state is asked for as Clew asks for it, within a bounded time.
+      const pollMs = options.toolWait?.pollMs ?? TOOL_POLL_MS;
+      const limitMs = options.toolWait?.limitMs ?? TOOL_CHECK_WAIT_MS;
+      let state = first.state;
+      // How far the run said it had come (D166, amended 2026-12-03), answer by answer while it ran: each in shape and
+      // only beside `running` (the transport refuses anything else), `done` never going down and `of` never changing.
+      const progress: ToolProgress[] = [];
+      let running = first.state === 'running' ? 1 : 0;
+      if (first.state === 'running' && first.progress) progress.push(first.progress);
+      let refusedState = false;
+      for (const until = Date.now() + limitMs; state === 'running' && Date.now() < until;) {
+        await new Promise(resolve => setTimeout(resolve, pollMs));
+        try {
+          const answered = await registry.toolState(runner, manifest.id, first.run);
+          state = answered.state;
+          if (answered.state === 'running') {
+            running++;
+            if (answered.progress) progress.push(answered.progress);
+          }
+        } catch (error) {
+          if (!(error instanceof ToolAnswerRefusedError)) throw error;
+          // Its reason is reported already (`onRefused`).
+          runRow.note('fail', 'Ett svar om hur långt körningen kommit hade inte protokollets form.');
+          refusedState = true;
+          break;
+        }
+      }
+      const back = progress.findIndex((p, i) => i > 0 && p.done < progress[i - 1]!.done);
+      const resized = progress.findIndex((p, i) => i > 0 && p.of !== progress[i - 1]!.of);
+      if (back > 0) {
+        fail(
+          `tools: the progress of the run of ${ref} went back from ${progress[back - 1]!.done} to ${progress[back]!.done} steps done; done never goes down`,
+        );
+        runRow.note('fail', 'Körningen sa att den kommit kortare än förut.');
+      }
+      if (resized > 0) {
+        fail(
+          `tools: the progress of the run of ${ref} changed its number of steps from ${progress[resized - 1]!.of} to ${progress[resized]!.of}; of does not change while the run goes on`,
+        );
+        runRow.note('fail', 'Körningen bytte antal steg medan den pågick.');
+      }
+      if (progress.length && back < 0 && resized < 0) {
+        ok(
+          `tools: the run of ${ref} said how far it had come in ${progress.length} of ${running} running answers, in shape and never going back`,
+        );
+        runRow.note('ok', 'Körningen säger hur långt den kommit, utan att gå bakåt.');
+      } else if (!progress.length && running && !refusedState)
+        ok(`tools: the run of ${ref} says nothing of how far it has come, which is allowed`);
+      let result: ToolResult | undefined;
+      if (refusedState) {
+        warn(`tools: an answer about the run of ${ref} was refused; its result is not read`);
+      } else if (state === 'running') {
+        warn(`tools: the run of ${ref} did not end within ${limitMs / 1000} s; its result is not read`);
+        runRow.note('warn', 'Körningen blev inte klar inom kontrollens tid, så resultatet är inte prövat.');
+      } else if (state === 'done')
+        try {
+          result = await registry.toolResult(runner, manifest.id, { run: first.run, declaration });
+          ok(
+            `tools: the result of ${ref} is ${'text' in result ? 'text' : 'value' in result ? 'a value' : 'documents'}, as declared`,
+          );
+          runRow.note('ok', 'Resultatet har protokollets form.');
+        } catch (error) {
+          fail(`tools: the result of ${ref}: ${(error as Error).message}`);
+          runRow.note('fail', 'Resultatet har inte protokollets form eller är inte det som utlovas.');
+        }
+      else warn(`tools: the check's run of ${ref} failed; its result is not read`);
+      // The first document of a result of documents, as Clew asks for it: by its starter, through the document route.
+      const bundle = result && isToolDocuments(result) ? result : undefined;
+      const documentRequest = bundle && {
+        capability: tools.result,
+        input: { run: first.run },
+        ref: first.run,
+        revision: bundle.revision,
+        document: bundle.documents[0]!.id,
+        documentRevision: bundle.documents[0]!.revision,
+      };
+      if (bundle)
+        try {
+          await registry.toolDocument(runner, manifest.id, {
+            run: first.run,
+            revision: bundle.revision,
+            document: bundle.documents[0]!.id,
+            documentRevision: bundle.documents[0]!.revision,
+            declaration,
+          });
+          ok(`tools: the document of the result of ${ref} is served to its starter, as described`);
+          runRow.note('ok', 'Resultatets dokument hämtas av den som startade körningen.');
+        } catch (error) {
+          fail(`tools: the document of the result of ${ref}: ${(error as Error).message}`);
+          runRow.note('fail', 'Resultatets dokument kunde inte hämtas.');
+        }
+      // The run as the check's other person, whom the source must answer as if it did not exist, and whose release
+      // erases nothing.
+      const leaks = (
+        await Promise.all([
+          notFound('its state', () => profile.state(other, first.run, direct)),
+          notFound('its result', () => readResult.run(other, { run: first.run }, direct)),
+          notFound('its release', () => profile.release(other, first.run, direct)),
+          ...(documentRequest && remote.documents
+            ? [noBytes('its document', () => remote.documents!(other, documentRequest, direct))]
+            : []),
+        ])
+      ).filter((x): x is string => !!x);
+      const survived = await notFound('the run', () => profile.state(runner, first.run, direct));
+      if (leaks.length || !survived) {
+        if (leaks.length)
+          fail(
+            `tools: another person asked about the run: ${leaks.join('; ')}; answer anyone but the starter not-found`,
+          );
+        if (!survived)
+          fail(
+            "tools: the run was gone after the check's other person released it; a release by anyone but the starter erases nothing",
+          );
+        runRow.note('fail', 'En annan person fick svar om körningen, eller kunde släppa den.');
+      } else {
+        ok(
+          `tools: the run answers not-found to the check's other person, its state, its result${documentRequest ? ', its document' : ''} and its release alike, and their release erased nothing`,
+        );
+        runRow.note(
+          'ok',
+          'En annan persons körning finns inte för den personen, och den personen kan inte släppa den.',
+        );
+      }
+      if (kept) {
+        // A kept run stays in the source by design (D166 item 9): the release is sent and must be taken, but nothing
+        // says the run is gone afterwards, so that case is not checked, and the check's run is left there.
+        try {
+          await profile.release(runner, first.run, direct);
+          ok(`tools: the release of the kept run of ${ref} was answered 2xx`);
+          runRow.note('ok', 'Att släppa en körning som sparas godtas.');
+        } catch (error) {
+          fail(`tools: releasing the kept run of ${ref}: ${(error as Error).message}; answer a release with 2xx`);
+          runRow.note('fail', 'Körningen kunde inte släppas.');
+        }
+        started.delete(first.run);
+        warn(
+          `tools: skipped "a released run answers not-found": ${ref} is kept, so its runs stay in the source by design`,
+        );
+        warn(`tools: the check's run ${first.run} of the kept tool ${ref} stays in the source after the check`);
+        runRow.note(
+          'warn',
+          'Att en släppt körning försvinner är inte prövat, eftersom verktyget sparar sina körningar. Kontrollens körning finns kvar i systemet.',
+        );
+      } else if (state === 'running' || refusedState) {
+        // A run that is not kept is released all the same (below); whether a running run is erased then is not said.
+        warn(`tools: skipped "a released run answers not-found": the run of ${ref} had not ended`);
+        runRow.note('warn', 'Att en släppt körning försvinner är inte prövat, eftersom körningen inte blev klar.');
+      } else
+        try {
+          await profile.release(runner, first.run, direct);
+          started.delete(first.run);
+          const after = (
+            await Promise.all([
+              notFound('its state', () => profile.state(runner, first.run, direct)),
+              notFound('its result', () => readResult.run(runner, { run: first.run }, direct)),
+              ...(documentRequest && remote.documents
+                ? [noBytes('its document', () => remote.documents!(runner, documentRequest, direct))]
+                : []),
+            ])
+          ).filter((x): x is string => !!x);
+          if (after.length) {
+            fail(
+              `tools: after its release ${after.join('; ')}; a run that is not kept answers not-found once released`,
+            );
+            runRow.note('fail', 'En släppt körning som inte sparas finns kvar.');
+          } else {
+            ok(
+              `tools: a released run that is not kept answers not-found: its state, its result${documentRequest ? ' and its document' : ''}`,
+            );
+            runRow.note('ok', 'En körning som inte sparas finns inte kvar när den har släppts.');
+          }
+        } catch (error) {
+          fail(`tools: releasing the run of ${ref}: ${(error as Error).message}`);
+          runRow.note('fail', 'Körningen kunde inte släppas.');
+        }
+    } catch (error) {
+      fail(`tools: the runs of ${ref}: ${(error as Error).message}`);
+      runRow.note('fail', `Körningarna kunde inte prövas.`);
+    } finally {
+      // Nothing the check learnt of is left behind where it can be released.
+      for (const [run, by] of started) await profile.release(by, run, direct).catch(() => undefined);
+      if (runRow.notes.length) item(runRow.level, 'surfaces', label, runRow.notes.join(' '));
+    }
+  }
+  /** The reads the tools profile names: reached only through the registry's tools entry points (D166), checked below. */
+  const profileReads = new Set(
+    manifest.tools ? [manifest.tools.list, manifest.tools.describe, manifest.tools.result] : [],
+  );
   for (const c of manifest.capabilities) {
+    if (profileReads.has(c.name)) {
+      ok(`${c.name}: a read of the tools profile, reached only through it; checked with the tools`);
+      item('ok', 'capabilities', c.title, 'Hör till verktygen och nås bara genom dem. Prövas under Verktyg.', c.name);
+      continue;
+    }
     if (aboutRecord(c.about)) {
       const row = newRow();
       for (const actor of people.filter(a => !inRoles(c).includes(a)))
@@ -1069,6 +1583,7 @@ export async function checkConnector(options: CheckOptions): Promise<
       );
     }
   }
+  if (manifest.tools) await probeTools(manifest.tools);
   // One row per area: the roles that see the same thing share a sentence. The figure's value is an answer and stays out
   // (D23, D44): the check says which parts of the richer shape (D54) came back, never what they say.
   const areas = new Map<string, { title: string; byRole: Map<string, Role[]> }>();

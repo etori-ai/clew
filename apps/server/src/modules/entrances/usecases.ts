@@ -21,6 +21,8 @@ import {
   type EntranceOffers,
   type EntrancePublishInputType,
   type EntranceReading,
+  type EntranceTools,
+  type EntranceItem,
 } from '@clew/contracts/entrances';
 import { ForbiddenError, InputError } from '../../context';
 import {
@@ -33,10 +35,12 @@ import {
   documentProblem,
   itemChecks,
   itemCounts,
+  namedUnresolved,
   normalizeDocument,
   pageCardItems,
   placedAnew,
   placedItems,
+  placedTools,
   placements,
   publishProblem,
   reachTarget,
@@ -44,13 +48,21 @@ import {
   resolveAssistants,
   resolvePage,
   resolveReading,
+  resolveTools,
   shownOfPage,
   shownOfReading,
   unresolved,
   type CatalogueAnswer,
   type EntranceShown,
 } from './domain';
-import type { CatalogueAssistant, EntranceDeps, EntranceRecord, EntranceSummary, ReachTarget } from './ports';
+import type {
+  CatalogueAssistant,
+  CatalogueTool,
+  EntranceDeps,
+  EntranceRecord,
+  EntranceSummary,
+  ReachTarget,
+} from './ports';
 
 /**
  * Audience entrances (D165): a page per profession that its department keeps, from items that point at what connected
@@ -84,8 +96,12 @@ import type { CatalogueAssistant, EntranceDeps, EntranceRecord, EntranceSummary,
  *   request validates nothing after the first; one that no longer fits is said once in the log and is not drawn, in the
  *   list of entrances as on its page. A reader reads the published document alone, never the draft, and the list of
  *   Administration › Ingångar reads summaries, never the documents.
- * - The governance is read once per answer, before its reads. A reader's assistants are kept a short time by the
- *   person, their authority's version and their groups, and never when a source failed.
+ * - A tool (D164, D166) is placed as an assistant is: offered to an editor from the sources' listing for them, with
+ *   "Avgörs i Eneo" and no count, and resolved for a reader by its declaration, asked of its source as the reader (D166
+ *   item 2), so it is drawn only for a reader the source lets run it (D164 item 5). Nothing of a run is read here.
+ * - The governance is read once per answer, before its reads. A reader's assistants, and whether they may run each
+ *   placed tool, are kept a short time by the person, their authority's version and their groups, and never when a
+ *   source failed.
  * - Every change is one transaction with its audit row (`entrance.create`, `entrance.change`, `entrance.publish`,
  *   `entrance.editors`, `entrance.remove`), naming the entrance, the revision, the kinds and references touched, one per
  *   placement, and every audience changed, by ids, never a text (D165 item 4). A change that changes nothing writes
@@ -98,6 +114,8 @@ export const ENTRANCES_CAPABILITY: Capability = 'admin.entrances';
 export const ASSISTANTS_KEPT_MS = 120_000;
 /** The most readers whose assistants are kept at once; the oldest is let go first. */
 const ASSISTANTS_KEPT_MAX = 2000;
+/** How long an entrance keeps whether a reader may run a placed tool: as long as their assistants (D166 item 2). */
+export const TOOLS_KEPT_MS = ASSISTANTS_KEPT_MS;
 /** A change or a publish made against a draft that has been saved since. The route answers 409. */
 export class EntranceConflictError extends InputError {
   constructor() {
@@ -210,21 +228,69 @@ export function entranceUsecases(deps: EntranceDeps) {
     while (kept.size > ASSISTANTS_KEPT_MAX) kept.delete(kept.keys().next().value!);
     return assistants;
   }
-  /** What the catalogue answers for the person, asked only for the kinds the document holds. */
+  // Whether a reader may run each placed tool, kept for a short time by the same key as their assistants: each tool is
+  // asked of its source once (D166 item 2), not on every page. Only an answer in which every source answered is kept,
+  // and the tools a person may not run are kept too, as `null`, so a page of tools they may not run asks nothing again.
+  const keptTools = new Map<string, { until: number; tools: Map<string, CatalogueTool | null> }>();
+  async function toolsOf(
+    persona: AuthenticatedContext,
+    ids: readonly string[],
+    fresh = false,
+  ): Promise<CatalogueTool[]> {
+    if (!ids.length) return [];
+    const key = keptKey(persona);
+    const now = deps.clock().getTime();
+    const hit = keptTools.get(key);
+    const known = hit && hit.until > now && !fresh ? hit.tools : new Map<string, CatalogueTool | null>();
+    const asked = ids.filter(id => !known.has(id));
+    let answered: CatalogueTool[] = [];
+    if (asked.length) {
+      const { tools, complete } = catalogue.placedTools
+        ? await catalogue.placedTools(persona, asked)
+        : { tools: [], complete: true };
+      answered = tools;
+      if (complete) {
+        const byId = new Map(tools.map(t => [t.id, t]));
+        const next = new Map(known);
+        for (const id of asked) next.set(id, byId.get(id) ?? null);
+        keptTools.delete(key);
+        keptTools.set(key, { until: known === hit?.tools ? hit.until : now + TOOLS_KEPT_MS, tools: next });
+        while (keptTools.size > ASSISTANTS_KEPT_MAX) keptTools.delete(keptTools.keys().next().value!);
+      }
+    }
+    const fromAnswer = new Map(answered.map(t => [t.id, t]));
+    return ids.flatMap(id => {
+      const tool = known.get(id) ?? fromAnswer.get(id);
+      return tool ? [tool] : [];
+    });
+  }
+  /**
+   * What the catalogue answers for the person, asked only for the kinds the items are of: the assistants the sources
+   * list, and whether the person may run each tool among the items, only when `sources` asks for them.
+   */
   async function answerFor(
     persona: AuthenticatedContext,
-    kinds: ReadonlySet<EntranceItemKind>,
-    assistants: 'skip' | 'kept' | 'fresh' = 'skip',
+    items: ReadonlyArray<EntranceItem>,
+    sources: 'skip' | 'kept' | 'fresh' = 'skip',
   ): Promise<CatalogueAnswer> {
+    const kinds = kindsOf(items);
     // The governance read once for the whole answer, not once per read.
     if (kinds.has('view') || kinds.has('figure') || kinds.has('action')) await catalogue.refresh?.();
-    const [views, figures, actions, listed] = await Promise.all([
+    const tools = [...new Set(items.flatMap(item => (item.kind === 'tool' ? [item.id] : [])))];
+    const [views, figures, actions, listed, runnable] = await Promise.all([
       kinds.has('view') ? catalogue.views(persona) : [],
       kinds.has('figure') ? catalogue.figures(persona) : [],
       kinds.has('action') ? catalogue.actions(persona) : [],
-      kinds.has('assistant') && assistants !== 'skip' ? assistantsOf(persona, assistants === 'fresh') : undefined,
+      kinds.has('assistant') && sources !== 'skip' ? assistantsOf(persona, sources === 'fresh') : undefined,
+      tools.length && sources !== 'skip' ? toolsOf(persona, tools, sources === 'fresh') : undefined,
     ]);
-    return { views, figures, actions, ...(listed ? { assistants: listed } : {}) };
+    return {
+      views,
+      figures,
+      actions,
+      ...(listed ? { assistants: listed } : {}),
+      ...(runnable ? { tools: runnable } : {}),
+    };
   }
   const kindsOf = (items: ReadonlyArray<{ kind: EntranceItemKind }>) => new Set(items.map(i => i.kind));
   async function namesOfAudiences(audiences: readonly ConnectorAudience[]): Promise<EntranceNames> {
@@ -287,12 +353,15 @@ export function entranceUsecases(deps: EntranceDeps) {
     const [answer, names] = await Promise.all([
       tolerated<CatalogueAnswer | undefined>(
         'checks',
-        () => answerFor(persona, kindsOf(everyItem(record.draft)), 'kept'),
+        () => answerFor(persona, everyItem(record.draft), 'kept'),
         undefined,
       ),
       tolerated('names', () => namesOf([record]), { units: {}, groups: {} }),
     ]);
-    const checks = answer ? itemChecks(record.draft, answer) : {};
+    // An item that does not resolve for the editor is still named where they may know its connector (D23).
+    const checks = answer
+      ? namedUnresolved(record.draft, itemChecks(record.draft, answer), target => catalogue.named?.(persona, target))
+      : {};
     return {
       ...recordFields(record),
       draft: record.draft,
@@ -357,7 +426,8 @@ export function entranceUsecases(deps: EntranceDeps) {
     const out = [...offers];
     asked.forEach(({ i }, j) => {
       const offer = out[i]!;
-      if (offer.kind !== 'assistant') out[i] = { ...offer, offered: { count: counts[j] ?? 0, of } };
+      if (offer.kind !== 'assistant' && offer.kind !== 'tool')
+        out[i] = { ...offer, offered: { count: counts[j] ?? 0, of } };
     });
     return out;
   }
@@ -387,7 +457,10 @@ export function entranceUsecases(deps: EntranceDeps) {
   async function read(persona: AuthenticatedContext, slug: string): Promise<EntranceReading | undefined> {
     const found = await readable(persona, slug);
     if (!found) return undefined;
-    const answer = await answerFor(persona, kindsOf(placedItems(found.published).map(p => p.item)));
+    const answer = await answerFor(
+      persona,
+      placedItems(found.published).map(p => p.item),
+    );
     return resolveReading(found.record.slug, found.published, answer, audience =>
       catalogue.inAudience(audience, persona),
     );
@@ -452,6 +525,17 @@ export function entranceUsecases(deps: EntranceDeps) {
       return { assistants: resolveAssistants(found.published, await assistantsOf(persona)) };
     },
     /**
+     * The entrance's tools the reader may run, each where it is drawn (D166 item 2, D164 item 5): every placed tool
+     * checked with its declaration as the reader, asked once and kept a while. Read after the page's first answer.
+     */
+    async tools(persona: AuthenticatedContext, slug: string): Promise<EntranceTools | undefined> {
+      const found = await readable(persona, slug);
+      if (!found) return undefined;
+      const ids = placedTools(found.published);
+      if (!ids.length) return { tools: [] };
+      return { tools: resolveTools(found.published, await toolsOf(persona, ids)) };
+    },
+    /**
      * One guidance page of the published entrance, resolved for the reader (D165 item 8): its cards that lead somewhere
      * resolved as items are, its contact people asked of the directory for this reader, and every page of the entrance
      * for its menu. Undefined, as for a name nobody made, outside the audience, before it is published, and for a page
@@ -470,7 +554,7 @@ export function entranceUsecases(deps: EntranceDeps) {
       // person cannot be read is left out and said in the log, never the page's failure.
       const reader = deps.directory?.forReader(persona);
       const [answer, contacts] = await Promise.all([
-        answerFor(persona, kindsOf(cards)),
+        answerFor(persona, cards),
         Promise.all(
           contactBlocks(page).map(async (block): Promise<[string, EntranceContactPerson | undefined]> => {
             try {
@@ -514,18 +598,20 @@ export function entranceUsecases(deps: EntranceDeps) {
     /**
      * What the editor may place: the catalogue's answer for them as the person they are, so an entrance cannot be used
      * to learn what exists. Each view, figure and action says how many of the people in the draft's audience Clew would
-     * offer it to (D165 item 7, "Erbjuds"), a sum over the directory that names nobody; an assistant says that its
-     * source decides, since only the source can tell, asked as each reader.
+     * offer it to (D165 item 7, "Erbjuds"), a sum over the directory that names nobody; an assistant and a tool say that
+     * their source decides, since only the source can tell, asked as each reader. The tools are those the sources list
+     * for the editor to run now (D166 item 2).
      */
     async offers(persona: AuthenticatedContext, slug: string): Promise<EntranceOffers> {
       const record = await editable(persona, slug);
       // The governance read once for the whole answer, not once per read.
       await catalogue.refresh?.();
-      const [views, figures, actions, assistants] = await Promise.all([
+      const [views, figures, actions, assistants, tools] = await Promise.all([
         catalogue.views(persona),
         catalogue.figures(persona),
         catalogue.actions(persona),
         assistantsOf(persona, true),
+        catalogue.tools ? catalogue.tools(persona) : { tools: [], complete: true },
       ]);
       const described = (description: string | undefined) => (description ? { description } : {});
       const offers: EntranceOffer[] = [
@@ -563,6 +649,20 @@ export function entranceUsecases(deps: EntranceDeps) {
           ...described(a.description),
           connector: a.connector,
           source: a.source,
+          offered: 'source-decides',
+        })),
+        ...tools.tools.map((t): EntranceOffer => ({
+          kind: 'tool',
+          ref: entranceItemRef({ kind: 'tool', id: t.id }),
+          id: t.id,
+          tool: t.tool,
+          name: t.name,
+          ...described(t.description),
+          connector: t.connector,
+          source: t.source,
+          model: t.model,
+          kept: t.kept,
+          personal: t.personal ?? false,
           offered: 'source-decides',
         })),
       ];
@@ -640,9 +740,9 @@ export function entranceUsecases(deps: EntranceDeps) {
       if (record.draftRevision !== input.revision) throw new EntranceConflictError();
       // What the editor places must be something they may use themselves, placement by placement; a link points at
       // nothing of Clew's to check, and a page is the entrance's own. An assistant is asked of its source afresh, not
-      // from what was kept.
+      // from what was kept, and so is a tool, by its declaration as the editor.
       const added = placedAnew(record.draft, document).filter(item => item.kind !== 'link' && item.kind !== 'page');
-      if (added.length && unresolved(added, await answerFor(persona, kindsOf(added), 'fresh')).length)
+      if (added.length && unresolved(added, await answerFor(persona, added, 'fresh')).length)
         throw new InputError(NOT_OFFERED);
       const saved = await change(
         persona,

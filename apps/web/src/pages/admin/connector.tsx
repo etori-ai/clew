@@ -99,14 +99,16 @@ const PLACE_TOOLS = 'tools';
 const PLACE_ROW = 'row';
 
 /**
- * What an item of an audience entrance that an offered manifest breaks is (D165), as its row names it: a view and an
- * action are tools on the entrance's page, and an area's figure is its key figure, the word this page uses for it.
+ * What an item of an audience entrance that an offered manifest breaks is (D165), as its row names it: a view, an
+ * action and a tool of the tools profile (D166) are tools on the entrance's page, and an area's figure is its key
+ * figure, the word this page uses for it.
  */
 const breakKindWord: Record<ManifestBreak['kind'], string> = {
   view: 'verktyget',
   figure: 'nyckeltalet',
   action: 'verktyget',
   assistant: 'assistenten',
+  tool: 'verktyget',
 };
 /**
  * The card a break names, as an editor knows it: the capability's title or the area's on this system as approved,
@@ -119,7 +121,7 @@ function breakThing(b: ManifestBreak, c: Pick<ConnectorDetail, 'capabilities' | 
     return capability?.menu?.label ?? capability?.title ?? target;
   }
   if (b.kind === 'figure') return c.areas.find(a => a.id === target.slice(target.indexOf('/') + 1))?.title ?? target;
-  // An assistant is listed by its source per person, so the answer names it only by its reference there.
+  // An assistant and a tool are listed by their source per person, so the answer names them only by their reference.
   return target.slice(target.indexOf(':') + 1);
 }
 /** Why the item would stop being drawn, in the row's words. */
@@ -131,12 +133,16 @@ function breakReason(b: Pick<ManifestBreak, 'kind' | 'reason'>): string {
       return 'Åtgärden kan inte längre startas för sig.';
     case 'no-figure':
       return 'Området har inte längre något nyckeltal.';
+    case 'no-documents':
+      return 'Systemet lämnar inte längre ut dokument. Svarar verktyget med ett dokument slutar det fungera.';
     case 'removed':
       return b.kind === 'figure'
         ? 'Området tas bort.'
         : b.kind === 'assistant'
           ? 'Systemet listar inte längre sina assistenter.'
-          : 'Funktionen tas bort.';
+          : b.kind === 'tool'
+            ? 'Systemet listar inte längre sina verktyg.'
+            : 'Funktionen tas bort.';
   }
 }
 /** Where in the entrance it is placed: its draft, what readers have, or both. */

@@ -17,6 +17,7 @@ import {
   type MockApi,
 } from './support';
 import { hrAssistant } from './data';
+import { MAILING_ON_ENTRANCE, ToolMock } from './source-tools';
 import {
   EntranceMock,
   GUIDE_ASSISTANT,
@@ -280,6 +281,61 @@ test.describe('an audience entrance', () => {
     await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Vägledning']);
     await expect(card(page, 'button', 'HR-assistenten')).toHaveCount(0);
     await expect(card(page, 'button', REPORT.title)).toBeVisible();
+    await expect(main(page).getByRole('status').filter({ hasText: 'Hämtar ingångens innehåll …' })).toHaveCount(0);
+  });
+
+  test('a tool of a connected system is a card in its place, its kind and system over its name, and opens its own page with the entrance as the way back', async ({
+    page,
+    api,
+  }) => {
+    const entrances = given(api);
+    entrances.tools = [MAILING_ON_ENTRANCE];
+    api.tools = new ToolMock();
+    await open(page, MANAGERS_PATH);
+    const utskick = card(page, 'link', 'Utskick');
+    const tools = main(page).getByRole('region', { name: 'Verktyg' });
+    // The card's own target is its name; what it is and the editor's line stand on it beside the target.
+    await expect(tools.getByText('Verktyg\u00a0· Kommunikation', { exact: true })).toBeVisible();
+    await expect(tools.getByText('Ett brev till hushållen i ett område.')).toBeVisible();
+    // In its order: the last card of Verktyg, after the near miss.
+    await expect(tools.getByRole('link').or(tools.getByRole('button')).last()).toHaveAccessibleName('Utskick');
+    await expectNoAxeViolations(page);
+    await utskick.focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/^[^?]*\/tools\/communication\/mailing\?from=%2Fentrances%2Fchef/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Utskick' })).toBeVisible();
+    const back = main(page).getByRole('link', { name: 'Chef', exact: true });
+    await expect(back).toHaveAttribute('href', /^\/entrances\/chef/);
+    await back.click();
+    await expect(card(page, 'link', 'Utskick')).toBeFocused();
+  });
+
+  test('when the tools cannot be read, the sections come without them', async ({ page, api }) => {
+    const entrances = given(api);
+    entrances.tools = [MAILING_ON_ENTRANCE];
+    entrances.toolsFail = true;
+    await open(page, MANAGERS_PATH);
+    await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Vägledning']);
+    await expect(card(page, 'button', 'HR-assistenten')).toBeVisible();
+    await expect(card(page, 'link', 'Utskick')).toHaveCount(0);
+    await expect(card(page, 'button', REPORT.title)).toBeVisible();
+  });
+
+  test('when the tools’ read hangs, the sections come without them once its bound has passed', async ({
+    page,
+    api,
+  }) => {
+    const entrances = given(api);
+    entrances.tools = [MAILING_ON_ENTRANCE];
+    entrances.holdTools();
+    // Not `open`: the held answer keeps the network busy.
+    await page.goto(MANAGERS_PATH);
+    await expect(page.getByRole('heading', { level: 1, name: 'Chef', exact: true })).toBeVisible();
+    await expect(sectionHeadings(page)).toHaveCount(0);
+    // The read is bounded (six seconds, as the assistants' is): then the page is drawn, all at once, without the tool.
+    await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Vägledning'], { timeout: 10_000 });
+    await expect(card(page, 'button', 'HR-assistenten')).toBeVisible();
+    await expect(card(page, 'link', 'Utskick')).toHaveCount(0);
     await expect(main(page).getByRole('status').filter({ hasText: 'Hämtar ingångens innehåll …' })).toHaveCount(0);
   });
 

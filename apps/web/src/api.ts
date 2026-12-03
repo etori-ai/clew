@@ -166,7 +166,17 @@ import type {
   EntranceListing,
   EntrancePageReading,
   EntranceReading,
+  EntranceTools,
 } from '@clew/contracts/entrances';
+import type {
+  ToolPage,
+  ToolRunChanged,
+  ToolRunInput,
+  ToolRunRefused,
+  ToolRunResult,
+  ToolRunStarted,
+  ToolRunStateAnswer,
+} from '@clew/contracts/tools-api';
 
 import type {
   EntranceAdminList,
@@ -276,6 +286,25 @@ async function converseStream(
   throw new ApiError(502, 'Svaret bröts innan det var klart. Försök igen.');
 }
 const post = <T>(path: string, body?: unknown) => call<T>(path, { method: 'POST', body: JSON.stringify(body ?? {}) });
+/** A tool's own address under `/api/tools` (D166): the connector that has it and the source's key for it. */
+const toolPath = (connector: string, tool: string) =>
+  `/api/tools/${encodeURIComponent(connector)}/${encodeURIComponent(tool)}`;
+/** What a press of a tool's button answers that the page draws: the run, a refusal of the values, or a changed tool. */
+export type ToolStartAnswer =
+  | { kind: 'started'; started: ToolRunStarted }
+  | { kind: 'refused'; refused: ToolRunRefused }
+  | { kind: 'changed'; changed: ToolRunChanged };
+/** What a read of a run's result answers that the page draws: the result, or the tool published again since the run. */
+export type ToolResultAnswer = { kind: 'result'; result: ToolRunResult } | { kind: 'changed'; changed: ToolRunChanged };
+/** One document of a run's result, by the revisions its DocumentBundle named (`ToolDocumentQuery`). */
+export interface ToolDocumentRequest {
+  connector: string;
+  tool: string;
+  run: string;
+  document: string;
+  revision: string;
+  documentRevision: string;
+}
 /**
  * A file the server makes from what a body asks (a search's result, D121): its bytes and the name the server gave it.
  * Errors carry the server's Swedish message, as `call`'s do.
@@ -433,9 +462,109 @@ export const api = {
         `/api/entrances/${encodeURIComponent(slug)}/assistants`,
         signal ? { signal } : undefined,
       ),
+    /** The entrance's tools the reader may run, each where it is drawn (D166 item 2), read after the first answer. */
+    tools: (slug: string, signal?: AbortSignal) =>
+      call<EntranceTools>(`/api/entrances/${encodeURIComponent(slug)}/tools`, signal ? { signal } : undefined),
     /** One guidance page of the entrance, resolved for the reader (D165 item 8). */
     page: (slug: string, page: string) =>
       call<EntrancePageReading>(`/api/entrances/${encodeURIComponent(slug)}/pages/${encodeURIComponent(page)}`),
+  },
+  /**
+   * Tools of connected systems (D166), as the person: the declaration a tool's page is drawn from, a run started by a
+   * press and asked about until it ends, its result, a document's bytes and the release that lets the source erase it.
+   * Nothing of a run is kept in the browser beyond the page (`queries.ts`).
+   */
+  tools: {
+    page: (connector: string, tool: string) => call<ToolPage>(toolPath(connector, tool)),
+    /**
+     * A press of the tool's button: 200 with the run, 400 a refusal of the values (with the fields it is about, when it
+     * names any), 409 a tool published again since the form was drawn (with its new declaration). Every other answer
+     * throws, as `call` does; a 400 and a 409 are answers the page draws.
+     */
+    start: async (connector: string, tool: string, input: ToolRunInput): Promise<ToolStartAnswer> => {
+      const response = await sessionFetch(`${toolPath(connector, tool)}/runs`, {
+        method: 'POST',
+        body: JSON.stringify(input),
+        headers: { 'Content-Type': 'application/json' },
+      });
+      let data: unknown;
+      try {
+        const text = await response.text();
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        throw new ApiError(response.status, 'Tjänsten svarade oväntat.');
+      }
+      if (response.ok) return { kind: 'started', started: data as ToolRunStarted };
+      if (response.status === 409 && (data as ToolRunChanged | null)?.changed === true)
+        return { kind: 'changed', changed: data as ToolRunChanged };
+      if (response.status === 400) {
+        const refused = data as Partial<ToolRunRefused> | null;
+        return {
+          kind: 'refused',
+          refused: {
+            error: refused?.error ?? 'Uppgifterna togs inte emot.',
+            ...(refused?.fields ? { fields: refused.fields } : {}),
+          },
+        };
+      }
+      const failure = data as { error?: string; code?: string } | null;
+      throw new ApiError(response.status, failure?.error ?? 'Något gick fel.', failure?.code);
+    },
+    state: (connector: string, run: string, signal?: AbortSignal) =>
+      call<ToolRunStateAnswer>(
+        `/api/tools/${encodeURIComponent(connector)}/runs/${encodeURIComponent(run)}`,
+        signal ? { signal } : undefined,
+      ),
+    /**
+     * A run's result, with the version of the form it was started from (`ToolResultQuery`): a 409 says that the tool
+     * was published again since and its result no longer fits, with the new declaration, as a start's does.
+     */
+    result: async (connector: string, tool: string, run: string, version?: string): Promise<ToolResultAnswer> => {
+      const query = version ? `?${new URLSearchParams({ version })}` : '';
+      const response = await sessionFetch(
+        `${toolPath(connector, tool)}/runs/${encodeURIComponent(run)}/result${query}`,
+      );
+      let data: unknown;
+      try {
+        const text = await response.text();
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        throw new ApiError(response.status, 'Tjänsten svarade oväntat.');
+      }
+      if (response.ok) return { kind: 'result', result: data as ToolRunResult };
+      if (response.status === 409 && (data as ToolRunChanged | null)?.changed === true)
+        return { kind: 'changed', changed: data as ToolRunChanged };
+      const failure = data as { error?: string; code?: string } | null;
+      throw new ApiError(response.status, failure?.error ?? 'Något gick fel.', failure?.code);
+    },
+    /** A document of a run's result, its bytes (D166 item 10): 404 once the run is erased. */
+    document: async (request: ToolDocumentRequest, signal: AbortSignal): Promise<ArrayBuffer> => {
+      const q = new URLSearchParams({ revision: request.revision, documentRevision: request.documentRevision });
+      const response = await sessionFetch(
+        `${toolPath(request.connector, request.tool)}/runs/${encodeURIComponent(request.run)}/documents/${encodeURIComponent(request.document)}?${q}`,
+        { signal },
+      );
+      if (!response.ok) {
+        let message = 'Dokumentet kunde inte hämtas.';
+        try {
+          message = ((await response.json()) as { error?: string }).error ?? message;
+        } catch {
+          /* no JSON */
+        }
+        throw new ApiError(response.status, message);
+      }
+      return response.arrayBuffer();
+    },
+    /**
+     * Lets the source erase a run that is not kept (D166 item 9). Sent with `keepalive`, so it is still sent when the
+     * page is left; nothing waits for it, and a failure is the source's 15 minutes' to catch.
+     */
+    release: (connector: string, run: string) => {
+      void sessionFetch(`/api/tools/${encodeURIComponent(connector)}/runs/${encodeURIComponent(run)}/release`, {
+        method: 'POST',
+        keepalive: true,
+      }).catch(() => undefined);
+    },
   },
   /**
    * Utvecklingssamtal (D96 items 7 to 9): the two composites of Clew's core connector and the built-in module's writes.

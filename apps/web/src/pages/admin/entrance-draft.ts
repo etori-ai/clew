@@ -303,6 +303,8 @@ export function itemOfOffer(offer: EntranceOffer, key: string): EntranceItem {
       return { kind: 'assistant', key, id: offer.id, ...line };
     case 'action':
       return { kind: 'action', key, capability: offer.capability, ...line };
+    case 'tool':
+      return { kind: 'tool', key, id: offer.id, ...line };
   }
 }
 /** A link, the one item that keeps its own name. */
