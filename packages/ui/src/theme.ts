@@ -186,6 +186,14 @@ const clewBaseTheme = defineTheme({
         color: 'var(--color-text-blue)',
         boxShadow: 'inset 0 0 0 1px var(--color-border-blue)',
       },
+      // What the assistant made, as a status (Kalender's "Förslag, inte bokat", D167 item 2): the assistant's light
+      // purple and never filled, its words held to 4.5:1 on that ground by the theme file, with the thin purple edge
+      // the assistant's other marks have.
+      'variant:ai': {
+        backgroundColor: 'var(--color-background-purple)',
+        color: 'var(--color-text-purple)',
+        boxShadow: 'inset 0 0 0 1px var(--color-border-purple)',
+      },
     },
     card: {
       // A card rests on the low shadow, as every card of the prototype does (D130 item 3).

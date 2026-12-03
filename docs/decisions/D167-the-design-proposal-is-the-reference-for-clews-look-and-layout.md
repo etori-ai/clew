@@ -26,7 +26,7 @@ said.
    [D152](D152-an-administrator-may-move-a-view-of-the-menu-to-the-row-under-the-header.md)). Its places are reached
    from "Mina verktyg" on Start, from the field and by the trail, which every work page then has; a view an
    administrator moved to the row stands in "Mina verktyg"; Administration is in the person menu; the count Att göra
-   carried is on the reminders. The band holds one field, "Sök eller fråga": it searches what Clew has, and its first
+   carried stands on its card in "Mina verktyg", and the reminders keep their own. The band holds one field, "Sök eller fråga": it searches what Clew has, and its first
    row hands what was typed to the assistant, which answers in a conversation and not in the list. Hits from the
    intranet come when a search connector for it exists. The menu stays the header connector's
    ([D88](D88-the-web-app-draws-the-shared-header-and-an-administrator-owns-its-content.md)); a place in it may lead
@@ -80,8 +80,9 @@ in both appearances; seen signed in on the development stack in the light appear
 - A system's mark (`mark.tsx`) is Astryx's neutral badge, Clew's own systems included: the outlined mark could not be
   told from the grey one without colour. `system-hues.ts`, the swatch and the colour's word on Administration are
   gone; `system-order.ts` keeps the ordinal's word.
-- A proposal in Kalender is purple with a dashed edge. The badge "Förslag, inte bokat" is a status and stays info, as
-  do notices, "Skickas" and "Väntar".
+- A proposal in Kalender is purple with a dashed edge. The badge "Förslag, inte bokat" marks a proposal the assistant
+  made, so it is the assistant's purple too (product owner, 2026-12-03): the badge `ai` on `background-purple` with
+  `text-purple` and a thin `border-purple` edge. Notices, "Skickas" and "Väntar" stay info.
 - `packages/site-header`: the selected place is bold over a 4 px line and the others are lighter and dimmed, at
   4.5:1 or more; in the dark appearance the band is the card's surface with a line under it.
 
@@ -94,7 +95,8 @@ seen signed in on the development stack; read with no screen reader.
   and areas, and its first row, in a group of its own, is "Fråga AI: «…»", which asks as Start's line does.
 - The row and its "Verktyg" menu are gone from `packages/site-header` and `nav.tsx`; `places.ts` lists the places and
   the menu's views for "Mina verktyg" (`my-tools.tsx`, the card `tool-card.tsx`) and for the palette. Administration
-  is in the person menu. The reminders' button shows Att göra's count as its one number, named for what it counts.
+  is in the person menu. The reminders' button keeps its own count, the reminders that are due, and Att göra's count
+  stands on its card in "Mina verktyg" (product owner, 2026-12-03).
 - Every page but Start opens with a trail from Start. A page with a subject has the door "Fråga om sidan"; a page
   with none, or an installation with no model, has no door, since the field asks. `assistant-corner.tsx` is deleted.
 - The page is named Start, and "Att agera på" names the pile on Start, in Att göra ("Agera" on a phone's tab) and in

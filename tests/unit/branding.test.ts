@@ -281,7 +281,7 @@ describe('the appearance the browser draws (D98)', () => {
     expect(createAskFieldTheme(branding).tokens['--focus-outline-color']).toBe('light-dark(#1b1b1b, #9dceff)');
   });
 
-  test('the assistant is light purple and never filled: its button, its mark, the ask pill’s edge and its rows; info is information again (D167)', () => {
+  test('the assistant is light purple and never filled: its button, its mark, the ask pill’s edge, its rows and its badge; info is information again (D167)', () => {
     const theme = createClewTheme(NEUTRAL_BRANDING);
     const button = theme.components?.button as Record<string, Record<string, string>>;
     expect(button['variant:ai']).toMatchObject({
@@ -298,6 +298,13 @@ describe('the appearance the browser draws (D98)', () => {
     expect(card['variant:ask']?.boxShadow).toContain('var(--color-border-purple)');
     expect(card['variant:row-ai']?.boxShadow).toBe('inset 4px 0 0 var(--color-border-purple)');
     expect(card['variant:row-info']?.boxShadow).toBe('inset 4px 0 0 var(--color-info)');
+    // Kalender's "Förslag, inte bokat" is a proposal the assistant made: its badge is the purple family, not info.
+    const badge = theme.components?.badge as Record<string, Record<string, string>>;
+    expect(badge['variant:ai']).toEqual({
+      backgroundColor: 'var(--color-background-purple)',
+      color: 'var(--color-text-purple)',
+      boxShadow: 'inset 0 0 0 1px var(--color-border-purple)',
+    });
     const css = clewComponentCSS(NEUTRAL_BRANDING);
     for (const variant of ['ai', 'ai-mark', 'ask', 'row-ai'])
       expect(css.match(new RegExp(`\\[data-variant="${variant}"\\] \\{([^}]*)\\}`))?.[1]).not.toMatch(

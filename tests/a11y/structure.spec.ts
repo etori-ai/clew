@@ -96,8 +96,8 @@ test.describe('1.3.1 and 2.4.6 structure', () => {
     await expect(searchHit(page, 'Vem är på plats i dag?')).toHaveCount(0);
     for (const gone of ['Att agera på', 'Jag föreslår', 'Till kännedom', 'Inte nu'])
       await expect(searchHit(page, gone)).toHaveCount(0);
-    // How much needs the person is said on the bell, where Att göra's count went.
-    await expect(bell(page)).toHaveAccessibleName('Påminnelser, 7 att agera på');
+    // The bell counts its own, the reminders that are due; Att göra's count stands on its card in Mina verktyg.
+    await expect(bell(page)).toHaveAccessibleName('Påminnelser: 0');
     await searchHit(page, 'Start').click();
     await expect(palette(page)).toBeHidden();
     await expect(page).toHaveURL('/');

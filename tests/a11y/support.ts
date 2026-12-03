@@ -3580,10 +3580,7 @@ export async function openSettings(page: Page) {
   await expect(settings).toBeVisible();
   return settings;
 }
-/**
- * The reminders' bell on the band (D88): named by what its number counts, how much waits under Att agera på (D167 item
- * 3, "Påminnelser, 4 att agera på"), or by that it could not be read.
- */
+/** The reminders' bell on the band (D88): named by how many are due, or by that they could not be read. */
 export const bell = (page: Page) => page.getByRole('banner').getByRole('button', { name: /^Påminnelser/ });
 /**
  * The surface that docks the composer: ChatLayout's sticky wrapper (D31), or null when the row is in the page flow.

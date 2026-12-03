@@ -43,8 +43,8 @@ const fromConnector = (): SiteHeaderView => ({
   source: { id: 'intranet', label: 'Intranätet' },
 });
 
-/** Att göra's count on the bell (D167 item 3): the suite's work items that wait under "Att agera på". */
-const BELL = 'Påminnelser, 7 att agera på';
+/** The bell counts its own, the reminders that are due: none in the suite's work items (product owner, 2026-12-03). */
+const BELL = 'Påminnelser: 0';
 /** Clew's own pages, none of which is a link in the header any more (D167 item 3). */
 const CLEW_PAGES = ['/todo', '/calendar', '/staff', '/units', '/organisation', '/conversations', '/admin'];
 /** The links in the header that lead to one of Clew's own pages. */
@@ -385,8 +385,8 @@ test.describe('the shared header on every page', () => {
       const title = home.getByText(siteName, { exact: true });
       const menu = nav.getByRole('button', { name: 'Meny', exact: true });
       await expect(home.getByRole('img', { name: 'Exempelkommunen' })).toBeVisible();
-      // Att göra's count on the bell (D167 item 3), so the bell is as wide as its number makes it.
-      await expect(bell(page)).toHaveAccessibleName(BELL);
+      // One reminder is due, so the bell is as wide as its number makes it.
+      await expect(bell(page)).toHaveAccessibleName('Påminnelser: 1');
       for (const width of [narrow.width, phone.width, 767]) {
         await page.setViewportSize({ ...narrow, width });
         const targets = [home, searchButton(page), bell(page), personButton(page), menu];

@@ -22,6 +22,13 @@ declare module '@astryxdesign/core/Card' {
   }
 }
 
+declare module '@astryxdesign/core/Badge' {
+  interface BadgeVariantMap {
+    /** What the assistant made, as a status: light purple with a thin purple edge (D167, "Förslag, inte bokat"). */
+    ai: true;
+  }
+}
+
 declare module '@astryxdesign/core/Button' {
   interface ButtonVariantMap {
     /** The assistant's own button: a pill in the assistant's light purple with a thin purple border (D130, D167). */

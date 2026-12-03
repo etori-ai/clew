@@ -107,18 +107,18 @@ test.describe('Att göra: the piles', () => {
       await expect(piles.getByRole('link', { name, exact: true })).toBeVisible();
   });
 
-  test('the piles are tabs that lead to their address, each with its rows; the bell says how much needs the person', async ({
+  test('the piles are tabs that lead to their address, each with its rows; the first tab says how much needs the person', async ({
     page,
     api: _,
   }) => {
     await open(page, '/todo');
     await expect(page.getByRole('heading', { level: 1, name: 'Att göra' })).toBeVisible();
     await expect(page).toHaveTitle(/^Att göra/);
-    // The page opens with its trail, and the bell carries Att göra's count (D167 item 3).
+    // The page opens with its trail; the bell counts its own reminders, not Att göra's (product owner, 2026-12-03).
     const crumbs = trail(page);
     await expect(crumbs.getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
     await expect(crumbs).toContainText('Att göra');
-    await expect(bell(page)).toHaveAccessibleName('Påminnelser, 7 att agera på');
+    await expect(bell(page)).toHaveAccessibleName('Påminnelser: 0');
     // The tabs are the navigation pattern (no tablist): links, the current one marked, with how many as a badge.
     const tabs = page.getByRole('navigation', { name: 'Urval' });
     await expect(tabs.getByRole('link', { name: /^Att agera på\s*7 ärenden$/ })).toHaveAttribute(

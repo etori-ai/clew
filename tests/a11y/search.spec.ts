@@ -22,7 +22,7 @@ import {
  * the person's tools, the administration's pages and what the person works on, and as soon as something is typed its
  * first row, in a group of its own, hands the text to the assistant, which answers in a conversation and not in the
  * list. Ctrl+K or ⌘K opens it from anywhere but a conversation's page. Since the row under the header went, the header
- * has one height on every page, Administration is in the person menu and Att göra's count is on the bell.
+ * has one height on every page, Administration is in the person menu and Att göra's count is on its card in "Mina verktyg" on Start.
  */
 test.describe('the band’s field and its palette', () => {
   test('the field is a combobox whose popup is a dialog, opens the palette on a click and gives the focus back on Esc', async ({
@@ -161,10 +161,17 @@ test.describe('the band’s field and its palette', () => {
     await expect(searchHit(page, 'Utseende')).toHaveCount(0);
   });
 
-  test('Att göra’s count is on the bell, named by what it counts', async ({ page, api: _ }) => {
+  test('the bell counts the reminders that are due, and Att göra’s count stands on its card in Mina verktyg', async ({
+    page,
+    api: _,
+  }) => {
     await page.setViewportSize(desktop);
-    await open(page, '/calendar');
-    await expect(bell(page)).toHaveAccessibleName(/^Påminnelser, \d+ att agera på$/);
+    await open(page, '/');
+    // The suite's work items wait in Att göra, and none is a reminder that is due (product owner, 2026-12-03).
+    await expect(bell(page)).toHaveAccessibleName('Påminnelser: 0');
+    await expect(
+      page.getByRole('main').getByRole('list', { name: 'Mina verktyg', exact: true }).getByRole('link').first(),
+    ).toHaveAccessibleName(/^Att göra, \d+ att agera på$/);
   });
 
   for (const colorScheme of ['light', 'dark'] as const)
