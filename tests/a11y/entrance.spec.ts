@@ -884,6 +884,62 @@ test.describe('"Visa som" in the person menu steers which view of an entrance op
   });
 });
 
+test.describe('a service card with a long line (D167 item 7)', () => {
+  /** The round surface of the card's arrow: the first element round its icon whose corners are fully rounded. */
+  const arrowBox = (link: Locator) =>
+    link.locator('..').evaluate(card => {
+      const icon = [...card.querySelectorAll('svg')].at(-1)!;
+      for (let at: Element | null = icon.parentElement; at && at !== card; at = at.parentElement) {
+        const radius = parseFloat(getComputedStyle(at).borderTopLeftRadius);
+        const { width, height } = at.getBoundingClientRect();
+        if (radius >= Math.min(width, height) / 2 - 0.5) return { width, height };
+      }
+      return null;
+    });
+
+  test('keeps its arrow round, as wide as it is high, at 1280 and at 320 px, and its line at three rows', async ({
+    page,
+    api,
+  }) => {
+    const entrances = given(api);
+    const long =
+      'Skapa ett dokument ur en mall med enhetens uppgifter ifyllda: kallelser, protokoll, beslut och brev till medarbetare, vårdnadshavare och andra förvaltningar, med kommunens logotyp och rätt sidhuvud.';
+    entrances.readings
+      .chef!.views[0]!.sections.find(s => s.key === 'verktyg')!
+      .items.push({
+        kind: 'view',
+        key: 'dokument',
+        order: 4,
+        capability: 'documents.create',
+        name: 'Skapa dokument (exempel)',
+        connector: 'documents',
+        source: 'Dokumentsystemet',
+        line: long,
+        path: '/tools/documents.create',
+      });
+    for (const viewport of [desktop, narrow]) {
+      await page.setViewportSize(viewport);
+      await open(page, MANAGERS_PATH);
+      const link = card(page, 'link', 'Skapa dokument (exempel)');
+      await expect(link).toBeAttached();
+      const box = await arrowBox(link);
+      expect(box, `the arrow's surface at ${viewport.width} px`).not.toBeNull();
+      expect(Math.abs(box!.width - box!.height), `${box!.width} × ${box!.height} at ${viewport.width} px`).toBeLessThan(
+        1,
+      );
+      // The line is cut at three rows in view, and stays whole in the page.
+      const line = link.locator('..').getByText(long);
+      await expect(line).toHaveText(long);
+      const rows = await line.evaluate(
+        el => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight),
+      );
+      expect(rows).toBeLessThanOrEqual(3.1);
+      expect(await reflowProblems(page)).toEqual([]);
+    }
+    await expectNoAxeViolations(page);
+  });
+});
+
 test.describe('an audience entrance on a narrow screen', () => {
   test('on a phone the cards are one column under the title, with no choice of views on the page', async ({
     page,

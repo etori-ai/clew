@@ -22,7 +22,7 @@ export const NEW_TAB = '(öppnas i ny flik)';
  * The one service card (D167 item 7): what "Mina verktyg" on Start, Alla verktyg and an entrance's sections draw for a
  * place, a tool or an item. The whole card is one target, Astryx's `ClickableCard`: a link (`href`, or a link out with
  * `isExternalLink`, which opens in a new tab and says so) or a press (`onClick`, an action's dialog or another system's
- * assistant). It draws its icon where it has one, its name as the card's heading, one line that says what it is, and at
+ * assistant). It draws its icon where it has one, its name as the card's heading, one line that says what it is (at most three rows), and at
  * the end Astryx's arrow in a round quiet surface (the theme's `service-arrow`): a mark, not a button of its own. A count
  * of what waits there is a badge after the name, which `countLabel` says for a screen reader. Under a rule, when either
  * is set, who owns the service ("Ägs av …") and whether it is new or coming, a grey badge with its word: a state is
@@ -88,13 +88,18 @@ export function ServiceCard({
   const outward = !!href && isExternalLink;
   const label = outward ? `${said} ${NEW_TAB}` : said;
   // At the end of the name's line: the arrow, the mark of a link out, or a spinner while the press is read. None on a
-  // card that leads nowhere.
-  const end = !target ? null : isBusy ? (
-    <Spinner size="sm" aria-label={busyLabel} />
-  ) : (
-    <Card variant="service-arrow" padding={2}>
-      <Icon icon={outward ? 'externalLink' : ArrowRightIcon} size="sm" color="accent" />
-    </Card>
+  // card that leads nowhere. A static stack item neither grows nor shrinks, so the round surface keeps its size however
+  // many rows the name and the line take beside it.
+  const end = !target ? null : (
+    <StackItem size="static">
+      {isBusy ? (
+        <Spinner size="sm" aria-label={busyLabel} />
+      ) : (
+        <Card variant="service-arrow" padding={2}>
+          <Icon icon={outward ? 'externalLink' : ArrowRightIcon} size="sm" color="accent" />
+        </Card>
+      )}
+    </StackItem>
   );
   const content = (
     <VStack gap={3} height="100%">
@@ -112,8 +117,10 @@ export function ServiceCard({
                   </HStack>
                 )}
               </HStack>
+              {/* At most three rows, so cards in a row stand close in height; the whole line stays in the page, read by a
+                  screen reader and shown on hover where it is cut. */}
               {line && (
-                <Text type="supporting" color="secondary">
+                <Text type="supporting" color="secondary" maxLines={3}>
                   {line}
                 </Text>
               )}
