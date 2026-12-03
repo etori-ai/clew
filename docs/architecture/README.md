@@ -18,6 +18,7 @@ The [vocabulary and entity map](../reference/vocabulary.md) separates work items
 | [Working across connectors](working-across-connectors.md) | How does Clew coordinate changes and follow-up across several systems? |
 | [Entities](entities.md) | How do sources attach what they know to a person or a unit, who may be asked about, and where does it show? |
 | [Development talks](talks.md) | What is the talk, the invitation and the meeting, who owns which, and what happens when the calendar says something else? |
+| [Audience entrances](entrances.md) | What does an entrance store, how is what it points at resolved for each reader, who may change and publish it, and what is checked and audited? |
 | [Connector administration](connector-administration.md) | How are registration, governance, model providers and changes managed? |
 | [Scheduled work](scheduled-work.md) | What belongs in PostgreSQL and what does the durable engine execute? |
 | [Observability](observability.md) | What does Clew log, trace and export, what does a model turn leave behind, and how does that relate to the audit trail? |
@@ -29,7 +30,7 @@ Use the [connector guides](../guides/README.md) and the [current protocol refere
 
 ## Plans, evidence and history
 
-The [build plan for audience entrances](entrances-build-plan.md) is the order of work for a feature that is decided and not built: what to read first, the three steps and what each is done against.
+The [build plan for audience entrances](entrances-build-plan.md) is the order of work for [audience entrances](entrances.md): what to read first, the three steps, what each is done against and what is left of it.
 
 The [reliability and authorization plan](reliability-and-authorization-plan.md) retains phased acceptance criteria; its implementation checkpoint does not close unrun release gates. Use [implementation status](../reference/status.md) and [reliability acceptance](../reference/reliability-acceptance.md) to distinguish current mechanisms from real-source evidence.
 

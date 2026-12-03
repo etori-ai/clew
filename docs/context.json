@@ -2151,6 +2151,7 @@
         "Understand Clew first",
         "Build a custom connector",
         "A source that speaks MCP",
+        "Audience entrances",
         "Develop and operate Clew",
         "Look up the contract",
         "Current documentation and history"
@@ -2244,6 +2245,29 @@
         "The three steps",
         "What no step builds",
         "Open, and who it waits for"
+      ]
+    },
+    {
+      "path": "docs/architecture/entrances.md",
+      "title": "Audience entrances: how they are built",
+      "category": "architecture-guide",
+      "headings": [
+        "What an entrance is, and its bound",
+        "One document, held twice",
+        "The kinds of item",
+        "A reference is resolved when it is read",
+        "Views and audiences",
+        "Who may do what",
+        "Ports and composition",
+        "What an editor is told",
+        "Guidance pages",
+        "Validation and its cost",
+        "Audit rows",
+        "Export, import and the published schema",
+        "The change signal and the session",
+        "The assistant beside an entrance",
+        "Where to look",
+        "What this does not do"
       ]
     },
     {
@@ -3578,7 +3602,8 @@
       "headings": [
         "Your first integration",
         "Extend it when needed",
-        "Provision a directory with SCIM"
+        "Provision a directory with SCIM",
+        "Keep an audience entrance"
       ]
     },
     {
@@ -3662,6 +3687,26 @@
         "Join composite search",
         "Run the fixture as a service",
         "Verify the adaptation"
+      ]
+    },
+    {
+      "path": "docs/guides/keeping-an-entrance.md",
+      "title": "Keeping an audience entrance",
+      "category": "integrator-guide",
+      "headings": [
+        "Who does what",
+        "Make an entrance",
+        "Who reads it, and its views",
+        "Sections and what goes in them",
+        "Place things from connected systems",
+        "Two marks on a card",
+        "Write a guidance page",
+        "The kinds of block",
+        "What a text may hold",
+        "Preview and publish",
+        "When someone else saved first",
+        "Export an entrance, and take one in from another installation",
+        "What is not built"
       ]
     },
     {
@@ -3936,6 +3981,20 @@
       "headings": []
     },
     {
+      "path": "docs/reference/entrances.md",
+      "title": "Audience entrances: routes, document and limits",
+      "category": "integrator-guide",
+      "headings": [
+        "Routes for a reader",
+        "Routes for whoever keeps an entrance",
+        "Status codes and messages",
+        "The document",
+        "What a text may hold",
+        "Limits",
+        "Audit rows"
+      ]
+    },
+    {
       "path": "docs/reference/interface-spaces.md",
       "title": "Interface spaces and navigation",
       "category": "integrator-guide",
@@ -4041,6 +4100,7 @@
         "The page editor",
         "What an editor is told",
         "The pages",
+        "What \"Fråga AI\" is told of an entrance",
         "The managers' entrance in the development stack"
       ]
     },
@@ -5389,6 +5449,7 @@
       "headings": [
         "Read first",
         "Build a connector",
+        "Audience entrances",
         "Working rules for this documentation",
         "Maintainers and history"
       ]

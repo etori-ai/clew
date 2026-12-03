@@ -76,10 +76,10 @@ part of the entrance's document, all eleven kinds of block in the contract and i
 refused until the two questions are settled, the reader's read of a page, contact people by role, and export and
 import. So is the reader's page with its menu ([status](../reference/status/entrances.md#guidance-pages-in-the-browser)),
 whose blocks the editor's canvas draws (`PageEntries`), and the editor on the `editor` template
-([status](../reference/status/entrances.md#the-page-editor)), with "Ny sida" on Innehåll and export and import on
-Administration › Ingångar. What is left: showing the editor to the product owner and comparing it with boards 17 and
-17b side by side in the running stack, a manual pass with a screen reader, placing a page that exists in a section,
-and files and the assistant once their questions are settled.
+([status](../reference/status/entrances.md#the-page-editor)), with "Ny sida" and "Sida i ingången" on Innehåll and
+export and import on Administration › Ingångar. What is left: showing the editor to the product owner and comparing it
+with boards 17 and 17b side by side in the running stack, a manual pass with a screen reader, and files and the
+assistant once their questions are settled.
 
 Step 2 is finished when the communication department's guide is moved in and published by its own editors.
 
