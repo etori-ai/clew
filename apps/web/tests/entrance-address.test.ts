@@ -1,9 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import type { ViewEntry } from '@clew/contracts';
-import type { EntranceReadAssistant, EntranceReading, EntranceReadView } from '@clew/contracts/entrances';
+import type {
+  EntranceReadAssistant,
+  EntranceReading,
+  EntranceReadTool,
+  EntranceReadView,
+} from '@clew/contracts/entrances';
 import {
   entranceHref,
   entranceOf,
+  entranceToolPath,
   drawnSections,
   entranceOrigin,
   keptFigureStates,
@@ -256,6 +262,30 @@ describe('a view’s sections as the page draws them (the system design, section
     ]);
     expect(shown[0]!.line).toBe('Det du gör som chef.');
     expect('line' in shown[1]!).toBe(false);
+  });
+
+  test('a tool the reader may run is put in at its order as an assistant is, and its card leads to its page', () => {
+    const tool: EntranceReadTool = {
+      kind: 'tool',
+      key: 'utskick',
+      view: 'chef',
+      section: 'verktyg',
+      order: 2,
+      id: 'eneo:mailing',
+      connector: 'eneo',
+      tool: 'mailing',
+      name: 'Informationsutskick',
+      model: false,
+      kept: false,
+      source: 'Eneo',
+    };
+    const shown = sectionsOf(chef, [assistant('hr', 'verktyg', 1), tool]);
+    expect(shown[0]!.items.map(i => i.key)).toEqual(['telefonbok', 'hr', 'utskick', 'intranat']);
+    expect(kindLine(tool)).toBe('Verktyg\u00a0· Eneo');
+    expect(entranceToolPath(tool)).toBe('/tools/eneo/mailing');
+    expect(withFrom(entranceToolPath(tool), '/entrances/chef?view=chef')).toBe(
+      '/tools/eneo/mailing?from=%2Fentrances%2Fchef%3Fview%3Dchef',
+    );
   });
 
   test('an item found to resolve to nothing is left out, and its section with it when nothing else is left', () => {

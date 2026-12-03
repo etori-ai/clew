@@ -43,6 +43,7 @@ import { forgetShown } from './conversation-shown';
 import { CalendarPage } from './pages/calendar';
 import { ToolPage } from './pages/tool';
 import { ToolsPage } from './pages/tools';
+import { SourceToolPage } from './pages/source-tool';
 import { EntrancePage } from './pages/entrance';
 import { EntrancePagePage } from './pages/entrance-page';
 import { NewsPage } from './pages/news';
@@ -378,7 +379,7 @@ const RouterLink = forwardRef<
  * `/?area=`) lead there. What the panel holds is in the query of whichever page it is beside (`panel-address.ts`).
  * `/items/:threadId` is a work item as a page (D112 item 4), with `from` as the way back; for an item reviewed one row
  * at a time it is the review too, with the step as `step` (D142, `review-address.ts`). `/calendar` and `/tools/:capability` are the tools, each a page of its own in the same shell
- * (D42). The review's addresses from before are cold links only: `?review=<threadId>&step=n` over any page and
+ * (D42), and `/tools/:connector/:tool` a tool of a connected system (D166). The review's addresses from before are cold links only: `?review=<threadId>&step=n` over any page and
  * `/cards/:threadId/review` and `/items/:threadId/review` lead to the item's page at the step they named; `/cards/:threadId` leads to the item's page.
  */
 function App() {
@@ -432,6 +433,12 @@ function App() {
             )}
           </Protected>
         }
+      />
+      {/* A tool of a connected system (D166): its own page, drawn from its declaration; `from` is the way back. A view's
+          page above has one segment, a capability's name with its dot, so the two never meet. */}
+      <Route
+        path="/tools/:connector/:tool"
+        element={<Protected>{shell => <SourceToolPage user={shell.user} admin={shell.admin} />}</Protected>}
       />
       {/* An audience entrance (D165 item 8): a board as Start is, at its address name; `view` is the view shown. */}
       <Route

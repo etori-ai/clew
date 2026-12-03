@@ -32,6 +32,7 @@ import {
   entranceFigureQuery,
   entranceQuery,
   entrancesQuery,
+  entranceToolsQuery,
   standaloneActionsQuery,
 } from '../queries';
 import { errorMessage } from '../query-policy';
@@ -50,6 +51,7 @@ import {
   viewParamFor,
   viewsFitQuery,
   withViewParam,
+  type EntranceArrived,
   type EntranceCard,
   type EntranceSectionShown,
   type FigureState,
@@ -69,7 +71,7 @@ import { useAskAbout } from '../components/conversation/thing-panel';
 const FAILED_TITLE = 'Ingången kunde inte läsas';
 const MISSING_TITLE = 'Ingången finns inte';
 type Catalogue = Parameters<typeof figureOpensHref>[1];
-const NO_ASSISTANTS: readonly EntranceReadAssistant[] = [];
+const NO_ARRIVED: readonly EntranceArrived[] = [];
 
 /**
  * An audience entrance as its reader meets it (D165 items 2, 5 and 8; canvas boards 10, 11 and 13, and 18 and 19 for
@@ -82,12 +84,13 @@ const NO_ASSISTANTS: readonly EntranceReadAssistant[] = [];
  * card that is one target named by its name (the canvas's `ItemCard`). A view opens on its own page with the entrance at this view as
  * the way back (D116, D126 rule 1); a link leaves for its site in a new tab, as every link out does (D111 rule 8);
  * another system's assistant opens a new conversation with that assistant beside it (D128), with this page as where it
- * closes to; an action that stands by itself opens the action dialog (`useStandaloneAction`), whose last button makes
- * the work item and opens it on its page.
+ * closes to; a tool of a connected system opens on its own page with the entrance as the way back (D166); an action
+ * that stands by itself opens the action dialog (`useStandaloneAction`), whose last button makes the work item and opens
+ * it on its page.
  *
  * The page draws once and stays put (the product owner, 2026-12-02). The title, its line and "Visa som" stand from the
- * server's first answer; the sections are drawn when the entrance's assistants have answered too (or their read failed
- * or ended), all at once with every assistant card in its place, and until then their place is the app's loading shape,
+ * server's first answer; the sections are drawn when the entrance's assistants and tools have answered too (or their
+ * reads failed or ended), all at once with every assistant's and tool's card in its place, and until then their place is the app's loading shape,
  * said once. A row of figures is drawn once, when every figure in it has answered (a system that does not answer within
  * the bound is one that "Svarar inte"), with those that have something to show; until then it keeps Hem's loading row.
  * After that nothing is put in or taken away under the reader: a later answer is applied when the page is next drawn
@@ -181,19 +184,22 @@ function Entrance({ reading }: { reading: EntranceReading }) {
   useQuery(entrancesQuery);
   const placesActions = reading.views.some(v => v.sections.some(s => s.items.some(i => i.kind === 'action')));
   useQuery({ ...standaloneActionsQuery, enabled: placesActions });
-  // Read after the first answer: the assistants, and each of the view's figures on its own.
+  // Read after the first answer: the assistants and the tools (D166 item 2), and each of the view's figures on its own.
   const assistantsQ = useQuery(entranceAssistantsQuery(reading.slug));
-  // The page draws once and stays put (the product owner, 2026-12-02). Its sections are drawn when the assistants have
-  // answered, or their read has failed or ended, since the first answer cannot say whether the entrance places one: no
-  // card or section is put in after. What was drawn is kept (`drawn`), the view's sections with the assistants as they
-  // were, and taken again only when the page is next drawn: another view, or the page opened again. A later answer (the
-  // server's kept answer running out, a change notice) changes nothing under the reader until then.
-  const assistantsIn = assistantsQ.isSuccess || assistantsQ.isError;
-  const [drawn, setDrawn] = useState<{ view: EntranceReadView; assistants: readonly EntranceReadAssistant[] } | null>(
-    null,
-  );
-  if (assistantsIn && drawn?.view.key !== view.key)
-    setDrawn({ view, assistants: assistantsQ.data?.assistants ?? NO_ASSISTANTS });
+  const toolsQ = useQuery(entranceToolsQuery(reading.slug));
+  // The page draws once and stays put (the product owner, 2026-12-02). Its sections are drawn when the assistants and
+  // the tools have answered, or their reads have failed or ended, since the first answer cannot say whether the entrance
+  // places one: no card or section is put in after. What was drawn is kept (`drawn`), the view's sections with the
+  // assistants and the tools as they were, and taken again only when the page is next drawn: another view, or the page
+  // opened again. A later answer (the server's kept answer running out, a change notice) changes nothing under the
+  // reader until then.
+  const arrivedIn = (assistantsQ.isSuccess || assistantsQ.isError) && (toolsQ.isSuccess || toolsQ.isError);
+  const [drawn, setDrawn] = useState<{ view: EntranceReadView; arrived: readonly EntranceArrived[] } | null>(null);
+  if (arrivedIn && drawn?.view.key !== view.key)
+    setDrawn({
+      view,
+      arrived: [...(assistantsQ.data?.assistants ?? NO_ARRIVED), ...(toolsQ.data?.tools ?? NO_ARRIVED)],
+    });
   const ready = !!drawn && drawn.view.key === view.key;
   const figureItems = view.sections.flatMap(s => s.items.filter(i => i.kind === 'figure'));
   const figureReads = useQueries({ queries: figureItems.map(f => entranceFigureQuery(reading.slug, f.key)) });
@@ -210,7 +216,7 @@ function Entrance({ reading }: { reading: EntranceReading }) {
   kept.current.states = keptFigureStates(kept.current.states, live);
   const states = kept.current.states;
   const { sections, waiting } = ready
-    ? drawnSections(drawn.view, drawn.assistants, states)
+    ? drawnSections(drawn.view, drawn.arrived, states)
     : { sections: [], waiting: new Set<string>() };
   // The tab is named, and the page said ready, once the sections are drawn: one announcement, not one per tile.
   usePageTitle(ready ? reading.name : null);
@@ -292,7 +298,8 @@ function Entrance({ reading }: { reading: EntranceReading }) {
         below={mobile ? views : undefined}
         label={reading.name}
       >
-        {/* While the assistants are asked the sections' place is the app's loading shape, said once (`ContentSkeleton`). */}
+        {/* While the assistants and the tools are asked the sections' place is the app's loading shape, said once
+            (`ContentSkeleton`). */}
         <AsyncContent
           pending={!ready}
           fallback={<ContentSkeleton label="Hämtar ingångens innehåll …" rows={3} heading={false} />}

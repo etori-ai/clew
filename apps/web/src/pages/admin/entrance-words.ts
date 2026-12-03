@@ -17,8 +17,8 @@ import { roleLabel } from './labels';
 
 /**
  * A kind of item, as the reader's page and board 15 say it over an item's name and the offers' column "Sort" says it:
- * a view of a connected system and an action are both a tool there ("Verktyg"), so "Vy" is only ever the entrance's
- * own view.
+ * a view of a connected system, an action and a tool of the tools profile (D166) are all a tool there ("Verktyg"), so
+ * "Vy" is only ever the entrance's own view.
  */
 export const KIND_WORD: Record<EntranceItemKind, string> = {
   view: 'Verktyg',
@@ -27,17 +27,18 @@ export const KIND_WORD: Record<EntranceItemKind, string> = {
   action: 'Verktyg',
   link: 'Länk',
   page: 'Sida',
+  tool: 'Verktyg',
 };
-/** The kinds as the offers' filter "Sort" chooses among them: a tool is a view or an action. */
+/** The kinds as the offers' filter "Sort" chooses among them: a tool is a view, an action or a tool (D166). */
 export const SORTS = [
-  { value: 'tool', label: 'Verktyg', kinds: ['view', 'action'] },
+  { value: 'tool', label: 'Verktyg', kinds: ['view', 'action', 'tool'] },
   { value: 'figure', label: 'Siffra', kinds: ['figure'] },
   { value: 'assistant', label: 'Assistent', kinds: ['assistant'] },
 ] as const satisfies ReadonlyArray<{ value: string; label: string; kinds: readonly EntranceItemKind[] }>;
 const COUNTED: ReadonlyArray<{ kinds: readonly EntranceItemKind[]; words: readonly [one: string, many: string] }> = [
   // A guidance page's card first, as board 14 says what an entrance holds: "24 sidor, 4 verktyg".
   { kinds: ['page'], words: ['sida', 'sidor'] },
-  { kinds: ['view', 'action'], words: ['verktyg', 'verktyg'] },
+  { kinds: ['view', 'action', 'tool'], words: ['verktyg', 'verktyg'] },
   { kinds: ['figure'], words: ['siffra', 'siffror'] },
   { kinds: ['assistant'], words: ['assistent', 'assistenter'] },
   { kinds: ['link'], words: ['länk', 'länkar'] },
@@ -145,7 +146,10 @@ export function stateOf(row: Pick<EntranceAdminRow, 'published' | 'changed'>): {
     : { label: 'Publicerad', tone: 'success' };
 }
 
-/** What an item points at, said where the source does not name it: the capability, the area, the assistant or the address. */
+/**
+ * What an item points at, said where the source does not name it: the capability, the area, the assistant, the tool or
+ * the address.
+ */
 export function referenceText(item: EntranceItem): string {
   switch (item.kind) {
     case 'view':
@@ -154,6 +158,7 @@ export function referenceText(item: EntranceItem): string {
     case 'figure':
       return `${item.connector}/${item.area}`;
     case 'assistant':
+    case 'tool':
       return item.id;
     case 'link':
       return item.address;

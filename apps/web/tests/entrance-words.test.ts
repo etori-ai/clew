@@ -24,17 +24,23 @@ const names = { units: { 'u-it': 'IT och digitalisering' }, groups: { rektorer: 
 
 describe('what an entrance holds', () => {
   test("is said kind by kind as the reader's page says them, a view and an action both a tool", () => {
-    expect(countsWords({ view: 2, figure: 1, assistant: 0, action: 0, link: 3, page: 0 })).toBe(
+    expect(countsWords({ view: 2, figure: 1, assistant: 0, action: 0, link: 3, page: 0, tool: 0 })).toBe(
       '2 verktyg, 1 siffra, 3 länkar',
     );
-    expect(countsWords({ view: 1, figure: 0, assistant: 2, action: 1, link: 0, page: 0 })).toBe(
+    expect(countsWords({ view: 1, figure: 0, assistant: 2, action: 1, link: 0, page: 0, tool: 0 })).toBe(
       '2 verktyg, 2 assistenter',
     );
-    expect(countsWords({ view: 0, figure: 0, assistant: 0, action: 1, link: 1, page: 0 })).toBe('1 verktyg, 1 länk');
-    expect(countsWords({ view: 0, figure: 0, assistant: 0, action: 0, link: 0, page: 0 })).toBe('Inget ännu');
+    expect(countsWords({ view: 0, figure: 0, assistant: 0, action: 1, link: 1, page: 0, tool: 0 })).toBe(
+      '1 verktyg, 1 länk',
+    );
+    expect(countsWords({ view: 0, figure: 0, assistant: 0, action: 0, link: 0, page: 0, tool: 0 })).toBe('Inget ännu');
     // Board 14: the pages first, "24 sidor, 4 verktyg".
-    expect(countsWords({ view: 3, figure: 0, assistant: 0, action: 1, link: 0, page: 24 })).toBe('24 sidor, 4 verktyg');
-    expect(countsWords({ view: 0, figure: 0, assistant: 0, action: 0, link: 0, page: 1 })).toBe('1 sida');
+    expect(countsWords({ view: 3, figure: 0, assistant: 0, action: 1, link: 0, page: 24, tool: 0 })).toBe(
+      '24 sidor, 4 verktyg',
+    );
+    expect(countsWords({ view: 0, figure: 0, assistant: 0, action: 0, link: 0, page: 1, tool: 0 })).toBe('1 sida');
+    // A tool of a connected system (D166) is a tool on the reader's page too.
+    expect(countsWords({ view: 1, figure: 0, assistant: 0, action: 0, link: 0, page: 0, tool: 2 })).toBe('3 verktyg');
   });
   test('a view says its sections and its cards, as board 16 does', () => {
     const view = {
