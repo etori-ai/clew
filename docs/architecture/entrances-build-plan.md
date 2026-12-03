@@ -110,7 +110,8 @@ then asked about); the page that draws a tool from its declaration; then Mina ve
 
 The mailing is the first tool, since it has no model in it.
 
-Built in Clew, against the communication fixture only, since no real system answers the profile yet: the profile in
+Built in Clew against the communication fixture, and seen once against a local Eneo on 2026-12-03 (a Flow placed on
+the managers' entrance, run by a manager, its PDF read in the page): the profile in
 the protocol and the registry, and the server's part
 ([status](../reference/status/entrances.md#tools-on-the-server)): Clew's routes under `/api/tools` (what the person
 may run, a tool's form, a start by the person's press with its audit row and nothing else of the run kept, a run's
