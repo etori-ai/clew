@@ -33,7 +33,27 @@ const wording = {
     all: 'Alla kan välja modellen i frågerutan när den är på.',
     selected: 'En person som inte är med ser inte modellen och får standardmodellen i stället.',
   },
+  // Ingångar (D165): who may read an entrance, whom one of its views opens first for, and who keeps it.
+  entrance: {
+    label: 'Vem får läsa ingången',
+    all: 'Alla som är inloggade kan öppna ingången när den är publicerad.',
+    selected: 'Den som inte är med ser inte att ingången finns, inte ens med adressen.',
+  },
+  view: {
+    label: 'Visas först för',
+    all: 'Vyn öppnas först för alla som inte är med i någon annan vy.',
+    selected:
+      'Vyn öppnas först för den som är med, om ingen vy ovanför den gör det. Alla som får läsa ingången kan välja vyn.',
+  },
+  // Editors are always chosen (the server refuses everyone, D165 item 6): no "Alla som är inloggade" is offered.
+  editors: {
+    label: 'Vilka får ändra ingången',
+    all: null,
+    selected: 'Den som är med får ändra utkastet, och publicera om inte publiceringen är förbehållen en administratör.',
+  },
 };
+/** What the editors' choice says when nobody is chosen: the entrance is then kept by its administrators alone. */
+const NOBODY_CHOSEN = 'Ingen är vald. Då ändrar bara den som har behörigheten Administrera ingångar ingången.';
 /**
  * "Vem ser det" (D23): everyone, or a selection of roles, units and provisioned groups (D68). Any of the three lists admits a
  * person. Groups wait for SCIM and are shown disabled with the reason, so the editor does not change shape later. The
@@ -70,7 +90,65 @@ export function AudienceEditor({
       groups: selected?.groups ?? [],
       ...patch,
     });
-  const words = wording[of];
+  /** The roles, units and groups an audience names, each a field of its own. */
+  const fields = (chosen: Extract<ConnectorAudience, { mode: 'selected' }>) => (
+    <VStack gap={3}>
+      <CheckboxList label="Roller" value={chosen.roles ?? []} onChange={roles => update({ roles: roles as Role[] })}>
+        {(['manager', 'employee'] as Role[]).map(r => (
+          <CheckboxListItem key={r} value={r} label={roleLabel[r]} />
+        ))}
+      </CheckboxList>
+      <MultiSelector
+        label="Enheter"
+        placeholder={unitsUnread ? UNITS_UNREAD : 'Välj enheter'}
+        value={chosen.units ?? []}
+        onChange={u => update({ units: u })}
+        hasSearch={unitList.length > 15}
+        triggerDisplay="badges"
+        presentation="adaptive"
+        isLoading={units.isPending}
+        options={unitList.map(u => ({ value: u.id, label: u.label }))}
+        emptyText={unitsUnread ? UNITS_UNREAD : 'Inga enheter'}
+        emptySearchText="Inga träffar"
+        searchPlaceholder="Sök enhet"
+      />
+      <MultiSelector
+        label="Grupper"
+        placeholder={groupsUnread ? GROUPS_UNREAD : noGroups ? 'Inga grupper provisionerade' : 'Välj grupper'}
+        value={chosen.groups ?? []}
+        onChange={g => update({ groups: g })}
+        hasSearch={groupList.length > 15}
+        triggerDisplay="badges"
+        presentation="adaptive"
+        isLoading={groups.isPending}
+        options={groupList.map(g => ({ value: g.id, label: g.label }))}
+        emptyText={groupsUnread ? GROUPS_UNREAD : 'Inga grupper'}
+        emptySearchText="Inga träffar"
+        searchPlaceholder="Sök grupp"
+        isDisabled={noGroups}
+        disabledMessage={groupsUnread ? GROUPS_UNREAD : 'Grupper visas när katalogen har provisionerat dem genom SCIM.'}
+      />
+    </VStack>
+  );
+  const words: { label: string; all: string | null; selected: string } = wording[of];
+  // An audience that is always a choice (an entrance's editors) offers no "everyone": its fields stand at once, under
+  // the label and the words the choice would have had.
+  if (words.all === null) {
+    const chosen = selected ?? { mode: 'selected' as const, roles: [], units: [], groups: [] };
+    const none = !chosen.roles?.length && !chosen.units?.length && !chosen.groups?.length;
+    return (
+      <VStack gap={3}>
+        <VStack gap={1}>
+          <Text weight="semibold">{words.label}</Text>
+          <Text type="supporting" color="secondary">
+            {words.selected}
+          </Text>
+        </VStack>
+        {fields(chosen)}
+        {none && <Text type="supporting">{NOBODY_CHOSEN}</Text>}
+      </VStack>
+    );
+  }
   return (
     <VStack gap={3}>
       <RadioList
@@ -83,51 +161,7 @@ export function AudienceEditor({
         <RadioListItem value="all" label="Alla som är inloggade" description={words.all} />
         <RadioListItem value="selected" label="Endast valda" description={words.selected} />
       </RadioList>
-      {selected && (
-        <VStack gap={3}>
-          <CheckboxList
-            label="Roller"
-            value={selected.roles ?? []}
-            onChange={roles => update({ roles: roles as Role[] })}
-          >
-            {(['manager', 'employee'] as Role[]).map(r => (
-              <CheckboxListItem key={r} value={r} label={roleLabel[r]} />
-            ))}
-          </CheckboxList>
-          <MultiSelector
-            label="Enheter"
-            placeholder={unitsUnread ? UNITS_UNREAD : 'Välj enheter'}
-            value={selected.units ?? []}
-            onChange={u => update({ units: u })}
-            hasSearch={unitList.length > 15}
-            triggerDisplay="badges"
-            presentation="adaptive"
-            isLoading={units.isPending}
-            options={unitList.map(u => ({ value: u.id, label: u.label }))}
-            emptyText={unitsUnread ? UNITS_UNREAD : 'Inga enheter'}
-            emptySearchText="Inga träffar"
-            searchPlaceholder="Sök enhet"
-          />
-          <MultiSelector
-            label="Grupper"
-            placeholder={groupsUnread ? GROUPS_UNREAD : noGroups ? 'Inga grupper provisionerade' : 'Välj grupper'}
-            value={selected.groups ?? []}
-            onChange={g => update({ groups: g })}
-            hasSearch={groupList.length > 15}
-            triggerDisplay="badges"
-            presentation="adaptive"
-            isLoading={groups.isPending}
-            options={groupList.map(g => ({ value: g.id, label: g.label }))}
-            emptyText={groupsUnread ? GROUPS_UNREAD : 'Inga grupper'}
-            emptySearchText="Inga träffar"
-            searchPlaceholder="Sök grupp"
-            isDisabled={noGroups}
-            disabledMessage={
-              groupsUnread ? GROUPS_UNREAD : 'Grupper visas när katalogen har provisionerat dem genom SCIM.'
-            }
-          />
-        </VStack>
-      )}
+      {selected && fields(selected)}
     </VStack>
   );
 }

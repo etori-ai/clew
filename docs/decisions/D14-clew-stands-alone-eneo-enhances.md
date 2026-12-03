@@ -1,6 +1,6 @@
 # D14 · Clew stands alone; Eneo enhances it through an optional module
 
-**Status:** accepted · **Date:** 2026-11-04 · **Area:** product
+**Status:** accepted, refined by [D161](D161-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md) (2026-12-02, provisional: the base of an installation runs without Eneo, a feature that is one of Eneo's may need it and says so when it is absent, and a component Clew ships in its own stack is not an installation of Eneo; and by [D164](D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md), 2026-12-02, provisional: a tool is built and run in Eneo, so an installation without Eneo has no tools) · **Date:** 2026-11-04 · **Area:** product
 
 **Decision.** Clew is a standalone system. It runs, builds and tests with no Eneo installation present and
 nothing in the repository depends on Eneo: no import, no build-time call, no required endpoint. The AI

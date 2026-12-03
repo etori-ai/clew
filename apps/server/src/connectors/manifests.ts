@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import type { ManifestDiff } from '@clew/contracts';
+import type { ManifestDiff, ManifestLoss } from '@clew/contracts';
+import { menuEligible, standsAlone } from '@clew/connectors';
 import type { ConnectorManifest } from '@clew/connectors/protocol';
 
 /**
@@ -134,6 +135,36 @@ export function manifestDiff(approved: ConnectorManifest | undefined, offered: C
     fields,
     same: sameManifest(approved, offered),
   };
+}
+
+/**
+ * What of a connector the offered manifest takes away that an audience entrance may point at (D165; the system design
+ * for entrances, section 4), as the warning beside the offered change names it: a view that goes or would no longer
+ * open without input, an action that goes or would no longer stand by itself, an area's figure whose area goes or that
+ * is no longer declared, and the connector's assistants when its assistants' list goes. Only what qualifies under the
+ * approved manifest: a thing that could not be placed before breaks nothing now. Scope and roles are not losses: a
+ * narrower one still resolves for whoever it reaches.
+ */
+export function manifestLosses(approved: ConnectorManifest | undefined, offered: ConnectorManifest): ManifestLoss[] {
+  if (!approved) return [];
+  const losses: ManifestLoss[] = [];
+  const next = new Map(offered.capabilities.map(c => [c.name, c]));
+  for (const before of approved.capabilities) {
+    const after = next.get(before.name);
+    if (menuEligible(before) && !(after && menuEligible(after)))
+      losses.push({ kind: 'view', capability: before.name, reason: after ? 'not-a-view' : 'removed' });
+    if (standsAlone(before) && !(after && standsAlone(after)))
+      losses.push({ kind: 'action', capability: before.name, reason: after ? 'not-standalone' : 'removed' });
+  }
+  const areas = new Map((offered.areas ?? []).map(a => [a.id, a]));
+  for (const before of approved.areas ?? []) {
+    if (!before.figure) continue;
+    const after = areas.get(before.id);
+    if (!after?.figure) losses.push({ kind: 'figure', area: before.id, reason: after ? 'no-figure' : 'removed' });
+  }
+  const lists = (m: ConnectorManifest) => !!m.assistants && m.capabilities.some(c => c.name === m.assistants!.list);
+  if (lists(approved) && !lists(offered)) losses.push({ kind: 'assistant', reason: 'removed' });
+  return losses;
 }
 
 /** What the `connector.manifest` audit row says changed: the whole diff, every capability's and area's fields included. */

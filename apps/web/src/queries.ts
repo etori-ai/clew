@@ -121,6 +121,64 @@ export const recordActionsQuery = (read: string, input: Record<string, unknown>)
     retry: false,
   });
 /**
+ * The actions that stand by themselves, about nobody, which the reader may start now (the system design for entrances,
+ * section 3), each with what it asks: what an entrance's card opens the action dialog with.
+ */
+export const standaloneActionsQuery = queryOptions({
+  queryKey: keys.standaloneActions,
+  queryFn: () => api.actions.list(),
+});
+/**
+ * Audience entrances (D165): the published ones the reader may read, by name (what a page opened from one names its way
+ * back by), and one entrance resolved for the reader. An entrance the reader may not read answers 404, the page's own
+ * "finns inte", the same for one outside its audience, one not published and one nobody made.
+ */
+export const entrancesQuery = queryOptions({ queryKey: keys.entrances.list, queryFn: () => api.entrances.list() });
+export const entranceQuery = (slug: string) =>
+  queryOptions({ queryKey: keys.entrances.one(slug), queryFn: () => api.entrances.read(slug) });
+/**
+ * One guidance page of an entrance (D165 item 8), the published page resolved for the reader: its blocks, the entrance
+ * as its way back and the entrance's pages. The same 404 as the entrance's for a page the reader may not read.
+ */
+export const entrancePageQuery = (slug: string, page: string) =>
+  queryOptions({ queryKey: keys.entrances.page(slug, page), queryFn: () => api.entrances.page(slug, page) });
+/**
+ * The longest a placed figure's read is waited for (the system design for entrances, section 6). The server gives every
+ * figure's system two seconds and answers a silent one as `unavailable`; this bounds a read that never comes back at
+ * all, so a row of figures, drawn once when every figure in it has answered, is never held for good: a read that ends
+ * here is a system that does not answer ("Svarar inte").
+ */
+export const ENTRANCE_FIGURE_BOUND_MS = 5_000;
+/**
+ * The longest the entrance's assistants are waited for before its sections are drawn without them. The server asks each
+ * source within four seconds and keeps the answer for two minutes.
+ */
+export const ENTRANCE_ASSISTANTS_BOUND_MS = 6_000;
+/** A query's own abort (it is let go of) and the bound, whichever comes first. */
+const bounded = (signal: AbortSignal, ms: number) => AbortSignal.any([signal, AbortSignal.timeout(ms)]);
+/**
+ * One placed figure's value, read after the entrance's first answer, one request per figure (the system design for
+ * entrances, section 6): a system that is slow or does not answer costs its own tile and never the page. Not retried, as
+ * Hem's extras are not, and bounded (`ENTRANCE_FIGURE_BOUND_MS`): the tile then says that the system does not answer.
+ */
+export const entranceFigureQuery = (slug: string, key: string) =>
+  queryOptions({
+    queryKey: keys.entrances.figure(slug, key),
+    queryFn: ({ signal }) => api.entrances.figure(slug, key, bounded(signal, ENTRANCE_FIGURE_BOUND_MS)),
+    retry: false,
+  });
+/**
+ * The entrance's assistants the reader may ask (D128), asked of their sources after the first answer; the server keeps
+ * the answer for a short time. Not retried, and bounded (`ENTRANCE_ASSISTANTS_BOUND_MS`): an assistant that cannot be
+ * listed now is simply not drawn.
+ */
+export const entranceAssistantsQuery = (slug: string) =>
+  queryOptions({
+    queryKey: keys.entrances.assistants(slug),
+    queryFn: ({ signal }) => api.entrances.assistants(slug, bounded(signal, ENTRANCE_ASSISTANTS_BOUND_MS)),
+    retry: false,
+  });
+/**
  * Utvecklingssamtal (D96): the round, and action points. `null` means the person has no talks system (the capability is
  * refused, not offered): nothing to show and no error. Any other failure stays an error the page shows with Försök igen.
  * Not retried, as the staff and errand reads are not.
@@ -470,6 +528,12 @@ export const adminQueries = {
   usersPage: (query: UsersAdminQueryType) =>
     queryOptions({ queryKey: keys.admin.usersPage(query), queryFn: () => api.admin.usersPage(query) }),
   appearance: queryOptions({ queryKey: keys.admin.appearance, queryFn: () => api.admin.appearance() }),
+  /** Ingångar (D165): the entrances the person keeps, one draft, and what they may place in it. */
+  entrances: queryOptions({ queryKey: keys.admin.entranceList, queryFn: () => api.admin.entrances() }),
+  entrance: (slug: string) =>
+    queryOptions({ queryKey: keys.admin.entrance(slug), queryFn: () => api.admin.entrance(slug) }),
+  entranceOffers: (slug: string) =>
+    queryOptions({ queryKey: keys.admin.entranceOffers(slug), queryFn: () => api.admin.entranceOffers(slug) }),
   connector: (id: string) =>
     queryOptions({ queryKey: keys.admin.connector(id), queryFn: () => api.admin.connector(id) }),
   preview: (id: string, role: Role) =>

@@ -252,7 +252,7 @@
       "number": 4,
       "path": "docs/decisions/D04-foreign-mcp-servers-are-wrapped.md",
       "title": "D4 · Foreign MCP servers are wrapped, not passed through",
-      "status": "accepted",
+      "status": "accepted (a refinement for AI capabilities, [D162](D162-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector.md), was written on 2026-12-02 and withdrawn the same day: tools are built and run in Eneo, [D164](D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md), so Clew speaks MCP to nothing and this rule stands as written)",
       "date": "2026-11-03",
       "area": "integrations"
     },
@@ -342,7 +342,7 @@
       "number": 14,
       "path": "docs/decisions/D14-clew-stands-alone-eneo-enhances.md",
       "title": "D14 · Clew stands alone; Eneo enhances it through an optional module",
-      "status": "accepted",
+      "status": "accepted, refined by [D161](D161-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md) (2026-12-02, provisional: the base of an installation runs without Eneo, a feature that is one of Eneo's may need it and says so when it is absent, and a component Clew ships in its own stack is not an installation of Eneo; and by [D164](D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md), 2026-12-02, provisional: a tool is built and run in Eneo, so an installation without Eneo has no tools)",
       "date": "2026-11-04",
       "area": "product"
     },
@@ -1134,7 +1134,7 @@
       "number": 95,
       "path": "docs/decisions/D95-clew-may-own-a-domain-by-choice-decided-with-the-core-or-connector-checklist.md",
       "title": "D95 · Clew may own a domain by choice, decided per domain with the core-or-connector checklist",
-      "status": "accepted, nothing built",
+      "status": "accepted, nothing built; refined by [D165](D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md) (2026-12-02, provisional: an owned thing may be the installation's own content and not a workflow, and Part 1 of the checklist names the audience entrance as its one exception)",
       "date": "2026-11-10",
       "area": "product, integrations"
     },
@@ -1830,6 +1830,51 @@
       "status": "provisional (Max Eriksson, product owner, 2026-12-02, who asked whether an audience ought to count every unit a person is a manager of or answers for, where it counted the unit of their main employment alone; built with unit tests of the rule, of a connector, a model and a job binding under it, a scenario from a directory's push to the audience, and the same rule asked of PostgreSQL; accepted once an administrator on a real installation has set an audience by unit, and a person with a second employment on that unit and a manager of it who is employed elsewhere have both reached what it opens)",
       "date": "2026-12-02",
       "area": "identity, integrations"
+    },
+    {
+      "key": "D161-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from",
+      "number": 161,
+      "path": "docs/decisions/D161-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md",
+      "title": "D161 · Clew's base runs without Eneo, and Eneo is where its superpowers come from",
+      "status": "provisional (product owner, 2026-12-02; the reading is chosen and nothing is built on it; narrowed the same day by [D164](D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md): the functions built into Clew of item 1 and the tool runtime as Clew's component of item 5 are set aside, see \"Since\" below; accepted when an installation without Eneo has run the base, and one feature that needs Eneo has said so there instead of failing)",
+      "date": "2026-12-02",
+      "area": "product, integrations"
+    },
+    {
+      "key": "D162-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector",
+      "number": 162,
+      "path": "docs/decisions/D162-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector.md",
+      "title": "D162 · For AI capabilities Clew is an MCP host; a source system still comes through a connector",
+      "status": "withdrawn 2026-12-02 (product owner: tools are built and run in Eneo, [D164](D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md); nothing was built, see [the closing note](../reviews/2026-12-02-entrances-against-eneo-do-they-fill-different-purposes.md), section 9); was provisional the same day",
+      "date": "2026-12-02",
+      "area": "integrations, platform"
+    },
+    {
+      "key": "D163-tool-servers-are-a-second-lane-the-chat-hosts-their-views-and-working-files-expire",
+      "number": 163,
+      "path": "docs/decisions/D163-tool-servers-are-a-second-lane-the-chat-hosts-their-views-and-working-files-expire.md",
+      "title": "D163 · Tool servers are a second lane: the chat hosts their views, and a person's files are working files that expire",
+      "status": "withdrawn 2026-12-02 (product owner: tools are built and run in Eneo, [D164](D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md); nothing was built, see [the closing note](../reviews/2026-12-02-entrances-against-eneo-do-they-fill-different-purposes.md), section 9); was proposed: (the product owner said on 2026-11-13: \"Clew chat should have support for mcp apps so it can utilize the interactive views from tool runtime\", and that the tool runtime is AGPL and Clew may run it as Eneo does, a shared instance being possible but perhaps not recommended for security reasons; they approved the outline below in conversation the same day; every numbered item is this draft's choice; nothing is built; not started since 2026-12-02, when the product owner chose that tools are built and run in Eneo, see \"Not started since 2026-12-02\" at the end)",
+      "date": "2026-11-13",
+      "area": "integrations, assistant"
+    },
+    {
+      "key": "D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it",
+      "number": 164,
+      "path": "docs/decisions/D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md",
+      "title": "D164 · A tool is built and run in Eneo; Clew places it on an entrance and draws it",
+      "status": "provisional (product owner, 2026-12-02; nothing is built; accepted when a person in an installation has opened a tool of Eneo's from an entrance, filled it in and had its result back, as themselves)",
+      "date": "2026-12-02",
+      "area": "product, integrations"
+    },
+    {
+      "key": "D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block",
+      "number": 165,
+      "path": "docs/decisions/D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md",
+      "title": "D165 · An entrance is a page per profession that its department keeps, made of closed kinds of item and of block",
+      "status": "provisional (product owner, 2026-12-02; nothing is built; accepted when two entrances are published in an installation by their own departments: one for managers, made of things of connected systems, and the communication department's guide moved in with its pages)",
+      "date": "2026-12-02",
+      "area": "product, ui"
     }
   ],
   "documents": [
@@ -2106,6 +2151,7 @@
         "Understand Clew first",
         "Build a custom connector",
         "A source that speaks MCP",
+        "Audience entrances",
         "Develop and operate Clew",
         "Look up the contract",
         "Current documentation and history"
@@ -2186,6 +2232,42 @@
         "What is stored",
         "Sources in this checkout",
         "Not built"
+      ]
+    },
+    {
+      "path": "docs/architecture/entrances-build-plan.md",
+      "title": "Audience entrances: the build plan",
+      "category": "architecture-guide",
+      "headings": [
+        "What is being built",
+        "Read first, in this order",
+        "Before the first step",
+        "The three steps",
+        "What no step builds",
+        "Open, and who it waits for"
+      ]
+    },
+    {
+      "path": "docs/architecture/entrances.md",
+      "title": "Audience entrances: how they are built",
+      "category": "architecture-guide",
+      "headings": [
+        "What an entrance is, and its bound",
+        "One document, held twice",
+        "The kinds of item",
+        "A reference is resolved when it is read",
+        "Views and audiences",
+        "Who may do what",
+        "Ports and composition",
+        "What an editor is told",
+        "Guidance pages",
+        "Validation and its cost",
+        "Audit rows",
+        "Export, import and the published schema",
+        "The change signal and the session",
+        "The assistant beside an entrance",
+        "Where to look",
+        "What this does not do"
       ]
     },
     {
@@ -2865,6 +2947,36 @@
       "headings": []
     },
     {
+      "path": "docs/decisions/D161-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md",
+      "title": "D161 · Clew's base runs without Eneo, and Eneo is where its superpowers come from",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D162-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector.md",
+      "title": "D162 · For AI capabilities Clew is an MCP host; a source system still comes through a connector",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D163-tool-servers-are-a-second-lane-the-chat-hosts-their-views-and-working-files-expire.md",
+      "title": "D163 · Tool servers are a second lane: the chat hosts their views, and a person's files are working files that expire",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md",
+      "title": "D164 · A tool is built and run in Eneo; Clew places it on an entrance and draws it",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md",
+      "title": "D165 · An entrance is a page per profession that its department keeps, made of closed kinds of item and of block",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
       "path": "docs/decisions/D17-temporal-runs-the-durable-timers.md",
       "title": "D17 · Temporal runs the durable timers, starting with a person's own reminders",
       "category": "decision-history",
@@ -3490,7 +3602,8 @@
       "headings": [
         "Your first integration",
         "Extend it when needed",
-        "Provision a directory with SCIM"
+        "Provision a directory with SCIM",
+        "Keep an audience entrance"
       ]
     },
     {
@@ -3574,6 +3687,26 @@
         "Join composite search",
         "Run the fixture as a service",
         "Verify the adaptation"
+      ]
+    },
+    {
+      "path": "docs/guides/keeping-an-entrance.md",
+      "title": "Keeping an audience entrance",
+      "category": "integrator-guide",
+      "headings": [
+        "Who does what",
+        "Make an entrance",
+        "Who reads it, and its views",
+        "Sections and what goes in them",
+        "Place things from connected systems",
+        "Two marks on a card",
+        "Write a guidance page",
+        "The kinds of block",
+        "What a text may hold",
+        "Preview and publish",
+        "When someone else saved first",
+        "Export an entrance, and take one in from another installation",
+        "What is not built"
       ]
     },
     {
@@ -3848,6 +3981,20 @@
       "headings": []
     },
     {
+      "path": "docs/reference/entrances.md",
+      "title": "Audience entrances: routes, document and limits",
+      "category": "integrator-guide",
+      "headings": [
+        "Routes for a reader",
+        "Routes for whoever keeps an entrance",
+        "Status codes and messages",
+        "The document",
+        "What a text may hold",
+        "Limits",
+        "Audit rows"
+      ]
+    },
+    {
       "path": "docs/reference/interface-spaces.md",
       "title": "Interface spaces and navigation",
       "category": "integrator-guide",
@@ -3940,6 +4087,21 @@
         "News",
         "Nextcloud Approval",
         "Learning platform (Moodle)"
+      ]
+    },
+    {
+      "path": "docs/reference/status/entrances.md",
+      "title": "Implementation status: audience entrances",
+      "category": "integrator-guide",
+      "headings": [
+        "Entrances on the server",
+        "Guidance pages on the server",
+        "Guidance pages in the browser",
+        "The page editor",
+        "What an editor is told",
+        "The pages",
+        "What \"Fråga AI\" is told of an entrance",
+        "The managers' entrance in the development stack"
       ]
     },
     {
@@ -5187,6 +5349,81 @@
       "headings": []
     },
     {
+      "path": "docs/reviews/2026-12-01-audience-entrances-and-their-apps.md",
+      "title": "Audience entrances and their apps: the communication guide against Clew · 2026-12-01",
+      "category": "review-history",
+      "headings": [
+        "1. What the product owner said",
+        "2. What the guide is",
+        "3. Where each part lands in Clew",
+        "4. Apps, and the functions under them",
+        "5. The proposal as drawn",
+        "6. What it needs that Clew does not have",
+        "7. Eneo's Flows",
+        "8. Records a decision would revise",
+        "9. Questions for the product owner",
+        "10. A possible order",
+        "11. An app is a package of parts",
+        "12. The interface, for any entrance"
+      ]
+    },
+    {
+      "path": "docs/reviews/2026-12-01-the-communication-guide-page-by-page-against-the-sketch.md",
+      "title": "The communication guide, page by page, against the sketch · 2026-12-01",
+      "category": "review-history",
+      "headings": [
+        "1. In short",
+        "2. What each address is",
+        "3. The site's components, and the kind each needs",
+        "4. Page by page",
+        "5. What is not a block",
+        "6. The apps",
+        "7. What it changes in the sketch"
+      ]
+    },
+    {
+      "path": "docs/reviews/2026-12-02-a-system-design-for-entrances-of-connected-systems.md",
+      "title": "A system design for entrances: how an editor places what connected systems declare · 2026-12-02",
+      "category": "review-history",
+      "headings": [
+        "1. In short",
+        "2. What exists today",
+        "3. The kinds of item, and what each needs",
+        "4. A reference, and what happens when it breaks",
+        "5. The module and its data",
+        "6. Reading an entrance",
+        "7. Who may do what",
+        "8. The assistant",
+        "9. What a connector has to add",
+        "10. A possible order",
+        "11. What a decision would have to say",
+        "12. Open, and risks",
+        "13. Three levels of making, and the standards at each seam",
+        "14. Two earlier decisions, as the product owner reads them now",
+        "15. Six questions, answered one by one",
+        "16. The editors: one document, one template of Astryx's, and an assistant that edits the same document",
+        "17. A stress test: the tools in the ordinary chat, and a conversation that becomes a tool",
+        "18. Entrances and tools in one place",
+        "19. What the direction of 2026-12-02 changes in this design"
+      ]
+    },
+    {
+      "path": "docs/reviews/2026-12-02-entrances-against-eneo-do-they-fill-different-purposes.md",
+      "title": "Entrances against Eneo: do they fill different purposes? · 2026-12-02",
+      "category": "review-history",
+      "headings": [
+        "1. The answer",
+        "2. What Eneo offers a person today",
+        "3. Part by part",
+        "4. What separates them where they overlap, and what does not",
+        "5. What a person will ask",
+        "6. The same text in two places",
+        "7. Three ways to stand",
+        "8. What followed for the documents on this branch, before the direction",
+        "9. The direction chosen"
+      ]
+    },
+    {
       "path": "docs/reviews/README.md",
       "title": "Reviews and explorations",
       "category": "review-history",
@@ -5212,6 +5449,7 @@
       "headings": [
         "Read first",
         "Build a connector",
+        "Audience entrances",
         "Working rules for this documentation",
         "Maintainers and history"
       ]

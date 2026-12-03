@@ -43,6 +43,13 @@
       "when": 1796202792484,
       "tag": "0005_employment_id_and_main_mark",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796218423474,
+      "tag": "0006_audience_entrances",
+      "breakpoints": true
     }
   ]
 }

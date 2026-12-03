@@ -1,0 +1,325 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import type { AuthenticatedContext } from '@clew/contracts';
+import { ENTRANCE_BODY_MAX, type EntranceAdminView, type EntranceDocument } from '@clew/contracts/entrances';
+import { audiencedActorOf, inAudience } from '../../packages/connectors/src/index';
+import { protectedRoute } from '../../apps/server/src/context';
+import { AuthError, type Session } from '../../apps/server/src/auth';
+import { memoryEntranceStore } from '../../apps/server/src/modules/entrances/adapters/memory';
+import type { EntranceCatalogue } from '../../apps/server/src/modules/entrances/ports';
+import { entranceUsecases } from '../../apps/server/src/modules/entrances/usecases';
+import { compiledChecks } from '../../apps/server/src/modules/entrances/adapters/checks';
+import { entranceRoutes } from '../../apps/server/src/routes/entrances';
+import { entranceAdminRoutes } from '../../apps/server/src/routes/entrances-admin';
+
+/**
+ * Audience entrances over HTTP (D165): a reader's routes at `/api/entrances` and Administration › Ingångar under
+ * `/api/admin/entrances`, each behind a session guard, over the use cases on the memory store. What a reader outside an
+ * entrance is answered (the same 404 as for a name nobody made), what a body has to be, who may change what, the
+ * session's origin and CSRF token, and that every refusal is in Swedish and writes nothing. The session is read by a
+ * stub of `authenticate`, one cookie per person.
+ */
+const settings: Record<string, string> = {
+  OIDC_ISSUER: 'https://idp.example.test/realms/entrances',
+  OIDC_CLIENT_ID: 'clew-entrances-test',
+  OIDC_CLIENT_SECRET: 'synthetic-secret',
+  PUBLIC_URL: 'https://clew.example.test',
+};
+const previous: Record<string, string | undefined> = {};
+beforeAll(() => {
+  for (const [k, v] of Object.entries(settings)) {
+    previous[k] = process.env[k];
+    process.env[k] = v;
+  }
+  delete process.env.FRONTEND_ORIGINS;
+});
+afterAll(() => {
+  for (const [k, v] of Object.entries(previous))
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+});
+const ORIGIN = 'https://clew.example.test';
+const CSRF = 'csrf-1';
+const T = '2026-12-02T08:00:00.000Z';
+const UNKNOWN = { error: 'Okänd adress.' };
+const DENIED = 'Du saknar behörighet för åtgärden.';
+const INVALID = 'Ogiltig förfrågan.';
+
+const document = (overrides: Partial<EntranceDocument> = {}): EntranceDocument => ({
+  name: 'Chef',
+  line: 'Läget på din enhet.',
+  audience: { mode: 'selected', units: ['unit-skola'] },
+  views: [
+    {
+      key: 'chef',
+      name: 'Chef',
+      opensFirstFor: { mode: 'all' },
+      sections: [
+        {
+          key: 'verktyg',
+          heading: 'Verktyg',
+          items: [
+            { kind: 'view', key: 'telefonbok', capability: 'phonebook.search' },
+            { kind: 'figure', key: 'sjuk', connector: 'qlik', area: 'sickleave' },
+            { kind: 'assistant', key: 'hr', id: 'eneo:hr' },
+          ],
+        },
+      ],
+    },
+  ],
+  ...overrides,
+});
+
+function stack() {
+  const store = memoryEntranceStore();
+  const catalogue: EntranceCatalogue = {
+    views: async () => [
+      { capability: 'phonebook.search', name: 'Telefonbok', connector: 'phonebook', source: 'Telefonboken' },
+    ],
+    figures: async () => [{ connector: 'qlik', area: 'sickleave', name: 'Sjukfrånvaro', source: 'Beslutsstödet' }],
+    figure: async () => ({ label: 'Sjukfrånvaro', value: '6,2 %', tone: 'warn' }),
+    actions: async () => [],
+    assistants: async () => ({
+      assistants: [{ id: 'eneo:hr', name: 'HR-assistenten', connector: 'eneo', source: 'Eneo' }],
+      complete: true,
+    }),
+    inAudience: (audience, p) => inAudience(audience, audiencedActorOf(p)),
+  };
+  let n = 0;
+  const usecases = entranceUsecases({
+    checks: compiledChecks(),
+    store,
+    catalogue,
+    clock: () => new Date(T),
+    ids: () => `e${++n}`,
+  });
+  const persona = (id: string, unitId: string, capabilities: string[] = []): AuthenticatedContext => ({
+    id,
+    name: id,
+    unitId,
+    unitLabel: unitId,
+    role: 'employee',
+    organisationId: 'org',
+    principal: { id: 'person:' + id, kind: 'person' },
+    capabilities,
+    authorizationVersion: 'v',
+    sessionBinding: 'test',
+    expiresAt: '2099-01-01T00:00:00.000Z',
+    authorize: async () => ({ version: 'v' }),
+  });
+  /** One person per cookie: an administrator, an editor, a reader and one outside the entrance's audience. */
+  const people: Record<string, AuthenticatedContext> = {
+    admin: persona('mikael', 'unit-it', ['admin.entrances']),
+    editor: persona('karin', 'unit-hr'),
+    reader: persona('hillevi', 'unit-skola'),
+    outside: persona('hassan', 'unit-omsorg'),
+  };
+  const read = async (raw: string | undefined): Promise<Session> => {
+    const context = raw ? people[raw] : undefined;
+    if (!context) throw new AuthError(401, 'expired');
+    return { context, csrfToken: CSRF, sessionKey: 'key', policyVersion: 'version', row: {} } as never;
+  };
+  const reader = entranceRoutes({ entrances: usecases, guard: protectedRoute(read) });
+  const admin = entranceAdminRoutes(usecases, protectedRoute(read));
+  const headers = (as: string, extra: Record<string, string> = {}) => ({
+    cookie: `__Host-clew-session=${as}`,
+    origin: ORIGIN,
+    'x-csrf-token': CSRF,
+    'content-type': 'application/json',
+    ...extra,
+  });
+  /** A reader's GET, at the path after `/api/entrances`. */
+  const get = (path: string, as = 'reader') => reader.request('http://clew.test' + path, { headers: headers(as) });
+  /** An administration request, at the path after `/api/admin/entrances`. */
+  const send = (
+    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+    path: string,
+    body?: unknown,
+    { as = 'admin', extra = {} }: { as?: string; extra?: Record<string, string> } = {},
+  ) =>
+    admin.request('http://clew.test' + path, {
+      method,
+      headers: headers(as, extra),
+      ...(body === undefined ? {} : { body: typeof body === 'string' ? body : JSON.stringify(body) }),
+    });
+  /** Made by the administrator, kept by the HR unit, and published with the document above. */
+  async function publish() {
+    await usecases.create(people.admin!, { slug: 'chef', name: 'Chef' });
+    await usecases.setEditors(people.admin!, 'chef', {
+      editors: { mode: 'selected', units: ['unit-hr'] },
+      publishKept: false,
+    });
+    const changed = await usecases.change(people.admin!, 'chef', { revision: 1, document: document() });
+    await usecases.publish(people.admin!, 'chef', { revision: changed.revision });
+  }
+  return { store, get, send, publish };
+}
+async function refused(response: Response, status: number, body: Record<string, unknown>) {
+  expect(response.status).toBe(status);
+  expect(response.headers.get('cache-control')).toBe('no-store, private');
+  expect(await response.json()).toEqual(body);
+}
+
+describe('`/api/entrances`', () => {
+  test('a reader lists the entrances they may read and reads one, resolved for them', async () => {
+    const { get, publish } = stack();
+    await publish();
+    const list = await get('/');
+    expect(list.status).toBe(200);
+    expect(list.headers.get('cache-control')).toBe('no-store, private');
+    expect(await list.json()).toEqual({ entrances: [{ slug: 'chef', name: 'Chef', line: 'Läget på din enhet.' }] });
+    const page = await get('/chef');
+    expect(page.status).toBe(200);
+    expect(await page.json()).toMatchObject({ slug: 'chef', opensFirst: 'chef', views: [{ key: 'chef' }] });
+    expect(await (await get('/chef/figures/sjuk')).json()).toEqual({
+      figure: { label: 'Sjukfrånvaro', value: '6,2 %', tone: 'warn', observedAt: T },
+    });
+    expect(await (await get('/chef/assistants')).json()).toEqual({
+      assistants: [
+        {
+          kind: 'assistant',
+          key: 'hr',
+          view: 'chef',
+          section: 'verktyg',
+          order: 2,
+          id: 'eneo:hr',
+          name: 'HR-assistenten',
+          connector: 'eneo',
+          source: 'Eneo',
+        },
+      ],
+    });
+  });
+  test('outside the audience, a draft and a name nobody made all answer the same 404, in Swedish', async () => {
+    const { get, publish, send } = stack();
+    await publish();
+    // A draft its editors may read, which no reader may.
+    expect((await send('POST', '/', { slug: 'utkast', name: 'Utkast' })).status).toBe(201);
+    expect((await send('GET', '/utkast')).status).toBe(200);
+    for (const [path, as] of [
+      ['/chef', 'outside'],
+      ['/chef/figures/sjuk', 'outside'],
+      ['/chef/assistants', 'outside'],
+      ['/utkast', 'reader'],
+      ['/ingen', 'reader'],
+      ['/ingen/figures/sjuk', 'reader'],
+      ['/chef/figures/telefonbok', 'reader'],
+      ['/chef/figures/ingen', 'reader'],
+    ] as const)
+      await refused(await get(path, as), 404, UNKNOWN);
+    expect(await (await get('/', 'outside')).json()).toEqual({ entrances: [] });
+  });
+  test('without a session nothing is read', async () => {
+    const { get, publish } = stack();
+    await publish();
+    expect((await get('/chef', 'nobody')).status).toBe(401);
+  });
+});
+
+describe('`/api/admin/entrances`', () => {
+  test('the administrator makes, changes, publishes, sets the editors of and removes an entrance', async () => {
+    const { send, store } = stack();
+    const made = await send('POST', '/', { slug: 'chef', name: 'Chef' });
+    expect(made.status).toBe(201);
+    expect(((await made.json()) as EntranceAdminView).revision).toBe(1);
+    const changed = await send('PUT', '/chef/draft', { revision: 1, document: document() });
+    expect(changed.status).toBe(200);
+    const view = (await changed.json()) as EntranceAdminView;
+    expect(view.revision).toBe(2);
+    expect(view.items).toEqual({
+      telefonbok: { resolves: true, name: 'Telefonbok', source: 'Telefonboken' },
+      sjuk: { resolves: true, name: 'Sjukfrånvaro', source: 'Beslutsstödet' },
+      hr: { resolves: true, name: 'HR-assistenten', source: 'Eneo' },
+    });
+    expect((await send('POST', '/chef/publish', { revision: 2 })).status).toBe(200);
+    const editors = await send('PUT', '/chef/editors', {
+      editors: { mode: 'selected', groups: ['ad:hr'] },
+      publishKept: true,
+    });
+    expect(((await editors.json()) as EntranceAdminView).publishKept).toBe(true);
+    const list = await send('GET', '/');
+    expect(await list.json()).toMatchObject({ mayCreate: true, entrances: [{ slug: 'chef', published: true }] });
+    expect((await send('GET', '/chef/offers')).status).toBe(200);
+    const removed = await send('DELETE', '/chef');
+    expect(removed.status).toBe(204);
+    expect(store.audit.map(a => a.action)).toEqual([
+      'entrance.create',
+      'entrance.change',
+      'entrance.publish',
+      'entrance.editors',
+      'entrance.remove',
+    ]);
+  });
+  test('a change against a revision saved since is a 409, and an entrance the person does not keep a 404', async () => {
+    const { send, store, publish } = stack();
+    await publish();
+    const audited = store.audit.length;
+    await refused(await send('PUT', '/chef/draft', { revision: 1, document: document() }, { as: 'editor' }), 409, {
+      error: 'Ingången har ändrats sedan du öppnade den. Läs in den igen och gör om ändringen.',
+    });
+    await refused(await send('POST', '/chef/publish', { revision: 1 }, { as: 'editor' }), 409, {
+      error: 'Ingången har ändrats sedan du öppnade den. Läs in den igen och gör om ändringen.',
+    });
+    for (const [method, path, body] of [
+      ['GET', '/chef', undefined],
+      ['GET', '/chef/offers', undefined],
+      ['PUT', '/chef/draft', { revision: 2, document: document() }],
+      ['POST', '/chef/publish', { revision: 2 }],
+      ['PUT', '/chef/editors', { editors: { mode: 'all' }, publishKept: false }],
+      ['DELETE', '/chef', undefined],
+    ] as const)
+      await refused(await send(method, path, body, { as: 'reader' }), 404, UNKNOWN);
+    expect(store.audit).toHaveLength(audited);
+  });
+  test('an editor changes and publishes but may not make, set editors or remove: a 403 in Swedish', async () => {
+    const { send, store, publish } = stack();
+    await publish();
+    const doc = document();
+    doc.views[0]!.name = 'Chefer';
+    expect((await send('PUT', '/chef/draft', { revision: 2, document: doc }, { as: 'editor' })).status).toBe(200);
+    expect((await send('POST', '/chef/publish', { revision: 3 }, { as: 'editor' })).status).toBe(200);
+    const audited = store.audit.length;
+    await refused(await send('POST', '/', { slug: 'ny', name: 'Ny' }, { as: 'editor' }), 403, {
+      error: DENIED,
+      code: 'denied',
+    });
+    await refused(
+      await send('PUT', '/chef/editors', { editors: { mode: 'all' }, publishKept: false }, { as: 'editor' }),
+      403,
+      { error: DENIED, code: 'denied' },
+    );
+    await refused(await send('DELETE', '/chef', undefined, { as: 'editor' }), 403, { error: DENIED, code: 'denied' });
+    expect(await (await send('GET', '/', undefined, { as: 'editor' })).json()).toMatchObject({
+      mayCreate: false,
+      entrances: [{ slug: 'chef' }],
+    });
+    expect(store.audit).toHaveLength(audited);
+  });
+  test('a body out of contract, too large, or without the CSRF token is refused before anything is written', async () => {
+    const { send, store } = stack();
+    await refused(await send('POST', '/', { slug: 'chef' }), 400, { error: INVALID });
+    await refused(await send('POST', '/', { slug: 'Chef!', name: 'Chef' }), 400, { error: INVALID });
+    await refused(await send('POST', '/', '{"slug":'), 400, { error: INVALID });
+    await refused(
+      await send('POST', '/', { slug: 'chef', name: 'Chef' }, { extra: { 'x-csrf-token': 'csrf-2' } }),
+      403,
+      {
+        error: DENIED,
+        code: 'invalid',
+      },
+    );
+    await send('POST', '/', { slug: 'chef', name: 'Chef' });
+    const bad = document();
+    (bad.views[0]!.sections[0]!.items as unknown[]).push({ kind: 'tool', key: 'verktyg', ref: 'eneo:mailing' });
+    await refused(await send('PUT', '/chef/draft', { revision: 1, document: bad }), 400, { error: INVALID });
+    const link = document();
+    link.views[0]!.sections[0]!.items = [{ kind: 'link', key: 'x', address: 'javascript:alert(1)', name: 'X' }];
+    await refused(await send('PUT', '/chef/draft', { revision: 1, document: link }), 400, { error: INVALID });
+    await refused(await send('PUT', '/chef/draft', 'x'.repeat(ENTRANCE_BODY_MAX + 1)), 400, {
+      error: 'För stor förfrågan.',
+    });
+    await refused(await send('PUT', '/chef/draft', { revision: 1, document: document({ name: ' ' }) }), 400, {
+      error: 'Ge ingången ett namn.',
+    });
+    expect(store.audit.map(a => a.action)).toEqual(['entrance.create']);
+  });
+});

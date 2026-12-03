@@ -39,6 +39,7 @@ import { scimRoutes } from './routes/scim';
 import { SCIM_CONTENT_TYPE, ScimError } from './modules/people/contracts';
 import { staffRoutes } from './routes/staff';
 import { entityRoutes } from './routes/entities';
+import { actionRoutes } from './routes/actions';
 import { entities, entityActions } from './composition/entities';
 import { recordRoutes } from './routes/records';
 import { recordActions } from './composition/records';
@@ -53,6 +54,8 @@ import { competenceRoutes } from './routes/competence';
 import { competence, startCompetenceCopy } from './composition/competence';
 import { boardingRoutes } from './routes/boarding';
 import { boarding } from './composition/boarding';
+import { entranceRoutes } from './routes/entrances';
+import { entrances } from './composition/entrances';
 
 // Local secrets written by `bun run auth:setup`. Never committed, never read by the browser bundle.
 for (const file of ['.env.local']) {
@@ -129,6 +132,9 @@ app.route('/api/people', personPhotoRoutes(directoryPhotoReader(process.env.DIRE
 app.route('/api/entities', entityRoutes({ entities, actions: entityActions }));
 // Actions about a record (D137): what a record's page offers under its title, started or decided as an entity's are.
 app.route('/api/records', recordRoutes({ actions: recordActions }));
+// Actions that stand by themselves, about nobody (the system design for entrances, section 3), started or decided as an
+// entity's are, through the same use cases.
+app.route('/api/actions', actionRoutes({ actions: entityActions }));
 // The talks module's writes (D96), only while Clew's own module answers the talks profile for the person.
 app.route('/api/talks', talkRoutes({ talks, invitations, writable: talksWritable }));
 // The follow-up dialogue (D118), only while Clew's own module is switched on and visible to the person.
@@ -137,6 +143,8 @@ app.route('/api/dialogue', dialogueRoutes({ dialogue, writable: dialogueWritable
 app.route('/api/competence', competenceRoutes({ competence, writable: competenceWritable }));
 // Introduction and leaving plans (D124), only while the built-in module is switched on for the person.
 app.route('/api/boarding', boardingRoutes({ boarding, writable: boardingWritable }));
+// Audience entrances (D165): the published entrances a reader may read, and one resolved for them.
+app.route('/api/entrances', entranceRoutes({ entrances }));
 // The shared header (D88): what the person's header connector lists for them.
 app.route('/api/header', headerRoutes);
 app.route('/api', api);

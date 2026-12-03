@@ -14,9 +14,9 @@ import {
 } from '@clew/ui';
 import { useHeldCapabilities } from '../../capabilities';
 import { areasQuery } from '../../queries';
-import { mobileQuery } from '../../media';
+import { mobileQuery, shortQuery } from '../../media';
 import { PageFrame } from './page-frame';
-import { ADMIN_ROWS, type AdminSection } from './nav';
+import { ADMIN_ROWS, useEntranceKeeper, type AdminSection } from './nav';
 
 export type { AdminSection } from './nav';
 /**
@@ -38,11 +38,13 @@ export function useAdminSections(current?: AdminSection): {
 } {
   const held = useHeldCapabilities();
   const areas = useQuery(areasQuery);
+  const keeps = useEntranceKeeper();
   const systems = areas.data?.systems;
   const sections = ADMIN_ROWS.filter(
     r =>
-      held.includes(r.capability) &&
-      (!r.system || r.section === current || !!systems?.some(s => s.connector === r.system)),
+      (held.includes(r.capability) &&
+        (!r.system || r.section === current || !!systems?.some(s => s.connector === r.system))) ||
+      (!!r.keepers && (keeps || r.section === current)),
   );
   return { sections, settled: systems !== undefined || areas.isError };
 }
@@ -118,8 +120,12 @@ export interface AdminThing {
   status?: ReactNode;
   /** What the thing is, under the title's line: the sentence a sub-page opens with. */
   meta?: ReactNode;
+  /** A second, smaller line under it: what the person may do with the thing where it is less than the page shows. */
+  note?: string;
   /** The thing's actions, directly under the title (the `work-item-detail` composition). */
   actions?: ReactNode;
+  /** The thing's tabs (`ThingTabs`), each a link with its own address, at the foot of the head (D126 rule 9). */
+  tabs?: ReactNode;
 }
 
 /**
@@ -141,6 +147,7 @@ export function AdminFrame({
   action,
   thing,
   label,
+  workspace,
   children,
 }: {
   section: AdminSection;
@@ -154,9 +161,16 @@ export function AdminFrame({
   thing?: AdminThing | undefined;
   /** What the content is named while it scrolls: the page's title. */
   label: string;
+  /**
+   * A page's own panel in place of the sections' (the page editor's, D165 step 2, Astryx's `editor` template, and its
+   * preview's menu of parts). `pinned`: the page's header stays and the panel and the content each scroll by
+   * themselves, where the screen is tall enough (1.4.10); otherwise the page scrolls as one.
+   */
+  workspace?: { panel: ReactNode; pinned: boolean } | undefined;
   children: ReactNode;
 }) {
   const mobile = useMediaQuery(mobileQuery);
+  const short = useMediaQuery(shortQuery);
   const own = adminSection(section);
   const back = thing
     ? (thing.back ?? { label: own.label, href: own.href })
@@ -181,6 +195,7 @@ export function AdminFrame({
       title={thing ? title : (title ?? own.label)}
       status={thing?.status}
       meta={thing ? thing.meta : meta}
+      note={thing?.note}
       actions={thing ? undefined : action}
       below={
         thing?.actions ? (
@@ -189,12 +204,14 @@ export function AdminFrame({
           </HStack>
         ) : undefined
       }
+      tabs={thing?.tabs}
       label={label}
       // A section's column may hold nothing that takes the focus (a table of plain cells, its list on a phone), so
       // wherever it scrolls under a pinned head it is a tab stop of its own (2.1.1). The section scrolls as one page
       // (D130 item 8 as amended 2026-11-21), so that is only when the frame is told to pin.
       scrollTabStop
-      start={mobile ? undefined : <SectionsPanel current={section} />}
+      start={workspace ? workspace.panel : mobile ? undefined : <SectionsPanel current={section} />}
+      {...(workspace?.pinned ? { pinned: !short } : {})}
     >
       {children}
     </PageFrame>

@@ -218,6 +218,11 @@ interface PageFrameProps {
   status?: ReactNode;
   /** The facts line under the title; a string is drawn as supporting text. */
   meta?: ReactNode;
+  /**
+   * A short second line under the facts line, smaller: what the person may do with the thing where it is less than
+   * the page shows ("Den här ingången publiceras av en administratör.").
+   */
+  note?: string | undefined;
   /** At the end of the title's line (on a phone under it): a register's search and one primary action, a thing's actions. */
   actions?: ReactNode;
   /** Directly under the title, the header's width: a work item's decisions, Hem's box, a page's alert. */
@@ -607,6 +612,7 @@ function FrameBody({
   titleRef,
   status,
   meta,
+  note,
   actions,
   door,
   below,
@@ -689,7 +695,7 @@ function FrameBody({
   const gutter = tight ? 4 : 6;
   // A page's facts line is running text under its title, as the startsidan prototype sets it (D130 item 18, measured:
   // 16 px in the softer ink); Hem's day line stays the small line it is under the greeting.
-  const metaLine =
+  const factsLine =
     typeof meta === 'string' ? (
       plain ? (
         <Text type="supporting" color="secondary">
@@ -703,6 +709,16 @@ function FrameBody({
     ) : (
       meta
     );
+  const metaLine = note ? (
+    <VStack gap={1}>
+      {factsLine}
+      <Text type="supporting" color="secondary">
+        {note}
+      </Text>
+    </VStack>
+  ) : (
+    factsLine
+  );
   const heading =
     title === undefined || title === null ? null : (
       <Heading level={1} {...(titleId ? { id: titleId } : {})} {...(titleRef ? { ref: titleRef } : {})} tabIndex={-1}>

@@ -39,6 +39,7 @@ import type {
   ThreadAction,
   ThreadItem,
 } from '@clew/contracts';
+import type { EntranceDocument } from '@clew/contracts/entrances';
 
 // Identity. Ported from startsidan: canonical person, explicit subject binding, server-side session with sealed tokens.
 export const people = pgTable(
@@ -1073,6 +1074,15 @@ export const changeSignals: ReadonlyArray<{ table: string; trigger: string; fn: 
     fn: 'clew_shared_changed',
     args: ['appearance'],
   },
+  // Everyone (D165): an entrance made, published, given other editors or removed changes what a reader's page and the
+  // places entrances are reached from draw. A change of the draft alone draws nothing for a reader, so it moves nothing;
+  // its editors' pages read the draft again when opened, and a stale change is refused by its revision.
+  {
+    table: 'entrance',
+    trigger: 'entrance_changed',
+    fn: 'clew_shared_changed',
+    args: ['entrances', 'draft', 'draft_revision', 'updated_at'],
+  },
   // Those who hold `admin.users`: the organisation as provisioned and mapped, once a transaction however many rows it
   // writes. SCIM has no bulk request, so a push of ten thousand people is ten thousand transactions and as many moves,
   // which take no lock that one of them holds to its commit. A person's own access moves with their grant, and a
@@ -1315,6 +1325,40 @@ export const installationAppearance = pgTable(
     check(
       'installation_appearance_logo',
       sql`(${t.logoLight} IS NULL) = (${t.logoAlt} IS NULL) AND (${t.logoLight} IS NULL) = (${t.logoLightType} IS NULL) AND (${t.logoDark} IS NULL) = (${t.logoDarkType} IS NULL) AND (${t.logoDark} IS NULL OR ${t.logoLight} IS NOT NULL)`,
+    ),
+  ],
+);
+// Audience entrances (D165): one row per entrance, installation-wide as the appearance is, with its document twice, the
+// draft its editors change and the published one its readers get (`EntranceDocument` in `@clew/contracts/entrances`),
+// and a revision of each: the published revision is the draft revision that was published, so the draft differs from
+// what is published unless the two are equal. Editors are an audience of units, groups and roles; nothing about a person
+// is kept here, not even who changed what, which the audit rows say.
+export const entrances = pgTable(
+  'entrance',
+  {
+    id: text('id').primaryKey(),
+    // The address name: the reader's page is `/entrances/<slug>`.
+    slug: text('slug').notNull(),
+    draft: jsonb('draft').$type<EntranceDocument>().notNull(),
+    draftRevision: integer('draft_revision').notNull(),
+    published: jsonb('published').$type<EntranceDocument>(),
+    publishedRevision: integer('published_revision'),
+    editors: jsonb('editors').$type<ConnectorAudience>().notNull(),
+    // Publishing is kept to those who hold `admin.entrances` (D165 item 6).
+    publishKept: boolean('publish_kept').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+    publishedAt: timestamp('published_at', { withTimezone: true }),
+  },
+  t => [
+    uniqueIndex('entrance_slug').on(t.slug),
+    check(
+      'entrance_published',
+      sql`(${t.published} IS NULL) = (${t.publishedRevision} IS NULL) AND (${t.published} IS NULL) = (${t.publishedAt} IS NULL)`,
+    ),
+    check(
+      'entrance_revisions',
+      sql`${t.draftRevision} >= 1 AND (${t.publishedRevision} IS NULL OR ${t.publishedRevision} BETWEEN 1 AND ${t.draftRevision})`,
     ),
   ],
 );

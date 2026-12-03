@@ -17,6 +17,12 @@ export const CARD_GAP = 5;
  * insets what stands under its heading. A register's table stands inside it, never flush to the card's edge.
  */
 export const CARD_INSET = 6;
+/**
+ * The column a guidance page's entries stand in, in pixels: 860 at most (canvas board 12), so a line of text stays
+ * readable beside the page's menu. The reader's page draws its entries at it, and the page's editor draws each block at
+ * it on its canvas, so a block is written at the width it is read at.
+ */
+export const READING_COLUMN = 860;
 /** How many key figures stand in a row at most, as the reference's row holds four. */
 export const FIGURES_IN_A_ROW = 4;
 

@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, type ReactNode } from 'r
 import { useLocation, useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import {
+  OPEN_PAGE_KEY_MAX,
   OPEN_THING_INPUT_MAX,
   stableJson,
   type Chip,
@@ -72,8 +73,9 @@ export interface PageSubject extends ThingSubject {
    */
   cannotRead?: readonly string[] | undefined;
   /**
-   * The thing that stands open on the page (D136 item 1): a person, a unit or a record, sent with every question so the
-   * server can resolve it as the asker. A work item and a calendar entry have none: they go as their chip (`beside`).
+   * The thing that stands open on the page (D136 item 1): a person, a unit, a record or the page itself where it holds
+   * several things (`pageThing`), sent with every question so the server can resolve it as the asker. A work item and a
+   * calendar entry have none: they go as their chip (`beside`).
    */
   thing?: OpenThing | undefined;
 }
@@ -320,6 +322,26 @@ export function recordKey(capability: string, input: Record<string, unknown>): s
  */
 export function recordThing(capability: string, input: Record<string, unknown>): OpenThing | undefined {
   return stableJson(input).length <= OPEN_THING_INPUT_MAX ? { kind: 'record', capability, input } : undefined;
+}
+
+/**
+ * A page that holds several things as the thing that stands open (D136 item 1): the page by its subject's key (an
+ * entrance, `entrance:<slug>`; a guidance page, `entrance-page:<entrance>/<page>`) and the part of it shown (an
+ * entrance's view, as `?view=` holds it), so the server can tell the assistant what is on it, read for the asker. Only
+ * which page: nothing it shows is sent. None where the key is longer than the server takes (`OPEN_PAGE_KEY_MAX`).
+ */
+export function pageThing(key: string, part?: string | null): OpenThing | undefined {
+  return key.length <= OPEN_PAGE_KEY_MAX ? { kind: 'page', page: key, ...(part ? { part } : {}) } : undefined;
+}
+/**
+ * A page's subject with the page itself as what stands open (`pageThing`): every question asked in its pane goes with
+ * the page's key and the part shown, which the conversation the first one starts keeps (`AskedBeside.thing`). The
+ * subject's key stays the page's, so one conversation is about the page whichever part is shown; the part says only
+ * what the model is told is open now.
+ */
+export function withPageThing(subject: PageSubject | null, part?: string | null): PageSubject | null {
+  const thing = subject && pageThing(subject.key, part);
+  return subject && thing ? { ...subject, thing } : subject;
 }
 
 /**

@@ -30,4 +30,8 @@ The first useful result is one authorized read shown in Clew. No scan, write, mo
 4. [SCIM directory operations](scim-directory-operations.md)
 5. [SCIM sign-in and hosting](scim-sign-in-and-hosting.md)
 
+## Keep an audience entrance
+
+[Keeping an audience entrance](keeping-an-entrance.md) is for the administrator who makes an entrance and chooses its editors, and for the editors in a department who place what its readers need from the connected systems and write its guidance pages. It is not a connector guide: an entrance places what connectors already declare.
+
 Use the [support matrix](../reference/status.md) to distinguish available behavior from designs. Full application setup is in [local development](../maintainers/local-development.md).
