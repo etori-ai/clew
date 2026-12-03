@@ -1,0 +1,720 @@
+import { describe, expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
+import { createLocalJWKSet, decodeJwt, jwtVerify, type JWTPayload } from 'jose';
+import { Registry } from '../registry';
+import {
+  CapabilityError,
+  ToolChangedError,
+  ToolRunError,
+  openGovernance,
+  type Actor,
+} from '../../packages/connectors/src/index';
+import { manifestProblems, parseManifest, remoteConnector, type FetchLike } from '../../packages/connectors/src/remote';
+import { checkConnector, STALE_TOOL_VERSION } from '../../packages/connectors/src/check';
+import { TOOLS_FILES_ROUTE, TOOLS_RUN_ROUTE } from '../../packages/connectors/src/protocol';
+import type { ToolDeclaration } from '../../packages/contracts/src/tools';
+import { testAuthority, testJwks } from '../connector-authority';
+
+/**
+ * The tools profile (D166) end to end inside the process: a manifest that declares it, the transport that lists,
+ * describes, starts, asks about, reads and releases a run and hands a file in as the person, the registry's
+ * governance around each, and the conformance check's cases (item 12). The service below verifies every assertion as
+ * a connector must: the route, the digest of the exact body (a file's bytes on the files route), the operation id of a
+ * start and the `file` claim, which is the only place a file is named.
+ */
+const secret = 'test-secret-test-secret';
+const hillevi: Actor = { id: 'hillevi', name: 'Hillevi Berg', unitId: 'u1', unitLabel: 'Skola', role: 'manager' };
+const hassan: Actor = { id: 'hassan', name: 'Hassan Ali', unitId: 'u1', unitLabel: 'Skola', role: 'employee' };
+const PDF = new TextEncoder().encode('%PDF-1.7 utskick');
+const hex = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+const reads = (input: object = {}, required: string[] = []) => ({
+  type: 'object',
+  properties: input,
+  ...(required.length ? { required } : {}),
+  additionalProperties: false,
+});
+const manifestOf = (change: (m: any) => void = () => undefined) => {
+  const m: any = {
+    protocol: 1,
+    id: 'flows',
+    kind: 'passthrough',
+    source: 'Flödena',
+    scan: false,
+    areas: [],
+    documents: true,
+    uses: ['calendar.today'],
+    tools: { list: 'flows.tools', describe: 'flows.tool', result: 'flows.toolResult' },
+    capabilities: [
+      {
+        name: 'flows.tools',
+        kind: 'read',
+        title: 'Verktyg',
+        description: 'Verktygen du kan köra.',
+        input: reads(),
+        output: { type: 'object' },
+        model: false,
+        scope: {},
+      },
+      {
+        name: 'flows.tool',
+        kind: 'read',
+        title: 'Verktyg',
+        description: 'Ett verktygs formulär.',
+        input: reads({ tool: { type: 'string' } }, ['tool']),
+        output: { type: 'object' },
+        model: false,
+        scope: {},
+      },
+      {
+        name: 'flows.toolResult',
+        kind: 'read',
+        title: 'Resultat',
+        description: 'En körnings resultat.',
+        input: reads({ run: { type: 'string' } }, ['run']),
+        output: { type: 'object' },
+        model: false,
+        scope: {},
+      },
+    ],
+  };
+  change(m);
+  return m;
+};
+const mailing: ToolDeclaration = {
+  ref: 'mailing',
+  version: '3',
+  name: 'Utskick',
+  description: 'Gör ett utskick från en mall.',
+  model: false,
+  kept: false,
+  fields: [
+    { kind: 'text', name: 'rubrik', label: 'Rubrik', required: true },
+    {
+      kind: 'choice',
+      name: 'mall',
+      label: 'Mall',
+      required: true,
+      options: [
+        { value: 'brev', label: 'Brev' },
+        { value: 'affisch', label: 'Affisch' },
+      ],
+    },
+  ],
+  files: [
+    {
+      name: 'bilaga',
+      label: 'Bilaga',
+      required: false,
+      maxFiles: 2,
+      maxBytes: 1000,
+      mediaTypes: ['application/pdf'],
+    },
+  ],
+  answer: { kind: 'document', mediaTypes: ['application/pdf'] },
+};
+const summary: ToolDeclaration = {
+  ref: 'summary',
+  version: '1',
+  name: 'Sammanfattning',
+  model: true,
+  kept: true,
+  fields: [{ kind: 'long-text', name: 'text', label: 'Text', required: true }],
+  files: [],
+  answer: { kind: 'text' },
+};
+interface Options {
+  /** A repeated start gives a new run (the source keeps no operation ids). */
+  newRunOnRepeat?: boolean;
+  /** A stale version runs. */
+  ignoreVersion?: boolean;
+  /** A run answers whoever asks. */
+  answerOthers?: boolean;
+  /** A run that is not kept is still there after its release. */
+  keepAfterRelease?: boolean;
+  /** The declaration of the mailing has 31 fields. */
+  overBounds?: boolean;
+  /** A start answers out of the profile's shape. */
+  malformedStart?: boolean;
+  /** The result names a value the schema does not have: carrying the values given. */
+  malformedResult?: boolean;
+  /** A file's answer names another digest. */
+  wrongDigest?: boolean;
+  /** How a start answers. */
+  startState?: 'done' | 'running';
+}
+interface Run {
+  id: string;
+  owner: string;
+  tool: string;
+  values: Record<string, unknown>;
+  erased: boolean;
+  state: 'running' | 'done';
+}
+/** A tools service in the process: one in-memory source of the profile, verifying every request as a connector must. */
+function service(options: Options = {}) {
+  const calls: Array<{
+    path: string;
+    headers: Record<string, string>;
+    claims: JWTPayload & Record<string, any>;
+    body?: any;
+    bytes?: number;
+  }> = [];
+  const runs = new Map<string, Run>();
+  const byOperation = new Map<string, string>();
+  let next = 0;
+  const declarations: Record<string, ToolDeclaration> = {
+    mailing: options.overBounds
+      ? {
+          ...mailing,
+          fields: Array.from({ length: 31 }, (_, i) => ({
+            kind: 'text' as const,
+            name: `f${i}`,
+            label: `Fält ${i}`,
+            required: false,
+          })),
+        }
+      : mailing,
+    summary,
+  };
+  const error = (status: number, code: string, message: string) =>
+    Response.json({ error: { code, message } }, { status });
+  const notFound = () => error(404, 'not-found', 'Körningen finns inte.');
+  const resultOf = (run: Run) =>
+    run.tool === 'summary'
+      ? { text: `# ${String(run.values.text).slice(0, 20)}` }
+      : options.malformedResult
+        ? { value: { rubrik: run.values.rubrik } }
+        : {
+            ref: run.id,
+            revision: '1',
+            title: 'Utskick',
+            documents: [
+              {
+                id: 'brev',
+                revision: '1',
+                title: 'Brev',
+                filename: 'brev.pdf',
+                mediaType: 'application/pdf',
+                size: PDF.length,
+                sha256: hex(PDF),
+                required: true,
+              },
+            ],
+          };
+  const answerOf = (run: Run) =>
+    run.state === 'done' ? { run: run.id, state: 'done', result: resultOf(run) } : { run: run.id, state: 'running' };
+  const mine = (id: unknown, actor: string) => {
+    const run = runs.get(String(id));
+    return run && !run.erased && (options.answerOthers || run.owner === actor) ? run : undefined;
+  };
+  const handle = async (request: Request): Promise<Response> => {
+    const path = new URL(request.url).pathname;
+    if (path === '/clew/manifest') return Response.json(manifestOf());
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    let claims: JWTPayload & Record<string, any>;
+    try {
+      const token = request.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
+      claims = (await jwtVerify(token, createLocalJWKSet(await testJwks()), { issuer: 'clew', audience: 'flows' }))
+        .payload as JWTPayload & Record<string, any>;
+    } catch {
+      return new Response('', { status: 401 });
+    }
+    const operationId = request.headers.get('x-clew-operation-id') ?? undefined;
+    if (
+      request.headers.get('x-clew-connector-key') !== secret ||
+      claims.path !== path ||
+      claims.body !== createHash('sha256').update(bytes).digest('base64url') ||
+      claims.operationId !== operationId ||
+      (path === TOOLS_FILES_ROUTE) !== (claims.file !== undefined)
+    )
+      return new Response('', { status: 401 });
+    const json = path === TOOLS_FILES_ROUTE ? undefined : JSON.parse(new TextDecoder().decode(bytes));
+    calls.push({
+      path,
+      headers: Object.fromEntries(request.headers.entries()),
+      claims,
+      ...(json ? { body: json } : { bytes: bytes.length }),
+    });
+    const actor = claims.actor.id as string;
+    switch (path) {
+      case '/clew/capabilities/flows.tools':
+        return Response.json({
+          output: {
+            tools: Object.values(declarations).map(d => ({
+              ref: d.ref,
+              name: d.name,
+              personal: false,
+              model: d.model,
+              kept: d.kept,
+            })),
+          },
+        });
+      case '/clew/capabilities/flows.tool': {
+        const declaration = declarations[json.input.tool];
+        return declaration ? Response.json({ output: declaration }) : error(404, 'not-found', 'Verktyget finns inte.');
+      }
+      case '/clew/capabilities/flows.toolResult': {
+        const run = mine(json.input.run, actor);
+        return run ? Response.json({ output: resultOf(run) }) : notFound();
+      }
+      case TOOLS_RUN_ROUTE: {
+        const { run } = json;
+        const declaration = declarations[run.tool];
+        if (!declaration) return error(404, 'not-found', 'Verktyget finns inte.');
+        if (!options.ignoreVersion && run.version !== declaration.version)
+          return error(400, 'invalid', 'Verktyget har en ny version.');
+        if (run.values.rubrik === 'Ogiltig')
+          return Response.json(
+            {
+              error: {
+                code: 'invalid',
+                message: 'Formuläret har fel.',
+                fields: [{ name: 'rubrik', message: 'Rubriken används redan.' }],
+              },
+            },
+            { status: 400 },
+          );
+        if (options.malformedStart) return Response.json({ run: 'r', state: 'done' });
+        const known = byOperation.get(operationId!);
+        if (known && !options.newRunOnRepeat) return Response.json(answerOf(runs.get(known)!));
+        const created: Run = {
+          id: `run-${++next}`,
+          owner: actor,
+          tool: run.tool,
+          values: run.values,
+          erased: false,
+          state: options.startState ?? 'done',
+        };
+        runs.set(created.id, created);
+        byOperation.set(operationId!, created.id);
+        return Response.json(answerOf(created));
+      }
+      case '/clew/tools/run/state': {
+        const run = mine(json.run, actor);
+        return run ? Response.json({ state: run.state }) : notFound();
+      }
+      case '/clew/tools/run/release': {
+        const run = mine(json.run, actor);
+        if (!run) return notFound();
+        if (!declarations[run.tool]!.kept && !options.keepAfterRelease) run.erased = true;
+        return new Response(null, { status: 204 });
+      }
+      case TOOLS_FILES_ROUTE:
+        return Response.json({
+          file: {
+            ref: `file-${++next}`,
+            size: bytes.length,
+            sha256: options.wrongDigest ? 'f'.repeat(64) : hex(bytes),
+          },
+        });
+      case '/clew/documents': {
+        const run = mine(json.request.ref, actor);
+        if (!run || json.request.capability !== 'flows.toolResult' || json.request.input.run !== run.id)
+          return notFound();
+        return new Response(PDF, {
+          headers: { 'content-type': 'application/pdf', 'x-clew-document-revision': '1' },
+        });
+      }
+    }
+    return error(404, 'not-found', 'Okänd väg.');
+  };
+  const fetch: FetchLike = (input, init) => handle(new Request(input, init));
+  return { calls, runs, fetch, handle };
+}
+/** The installation's signer, granting the callback `uses` names wherever it may: the tools profile must not let it. */
+const assert = async (
+  actor: Actor,
+  chain: string[] = [],
+  binding?: Parameters<Awaited<ReturnType<typeof testAuthority>>['assert']>[4],
+) => (await testAuthority(secret)).assert('flows', actor, ['calendar.today'], chain, binding);
+function world(options: Options = {}, change?: (m: any) => void) {
+  const source = service(options);
+  const refused: string[] = [];
+  const registry = new Registry({ onRefused: (_id, _topic, problem) => refused.push(problem) });
+  registry.register(
+    remoteConnector(parseManifest(manifestOf(change), 'flows'), {
+      url: 'http://flows',
+      key: secret,
+      assert,
+      fetch: source.fetch,
+    }),
+  );
+  return { ...source, registry, refused };
+}
+const values = { rubrik: 'Hemlig rubrik', mall: 'brev' };
+
+describe('the tools profile in a manifest (D166 item 1)', () => {
+  test('loads, and the connector carries the three reads beside the routes of a run', () => {
+    const m = parseManifest(manifestOf(), 'flows');
+    expect(m.tools).toEqual({ list: 'flows.tools', describe: 'flows.tool', result: 'flows.toolResult' });
+    const connector = remoteConnector(m, { url: 'http://flows', assert: async () => 'x' });
+    expect(Object.keys(connector.tools!).sort()).toEqual(
+      ['describe', 'file', 'list', 'release', 'result', 'start', 'state'].sort(),
+    );
+    // A manifest without the field is untouched.
+    expect(
+      remoteConnector(
+        parseManifest(
+          manifestOf(x => delete x.tools),
+          'flows',
+        ),
+        { url: 'http://flows', assert: async () => 'x' },
+      ).tools,
+    ).toBeUndefined();
+  });
+  test('refuses names that are not three reads of the manifest, a model tool, input where none is taken and a view', () => {
+    const problems = (change: (m: any) => void) => manifestProblems(manifestOf(change), 'flows');
+    expect(problems(m => (m.tools.describe = 'flows.nothing'))).toEqual([
+      'Tools describe names flows.nothing, which is not a read of this manifest (D166).',
+    ]);
+    expect(problems(m => (m.tools.result = 'flows.tool'))[0]).toMatch(
+      /^Tools result names flows.tool, which tools.describe names too/,
+    );
+    expect(problems(m => (m.capabilities[2].model = true))).toEqual([
+      'Tools result capability flows.toolResult is never a tool of the model; declare model: false (D166).',
+    ]);
+    expect(problems(m => (m.capabilities[0].input = reads({ q: { type: 'string' } }, ['q'])))).toEqual([
+      'Tools list capability flows.tools must take no input (D166).',
+    ]);
+    expect(problems(m => (m.capabilities[1].input = reads({ id: { type: 'string' } }, ['id'])))[0]).toMatch(
+      /^Tools describe capability flows.tool takes \{ tool \}/,
+    );
+    expect(problems(m => m.capabilities[2].input.required.push('more'))[0]).toMatch(/^Tools result capability/);
+    expect(problems(m => (m.capabilities[2].view = { kind: 'text', body: 'text' }))).toContain(
+      'Tools result capability flows.toolResult has a shape of its own and declares no view (D166).',
+    );
+    expect(problems(m => (m.capabilities[1].about = { entity: 'person' }))[0]).toMatch(/a profile read or the header/);
+    expect(
+      manifestProblems(
+        manifestOf(m => (m.tools.extra = 'x')),
+        'flows',
+      )[0],
+    ).toMatch(/^\/tools\/extra/);
+  });
+});
+
+describe('the transport and the registry (D166 items 2 to 11)', () => {
+  test('lists and describes as the person, with no callback grant on any of the reads', async () => {
+    const { registry, calls } = world();
+    const listed = await registry.toolsListed(hillevi);
+    expect(listed.complete).toBe(true);
+    expect(listed.tools.map(t => [t.connector, t.source, t.ref])).toEqual([
+      ['flows', 'Flödena', 'mailing'],
+      ['flows', 'Flödena', 'summary'],
+    ]);
+    expect(await registry.toolDeclaration(hillevi, 'flows', 'mailing')).toEqual(mailing);
+    expect(registry.toolSources(hillevi)).toEqual([{ connector: 'flows', source: 'Flödena' }]);
+    expect(calls.map(c => c.path)).toEqual(['/clew/capabilities/flows.tools', '/clew/capabilities/flows.tool']);
+    for (const c of calls) expect(c.claims.callback).toBeUndefined();
+    expect(calls[1]!.claims.capability).toBe('flows.tool');
+  });
+  test('a declaration over the bounds, or of another tool, is the source failing and never passed on', async () => {
+    const over = world({ overBounds: true });
+    await expect(over.registry.toolDeclaration(hillevi, 'flows', 'mailing')).rejects.toMatchObject({
+      code: 'unavailable',
+    });
+    expect(over.refused[0]).toMatch(/^declaration of mailing refused: \/fields: /);
+    // A document answer from a connector without the documents route is refused too.
+    const bare = world({}, m => delete m.documents);
+    await expect(bare.registry.toolDeclaration(hillevi, 'flows', 'mailing')).rejects.toMatchObject({
+      code: 'unavailable',
+    });
+    expect(bare.refused).toEqual([
+      'declaration of mailing refused: it answers documents, and the manifest does not declare documents: true',
+    ]);
+  });
+  test('a start carries its operation id in the header and the claim; the same id gives the same run', async () => {
+    const { registry, calls } = world();
+    const first = await registry.startTool(hillevi, 'flows', { declaration: mailing, values, operationId: 'op-1' });
+    expect(first).toMatchObject({ run: 'run-1', state: 'done', result: { ref: 'run-1' } });
+    const again = await registry.startTool(hillevi, 'flows', { declaration: mailing, values, operationId: 'op-1' });
+    expect(again.run).toBe('run-1');
+    const starts = calls.filter(c => c.path === TOOLS_RUN_ROUTE);
+    expect(starts.map(c => [c.headers['x-clew-operation-id'], c.claims.operationId, c.claims.callback])).toEqual([
+      ['op-1', 'op-1', undefined],
+      ['op-1', 'op-1', undefined],
+    ]);
+    expect(starts[0]!.body).toEqual({
+      actor: { ...hillevi, leads: [{ unitId: 'u1', unitLabel: 'Skola' }] },
+      run: { tool: 'mailing', version: '3', values },
+    });
+    await expect(
+      registry.startTool(hillevi, 'flows', { declaration: mailing, values, operationId: 'has space' }),
+    ).rejects.toMatchObject({ code: 'invalid' });
+  });
+  test('the answers are checked against the form before anything is sent, and a refusal names the fields', async () => {
+    const { registry, calls } = world();
+    const refused = await registry
+      .startTool(hillevi, 'flows', { declaration: mailing, values: { rubrik: '', mall: 'annan' }, operationId: 'op-2' })
+      .catch(e => e);
+    expect(refused).toBeInstanceOf(ToolRunError);
+    expect(refused.fields).toEqual([
+      { name: 'rubrik', message: 'Fyll i fältet.' },
+      { name: 'mall', message: 'Välj ett av alternativen.' },
+    ]);
+    expect(calls).toEqual([]);
+    // The source's own refusal of the values, with the fields it names.
+    const source = await registry
+      .startTool(hillevi, 'flows', {
+        declaration: mailing,
+        values: { ...values, rubrik: 'Ogiltig' },
+        operationId: 'op-3',
+      })
+      .catch(e => e);
+    expect(source).toBeInstanceOf(ToolRunError);
+    expect({ code: source.code, message: source.message, fields: source.fields }).toEqual({
+      code: 'invalid',
+      message: 'Formuläret har fel.',
+      fields: [{ name: 'rubrik', message: 'Rubriken används redan.' }],
+    });
+  });
+  test('a stale version is refused invalid, nothing runs, and the declaration read again comes with the refusal', async () => {
+    const { registry, runs } = world();
+    const stale = await registry
+      .startTool(hillevi, 'flows', {
+        declaration: { ...mailing, version: STALE_TOOL_VERSION },
+        values,
+        operationId: 'op-4',
+      })
+      .catch(e => e);
+    expect(stale).toBeInstanceOf(ToolChangedError);
+    expect(stale.code).toBe('invalid');
+    expect(stale.declaration).toEqual(mailing);
+    expect(runs.size).toBe(0);
+  });
+  test('a run answers its starter, and not-found to anyone else; a released run that is not kept is gone', async () => {
+    const { registry, runs } = world({ startState: 'running' });
+    const { run } = await registry.startTool(hillevi, 'flows', { declaration: mailing, values, operationId: 'op-5' });
+    expect(await registry.toolState(hillevi, 'flows', run)).toEqual({ state: 'running' });
+    await expect(registry.toolState(hassan, 'flows', run)).rejects.toMatchObject({ code: 'not-found' });
+    await expect(registry.toolResult(hassan, 'flows', { run })).rejects.toMatchObject({ code: 'not-found' });
+    runs.get(run)!.state = 'done';
+    expect(await registry.toolState(hillevi, 'flows', run)).toEqual({ state: 'done' });
+    expect(await registry.toolResult(hillevi, 'flows', { run, declaration: mailing })).toMatchObject({ ref: run });
+    await registry.releaseTool(hillevi, 'flows', run);
+    expect(runs.get(run)!.erased).toBe(true);
+    await expect(registry.toolState(hillevi, 'flows', run)).rejects.toMatchObject({ code: 'not-found' });
+    // Releasing what is erased already is what was asked: no error.
+    await registry.releaseTool(hillevi, 'flows', run);
+  });
+  test('a document of the result is fetched through the document route, with the result read as its capability', async () => {
+    const { registry, calls } = world();
+    const { run, result } = (await registry.startTool(hillevi, 'flows', {
+      declaration: mailing,
+      values,
+      operationId: 'op-6',
+    })) as { run: string; result: any };
+    const content = await registry.toolDocument(hillevi, 'flows', {
+      run,
+      revision: result.revision,
+      document: 'brev',
+      documentRevision: '1',
+    });
+    expect({ bytes: [...content.bytes], mediaType: content.mediaType, filename: content.filename }).toEqual({
+      bytes: [...PDF],
+      mediaType: 'application/pdf',
+      filename: 'brev.pdf',
+    });
+    const read = calls.find(c => c.path === '/clew/documents')!;
+    expect(read.body.request).toEqual({
+      capability: 'flows.toolResult',
+      input: { run },
+      ref: run,
+      revision: '1',
+      document: 'brev',
+      documentRevision: '1',
+    });
+    await registry.releaseTool(hillevi, 'flows', run);
+    await expect(
+      registry.toolDocument(hillevi, 'flows', { run, revision: '1', document: 'brev', documentRevision: '1' }),
+    ).rejects.toMatchObject({ code: 'not-found' });
+  });
+  test("a file's bytes are the body, digested in the assertion, and named only in its file claim", async () => {
+    const { registry, calls } = world();
+    const bytes = new Uint8Array([0, 255, 37, 80, 68, 70, 10, 200]);
+    const file = await registry.sendToolFile(hillevi, 'flows', {
+      tool: 'mailing',
+      slot: 'bilaga',
+      name: 'brev.pdf',
+      mediaType: 'application/pdf',
+      bytes,
+    });
+    expect(file).toEqual({ ref: expect.stringMatching(/^file-/), size: bytes.length, sha256: hex(bytes) });
+    const sent = calls.find(c => c.path === TOOLS_FILES_ROUTE)!;
+    expect(sent.bytes).toBe(bytes.length);
+    expect(sent.headers['content-type']).toBe('application/octet-stream');
+    expect(sent.claims.file).toEqual({
+      tool: 'mailing',
+      slot: 'bilaga',
+      name: 'brev.pdf',
+      mediaType: 'application/pdf',
+    });
+    expect(sent.claims.callback).toBeUndefined();
+    // The slot is read again from the declaration, and a file it does not take is refused before anything is sent.
+    const before = calls.length;
+    const wrong = await registry
+      .sendToolFile(hillevi, 'flows', { tool: 'mailing', slot: 'bilaga', name: 'a.png', mediaType: 'image/png', bytes })
+      .catch(e => e);
+    expect(wrong).toBeInstanceOf(ToolRunError);
+    expect(wrong.fields).toEqual([{ name: 'bilaga', message: 'Filtypen tas inte emot här.' }]);
+    const big = await registry
+      .sendToolFile(hillevi, 'flows', {
+        tool: 'mailing',
+        slot: 'bilaga',
+        name: 'a.pdf',
+        mediaType: 'application/pdf',
+        bytes: new Uint8Array(1001),
+      })
+      .catch(e => e);
+    expect(big.fields[0].message).toMatch(/^Filen är för stor/);
+    expect(calls.slice(before).map(c => c.path)).toEqual([
+      '/clew/capabilities/flows.tool',
+      '/clew/capabilities/flows.tool',
+    ]);
+  });
+  test('an answer out of shape is the source failing, and what is reported names no value', async () => {
+    const start = world({ malformedStart: true });
+    await expect(
+      start.registry.startTool(hillevi, 'flows', { declaration: mailing, values, operationId: 'op-7' }),
+    ).rejects.toMatchObject({ code: 'unavailable', message: 'Källans svar kunde inte verifieras.' });
+    const result = world({ malformedResult: true });
+    await expect(
+      result.registry.startTool(hillevi, 'flows', { declaration: mailing, values, operationId: 'op-8' }),
+    ).rejects.toMatchObject({ code: 'unavailable' });
+    await expect(
+      result.registry.toolResult(hillevi, 'flows', { run: 'run-1', declaration: mailing }),
+    ).rejects.toMatchObject({ code: 'unavailable' });
+    const digest = world({ wrongDigest: true });
+    await expect(
+      digest.registry.sendToolFile(hillevi, 'flows', {
+        tool: 'mailing',
+        slot: 'bilaga',
+        name: 'brev.pdf',
+        mediaType: 'application/pdf',
+        bytes: PDF,
+      }),
+    ).rejects.toMatchObject({ code: 'unavailable' });
+    const reported = [...start.refused, ...result.refused, ...digest.refused];
+    expect(reported.length).toBeGreaterThan(0);
+    for (const line of reported) expect(line).not.toContain('Hemlig');
+  });
+  test('the governance holds: a listing switched off is no tools, and a model never reaches a run', async () => {
+    const { registry, calls } = world();
+    registry.govern('flows', { ...openGovernance(), capabilities: { 'flows.tools': { enabled: false } } });
+    expect(await registry.toolsListed(hillevi)).toEqual({ tools: [], complete: true });
+    expect(registry.toolSources(hillevi)).toEqual([]);
+    await expect(registry.toolDeclaration(hillevi, 'flows', 'mailing')).rejects.toMatchObject({ code: 'not-found' });
+    await expect(
+      registry.startTool(hillevi, 'flows', { declaration: mailing, values, operationId: 'op-9' }),
+    ).rejects.toMatchObject({ code: 'not-found' });
+    registry.govern('flows', openGovernance());
+    await expect(
+      registry.startTool(
+        hillevi,
+        'flows',
+        { declaration: mailing, values, operationId: 'op-9' },
+        { caller: 'assistant' },
+      ),
+    ).rejects.toMatchObject({ code: 'not-found' });
+    await expect(registry.toolResult(hillevi, 'flows', { run: 'run-1' }, { forModel: true })).rejects.toBeInstanceOf(
+      CapabilityError,
+    );
+    expect(calls.filter(c => c.path !== '/clew/capabilities/flows.tools')).toEqual([]);
+  });
+  test("the person's own token travels beside the assertion on a run's routes when the manifest delegates", async () => {
+    const { registry, calls } = world({}, m => (m.delegation = { audience: 'flows' }));
+    const context = { delegate: async () => 'person-token' };
+    const { run } = await registry.startTool(
+      hillevi,
+      'flows',
+      { declaration: mailing, values, operationId: 'op-10' },
+      context,
+    );
+    await registry.toolState(hillevi, 'flows', run, context);
+    await registry.releaseTool(hillevi, 'flows', run, context);
+    expect(calls.map(c => c.headers['x-clew-delegated-token'])).toEqual([
+      'person-token',
+      'person-token',
+      'person-token',
+    ]);
+  });
+});
+
+describe("the installation's assertion on the files route (D166 item 11)", () => {
+  test('binds the bytes and the file claim there, and refuses either anywhere else or the route without them', async () => {
+    const authority = await testAuthority(secret);
+    const claim = { tool: 'mailing', slot: 'bilaga', name: 'brev.pdf', mediaType: 'application/pdf' };
+    const bytes = new Uint8Array([0, 1, 2, 255]);
+    const token = await authority.assert('flows', hillevi, ['calendar.today'], [], {
+      path: TOOLS_FILES_ROUTE,
+      body: bytes,
+      file: claim,
+      callback: false,
+    });
+    expect(decodeJwt(token)).toMatchObject({
+      path: TOOLS_FILES_ROUTE,
+      body: createHash('sha256').update(bytes).digest('base64url'),
+      file: claim,
+    });
+    expect(decodeJwt(token).callback).toBeUndefined();
+    const refused = (binding: object) =>
+      expect(authority.assert('flows', hillevi, [], [], binding as never)).rejects.toThrow(/files route/);
+    await refused({ path: TOOLS_FILES_ROUTE, body: bytes });
+    await refused({ path: TOOLS_FILES_ROUTE, body: '{}', file: claim });
+    await refused({ path: TOOLS_RUN_ROUTE, body: '{}', file: claim });
+    await refused({ path: TOOLS_RUN_ROUTE, body: bytes });
+    await refused({ path: TOOLS_FILES_ROUTE, body: bytes, file: { ...claim, name: '../brev.pdf' } });
+  });
+});
+
+describe('the conformance check of the tools profile (D166 item 12)', () => {
+  const check = (options: Options = {}) => {
+    const source = service(options);
+    const fetch: FetchLike = (input, init) => source.handle(new Request(input, init));
+    return checkConnector({
+      url: 'http://flows',
+      id: 'flows',
+      key: secret,
+      assert,
+      assertForeign: async actor =>
+        (await testAuthority('another-installation')).assert('flows', actor, [], [], { path: '/x', body: '' }),
+      fetch,
+    }).then(report => ({ report, source }));
+  };
+  const fails = (report: Awaited<ReturnType<typeof checkConnector>>) =>
+    report.findings.filter(f => f.level === 'fail').map(f => f.text);
+  test('an honest source passes every case, and every run the check started is released', async () => {
+    const { report, source } = await check();
+    expect(fails(report)).toEqual([]);
+    const texts = report.findings.map(f => f.text);
+    for (const said of [
+      'tools: the listing as manager is a SourceToolsOutput with 2 tools',
+      'tools: a start repeated with the same operation id gave the same run',
+      'tools: a start with a version that is not the published one is refused invalid, and nothing runs',
+      "tools: the run answers not-found to the check's other person, its state and its result alike",
+      'tools: a released run that is not kept answers not-found',
+    ])
+      expect(texts).toContain(said);
+    expect(report.items.filter(i => i.group === 'surfaces' && i.label === 'Verktyg').map(i => i.level)).toEqual([
+      'ok',
+      'ok',
+      'ok',
+    ]);
+    expect([...source.runs.values()].every(r => r.erased)).toBe(true);
+    // The kept tool with a model is never run by the check.
+    expect([...source.runs.values()].map(r => r.tool)).toEqual(['mailing']);
+  });
+  test.each([
+    [{ overBounds: true }, /declaration of mailing is refused/],
+    [{ newRunOnRepeat: true }, /gave another run/],
+    [{ ignoreVersion: true }, /with the version "clew-check-stale-version" ran/],
+    [{ answerOthers: true }, /another person asked about the run/],
+    [{ keepAfterRelease: true }, /after its release/],
+  ] as Array<[Options, RegExp]>)('a source that breaks a case fails it (%o)', async (options, expected) => {
+    const { report, source } = await check(options);
+    expect(fails(report).some(f => expected.test(f))).toBe(true);
+    expect(report.ok).toBe(false);
+    // Nothing is left behind that the check could release.
+    if (!options.keepAfterRelease) expect([...source.runs.values()].filter(r => !r.erased).map(r => r.id)).toEqual([]);
+  });
+});

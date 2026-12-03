@@ -58,6 +58,7 @@ import {
   type AssistantAskEvent,
   type HandoverAssistant,
   type SourceAssistant,
+  type DocumentDescriptor,
   type DocumentRequest,
   type DocumentContent,
   type HoldingsOutput,
@@ -69,7 +70,34 @@ import {
   type RecordAbout,
 } from '@clew/contracts';
 import { Value } from 'typebox/value';
-import { connectorProblems } from './validation';
+import {
+  SourceToolsOutputSchema,
+  TOOL_DOCUMENT_MEDIA,
+  ToolFileClaimSchema,
+  ToolRefSchema,
+  ToolResultSchema,
+  ToolRunRefSchema,
+  ToolRunStartSchema,
+  isToolDocuments,
+  toolDeclarationProblems,
+  toolFileFitProblem,
+  toolFilesProblems,
+  toolResultProblem,
+  toolValueProblems,
+  type ListedTool,
+  type SourceTool,
+  type ToolDeclaration,
+  type ToolFieldProblem,
+  type ToolFileClaim,
+  type ToolFileReference,
+  type ToolResult,
+  type ToolRunAnswer,
+  type ToolRunStart,
+  type ToolRunState,
+  type ToolValues,
+  type ToolFiles,
+} from '@clew/contracts/tools';
+import { connectorProblems, schemaCompiler } from './validation';
 export { schemaCompiler, type SchemaValidator } from './validation';
 import { namedInputs, type NamedInputs } from './named';
 import { pathOf, standsAlone, unfilledInput } from './asks';
@@ -628,6 +656,13 @@ export interface Connector {
     list: string;
     ask: (actor: Actor, ask: AssistantAsk, clew: Clew) => AsyncIterable<AssistantAskEvent>;
   };
+  /**
+   * The tools profile (D166): the three reads the manifest names, and a run's four routes as the person. Not
+   * capabilities: only the registry's tools entry points (`toolsListed`, `toolDeclaration`, `startTool`, `toolState`,
+   * `toolResult`, `releaseTool`, `sendToolFile`, `toolDocument`) call them, so a run is never a model tool, a view, a
+   * card's action or a callback's target. Unrelated to `Registry.tools`, the model's tools.
+   */
+  tools?: ToolsProfile;
   /** The protocol a remote connector's manifest is written to (D60); absent for Clew's own, which follow the current one. */
   protocol?: number;
   /**
@@ -651,6 +686,28 @@ export interface InstallationRead<I = unknown, O = unknown> {
   output: TSchema;
   run: (input: I, context: { signal?: AbortSignal }) => Promise<O>;
 }
+/**
+ * A connector's tools (D166): the reads its manifest names under `tools`, and a run's routes, each called as the
+ * person, its assertion bound to the route and the body and carrying no callback grant. Each answers in the profile's
+ * shape or throws a `CapabilityError` with the protocol's code (`ToolRunError` with the fields a refusal names), and an
+ * answer out of shape is `unavailable`: nothing malformed is passed on.
+ */
+export interface ToolsProfile {
+  /** The read that lists the tools the person may run now (a `SourceToolsOutput`). */
+  list: string;
+  /** The read that answers one tool's declaration, taking `{ tool }`. */
+  describe: string;
+  /** The read that answers a run's result, taking `{ run }`. */
+  result: string;
+  /** `POST /clew/tools/run`, carrying `operationId` in `X-Clew-Operation-Id` and the assertion's claim. */
+  start: (actor: Actor, run: ToolRunStart, operationId: string, clew: Clew) => Promise<ToolRunAnswer>;
+  /** `POST /clew/tools/run/state`. */
+  state: (actor: Actor, run: string, clew: Clew) => Promise<ToolRunState>;
+  /** `POST /clew/tools/run/release`. */
+  release: (actor: Actor, run: string, clew: Clew) => Promise<void>;
+  /** `POST /clew/tools/files`: the bytes as the body, the file named in the assertion's `file` claim alone. */
+  file: (actor: Actor, claim: ToolFileClaim, bytes: Uint8Array, clew: Clew) => Promise<ToolFileReference>;
+}
 
 /**
  * A refusal or a failure of a capability, its message Swedish for the person. The code, when there is one, is the
@@ -665,6 +722,32 @@ export class CapabilityError extends Error {
   ) {
     super(message);
     this.name = 'CapabilityError';
+  }
+}
+/**
+ * A start or a file refused (D166 item 7): the protocol's code, the Swedish message, and the fields or slots the
+ * refusal is about, each with a Swedish line drawn at it. Clew's own check of the answers before anything is sent
+ * refuses with it too, as `invalid`.
+ */
+export class ToolRunError extends CapabilityError {
+  constructor(
+    message: string,
+    code: ProtocolErrorCode,
+    readonly fields: readonly ToolFieldProblem[] = [],
+  ) {
+    super(message, code);
+    this.name = 'ToolRunError';
+  }
+}
+/**
+ * The tool has been published again since its form was drawn (D166 item 7): the source refused the start as `invalid`
+ * and ran nothing, and the declaration read again names another version. It carries that declaration, so the page can
+ * say that the tool has changed and draw the form anew.
+ */
+export class ToolChangedError extends CapabilityError {
+  constructor(readonly declaration: ToolDeclaration) {
+    super('Verktyget har ändrats sedan formuläret öppnades.', 'invalid');
+    this.name = 'ToolChangedError';
   }
 }
 /** What the person is told when a source's assistant did not answer: Clew's words, never the source's (D91). */
@@ -807,6 +890,43 @@ export const inAudience = (audience: ConnectorAudience, actor: AudiencedActor) =
  */
 const startsAlone = (connector: Pick<Connector, 'id'>, capability: Capability) =>
   connector.id !== SEARCH_CONNECTOR && standsAlone(capability);
+/** The SHA-256 of some bytes, lower-case hex, as a document descriptor and a file's reference write it. */
+const sha256Hex = async (bytes: Uint8Array) =>
+  Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(bytes))), b =>
+    b.toString(16).padStart(2, '0'),
+  ).join('');
+/** The bytes a source sent for a document are the ones its descriptor names: size, media type, revision, SHA-256. */
+async function verifiedContent(content: DocumentContent, document: DocumentDescriptor) {
+  if (
+    content.bytes.length !== document.size ||
+    content.bytes.length > MAX_DOCUMENT_BYTES ||
+    content.mediaType !== document.mediaType ||
+    content.revision !== document.revision ||
+    (await sha256Hex(content.bytes)) !== document.sha256
+  )
+    throw new CapabilityError('Dokumentet kunde inte verifieras.', 'unavailable');
+}
+/** An operation id a tool's start may carry (D166 item 7): what a header holds and the assertion's claim repeats. */
+const OPERATION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
+/**
+ * What a caller starts a run with (D166 items 6 and 7): the declaration the form was drawn from (`toolDeclaration`,
+ * read on the server), the person's answers, the files handed in by slot, and the id of this start, which the caller
+ * keeps for a repeat: the same id gives the same run.
+ */
+export interface ToolStart {
+  declaration: ToolDeclaration;
+  values: ToolValues;
+  files?: ToolFiles;
+  operationId: string;
+}
+/** One file a person hands in for a run (D166 item 11): its slot, its name and media type as given, and its bytes. */
+export interface ToolUpload {
+  tool: string;
+  slot: string;
+  name: string;
+  mediaType: string;
+  bytes: Uint8Array;
+}
 /** Everything the person may not reach reads like "unknown", so a hidden connector cannot be probed (D23). */
 export const UNKNOWN = 'Okänd förmåga.';
 /** The refusal of a capability the person may not know of, the same as of one nobody registered: `not-found`. */
@@ -1316,16 +1436,7 @@ export class Registry implements HoldingsReader {
       { ...request, input: narrowed.input as DocumentRequest['input'] },
       narrowed.about ? { ...clew, about: narrowed.about } : clew,
     );
-    if (
-      content.bytes.length !== document.size ||
-      content.bytes.length > MAX_DOCUMENT_BYTES ||
-      content.mediaType !== document.mediaType ||
-      content.revision !== document.revision
-    )
-      throw new CapabilityError('Dokumentet kunde inte verifieras.', 'unavailable');
-    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(content.bytes)));
-    if (Array.from(hash, b => b.toString(16).padStart(2, '0')).join('') !== document.sha256)
-      throw new CapabilityError('Dokumentet kunde inte verifieras.', 'unavailable');
+    await verifiedContent(content, document);
     await this.refresh();
     if (this.allowed(actor, request.capability)?.connector !== found.connector) throw unknownCapability();
     return { ...content, filename: document.filename };
@@ -2051,6 +2162,353 @@ export class Registry implements HoldingsReader {
       if (ended) return;
     }
     throw new CapabilityError(`${holder.source} svarade inte färdigt.`, 'unavailable');
+  }
+  /**
+   * A connector whose tools this person may list and run (D166 item 1): the connector visible to them and its listing
+   * read switched on and in their scope. Who may call the `list` read is who has tools.
+   */
+  private toolsHolder(actor: AudiencedActor, connectorId: string) {
+    const connector = this.connectors.get(connectorId);
+    return connector?.tools && this.visible(actor, connectorId) && this.allowed(actor, connector.tools.list)
+      ? (connector as Connector & { tools: ToolsProfile })
+      : undefined;
+  }
+  /**
+   * The systems that give this person tools now (D166 item 1), by the governance as it stands, without asking them:
+   * an installation where none does has no tools and says so where one would stand (D164 item 10).
+   */
+  toolSources(actor: AudiencedActor): Array<{ connector: string; source: string }> {
+    return this.list()
+      .filter(c => this.toolsHolder(actor, c.id))
+      .map(c => ({ connector: c.id, source: c.source }));
+  }
+  /** A run, its result, a declaration, a file and a document are never the model's (D166 item 6), whoever calls. */
+  private notForModel(context: RunContext) {
+    if (context.forModel || context.caller) throw unknownCapability();
+  }
+  /**
+   * The holder of one tools call, with the governance and the person's live authority read first: a connector the
+   * person may not have tools from answers as a name nobody registered does (D23).
+   */
+  private async toolsCall(actor: AudiencedActor, connectorId: string, context: RunContext) {
+    await this.refresh();
+    if (context.authorize) await context.authorize();
+    const holder = this.toolsHolder(actor, connectorId);
+    if (!holder) throw unknownCapability();
+    const { resolution: _resolution, direct: _direct, subjects: _subjects, ...carried } = context;
+    return { holder, carried, clew: this.clewFor(actor, carried, holder.id) };
+  }
+  /** Permission can change while a source answers: nothing is handed on under the old policy. */
+  private async toolsStill(actor: AudiencedActor, holder: Connector, context: RunContext) {
+    await this.refresh();
+    if (context.authorize) await context.authorize();
+    if (this.toolsHolder(actor, holder.id) !== holder) throw unknownCapability();
+  }
+  /** What one holder lists for the person now, read as the person; out of shape is the source's failure. */
+  private async listedTools(actor: AudiencedActor, holder: Connector, context: RunContext): Promise<SourceTool[]> {
+    const answer = await this.run<unknown>(actor, holder.tools!.list, {}, context);
+    if (!Value.Check(SourceToolsOutputSchema, answer)) {
+      const problem = contractProblems(SourceToolsOutputSchema, answer, 1)[0];
+      this.options.onRefused?.(
+        holder.id,
+        'tools',
+        `listing is not a SourceToolsOutput: ${problem?.path ?? '/'} ${problem?.message ?? ''}`.trim(),
+      );
+      throw new CapabilityError('Källans svar kunde inte verifieras.', 'unavailable');
+    }
+    return answer.tools;
+  }
+  /**
+   * The tools a person may run now (D166 items 1 and 2): every connector with the tools profile that is visible to
+   * them and whose listing read they may call, asked as the person, each within `budgetMs`. A source that refuses,
+   * fails or does not answer in time contributes nothing and makes `complete` false, so a caller that keeps the answer
+   * for a while knows not to; a failed live authority check is the caller's and is thrown. A tool placed somewhere is
+   * checked with `toolDeclaration`, never looked for here.
+   */
+  async toolsListed(
+    actor: AudiencedActor,
+    context: RunContext = {},
+    budgetMs = 4000,
+  ): Promise<{ tools: ListedTool[]; complete: boolean }> {
+    await this.refresh();
+    let complete = true;
+    let authorityFailed = false;
+    const authorize = context.authorize;
+    const guarded: RunContext = {
+      ...context,
+      signal: AbortSignal.any([AbortSignal.timeout(budgetMs), ...(context.signal ? [context.signal] : [])]),
+      authorize:
+        authorize &&
+        (async () => {
+          try {
+            return await authorize();
+          } catch (error) {
+            authorityFailed = true;
+            throw error;
+          }
+        }),
+    };
+    const holders = this.list().filter(c => this.toolsHolder(actor, c.id));
+    const lists = await Promise.all(
+      holders.map(async holder => {
+        try {
+          return (await this.listedTools(actor, holder, guarded)).map((tool): ListedTool => ({
+            connector: holder.id,
+            source: holder.source,
+            ...tool,
+          }));
+        } catch (error) {
+          if (authorityFailed) throw error;
+          complete = false;
+          return [];
+        }
+      }),
+    );
+    return { tools: lists.flat(), complete };
+  }
+  /** One tool's declaration from its holder, as the person; a declaration Clew does not take is the source's failure. */
+  private async declared(
+    actor: AudiencedActor,
+    holder: Connector,
+    tool: string,
+    context: RunContext,
+  ): Promise<ToolDeclaration> {
+    if (!Value.Check(ToolRefSchema, tool)) throw new CapabilityError('Verktyget finns inte.', 'not-found');
+    const answer = await this.run<unknown>(actor, holder.tools!.describe, { tool }, context);
+    const declaration = answer as ToolDeclaration;
+    const problem =
+      toolDeclarationProblems(answer)[0] ??
+      (declaration.ref !== tool
+        ? 'it names another tool than the one asked'
+        : declaration.answer.kind === 'document' && !holder.documents
+          ? 'it answers documents, and the manifest does not declare documents: true'
+          : undefined);
+    if (problem) {
+      this.options.onRefused?.(holder.id, 'tools', `declaration of ${tool} refused: ${problem}`);
+      throw new CapabilityError('Källans svar kunde inte verifieras.', 'unavailable');
+    }
+    return declaration;
+  }
+  /**
+   * One tool's declaration as the person may run it (D166 items 2 to 5), read now: the published version, the form,
+   * the file slots and the answer. A declaration over the profile's bounds, one that names another tool, or one that
+   * answers documents from a connector without the documents route is refused as the source failing (`unavailable`)
+   * and reported through `onRefused`, never passed on.
+   */
+  async toolDeclaration(
+    actor: AudiencedActor,
+    connectorId: string,
+    tool: string,
+    context: RunContext = {},
+  ): Promise<ToolDeclaration> {
+    this.notForModel(context);
+    const { holder, carried } = await this.toolsCall(actor, connectorId, context);
+    const declaration = await this.declared(actor, holder, tool, carried);
+    await this.toolsStill(actor, holder, context);
+    return declaration;
+  }
+  /** Why a result does not answer its declaration (D166 item 5), its value against the declared schema included. */
+  private resultProblem(declaration: ToolDeclaration, result: ToolResult, run: string): string | undefined {
+    const problem = toolResultProblem(declaration, result, run);
+    if (problem || declaration.answer.kind !== 'value' || !('value' in result)) return problem;
+    try {
+      // A compiler of the call's own (CB-6): one kept would hold every declaration's schema it ever compiled.
+      return schemaCompiler()(declaration.answer.schema)(result.value)
+        ? undefined
+        : 'the value does not follow the schema its declaration gives';
+    } catch {
+      return 'the schema its declaration gives for the value does not compile';
+    }
+  }
+  /** A result out of shape, or not what was declared: reported without a word of its content, and never passed on. */
+  private refusedResult(holder: Connector, problem: string): never {
+    this.options.onRefused?.(holder.id, 'tools', `result refused: ${problem}`);
+    throw new CapabilityError('Källans svar kunde inte verifieras.', 'unavailable');
+  }
+  /**
+   * Start a run as the person who pressed the button (D166 items 6 and 7): no approval step, never for the model. The
+   * answers are checked against the declaration the form was drawn from first, and a refusal names the fields
+   * (`ToolRunError`, `invalid`); then the start is sent with `operationId` as `X-Clew-Operation-Id` and the
+   * assertion's claim, so the same id gives the same run. A source that answers `invalid` has its declaration read
+   * again: another version is `ToolChangedError` with the new declaration, otherwise the source's refusal is thrown
+   * with the fields it names. A run that ended within the source's wait carries its result, checked against the
+   * declaration. Nothing of the values or the result is logged or kept here.
+   */
+  async startTool(actor: AudiencedActor, connectorId: string, start: ToolStart, context: RunContext = {}) {
+    this.notForModel(context);
+    const { holder, carried, clew } = await this.toolsCall(actor, connectorId, context);
+    const { declaration, values, files, operationId } = start;
+    if (!OPERATION_ID.test(operationId)) throw new CapabilityError('Ogiltig förfrågan.', 'invalid');
+    const problems = [...toolValueProblems(declaration, values), ...toolFilesProblems(declaration, files ?? {})];
+    if (problems.length) throw new ToolRunError('Formuläret behöver rättas.', 'invalid', problems);
+    const run: ToolRunStart = {
+      tool: declaration.ref,
+      version: declaration.version,
+      values,
+      ...(files && Object.keys(files).length ? { files } : {}),
+    };
+    if (!Value.Check(ToolRunStartSchema, run)) throw new ToolRunError('Formuläret behöver rättas.', 'invalid');
+    let answer: ToolRunAnswer;
+    try {
+      answer = await holder.tools.start(actor, run, operationId, clew);
+    } catch (error) {
+      if (error instanceof CapabilityError && error.code === 'invalid') {
+        const now = await this.declared(actor, holder, declaration.ref, carried).catch(() => undefined);
+        if (now && now.version !== declaration.version) throw new ToolChangedError(now);
+      }
+      throw error;
+    }
+    if (answer.state === 'done') {
+      const problem = this.resultProblem(declaration, answer.result, answer.run);
+      if (problem) this.refusedResult(holder, problem);
+    }
+    await this.toolsStill(actor, holder, context);
+    return answer;
+  }
+  /** The state of a run, asked as the person who started it (D166 item 8); anyone else is answered `not-found`. */
+  async toolState(
+    actor: AudiencedActor,
+    connectorId: string,
+    run: string,
+    context: RunContext = {},
+  ): Promise<ToolRunState> {
+    this.notForModel(context);
+    const { holder, clew } = await this.toolsCall(actor, connectorId, context);
+    if (!Value.Check(ToolRunRefSchema, run)) throw new CapabilityError('Körningen finns inte.', 'not-found');
+    const state = await holder.tools.state(actor, run, clew);
+    await this.toolsStill(actor, holder, context);
+    return state;
+  }
+  /**
+   * A run's result, read as the person who started it through the `result` read (D166 items 2 and 10): checked
+   * against the profile, a DocumentBundle's `ref` the run and its documents PDF or Word, and, with the declaration the
+   * run was started from, against what it declares. A run that is erased answers `not-found`, which a page says as
+   * erased and not as an error.
+   */
+  async toolResult(
+    actor: AudiencedActor,
+    connectorId: string,
+    request: { run: string; declaration?: ToolDeclaration },
+    context: RunContext = {},
+  ): Promise<ToolResult> {
+    this.notForModel(context);
+    const { holder, carried } = await this.toolsCall(actor, connectorId, context);
+    if (!Value.Check(ToolRunRefSchema, request.run)) throw new CapabilityError('Körningen finns inte.', 'not-found');
+    const answer = await this.run<unknown>(actor, holder.tools.result, { run: request.run }, carried);
+    if (!Value.Check(ToolResultSchema, answer)) this.refusedResult(holder, 'the answer is not a ToolResult');
+    const result = answer as ToolResult;
+    const problem = isToolDocuments(result)
+      ? result.ref !== request.run
+        ? "a run's DocumentBundle has the run as its ref"
+        : result.documents.some(d => !(TOOL_DOCUMENT_MEDIA as readonly string[]).includes(d.mediaType))
+          ? 'a document is neither PDF nor Word'
+          : undefined
+      : undefined;
+    const declared = problem ?? (request.declaration && this.resultProblem(request.declaration, result, request.run));
+    if (declared) this.refusedResult(holder, declared);
+    await this.toolsStill(actor, holder, context);
+    return result;
+  }
+  /**
+   * Release a run (D166 item 9): Clew has what it needs of its result, and the source erases a run that is not kept.
+   * Sent as the person who started it. A run that answers `not-found` is erased already, which is what was asked, so it
+   * is no error. Whether a run is kept, and so whether to release it at all, is the caller's: Clew sends no release for
+   * a kept run.
+   */
+  async releaseTool(actor: AudiencedActor, connectorId: string, run: string, context: RunContext = {}) {
+    this.notForModel(context);
+    const { holder, clew } = await this.toolsCall(actor, connectorId, context);
+    if (!Value.Check(ToolRunRefSchema, run)) return;
+    try {
+      await holder.tools.release(actor, run, clew);
+    } catch (error) {
+      if (error instanceof CapabilityError && error.code === 'not-found') return;
+      throw error;
+    }
+  }
+  /**
+   * Hand one file in for a run of a tool (D166 items 4 and 11), as the person: the declaration is read again, the
+   * file is checked against its slot (size, type, name; a refusal names the slot, `ToolRunError`), and the bytes are
+   * sent as the body with the assertion's `file` claim naming the tool, the slot, the file's name and its media type.
+   * The answer must name exactly the bytes sent, by size and SHA-256. The bytes are held for the call and kept nowhere.
+   */
+  async sendToolFile(
+    actor: AudiencedActor,
+    connectorId: string,
+    upload: ToolUpload,
+    context: RunContext = {},
+  ): Promise<ToolFileReference> {
+    this.notForModel(context);
+    const { holder, carried, clew } = await this.toolsCall(actor, connectorId, context);
+    const declaration = await this.declared(actor, holder, upload.tool, carried);
+    const slot = declaration.files.find(s => s.name === upload.slot);
+    if (!slot)
+      throw new ToolRunError('Formuläret tar inte emot filer här.', 'invalid', [
+        { name: upload.slot, message: 'Fältet finns inte i formuläret.' },
+      ]);
+    const misfit = toolFileFitProblem(slot, {
+      name: upload.name,
+      mediaType: upload.mediaType,
+      size: upload.bytes.byteLength,
+    });
+    if (misfit) throw new ToolRunError(misfit, 'invalid', [{ name: slot.name, message: misfit }]);
+    const claim: ToolFileClaim = {
+      tool: declaration.ref,
+      slot: slot.name,
+      name: upload.name,
+      mediaType: upload.mediaType.toLowerCase(),
+    };
+    if (!Value.Check(ToolFileClaimSchema, claim))
+      throw new ToolRunError('Filen går inte att skicka.', 'invalid', [
+        { name: slot.name, message: 'Filen går inte att skicka.' },
+      ]);
+    const file = await holder.tools.file(actor, claim, upload.bytes, clew);
+    if (file.size !== upload.bytes.byteLength || file.sha256 !== (await sha256Hex(upload.bytes))) {
+      this.options.onRefused?.(holder.id, 'tools', 'a file reference does not name the bytes sent');
+      throw new CapabilityError('Källans svar kunde inte verifieras.', 'unavailable');
+    }
+    await this.toolsStill(actor, holder, context);
+    return file;
+  }
+  /**
+   * The bytes of one document of a run's result (D166 item 10), through the document route that exists (D79): the
+   * `result` read is made again as the same read, its DocumentBundle must have the run as its `ref` and hold the
+   * document at the revisions asked, and the bytes are fetched with that read as the request's capability and checked
+   * against the descriptor (size, media type, revision, SHA-256). A run erased meanwhile answers `not-found`.
+   */
+  async toolDocument(
+    actor: AudiencedActor,
+    connectorId: string,
+    request: { run: string; revision: string; document: string; documentRevision: string },
+    context: RunContext = {},
+  ): Promise<DocumentContent> {
+    this.notForModel(context);
+    const { holder, carried } = await this.toolsCall(actor, connectorId, context);
+    if (!holder.documents) throw unknownCapability();
+    if (!Value.Check(ToolRunRefSchema, request.run)) throw new CapabilityError('Körningen finns inte.', 'not-found');
+    const name = holder.tools.result;
+    const { output, narrowed } = await this.invoke<unknown>(actor, name, { run: request.run }, carried, false);
+    if (!Value.Check(ToolResultSchema, output) || !isToolDocuments(output) || output.ref !== request.run)
+      throw new CapabilityError('Dokumentet finns inte.', 'not-found');
+    const descriptor = output.documents.find(d => d.id === request.document);
+    if (!descriptor || output.revision !== request.revision || descriptor.revision !== request.documentRevision)
+      throw new CapabilityError('Underlaget har ändrats. Öppna dokumentet igen.', 'invalid');
+    const clew = this.clewFor(actor, carried, holder.id);
+    const content = await holder.documents(
+      actor,
+      {
+        capability: name,
+        input: narrowed.input as DocumentRequest['input'],
+        ref: request.run,
+        revision: request.revision,
+        document: request.document,
+        documentRevision: request.documentRevision,
+      },
+      narrowed.about ? { ...clew, about: narrowed.about } : clew,
+    );
+    await verifiedContent(content, descriptor);
+    await this.toolsStill(actor, holder, context);
+    return { ...content, filename: descriptor.filename };
   }
   /** The connector that gives this person the shared header (D88), by the governance as it stands, without asking it. */
   private holderFor(actor: AudiencedActor) {

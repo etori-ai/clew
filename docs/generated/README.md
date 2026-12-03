@@ -13,7 +13,7 @@ The manifest field by field, with examples and the rules between fields, is [man
 - [hr manifest](hr.manifest.json), from [connector.mjs](../../connectors/hr/connector.mjs): 19 capabilities; scan enabled.
 - [finance manifest](finance.manifest.json), from [connector.mjs](../../connectors/finance/connector.mjs): 14 capabilities; scan enabled.
 - [incidents manifest](incidents.manifest.json), from [connector.mjs](../../connectors/incidents/connector.mjs): 4 capabilities; scan enabled.
-- [communication manifest](communication.manifest.json), from [connector.mjs](../../connectors/communication/connector.mjs): 6 capabilities; scan enabled.
+- [communication manifest](communication.manifest.json), from [connector.mjs](../../connectors/communication/connector.mjs): 9 capabilities; scan enabled.
 - [timesheet manifest](timesheet.manifest.json), from [connector.mjs](../../connectors/timesheet/connector.mjs): 5 capabilities; no scan.
 - [payroll manifest](payroll.manifest.json), from [connector.mjs](../../connectors/payroll/connector.mjs): 3 capabilities; no scan.
 - [servicedesk manifest](servicedesk.manifest.json), from [connector.mjs](../../connectors/servicedesk/connector.mjs): 9 capabilities; scan enabled.
@@ -40,6 +40,7 @@ These JSON files are complete, generated inputs, not abbreviated pseudocode. The
 | `delegation` | no | object | The connector acts as the person against its system with a token Clew obtains by token exchange. |
 | `documents` | no | boolean | Implements POST /clew/documents for authorised, versioned binary document reads (D79). |
 | `assistants` | no | object | The assistants profile: this system has assistants a person may hand a conversation to, and the connector serves `POST /clew/ask`. The person picks one in Clew's composer; from then on their own words go to it unchanged, with only what they chose to attach, and its answer is shown as that assistant's own. Clew's model never calls it and never rewrites its answer. Optional: a manifest without it is untouched. |
+| `tools` | no | object | The tools profile (D166): this system has tools a person fills in and runs from Clew, and the connector serves `POST /clew/tools/run`, `/clew/tools/run/state`, `/clew/tools/run/release` and `/clew/tools/files`. Tools are listed per person at the time of asking, so a tool published or withdrawn in the source is no change to the manifest. Clew draws a tool's page from its declaration, a person's press is the only thing that starts a run, Clew's model starts none and reads no result, and nothing of a run is kept in Clew. The three reads and the four routes carry no `callback` grant whatever `uses` says. A manifest whose tools can answer a document also declares `documents: true`. Optional: a manifest without it is untouched. |
 | `header` | no | object | The shared header (D88): this connector can give Clew the header it draws above every page, for the people in the connector's audience, as the content system (Sitevision, SharePoint, WordPress) lists its sections for them. Declaring it makes the connector a candidate, not the holder: only the one connector an administrator chose to give the header answers, whatever the order connectors were registered in. Clew keeps no header of its own beyond its default (the site's name and Start). |
 
 ## ManifestCapability

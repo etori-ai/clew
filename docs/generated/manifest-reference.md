@@ -1096,6 +1096,8 @@ Implements POST /clew/documents for authorised, versioned binary document reads 
 
 - Type: boolean
 - optional
+- Pairs with:
+  - **A run is the person's own press, and nothing of it is kept in Clew.** With `tools` you serve `POST /clew/tools/run`, `/clew/tools/run/state`, `/clew/tools/run/release` and `/clew/tools/files`, called as the person with no callback grant. Clew lists tools per person, reads a placed tool's declaration with `describe` and refuses one over the profile's bounds (30 fields of seven kinds, 5 file slots of at most 10 files and 25 MiB each, an answer of text, PDF or Word documents, or a value drawn as `detail` or `table`). A start carries `X-Clew-Operation-Id` and the same id in the assertion, and the same id gives the same run; a `version` that is no longer the published one is answered `invalid` and runs nothing. Wait at most 8 seconds before answering a start; Clew then asks for the state at most every 2 seconds for 10 minutes. Answer anyone but the person who started a run `not-found`. A file's bytes are the body of `/clew/tools/files`, its name and type in the assertion's `file` claim. A tool that is not `kept` has its run erased on Clew's release and at the latest 15 minutes after it ended. A tool whose answer is documents needs `documents: true`: Clew fetches them through `POST /clew/documents` with the `result` read as the capability. ([D166](../decisions/D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md))
 
 Example:
 
@@ -1352,7 +1354,7 @@ Example:
 - Pairs with:
   - **Every capability name starts with the id.** A capability is named `<id>.<verb>`. The name is the contract: keep it for a compatible change, choose a new name for a break. ([D37](../decisions/README.md))
   - **Standing actions are capabilities of this manifest.** Every name under an area's `standing` must be a capability declared in the same manifest.
-  - **A profile read and the header are about no entity.** `<id>.search`, `<id>.fetch`, `<id>.errands`, `<id>.requests`, `<id>.talks`, `<id>.commitments`, `<id>.news`, a capability with `kinds` and the read the header names have shapes of their own and cannot declare `about`. ([D97](../decisions/D97-a-source-says-what-its-rows-are-about-and-clew-places-them.md))
+  - **A profile read and the header are about no entity.** `<id>.search`, `<id>.fetch`, `<id>.errands`, `<id>.requests`, `<id>.talks`, `<id>.commitments`, `<id>.news`, a capability with `kinds`, the read the header names and the reads `assistants` and `tools` name have shapes of their own and cannot declare `about`. ([D97](../decisions/D97-a-source-says-what-its-rows-are-about-and-clew-places-them.md))
   - **An installation read is one of the profiles Clew reads as the installation.** Each entry of `installation` is named `<id>.<profile>` for a profile Clew reads with no person behind the call: today only `<id>.holdings`. No name is both a capability and an installation read, and neither list names one twice. ([D119](../decisions/D119-the-installation-reads-as-itself-through-a-read-no-person-can-reach.md))
   - **search and fetch make a search source.** A `read` named `<id>.search` with `kinds` is a source of Clew's composite search: its output is a `SearchOutput`, and `<id>.fetch` takes one of its refs back and returns one `SearchHit`. ([D26](../decisions/D26-questions-over-documents-are-search-not-knowledge.md))
   - **requests makes a source of what the person ordered or reported.** A `read` named `<id>.requests` that takes `{}` lists what the person ordered or reported in a service desk and waits for: its output is a `RequestsOutput`, rows of `ref` (`request:<id>:…`), `label` (the number and the type, never a title, a description or a name), `state` (`waiting-on-me`, `new`, `active` or `closed`), `status` (your own word), `since` (when it was ordered or reported) and an optional `expectedAt` and `link`, and nothing else. It is not an errand list: `<id>.errands` is for the people who handle cases, this one for the person who waits. Clew asks every request source in the person's scope as the person, at once under a budget, and lists the rows as `clew.requests`, what waits on the person first, then what is open from the oldest, then what is closed from the newest, at most 200: the first five under "Beställningar och felanmälningar" on Hem and the whole list on its own page. An answer that is not a `RequestsOutput` counts as no answer, and a source that does not answer is named under the rows. A row opens the read the view's `open` names (by convention `<id>.request`) beside the page. While `clew.requests` is registered the model is offered it and never the per-source read. ([D123](../decisions/README.md))
@@ -1531,7 +1533,7 @@ For `<id>.search` (D26): what it can find. Its output is a SearchOutput; `<id>.f
 - optional
 - Constraints: no duplicates
 - Pairs with:
-  - **A profile read and the header are about no entity.** `<id>.search`, `<id>.fetch`, `<id>.errands`, `<id>.requests`, `<id>.talks`, `<id>.commitments`, `<id>.news`, a capability with `kinds` and the read the header names have shapes of their own and cannot declare `about`. ([D97](../decisions/D97-a-source-says-what-its-rows-are-about-and-clew-places-them.md))
+  - **A profile read and the header are about no entity.** `<id>.search`, `<id>.fetch`, `<id>.errands`, `<id>.requests`, `<id>.talks`, `<id>.commitments`, `<id>.news`, a capability with `kinds`, the read the header names and the reads `assistants` and `tools` name have shapes of their own and cannot declare `about`. ([D97](../decisions/D97-a-source-says-what-its-rows-are-about-and-clew-places-them.md))
   - **search and fetch make a search source.** A `read` named `<id>.search` with `kinds` is a source of Clew's composite search: its output is a `SearchOutput`, and `<id>.fetch` takes one of its refs back and returns one `SearchHit`. ([D26](../decisions/D26-questions-over-documents-are-search-not-knowledge.md))
 
 Example:
@@ -1613,7 +1615,7 @@ What the capability concerns, in one of two forms. `{ entity, param? }` (D97): a
   - **A read about an entity is never a tool.** A `read` that declares `about` must declare `model: false`. Clew never offers it to the model, whatever an administrator enables. ([D97](../decisions/D97-a-source-says-what-its-rows-are-about-and-clew-places-them.md))
   - **A capability that names a person says where.** A capability about a person has its key where `about` says (`keys`, or `about.param`) and declares only `person.admits`. Any other capability that declares `person` names in `person.param` the input property that takes one person's key. ([D117](../decisions/D117-the-core-decides-who-a-source-may-be-asked-about-on-every-call-and-signs-the-relation.md))
   - **A follower is about no entity.** `follows` and `about` exclude each other: a follower is asked with a `FactEnvelope`, not with keys. ([D97](../decisions/D97-a-source-says-what-its-rows-are-about-and-clew-places-them.md))
-  - **A profile read and the header are about no entity.** `<id>.search`, `<id>.fetch`, `<id>.errands`, `<id>.requests`, `<id>.talks`, `<id>.commitments`, `<id>.news`, a capability with `kinds` and the read the header names have shapes of their own and cannot declare `about`. ([D97](../decisions/D97-a-source-says-what-its-rows-are-about-and-clew-places-them.md))
+  - **A profile read and the header are about no entity.** `<id>.search`, `<id>.fetch`, `<id>.errands`, `<id>.requests`, `<id>.talks`, `<id>.commitments`, `<id>.news`, a capability with `kinds`, the read the header names and the reads `assistants` and `tools` name have shapes of their own and cannot declare `about`. ([D97](../decisions/D97-a-source-says-what-its-rows-are-about-and-clew-places-them.md))
   - **A read about an entity answers for the keys it may.** Clew calls the read as the person with `{ keys }`: a person's provisioned `userName` (compare without regard to case; the caller's own is `actor.userName`) or a unit's id, only for entities the person may already see and the read admits (`person.admits`, D117), at most 200 in one call. Answer one row per key you know, carrying `key` as it was asked; a key outside the person's scope is answered as no row, never as a refusal. Beside the rows you may answer `heading` and `note`, two short strings. Clew keeps nothing and decides where the rows show: a section on the opened entity, and a lens, a column or a mark on the row where an administrator chose the source. ([D97](../decisions/D97-a-source-says-what-its-rows-are-about-and-clew-places-them.md))
   - **Clew sends only the people and units a capability admits, and says how the caller stands to each.** Before a call reaches you, Clew resolves how the caller stands to every person or unit the input names, from its own directory: a person `self`, `managed` (a direct report under D99, a co-manager of the caller's unit only when their line runs to the caller, never someone who manages the caller) or `colleague`; a unit `manages`, `member` or `below` (led by a manager who reports to the caller, one level down). A key in `keys` outside `person.admits` (`["self", "managed"]` when omitted) or `unit.admits` (`["manages"]`) is left out of the call; a call whose single key is outside it, or not a string, is refused as an unknown capability is, so the caller cannot tell whether that person exists. This holds on every path: a page, a card, a tool, another connector's callback, a document's bytes. The request body's `about` maps each key sent to its relation, and the assertion binds the request it was signed for: its `body` claim is the SHA-256 of the exact bytes, base64url, `path` the route it was posted to, `capability` the capability of that route, and on an approved write `operationId` its `X-Clew-Operation-Id`. Verify every one against the request received and take each `jti` once (the verifier every connector in the repository carries does all of it when handed the request), then answer `self` differently from `managed` without a copy of the organisation, and answer a key `about` does not name as no row. A `<id>.commitments` read's `person`, a property a row of a read about a person fills from its `key` and an execute's effect read name a person whether or not you declare `person`. ([D117](../decisions/D117-the-core-decides-who-a-source-may-be-asked-about-on-every-call-and-signs-the-relation.md))
 
@@ -3139,6 +3141,75 @@ Example:
 "hello.assistants"
 ```
 
+### tools
+
+#### `tools`
+
+The tools profile (D166): this system has tools a person fills in and runs from Clew, and the connector serves `POST /clew/tools/run`, `/clew/tools/run/state`, `/clew/tools/run/release` and `/clew/tools/files`. Tools are listed per person at the time of asking, so a tool published or withdrawn in the source is no change to the manifest. Clew draws a tool's page from its declaration, a person's press is the only thing that starts a run, Clew's model starts none and reads no result, and nothing of a run is kept in Clew. The three reads and the four routes carry no `callback` grant whatever `uses` says. A manifest whose tools can answer a document also declares `documents: true`. Optional: a manifest without it is untouched.
+
+- Type: object
+- optional
+- Pairs with:
+  - **A run is the person's own press, and nothing of it is kept in Clew.** With `tools` you serve `POST /clew/tools/run`, `/clew/tools/run/state`, `/clew/tools/run/release` and `/clew/tools/files`, called as the person with no callback grant. Clew lists tools per person, reads a placed tool's declaration with `describe` and refuses one over the profile's bounds (30 fields of seven kinds, 5 file slots of at most 10 files and 25 MiB each, an answer of text, PDF or Word documents, or a value drawn as `detail` or `table`). A start carries `X-Clew-Operation-Id` and the same id in the assertion, and the same id gives the same run; a `version` that is no longer the published one is answered `invalid` and runs nothing. Wait at most 8 seconds before answering a start; Clew then asks for the state at most every 2 seconds for 10 minutes. Answer anyone but the person who started a run `not-found`. A file's bytes are the body of `/clew/tools/files`, its name and type in the assertion's `file` claim. A tool that is not `kept` has its run erased on Clew's release and at the latest 15 minutes after it ended. A tool whose answer is documents needs `documents: true`: Clew fetches them through `POST /clew/documents` with the `result` read as the capability. ([D166](../decisions/D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md))
+
+Example:
+
+```json
+{
+  "list": "communication.tools",
+  "describe": "communication.tool",
+  "result": "communication.toolResult"
+}
+```
+
+#### `tools.list`
+
+One of this manifest's read capabilities, taking no input, `model: false`, and answering a SourceToolsOutput: the tools the person behind the call may run now, at most 100. Who may call it is who has tools: its scope, an administrator's switch on it and the connector's audience decide (D166 item 1).
+
+- Type: string
+- required
+- Constraints: matches `^[a-z][a-z0-9-]*\.[a-zA-Z][a-zA-Z0-9]*$`; at most 80 characters
+- Pairs with:
+  - **tools names three reads of this manifest.** `tools.list`, `tools.describe` and `tools.result` name three different `read` capabilities of this manifest, each `model: false`: Clew's model starts no run and reads no result. `list` takes no input; `describe` takes `{ tool }` and `result` takes `{ run }`, each a plain string property of an object input that requires nothing else, and neither declares a view: their answers have shapes of their own (`ToolDeclaration`, `ToolResult`), which Clew checks on every call. ([D166](../decisions/D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md))
+
+Example:
+
+```json
+"communication.tools"
+```
+
+#### `tools.describe`
+
+One of this manifest's read capabilities, `model: false` and without a view, taking a ToolDescribeInput (`{ tool }`) and answering a ToolDeclaration: the tool's published version, its form, its file slots and its answer, as the person may run it.
+
+- Type: string
+- required
+- Constraints: matches `^[a-z][a-z0-9-]*\.[a-zA-Z][a-zA-Z0-9]*$`; at most 80 characters
+- Pairs with:
+  - **tools names three reads of this manifest.** `tools.list`, `tools.describe` and `tools.result` name three different `read` capabilities of this manifest, each `model: false`: Clew's model starts no run and reads no result. `list` takes no input; `describe` takes `{ tool }` and `result` takes `{ run }`, each a plain string property of an object input that requires nothing else, and neither declares a view: their answers have shapes of their own (`ToolDeclaration`, `ToolResult`), which Clew checks on every call. ([D166](../decisions/D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md))
+
+Example:
+
+```json
+"communication.tool"
+```
+
+#### `tools.result`
+
+One of this manifest's read capabilities, `model: false` and without a view, taking a ToolResultInput (`{ run }`) and answering a ToolResult: `{ text }`, `{ value }` or a DocumentBundle whose `ref` is the run. Answer it only to the person who started the run, and `not-found` to anyone else and for a run that is erased.
+
+- Type: string
+- required
+- Constraints: matches `^[a-z][a-z0-9-]*\.[a-zA-Z][a-zA-Z0-9]*$`; at most 80 characters
+- Pairs with:
+  - **tools names three reads of this manifest.** `tools.list`, `tools.describe` and `tools.result` name three different `read` capabilities of this manifest, each `model: false`: Clew's model starts no run and reads no result. `list` takes no input; `describe` takes `{ tool }` and `result` takes `{ run }`, each a plain string property of an object input that requires nothing else, and neither declares a view: their answers have shapes of their own (`ToolDeclaration`, `ToolResult`), which Clew checks on every call. ([D166](../decisions/D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md))
+
+Example:
+
+```json
+"communication.toolResult"
+```
+
 ### header
 
 #### `header`
@@ -3156,7 +3227,7 @@ One of this manifest's read capabilities, taking no input and answering a SiteHe
 - required
 - Constraints: matches `^[a-z][a-z0-9-]*\.[a-zA-Z][a-zA-Z0-9]*$`; at most 80 characters
 - Pairs with:
-  - **A profile read and the header are about no entity.** `<id>.search`, `<id>.fetch`, `<id>.errands`, `<id>.requests`, `<id>.talks`, `<id>.commitments`, `<id>.news`, a capability with `kinds` and the read the header names have shapes of their own and cannot declare `about`. ([D97](../decisions/D97-a-source-says-what-its-rows-are-about-and-clew-places-them.md))
+  - **A profile read and the header are about no entity.** `<id>.search`, `<id>.fetch`, `<id>.errands`, `<id>.requests`, `<id>.talks`, `<id>.commitments`, `<id>.news`, a capability with `kinds`, the read the header names and the reads `assistants` and `tools` name have shapes of their own and cannot declare `about`. ([D97](../decisions/D97-a-source-says-what-its-rows-are-about-and-clew-places-them.md))
 
 ## Every rule
 
@@ -3197,7 +3268,9 @@ Where Clew applies each: when the manifest is loaded, when the connector is regi
 - **An ask's kind fits its property** (loader; `capabilities[].asks[].kind`, `capabilities[].asks[].required`, `capabilities[].asks[].options`, `capabilities[].input`) ([D112](../decisions/D112-the-interface-is-rebuilt-on-astryx-templates-a-queue-one-detail-shape-one-panel.md)): A `meeting` takes a string property without `enum` (format `date-time` when it declares one), a `date` the same with format `date`, `text` and `long-text` a string property without `enum` or `format`, and a `choice` a property with an `enum` whose every value `options` names once. A property the input requires is a required ask.
 - **The effect is a read of this connector that takes the same input** (loader; `capabilities[].effect`, `capabilities[].kind`, `capabilities[].model`) ([D112](../decisions/D112-the-interface-is-rebuilt-on-astryx-templates-a-queue-one-detail-shape-one-panel.md)): `effect` may be declared only on an `execute`. It names a `read` of this manifest whose input schema is the execute's own and which declares `model: false`. A read writes nothing: Clew calls it before the person decides.
 - **A follower is about no entity** (loader; `capabilities[].about`, `capabilities[].follows`) ([D97](../decisions/D97-a-source-says-what-its-rows-are-about-and-clew-places-them.md)): `follows` and `about` exclude each other: a follower is asked with a `FactEnvelope`, not with keys.
-- **A profile read and the header are about no entity** (loader; `capabilities[].about`, `capabilities[].name`, `capabilities[].kinds`, `header.capability`) ([D97](../decisions/D97-a-source-says-what-its-rows-are-about-and-clew-places-them.md)): `<id>.search`, `<id>.fetch`, `<id>.errands`, `<id>.requests`, `<id>.talks`, `<id>.commitments`, `<id>.news`, a capability with `kinds` and the read the header names have shapes of their own and cannot declare `about`.
+- **A profile read and the header are about no entity** (loader; `capabilities[].about`, `capabilities[].name`, `capabilities[].kinds`, `header.capability`) ([D97](../decisions/D97-a-source-says-what-its-rows-are-about-and-clew-places-them.md)): `<id>.search`, `<id>.fetch`, `<id>.errands`, `<id>.requests`, `<id>.talks`, `<id>.commitments`, `<id>.news`, a capability with `kinds`, the read the header names and the reads `assistants` and `tools` name have shapes of their own and cannot declare `about`.
+- **tools names three reads of this manifest** (loader; `tools.list`, `tools.describe`, `tools.result`) ([D166](../decisions/D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md)): `tools.list`, `tools.describe` and `tools.result` name three different `read` capabilities of this manifest, each `model: false`: Clew's model starts no run and reads no result. `list` takes no input; `describe` takes `{ tool }` and `result` takes `{ run }`, each a plain string property of an object input that requires nothing else, and neither declares a view: their answers have shapes of their own (`ToolDeclaration`, `ToolResult`), which Clew checks on every call.
+- **A run is the person's own press, and nothing of it is kept in Clew** (call; `tools`, `documents`) ([D166](../decisions/D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md)): With `tools` you serve `POST /clew/tools/run`, `/clew/tools/run/state`, `/clew/tools/run/release` and `/clew/tools/files`, called as the person with no callback grant. Clew lists tools per person, reads a placed tool's declaration with `describe` and refuses one over the profile's bounds (30 fields of seven kinds, 5 file slots of at most 10 files and 25 MiB each, an answer of text, PDF or Word documents, or a value drawn as `detail` or `table`). A start carries `X-Clew-Operation-Id` and the same id in the assertion, and the same id gives the same run; a `version` that is no longer the published one is answered `invalid` and runs nothing. Wait at most 8 seconds before answering a start; Clew then asks for the state at most every 2 seconds for 10 minutes. Answer anyone but the person who started a run `not-found`. A file's bytes are the body of `/clew/tools/files`, its name and type in the assertion's `file` claim. A tool that is not `kept` has its run erased on Clew's release and at the latest 15 minutes after it ended. A tool whose answer is documents needs `documents: true`: Clew fetches them through `POST /clew/documents` with the `result` read as the capability.
 - **An installation read is one of the profiles Clew reads as the installation** (loader; `installation[].name`, `id`, `capabilities[].name`) ([D119](../decisions/D119-the-installation-reads-as-itself-through-a-read-no-person-can-reach.md)): Each entry of `installation` is named `<id>.<profile>` for a profile Clew reads with no person behind the call: today only `<id>.holdings`. No name is both a capability and an installation read, and neither list names one twice.
 - **The holdings read takes a cursor and nothing else** (loader; `installation[].name`, `installation[].input`) ([D119](../decisions/D119-the-installation-reads-as-itself-through-a-read-no-person-can-reach.md)): `<id>.holdings` takes `{}` for the first page and `{ cursor }` after: its input is an object whose only property is an optional plain string `cursor`, and it requires nothing. It never takes a key or a person: the read answers every account the source has.
 - **The holdings read answers the profile, a bounded page at a time** (loader; `installation[].output`) ([D119](../decisions/D119-the-installation-reads-as-itself-through-a-read-no-person-can-reach.md)): `<id>.holdings` answers a `HoldingsOutput`: `rows`, each with a string `key` (the value of your match field for the account, what Clew compares with a user name), `holdings` and optionally `partial: true`; `withdrawalsReported`, a boolean; and `next`, the cursor of the following page, absent on the last. Each holding has `id`, `type`, `label`, `kind` and `issuedOn`, and optionally `expiresOn`, and nothing else: no name, no free text. `rows` declares `maxItems` of at most 100 and `holdings` at most 500. Clew checks every answer against the profile too.

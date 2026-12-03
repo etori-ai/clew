@@ -134,7 +134,10 @@
         "communication.news",
         "communication.newsItem",
         "communication.open",
-        "communication.lookup"
+        "communication.lookup",
+        "communication.tools",
+        "communication.tool",
+        "communication.toolResult"
       ]
     },
     {
@@ -1951,7 +1954,9 @@
       "path": "connectors/communication/README.md",
       "title": "communication: a generic internal communication system, as a fixture connector",
       "category": "integrator-guide",
-      "headings": []
+      "headings": [
+        "Tools (D166)"
+      ]
     },
     {
       "path": "connectors/eneo/README.md",
@@ -3675,7 +3680,8 @@
         "7. Add optional features deliberately",
         "8. Say what your rows are about",
         "9. Ask the person, and say what a write will do",
-        "10. Make your reads work in the chat"
+        "10. Make your reads work in the chat",
+        "11. Offer tools a person runs"
       ]
     },
     {
@@ -3985,6 +3991,7 @@
         "Scan observations",
         "Errors",
         "Related profiles",
+        "The tools profile",
         "Contract changes",
         "Source map"
       ]
@@ -4191,6 +4198,7 @@
         "Change notifications",
         "Search",
         "The assistants profile",
+        "The tools profile",
         "External agent MCP"
       ]
     },

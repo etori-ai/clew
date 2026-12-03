@@ -13,4 +13,8 @@ export declare function createConnector(options?: {
   unitMap?: Record<string, string>;
   personMap?: Record<string, string>;
   fresh?: boolean;
-}): { manifest: unknown; handle(request: Request): Promise<Response>; close(): void };
+  /** The clock a tool run's 15 minutes are measured by, in milliseconds; `Date.now` by default. */
+  toolClock?: () => number;
+  /** How long the summary tool takes to answer, in milliseconds; 4000 by default. */
+  summaryMs?: number;
+}): { manifest: unknown; handle(request: Request): Promise<Response>; sweep(): void; close(): void };

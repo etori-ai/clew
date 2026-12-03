@@ -147,6 +147,58 @@ const open = {
   output: object({ url: string }),
 };
 
+// The tools profile (D166): three reads, named in the manifest's `tools`. The tools themselves are listed per person at
+// the time of asking (tools.mjs), so a tool added or changed here is no change to the manifest. None is offered to the
+// model: Clew's model knows a tool by its name and description from the listing, and never starts or reads one.
+export const TOOL_READS = {
+  list: 'communication.tools',
+  describe: 'communication.tool',
+  result: 'communication.toolResult',
+};
+const key = { type: 'string', minLength: 1, maxLength: 200 };
+// The answers have the profile's own shapes, which Clew checks them against (SourceToolsOutput, ToolDeclaration and
+// ToolResult in the published schema), so each output names its keys and leaves their shapes to the profile. These
+// reads are never drawn as a view: nothing here is a field a person reads in a panel.
+const toolsList = {
+  name: TOOL_READS.list,
+  kind: 'read',
+  title: 'Verktyg',
+  description: 'Verktygen i Kommunikation som den inloggade kan använda.',
+  model: false,
+  scope: everyone,
+  input: empty,
+  output: { type: 'object', required: ['tools'], description: 'A SourceToolsOutput (D166).' },
+};
+const toolDescribe = {
+  name: TOOL_READS.describe,
+  kind: 'read',
+  title: 'Verktygets formulär',
+  description: 'Ett verktygs formulär och vad det svarar med.',
+  model: false,
+  scope: everyone,
+  input: object({ tool: key }),
+  output: {
+    type: 'object',
+    required: ['ref', 'version', 'name', 'model', 'kept', 'fields', 'files', 'answer'],
+    description: 'A ToolDeclaration (D166).',
+  },
+};
+const toolResult = {
+  name: TOOL_READS.result,
+  kind: 'read',
+  title: 'Resultat',
+  description: 'Resultatet av en körning av ett verktyg: en text eller ett dokument.',
+  model: false,
+  scope: everyone,
+  input: object({ run: key }),
+  // A text, or a DocumentBundle (D79) whose ref is the run; this connector answers no `value`.
+  output: {
+    type: 'object',
+    anyOf: [{ required: ['text'] }, { required: ['ref', 'revision', 'title', 'documents'] }],
+    description: 'A ToolResult (D166): `{ text }` or a DocumentBundle.',
+  },
+};
+
 const lookup = {
   name: 'communication.lookup',
   kind: 'read',
@@ -176,5 +228,8 @@ export const manifest = {
       figure: true,
     },
   ],
-  capabilities: [notices, acknowledge, news, newsItem, open, lookup],
+  capabilities: [notices, acknowledge, news, newsItem, open, lookup, toolsList, toolDescribe, toolResult],
+  // A tool's document comes back through the document route (D79, D166 item 10).
+  documents: true,
+  tools: { ...TOOL_READS },
 };

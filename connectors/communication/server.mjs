@@ -25,13 +25,18 @@ const connector = createConnector({
   personMap: parse('FIXTURE_PERSON_MAP'),
   fresh: env.FIXTURE_RESEED === 'true',
 });
+// A body is bounded at 4 MiB, the protocol's bound (D166 item 11): a tool's form alone may hold 20 000 characters of
+// text in a field.
+const MAX_BODY = 4 * 1024 * 1024;
+// A tool run that is not kept is erased 15 minutes after it ended even when nobody asks about it again (D166 item 9).
+setInterval(() => connector.sweep(), 60_000).unref();
 const server = createServer(async (req, res) => {
   try {
     const chunks = [];
     let length = 0;
     for await (const chunk of req) {
       length += chunk.length;
-      if (length > 65536) {
+      if (length > MAX_BODY) {
         res.writeHead(413);
         res.end();
         return;

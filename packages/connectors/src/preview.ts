@@ -503,6 +503,9 @@ function locate(problem: string, document: Manifestish): Located {
       )}.id`,
     };
   if (problem.startsWith('Header ')) return { path: 'header.capability' };
+  // The tools profile (D166): each problem names which of the three reads it is about.
+  const tools = /^Tools (list|describe|result) /.exec(problem);
+  if (tools) return { rule: 'tools-reads', path: `tools.${tools[1]}` };
   return { path: '' };
 }
 /** The manifest reference's entries by path, built once: the reference walks the schema the loader validates with. */

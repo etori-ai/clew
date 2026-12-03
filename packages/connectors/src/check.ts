@@ -10,10 +10,23 @@ import type {
   Relation,
   Role,
 } from '@clew/contracts';
-import { aboutEntity, aboutRecord } from '@clew/contracts';
+import { aboutEntity, aboutRecord, contractProblems } from '@clew/contracts';
+import {
+  SourceToolsOutputSchema,
+  TOOL_POLL_MS,
+  toolDeclarationProblems,
+  type SourceTool,
+  type ToolDeclaration,
+  type ToolField,
+  type ToolValue,
+  type ToolValues,
+} from '@clew/contracts/tools';
+import { Value } from 'typebox/value';
 import {
   CapabilityError,
   InstallationReadError,
+  ToolChangedError,
+  ToolRunError,
   installationReadText,
   type SourceErrorCode,
   Registry,
@@ -22,6 +35,7 @@ import {
   namedInputs,
   openGovernance,
   type Actor,
+  type Clew,
   type NamedInputs,
   type RelationResolver,
 } from './index';
@@ -145,6 +159,41 @@ export const asInProduction = (actor: Actor): AuthenticatedContext => ({
   expiresAt: '2099-01-01T00:00:00.000Z',
   authorize: async () => ({ version: 'check' }),
 });
+/** The most listed tools the check reads the declaration of (D166 item 12): enough to find one out of bounds. */
+export const TOOLS_DESCRIBED_MAX = 20;
+/** How long the check waits for its own run of a tool to end, asking for its state as Clew does. */
+export const TOOL_CHECK_WAIT_MS = 30_000;
+/** A version no source publishes: a start with it must be refused `invalid`, and nothing run (D166 item 7). */
+export const STALE_TOOL_VERSION = 'clew-check-stale-version';
+/**
+ * What the check answers a tool's required field with, to start one run of it (D166 item 12): a line, a date, the
+ * smallest number the field takes, the first option. Optional fields are left out. A source that refuses these is
+ * not failed for it; the runs are then not checked.
+ */
+function sampleValue(field: ToolField): ToolValue {
+  switch (field.kind) {
+    case 'text':
+      return 'Kontroll';
+    case 'long-text':
+      return 'Kontroll från Clew.';
+    case 'date':
+      return new Date().toISOString().slice(0, 10);
+    case 'number': {
+      const { minimum, maximum, integer } = field;
+      if (minimum !== undefined) return integer ? Math.ceil(minimum) : minimum;
+      if (maximum !== undefined && maximum < 0) return integer ? Math.floor(maximum) : maximum;
+      return 0;
+    }
+    case 'choice':
+      return field.options[0]!.value;
+    case 'choices':
+      return [field.options[0]!.value];
+    case 'list':
+      return ['Kontroll'];
+  }
+}
+const sampleValues = (declaration: ToolDeclaration): ToolValues =>
+  Object.fromEntries(declaration.fields.filter(f => f.required).map(f => [f.name, sampleValue(f)]));
 const UNAVAILABLE = /svarar inte just nu/;
 const ROLE: Record<Role, string> = { manager: 'chef', employee: 'medarbetare' };
 const VIEW: Record<NonNullable<ConnectorManifest['capabilities'][number]['view']>['kind'], string> = {
@@ -299,6 +348,11 @@ export async function checkConnector(options: CheckOptions): Promise<
     onRefused: (_id, topic, problem) => {
       if (header && topic === 'header') {
         header.problem = problem;
+        return;
+      }
+      // The tools profile's own rows say what failed (D166 item 12); this is why, for the builder.
+      if (topic === 'tools') {
+        fail(`tools: ${problem}`);
         return;
       }
       if (topic.startsWith('figure:')) {
@@ -604,6 +658,250 @@ export async function checkConnector(options: CheckOptions): Promise<
     }
     offeredToModel(c, head, "an action on a record's page", row);
   };
+  /**
+   * The tools profile (D166 item 12), as Clew uses it: the listing for each of the check's people in the profile's
+   * shape; the declaration of each tool listed, at most `TOOLS_DESCRIBED_MAX`, inside the profile's bounds; and, with
+   * one tool that is not kept and takes no file, preferring one without a model, its required fields answered with
+   * the check's samples: a start repeated with the same operation id gives the same run, a start with a version that
+   * is not the published one is refused `invalid` and runs nothing, the run answers `not-found` to the check's other
+   * person, its result is in the profile's shape, and once released it answers `not-found`. Every run the check started
+   * is released, so none is left behind. What the answers hold stays out of the administrator's rows (D23, D44).
+   */
+  async function probeTools(tools: NonNullable<ConnectorManifest['tools']>) {
+    const label = 'Verktyg';
+    const profile = remote.tools!;
+    // A call straight to the service, as `unvouched` makes one: what the source itself answers, past the registry.
+    const direct: Clew = {
+      chain: [],
+      call: async () => {
+        throw new CapabilityError(UNKNOWN);
+      },
+    };
+    const listed = new Map<Actor, SourceTool[]>();
+    for (const actor of people) {
+      if (!registry.allowed(actor, tools.list)) continue;
+      try {
+        const output = await registry.run(actor, tools.list, {});
+        if (Value.Check(SourceToolsOutputSchema, output)) {
+          listed.set(actor, output.tools);
+          ok(`tools: the listing as ${actor.role} is a SourceToolsOutput with ${output.tools.length} tools`);
+        } else {
+          const problem = contractProblems(SourceToolsOutputSchema, output, 1)[0];
+          fail(
+            `tools: the listing as ${actor.role} is not a SourceToolsOutput: ${problem?.path || '/'} ${problem?.message ?? ''}`.trim(),
+          );
+          item('fail', 'surfaces', label, `Listan över verktyg för ${ROLE[actor.role]} har inte protokollets form.`);
+        }
+      } catch (error) {
+        warn(`tools: the listing as ${actor.role} did not answer (${(error as Error).message}); not checked further`);
+      }
+    }
+    if (listed.size)
+      item(
+        'ok',
+        'surfaces',
+        label,
+        `Listar ${[...listed].map(([a, t]) => `${count(t.length, 'verktyg', 'verktyg')} för ${ROLE[a.role]}`).join(' och ')}.`,
+      );
+    // Each tool once, described as the first of the check's people who has it listed.
+    const tried = new Map<string, Actor>();
+    for (const [actor, listing] of listed) for (const t of listing) if (!tried.has(t.ref)) tried.set(t.ref, actor);
+    if (!tried.size) {
+      warn("tools: no tool is listed for the check's people, so no declaration or run is checked");
+      item(
+        'warn',
+        'surfaces',
+        label,
+        'Inga verktyg listas för kontrollens personer, så beskrivningar och körningar är inte prövade.',
+      );
+      return;
+    }
+    if (tried.size > TOOLS_DESCRIBED_MAX)
+      warn(`tools: ${tried.size} tools listed; the declarations of the first ${TOOLS_DESCRIBED_MAX} are read`);
+    const accepted: Array<{ declaration: ToolDeclaration; actor: Actor }> = [];
+    let refused = 0;
+    for (const [ref, actor] of [...tried].slice(0, TOOLS_DESCRIBED_MAX)) {
+      try {
+        const output = await registry.run(actor, tools.describe, { tool: ref });
+        const declaration = output as ToolDeclaration;
+        const problem =
+          toolDeclarationProblems(output)[0] ??
+          (declaration.ref !== ref
+            ? `it names the tool ${String(declaration.ref)}`
+            : declaration.answer.kind === 'document' && !manifest.documents
+              ? 'it answers documents, and the manifest does not declare documents: true'
+              : undefined);
+        if (problem) {
+          refused++;
+          fail(`tools: the declaration of ${ref} is refused: ${problem}`);
+        } else {
+          accepted.push({ declaration, actor });
+          ok(
+            `tools: the declaration of ${ref} (version ${declaration.version}) is inside the bounds: ${declaration.fields.length} fields, ${declaration.files.length} file slots, answers ${declaration.answer.kind}`,
+          );
+        }
+      } catch (error) {
+        refused++;
+        fail(`tools: describing ${ref} as ${actor.role}: ${(error as Error).message}`);
+      }
+    }
+    const described = accepted.length + refused;
+    item(
+      refused ? 'fail' : 'ok',
+      'surfaces',
+      label,
+      refused
+        ? `${refused} av ${count(described, 'beskrivning', 'beskrivningar')} av verktyg godtas inte av Clew.`
+        : `${count(described, 'beskrivning', 'beskrivningar')} av verktyg lästa, alla inom protokollets gränser.`,
+    );
+    const runnable = accepted
+      .filter(({ declaration: d }) => !d.kept && !d.files.some(s => s.required))
+      .sort((a, b) => Number(a.declaration.model) - Number(b.declaration.model))[0];
+    if (!runnable) {
+      warn(
+        'tools: no tool the check can run (one that is not kept and takes no file); starts, states and releases are not checked',
+      );
+      item(
+        'warn',
+        'surfaces',
+        label,
+        'Inget verktyg kan köras av kontrollen utan att något sparas eller en fil skickas, så körningarna är inte prövade.',
+      );
+      return;
+    }
+    const { declaration, actor: runner } = runnable;
+    const other = people.find(p => p !== runner)!;
+    const ref = declaration.ref;
+    const values = sampleValues(declaration);
+    const runRow = newRow();
+    const started = new Set<string>();
+    const operationId = 'clew-check-' + crypto.randomUUID();
+    try {
+      let first;
+      try {
+        first = await registry.startTool(runner, manifest.id, { declaration, values, operationId });
+      } catch (error) {
+        if (error instanceof ToolRunError && error.code === 'invalid') {
+          warn(`tools: ${ref} refused the check's sample values (${error.message}); its runs are not checked`);
+          item(
+            'warn',
+            'surfaces',
+            label,
+            'Verktyget som kontrollen prövar godtog inte kontrollens svar, så körningarna är inte prövade.',
+          );
+        } else {
+          fail(`tools: starting ${ref} as ${runner.role}: ${(error as Error).message}`);
+          item('fail', 'surfaces', label, 'Kontrollen kunde inte starta en körning.');
+        }
+        return;
+      }
+      started.add(first.run);
+      ok(`tools: ${ref} started as ${runner.role}: ${first.state}`);
+      const again = await registry.startTool(runner, manifest.id, { declaration, values, operationId });
+      if (again.run === first.run) {
+        ok('tools: a start repeated with the same operation id gave the same run');
+        runRow.note('ok', 'En start som upprepas med samma id ger samma körning.');
+      } else {
+        started.add(again.run);
+        fail('tools: a start repeated with the same operation id gave another run');
+        runRow.note('fail', 'En start som upprepas med samma id gav en ny körning.');
+      }
+      try {
+        const stale = await registry.startTool(runner, manifest.id, {
+          declaration: { ...declaration, version: STALE_TOOL_VERSION },
+          values,
+          operationId: 'clew-check-' + crypto.randomUUID(),
+        });
+        started.add(stale.run);
+        fail(
+          `tools: a start with the version "${STALE_TOOL_VERSION}" ran; answer a version that is not the published one as invalid`,
+        );
+        runRow.note('fail', 'En start mot en annan version än den publicerade kördes.');
+      } catch (error) {
+        if (error instanceof ToolChangedError) {
+          ok('tools: a start with a version that is not the published one is refused invalid, and nothing runs');
+          runRow.note('ok', 'En start mot en äldre version av formuläret nekas.');
+        } else {
+          const code = error instanceof CapabilityError ? error.code : undefined;
+          fail(
+            `tools: a start with a stale version was answered ${code ?? (error as Error).message}, expected invalid`,
+          );
+          runRow.note('fail', 'En start mot en äldre version av formuläret nekades inte som ogiltig.');
+        }
+      }
+      // The run as the check's other person, whom the source must answer as if it did not exist.
+      const notFound = async (what: string, probe: () => Promise<unknown>) => {
+        try {
+          await probe();
+          return `${what} was answered`;
+        } catch (error) {
+          return error instanceof CapabilityError && error.code === 'not-found'
+            ? undefined
+            : `${what} was answered ${error instanceof CapabilityError ? error.code : (error as Error).message}`;
+        }
+      };
+      const readResult = remote.capabilities.find(c => c.name === tools.result)!;
+      const leaks = (
+        await Promise.all([
+          notFound('its state', () => profile.state(other, first.run, direct)),
+          notFound('its result', () => readResult.run(other, { run: first.run }, direct)),
+        ])
+      ).filter((x): x is string => !!x);
+      if (leaks.length) {
+        fail(`tools: another person asked about the run: ${leaks.join('; ')}; answer anyone but the starter not-found`);
+        runRow.note('fail', 'En annan person fick svar om körningen.');
+      } else {
+        ok("tools: the run answers not-found to the check's other person, its state and its result alike");
+        runRow.note('ok', 'En annan persons körning finns inte för den personen.');
+      }
+      let state = first.state;
+      for (const until = Date.now() + TOOL_CHECK_WAIT_MS; state === 'running' && Date.now() < until;) {
+        await new Promise(resolve => setTimeout(resolve, TOOL_POLL_MS));
+        state = (await registry.toolState(runner, manifest.id, first.run)).state;
+      }
+      if (state === 'running') {
+        warn(
+          `tools: the run of ${ref} did not end within ${TOOL_CHECK_WAIT_MS / 1000} s; its result and release are not checked`,
+        );
+        runRow.note('warn', 'Körningen blev inte klar i tid, så resultatet är inte prövat.');
+        return;
+      }
+      if (state === 'done')
+        try {
+          const result = await registry.toolResult(runner, manifest.id, { run: first.run, declaration });
+          ok(
+            `tools: the result of ${ref} is ${'text' in result ? 'text' : 'value' in result ? 'a value' : 'documents'}, as declared`,
+          );
+          runRow.note('ok', 'Resultatet har protokollets form.');
+        } catch (error) {
+          fail(`tools: the result of ${ref}: ${(error as Error).message}`);
+          runRow.note('fail', 'Resultatet har inte protokollets form eller är inte det som utlovas.');
+        }
+      else warn(`tools: the check's run of ${ref} failed; its result is not read`);
+      try {
+        await profile.release(runner, first.run, direct);
+        started.delete(first.run);
+        const after = await notFound('the released run', () => profile.state(runner, first.run, direct));
+        if (after) {
+          fail(`tools: ${after} after its release; a run that is not kept answers not-found once released`);
+          runRow.note('fail', 'En släppt körning som inte sparas finns kvar.');
+        } else {
+          ok('tools: a released run that is not kept answers not-found');
+          runRow.note('ok', 'En körning som inte sparas finns inte kvar när den har släppts.');
+        }
+      } catch (error) {
+        fail(`tools: releasing the run of ${ref}: ${(error as Error).message}`);
+        runRow.note('fail', 'Körningen kunde inte släppas.');
+      }
+    } catch (error) {
+      fail(`tools: the runs of ${ref}: ${(error as Error).message}`);
+      runRow.note('fail', `Körningarna kunde inte prövas.`);
+    } finally {
+      // Nothing the check started is left behind where it can be released.
+      for (const run of started) await profile.release(runner, run, direct).catch(() => undefined);
+      if (runRow.notes.length) item(runRow.level, 'surfaces', label, runRow.notes.join(' '));
+    }
+  }
   for (const c of manifest.capabilities) {
     if (aboutRecord(c.about)) {
       const row = newRow();
@@ -1069,6 +1367,7 @@ export async function checkConnector(options: CheckOptions): Promise<
       );
     }
   }
+  if (manifest.tools) await probeTools(manifest.tools);
   // One row per area: the roles that see the same thing share a sentence. The figure's value is an answer and stays out
   // (D23, D44): the check says which parts of the richer shape (D54) came back, never what they say.
   const areas = new Map<string, { title: string; byRole: Map<string, Role[]> }>();
