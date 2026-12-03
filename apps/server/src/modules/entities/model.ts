@@ -79,7 +79,7 @@ export interface DirectoryLine {
 export interface Directory {
   reach(
     persona: AuthenticatedContext,
-    filter?: { ids?: readonly string[]; names?: readonly string[]; unit?: string; leadersOnly?: boolean },
+    filter?: { ids?: readonly string[]; names?: readonly string[]; leadersOnly?: boolean },
   ): Promise<Reach>;
   peoplePage(
     persona: AuthenticatedContext,
@@ -92,6 +92,9 @@ export interface Directory {
     },
   ): Promise<{
     list: Pick<EntityList, 'people' | 'found' | 'groups' | 'allGroups'>;
+    /** The group the selection is narrowed to, or null: one it names that is not the reader's narrows nothing. */
+    group: string | null;
+    /** What says who is in the groups drawn (asked for with `fingerprint`): two reads that say the same held the same people. */
     membership: string;
     members: Array<{ key: string; sourceKey: string }>;
   }>;
@@ -159,6 +162,18 @@ export interface EntityBudget {
   totalMs: number;
   /** How many calls of one source run at once when the keys are more than one call takes. */
   concurrency: number;
+  /**
+   * How many lens orders one process keeps (D161 item 6): one per reader, lens and unit drawn. Sized for an
+   * installation where some hundreds of managers read Personal in the same half minute; an order kept is its people's
+   * priorities, never a source's rows. Zero keeps none.
+   */
+  lensOrders: number;
+  /** The most people a list holds for its order to be kept; a larger list's order is built on every read. */
+  lensOrderPeople: number;
+  /** The most priorities all kept orders hold together: what bounds the memory they take. */
+  lensOrderPeopleInAll: number;
+  /** Milliseconds an order is kept after it was built. */
+  lensOrderMs: number;
 }
 export interface EntityDeps {
   directory: Directory;
@@ -173,4 +188,11 @@ export interface EntityDeps {
   /** A source that failed or answered out of shape, by capability and outcome; never a key or a row. */
   log?: (message: string, ...details: unknown[]) => void;
 }
-export const DEFAULT_BUDGET: EntityBudget = { totalMs: 4_000, concurrency: 4 };
+export const DEFAULT_BUDGET: EntityBudget = {
+  totalMs: 4_000,
+  concurrency: 4,
+  lensOrders: 512,
+  lensOrderPeople: 25_000,
+  lensOrderPeopleInAll: 250_000,
+  lensOrderMs: 30_000,
+};

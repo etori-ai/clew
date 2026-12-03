@@ -1,6 +1,8 @@
 import type { AboutAction, AboutRead } from '@clew/connectors';
 import {
+  entityNameHolds as nameHolds,
   entitySearchTerms as searchTerms,
+  isAskablePerson,
   ENTITY_COLUMNS_MAX,
   ENTITY_KEY_MAX,
   ID_MAX_LENGTH,
@@ -65,12 +67,11 @@ const fitsWire = (value: string) => value.length >= 1 && [...value].length <= EN
 
 /**
  * The key a source is asked about a person by, their user name, or undefined: a person without one that fits a key, or a
- * deactivated one, is never asked about.
+ * deactivated one, is never asked about. The rule is the contracts' (`isAskablePerson`), which the people store's pages
+ * ask too (D161), so who is on the list and who a source is asked about are one question.
  */
 export const personKey = (person: Pick<DirectoryPerson, 'id' | 'userName' | 'enabled'>) =>
-  person.enabled && isKey('person', person.id) && person.userName !== null && fitsWire(person.userName)
-    ? person.userName
-    : undefined;
+  isAskablePerson(person) ? person.userName : undefined;
 export const personRef = (person: DirectoryPerson & { userName: string }, unit: DirectoryUnit | null): EntityRef => ({
   kind: 'person',
   key: person.id,
@@ -227,19 +228,11 @@ export function distinctOf(groups: readonly Roster[]): EntityRef[] {
   return [...found.values()];
 }
 /**
- * A name or the words of a search as they are compared (D161): composed, so "å" typed as one letter is the "å" a
- * directory sent as an "a" and a ring, and lower-cased as Swedish.
+ * The words of a search as the terms a name must hold (D161), and whether a name holds them: the contracts' one fold
+ * (`foldEntityName`), which the people store's search asks too. A name matches when it holds every term, wherever in
+ * it, so "an lind" finds Anna Lindqvist and the order typed is no matter.
  */
-const foldedName = (text: string) => text.normalize('NFC').toLocaleLowerCase('sv-SE');
-/**
- * The words of a search as the terms a name must hold (D161): folded and split at blanks. A name matches when it holds
- * every term, wherever in it, so "an lind" finds Anna Lindqvist and the order typed is no matter.
- */
-export { searchTerms };
-export function nameHolds(name: string, terms: readonly string[]): boolean {
-  const folded = foldedName(name);
-  return terms.every(t => folded.includes(t));
-}
+export { searchTerms, nameHolds };
 /**
  * A page of each group, `size` entities at a time (D161, `pageSizeOf`). Every group is narrowed by the search over
  * everybody in it, put in `order` where a lens gives one, and only then cut: a page is a piece of the whole answer,

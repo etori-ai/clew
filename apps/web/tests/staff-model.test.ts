@@ -5,6 +5,7 @@ import {
   cardLinkTexts,
   markText,
   marksFor,
+  pageAsked,
   pageSet,
   peopleLine,
   rowOf,
@@ -13,6 +14,7 @@ import {
   silentText,
   sizeAsked,
   sourcesRead,
+  staffPages,
   staffReads,
   unitPage,
   valueCounts,
@@ -284,6 +286,78 @@ describe('what the address asks the server for (D161)', () => {
     // The unit keeps what it holds and what the search leaves, so its card and its pager count from the server's numbers.
     const searched = unitPage(group(1, 3, 3), 20);
     expect([searched.group.count, searched.group.total, searched.people.length]).toEqual([268, 3, 3]);
+  });
+  test('a pager stands on the page the reader stepped to, as the server will read it, and never past the last', () => {
+    // The page drawn and the page asked for are the same until a step is on its way.
+    expect(unitPage(group(1, 20, 268), 20)).toMatchObject({ page: 1, asked: 1, first: 1 });
+    // A step to the second page: the first page's people stand, counted from 1, and the pager is on the second.
+    expect(unitPage(group(1, 20, 268), 20, 2)).toMatchObject({ page: 1, asked: 2, first: 1 });
+    // An address past the last page is the last page, as the server answers it; none before the first.
+    expect(unitPage(group(14, 8, 268), 20, 99).asked).toBe(14);
+    expect(unitPage(group(1, 20, 268), 50, 99).asked).toBe(6);
+    expect(unitPage(group(1, 20, 268), 20, 0).asked).toBe(1);
+    expect(unitPage(group(1, 0, 0), 20, 3).asked).toBe(1);
+    // The page named for the unit; the number alone where one unit is drawn; the first for any other unit.
+    const several = select('page=a%3A3&page=b%3A2');
+    expect([pageAsked(several, 'a', false), pageAsked(several, 'b', false), pageAsked(several, 'c', false)]).toEqual([
+      3, 2, 1,
+    ]);
+    const alone = select('page=4');
+    expect([pageAsked(alone, 'a', true), pageAsked(alone, 'a', false)]).toEqual([4, 1]);
+    expect(pageAsked(select(''), 'a', true)).toBe(1);
+  });
+  test('a stepped page takes the place of its own unit alone: by the unit, never by where a group stands in an answer', () => {
+    const unit = (id: string, page: number, names: string[]): EntityGroup => ({
+      id,
+      label: id,
+      count: 40,
+      total: 40,
+      page,
+      entities: names.map(person),
+    });
+    const waits = (userName: string) => ({ key: 'p-' + userName, act: 1, proposals: 0 });
+    const answer = (groups: EntityGroup[]): EntityList => {
+      const drawn = groups.flatMap(g => g.entities.map(e => e.sourceKey));
+      return {
+        ...list,
+        people: 80,
+        found: 80,
+        allGroups: ['a', 'b'].map(id => ({ id, label: id, count: 40 })),
+        groups,
+        attention: drawn.map(waits),
+        lens: {
+          capability: lens.capability,
+          status: 'ok',
+          rows: drawn.map(key => ({ key, state: 'Bokat' })),
+          summary: { capability: lens.capability, status: 'ok', of: 80, covered: 80, marked: 0, values: [] },
+        },
+      };
+    };
+    const base = answer([unit('a', 1, ['anna']), unit('b', 1, ['erik'])]);
+    expect(staffPages(base, new Map())).toBe(base);
+    // The second page of unit b, answered alone as it was asked for.
+    const stepped = staffPages(base, new Map([['b', answer([unit('b', 2, ['karin'])])]]))!;
+    expect(stepped.groups.map(g => [g.id, g.page, g.entities.map(e => e.name)])).toEqual([
+      ['a', 1, ['anna']],
+      ['b', 2, ['karin']],
+    ]);
+    // What "Just nu" and the lens say follow the people drawn: Erik left with the first page.
+    expect(stepped.attention.map(a => a.key)).toEqual(['p-anna', 'p-karin']);
+    expect(stepped.lens!.rows.map(r => r.key)).toEqual(['anna', 'karin']);
+    // An answer that draws every unit (the unit asked for narrowed nothing) gives its page of b and nothing of a.
+    const wide = staffPages(base, new Map([['b', answer([unit('a', 1, ['johan']), unit('b', 2, ['karin'])])]]))!;
+    expect(wide.groups.map(g => [g.id, g.page, g.entities.map(e => e.name)])).toEqual([
+      ['a', 1, ['anna']],
+      ['b', 2, ['karin']],
+    ]);
+    expect(wide.attention.map(a => a.key)).toEqual(['p-anna', 'p-karin']);
+    expect(wide.lens!.rows.map(r => r.key)).toEqual(['anna', 'karin']);
+    // An answer without the unit leaves the unit's first page, with what was read for it.
+    const without = staffPages(base, new Map([['b', answer([unit('a', 1, ['johan'])])]]))!;
+    expect(without.groups).toEqual(base.groups);
+    expect(without.attention.map(a => a.key)).toEqual(['p-anna', 'p-erik']);
+    // Reads that disagree about what the list is are not combined: the page asks for the whole selection.
+    expect(staffPages(base, new Map([['b', { ...answer([unit('b', 2, ['karin'])]), people: 79 }]]))).toBeUndefined();
   });
 });
 

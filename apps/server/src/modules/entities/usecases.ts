@@ -296,15 +296,34 @@ export function entityUsecases(deps: EntityDeps) {
     expires: ReturnType<typeof setTimeout>;
   }
   const orders = new Map<string, LensOrder>();
-  const maxOrders = 16;
-  const maxOrderPeople = 25_000;
-  const orderLifetimeMs = 30_000;
+  /** How many priorities the kept orders hold together (`lensOrderPeopleInAll`). */
+  let kept = 0;
   function forgetOrder(key: string) {
     const entry = orders.get(key);
-    if (entry) clearTimeout(entry.expires);
+    if (!entry) return;
+    clearTimeout(entry.expires);
+    kept -= entry.ranks.size;
     orders.delete(key);
   }
+  /**
+   * Keeps an order for `lensOrderMs`, within what the budget lets one process keep. Room is made by letting go of the
+   * order built first: every order ends after the same time, so that is the one nearest its end.
+   */
+  function keepOrder(key: string, order: Omit<LensOrder, 'expires'>) {
+    forgetOrder(key);
+    if (budget.lensOrders < 1 || order.ranks.size > budget.lensOrderPeopleInAll) return;
+    while (orders.size >= budget.lensOrders || kept + order.ranks.size > budget.lensOrderPeopleInAll)
+      forgetOrder(orders.keys().next().value!);
+    const expires = setTimeout(() => forgetOrder(key), budget.lensOrderMs);
+    expires.unref();
+    orders.set(key, { ...order, expires });
+    kept += order.ranks.size;
+  }
   type PageResult = Pick<EntityList, 'people' | 'found' | 'allGroups' | 'groups' | 'lens'>;
+  /** One read of a lens found that the reader's people changed while its source answered. */
+  const MOVED = Symbol('the people of the list changed');
+  /** How many times a lens is read before it is said not to have answered: once more when the people changed. */
+  const LENS_READS = 2;
   async function personList(
     persona: AuthenticatedContext,
     select: EntitySelect,
@@ -315,44 +334,86 @@ export function entityUsecases(deps: EntityDeps) {
       deps.directory.peoplePage(persona, select, { countsOnly, ...options });
     const plain = async () => (await page()).list;
     if (!read) return plain();
+    /** The directory's list with a lens that gave nothing: why, no rows, and no numbers. */
+    const silent = async (status: Exclude<Answer['status'], 'ok'>): Promise<PageResult> => {
+      const current = await plain();
+      return {
+        ...current,
+        lens: {
+          capability: read.name,
+          status,
+          rows: [],
+          summary: { capability: read.name, status, ...noSummary(current.people) },
+        },
+      };
+    };
+    // Someone can join or leave the reader's people while the source answers. The numbers and the order would then
+    // be about a list that is no more, so the lens is read again from the start; if they change again it is said not
+    // to have answered, and the page offers to ask again.
+    for (let reads = 1; ; reads++) {
+      const result = await lensPage(persona, select, read, countsOnly, page, plain, silent);
+      if (result !== MOVED) return result;
+      if (reads >= LENS_READS) return silent('unavailable');
+    }
+  }
+  /** One read of the list under a lens (`personList`): its page, rows and numbers, or that the people changed meanwhile. */
+  async function lensPage(
+    persona: AuthenticatedContext,
+    select: EntitySelect,
+    read: AboutRead,
+    countsOnly: boolean,
+    page: (options?: Parameters<typeof deps.directory.peoplePage>[2]) => ReturnType<typeof deps.directory.peoplePage>,
+    plain: () => Promise<PageResult>,
+    silent: (status: Exclude<Answer['status'], 'ok'>) => Promise<PageResult>,
+  ): Promise<PageResult | typeof MOVED> {
     const revision = await deps.lensRevision?.(persona);
-    const key = JSON.stringify([
-      persona.organisationId,
-      persona.id,
-      persona.sessionBinding,
-      persona.authorizationVersion,
-      audiencedActorOf(persona),
-      persona.relationGrants,
-      read,
-      select.group ?? null,
-      revision,
-    ]);
-    const cached = orders.get(key);
-    const initial = await page({
-      ranks: cached?.ranks,
-      fingerprint: true,
-      countsOnly: !cached || countsOnly,
-      includeLensMembers: !cached,
-    });
+    const keyOf = (group: string | null) =>
+      JSON.stringify([
+        persona.organisationId,
+        persona.id,
+        persona.sessionBinding,
+        persona.authorizationVersion,
+        audiencedActorOf(persona),
+        persona.relationGrants,
+        read,
+        group,
+        revision,
+      ]);
+    const first = (order: LensOrder | undefined) =>
+      page({ ranks: order?.ranks, fingerprint: true, countsOnly: !order || countsOnly, includeLensMembers: !order });
+    // An order is kept by the unit the selection is narrowed to. A unit it names that is not the reader's narrows
+    // nothing (the answer's `group` is then null), so the order is the whole list's and takes no place of its own.
+    const asked = select.group ?? null;
+    let key = keyOf(asked);
+    let cached = orders.get(key);
+    let initial = await first(cached);
+    if (initial.group !== asked) {
+      const before = cached;
+      key = keyOf(initial.group);
+      cached = orders.get(key);
+      // Read again only where the order differs: with one, for its page; without, for everybody the source is asked about.
+      if (cached !== before) initial = await first(cached);
+    }
     let snapshot = initial;
     let orderMembership = initial.membership;
     let summary: EntitySummary;
     let answer: Answer;
     let newRanks: Map<string, number> | undefined;
-    const visible = cached && initial.membership === cached.membership ? distinctOf(initial.list.groups) : undefined;
+    const held = cached;
+    const visible = held && initial.membership === held.membership ? distinctOf(initial.list.groups) : undefined;
     const visibleAnswer = visible ? await about(persona, 'person', read, visible) : undefined;
     const ranksMatch = () => {
-      if (!cached || !visible || visibleAnswer?.status !== 'ok') return true;
+      if (!held || !visible || visibleAnswer?.status !== 'ok') return true;
       const rowOf = rowsByEntity('person', visibleAnswer.rows);
       const rank = needRank(read.view);
-      return visible.every(e => rank(rowOf(e)) === (cached.ranks.get(e.key) ?? 4));
+      return visible.every(e => rank(rowOf(e)) === (held.ranks.get(e.key) ?? 4));
     };
-    const warm = cached && visibleAnswer && ranksMatch();
+    const warm = held && visibleAnswer && ranksMatch();
     if (warm) {
-      summary = cached.summary;
+      summary = held.summary;
       answer = visibleAnswer;
     } else {
-      const sourceScope = cached
+      const sourceScope = held
         ? await page({ fingerprint: true, countsOnly: true, includeLensMembers: true })
         : initial;
       const everyone = sourceScope.members;
@@ -374,6 +435,7 @@ export function entityUsecases(deps: EntityDeps) {
       };
       snapshot = await page({ ranks: newRanks, fingerprint: true });
     }
+    // The reader's authority again after the source answered (D75): a lens taken back meanwhile releases nothing.
     const allowed = await stillAllowed(persona, 'person', now =>
       now.find(r => r.lens && JSON.stringify(r) === JSON.stringify(read)),
     );
@@ -381,31 +443,26 @@ export function entityUsecases(deps: EntityDeps) {
       forgetOrder(key);
       return plain();
     }
-    // A report can leave while the connector answers. Recheck the membership and the source's
-    // policy/content revision before releasing either its rows or a previously computed count.
+    if (answer.status !== 'ok') {
+      forgetOrder(key);
+      return silent(answer.status);
+    }
+    // A report can leave while the connector answers: neither rows nor a count made before leave the server for a list
+    // that has changed since.
     const membership =
       warm && !countsOnly ? (await page({ fingerprint: true, countsOnly: true })).membership : snapshot.membership;
-    if (answer.status !== 'ok' || membership !== orderMembership || revision !== (await deps.lensRevision?.(persona))) {
-      const status = answer.status === 'ok' ? 'unavailable' : answer.status;
+    if (membership !== orderMembership) {
       forgetOrder(key);
-      const current = await plain();
-      return {
-        ...current,
-        lens: {
-          capability: read.name,
-          status,
-          rows: [],
-          summary: { capability: read.name, status, ...noSummary(current.people) },
-        },
-      };
+      return MOVED;
     }
     const list = snapshot.list;
-    if (newRanks && list.people <= maxOrderPeople) {
-      forgetOrder(key);
-      if (orders.size >= maxOrders) forgetOrder(orders.keys().next().value!);
-      const expires = setTimeout(() => forgetOrder(key), orderLifetimeMs);
-      expires.unref();
-      orders.set(key, { membership: snapshot.membership, ranks: newRanks, summary, expires });
+    // An order is kept for the revision it was built under. A counter that moved while the source answered (the
+    // reader's own content, the directory's or a connector's) does not withhold the answer, which is as new as any read
+    // of a source is; the order is then not kept, and the next read builds one under the revision it finds.
+    if (newRanks && list.people <= budget.lensOrderPeople) {
+      if (revision === (await deps.lensRevision?.(persona)))
+        keepOrder(key, { membership: snapshot.membership, ranks: newRanks, summary });
+      else forgetOrder(key);
     }
     const rowOf = rowsByEntity('person', answer.rows);
     const visibleRows = distinctOf(list.groups).flatMap(e => {

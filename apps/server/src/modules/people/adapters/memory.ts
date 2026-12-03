@@ -1,4 +1,4 @@
-import { ENTITY_KEY_MAX, ID_MAX_LENGTH, foldSourceKey } from '@clew/contracts';
+import { entityNameHolds, foldSourceKey, isAskablePerson } from '@clew/contracts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   byCode,
@@ -264,15 +264,9 @@ function transactionOver(state: MemoryProvisionState, options: MemoryProvisionOp
       const units = new Set(person.employments.filter(job => job.managerId === scope.managerId).map(job => job.unitId));
       return [...units].map(unit => ({ unit, person }));
     });
-  const eligible = (p: UserRecord): p is UserRecord & { userName: string } =>
-    p.enabled &&
-    !!p.id &&
-    !p.id.includes('\u0000') &&
-    [...p.id].length <= ID_MAX_LENGTH &&
-    !!p.userName &&
-    [...p.userName].length <= ENTITY_KEY_MAX;
-  const matches = (name: string, terms: readonly string[]) =>
-    terms.every(t => name.normalize('NFC').toLocaleLowerCase('sv').includes(t));
+  // Who stands on a page and which names a search finds are the contracts' rules, the ones the entities module asks.
+  const eligible = isAskablePerson<UserRecord>;
+  const matches = entityNameHolds;
   const tx: Omit<ProvisionTx, 'leavers'> = {
     erasure: {
       invitee: input =>
@@ -674,7 +668,7 @@ function transactionOver(state: MemoryProvisionState, options: MemoryProvisionOp
         .filter(
           u =>
             u.organisationId === organisationId &&
-            u.employments.some(job => job.managerId === managerId && (!filter?.unit || job.unitId === filter.unit)) &&
+            u.employments.some(job => job.managerId === managerId) &&
             (!filter?.leadersOnly || !!state.leads.get(u.id)?.length) &&
             (!(filter?.ids || filter?.names) ||
               filter.ids?.includes(u.id) ||
@@ -688,13 +682,7 @@ function transactionOver(state: MemoryProvisionState, options: MemoryProvisionOp
           email: u.email,
           enabled: u.enabled,
           ...photoPresence(u),
-          unitIds: [
-            ...new Set(
-              u.employments
-                .filter(job => job.managerId === managerId && (!filter?.unit || job.unitId === filter.unit))
-                .map(job => job.unitId),
-            ),
-          ],
+          unitIds: [...new Set(u.employments.filter(job => job.managerId === managerId).map(job => job.unitId))],
           leads: [...(state.leads.get(u.id) ?? [])].sort(byCodeUnit),
         }));
     },

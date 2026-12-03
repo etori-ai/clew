@@ -322,7 +322,7 @@ export const api = {
     list: (kind: EntityKind, select?: EntitySelect) =>
       select && Object.keys(select).length
         ? post<EntityList>(`/api/entities/${kind}/list`, select)
-        : call<EntityList>(kind === 'person' ? '/api/entities/person?v=2' : '/api/entities/unit'),
+        : call<EntityList>(`/api/entities/${kind}`),
     /**
      * One source about the entities a page draws, by Clew's key, posted so no key stands in an address. More keys than
      * one request takes are asked in several, and a source that did not answer one of them did not answer.

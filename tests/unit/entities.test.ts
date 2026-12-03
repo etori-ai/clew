@@ -237,7 +237,12 @@ const connector = (id: string, source: string, capabilities: Capability[]): Conn
 
 function world(
   sources: Connector[],
-  options: { budget?: Partial<EntityBudget>; directory?: ReturnType<typeof directory> } = {},
+  options: {
+    budget?: Partial<EntityBudget>;
+    directory?: ReturnType<typeof directory>;
+    /** What a kept lens order is built under (composition: the reader's change counters); absent, nothing moves it. */
+    lensRevision?: () => string;
+  } = {},
 ) {
   const people = options.directory ?? directory();
   // Who may be asked about as composition installs it (D117): the entities module's rule over the same directory, so
@@ -265,6 +270,7 @@ function world(
       return subject.key === 'anna' ? [card] : [];
     },
     budget: { totalMs: 200, concurrency: 2, ...options.budget },
+    ...(options.lensRevision && { lensRevision: async () => options.lensRevision!() }),
     log: (...line) => logged.push(line),
   });
   /**
@@ -876,7 +882,7 @@ describe('a page of each unit, cut by the server from everybody (D161)', () => {
     const updated = await w.entities.list(actor, 'person', select);
     expect(updated.groups[0]!.entities[0]!.id).toBe('p44');
   });
-  test('a warm lens discards its order and summary if a visible read fails or membership changes during the call', async () => {
+  test('a warm lens discards its order and summary if a visible read fails, and is read again if its people change during the call', async () => {
     const source: SourceOptions = {};
     const w = twoUnits([connector('hr', 'HR', [aboutRead('hr.status', 'Status', source)])]);
     w.choose('hr', { 'hr.status': { lens: true } });
@@ -893,16 +899,165 @@ describe('a page of each unit, cut by the server from everybody (D161)', () => {
     });
     source.fail = false;
     await w.entities.list(actor, 'person', select);
+    // Someone leaves while the source answers. The numbers made before are about a list that is no more, so the lens is
+    // read once more and answers about the people as they then are.
     source.during = () => {
       w.people.state.users.get('p44')!.enabled = false;
     };
     const changed = await w.entities.list(actor, 'person', select);
     expect(changed.found).toBe(0);
     expect(changed.lens).toMatchObject({
+      status: 'ok',
+      rows: [],
+      summary: { status: 'ok', of: first.people - 1, covered: first.people - 1 },
+    });
+  });
+  test('people who change on every read of a lens leave it unanswered: it is read twice, never without end', async () => {
+    const calls: string[][] = [];
+    const source: SourceOptions = { calls };
+    const w = twoUnits([connector('hr', 'HR', [aboutRead('hr.status', 'Status', source)])]);
+    w.choose('hr', { 'hr.status': { lens: true } });
+    const actor = w.people.persona('hillevi');
+    const plain = await w.entities.list(actor, 'person');
+    let leaving = 0;
+    source.during = () => {
+      w.people.state.users.get('p' + leaving++)!.enabled = false;
+    };
+    const list = await w.entities.list(actor, 'person', { lens: 'hr.status' });
+    expect(calls).toHaveLength(2);
+    expect(list.people).toBe(plain.people - 2);
+    expect(list.lens).toEqual({
+      capability: 'hr.status',
       status: 'unavailable',
       rows: [],
-      summary: { of: first.people - 1, covered: 0 },
+      summary: {
+        capability: 'hr.status',
+        status: 'unavailable',
+        of: plain.people - 2,
+        covered: 0,
+        marked: 0,
+        values: [],
+      },
     });
+    // The list is the directory's, in its own order, and the next read answers once the people stand still.
+    expect(names(list.groups[1])!.slice(0, 3)).toEqual(['Anna Lindqvist', 'Erik Sund', 'Maria Öst']);
+    source.during = undefined;
+    const settled = await w.entities.list(actor, 'person', { lens: 'hr.status' });
+    expect(settled.lens).toMatchObject({ status: 'ok', summary: { covered: plain.people - 2 } });
+  });
+  test('a counter that moves while the source answers withholds nothing: the lens answers, and its order is built again next time', async () => {
+    const calls: string[][] = [];
+    const source: SourceOptions = { calls };
+    let revision = 1;
+    const w = twoUnits([connector('hr', 'HR', [aboutRead('hr.status', 'Status', source)])], {
+      lensRevision: () => String(revision),
+    });
+    w.choose('hr', { 'hr.status': { lens: true } });
+    const actor = w.people.persona('hillevi');
+    const select = { lens: 'hr.status' };
+    // The reader's own content moves while the source answers (a card of theirs is written, a timer of theirs fires).
+    source.during = () => {
+      revision++;
+    };
+    const first = await w.entities.list(actor, 'person', select);
+    expect(first.lens).toMatchObject({ status: 'ok', summary: { status: 'ok', covered: first.people } });
+    expect(first.lens!.rows.length).toBeGreaterThan(0);
+    expect(calls.flat()).toHaveLength(first.people);
+    // The order was built under a revision that is no more, so it was not kept: everybody is asked about again.
+    source.during = undefined;
+    calls.length = 0;
+    await w.entities.list(actor, 'person', select);
+    expect(calls.flat()).toHaveLength(first.people);
+    // Under a revision that stands the order is kept, and the next page asks about those it draws.
+    calls.length = 0;
+    const warm = await w.entities.list(actor, 'person', select);
+    const drawn = new Set(warm.groups.flatMap(g => g.entities.map(e => e.sourceKey)));
+    expect(drawn.size).toBeLessThan(first.people);
+    expect(new Set(calls.flat())).toEqual(drawn);
+    // And a revision that moved between two reads builds it again.
+    revision++;
+    calls.length = 0;
+    await w.entities.list(actor, 'person', select);
+    expect(calls.flat()).toHaveLength(first.people);
+  });
+  test("a unit that is not the reader's narrows nothing, and its read shares the whole list's order", async () => {
+    const calls: string[][] = [];
+    const w = twoUnits([connector('hr', 'HR', [aboutRead('hr.status', 'Status', { calls })])], {
+      budget: { lensOrders: 1 },
+    });
+    w.choose('hr', { 'hr.status': { lens: true } });
+    const actor = w.people.persona('hillevi');
+    const whole = await w.entities.list(actor, 'person', { lens: 'hr.status' });
+    expect(calls.flat()).toHaveLength(whole.people);
+    // Any string may be posted as the unit. None of them takes a place among the orders kept.
+    for (const group of ['unit-none', 'unit-other', 'x']) {
+      calls.length = 0;
+      const stray = await w.entities.list(actor, 'person', { lens: 'hr.status', group });
+      expect(stray.groups.map(g => [g.id, names(g)])).toEqual(whole.groups.map(g => [g.id, names(g)]));
+      expect(stray.lens!.summary).toEqual(whole.lens!.summary);
+      expect(calls.flat().length).toBeLessThan(whole.people);
+    }
+    calls.length = 0;
+    await w.entities.list(actor, 'person', { lens: 'hr.status' });
+    expect(calls.flat().length).toBeLessThan(whole.people);
+  });
+  test('the orders kept are bounded: the oldest gives way, and a budget of none keeps none', async () => {
+    const calls: string[][] = [];
+    const build = (budget: Partial<EntityBudget>) => {
+      const w = twoUnits([connector('hr', 'HR', [aboutRead('hr.status', 'Status', { calls })])], { budget });
+      w.choose('hr', { 'hr.status': { lens: true } });
+      const actor = w.people.persona('hillevi');
+      /** How many people the source was asked about when the list narrowed to this unit was read. */
+      return async (group?: string) => {
+        calls.length = 0;
+        const list = await w.entities.list(actor, 'person', { lens: 'hr.status', ...(group && { group }) });
+        return [new Set(calls.flat()).size, list.people] as const;
+      };
+    };
+    const cold = ([asked, people]: readonly [number, number]) => asked === people;
+    // Room for one: the unit's order takes the whole list's place.
+    const one = build({ lensOrders: 1 });
+    expect(cold(await one())).toBe(true);
+    expect(cold(await one())).toBe(false);
+    expect(cold(await one('unit-arkiv'))).toBe(true);
+    expect(cold(await one())).toBe(true);
+    // Room for none.
+    const none = build({ lensOrders: 0 });
+    expect(cold(await none())).toBe(true);
+    expect(cold(await none())).toBe(true);
+    // Room for a hundred and one priorities in all: everybody's fifty-three and the school's forty-eight fit together.
+    // Arkivet's five then push out the oldest, which is everybody's, and the school's stays.
+    const both = build({ lensOrderPeopleInAll: 101 });
+    expect(await both()).toEqual([53, 53]);
+    expect(await both('unit-skola')).toEqual([48, 48]);
+    expect(cold(await both())).toBe(false);
+    expect(cold(await both('unit-skola'))).toBe(false);
+    await both('unit-arkiv');
+    expect(cold(await both('unit-skola'))).toBe(false);
+    expect(cold(await both())).toBe(true);
+    // A list larger than an order may be is asked about on every read; a smaller one's order is kept.
+    const small = build({ lensOrderPeople: 50 });
+    expect(cold(await small())).toBe(true);
+    expect(cold(await small())).toBe(true);
+    expect(cold(await small('unit-skola'))).toBe(true);
+    expect(cold(await small('unit-skola'))).toBe(false);
+  });
+  test('the page of a unit that is none of those drawn narrows nothing: a selection never answers a list without its groups', async () => {
+    const w = twoUnits([]);
+    const actor = w.people.persona('hillevi');
+    const all = await w.entities.list(actor, 'person');
+    expect(all.groups.map(g => g.id)).toEqual(['unit-arkiv', 'unit-skola']);
+    const one = await w.entities.list(actor, 'person', {
+      pageUnit: 'unit-skola',
+      pages: [{ group: 'unit-skola', page: 2 }],
+    });
+    expect(one.groups.map(g => [g.id, g.page])).toEqual([['unit-skola', 2]]);
+    const stray = await w.entities.list(actor, 'person', { pageUnit: 'unit-none' });
+    expect(stray.groups.map(g => [g.id, names(g)])).toEqual(all.groups.map(g => [g.id, names(g)]));
+    // Narrowed to one unit and asked for the page of another: the unit narrowed to is drawn.
+    const other = await w.entities.list(actor, 'person', { group: 'unit-skola', pageUnit: 'unit-arkiv' });
+    expect(other.groups.map(g => g.id)).toEqual(['unit-skola']);
+    expect([other.people, other.allGroups.map(g => g.id)]).toEqual([48, ['unit-arkiv', 'unit-skola']]);
   });
   test("a lens nobody offers orders nothing and calls nothing; one that does not answer says so and the directory's order stands", async () => {
     const calls: string[][] = [];

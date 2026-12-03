@@ -149,7 +149,9 @@ const writeEmployments = async (tx: Transaction, personId: string, list: readonl
     })),
   );
 };
-// Both aggregates and bounded page reads use the same employment and eligibility predicates.
+// Both aggregates and bounded page reads use the same employment and eligibility predicates. Who is listed
+// (`listedReport`) is `isAskablePerson` of the contracts in SQL, and a name is matched (`matchesName`) as
+// `entityNameHolds` matches one: the store's contract (`tests/scim-store-contract.ts`) holds each pair together.
 const reportScope = (scope: ReportScope) => sql`job.manager_id = ${scope.managerId}
   and person.organisation_id = ${scope.organisationId} and person.id <> ${scope.managerId}
   ${scope.above.length ? sql`and person.id not in ${scope.above}` : sql``}`;
@@ -1058,7 +1060,6 @@ export function postgresProvisionStore(options: ProvisionStoreOptions = {}): Pro
           and(
             eq(schema.employments.managerId, managerId),
             eq(schema.people.organisationId, organisationId),
-            filter?.unit ? eq(schema.employments.unitId, filter.unit) : undefined,
             filter?.ids || filter?.names
               ? or(
                   filter.ids?.length ? inArray(schema.people.id, [...filter.ids]) : sql`false`,

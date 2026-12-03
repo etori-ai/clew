@@ -464,6 +464,46 @@ test.describe('Personal', () => {
       }
       await expect(rows(fritids)).toHaveCount(20);
     });
+    test('a step to another page shows at once while its people are on their way: the pager stands on the page stepped to, the unit says it is busy, and the page before stands', async ({
+      page,
+      api,
+    }) => {
+      crowd(api);
+      await open(page, '/staff');
+      const school = page.getByRole('region', { name: 'Bergsåkers skola', exact: true });
+      const fritids = page.getByRole('region', { name: 'Fritids', exact: true });
+      const pages = pager(page, 'Fritids');
+      await expect(rows(fritids)).toHaveCount(20);
+      await expect(fritids).not.toHaveAttribute('aria-busy', 'true');
+      let release!: () => void;
+      api.entityListHold = new Promise<void>(resolve => (release = resolve));
+      const next = pages.getByRole('button', { name: 'Gå till nästa sida' });
+      await next.click();
+      await expect
+        .poll(() => api.entitySelects.at(-1))
+        .toEqual({ pageUnit: 'unit-fritids', pages: [{ group: 'unit-fritids', page: 2 }] });
+      // The step is taken and said (Astryx's pager says the page aloud): the pager is on the second page, the unit is
+      // busy, and its first people stand until the next are there. The other unit waits for nothing.
+      await expect(pages.getByRole('button', { name: 'Gå till sida 2' })).toHaveAttribute('aria-current', 'page');
+      await expect(pages.getByRole('button', { name: 'Gå till sida 1' })).not.toHaveAttribute('aria-current', 'page');
+      await expect(fritids).toHaveAttribute('aria-busy', 'true');
+      await expect(school).not.toHaveAttribute('aria-busy', 'true');
+      await expect(rows(fritids).first()).toContainText('Fritidsperson 01');
+      await expect(rows(fritids)).toHaveCount(20);
+      await expect.poll(() => announcements(page)).toContain('Sida 2 av 3');
+      await expect(next).toBeFocused();
+      await expectNoAxeViolations(page);
+      // A second step before the answer builds on the first: the pager is on the third page, the last.
+      await next.click();
+      await expect(pages.getByRole('button', { name: 'Gå till sida 3' })).toHaveAttribute('aria-current', 'page');
+      await expect(page).toHaveURL('/staff?page=unit-fritids%3A3');
+      await expect(rows(fritids).first()).toContainText('Fritidsperson 01');
+      release();
+      await expect(rows(fritids).first()).toContainText('Fritidsperson 41');
+      await expect(rows(fritids)).toHaveCount(5);
+      await expect(fritids).not.toHaveAttribute('aria-busy', 'true');
+      await expect(pages.getByRole('button', { name: 'Gå till sida 3' })).toHaveAttribute('aria-current', 'page');
+    });
     test('a bookmark reads the requested unit pages directly and can turn one back to its first page', async ({
       page,
       api,
@@ -527,7 +567,20 @@ test.describe('Personal', () => {
       // Karin is on the first page. The words find her from the third, and the address forgets the page, never holds them.
       await expect(row(page, 'Karin Lindqvist')).toHaveCount(0);
       const search = page.getByRole('searchbox', { name: 'Sök medarbetare' });
+      // The answer to the words is held back. Until it is there the third page stands: the first page without the
+      // words is neither asked for nor drawn in between.
+      let release!: () => void;
+      api.entityListHold = new Promise<void>(resolve => (release = resolve));
+      const unsearched = () => api.entityReads.filter(read => read === '/entities/person').length;
+      const before = unsearched();
       await search.pressSequentially('karin');
+      await expect.poll(() => api.entitySelects.at(-1)).toEqual({ words: 'karin' });
+      await expect(page).toHaveURL('/staff');
+      await expect(rows(page)).toHaveCount(5);
+      await expect(row(page, 'Karin Lindqvist')).toHaveCount(0);
+      expect(unsearched()).toBe(before);
+      expect(api.entitySelects.filter(select => !select.words && !select.page)).toEqual([]);
+      release();
       await expect(row(page, 'Karin Lindqvist')).toBeVisible();
       await expect(rows(page)).toHaveCount(1);
       await expect(page).toHaveURL('/staff');

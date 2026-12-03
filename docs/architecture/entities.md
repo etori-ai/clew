@@ -37,8 +37,8 @@ The list of a kind is answered a page of each group at a time ([D161](../decisio
 
 | Read | Asked with | Answers |
 |---|---|---|
-| `GET /api/entities/person?v=2` or `GET /api/entities/unit` | Default selection | The first twenty people of every group, or every unit, with the columns, the lenses and the actions |
-| `POST /api/entities/:kind/list` | `EntitySelect`: `words`, `group`, `size` (20, 50 or 100), `page` or `pages` per group, `pageUnit` to return just that unit, and `lens` | The same list as the selection narrows it |
+| `GET /api/entities/:kind` | Default selection | The first twenty people of every group, or every unit, with the columns, the lenses and the actions |
+| `POST /api/entities/:kind/list` | `EntitySelect`: `words`, `group`, `size` (20, 50 or 100), `page` or `pages` per group, `pageUnit` to return just that unit (one of the units drawn; any other narrows nothing), and `lens` | The same list as the selection narrows it |
 | `POST /api/entities/:kind/rows` | A capability and Clew's keys of the entities a page draws, at most 1 000 | That source's rows for those of them on the reader's list |
 | `POST /api/entities/:kind/summary` | A lens and, optionally, one group | The lens over everybody as numbers (`EntitySummary`) |
 | `POST /api/entities/:kind/match` | A lens and the values of a row's fields | Clew's key of the entity whose row holds them |

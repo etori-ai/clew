@@ -1815,10 +1815,13 @@ export function staffUsecases(deps: { store: ProvisionStore }) {
           const group = select.group && labels.has(select.group) ? select.group : null;
           const totals = byUnit.get(group);
           const shown = allGroups.filter(g => group === null || g.id === group);
+          // The page of one unit alone, where that is one of the units drawn; any other unit narrows nothing (D161
+          // item 4), so a selection never answers a list without its groups.
+          const only = shown.some(g => g.id === select.pageUnit) ? select.pageUnit : undefined;
           const requested = new Map(select.pages?.map(p => [p.group, p.page]));
           const size = select.size ?? ENTITY_PAGE_SIZES[0];
           const groups: EntityGroup[] = shown
-            .filter(g => select.pageUnit === undefined || g.id === select.pageUnit)
+            .filter(g => only === undefined || g.id === only)
             .map(g => {
               const total = byUnit.get(g.id)?.total ?? 0;
               const asked = requested.get(g.id) ?? (shown.length === 1 ? select.page : undefined) ?? 1;
@@ -1842,6 +1845,8 @@ export function staffUsecases(deps: { store: ProvisionStore }) {
           }
           return {
             list: { people: totals?.count ?? 0, found: totals?.total ?? 0, groups, allGroups },
+            // The unit the selection is narrowed to, or null: one it names that is not the reader's narrows nothing.
+            group,
             membership: totals?.membership ?? '',
             members: includeLensMembers
               ? await tx.reportLensMembers(

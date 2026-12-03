@@ -97,10 +97,7 @@ export function entityRoutes(deps: EntityRouteDeps) {
     return kind && isEntityKind(kind) ? kind : undefined;
   };
   const answer = <T>(c: Context<Env>, value: T | undefined) => (value === undefined ? notFound(c) : c.json(value));
-  const upgrade = (c: Context) =>
-    c.json({ error: 'Personal har uppdaterats. Ladda om sidan för att visa alla medarbetare.' }, 409, privateHeaders);
   routes.get('/:kind', async c => {
-    if (c.req.param('kind') === 'person' && c.req.query('v') !== '2') return upgrade(c);
     const kind = kindOf(c);
     return kind ? c.json(await entities.list(c.get('session').context, kind)) : notFound(c);
   });
@@ -138,7 +135,6 @@ export function entityRoutes(deps: EntityRouteDeps) {
   routes.get('/:kind/:key', async c => {
     const kind = kindOf(c);
     if (!kind) return notFound(c);
-    if (c.req.param('key') === 'rows' && c.req.query('capability') !== undefined) return upgrade(c);
     return answer(c, await entities.detail(c.get('session').context, kind, c.req.param('key')));
   });
   /**

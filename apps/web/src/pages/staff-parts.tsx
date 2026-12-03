@@ -274,7 +274,8 @@ export function UnitPager({
   onTurn: (unitId: string, page: number) => void;
   onSize: (size: number) => void;
 }) {
-  const { group, page } = part;
+  // The pager stands on the page stepped to from the press, before its people are there (`UnitPage.asked`).
+  const { group, asked: page } = part;
   if (group.total <= STAFF_PAGE_SIZES[0]) return null;
   return (
     <HStack hAlign="center">
@@ -302,6 +303,7 @@ export function UnitPager({
 function UnitCard({
   group,
   single,
+  busy,
   tools,
   empty,
   failed,
@@ -310,6 +312,8 @@ function UnitCard({
 }: {
   group: Group;
   single: boolean;
+  /** A step to another page of the unit waits for its people: the page before stands, and the region says it is busy. */
+  busy: boolean;
   tools?: ReactNode;
   empty?: ReactNode;
   /** What says that the unit's people could not be read: it takes the place of the rows, under the card's tools. */
@@ -326,6 +330,7 @@ function UnitCard({
       countLabel="medarbetare"
       showCountLabel
       tools={tools}
+      busy={busy}
     >
       {failed ??
         (group.total > 0
@@ -497,7 +502,15 @@ export function AllUnit({
   const location = useLocation();
   const { group, people } = part;
   return (
-    <UnitCard group={group} single={single} tools={tools} empty={empty} failed={failed} foot={pager}>
+    <UnitCard
+      group={group}
+      single={single}
+      busy={part.asked !== part.page}
+      tools={tools}
+      empty={empty}
+      failed={failed}
+      foot={pager}
+    >
       {narrow ? (
         <List aria-label={group.label} hasDividers animatedLayout={animatedLayout}>
           {people.map(e => {
@@ -601,7 +614,7 @@ export function LensUnit({
   const answer = ctx.answers.get(lens.capability);
   const groups = rowGroups(viewFields(lens.view));
   return (
-    <UnitCard group={group} single={single} foot={pager}>
+    <UnitCard group={group} single={single} busy={part.asked !== part.page} foot={pager}>
       {narrow ? (
         <List aria-label={group.label} hasDividers animatedLayout={animatedLayout}>
           {people.map(e => {

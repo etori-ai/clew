@@ -594,6 +594,23 @@ export type Subject = Static<typeof SubjectSchema>;
 export const foldSourceKey = (entity: EntityKind, key: string) =>
   entity === 'person' ? key.normalize('NFC').toLowerCase() : key;
 /**
+ * Whether a source can be asked about this person (D97), which is also whether they stand on a list of people (D161):
+ * active, with an id that can be Clew's key (never a NUL, no longer than an id) and a user name that fits a source's
+ * key on the wire, each counted as the schema counts it. The one rule in TypeScript: the entities module's `personKey`
+ * and the memory store's pages ask it, and the SQL that cuts the pages in PostgreSQL (`listedReport`) is held to it by
+ * the provisioning store's contract (`tests/scim-store-contract.ts`).
+ */
+export const isAskablePerson = <P extends { id: string; userName: string | null; enabled: boolean }>(
+  person: P,
+): person is P & { userName: string } =>
+  person.enabled &&
+  person.id.length >= 1 &&
+  !person.id.includes('\u0000') &&
+  [...person.id].length <= ID_MAX_LENGTH &&
+  person.userName !== null &&
+  person.userName.length >= 1 &&
+  [...person.userName].length <= ENTITY_KEY_MAX;
+/**
  * Whether two subjects of Clew's own records name the same entity (D122): a person by the person's id and a unit by its
  * id, both compared exactly. A source's key (a person's user name) is resolved to the id when it arrives.
  */
@@ -2561,13 +2578,16 @@ const capabilityName = Type.String({ minLength: 3, maxLength: ENTITY_CAPABILITY_
  * the lens the groups are ordered by. The server
  * applies all of it to everybody the reader may ask about and cuts the pages from what is left, so a search never looks
  * in one page alone. It is posted, never in an address, because the words are a person's name (D100 item 5). Whatever
- * names nothing of the reader's (a group, a lens, a page past the last) narrows nothing: a selection never empties a
- * list by being mistaken.
+ * names nothing of the reader's (a group, a lens, a page past the last, a `pageUnit` that is none of the groups drawn)
+ * narrows nothing: a selection never empties a list by being mistaken.
  */
 export const EntitySelectSchema = object({
   words: Type.Optional(Type.String({ maxLength: ENTITY_WORDS_MAX })),
   group: Type.Optional(Type.String({ minLength: 1, maxLength: ENTITY_KEY_MAX })),
-  /** Fetch rows for just this unit while retaining the selected scope for counts and lens ordering. */
+  /**
+   * Answer the page of this group alone, with the counts and a lens's order still those of the whole selection: what a
+   * step to another page of one unit asks for. A group that is not one of those drawn narrows nothing.
+   */
   pageUnit: Type.Optional(Type.String({ minLength: 1, maxLength: ENTITY_KEY_MAX })),
   size: Type.Optional(Type.Union([Type.Literal(20), Type.Literal(50), Type.Literal(100)])),
   /** The page of the group, where the answer draws one group alone: the reader's only one, or the one `group` names. */
@@ -2584,8 +2604,25 @@ export const EntitySelectSchema = object({
   lens: Type.Optional(capabilityName),
 });
 export type EntitySelect = Static<typeof EntitySelectSchema>;
+/**
+ * A name, or the words of a search, as they are compared (D161): composed, so "å" typed as one letter is the "å" a
+ * directory sent as an "a" and a ring, and lower-cased as Swedish. The one fold in TypeScript; the SQL that searches in
+ * PostgreSQL (`matchesName`) is held to it by the provisioning store's contract.
+ */
+export const foldEntityName = (text: string) => text.normalize('NFC').toLocaleLowerCase('sv-SE');
+/** The words of a search as the terms a name must hold: folded (`foldEntityName`) and split at blanks. */
 export const entitySearchTerms = (words: string | undefined) =>
-  (words ?? '').normalize('NFC').toLocaleLowerCase('sv-SE').split(/\s+/).filter(Boolean);
+  foldEntityName(words ?? '')
+    .split(/\s+/)
+    .filter(Boolean);
+/**
+ * Whether a name holds every term of a search (`entitySearchTerms`), wherever in it: "an lind" finds Anna Lindqvist,
+ * and the order typed is no matter.
+ */
+export const entityNameHolds = (name: string, terms: readonly string[]): boolean => {
+  const folded = foldEntityName(name);
+  return terms.every(term => folded.includes(term));
+};
 /** One value of a lens's title field and how many of the entities asked about have it ("Bokat", 3). */
 export const EntityValueCountSchema = object({ value: Type.String(), count: Type.Integer({ minimum: 0 }) });
 export type EntityValueCount = Static<typeof EntityValueCountSchema>;

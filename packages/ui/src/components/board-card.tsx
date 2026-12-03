@@ -40,6 +40,7 @@ export function BoardCard({
   bare = false,
   pending = false,
   pendingLabel = 'Hämtar …',
+  busy = false,
   children,
 }: {
   /** The heading's id: what the region is named by, and where a script may send the focus. */
@@ -74,6 +75,12 @@ export function BoardCard({
   bare?: boolean;
   pending?: boolean;
   pendingLabel?: string;
+  /**
+   * What replaces the content is on its way and the content before stands meanwhile (a step to another page of a
+   * list): the region says that it is busy, and nothing is drawn in the content's place. `pending` is for a card that
+   * has nothing to show yet.
+   */
+  busy?: boolean;
   children: ReactNode;
 }) {
   // Whether the card has waited for its content: only then does the content arrive.
@@ -109,7 +116,7 @@ export function BoardCard({
   // With no heading drawn, what comes first in a card of its own takes the heading's distance to the card's top.
   const top = isHeadingHidden && !bare;
   const block = (
-    <VStack as="section" aria-labelledby={id} aria-busy={pending} height="100%">
+    <VStack as="section" aria-labelledby={id} aria-busy={pending || busy} height="100%">
       {isHeadingHidden ? (
         <VisuallyHidden as="div">{heading}</VisuallyHidden>
       ) : (

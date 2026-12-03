@@ -16,11 +16,13 @@ import type {
   UserSearch,
 } from './domain';
 
-/** Bound an existing directory lookup to these ids or folded source names, or to one unit. */
+/**
+ * Bounds a read of the reader's reports: to the people with one of these ids or one of these source names, folded as
+ * Clew compares a source's key (`foldSourceKey`), or to those who lead a unit themselves.
+ */
 export interface ReportFilter {
   ids?: readonly string[];
   names?: readonly string[];
-  unit?: string;
   leadersOnly?: boolean;
 }
 export interface ReportScope {

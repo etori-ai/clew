@@ -82,14 +82,7 @@ function stack() {
 describe('the entities routes', () => {
   test('the list, the opened entity and its section reach their use case', async () => {
     const { calls, get } = stack();
-    for (const path of ['/person', '/person/rows?capability=hr.absence']) {
-      const old = await get(path);
-      expect(old.status).toBe(409);
-      expect(await old.json()).toEqual({
-        error: 'Personal har uppdaterats. Ladda om sidan för att visa alla medarbetare.',
-      });
-    }
-    expect((await get('/person?v=2')).status).toBe(200);
+    expect((await get('/person')).status).toBe(200);
     expect(await (await get('/person/anna.lindqvist%40kommun')).json()).toMatchObject({
       entity: { key: 'anna.lindqvist@kommun' },
     });

@@ -30,6 +30,7 @@ import { peopleReadHref } from '../view-address';
 import {
   answerOf,
   unitAnswers,
+  pageAsked,
   staffPages,
   staffKeys,
   pageSet,
@@ -261,15 +262,27 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
   /** Anything but a step to another page of a unit is another list: every unit starts again from its first page. */
   const restart = (next: URLSearchParams) => next.delete(STAFF_PAGE);
   const [words, setWords] = useState('');
-  // New words are a new list, read from its first page; the step replaces the address, so typing leaves nothing in Back.
-  const type = (next: string) => {
-    setWords(next);
-    go(restart, true);
-  };
   // The server is asked with the words once they have stood still, and with what the address says of the list.
   const settled = useSettled(wordsAsked(words), SEARCH_PAUSE_MS);
+  // New words are a new list, read from its first page. The pages in the address were stepped to under `pagedWords`:
+  // from the moment other words have settled the selection leaves those pages out, so the server is asked once, for
+  // the first page of the new words, and the list before stands until then, on the page it was on. The address loses
+  // its pages in the same turn, replaced, so typing leaves nothing in Back; the router applies that later than a state
+  // of the page's own, so the words count as the pages' only once the address is seen without them.
+  const [pagedWords, setPagedWords] = useState(settled);
+  const renewed = settled !== pagedWords;
+  useEffect(() => {
+    if (!renewed) return;
+    if (search.has(STAFF_PAGE)) go(restart, true);
+    else setPagedWords(settled);
+  }, [renewed, settled, search]);
   const show = search.get(SHOW);
-  const select = useMemo(() => selectOf(search, settled), [search, settled]);
+  const select = useMemo(() => {
+    if (!renewed) return selectOf(search, settled);
+    const first = new URLSearchParams(search);
+    first.delete(STAFF_PAGE);
+    return selectOf(first, settled);
+  }, [search, settled, renewed]);
   const { drawn, allGroups, directory, pagesQ, rowsQs } = useStaffPages(select, show, size, settled);
   const list = drawn?.list;
   const answers = drawn?.answers ?? new Map<string, Answer>();
@@ -292,7 +305,13 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
   // How many people the search leaves, each once whatever number of units they are on.
   const hits = list?.found ?? 0;
   const found = hits > 0;
-  const parts = groups.map(g => unitPage(g, drawn?.size ?? size));
+  // The list drawn answers the list asked for (its words and its size; the tab and the unit it always does), so only
+  // a unit's page can differ: a step whose people are on their way. The pager then stands on the page stepped to from
+  // the press and the unit's card says it is busy, while the page before stands. Astryx's `changeAction` is not used
+  // for this: the router applies an address change as a transition, which React holds until the pager's action has
+  // ended, so the action would wait for a page that is not asked for before it ends (tried 2026-12-03).
+  const stepped = !!drawn && drawn.words === settled && drawn.size === size;
+  const parts = groups.map(g => unitPage(g, drawn?.size ?? size, stepped ? pageAsked(select, g.id, alone) : undefined));
   // Everybody of the units drawn, each once, before the search.
   const total = list?.people ?? 0;
   // The answer to a search comes after the letters, so how many it found is said once it is there (4.1.3). Nobody
@@ -423,7 +442,7 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
         isLabelHidden
         placeholder="Sök medarbetare"
         value={words}
-        onChange={type}
+        onChange={setWords}
         // The list on the page is the one before until the server has answered the words typed.
         isLoading={wordsAsked(words) !== (drawn?.words ?? '') && !pagesQ.isError}
         hasClear
@@ -464,7 +483,7 @@ function Personal({ user, admin }: { user: SessionUser; admin: boolean }) {
         <Button
           label={selectedUnit ? 'Rensa sökning' : 'Visa alla'}
           onClick={() => {
-            type('');
+            setWords('');
             searchRef.current?.focus();
           }}
         />

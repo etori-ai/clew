@@ -95,16 +95,30 @@ function scopeOf(list: EntityList) {
   ]);
 }
 
+/**
+ * The first page of every unit with the pages a reader stepped to in their place. A replacement answers the page of
+ * one unit: that unit's group is taken from it, by its id, and nothing else. An answer that draws more than the unit it
+ * was asked for (a unit that is no longer one of those drawn narrows nothing, D161 item 4) therefore never puts another
+ * unit's people under this unit's heading. Undefined when the reads disagree about what the list is.
+ */
 export function staffPages(base: EntityList, replacements: ReadonlyMap<string, EntityList>): EntityList | undefined {
   if (!replacements.size) return base;
   const scope = scopeOf(base);
   if ([...replacements.values()].some(list => scopeOf(list) !== scope)) return undefined;
-  const groups = base.groups.map(g => replacements.get(g.id)?.groups[0] ?? g);
+  const replaced = new Map<string, { list: EntityList; group: EntityGroup }>();
+  for (const [id, list] of replacements) {
+    const group = list.groups.find(g => g.id === id);
+    if (group) replaced.set(id, { list, group });
+  }
+  const groups = base.groups.map(g => replaced.get(g.id)?.group ?? g);
   const attention = new Map<string, EntityList['attention'][number]>();
   const lensRows = new Map<string, Row>();
   // The baseline contains the old page of every replaced unit. Only retain data for its remaining visible rows.
-  for (const source of [base, ...replacements.values()]) {
-    const visible = source === base ? base.groups.filter(g => !replacements.has(g.id)) : source.groups;
+  const parts = [
+    { source: base, visible: base.groups.filter(g => !replaced.has(g.id)) },
+    ...[...replaced.values()].map(({ list, group }) => ({ source: list, visible: [group] })),
+  ];
+  for (const { source, visible } of parts) {
     const ids = new Set(visible.flatMap(g => g.entities.map(e => e.key)));
     const names = new Set(visible.flatMap(g => g.entities.map(e => keyOf(e.sourceKey))));
     for (const a of source.attention) if (ids.has(a.key)) attention.set(a.key, a);
@@ -315,14 +329,27 @@ export interface UnitPage {
   group: EntityGroup;
   people: EntityRef[];
   first: number;
+  /** The page whose people are drawn. */
   page: number;
+  /**
+   * The page the unit's pager stands on: the one the reader stepped to, from the press, while its people are on their
+   * way and the page before stands; otherwise the page drawn. Never past the unit's last page.
+   */
+  asked: number;
 }
-export const unitPage = (group: EntityGroup, size: number): UnitPage => ({
+export const unitPage = (group: EntityGroup, size: number, asked: number = group.page): UnitPage => ({
   group,
   people: group.entities,
   first: (group.page - 1) * size + 1,
   page: group.page,
+  asked: Math.min(Math.max(1, asked), Math.max(1, Math.ceil(group.total / size))),
 });
+/**
+ * The page of a unit that a selection asks for, as the server reads one: the page named for the unit, or the number
+ * alone where one unit is drawn, or the first.
+ */
+export const pageAsked = (select: EntitySelect, unitId: string, alone: boolean): number =>
+  select.pages?.find(p => p.group === unitId)?.page ?? (alone ? select.page : undefined) ?? 1;
 
 /** The line under the title (board Personal): "Bergsåkers skola · 5 medarbetare", or how many units when there are several. */
 export function peopleLine(units: ReadonlyArray<{ label: string }>, people: number): string {

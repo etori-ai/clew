@@ -49,7 +49,10 @@ export function entityPages(
     pageSizeOf(roster.kind, select),
     lens && rowOf ? entities => byNeed(entities, lens.view, rowOf) : undefined,
   );
-  const drawn = distinctOf(groups.filter(g => select.pageUnit === undefined || g.id === select.pageUnit));
+  // The page of one unit alone, where it is one of the units drawn; any other unit narrows nothing (D161 item 4).
+  const only = groups.some(g => g.id === select.pageUnit) ? select.pageUnit : undefined;
+  const paged = groups.filter(g => only === undefined || g.id === only);
+  const drawn = distinctOf(paged);
   const keys = new Set(drawn.map(e => e.key));
   const terms = searchTerms(select.words);
   return {
@@ -57,7 +60,7 @@ export function entityPages(
     people: everyone.length,
     found: terms.length ? everyone.filter(e => nameHolds(e.name, terms)).length : everyone.length,
     allGroups: whole.map(g => ({ id: g.id, label: g.label, count: g.entities.length })),
-    groups: groups.filter(g => select.pageUnit === undefined || g.id === select.pageUnit),
+    groups: paged,
     attention: roster.attention.filter(a => keys.has(a.key)),
     ...(lens && answer
       ? {
