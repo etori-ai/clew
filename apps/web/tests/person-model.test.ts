@@ -7,7 +7,8 @@ import {
   employmentTitles,
   gapText,
   higherText,
-  reportsText,
+  leadsText,
+  reportsFigure,
 } from '../src/pages/person-model';
 
 /** The words of a person's profile (D114): the percentage of full time and what an employment is called. */
@@ -54,19 +55,19 @@ describe("an employment's reporting line", () => {
     [{ key: 'axel', name: 'Axel Svan', title: 'Kommundirektör' }],
   ];
   const line = (values: Partial<ReportingLine> = {}): ReportingLine => ({ leads: [], reports: 0, ...values });
-  test('the manager the employment names stands alone, and everyone above them follows nearest first', () => {
+  test('everyone above the manager stands over them, the highest first, and the manager the employment names last', () => {
     expect(employmentChain(above(), 'someone')).toEqual({
-      // A title starts with a capital, however the directory wrote it.
-      managers: [{ person: above()[0]![0]!, line: 'Verksamhetschef', you: false, joins: false }],
       higher: [
-        // No title: the row has the name alone. It reports to the row after it, so an arrow points down from it.
+        // The top of the line first. The row after it reports to it, so the line under it runs down to that row.
+        { person: above()[2]![0]!, line: 'Kommundirektör', you: false, joins: true },
+        // No title: the row has the name alone. The manager reports to it.
         { person: above()[1]![0]!, you: false, joins: true },
-        // Nobody stands above the last row, so no arrow leaves it.
-        { person: above()[2]![0]!, line: 'Kommundirektör', you: false, joins: false },
       ],
+      // A title starts with a capital, however the directory wrote it. The person of the page reports to the manager.
+      managers: [{ person: above()[0]![0]!, line: 'Verksamhetschef', you: false, joins: true }],
     });
   });
-  test('a manager with two managers of their own has both above them, with an arrow from the last of the two only', () => {
+  test('a manager with two managers of their own has both above them, with the line under the last of the two only', () => {
     const chain = employmentChain(
       [
         [{ key: 'hillevi', name: 'Hillevi Berg', title: 'Rektor' }],
@@ -80,23 +81,24 @@ describe("an employment's reporting line", () => {
     )!;
     expect(chain.managers.map(row => row.person.name)).toEqual(['Hillevi Berg']);
     expect(chain.higher.map(row => [row.person.name, row.joins])).toEqual([
+      ['Axel Svan', true],
       ['Omar Ali', false],
       ['Otto Vik', true],
-      ['Axel Svan', false],
     ]);
   });
   test('the reader is told which row is theirs, as the manager or further up', () => {
     expect(employmentChain(above(), 'otto')!.managers.map(row => row.you)).toEqual([true]);
-    expect(employmentChain(above(), 'lovisa')!.higher.map(row => row.you)).toEqual([true, false]);
+    expect(employmentChain(above(), 'lovisa')!.higher.map(row => row.you)).toEqual([false, true]);
   });
   test('an employment that reports to nobody has no chain, and a manager with nobody above has nothing folded', () => {
     expect(employmentChain(undefined, 'someone')).toBeNull();
     expect(employmentChain([], 'someone')).toBeNull();
     expect(employmentChain([above()[0]!], 'someone')!.higher).toEqual([]);
   });
-  test('the fold over the people above a manager says how many they are', () => {
-    expect(higherText(1)).toBe('Ledet uppåt · 1 chef');
-    expect(higherText(4)).toBe('Ledet uppåt · 4 chefer');
+  test('the button over a manager says what a press does and how many stand above', () => {
+    expect(higherText(1, false)).toBe('Visa 1 chef ovanför');
+    expect(higherText(4, false)).toBe('Visa 4 chefer ovanför');
+    expect(higherText(4, true)).toBe('Dölj 4 chefer ovanför');
   });
   test('someone who reports to nobody has the reason in words, as Administration › Organisation says it', () => {
     // Somebody an employment gives a manager has no reason to tell: the employment says to whom.
@@ -117,10 +119,15 @@ describe("an employment's reporting line", () => {
     // A circle without anybody named in it still says something true.
     expect(gapText(line({ gap: 'round' }))).toBe('Ingen chef angiven.');
   });
-  test('how many report to the person: one, several, to the reader on their own page, and nothing for nobody', () => {
-    expect(reportsText(0, 'Lisa Frisk', false)).toBeNull();
-    expect(reportsText(1, 'Lisa Frisk', false)).toBe('1 person rapporterar till Lisa Frisk.');
-    expect(reportsText(16, 'Lisa Frisk', false)).toBe('16 personer rapporterar till Lisa Frisk.');
-    expect(reportsText(16, 'Lisa Frisk', true)).toBe('16 personer rapporterar till dig.');
+  test('how many report to the person, in two parts: the number as the house writes one, and the rest of the sentence under it', () => {
+    expect(reportsFigure(0, 'Lisa Frisk', false)).toBeNull();
+    expect(reportsFigure(1, 'Lisa Frisk', false)).toEqual({ value: '1', line: 'person rapporterar till Lisa Frisk' });
+    expect(reportsFigure(16, 'Lisa Frisk', true)).toEqual({ value: '16', line: 'personer rapporterar till dig' });
+    expect(plain(reportsFigure(1912, 'Lisa Frisk', false)!.value)).toBe('1 912');
+  });
+  test('how many units a person leads, at the end of the heading: one, several, and nothing for none', () => {
+    expect(leadsText(0)).toBeUndefined();
+    expect(leadsText(1)).toBe('1 enhet');
+    expect(leadsText(9)).toBe('9 enheter');
   });
 });

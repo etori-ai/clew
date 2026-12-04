@@ -96,6 +96,11 @@ export function unitPageHref(id: string, options: { section?: string; from?: str
   if (from) q.set('from', from);
   return addressOf(`/units/${encodeURIComponent(id)}`, q);
 }
+/**
+ * A unit's place in Organisation (`/organisation?unit=<id>`, D158), which every reader may open: where a unit's name
+ * leads when the unit's own page does not open for the reader (D117).
+ */
+export const organisationUnitHref = (id: string): string => `/organisation?unit=${encodeURIComponent(id)}`;
 /** The person or unit whose page `pathname` is (`/people/<key>`, `/units/<id>`), or null on any other page. */
 export function pageSubject(pathname: string): Subject | null {
   const match = /^\/(people|units)\/([^/]+)\/?$/.exec(pathname);
