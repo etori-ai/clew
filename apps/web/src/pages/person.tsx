@@ -1,4 +1,4 @@
-import { useLayoutEffect, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { EntityDetail, SessionUser } from '@clew/contracts';
@@ -394,15 +394,28 @@ function EmploymentLine({ chain, here, detail }: { chain: EmploymentChain; here:
 
 /**
  * A unit among a person's facts, the one they belong to and each one they lead: a row with the unit's mark, its name
- * and the arrow that says it leads somewhere. The whole row is the link: to the unit's own page where the server says
- * the reader may open it (D117), else to the unit's place in Organisation, which every reader may open (D158).
+ * and the arrow that says it leads somewhere. The name is the link: to the unit's own page where the server says the
+ * reader may open it (D117), else to the unit's place in Organisation, which every reader may open (D158). The row
+ * around it is Astryx's enlarged target for that link (`ListItem`'s `interactiveRef`), so a press on the mark, the
+ * arrow or the row's own inset follows it too. A row given `href` does not: with a mouse only its label is the link,
+ * while the whole row shows the hand.
  */
 function UnitRow({ unit, here }: { unit: { id: string; label: string; opens?: true }; here: string }) {
+  const link = useRef<HTMLAnchorElement>(null);
   return (
     <ListItem
+      interactiveRef={link}
       startContent={<Icon icon={BuildingOfficeIcon} color="secondary" />}
-      label={<Text weight="semibold">{unit.label}</Text>}
-      href={unit.opens ? unitPageHref(unit.id, { from: here }) : organisationUnitHref(unit.id)}
+      label={
+        <Link
+          ref={link}
+          href={unit.opens ? unitPageHref(unit.id, { from: here }) : organisationUnitHref(unit.id)}
+          color="primary"
+          weight="semibold"
+        >
+          {unit.label}
+        </Link>
+      }
       endContent={<Icon icon="chevronRight" size="sm" color="secondary" />}
     />
   );

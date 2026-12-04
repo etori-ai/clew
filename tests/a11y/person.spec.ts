@@ -403,11 +403,18 @@ test.describe('the person as a page', () => {
     await expect(facts).not.toContainText('(du)');
     // The unit's own page does not open for a colleague (D117); its name leads to its place in Organisation, which
     // every reader may open (D158).
-    await expect(facts.getByRole('link', { name: 'Bergsåkers skola', exact: true })).toHaveAttribute(
-      'href',
-      '/organisation?unit=unit-skola',
-    );
+    const unit = facts.getByRole('link', { name: 'Bergsåkers skola', exact: true });
+    await expect(unit).toHaveAttribute('href', '/organisation?unit=unit-skola');
     await expectNoAxeViolations(page);
+    // The row around the name is the link's target too: a press on the unit's mark follows it, not only one on the
+    // name (a row that showed the hand and led nowhere, product owner 2026-12-04).
+    await facts
+      .getByRole('listitem')
+      .filter({ has: page.getByRole('link', { name: 'Bergsåkers skola', exact: true }) })
+      .locator('svg')
+      .first()
+      .click();
+    await expect(page).toHaveURL(/\/organisation\?unit=unit-skola$/);
   });
 
   test('someone who reports to the reader from below is placed on the unit they lead, which is a link where the reader follows it up (D99, D117)', async ({

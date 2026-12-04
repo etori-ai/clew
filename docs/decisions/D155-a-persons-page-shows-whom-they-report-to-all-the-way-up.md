@@ -71,7 +71,10 @@ names the people above it instead, read as Personal and Administration › Organ
    plate and the rest of the sentence under it ("personer rapporterar till …"), then the units as a list, each row a link with the unit's
    mark, its name and the arrow that says it leads somewhere (item 7); somebody people report to who leads no unit
    has the figure alone. The person's own unit under Enhet is drawn as one such row, so that a unit looks the same in
-   both places and is seen to lead somewhere. There is no part "Rapporterar till": it is a label under an employment.
+   both places and is seen to lead somewhere. The name is the link and the row around it is Astryx's enlarged target
+   for it (`ListItem`'s `interactiveRef`, as the rows of Att göra and Nyheter are): a press on the mark, the arrow or
+   the row's own inset follows the link. The rows were first given `href`, where with a mouse only the label is the
+   link while the whole row shows the hand, which read as a fault (product owner, 2026-12-04). There is no part "Rapporterar till": it is a label under an employment.
 
 **Why the line reads from the top (2026-12-04).** With the nearest first, the fold opened downward under the manager
 and each arrow pointed down at the next row. Read on a manager's page it said the opposite of what it meant: the rows
