@@ -4,7 +4,7 @@
 
 Which decisions bind work today, one line each. This page is drawn from the first word of every record's status; the [full index](README.md) lists every record with its complete status, and each record holds the reasoning.
 
-**165 in force**: 99 accepted and 66 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 8 no longer in force.
+**167 in force**: 99 accepted and 68 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 8 no longer in force.
 
 In force does not mean built: [implementation status](../reference/status.md) says what works. "Read with" names the later decisions that a record's status says refine, amend or replace part of it.
 
@@ -37,7 +37,8 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D134 · A booked talk reminds its manager to prepare, and asks afterwards whether it was held](D134-a-booked-talk-reminds-its-manager-to-prepare-and-asks-afterwards-whether-it-was-held.md) | 2026-11-20 | provisional |  |
 | [D161 · Clew's base runs without Eneo, and Eneo is where its superpowers come from](D161-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md) | 2026-12-02 | provisional | [D164](D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md) |
 | [D164 · A tool is built and run in Eneo; Clew places it on an entrance and draws it](D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md) | 2026-12-02 | provisional |  |
-| [D165 · An entrance is a page per profession that its department keeps, made of closed kinds of item and of block](D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md) | 2026-12-02 | provisional |  |
+| [D165 · An entrance is a page per profession that its department keeps, made of closed kinds of item and of block](D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md) | 2026-12-02 | provisional | [D169](D169-an-entrance-is-edited-where-it-is-read-in-the-workspace-its-guidance-pages-have.md), [D170](D170-a-person-stars-single-things-of-entrances-and-they-stand-on-start.md) |
+| [D170 · A person stars single things of entrances, and they stand on Start; nobody makes an entrance of their own](D170-a-person-stars-single-things-of-entrances-and-they-stand-on-start.md) | 2026-12-04 | provisional |  |
 
 ## Integrations
 
@@ -194,6 +195,7 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D152 · An administrator may move a view of the menu to the row under the header](D152-an-administrator-may-move-a-view-of-the-menu-to-the-row-under-the-header.md) | 2026-11-30 | provisional |  |
 | [D156 · A view's choice may take its options from the answer, and a record may have one](D156-a-views-choice-may-take-its-options-from-the-answer-and-a-record-may-have-one.md) | 2026-11-30 | provisional |  |
 | [D157 · A source's key figure may lead to the read that lists what it counts](D157-a-sources-key-figure-may-lead-to-the-read-that-lists-what-it-counts.md) | 2026-11-30 | provisional |  |
+| [D169 · An entrance is edited where it is read, in the workspace its guidance pages have](D169-an-entrance-is-edited-where-it-is-read-in-the-workspace-its-guidance-pages-have.md) | 2026-12-04 | provisional |  |
 
 ## Assistant
 

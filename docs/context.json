@@ -1875,7 +1875,7 @@
       "number": 165,
       "path": "docs/decisions/D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md",
       "title": "D165 · An entrance is a page per profession that its department keeps, made of closed kinds of item and of block",
-      "status": "provisional (product owner, 2026-12-02; nothing is built; accepted when two entrances are published in an installation by their own departments: one for managers, made of things of connected systems, and the communication department's guide moved in with its pages)",
+      "status": "provisional (product owner, 2026-12-02; nothing is built; accepted when two entrances are published in an installation by their own departments: one for managers, made of things of connected systems, and the communication department's guide moved in with its pages; amended 2026-12-04: an entrance is edited where it is read and Administration › Ingångar holds less, [D169](D169-an-entrance-is-edited-where-it-is-read-in-the-workspace-its-guidance-pages-have.md), and items 8 and 9 no longer say that nothing of an entrance stands on Start and that nothing about a person is kept, since a person's starred things do and are, [D170](D170-a-person-stars-single-things-of-entrances-and-they-stand-on-start.md))",
       "date": "2026-12-02",
       "area": "product, ui"
     },
@@ -1887,6 +1887,24 @@
       "status": "provisional (product owner, 2026-12-03: \"yes, set it to provisional\"; drafted the same day from the proposal of the session that builds Eneo's side, which accepted it as drafted, with its notes written into items 3, 5, 8 and 9; nothing is built in Clew or in Eneo; accepted when a tool of a real installation has been listed, run and read through it)",
       "date": "2026-12-03",
       "area": "integrations"
+    },
+    {
+      "key": "D169-an-entrance-is-edited-where-it-is-read-in-the-workspace-its-guidance-pages-have",
+      "number": 169,
+      "path": "docs/decisions/D169-an-entrance-is-edited-where-it-is-read-in-the-workspace-its-guidance-pages-have.md",
+      "title": "D169 · An entrance is edited where it is read, in the workspace its guidance pages have",
+      "status": "provisional (product owner, 2026-12-04: \"Ersätt radlistan helt, rita canvasen\", then \"börja bygg\"; accepted when the editors of two entrances have filled and published them in an installation with it)",
+      "date": "2026-12-04",
+      "area": "ui, product"
+    },
+    {
+      "key": "D170-a-person-stars-single-things-of-entrances-and-they-stand-on-start",
+      "number": 170,
+      "path": "docs/decisions/D170-a-person-stars-single-things-of-entrances-and-they-stand-on-start.md",
+      "title": "D170 · A person stars single things of entrances, and they stand on Start; nobody makes an entrance of their own",
+      "status": "provisional (product owner, 2026-12-04: \"De ska inte kunna skapa egna ingångar\", favourites of existing things lifted to the start page, \"Enskilda saker\"; accepted when people in an installation have used it and what stands on their Start is what they starred)",
+      "date": "2026-12-04",
+      "area": "product, ui"
     }
   ],
   "documents": [
@@ -2272,6 +2290,7 @@
         "A reference is resolved when it is read",
         "Views and audiences",
         "Who may do what",
+        "A person's stars",
         "Ports and composition",
         "What an editor is told",
         "Guidance pages",
@@ -2997,8 +3016,20 @@
       "headings": []
     },
     {
+      "path": "docs/decisions/D169-an-entrance-is-edited-where-it-is-read-in-the-workspace-its-guidance-pages-have.md",
+      "title": "D169 · An entrance is edited where it is read, in the workspace its guidance pages have",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
       "path": "docs/decisions/D17-temporal-runs-the-durable-timers.md",
       "title": "D17 · Temporal runs the durable timers, starting with a person's own reminders",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D170-a-person-stars-single-things-of-entrances-and-they-stand-on-start.md",
+      "title": "D170 · A person stars single things of entrances, and they stand on Start; nobody makes an entrance of their own",
       "category": "decision-history",
       "headings": []
     },
@@ -3717,16 +3748,14 @@
       "headings": [
         "Who does what",
         "Make an entrance",
-        "Who reads it, and its views",
-        "Sections and what goes in them",
-        "Place things from connected systems",
-        "Two marks on a card",
+        "The workspace",
         "Write a guidance page",
         "The kinds of block",
         "What a text may hold",
         "Preview and publish",
         "When someone else saved first",
         "Export an entrance, and take one in from another installation",
+        "For a reader: the star and Mina verktyg",
         "What is not built"
       ]
     },
@@ -4008,6 +4037,7 @@
       "category": "integrator-guide",
       "headings": [
         "Routes for a reader",
+        "Routes for a person's stars",
         "Routes for whoever keeps an entrance",
         "Status codes and messages",
         "The document",
@@ -4124,6 +4154,7 @@
         "Tools on the server",
         "What an editor is told",
         "The pages",
+        "Stars and Mina verktyg on Start",
         "What \"Fråga AI\" is told of an entrance",
         "The managers' entrance in the development stack"
       ]

@@ -265,6 +265,11 @@ items 1, 3 and 4, the selection rule of 2026-11-11 and the review contract and r
    rail beside it, and under it at 1024 px and below. The decision's buttons and Skicka are in the pinned footer. On a
    phone nothing is pinned above the step and the page stacks; on a short screen nothing is pinned. No `Drawer`,
    `BottomSheet` or ✕.
+   *Amended 2026-12-04 by [D130](D130-clews-look-and-layout-are-the-startsidan-prototypes-built-with-astryx.md)
+   item 8 (the product owner chose that the review scroll as one page):* the header is no longer pinned; the trail,
+   the title and the step scroll by under the shell's header, and the footer with the decision's buttons stays at the
+   window's foot, on a phone too, until the end of the page's card is reached. While the assistant's pane stands
+   beside the page the header stays, as on every page.
 3. **The decisions are the person's draft for the session.** They are kept per work item in the tab's session storage,
    with a copy in memory for a browser that refuses storage: each row's decision and, for an approval on a versioned
    document, the record and document revisions it was taken on. A reload, Back and Forward, a person or a link opened on

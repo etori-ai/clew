@@ -1,6 +1,6 @@
 # D165 · An entrance is a page per profession that its department keeps, made of closed kinds of item and of block
 
-**Status:** provisional (product owner, 2026-12-02; nothing is built; accepted when two entrances are published in an installation by their own departments: one for managers, made of things of connected systems, and the communication department's guide moved in with its pages) · **Date:** 2026-12-02 · **Area:** product, ui
+**Status:** provisional (product owner, 2026-12-02; nothing is built; accepted when two entrances are published in an installation by their own departments: one for managers, made of things of connected systems, and the communication department's guide moved in with its pages; amended 2026-12-04: an entrance is edited where it is read and Administration › Ingångar holds less, [D169](D169-an-entrance-is-edited-where-it-is-read-in-the-workspace-its-guidance-pages-have.md), and items 8 and 9 no longer say that nothing of an entrance stands on Start and that nothing about a person is kept, since a person's starred things do and are, [D170](D170-a-person-stars-single-things-of-entrances-and-they-stand-on-start.md)) · **Date:** 2026-12-02 · **Area:** product, ui
 
 Written on 2026-12-02 under the working number D165, since branches not yet on `main` use D159 to D164; the number
 is taken from the index on the day the record lands on `main`, by
