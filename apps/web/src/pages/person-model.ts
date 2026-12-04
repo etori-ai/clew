@@ -27,6 +27,19 @@ export const employmentTitles = (employments: readonly Employment[]): string | n
   return titles.length ? titles.join(', ') : null;
 };
 
+/**
+ * A person's initials as an avatar writes them, for the mark of the page's own person at the end of a reporting line:
+ * the first letter or digit of the first word and of the last, as capitals ("Saga Edberg" is "SE", "Alice" is "A").
+ */
+export const initialsOf = (name: string): string => {
+  const letters = name
+    .split(/\s+/)
+    .map(word => /[\p{L}\p{N}]/u.exec(word)?.[0])
+    .filter((letter): letter is string => !!letter);
+  const picked = letters.length > 1 ? [letters[0]!, letters[letters.length - 1]!] : letters;
+  return picked.join('').toLocaleUpperCase('sv-SE');
+};
+
 /** One person of an employment's reporting line as the page draws them. */
 export interface ChainRow {
   person: LinePerson;
@@ -35,40 +48,45 @@ export interface ChainRow {
   /** The reader's own row, said after the name ("du"). */
   you: boolean;
   /**
-   * This row reports to the row after it, so an arrow points down from it: the last row of a step that has a step
-   * after it. Two people of one step stand under each other with none between them.
+   * The row after this one reports to it, so the line under its avatar runs down to that row: the last row of a
+   * step. Two people of one step stand under each other with no line between them.
    */
   joins: boolean;
 }
-/** Whom an employment reports to as the page draws it: the manager it names, and everyone above them. */
+/** Whom an employment reports to as the page draws it: everyone above the manager it names, and that manager. */
 export interface EmploymentChain {
-  /** The first step: the person the employment names as manager. */
-  managers: ChainRow[];
-  /** The steps above the manager, nearest first, as one run of rows: the fold under the manager holds them. */
+  /** The steps above the manager, the highest first, as one run of rows: the fold over the manager holds them. */
   higher: ChainRow[];
+  /** The last step: the person the employment names as manager. The person of the page stands under them. */
+  managers: ChainRow[];
 }
 /**
- * An employment's reporting line as the page draws it (D155): the manager it names, who stands under the employment,
- * and the people above that manager nearest first, so that the rows read as the words do (reports to, who reports
- * to). A step with several people (a manager with two employments under two managers) is that many rows, in the
- * line's own order. Null for an employment that reports to nobody.
+ * An employment's reporting line as the page draws it (D155): from the top of the organisation down to the manager the
+ * employment names, so that the rows stand as an organisation is drawn, whoever is reported to above whoever reports.
+ * A step with several people (a manager with two employments under two managers) is that many rows, in the line's own
+ * order. Null for an employment that reports to nobody.
  */
 export function employmentChain(above: Employment['above'], readerId: string): EmploymentChain | null {
   const [first, ...rest] = above ?? [];
   if (!first) return null;
-  const row = (person: LinePerson, joins: boolean): ChainRow => {
-    const title = person.title && person.title.charAt(0).toLocaleUpperCase('sv-SE') + person.title.slice(1);
-    return { person, ...(title ? { line: title } : {}), you: person.key === readerId, joins };
-  };
-  return {
-    managers: first.map(person => row(person, false)),
-    higher: rest.flatMap((step, at) =>
-      step.map((person, i) => row(person, at < rest.length - 1 && i === step.length - 1)),
-    ),
-  };
+  const step = (people: LinePerson[]): ChainRow[] =>
+    people.map((person, i) => {
+      const title = person.title && person.title.charAt(0).toLocaleUpperCase('sv-SE') + person.title.slice(1);
+      return {
+        person,
+        ...(title ? { line: title } : {}),
+        you: person.key === readerId,
+        joins: i === people.length - 1,
+      };
+    });
+  return { higher: [...rest].reverse().flatMap(step), managers: step(first) };
 }
-/** "Ledet uppåt · 1 chef", "Ledet uppåt · 4 chefer": the name of the fold that holds the people above a manager. */
-export const higherText = (count: number) => `Ledet uppåt · ${count} ${count === 1 ? 'chef' : 'chefer'}`;
+/**
+ * The button over a manager that shows and hides the people above them, named for what a press does: "Visa 1 chef
+ * ovanför", "Dölj 4 chefer ovanför".
+ */
+export const higherText = (count: number, open: boolean) =>
+  `${open ? 'Dölj' : 'Visa'} ${count} ${count === 1 ? 'chef' : 'chefer'} ovanför`;
 const and = new Intl.ListFormat('sv', { type: 'conjunction' });
 /**
  * Why a person reports to nobody, as Administration › Organisation says it of them (D147): no employment names a
@@ -82,6 +100,19 @@ export function gapText(line: ReportingLine): string | null {
     return `Rapporterar i cirkel med ${and.format(line.circle.map(person => person.name))}.`;
   return 'Ingen chef angiven.';
 }
-/** "16 personer rapporterar till Lisa Frisk.", "1 person rapporterar till dig."; null when nobody does. */
-export const reportsText = (reports: number, name: string, own: boolean): string | null =>
-  reports > 0 ? `${reports} ${reports === 1 ? 'person' : 'personer'} rapporterar till ${own ? 'dig' : name}.` : null;
+const count = new Intl.NumberFormat('sv-SE');
+/**
+ * How many report to a person, in two parts so that it is not missed under a long list of units: the number as the
+ * house writes one, drawn large, and the rest of the sentence under it ("personer rapporterar till Lisa Frisk",
+ * "person rapporterar till dig" on the reader's own page). Null when nobody does.
+ */
+export const reportsFigure = (reports: number, name: string, own: boolean): { value: string; line: string } | null =>
+  reports > 0
+    ? {
+        value: count.format(reports),
+        line: `${reports === 1 ? 'person' : 'personer'} rapporterar till ${own ? 'dig' : name}`,
+      }
+    : null;
+/** "1 enhet", "9 enheter": how many units a person leads, at the end of Leder's heading. Undefined for none. */
+export const leadsText = (units: number): string | undefined =>
+  units > 0 ? `${count.format(units)} ${units === 1 ? 'enhet' : 'enheter'}` : undefined;

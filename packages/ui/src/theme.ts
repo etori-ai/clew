@@ -217,6 +217,22 @@ const clewBaseTheme = defineTheme({
         borderRadius: 'var(--radius-full)',
         boxShadow: 'none',
       },
+      // The round plate an icon stands on beside a figure (D155, the person page's Leder): the blue tint with no edge
+      // and no shadow, so that it is a soft mark on the card it stands in and nothing the eye stops at.
+      'variant:mark': {
+        backgroundColor: 'var(--color-background-blue)',
+        borderRadius: 'var(--radius-full)',
+        boxShadow: 'none',
+      },
+      // The person a reporting line ends in (D155, the person page's Rapporterar till): a ring of dashes with their
+      // initials in it where the people above have a filled avatar, so that the page's own person is told from them
+      // at a glance. The initials beside the name say who it is; the ring is for the eye.
+      'variant:line-end': {
+        backgroundColor: 'transparent',
+        border: '2px dashed var(--color-border-emphasized)',
+        borderRadius: 'var(--radius-full)',
+        boxShadow: 'none',
+      },
       // A row in a card that lists what needs the person (D130 item 13, `status-row.tsx`), as the startsidan prototype
       // draws one: the ground's colour, 6 px corners, no shadow, and a 4 px edge at its start in the row's status
       // colour. The row's badge and words still say the status (1.4.1).
