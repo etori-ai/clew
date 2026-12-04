@@ -1,13 +1,20 @@
-# servicedesk: a generic IT service desk, as a fixture connector
+# servicedesk: the IT service desk, on a fixture or on POB
 
-A municipality's IT service desk as the development stack and the unit suite meet it: what a person ordered or
-reported and waits for, a comment the person adds to one of their requests from its page, an order placed for a
-person from the desk's catalogue, and the equipment the desk has registered to a person. A kind of system, not a product (D52); every request and device is made up. An independent Node
+A municipality's IT service desk: what a person ordered or reported and waits for, the errands a handler at the desk
+has, a fault report the assistant prepares and the person sends, a comment the person adds to one of their requests
+from its page, an order placed for a person from the desk's catalogue, and the equipment the desk has registered to a
+person. One connector whose source is an adapter
+([D151](../../docs/decisions/D151-the-it-service-desk-is-one-connector-and-pob-is-its-first-adapter.md)): the fixture
+by default, as the development stack and the unit suite meet it, where the desk is a kind of system and not a product
+(D52) and every request and device is made up; or POB ([POB as the source](#pob-as-the-source)). An independent Node
 service behind the connector protocol that imports nothing from the rest of the repository (D21); the shape is
 [incidents](../incidents/README.md)'s, with the same store and switches.
 
-It is the first connector to answer the requests profile (D123): Clew lists its `servicedesk.requests` with every other
-such read as `clew.requests`, "Beställningar och felanmälningar" on Hem.
+It answers two profiles, and nothing relates the two lists. The requests profile (D123): Clew lists its
+`servicedesk.requests` with every other such read as `clew.requests`, "Mina beställningar". The errand profile (D35,
+D89): its `servicedesk.errands` is listed with every other case system's as `clew.errands`, "Mina ärenden". **The same
+case is a request for the person who reported it and an errand for the person who handles it**, under two refs
+(`request:servicedesk:<id>`, `errand:servicedesk:<id>`), and each opens it in their own role only.
 
 The development stack's boarding layers (D124, `scripts/boarding-development.ts`) name two of its capabilities as what an
 item is done with: `servicedesk.order` with the catalogue's item (`servicedesk.order?item=laptop`, `access-card`,
@@ -19,13 +26,18 @@ layers file; nothing of Clew imports the connector, and an order placed does not
 
 | Capability | Kind | What |
 |---|---|---|
-| `servicedesk.requests` | read, the `requests` profile | The asking person's own orders and fault reports as `RequestRow`s: open ones and those closed in the last 30 days. Input `{}`. The label is the desk's number and the type ("SD-26110041 · Dator, Beställning"), never a subject, a description or a name. A row opens `servicedesk.request`. |
+| `servicedesk.requests` | read, the `requests` profile | The asking person's own orders and fault reports as `RequestRow`s: open ones, then the 100 closed last, however long ago that was. Input `{}`. The label is the desk's number and the type ("SD-26110041 · Dator, Beställning"), never a subject, a description or a name. A row opens `servicedesk.request`. |
 | `servicedesk.request` | read, detail | One request with its free text (subject, description, the desk's latest note, the person's own latest comment), the person's own only; anyone else's is not found. `model: false`, opens in the panel. |
-| `servicedesk.comment` | execute, about a record | "Lägg till en kommentar" on the page of a request the person made (D137): `about: { record: 'servicedesk.request', params: { ref: 'ref' } }`, so Clew fills `ref` from the request's page and asks for the text (`long-text`). A comment on anyone else's request is not found. Deduplicated by Clew's operation id and read back through `servicedesk.lookup` (D45); the desk also keeps the comment under the operation id. The request's read shows it afterwards as "Din senaste kommentar". |
+| `servicedesk.comment` | execute, about a record | "Lägg till en kommentar" on the page of a request the person made (D137): `about: { record: 'servicedesk.request', params: { ref: 'ref' } }`, so Clew fills `ref` from the request's page and asks for the text (`long-text`). A comment on anyone else's request is not found. Deduplicated by Clew's operation id and read back through `servicedesk.lookup` (D45); the desk also keeps the comment under the operation id. The request's read shows it afterwards in the case's history, "Beskrivning och kommentarer": over POB as the memo entry it is, from the fixture after the case's text under "Din kommentar" and when. |
 | `servicedesk.commentEffect` | read | "Det här händer": the comment is added to the request, and which group sees it. Checked as the comment is, written nowhere. |
 | `servicedesk.order` | execute, about a person | Orders a laptop, a phone, an access card or access to a system for the person: the caller themself, or a direct report of a manager (`person.admits: ['self', 'managed']`, D117). Asks what (a choice) and an optional message. Deduplicated by Clew's operation id and read back through `servicedesk.lookup` (D45); the desk also files the order under the operation id. The request is the caller's: it shows in their list and on their cards, and records who it is for by user name. |
 | `servicedesk.orderEffect` | read | "Det här händer": what is ordered, for whom ("till dig", "till medarbetaren"), which group handles it and the day it is expected. Checked as the order is, written nowhere. |
 | `servicedesk.lookup` | read | The read-back of an order or a comment by operation id, for the person who made it. |
+| `servicedesk.errands` | read, the `errands` profile | What the asking person **handles**: the cases assigned to them, and those waiting in a group of theirs with no handler. Closed ones are not listed. What waits on the person first, then the oldest. The label is the same as a request's; a row has the shared `state`, the desk's own status, who it waits on ("Dig", "Din grupp", "Anmälaren", "Parkerat till 12 nov."), the group and when it last changed. The profile's `reported` view answers no rows: what a person reported is a request. |
+| `servicedesk.errand` | read, detail | One errand with its title, the reporter's own description and a link out where the desk has one, for its handler only; anyone else's is not found. `model: false`. |
+| `servicedesk.reportFault` | propose, `model: true` | "Felanmäl IT". A fault of any kind in IT; the tool tells the assistant that a fault in the premises is not one and that nothing is prepared for it. Writes nothing: answers a work item with one button, "Skicka felanmälan". The assistant calls it with what the person has said, and Clew shows that as a draft of the button's answers, which the person can change. The button carries what the desk suggests (D162): the person's own computer as `computer`, filled in when there is one, or several (at most 25) for the person to choose between; only when the assistant says that the fault is in the person's own computer (`about: 'own-computer'`, the assistant's alone, which the form does not ask). The place is neither suggested nor asked for by the assistant; one the person names is looked up (D163). |
+| `servicedesk.createCase` | execute, never a tool | "Skicka felanmälan": files the fault report. Asks what is wrong, which is all it requires, and takes a computer's name and a place from whoever wants to give them. What kind of fault it is and whose it is are not asked. The reporter is the person who sends it and never an input. `manual`: Clew does not send it again by itself, and the desk keeps the operation id, so one decision is one case. The receipt names the new request. |
+| `servicedesk.createEffect` | read | "Det här händer" for exactly that input: what is filed, in which category and with which group. Written nowhere. |
 | `servicedesk.person` | read, about a person | One row per key: how many devices are registered to the person, and how many orders for them are not delivered. Read about oneself, every such order counts; read by anyone else (a manager), only the orders someone else placed on the person's behalf, never what the person ordered for themself. A section on the opened person; its row opens the equipment. |
 | `servicedesk.equipment` | read, list | The devices registered to one person: type, model, inventory number, since when. |
 
@@ -48,31 +60,45 @@ nothing and resolve every card they have, and an order is refused.
 envelopes `{ Type, Data, Memo }` as a typical service-desk API answers them: a case (`Service Request` for an order,
 `Incident` for a fault report) with its number, status, category, responsible group, the contact it is for, the requester
 who made it and the requester's description in `Memo`, and configuration items with an inventory and a serial number.
-`listRequests`, `getRequest`, `createRequest`, `findByReference`, `listEquipment` and `catalogueItem` answer promises;
-the in-memory fixture over the connector's store is the full implementation, and a real desk is another one passed as
-`createConnector({ desk })`: `pobDesk` is the second one, for what a person holds (below). A desk names the capabilities
-it stands behind in `supports`, and the connector declares no more. `STATUSES` says what each of the desk's statuses
-means for the person who waits.
+`listRequests`, `getRequest`, `listErrands`, `getErrand`, `reportFault`, `createRequest`, `findByReference`,
+`listEquipment` and `catalogueItem` answer promises; the in-memory fixture over the connector's store is the full
+implementation, and a real desk is another one passed as `createConnector({ desk })`: `pobDesk` is the second one
+(below). A desk names the capabilities it stands behind in `supports`, and the connector declares no more. `STATUSES`
+says what each of the fixture's statuses means, for the person who waits and for the one who handles; a desk whose
+statuses are an installation's own says it on the record (`StatusKind`, `StatusWord`).
+
+`listErrands(account)` answers each case with how the person stands to it (`assigned` or `group`), and `getErrand` and
+`getRequest` take the person too: which records are a person's is the desk's to say, and the connector never filters a
+desk's answer into one. `cases.mjs` holds that rule for a desk whose API takes one credential (`caseDesk`, below).
 
 The seeded records (`fixture.mjs`) are relative to the day the store is seeded, for the development directory's people:
 Hillevi (a manager) has an order for Anna on its way, a fault report the desk waits on her for, a new request and a phone
 delivered two days ago; Anna a fault report being handled; Hassan a phone ready to collect and a solved fault report;
-Mikael a request being handled. Each of them, Erik, Maria, Johan and Karin has two to four devices.
+Mikael a request being handled. Each of them, Erik, Maria, Johan and Karin has two to four devices. Mikael is also the
+desk's handler: Hillevi's and Anna's fault reports are assigned to him, and he is in the groups Klientsupport and
+Mobilsupport, so a case there without a handler is in his queue. A fault report is filed as an `Incident` in the
+category Dator with Klientsupport. A fixture seeded before this has no handler on its records until it is seeded again
+(`FIXTURE_RESEED=true`).
 
 ## POB as the source
 
 With `SERVICEDESK_SOURCE=pob` the desk is POB, Wendia's service desk system, read through its own API
 ([D151](../../docs/decisions/D151-the-it-service-desk-is-one-connector-and-pob-is-its-first-adapter.md)). `pob.mjs` is
-the only file that knows POB's paths and field names, and it only sends `GET`. This is the first part of what D151
-describes: **what a person holds and what a unit pays for, with prices**. The connector then declares six reads and
-nothing else, worded as "IT-tjänster": no requests, no orders, no scan. The rest of the port (cases, orders, ending and
-moving a service) is not built for POB yet, and [connectors/pob](../pob/README.md) is not yet folded in.
+the only file that knows POB's paths and field names. It reads with `GET`, and creates a case only for an order to
+the desk (`POB_ORDERS=send`, below). Two parts of what D151 describes are built for POB: **what a person holds and what
+a unit pays for, with prices** (the reads below, worded as "IT-tjänster"), and, when the installation names the case
+types (`POB_CASE_TYPES`), **the cases**: what a person reported and what a handler has
+([Cases from POB](#cases-from-pob)). The former `connectors/pob` is folded in here (D151 item 2); there is no `pob`
+connector. A fault report is written to POB as a case where the installation says what a reported fault becomes
+(`POB_FAULT_TYPE`, [A fault report to POB](#a-fault-report-to-pob)). A person can comment on a case they reported
+where the installation turns it on (`POB_COMMENTS=on`, [A comment to POB](#a-comment-to-pob)). Not built for POB: an
+order from the catalogue.
 
 | Capability | What |
 |---|---|
 | `servicedesk.person` | The section "IT-tjänster" on a person's page: how many services, and their price for a year. For the person themself and for their manager |
 | `servicedesk.equipment` | The list behind it: service, type, what the item is (its kind, article, designation and serial number), the item's number, whether POB says it is the person's own or shared, price, what the price is for, since when |
-| `servicedesk.mine` | The page "Mina IT-tjänster" (`/tools/servicedesk.mine`), a record: the caller's own services with the key figures first (the price for a year, how many, how many types), then the same rows as the list. An administrator may put it under Verktyg |
+| `servicedesk.mine` | `model: true`: the assistant may read it, to say what the person has. The page "Mina IT-tjänster" (`/tools/servicedesk.mine`), a record: the caller's own services with the key figures first (the price for a year, how many, how many types), then the same rows as the list. An administrator may put it under Verktyg |
 | `servicedesk.costs` | The page "IT-kostnader" (`/tools/servicedesk.costs`), for a manager, a record: the key figures (the price for a year, how many services, how many with nobody registered, how many people), the price by type of service as bars, and one row a service, the dearest first and a sum last. Every unit Clew signed the caller as manager of, or one of them (`unit`). No person is named |
 | `servicedesk.costsByUnit` | The page "IT-kostnader per enhet": one row for each of those units, with its cost centres, how many services, how many with nobody registered and the price for a year, and a sum when every unit has its figures. A unit's name leads to the unit, and its row opens "IT-kostnader" for it. A unit whose cost centre is still being read, one without a cost centre and one whose list may have been cut say so and carry no figures |
 | `servicedesk.costsByPerson` | The page "IT-kostnader per person": the same cost centres by who each service is registered to, everyone POB has a service there for, the manager's people today or not. The name is POB's own; where POB's record carries an account, the name leads to that person in Clew for a reader who may open them. A record POB marks as no longer in use says so. Services with nobody registered are one row, and the sum is last |
@@ -138,6 +164,12 @@ organisation POB has the person in.
 as skipped, Clew says that the decision did not go through, and nothing is remembered as ordered. **Nothing here has
 been sent to a real POB.** How a case is written (its fields, that `PUT /case` answers the case with its `Id`, that a
 list can be filtered on the reference field) is assumed from POB's API description and marked ASSUMED in `pob.mjs`.
+
+One case has been created in the test environment, by hand and not by the connector (2026-12-03), which showed how a
+create answers: `PUT /case` with `{ Type: 'Case', Data, Memo }` and each reference given as its id answers 201 with a
+list of one record whose `Data.Id` is the case's number, where the adapter reads a record and so falls back to the
+reference; this POB refuses a case without a priority (`PriorityInfo.Priority`); and a create fires the desk's mail
+triggers, which the answer lists.
 
 **One cost centre at a time.** "IT-kostnader" and "IT-kostnader per person" take an optional `account`, a cost centre's
 responsibility number, and answer that cost centre alone; with `unit` too, it must be that unit's. Their answers carry
@@ -217,7 +249,7 @@ that authority's certificate. Certificate checking is never turned off.
 
 | Variable | Meaning |
 |---|---|
-| `SERVICEDESK_SOURCE` | `fixture` (default) or `pob` |
+| `SERVICEDESK_SOURCE` | `fixture` (default) or `pob`. An address or a credential of POB's beside the fixture is refused at start, so made-up records are never served where POB was meant. With `pob`, a `CLEW_URL` that Clew's keys cannot be fetched from is refused at start too |
 | `SERVICEDESK_IDP_ISSUER`, `SERVICEDESK_IDP_JWKS_URL` | The identity provider the person's token must come from, and where its keys are. Required with `pob`; with the fixture they turn the same check on |
 | `SERVICEDESK_AUDIENCE` | The audience the person's token is bound to. Default `servicedesk` |
 | `SERVICEDESK_ACCOUNT_CLAIM` | The claim that carries the directory account. Default `preferred_username` |
@@ -240,7 +272,277 @@ that authority's certificate. Certificate checking is never turned off.
 | `POB_ORDER_MEMO_TYPE` | The memo the full text goes in. Without it the text follows the description |
 | `POB_FIELDS` | A JSON object renaming the fields in `pob.mjs`'s `DEFAULT_FIELDS` |
 
-`tests/unit/servicedesk-pob.test.ts` runs the connector over a made-up POB that answers in these shapes.
+| `POB_CASE_TYPES` | Turns the case reads on: a JSON array of the case types Clew may read (`["Incident","Service Request"]`). No default: a POB can hold several desks, some of them sensitive |
+| `POB_STATUS_KINDS` | Required with it: a JSON object, POB status to `new`, `open`, `waiting-reporter`, `waiting-other` or `closed` |
+| `POB_STATUS_LABELS` | A JSON object, POB status to what a person reads, where POB's own value is not a display name |
+| `POB_TYPE_LABELS` | A JSON object, case type to what a person reads (`{"Incident":"Felanmälan"}`), where the installation has a word of its own. A type without one reads as POB names it. `POB_CASE_TYPES` still takes POB's names |
+| `POB_PROBLEM_MEMO` | The memo type that holds the reporter's own description. Default `Problem` |
+| `POB_FAULT_TYPE` | Turns the fault report on: the case type a reported fault is filed as, one of `POB_CASE_TYPES`. No default: what a fault becomes is the desk's to say |
+| `POB_FAULT_CATEGORY` | The category a reported fault gets. Optional |
+| `POB_FAULT_GROUP` | The group a reported fault is assigned to, by its id (`IT Support`). Optional |
+| `POB_FAULT_FIELDS` | A JSON object of further case fields and their values (`{"PriorityInfo.Priority":"IT4"}`): POB refuses a case without a priority. Never the type, the category, the group, the reporter or the title |
+| `POB_FAULT_REFERENCE_FIELD` | The case field that holds Clew's operation id, which a fault report sent again is found by. Without it a repeated send is a second case |
+| `POB_FAULT_PLACE_FIELD` | The case's reference to a place (`Contact.Location`), written with the place's id when the place said is exactly one of POB's. Empty: the place is in the text alone. Needs `POB_PLACES=on` |
+| `POB_FAULT_COMPUTER_FIELD` | The case's reference to an item (`CIInfo.Ci`), written with the item's id when the computer said is exactly one of the reporter's own. Empty: the computer is in the text alone |
+| `POB_PLACES` | `on` lets the place of a fault report be searched among POB's places (D163). Everyone who may report a fault then finds every place POB has in use, flats included. Default `off`. Only with `POB_FAULT_TYPE` |
+| `POB_COMMENTS` | `on` lets a person comment on a case they reported (D137). The comment is added to the memo in `POB_PROBLEM_MEMO`. Default `off` |
+| `POB_CASE_LINK` | The address of one case in POB's own interface, with `{id}` or `{number}` in it |
+| `POB_CASE_LIMIT` | The most cases one question may answer with. Default 500. More is an answer that was cut, and the desk then has no answer |
+| `POB_TIMEZONE` | The zone POB writes times in, since it writes them without one. Default `Europe/Stockholm` |
+| `POB_START_CHECK` | `warn` (default), `strict` or `off`: what happens at start when POB's description of a case lacks a configured field |
+
+`POB_WRITES`, the former connector's switch for the fault report, is refused at start: a fault report is switched on
+with `POB_FAULT_TYPE`. `tests/unit/servicedesk-pob.test.ts` runs the connector over a made-up POB that answers in these shapes.
+
+### Cases from POB
+
+With `POB_CASE_TYPES` set, the connector over POB also declares `servicedesk.requests`, `servicedesk.request`,
+`servicedesk.errands` and `servicedesk.errand`, and its scan gives a card for each open request the person reported.
+POB takes one key, so everything about whose a case is happens here (`cases.mjs`), behind the identity check above.
+
+**The rule for which cases are a person's** is three lines (`holds`), and it is deliberately smaller than POB's own
+permissions:
+
+| Relation | A case is the person's when |
+|---|---|
+| `assigned` | they are its handler |
+| `group` | it has no handler and belongs to a group they are a member of |
+| `reported` | they reported it |
+
+It can show fewer cases than POB would. It must never show more. A colleague's case, a manager's view of a unit's
+cases or free search would each mean rebuilding a part of POB's permissions here, and each is a decision of its own.
+
+**Exactly one record.** The person is the account in the token the identity provider signed. It is matched to one
+handler record (`/user`) and one customer record (`/customer`) in POB. Two records for one account count as none, and
+the person is told that their details in the desk are not unambiguous. A person with no record gets empty lists, and
+POB is asked nothing more.
+
+**What keeps a wrong assumption from becoming someone else's case:**
+
+- **One condition per question.** POB is asked for the cases of one handler, one group or one customer. Open or
+  closed, the case type and "no handler" are decided here for each case, whatever POB answers.
+- **Every record is compared again.** A handler or customer record is kept only if its account is the person's, and a
+  case only if the rule holds for it, in the list and again when one is opened. A filter POB ignored adds nothing.
+- **What cannot be read is an outage.** An answer that is not a list, a case without an id, a status, a type or a
+  time, and a list that may have been cut (`POB_CASE_LIMIT`) make the desk unavailable. Nothing is skipped, since a
+  skipped case is a list that looks whole.
+- **Only the case types in `POB_CASE_TYPES`.** A case of another type is not listed and not found by its id, also
+  when it is the person's own.
+- **The description is the reporter's own text and nothing else.** One memo type is read; an internal note never is,
+  for a reporter or for a handler. Text stored as HTML is answered as plain text.
+
+**How a status becomes a state.** Statuses are an installation's own, so the meaning of each is `POB_STATUS_KINDS`. A
+status with no entry counts as `open`.
+
+| Kind | State for the handler | State for the reporter |
+|---|---|---|
+| `new` | `waiting-on-me` when assigned to the person, `new` in the group's queue | `new` |
+| `open` | `waiting-on-me` when assigned to the person, `active` in the group's queue | `active` |
+| `waiting-reporter` | `waiting-on-others` | `waiting-on-me` |
+| `waiting-other` | `waiting-on-others` | `active` |
+| `closed` | `closed` | `closed` |
+
+A case suspended until a time in the future is `waiting-on-others` for its handler whatever its status, where the
+installation names the field (`caseSuspendedTo` in `POB_FIELDS`).
+
+**The access log.** POB's own log shows the connector's key for every read, so the connector says who looked. With POB
+as the source, one JSON line on standard output per call:
+
+```json
+{"at":"2026-12-03T09:00:00.000Z","capability":"servicedesk.requests","account":"hillevi","outcome":"answered","rows":3,"ms":412}
+{"at":"2026-12-03T09:00:04.000Z","capability":"servicedesk.errand","account":"hassan","case":"48211","outcome":"not-found","ms":95}
+```
+
+`account` is the one the identity provider vouched for, `case` the id in the ref that was opened, and `outcome` is
+`answered`, `not-found`, `ambiguous`, `refused`, `unavailable` or `failed`. Never a title, a description or a name
+from POB, and nothing of what a person wrote. How long the lines are kept is the operator's; they are personal data.
+
+**What a case's fields are called** is in `DEFAULT_FIELDS` with the rest, and `POB_FIELDS` renames them:
+
+| Concept | Default | From |
+|---|---|---|
+| `caseNumber` | `Id` | POB's description of a case (`/entity/Case`), read 2026-11-27 |
+| `caseTitle` | `Description` | The same |
+| `caseStatus`, `caseType`, `caseCategory` | `CaseStatus`, `CaseType`, `CaseCategory` | The same |
+| `caseHandler`, `caseGroup` | `Responsible`, `ResponsibleGroup` | The same |
+| `caseCustomer` | `Contact.Customer` | The same |
+| `caseOpened`, `caseClosed` | `Times.OpenedDate`, `Times.ClosedDate` | The same |
+| `caseChanged` | empty | The description names no field for the last change. Empty means a case says when it was opened |
+| `caseSuspendedTo` | empty | Empty means no case counts as parked |
+| `userAccount`, `userGroups` | `DomainUserName`, `UserGroupList` | POB's description of a user |
+
+**What a reporter reads has met a POB; what a handler reads has not.** Seen against POB 2.3 in a test environment on
+2026-12-03, signed in on the development stack as one person with the token exchange and the check above:
+
+- The start check found every configured case field in POB's description of a case.
+- The person's customer record was found by the account, and the cases were asked for by `Contact.Customer.Id`: seven
+  came back, each compared with the person again, all closed long ago, so the list, which then held what was closed in the last
+  thirty days, was empty. It holds closed cases whatever their age since (D123, amended 2026-12-03).
+- One of them opened with its text: `GET /case/{id}`, then `GET /case/{id}/memo?type=Problem&scope=all`, which answers
+  `{ Memo: { Problem: { Memo, Extension } } }` when JSON is asked for; the texts are `.html`.
+- A case of someone else's, which POB answers with the one key, was not found for the person, and its memo was not
+  read. Both are lines in the access log, with the account and the case.
+- **A case's status is the enumeration's number as text** (`"3"`), not its name: `POB_STATUS_KINDS` and
+  `POB_STATUS_LABELS` are keyed on the numbers of `/enum/SDM.CaseStatus/` (here 5 new, 0 opened, 1 in process, 2
+  solved, 3 closed). A case type's id is its name (`Service Request`).
+- **A type, a category and a group are named by the reference's id.** In POB the id of such a record is its name
+  (`Service Request`, `IT Support`) and its `Description` is a text about it, for a category often a help text for the
+  one who files a case. The row of a case created that day first read "1150071 · Fyll gärna i frågan/informationen i
+  ärenderubriken, Beställningar, frågor"; the adapter now shows the ids, and a description is never read as a name.
+  The names are an installation's own and partly English, and this POB has both a type `Service Request` and a type
+  `Beställning`, so the Swedish word for a type is a setting (`POB_TYPE_LABELS`) and never a table in the code.
+- **A case can be without a type.** One of a person's 93 reported cases had a type reference with an empty id, and
+  the whole list was then an outage ("A case that could not be read"). Such a case is of none of the types Clew may
+  read: it is left out, as a case of another type is, and with `POB_TRACE` the log names it. A case whose type POB did
+  not answer at all is still an outage.
+- A time has no zone, and a case carries no field for its last change.
+
+#### A fault report to POB
+
+With `POB_FAULT_TYPE` the connector declares `servicedesk.reportFault`, `servicedesk.createCase` and
+`servicedesk.createEffect` over POB as it does on the fixture: the assistant prepares, the person sends, and the
+reporter is the one customer record that carries the account of the person's own token. A person without exactly one
+is told so before anything is prepared.
+
+- **What is written.** `PUT /case` with `{ Type: 'Case', Data, Memo }`: the type, the category and the group from the
+  settings, the reporter in `Contact.Customer`, the first sentence of what is wrong as the title, the installation's
+  further fields (`POB_FAULT_FIELDS`), and the person's whole text (what is wrong, and the computer's name and the place when they are given) as the memo `POB_PROBLEM_MEMO`, with the extension `.txt`: the memo the request's page reads it from again.
+- **What is read back.** POB answers a create with a list of the one record it made; only its id is taken, and the
+  case is read as any case is and compared with the reporter before it is a receipt.
+- **Once.** With `POB_FAULT_REFERENCE_FIELD` the operation id is looked for before anything is created and written
+  into the case, so the same decision sent again answers the case it made; two cases under one reference are an outage
+  (D151 item 8). Without the setting a repeated send is a second case. Either way Clew never sends a fault report
+  again by itself (`manual`).
+- **At start** the fields of `POB_FAULT_FIELDS` and the reference field are checked against POB's description of a
+  case, with the fields that are read (`POB_START_CHECK`).
+
+**What is asked.** As little as possible (decided by the product's user, 2026-12-03): what is wrong, and for a computer
+its name. The place is there for who wants to say it. The kind of fault, a category and whose fault it is were asked
+for a part of that day and are not any more: the desk's handlers categorise the case, and a question that changes nothing only makes
+the form longer. POB takes a case without a category (seen the same day). `POB_FAULT_CATEGORY` gives
+every fault one category where an installation wants that. The assistant is told that where a thing is, or that it is to be
+reported, does not say what is wrong, and to ask; the first trial of a printer gave "Skrivaren står på våning 5." as
+the fault. It asks for a computer's name once, and never for the place. The name of a printer or of a colleague is in
+the person's own words.
+
+A fault in the premises (a lamp, a lock, heating, water) belongs to another system: the item says that it is not
+reported here, and the assistant is told to prepare nothing for it. None of the 129 categories in use in the test
+environment is for premises.
+
+**What the report is prepared with (D162).** The work item's button carries `suggested`, which Clew fills the form
+in with and tells the assistant about:
+
+- **The computer**, when the fault is in the person's own, is what POB has registered to the reporter: the items of their service agreements whose kind of
+  equipment is a computer, each named by the designation POB keeps a computer's name in, else by its item number. One is filled in; several are a choice: the field lists them and takes anything else that is typed, and the assistant asks which (the first 25, saying when there are more). ASSUMED: the kind is a word ending in "dator"
+  or "datorarbetsplats" ("Bärbar datorarbetsplats"), and a screen or an accessory is none ("Datorskärm",
+  "Datorarbetsplats Tillbehör"). Seen 2026-12-03: one account held five computers and twenty screens, and the first
+  rule, any kind with "dator" in it, counted all 25 and so suggested nothing. A person with none, or whose services POB did not answer in full gets no suggestion and writes the name.
+- **The place** is not suggested (D163 item 6): the unit the person is employed on is no place POB knows, and POB links
+  too few units, people and computers to a place to derive one. It is not required and the assistant does not ask for it. One
+  the person names is looked up among POB's places; not exactly one of them, and the assistant asks which is meant.
+- **Whose fault it is** was asked in the form until 2026-12-03 and is not any more: it changed neither the reporter nor
+  anything else POB reads. The assistant says it (`about`), and only `'own-computer'` brings the person's own computer, so a
+  report for a colleague, and one where nobody has said, gets no suggestion. Clew brings the open work item up to date
+  when the assistant asks again. The colleague is named in the person's own words.
+
+**The place is searched (D163).** With `POB_PLACES=on` the field "Plats" searches POB's places
+(`servicedesk.places`) by name, description, street and town. POB is asked once an hour for `/location`, whole, with
+the fields that are shown: `placeId`, `placeDescription`, `placeStreet`, `placeTown` and `placeDeleted` in
+`POB_FIELDS`. A removed place is left out and every other one is there. A place whose id is a number is called by its
+description; one POB also has under its name in the same town is shown once. The name is written in the text of the
+report. Seen 2026-12-03: 1 054 places, 966 in use, read in under three
+seconds.
+
+**What the case refers to.** With `POB_FAULT_PLACE_FIELD` the case also refers to the place, when what the person sent
+is exactly one of POB's places, and with `POB_FAULT_COMPUTER_FIELD` to the computer, when it is exactly one of the
+reporter's own (the items the suggestion comes from; its id is the item's number). Anything else, a name two records
+share and someone else's computer are in the text alone, as everything always is. "Det här händer" says what the case
+will be linked to. POB is given six seconds to answer what that is; then the report is sent with the text. ASSUMED: POB
+takes both by their id, as it takes the customer; no case has been sent with them. Seen in the test environment
+2026-12-03: POB's description of a case makes only the type mandatory; 400 of the desk's fault cases from before 2020
+all had a category, 341 an item and 114 a place, and of nine from 2023 on eight had a category, five an item and none a
+place; every place on a case was one with a name of its own, none a number. Not written: the category, unless
+`POB_FAULT_CATEGORY` gives every fault the same.
+
+**Whose the case is.** The reporter is POB's contact person (`Contact.Customer`), also for someone else's computer:
+that person is named in the text, as the reporter wrote it and tied to no account. The case is then in
+the reporter's list, the desk answers the reporter, and the person it is about sees nothing of it in Clew. The
+connector reads and writes that one field for a person. POB's description of a case has others that may name a person, among them
+the collection `CustomerList` ("Kundlista") and the flag `AllCustomers` (seen 2026-12-03); what they mean for who sees
+a case is not known. What a manager's report for someone who reports to them should be is an open question
+(`docs/maintainers/open-questions.md`).
+
+Seen in POB's test environment 2026-12-03: a case is refused without `PriorityInfo.Priority` ("Du måste prioritera
+ärendet korrekt innan det tas vidare!"); a case was created by hand with the fields above, as a `Service Request`,
+and opened as the person's request with its text; the desk's own fault cases carry the group `IT Support` and the
+priorities `IT2` to `IT5`; `Virtual.ExternalCaseId` ("Externt ärende-id") can be filtered on and answered no rows for
+a value no case carries. The settings were then `POB_FAULT_TYPE=Incident`, `POB_FAULT_GROUP=IT Support`, the lowest
+priority, and that field as the reference. Signed in, "Felanmäl dator" (since 2026-12-03 "Felanmäl IT") answered the work item, and "Det här händer"
+said that a case is created with the person as reporter, of the type "Felanmälan". With a model, the same question
+gave a draft with the unit's name as the place (no longer suggested, D163 item 6) and the designation of the person's one
+computer as its name, and the form opened with both. One fault report has been sent through the connector to the test environment
+(2026-12-03): the case has the type, the group, the priority and Clew's reference as configured, no category, and the
+place and the computer in its text alone, since it was sent before they could be references. Which type, group and priority a fault gets in production, and whether
+that reference field is the connector's to use, are the desk's to say.
+
+**Not working for a handler yet**, from what the same environment showed:
+
+- **A handler's groups are not a field of the user record.** `UserGroupList` is a collection of its own
+  (`GET /user/{id}/UserGroupList`), and a list of users leaves it out, so the adapter finds a handler with no groups and
+  the group's queue is empty.
+- **A group's id is its name, with spaces** (`IT Support`), which the adapter does not send in a filter.
+- **A group's cases are too many to ask for whole.** One group answered more than 500 cases, in 46 seconds. Conditions
+  on different fields are read as "all of them" (`ResponsibleGroup.Id=…,CaseStatus=0,CaseStatus=1` answered only that
+  group's open cases), so the question can say "open only", which the adapter does not do yet. That answer still took
+  18 seconds for 268 cases, more than `POB_TIMEOUT_MS`.
+- A handler's account is in `DomainUserName` as `DOMAIN\account`, as a customer's is; a user record without one is a
+  system's. Nobody who handles cases has been signed in, so `Responsible.Id` as the filter for one's own cases and a
+  suspension's field are still ASSUMED in `pob.mjs`.
+
+Because POB is asked one condition at a time, it answers with a person's closed cases too and the connector drops
+them: a person or a group with more than `POB_CASE_LIMIT` cases over the years gets no list until the question can
+say "open only".
+
+#### A comment to POB
+
+With `POB_COMMENTS=on` the connector declares `servicedesk.comment`, `servicedesk.commentEffect` and
+`servicedesk.lookup`. Only the person who reported a case can comment on it, by the same rule that lets them read it.
+
+POB has no call for a comment. The comment is sent as a change to the case (`POST /case` with a `Memo` part) and
+POB adds it as a new entry at the top of the memo that holds the person's description (tried on a test case on
+2026-12-04). POB does not record who wrote an entry or when, so the comment carries both itself:
+
+```text
+Kommentar från Hillevi Berg via Clew, 9 november 2026 kl. 10:00:
+Felkoden är E07.
+
+Clew-referens: 3f9a0c1d2b4e
+```
+
+- **The name** is the one Clew's assertion gives for the person. The time is in Swedish time.
+- **The mark** on the last line is a short hash of Clew's operation id, not the id itself.
+- **Written once.** Before it writes, the connector reads the memo. If the mark is already there, it does not write
+  again. So a comment whose answer was lost on the way is never written twice, even after a restart.
+- **Found again.** The connector keeps, in memory, which case each operation's comment went to, so
+  `servicedesk.lookup` can find it. After a restart it does not know, and the lookup answers "not found". Clew then
+  sends the comment again under the same operation id (D45), and the mark keeps it from being written twice.
+- **Read back.** The request's page shows the case's history under "Beskrivning och kommentarer": every entry of the
+  memo, oldest first, apart by a line of `---`, where the page draws a divider (D164). That is what the case was
+  reported with, anything added to it later outside Clew (in POB's own portal or by the desk), and the comments Clew
+  wrote, each under its first line, who and when, with the mark left out. The oldest entry is never a comment. An entry that
+  starts with POB's line saying when and by whom, written in POB's own interface or above a mail taken into POB, keeps
+  that line as a paragraph of its own; the closing rule of underscores of one written in the interface is left out.
+  In POB's HTML a `\n` between words, as a text sent through the API keeps it, is a line
+  break; `\r\n` and a line break beside a tag, as in a mail taken into POB, are only how the source was laid out.
+- **Only on an open case.** A closed case takes no comment, since nobody at the desk works on it any more: "Det här
+  händer" and the comment both answer that the case is closed and that a new fault report or order is the way on.
+
+Not tried yet: whether the desk's handlers are told about a new entry.
+
+`tests/unit/servicedesk-cases.test.ts` runs the connector over a made-up POB case source (`tests/made-up-pob.ts`):
+the identity check, the rule, the rows, the log, the configuration, and the case adapter against answers in the shape
+it assumes. `tests/unit/errands.test.ts` has this connector and `sm` in one list, each with the token for its own
+audience.
 
 ## Moving a request forward
 

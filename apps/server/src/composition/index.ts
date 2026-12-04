@@ -169,6 +169,7 @@ const meetingFailed = logPort('asks', 'warn');
  */
 export const asks = askUsecases({
   registry,
+  run: runCapability,
   calendar: {
     free: async (persona, input) => {
       if (!registry.allowed(audiencedActorOf(persona), 'calendar.freeTimes')) return [];

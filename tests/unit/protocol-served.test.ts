@@ -1151,6 +1151,19 @@ describe('a capability about an entity (D97)', () => {
         { path: 'capabilities[3].asks[0].options', anchor: 'rule-ask-fits-input' },
       ],
       [
+        'a search that is no read of the connector',
+        edited(talks, m => {
+          m.capabilities[3].asks = [
+            { kind: 'text', property: 'at', label: 'Var', required: false, search: 'appraisals.places' },
+          ];
+        }),
+        {
+          path: 'capabilities[3].asks[0].search',
+          field: 'capabilities[].asks[].search',
+          anchor: 'rule-ask-search-is-a-read',
+        },
+      ],
+      [
         'an effect on a propose',
         edited(talks, m => (m.capabilities[3].effect = 'appraisals.commitments')),
         { path: 'capabilities[3].effect', field: 'capabilities[].effect', anchor: 'rule-effect-is-a-read' },

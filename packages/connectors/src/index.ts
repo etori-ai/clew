@@ -71,7 +71,7 @@ import { Value } from 'typebox/value';
 import { connectorProblems } from './validation';
 export { schemaCompiler, type SchemaValidator } from './validation';
 import { namedInputs, type NamedInputs } from './named';
-import { pathOf, unfilledInput } from './asks';
+import { asksFor, givenBy, pathOf, unfilledInput } from './asks';
 export {
   answersOf,
   asksFor,
@@ -1478,6 +1478,24 @@ export class Registry implements HoldingsReader {
         const published = (a.acknowledgement as { publishedAt?: unknown } | null)?.publishedAt;
         if (typeof published !== 'string' || Number.isNaN(Date.parse(published)))
           return `action ${a.id} is a read receipt without the instant it was published`;
+      }
+      // What the source suggests (D162) is for an ask the person meets on this action: one answer or several, never both.
+      if (a.suggested !== undefined) {
+        if (a.kind === 'read') return `action ${a.id} suggests answers, which only a propose or an execute asks for`;
+        const asked = new Set(asksFor(found.capability, givenBy(found.capability, a)).map(ask => ask.property));
+        for (const [property, suggestion] of Object.entries(a.suggested)) {
+          if (!asked.has(property))
+            return `action ${a.id} suggests an answer for ${property}, which ${a.capability} does not ask for here`;
+          const one = suggestion.value !== undefined,
+            several = suggestion.options !== undefined;
+          if (one === several)
+            return `action ${a.id} suggests for ${property} either one value or options, never both and never neither`;
+          if (suggestion.more && !several)
+            return `action ${a.id} says there are more answers for ${property} without suggesting any`;
+          const values = (suggestion.options ?? []).map(option => option.value);
+          if (new Set(values).size !== values.length)
+            return `action ${a.id} suggests the same option for ${property} twice`;
+        }
       }
       // Every property the input requires has someone to fill it (D112): the action's input, the rows, the review or an ask.
       const unfilled = a.kind === 'read' ? undefined : unfilledInput(found.capability, a);

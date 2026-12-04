@@ -41,7 +41,7 @@ import {
 import { WireError, type ManagedPerson } from '../../apps/server/src/assistant/ports';
 import { openAICompatibleWire } from '../../apps/server/src/assistant/adapters/openai-compatible';
 import { assistantFunctions } from '../../apps/server/src/assistant/functions';
-import { DRAFT_TOOL, draftableActions, draftTool } from '../../apps/server/src/assistant/drafts';
+import { DRAFT_TOOL, draftableActions, draftTool, standingDraft } from '../../apps/server/src/assistant/drafts';
 import {
   PREPARE_CANCEL_TOOL,
   PREPARE_MOVE_TOOL,
@@ -2661,7 +2661,17 @@ describe('the assistant starts a work item from a propose, the person sends it',
   type Callable = { execute: (input: unknown, options: unknown) => Promise<unknown> };
   const said = { problem: 'Skärmen är svart sedan i morse.', place: 'Sal 12' };
   /** A service desk as a connector: a propose the model may call, and the execute behind the work item's one button. */
-  function desk(sent: unknown[], options: { refuse?: boolean; subjects?: Thread['subjects'] } = {}): Connector {
+  function desk(
+    sent: unknown[],
+    options: {
+      refuse?: boolean;
+      subjects?: Thread['subjects'];
+      /** What the action suggests for its asks (D162), or how that follows from what the propose was told. */
+      suggested?: Record<string, unknown> | ((input: Record<string, unknown>) => Record<string, unknown> | undefined);
+      /** The answers the place is searched for at the source (D163), or an error when it does not answer. */
+      search?: (query: string) => unknown;
+    } = {},
+  ): Connector {
     const text = { type: 'string', maxLength: 4000 };
     return {
       id: 'desk',
@@ -2682,8 +2692,9 @@ describe('the assistant starts a work item from a propose, the person sends it',
             additionalProperties: false,
           } as never,
           output: { type: 'object' } as never,
-          run: async () => {
+          run: async (_actor: unknown, input: Record<string, unknown>) => {
             if (options.refuse) throw new CapabilityError('Du finns inte som anmälare hos Servicedesken.');
+            const suggested = typeof options.suggested === 'function' ? options.suggested(input) : options.suggested;
             return {
               topic: 'desk:fault',
               area: 'desk',
@@ -2699,6 +2710,7 @@ describe('the assistant starts a work item from a propose, the person sends it',
                   capability: 'desk.createCase',
                   kind: 'execute',
                   role: 'primary',
+                  ...(suggested ? { suggested } : {}),
                 },
               ],
             };
@@ -2720,13 +2732,39 @@ describe('the assistant starts a work item from a propose, the person sends it',
           output: { type: 'object' } as never,
           asks: [
             { kind: 'long-text', property: 'problem', label: 'Vad är fel?', required: true },
-            { kind: 'text', property: 'place', label: 'Var finns datorn?', required: true },
+            {
+              kind: 'text',
+              property: 'place',
+              label: 'Var finns datorn?',
+              required: true,
+              ...(options.search ? { search: 'desk.places' } : {}),
+            },
           ],
           run: async (_actor: unknown, input: unknown) => {
             sent.push(input);
             return { headline: 'Skickat.', rows: [] };
           },
         },
+        ...(options.search
+          ? [
+              {
+                name: 'desk.places',
+                kind: 'read',
+                title: 'Sök plats',
+                description: 'Platser hos servicedesken.',
+                model: false,
+                scope: {},
+                input: {
+                  type: 'object',
+                  properties: { query: { type: 'string' } },
+                  required: ['query'],
+                  additionalProperties: false,
+                } as never,
+                output: { type: 'object' } as never,
+                run: async (_actor: unknown, input: { query: string }) => options.search!(input.query),
+              },
+            ]
+          : []),
       ],
     } as unknown as Connector;
   }
@@ -2837,11 +2875,292 @@ describe('the assistant starts a work item from a propose, the person sends it',
     expect(bare.thread.messages.at(-1)!.meta?.cards).toEqual([card!.id]);
   });
 
+  test('what the source knows is filled in where nobody said it, and the model is told what was filled in (D162)', async () => {
+    const heard: unknown[] = [];
+    const suggested = { place: { value: 'Hemtjänsten Norr' } };
+    const w = world({ generate: calling({ problem: said.problem }, heard), extra: [desk([], { suggested })] });
+    const turn = await w.assistant.converse(hassan, { text: 'Min skärm är svart' });
+    const [card] = await deskCards(w);
+    // The place is the source's, the problem what was said: together the draft is whole.
+    expect(turn.draft).toMatchObject({
+      threadId: card!.id,
+      actionId: 'send',
+      values: { problem: said.problem, place: 'Hemtjänsten Norr' },
+      fromSource: ['place'],
+    });
+    // The conversation keeps which of the values nobody said.
+    expect(turn.thread.messages.at(-1)!.meta?.draft).toEqual({
+      kind: 'action',
+      threadId: card!.id,
+      actionId: 'send',
+      values: { problem: said.problem, place: 'Hemtjänsten Norr' },
+      fromSource: ['place'],
+    });
+    expect(heard).toEqual([
+      {
+        started: 'Ja',
+        note: expect.stringContaining('Inget är skickat'),
+        filledBySource: [{ property: 'place', label: 'Var finns datorn?', value: 'Hemtjänsten Norr' }],
+      },
+    ]);
+    // The item carries the suggestion, so the dialog opens with it whoever opens it.
+    expect(card!.actions[0]).toMatchObject({ id: 'send', suggested });
+    // The audit says which asks were drafted, never with what.
+    expect(w.store.audit.at(-1)).toMatchObject({ details: { drafted: { asks: ['problem', 'place'] } } });
+    expect(JSON.stringify(w.store.audit)).not.toContain('Hemtjänsten');
+
+    // What the person said stands: a suggestion never replaces it, and nothing is said to have been filled in.
+    const told: unknown[] = [];
+    const own = world({ generate: calling(said, told), extra: [desk([], { suggested })] });
+    const stated = await own.assistant.converse(hassan, { text: 'Min skärm i sal 12 är svart' });
+    expect(stated.draft).toMatchObject({ values: said });
+    expect(stated.draft).not.toHaveProperty('fromSource');
+    expect(told).toEqual([{ started: 'Ja', note: expect.stringContaining('Inget är skickat') }]);
+  });
+
+  test('with too many choices to list the model is told to ask and match, and an answer outside them stands (D162)', async () => {
+    const heard: Array<Record<string, unknown>> = [];
+    const options = Array.from({ length: 25 }, (_, n) => ({ value: `WB-${n}`, label: `WB-${n} · Modell ${n}` }));
+    const inputs = [{ problem: said.problem }, { place: 'wb-7 · modell 7' }, { place: 'En plats för sig' }];
+    const w = world({
+      generate: args => calling(inputs.shift()!, heard)(args),
+      extra: [desk([], { suggested: { place: { options, more: true } } })],
+    });
+    const first = await w.assistant.converse(hassan, { text: 'Min skärm är svart' });
+    const [missing] = heard[0]!.missing as Array<Record<string, unknown>>;
+    // All of them, so it can match what the person answers, under the name that says not to list them.
+    expect(missing).not.toHaveProperty('chooseBetween');
+    expect(missing!.chooseAmong).toEqual(options);
+    expect(missing).toHaveProperty('moreExist');
+    // Said by its label, it is the value the source takes.
+    const second = await w.assistant.converse(hassan, { text: 'sjuan', conversationId: first.conversationId });
+    expect(second.draft).toMatchObject({ values: { place: 'WB-7' } });
+    expect(heard[1]).not.toHaveProperty('notAmongSuggestions');
+    // Something else is the person's own answer: kept, and the model is told it is none of the source's.
+    const third = await w.assistant.converse(hassan, { text: 'en annan', conversationId: first.conversationId });
+    expect(third.draft).toMatchObject({ values: { place: 'En plats för sig' } });
+    expect(heard[2]).toMatchObject({
+      notAmongSuggestions: [{ property: 'place', said: 'En plats för sig' }],
+      ifMeant: expect.stringContaining('Annars står svaret kvar'),
+    });
+  });
+
+  test('a place the person said is looked up at the source: its own is taken, several are told, and none is the person’s answer (D163)', async () => {
+    const heard: Array<Record<string, unknown>> = [];
+    const searched: string[] = [];
+    const schools = [
+      { value: 'Havsskolan', label: 'Havsskolan · Strandvägen 65' },
+      { value: 'Havsskolans matsal', label: 'Havsskolans matsal · Strandvägen 67' },
+    ];
+    const inputs = [
+      { problem: said.problem, place: 'havsskolan' },
+      { place: 'havssk' },
+      { place: 'Sal 12' },
+      { place: 'ur drift' },
+      { problem: said.problem },
+    ];
+    const w = world({
+      generate: args => calling(inputs.shift()!, heard)(args),
+      extra: [
+        desk([], {
+          search: query => {
+            searched.push(query);
+            if (query === 'ur drift') throw new CapabilityError('Servicedesken svarar inte.', 'unavailable');
+            return { options: schools.filter(s => s.value.toLowerCase().startsWith(query)) };
+          },
+        }),
+      ],
+    });
+    // Said as the source writes it, whatever the case: the source's own value.
+    const first = await w.assistant.converse(hassan, { text: 'Min skärm är svart på havsskolan' });
+    expect(first.draft).toMatchObject({ values: { place: 'Havsskolan' } });
+    expect(heard[0]).not.toHaveProperty('notAmongSuggestions');
+    expect(new Set(searched)).toEqual(new Set(['havsskolan']));
+    const again = (text: string) => w.assistant.converse(hassan, { text, conversationId: first.conversationId });
+    // Less than a name: what was said stands, and the model is told what it may have meant.
+    expect((await again('på havssk')).draft).toMatchObject({ values: { place: 'havssk' } });
+    expect(heard[1]).toMatchObject({
+      notAmongSuggestions: [{ property: 'place', said: 'havssk', options: schools, searched: 'Ja' }],
+    });
+    expect((heard[1] as { ifMeant: string }).ifMeant).toContain('Fråga personen');
+    // Nothing matches: the answer stands, and the model is told so, to ask for another name or the address. A source
+    // that does not answer has said nothing of it, so nothing is said.
+    expect((await again('sal 12')).draft).toMatchObject({ values: { place: 'Sal 12' } });
+    expect(heard[2]).toMatchObject({ notAmongSuggestions: [{ property: 'place', said: 'Sal 12', searched: 'Ja' }] });
+    expect((heard[2] as { notAmongSuggestions: object[] }).notAmongSuggestions[0]).not.toHaveProperty('options');
+    expect((await again('ur drift')).draft).toMatchObject({ values: { place: 'ur drift' } });
+    expect(heard[3]).not.toHaveProperty('notAmongSuggestions');
+    // Not said at all: the model is told that it is missing, and that what the person answers is looked up.
+    await w.assistant.converse(hassan, { text: 'Min skärm är svart' });
+    expect(heard[4]).toMatchObject({ missing: [{ property: 'place', searched: 'Ja' }] });
+    // The search is Clew's: it is never a tool the model calls.
+    expect(w.registry.tools(hassan as never).map(t => t.name)).not.toContain('desk.places');
+  });
+
+  test('asked again, the item says what the source answers now: a suggestion that no longer holds stands neither on it nor in the draft (D162)', async () => {
+    const heard: unknown[] = [];
+    // A source that suggests the place for the person's own computer, and nothing once told it is about something else.
+    const suggested = (input: Record<string, unknown>) =>
+      input.mood ? undefined : { place: { value: 'Hemtjänsten Norr' } };
+    const inputs = [{ problem: said.problem }, { mood: 'en kollegas' }];
+    const w = world({
+      generate: args => calling(inputs.shift()!, heard)(args),
+      extra: [desk([], { suggested })],
+    });
+    const first = await w.assistant.converse(hassan, { text: 'Min skärm är svart' });
+    const [card] = await deskCards(w);
+    expect(first.draft).toMatchObject({ values: { problem: said.problem, place: 'Hemtjänsten Norr' } });
+    expect(card!.actions[0]).toHaveProperty('suggested');
+
+    const second = await w.assistant.converse(hassan, {
+      text: 'Det gäller en kollegas dator',
+      conversationId: first.conversationId,
+    });
+    // The same item, with the action as the source answers it now.
+    const [same, ...more] = await deskCards(w);
+    expect(more).toEqual([]);
+    expect(same!.id).toBe(card!.id);
+    expect(same!.actions[0]).not.toHaveProperty('suggested');
+    // What was said before stands. The place was the source's, never said, and is asked for again.
+    const draft = second.draft as { values: Record<string, unknown> };
+    expect(draft.values).toEqual({ problem: said.problem });
+    expect(draft).not.toHaveProperty('fromSource');
+    expect(heard[1]).toEqual({
+      started: 'Ja',
+      note: expect.stringContaining('Inget är skickat'),
+      missing: [{ property: 'place', label: 'Var finns datorn?' }],
+      next: expect.stringContaining('Fråga personen'),
+    });
+    // The item changed, and its history says so, by whom and through which model's call; never with what.
+    expect(audit(w.store, card!.id)).toEqual(['thread.started', 'thread.refreshed']);
+    expect(w.store.audit.find(a => a.action === 'thread.refreshed')).toMatchObject({
+      actor: 'person:hassan',
+      subject: 'thread:' + card!.id,
+      details: {
+        connector: 'desk',
+        capability: 'desk.reportFault',
+        materialChange: false,
+        by: 'assistant',
+        model: 'open-model',
+      },
+    });
+    expect(JSON.stringify(w.store.audit)).not.toContain('Hemtjänsten');
+  });
+
+  test('the model is told what the draft still lacks, with the source’s choices, and asks instead of guessing (D162)', async () => {
+    const heard: unknown[] = [];
+    const options = [
+      { value: 'Hemtjänsten Norr', label: 'Hemtjänsten Norr' },
+      { value: 'Hemtjänsten Söder', label: 'Hemtjänsten Söder' },
+    ];
+    const inputs = [{ problem: said.problem }, { place: 'Hemtjänsten Söder' }];
+    const w = world({
+      generate: args => calling(inputs.shift()!, heard)(args),
+      extra: [desk([], { suggested: { place: { options } } })],
+    });
+    const first = await w.assistant.converse(hassan, { text: 'Min skärm är svart' });
+    // Several answers: none is chosen for the person. The draft holds what was said, and the model is told to ask.
+    expect(first.draft).toMatchObject({ values: { problem: said.problem } });
+    expect((first.draft as { values: Record<string, unknown> }).values).not.toHaveProperty('place');
+    expect(heard).toEqual([
+      {
+        started: 'Ja',
+        note: expect.stringContaining('Inget är skickat'),
+        missing: [{ property: 'place', label: 'Var finns datorn?', chooseBetween: options }],
+        next: expect.stringContaining('Fråga personen'),
+      },
+    ]);
+    // The person answers, the model calls again: the same item, now whole, and nothing more is asked for.
+    const second = await w.assistant.converse(hassan, {
+      text: 'Söder',
+      conversationId: first.conversationId,
+    });
+    expect(await deskCards(w)).toHaveLength(1);
+    expect(second.draft).toMatchObject({ values: { problem: said.problem, place: 'Hemtjänsten Söder' } });
+    expect(heard[1]).toEqual({ started: 'Ja', note: expect.stringContaining('Inget är skickat') });
+
+    // With no suggestion at all, what the action requires and nobody said is still named, without choices.
+    const bare: unknown[] = [];
+    const none = world({ generate: calling({ problem: said.problem }, bare), extra: [desk([])] });
+    await none.assistant.converse(hassan, { text: 'Min skärm är svart' });
+    expect(bare).toEqual([
+      {
+        started: 'Ja',
+        note: expect.stringContaining('Inget är skickat'),
+        missing: [{ property: 'place', label: 'Var finns datorn?' }],
+        next: expect.stringContaining('Gissa aldrig'),
+      },
+    ]);
+  });
+
+  test('a draft stands with what was said, then what was said before, then the source’s one answer (D162)', () => {
+    const asks = [
+      { kind: 'long-text' as const, property: 'problem', label: 'Vad är fel?', required: true },
+      { kind: 'text' as const, property: 'place', label: 'Var finns datorn?', required: true },
+      { kind: 'text' as const, property: 'computer', label: 'Datornamn', required: false },
+      { kind: 'date' as const, property: 'since', label: 'Sedan när?', required: false },
+    ];
+    const options = [
+      { value: 'WB-1', label: 'WB-1 · Bärbar' },
+      { value: 'WB-2', label: 'WB-2 · Stationär' },
+    ];
+    const action = (suggested?: Record<string, unknown>) =>
+      ({
+        id: 'send',
+        label: 'Skicka',
+        capability: 'desk.createCase',
+        asks,
+        ...(suggested ? { suggested } : {}),
+      }) as Parameters<typeof standingDraft>[0];
+    const now = new Date(T0).toISOString();
+    const properties = (list: Array<{ property: string }>) => list.map(ask => ask.property);
+
+    // Said now over said before over the source; a suggestion fills only what nobody said.
+    const whole = standingDraft(
+      action({ place: { value: 'Källans plats' }, computer: { value: 'WB-1' } }),
+      { problem: 'Nu' },
+      { problem: 'Förut', place: 'Sal 12' },
+      now,
+    );
+    expect(whole.values).toEqual({ problem: 'Nu', place: 'Sal 12', computer: 'WB-1' });
+    expect(whole.kept).toBe(true);
+    expect(properties(whole.suggested)).toEqual(['computer']);
+    expect(whole.missing).toEqual([]);
+
+    // Several answers are a question, not a value: missing with the choices, required or not. A required ask with
+    // nothing is missing without them; an optional one with nothing is simply left.
+    const open = standingDraft(action({ computer: { options } }), {}, undefined, now);
+    expect(open.values).toEqual({});
+    expect(open.kept).toBe(false);
+    expect(open.missing.map(m => [m.ask.property, m.options])).toEqual([
+      ['problem', undefined],
+      ['place', undefined],
+      ['computer', options],
+    ]);
+    // Once it is said, it is no longer asked for.
+    const chosen = standingDraft(action({ computer: { options } }), { computer: 'WB-2' }, undefined, now);
+    expect(chosen.values).toEqual({ computer: 'WB-2' });
+    expect(chosen.missing.map(m => m.ask.property)).toEqual(['problem', 'place']);
+
+    // An answer the decision would refuse is left out, whoever gave it: said, kept or suggested.
+    const refused = standingDraft(
+      action({ since: { value: 'i går' } }),
+      { problem: '   ', since: 'nyss' },
+      { place: 7 as never },
+      now,
+    );
+    expect(refused.values).toEqual({});
+    expect(properties(refused.suggested)).toEqual([]);
+    expect(refused.missing.map(m => m.ask.property)).toEqual(['problem', 'place']);
+  });
+
   test('without the model the propose is started by its own title, and only by that', async () => {
     const sent: unknown[] = [];
     const w = world({ extra: [desk(sent)] });
     // A word in common is not enough to start a work item.
     await w.assistant.converse(hassan, { text: 'Min dator är långsam' });
+    // Nor is a longer word that begins as the title ends.
+    await w.assistant.converse(hassan, { text: 'Felanmäl datorsalen' });
     expect(await deskCards(w)).toEqual([]);
     const turn = await w.assistant.converse(hassan, { text: 'Felanmäl dator' });
     const [card] = await deskCards(w);

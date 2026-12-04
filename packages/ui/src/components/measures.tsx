@@ -17,6 +17,11 @@ export const CARD_GAP = 5;
  * insets what stands under its heading. A register's table stands inside it, never flush to the card's edge.
  */
 export const CARD_INSET = 6;
+/**
+ * A list's rows from the card's edges: 12 px, as `BoardCard` insets a `list`. A row insets its own words, so they
+ * still stand on the line a heading would.
+ */
+export const LIST_INSET = 3;
 /** How many key figures stand in a row at most, as the reference's row holds four. */
 export const FIGURES_IN_A_ROW = 4;
 

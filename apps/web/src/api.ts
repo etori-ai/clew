@@ -32,6 +32,7 @@ import type {
   ReviewPreview,
   SiteHeaderView,
   AskValues,
+  AskSearchOutput,
   EffectPreview,
   MeetingTimes,
   ConversationPage,
@@ -679,6 +680,9 @@ export const api = {
         ...(options.before ? { before: options.before } : {}),
       })}`,
     ),
+  /** The answers the source knows for a text an action asks for (D163). */
+  askSearch: (capability: string, property: string, query: string) =>
+    post<AskSearchOutput>('/api/asks/search', { capability, property, query }),
   undoReceipt: (id: string) => post<Thread>(`/api/threads/${id}/undo-receipt`),
   retryRejected: (id: string) => post<Thread>(`/api/threads/${id}/retry`),
   /** One item's document for the review flow (D70). */

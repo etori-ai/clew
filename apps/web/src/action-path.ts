@@ -127,6 +127,26 @@ export function filledIn(
     .filter(a => sent[a.property])
     .map(a => ({ property: a.property, label: a.label, text: valueText(a, sent[a.property]!) }));
 }
+/** A source's answers to an ask (D162) as the field lists them: the value, and what the label says beyond it. */
+export function suggestedItems(
+  options: ReadonlyArray<{ value: string; label: string }>,
+): Array<{ id: string; label: string; auxiliaryData?: { detail: string } }> {
+  return options.map(({ value, label }) => {
+    const detail = label.startsWith(value + ' · ') ? label.slice(value.length + 3) : label === value ? '' : label;
+    return { id: value, label: value, ...(detail ? { auxiliaryData: { detail } } : {}) };
+  });
+}
+/** Those whose value or detail holds every word of the query, whatever the case. */
+export function matchingItems<T extends { label: string; auxiliaryData?: { detail: string } }>(
+  items: readonly T[],
+  query: string,
+): T[] {
+  const words = query.toLocaleLowerCase('sv-SE').split(/\s+/).filter(Boolean);
+  return items.filter(item => {
+    const text = `${item.label} ${item.auxiliaryData?.detail ?? ''}`.toLocaleLowerCase('sv-SE');
+    return words.every(word => text.includes(word));
+  });
+}
 /** A suggested free time (board ActBook): its day and start, and that the person's own calendar has it free. */
 export const slotText = (slot: { start: string; end: string }) => ({
   label: instantText(slot.start),

@@ -172,7 +172,13 @@
         "servicedesk.orderEffect",
         "servicedesk.lookup",
         "servicedesk.person",
-        "servicedesk.equipment"
+        "servicedesk.equipment",
+        "servicedesk.errands",
+        "servicedesk.errand",
+        "servicedesk.reportFault",
+        "servicedesk.createCase",
+        "servicedesk.createEffect",
+        "servicedesk.places"
       ]
     },
     {
@@ -1755,7 +1761,7 @@
       "number": 151,
       "path": "docs/decisions/D151-the-it-service-desk-is-one-connector-and-pob-is-its-first-adapter.md",
       "title": "D151 · The IT service desk is one connector and POB is its first adapter; the connector checks the person itself when its source takes one account",
-      "status": "provisional (Oliver Borgström, 2026-11-25; the reads are built, 2026-11-30: a person's services, a manager's people and the cost centres of the units they manage, with tests against a made-up POB and tried by hand against a test environment; ending and moving a service are built as orders to the desk and tried against a made-up POB only, never sent to a real one; requests and errands over POB and the fold of `connectors/pob` are not built; item 6 rests on what POB is said to do and is tried first; accepted when the POB adapter has read, ended and moved a service in POB's test environment as a signed-in test manager)",
+      "status": "provisional (Oliver Borgström, 2026-11-25; the reads are built, 2026-11-30: a person's services, a manager's people and the cost centres of the units they manage, with tests against a made-up POB and tried by hand against a test environment; ending and moving a service are built as orders to the desk and tried against a made-up POB only, never sent to a real one; the fold of `connectors/pob` is built, 2026-12-03: its rule, identity check, access log and configuration are in `servicedesk`, requests and errands are read from POB's cases when the installation names the case types: what a person reported was read from POB's test environment as a signed-in person on 2026-12-03, with a case of someone else's refused, and what a handler has is tried against a made-up POB only and does not yet fit how POB lists a handler's groups; the fault report is written to POB as a case when the installation says what a reported fault becomes, built 2026-12-03 against a made-up POB and sent to no real one, and the former connector's cost read about a unit (`pob.unitCosts`, D148) went with it; item 6 rests on what POB is said to do and is tried first; accepted when the POB adapter has read, ended and moved a service in POB's test environment as a signed-in test manager)",
       "date": "2026-11-25",
       "area": "integrations, identity"
     },
@@ -1838,6 +1844,33 @@
       "title": "D161 · The server cuts the pages of a list of people, and searches everybody",
       "status": "provisional (Max Eriksson, product owner, 2026-12-02, who read that Personal's pages were cut in the browser and asked for them in the backend through the API, with the free-text search over everybody and never inside the part a page holds; built with unit tests of the rules and the use cases, the routes, the page's model and the browser specs of Personal, and measured in the running application against a masked directory where one person has 1 701 reports; accepted once a manager with more reports than one page on a real installation has searched and stepped through them)",
       "date": "2026-12-02",
+      "area": "ui, integrations"
+    },
+    {
+      "key": "D162-a-source-may-suggest-the-answers-to-what-its-action-asks-and-the-assistant-is-told-what-a-draft-lacks",
+      "number": 162,
+      "path": "docs/decisions/D162-a-source-may-suggest-the-answers-to-what-its-action-asks-and-the-assistant-is-told-what-a-draft-lacks.md",
+      "title": "D162 · A source may suggest the answers to what its action asks, and the assistant is told what a draft lacks",
+      "status": "provisional (Oliver Borgström, 2026-12-03, after trying the fault report to the IT service desk through the assistant with a model in the development stack: the form requires the computer's name and the place, the model did not always look up which computers the person has, and it never asked for the place; built with unit tests on the registry, the assistant and the `servicedesk` connector, and the dialog read in the development stack against POB's test environment; accepted when a person with several computers or several employments has reported a fault through the assistant with a real model and the desk has received it)",
+      "date": "2026-12-03",
+      "area": "integrations, ui"
+    },
+    {
+      "key": "D163-a-text-the-person-writes-may-be-searched-for-at-its-source",
+      "number": 163,
+      "path": "docs/decisions/D163-a-text-the-person-writes-may-be-searched-for-at-its-source.md",
+      "title": "D163 · A text the person writes may be searched for at its source",
+      "status": "provisional (Oliver Borgström, 2026-12-03, asked for the place of a fault report to be searched among POB's places; built with unit tests on the loader, the use case, the assistant and the `servicedesk` connector, and the dialog's accessibility tests; accepted when a person has sent a fault report with a place found this way and the desk has received it)",
+      "date": "2026-12-03",
+      "area": "integrations, ui"
+    },
+    {
+      "key": "D164-free-text-in-a-record-is-read-in-the-pages-column",
+      "number": 164,
+      "path": "docs/decisions/D164-free-text-in-a-record-is-read-in-the-pages-column.md",
+      "title": "D164 · Free text in a record is read in the page's column",
+      "status": "provisional (Oliver Borgström, 2026-12-04, asked for a case's page to be laid out better and chose the text in the column with the facts beside it; built with the `servicedesk` and `supportmanagement` case pages and checked in the browser against POB's test environment; amended the same day, on the same request, with a divider between the entries of a text and with the case's comments in its history; accepted once a person has used a case page with a screen reader)",
+      "date": "2026-12-04",
       "area": "ui, integrations"
     }
   ],
@@ -2035,26 +2068,6 @@
       ]
     },
     {
-      "path": "connectors/pob/README.md",
-      "title": "pob: what a person handles and what they reported in POB, as a Clew connector",
-      "category": "integrator-guide",
-      "headings": [
-        "Why this connector holds a credential, and what stands in its place",
-        "What a person gets",
-        "A card when a request waits on the person",
-        "Reporting a fault (`POB_WRITES=create`)",
-        "What a unit's agreements cost (`POB_COST_IDENTIFIER`)",
-        "How a status becomes a state",
-        "The access log",
-        "Configuration",
-        "The API adapter's assumptions",
-        "The made-up POB",
-        "Run and check",
-        "What it never does",
-        "Unverified"
-      ]
-    },
-    {
       "path": "connectors/qlik/README.md",
       "title": "qlik: what Qlik knows, as a Clew connector",
       "category": "integrator-guide",
@@ -2074,7 +2087,7 @@
     },
     {
       "path": "connectors/servicedesk/README.md",
-      "title": "servicedesk: a generic IT service desk, as a fixture connector",
+      "title": "servicedesk: the IT service desk, on a fixture or on POB",
       "category": "integrator-guide",
       "headings": [
         "Capabilities",
@@ -2877,6 +2890,24 @@
     {
       "path": "docs/decisions/D161-the-server-cuts-the-pages-of-a-list-of-people-and-searches-everybody.md",
       "title": "D161 · The server cuts the pages of a list of people, and searches everybody",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D162-a-source-may-suggest-the-answers-to-what-its-action-asks-and-the-assistant-is-told-what-a-draft-lacks.md",
+      "title": "D162 · A source may suggest the answers to what its action asks, and the assistant is told what a draft lacks",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D163-a-text-the-person-writes-may-be-searched-for-at-its-source.md",
+      "title": "D163 · A text the person writes may be searched for at its source",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D164-free-text-in-a-record-is-read-in-the-pages-column.md",
+      "title": "D164 · Free text in a record is read in the page's column",
       "category": "decision-history",
       "headings": []
     },

@@ -17,8 +17,12 @@ import { errandUsecases } from '../../apps/server/src/modules/errands/usecases';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import { createConnector as createSm } from '../../connectors/supportmanagement/connector.mjs';
 import { createFixtureErrands } from '../../connectors/supportmanagement/errands.mjs';
-import { createConnector as createPob } from '../../connectors/pob/connector.mjs';
-import { createFixtureCases, type CaseSource } from '../../connectors/pob/cases.mjs';
+import { createConnector as createServicedesk } from '../../connectors/servicedesk/connector.mjs';
+import type { CaseSource } from '../../connectors/servicedesk/cases.mjs';
+import { pobDesk } from '../../connectors/servicedesk/desk.mjs';
+import { createPobServices } from '../../connectors/servicedesk/pob.mjs';
+import { memoryState } from '../../connectors/servicedesk/state.mjs';
+import { FIXTURE_PROBLEM_MEMO, createFixtureCases, fixtureCaseTypes, fixtureStatusKinds } from '../made-up-pob';
 import { assertionFor, testJwks } from '../connector-authority';
 
 /**
@@ -394,8 +398,9 @@ test('a case system for one provisioned group only is asked for its members, thr
 /**
  * Two real connectors on their made-up systems (the plan in
  * docs/reviews/2026-11-13-a-pob-connector-and-errands-from-two-case-systems.md, phase 2): SupportManagement, which
- * reads the person from a token for its own audience, and POB, which checks a token for its own audience against the
- * identity provider's keys. Clew trades the session for one token per audience and each system gets its own.
+ * reads the person from a token for its own audience, and POB behind the service desk connector (D151), which checks
+ * a token for its own audience against the identity provider's keys. Clew trades the session for one token per
+ * audience and each system gets its own.
  */
 describe('SupportManagement and POB in one list of errands', () => {
   const secret = 'test-secret-test-secret';
@@ -415,13 +420,33 @@ describe('SupportManagement and POB in one list of errands', () => {
 
   function both(options: { pobSource?: CaseSource } = {}) {
     const sm = createSm({ jwks: testJwks, secret, source: createFixtureErrands({ now: () => at }), now: () => at });
-    const pob = createPob({
-      jwks: testJwks,
-      secret,
-      source: options.pobSource ?? createFixtureCases({ now: () => at }),
-      identity: { issuer, jwks: idpJwks },
+    // POB's cases are answered by the made-up POB; its API is not part of these tests.
+    const api = createPobServices({
+      url: 'https://pob.test/api/v23',
+      authorization: 'POBApi made-up-key',
+      fetch: async () => {
+        throw new Error('POB’s API is not part of this test.');
+      },
       now: () => at,
       log: () => {},
+    });
+    const servicedesk = createServicedesk({
+      jwks: testJwks,
+      secret,
+      identity: { issuer, jwks: idpJwks },
+      clock: () => new Date(at),
+      state: memoryState(),
+      log: () => {},
+      desk: pobDesk({
+        api,
+        now: () => at,
+        cases: {
+          source: options.pobSource ?? createFixtureCases({ now: () => at }),
+          statusKinds: fixtureStatusKinds,
+          caseTypes: fixtureCaseTypes,
+          problemMemo: FIXTURE_PROBLEM_MEMO,
+        },
+      }),
     });
     const remote = (id: string, connector: { manifest: unknown; handle(request: Request): Promise<Response> }) =>
       remoteConnector(parseManifest(connector.manifest, id), {
@@ -430,7 +455,7 @@ describe('SupportManagement and POB in one list of errands', () => {
         assert: assertionFor(id, secret),
         fetch: ((input, init) => connector.handle(new Request(input, init))) as FetchLike,
       });
-    return world([remote('sm', sm), remote('pob', pob)], { perSourceMs: 2000, totalMs: 3000 });
+    return world([remote('sm', sm), remote('servicedesk', servicedesk)], { perSourceMs: 2000, totalMs: 3000 });
   }
   /** The session as Clew's token exchange: one token per audience, and a note of which audiences were asked for. */
   function session(username: string, asked: string[] = [], swap: Record<string, string> = {}) {
@@ -447,23 +472,23 @@ describe('SupportManagement and POB in one list of errands', () => {
     const asked: string[] = [];
     const result = await list(both(), mikaelB, {}, session('mikael', asked));
     expect(shown(result)).toEqual([
-      ['IT-48211 · Incident, Dator', 'waiting-on-me', 'IT-supporten'],
+      ['IT-48211 · Dator, Incident', 'waiting-on-me', 'IT-servicedesken'],
       ['IK-26110007 · Behörighet, Beställning', 'waiting-on-me', 'Ärendesystemet'],
-      ['IT-48230 · Incident, Skrivare', 'new', 'IT-supporten'],
+      ['IT-48230 · Skrivare, Incident', 'new', 'IT-servicedesken'],
       ['IK-26110011 · Behörighet, Återställning', 'new', 'Ärendesystemet'],
-      ['IT-48102 · Beställning, Mobiltelefon', 'waiting-on-others', 'IT-supporten'],
+      ['IT-48102 · Mobiltelefon, Beställning', 'waiting-on-others', 'IT-servicedesken'],
       ['IK-26100031 · Behörighet, Beställning', 'waiting-on-others', 'Ärendesystemet'],
       ['IK-26110004 · Utrustning, Felanmälan', 'waiting-on-others', 'Ärendesystemet'],
     ]);
     expect(result.unanswered).toEqual([]);
     // One token per system, each for that system's own audience.
-    expect(asked.sort()).toEqual(['pob', 'supportmanagement']);
+    expect(asked.sort()).toEqual(['servicedesk', 'supportmanagement']);
     // A row opens in the system it came from.
     expect(result.rows[0]!.view).toEqual({
-      capability: 'pob.errand',
-      input: { ref: 'errand:pob:48211' },
+      capability: 'servicedesk.errand',
+      input: { ref: 'errand:servicedesk:48211' },
       title: 'Ärende',
-      source: 'IT-supporten',
+      source: 'IT-servicedesken',
     });
     expect(result.rows[1]!.view?.capability).toBe('sm.errand');
   });
@@ -478,17 +503,17 @@ describe('SupportManagement and POB in one list of errands', () => {
     expect(result.unanswered).toEqual([]);
     expect(result.systems.map(s => [s.id, s.status])).toEqual([
       ['sm', 'ok'],
-      ['pob', 'ok'],
+      ['servicedesk', 'ok'],
     ]);
   });
 
   test('a token for one system is not accepted by the other', async () => {
-    const crossed = session('mikael', [], { pob: 'supportmanagement', supportmanagement: 'pob' });
+    const crossed = session('mikael', [], { servicedesk: 'supportmanagement', supportmanagement: 'servicedesk' });
     await expect(list(both(), mikaelB, {}, crossed)).rejects.toThrow('Inget av ärendesystemen svarar just nu.');
     // With only POB's token wrong, SupportManagement is listed and POB is named.
-    const half = await list(both(), mikaelB, {}, session('mikael', [], { pob: 'supportmanagement' }));
+    const half = await list(both(), mikaelB, {}, session('mikael', [], { servicedesk: 'supportmanagement' }));
     expect([...new Set(half.rows.map(r => r.system))]).toEqual(['Ärendesystemet']);
-    expect(half.unanswered).toEqual(['IT-supporten']);
+    expect(half.unanswered).toEqual(['IT-servicedesken']);
   });
 
   test('when one of them is down the other is listed, and the one that is down is named', async () => {
@@ -502,6 +527,6 @@ describe('SupportManagement and POB in one list of errands', () => {
     const result = await list(both({ pobSource: down }), mikaelB, {}, session('mikael'));
     expect([...new Set(result.rows.map(r => r.system))]).toEqual(['Ärendesystemet']);
     expect(result.rows).toHaveLength(4);
-    expect(result.unanswered).toEqual(['IT-supporten']);
+    expect(result.unanswered).toEqual(['IT-servicedesken']);
   });
 });

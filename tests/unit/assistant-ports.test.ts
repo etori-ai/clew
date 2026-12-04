@@ -384,5 +384,31 @@ describe("the assistant's function ports as the server binds them (AM-13)", () =
     // Worded otherwise while the item is open, the same propose is the same item, and nothing more is written.
     expect(await w.ports.start!(hillevi, 'probe.draft', { what: 'Samma sak' }, context)).toEqual({ threadId });
     expect(w.threads.audit.filter(a => a.action === 'thread.started')).toHaveLength(1);
+
+    // Once the item has been sent and the source has not said how it went, a new request is an item of its own: the
+    // one in doubt is left as it was decided, and asked again, the new one is the same item.
+    const decided = (state: 'pending' | 'unknown' | 'failed') => ({
+      id: 'e-' + state,
+      decisionId: 'd-' + state,
+      operation: 'probe.send',
+      state,
+      reason: null,
+      compensates: null,
+    });
+    await w.threads.transaction(tx => tx.updateThread(threadId, { execution: decided('unknown') }));
+    const next = (await w.ports.start!(hillevi, 'probe.draft', { what: 'Ett nytt fel' }, context)).threadId;
+    expect(next).not.toBe(threadId);
+    expect((await w.threads.readThread('hillevi', threadId))!.execution).toMatchObject({ state: 'unknown' });
+    expect(await w.ports.start!(hillevi, 'probe.draft', { what: 'Samma nya fel' }, context)).toEqual({
+      threadId: next,
+    });
+    // And so on down the line, while each is in doubt.
+    await w.threads.transaction(tx => tx.updateThread(next, { execution: decided('pending') }));
+    const third = (await w.ports.start!(hillevi, 'probe.draft', { what: 'Ett tredje' }, context)).threadId;
+    expect(new Set([threadId, next, third]).size).toBe(3);
+    expect(w.threads.audit.filter(a => a.action === 'thread.started')).toHaveLength(3);
+    // A decision that failed leaves its item open to be decided again, so a request comes back to it.
+    await w.threads.transaction(tx => tx.updateThread(threadId, { execution: decided('failed') }));
+    expect(await w.ports.start!(hillevi, 'probe.draft', { what: 'Igen' }, context)).toEqual({ threadId });
   });
 });

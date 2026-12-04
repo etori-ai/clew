@@ -2,7 +2,7 @@ import { Registry } from '../registry';
 import { invoiceInput } from '../document-fixtures';
 import { describe, expect, test } from 'bun:test';
 import { openGovernance, receipt, type Actor, type Connector } from '../../packages/connectors/src/index';
-import type { ThreadItem } from '../../packages/contracts/src/index';
+import { suggestedAnswers, type ThreadItem } from '../../packages/contracts/src/index';
 import { fixtureConnectors } from '../fixture-connectors';
 
 const hillevi: Actor = {
@@ -618,6 +618,99 @@ describe("a card is one system's: its actions name the pushing connector's capab
     expect(r.draftProblem('finance', rowNaming({ entity: 'person', key: '😀'.repeat(256) }))).toBeUndefined();
     expect(r.draftProblem('finance', rowNaming({ entity: 'person', key: '😀'.repeat(257) }))).toMatch(/1 to 256/);
     expect(r.draftProblem('finance', rowNaming({ entity: 'person' }))).toMatch(/without a key/);
+  });
+  test('what a source suggests is for an ask of that action: one answer or a choice, never both (D162)', () => {
+    const text = { type: 'string', maxLength: 200 };
+    const capability = (name: string, kind: 'read' | 'execute', extra: Record<string, unknown> = {}) => ({
+      name,
+      kind,
+      title: name,
+      description: name,
+      input: { type: 'object', properties: { place: text, computer: text }, additionalProperties: false } as never,
+      output: {} as never,
+      model: false,
+      scope: () => true,
+      run: async () => ({ headline: 'Skickat.', rows: [] }),
+      ...extra,
+    });
+    const r = new Registry();
+    r.register({
+      id: 'desk',
+      kind: 'passthrough',
+      source: 'Servicedesken',
+      areas: [],
+      capabilities: [
+        capability('desk.list', 'read'),
+        capability('desk.createCase', 'execute', {
+          asks: [
+            { kind: 'text', property: 'place', label: 'Var?', required: true },
+            { kind: 'text', property: 'computer', label: 'Datornamn', required: false },
+          ],
+        }),
+      ],
+    } as unknown as Connector);
+    const send = (extra: Record<string, unknown>) => ({
+      actions: [
+        {
+          id: 'send',
+          label: 'Skicka',
+          capability: 'desk.createCase',
+          kind: 'execute' as const,
+          role: 'primary' as const,
+          ...extra,
+        },
+      ],
+    });
+    const two = [
+      { value: 'WB-1', label: 'WB-1 · Bärbar' },
+      { value: 'WB-2', label: 'WB-2 · Stationär' },
+    ];
+    expect(
+      r.draftProblem('desk', send({ suggested: { place: { value: 'Sal 12' }, computer: { options: two } } })),
+    ).toBeUndefined();
+    expect(r.draftProblem('desk', send({ suggested: {} }))).toBeUndefined();
+    // Only for what the person is asked on this action.
+    expect(r.draftProblem('desk', send({ suggested: { colour: { value: 'blå' } } }))).toBe(
+      'action send suggests an answer for colour, which desk.createCase does not ask for here',
+    );
+    // What the action's own input already answers is not asked, so there is nothing to suggest for it.
+    expect(
+      r.draftProblem('desk', send({ input: { place: 'Sal 12' }, suggested: { place: { value: 'Sal 14' } } })),
+    ).toBe('action send suggests an answer for place, which desk.createCase does not ask for here');
+    expect(r.draftProblem('desk', send({ suggested: { place: { value: 'Sal 12', options: two } } }))).toMatch(
+      /either one value or options/,
+    );
+    expect(r.draftProblem('desk', send({ suggested: { place: {} } }))).toMatch(/either one value or options/);
+    expect(
+      r.draftProblem('desk', send({ suggested: { computer: { options: [two[0], { ...two[1], value: 'WB-1' }] } } })),
+    ).toBe('action send suggests the same option for computer twice');
+    // That there are more is said of answers that are suggested, and of nothing else.
+    expect(r.draftProblem('desk', send({ suggested: { computer: { options: two, more: true } } }))).toBeUndefined();
+    expect(r.draftProblem('desk', send({ suggested: { place: { value: 'Sal 12', more: true } } }))).toBe(
+      'action send says there are more answers for place without suggesting any',
+    );
+    // A read asks the person nothing.
+    expect(
+      r.draftProblem('desk', {
+        actions: [
+          {
+            id: 'open',
+            label: 'Visa',
+            capability: 'desk.list',
+            kind: 'read' as const,
+            role: 'secondary' as const,
+            suggested: { place: { value: 'Sal 12' } },
+          },
+        ],
+      }),
+    ).toBe('action open suggests answers, which only a propose or an execute asks for');
+    // What a field opens with is the one answer: a choice fills nothing in, and neither does an empty value.
+    expect(
+      suggestedAnswers({
+        suggested: { place: { value: 'Sal 12' }, computer: { options: two }, other: { value: '  ' } },
+      }),
+    ).toEqual({ place: 'Sal 12' });
+    expect(suggestedAnswers({})).toEqual({});
   });
   test('every fixture connector keeps the rule', async () => {
     const refused: string[] = [];

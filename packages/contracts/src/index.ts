@@ -638,10 +638,11 @@ export const ViewFormat = Type.Union(
     Type.Literal('instant'),
     Type.Literal('number'),
     Type.Literal('status'),
+    Type.Literal('long-text'),
   ],
   {
     description:
-      'How the value is drawn: `phone` and `email` become links that call and write, `link` an http(s) link out, `date` and `instant` are formatted in Swedish, `number` is aligned as one, `status` is a badge with a tone from `tones`. Default `text`.',
+      "How the value is drawn: `phone` and `email` become links that call and write, `link` an http(s) link out, `date` and `instant` are formatted in Swedish, `number` is aligned as one, `status` is a badge with a tone from `tones`, `long-text` is free text of more than a line (a case's description, a reply): on a record's own page it is read in the page's column under its label, with its line breaks, and the record's other fields stand beside it; a line of only `---` there ends one entry of a text that holds several (the messages on a case), and a divider is drawn between them; anywhere else it is drawn as `text`. Default `text`.",
   },
 );
 export type ViewFormat = Static<typeof ViewFormat>;
@@ -2432,6 +2433,14 @@ export const AskSchema = Type.Union(
     object({
       kind: askKind('text', 'one line of text, in a `string` property without `enum` or `format`.'),
       ...askFields,
+      search: Type.Optional(
+        Type.String({
+          pattern: '^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$',
+          maxLength: 80,
+          description:
+            'For `text` (D163): a `read` of this connector that takes `{ query }` and answers an `AskSearchOutput`, the answers it knows that match. Clew calls it as the person while they write; picking one writes its value, and anything else they write is the answer as written.',
+        }),
+      ),
     }),
     object({
       kind: askKind('long-text', 'a paragraph such as a message, in a `string` property without `enum` or `format`.'),
@@ -2463,6 +2472,75 @@ export const AskSchema = Type.Union(
   { description: 'One thing a propose or an execute asks the person for, naming one property of its input.' },
 );
 export type Ask = Static<typeof AskSchema>;
+/** The most answers a source suggests for one ask (D162): a bound on what a source sends. One that has more says so (`more`). */
+export const ASK_OPTIONS_MAX = 25;
+const AskOptionSchema = object({
+  value: Type.String({ minLength: 1, maxLength: 400, description: 'The answer, as the ask takes it.' }),
+  label: Type.String({ minLength: 1, maxLength: 120, description: 'Swedish. What the person is asked with.' }),
+});
+/** The longest text a person searches a source's answers with (D163). */
+export const ASK_QUERY_MAX = 200;
+/** What a `text` ask's `search` read answers (D163): the answers that match the query, the best first. */
+export const AskSearchOutputSchema = object(
+  {
+    options: Type.Array(AskOptionSchema, {
+      maxItems: ASK_OPTIONS_MAX,
+      description: 'The answers that match, the best first, each value once; empty when none does.',
+    }),
+    more: Type.Optional(
+      Type.Literal(true, {
+        description: 'More answers match than `options` holds: the person writes more to see them.',
+      }),
+    ),
+  },
+  "What a text ask's `search` read answers for `{ query }`, what the person has written so far. It writes nothing.",
+);
+export type AskSearchOutput = Static<typeof AskSearchOutputSchema>;
+/** `POST /api/asks/search`: the answers the source of a text ask knows for what the person has written (D163). */
+export const AskSearchInput = object({
+  capability: Type.String({ minLength: 1, maxLength: 120 }),
+  property: Type.String({ minLength: 1, maxLength: 80 }),
+  query: Type.String({ minLength: 1, maxLength: ASK_QUERY_MAX }),
+});
+export type AskSearchInput = Static<typeof AskSearchInput>;
+/**
+ * What a source suggests for one ask of an action on a work item (D162): the answer it would give, or the answers it
+ * knows the person may mean. The source knows them from its own records of the person (the one computer registered to
+ * them, the two units they are employed on), so the person is not asked for what the system holds.
+ */
+export const AskSuggestionSchema = object(
+  {
+    value: Type.Optional(
+      Type.String({
+        minLength: 1,
+        maxLength: 400,
+        description: 'The one answer the source would give, as the ask takes it. Never with `options`.',
+      }),
+    ),
+    options: Type.Optional(
+      Type.Array(AskOptionSchema, {
+        minItems: 2,
+        maxItems: ASK_OPTIONS_MAX,
+        description: 'The answers the person may mean, each value once. Never with `value`.',
+      }),
+    ),
+    more: Type.Optional(
+      Type.Literal(true, {
+        description: 'The source knows more answers than `options` holds. Only with `options`.',
+      }),
+    ),
+  },
+  'What the source suggests for one ask: the one answer (`value`) or the answers to choose between (`options`).',
+);
+export type AskSuggestion = Static<typeof AskSuggestionSchema>;
+/** The answers a source suggests for an action's asks (D162), one value a property: what an ask is filled in with before the person or the assistant has said anything. */
+export function suggestedAnswers(action: { suggested?: Record<string, AskSuggestion> }): Record<string, string> {
+  const answers: Record<string, string> = {};
+  for (const [property, suggestion] of Object.entries(action.suggested ?? {}))
+    if (typeof suggestion?.value === 'string' && suggestion.value.trim() && !suggestion.options)
+      answers[property] = suggestion.value;
+  return answers;
+}
 /**
  * The values a person gave for an action's asks (D112 item 10), by input property: an instant for a meeting, a day for a
  * date, an `enum` value for a choice, the text for the rest. Only the asked properties; Clew refuses anything else.
@@ -3928,6 +4006,14 @@ export type ClewAction = Static<typeof ClewActionSchema>;
  * values for what it asks, checked against the asks when drafted and again when the person sends. It is kept in the
  * conversation only, and the person opens it in the action's own dialog; nothing is executed from it.
  */
+/**
+ * The properties of an `action` draft's `values` that nobody said (D162): the item's source suggested them. They are
+ * shown and sent as any value; a later draft reads the source's suggestion again instead of keeping them as said, so
+ * an answer the source no longer gives does not stand on.
+ */
+const DraftFromSourceSchema = Type.Array(Type.String({ pattern: ASK_PROPERTY, maxLength: 80 }), {
+  maxItems: ASKS_MAX,
+});
 export const DraftSchema = object({
   kind: Type.Union([Type.Literal('select'), Type.Literal('replan'), Type.Literal('action')]),
   threadId: id,
@@ -3935,6 +4021,7 @@ export const DraftSchema = object({
   week: Type.Optional(Type.String()),
   actionId: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
   values: Type.Optional(AskValuesSchema),
+  fromSource: Type.Optional(DraftFromSourceSchema),
 });
 export type Draft = Static<typeof DraftSchema>;
 /**
@@ -4232,6 +4319,19 @@ export const ThreadActionSchema = object({
   ),
   /** Fixed input merged with the selected item refs at execution time. */
   input: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+  /**
+   * What the source suggests for the action's asks (D162), by the asked input property: the one answer it would give
+   * (`value`), or the answers it knows the person may mean (`options`). Never both. Only on a propose or an execute,
+   * and only for a property the action asks for.
+   */
+  suggested: Type.Optional(
+    Type.Record(Type.String({ pattern: ASK_PROPERTY, maxLength: 80 }), AskSuggestionSchema, {
+      maxProperties: ASKS_MAX,
+      additionalProperties: false,
+      description:
+        "For a `propose` or `execute` with asks (D162): what the source already knows about the person's answers, by the asked input property. `value` is the one answer: Clew fills the ask in with it wherever the person meets the action, under whatever the person or the assistant has said, and the person can change it. `options` are the answers the source knows the person may mean, when there is more than one: nothing is filled in, and the assistant is told to ask which. A suggestion for a property the action does not ask for refuses the draft; one that does not fit its ask is left out.",
+    }),
+  ),
   /** Whether the action takes the selected items as `refs`. */
   usesItems: Type.Optional(Type.Boolean()),
   confirm: Type.Optional(
@@ -5881,6 +5981,7 @@ export const ConversationResponseSchema = object({
       week: Type.Optional(Type.String()),
       actionId: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
       values: Type.Optional(AskValuesSchema),
+      fromSource: Type.Optional(DraftFromSourceSchema),
       thread: ThreadSchema,
     }),
   ),

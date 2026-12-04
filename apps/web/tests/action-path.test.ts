@@ -10,6 +10,7 @@ import {
   filledIn,
   firstStep,
   instantText,
+  matchingItems,
   meetingEnd,
   meetingParts,
   meetingStart,
@@ -18,6 +19,7 @@ import {
   sentValues,
   slotText,
   stepsOf,
+  suggestedItems,
   valueText,
 } from '../src/action-path';
 
@@ -178,4 +180,24 @@ describe('the words the dialog says', () => {
     expect(blockedText(1)).toBe('En uppgift ovan behöver rättas först.');
     expect(blockedText(2)).toBe('2 uppgifter ovan behöver rättas först.');
   });
+});
+
+test('a source’s answers are listed by value with what their label adds, and found by any of its words (D162)', () => {
+  const items = suggestedItems([
+    { value: 'WB18268', label: 'WB18268 · DELL Precision 7680' },
+    { value: 'WB16731', label: 'WB16731 · Latitude 5440' },
+    { value: 'Sal 12', label: 'Sal 12' },
+    { value: 'x', label: 'Något annat' },
+  ]);
+  expect(items).toEqual([
+    { id: 'WB18268', label: 'WB18268', auxiliaryData: { detail: 'DELL Precision 7680' } },
+    { id: 'WB16731', label: 'WB16731', auxiliaryData: { detail: 'Latitude 5440' } },
+    { id: 'Sal 12', label: 'Sal 12' },
+    { id: 'x', label: 'x', auxiliaryData: { detail: 'Något annat' } },
+  ]);
+  const found = (query: string) => matchingItems(items, query).map(item => item.id);
+  expect(found('precision')).toEqual(['WB18268']);
+  expect(found('5440 wb')).toEqual(['WB16731']);
+  expect(found('')).toHaveLength(4);
+  expect(found('WB99999')).toEqual([]);
 });

@@ -403,6 +403,10 @@ export class MockApi {
   effectDelay = 0;
   freeTimes: Array<{ start: string; end: string }> | null = meetingSlots();
   timesReads: string[] = [];
+  /** What a text ask's search was asked (D163), and the answers it has; null for a source that does not answer. */
+  askSearches: Array<{ capability: string; property: string; query: string }> = [];
+  askAnswers: Array<{ value: string; label: string }> | null = [];
+  askMore = false;
   sessionDelay = 0;
   signedIn = true;
   /** The session's authorization version (`policyVersion`): a spec moves it as a change of the person's access does. */
@@ -1443,6 +1447,18 @@ export class MockApi {
         durationMinutes: 45,
         slots: this.freeTimes ?? [],
         ...(date && this.freeTimes ? { day: ownDay(date) } : {}),
+      });
+    }
+    // A text ask's search at its source (D163), as `POST /api/asks/search` answers it.
+    if (path === '/asks/search' && post) {
+      const asked = request.postDataJSON() as { capability: string; property: string; query: string };
+      this.askSearches.push(asked);
+      if (!this.askAnswers)
+        return route.fulfill({ status: 400, json: { error: 'Personalsystemet svarade inte på sökningen.' } });
+      const words = asked.query.toLowerCase();
+      return json({
+        options: this.askAnswers.filter(a => a.label.toLowerCase().includes(words)),
+        ...(this.askMore ? { more: true } : {}),
       });
     }
     if (path === '/attention') return json(attention);

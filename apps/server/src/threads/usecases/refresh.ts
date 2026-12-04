@@ -8,25 +8,10 @@ import {
   type RefreshRequest,
   type RefreshTx,
 } from '../refresh-model';
+import { inOneOrder as canonical } from '../domain';
 import { keyedDrafts } from './keys';
 
 const assignment = (p: AuthenticatedContext) => p.unitId + ':' + p.role;
-/**
- * A value in one order whatever wrote it: object keys sorted and absent properties left out. The stored card comes back
- * from a JSON column, which keeps neither the connector's key order nor an `undefined`, so comparing it with a fresh
- * draft as written would call every unchanged card changed and rewrite it on every scan.
- */
-const canonical = (value: unknown): unknown =>
-  Array.isArray(value)
-    ? value.map(canonical)
-    : value && typeof value === 'object'
-      ? Object.fromEntries(
-          Object.entries(value)
-            .filter(([, v]) => v !== undefined)
-            .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-            .map(([k, v]) => [k, canonical(v)]),
-        )
-      : value;
 /**
  * Whether a decided card left rows behind that the source still lists (D70 item 2): the receipt is over the card's rows,
  * the source lists a row the decision did not touch, and no row the receipt settled as done or unknown is still listed.

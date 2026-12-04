@@ -132,6 +132,10 @@ export const hiddenFields = new Set([
   'canCancel',
   'undoCapability',
   'undoMinutes',
+  // The answers a text ask is searched for (D163) are drawn by the action dialog's field, never listed as fields.
+  'options',
+  'value',
+  'more',
   'undoInput',
   // A preview's document (D70) is drawn by the review flow, never listed as fields.
   'mediaType',

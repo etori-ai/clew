@@ -17,12 +17,21 @@ export declare function createConnector(options?: {
   /** The source port (desk.mjs); the fixture over `state` by default. */
   desk?: object;
   /** Turns on the check of the person's own token (D151 item 3): the identity provider it must come from. */
-  identity?: { issuer?: string; jwksUrl?: string; jwks?: object | (() => Promise<object>); insecureHosts?: string[] };
+  identity?: {
+    issuer?: string;
+    jwksUrl?: string;
+    jwks?: object | (() => Promise<object>);
+    insecureHosts?: string[];
+    fetch?: typeof fetch;
+  };
   /** The audience the person's token must be bound to; `servicedesk` when left out. */
   audience?: string;
   /** The claim that carries the directory account; `preferred_username` when left out. */
   accountClaim?: string;
-  /** One line per capability call: the capability, how many keys, the outcome and the time. Never who. */
+  /**
+   * One line per capability call: the capability, how many keys, the outcome and the time. With `identity`, also the
+   * account the identity provider vouched for and, for one case, its id: the desk's own log shows only one account.
+   */
   log?: (line: Record<string, unknown>) => void;
   /** How long a page about several units waits for their cost centres before it says which are still read. */
   budgetMs?: number;

@@ -227,10 +227,8 @@ try {
   await audienceClient('eneo');
   // The SupportManagement connector acts as the person too (D89); its fixture reads this audience.
   await audienceClient('supportmanagement');
-  // The POB connector checks the person's token for this audience itself, against this realm's keys: POB cannot take a
-  // person's token, so the connector is where it is validated (connectors/pob/README.md).
-  await audienceClient('pob');
-  // The service desk checks the person's token itself when its source takes one credential (D151 item 3).
+  // The service desk checks the person's token for this audience itself, against this realm's keys, when its source
+  // takes one credential and no person's token (D151 item 3, connectors/servicedesk/README.md).
   await audienceClient('servicedesk');
   // Nextcloud's Approval app (D101) is called as the person too: the development Nextcloud's user_oidc provider has this
   // client id, accepts a bearer token whose `aud` holds it, and maps `preferred_username` to the existing account

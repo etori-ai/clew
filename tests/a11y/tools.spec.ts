@@ -45,8 +45,8 @@ test.describe('a tool as a page', () => {
     const title = page.locator('h1:not([aria-level]), [aria-level="1"]');
     await expect(title).toHaveText('Telefonbok');
     await expect(page).toHaveTitle(`Telefonbok · ${SITE}`);
-    // The title's line: the name and the system's badge (board Tool). Under it the filter bar: the search field, the
-    // view's own choice and the count of the rows at its end.
+    // Laid out as Samtal is: the name with the system's badge beside it, the search field and the choice at the end of
+    // the title's line, and the count of the rows under the title.
     const main = page.getByRole('main');
     await expect(main.getByText('Telefonboken', { exact: true }).first()).toBeVisible();
     const field = page.getByRole('searchbox', { name: 'Sök i telefonboken' });
@@ -55,8 +55,8 @@ test.describe('a tool as a page', () => {
     const count = main.getByText('14 kontakter', { exact: true });
     await expect(count).toBeVisible();
     const [t, f, c] = await Promise.all([title.boundingBox(), field.boundingBox(), count.boundingBox()]);
-    expect(f!.y).toBeGreaterThanOrEqual(t!.y + t!.height);
-    expect(c!.x).toBeGreaterThan(f!.x + f!.width);
+    expect(f!.x).toBeGreaterThan(t!.x + t!.width);
+    expect(c!.y).toBeGreaterThanOrEqual(t!.y + t!.height);
     // No "Samtal" column: a row goes into a conversation only beside a conversation's own box (D112 item 7).
     await expect(page.getByRole('columnheader')).toHaveText(['Namn', 'Titel', 'Enhet', 'Telefon', 'Mobil', 'E-post']);
     await expect(page.getByRole('row')).toHaveCount(15);
