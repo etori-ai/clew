@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import {
   SITE,
+  announcements,
   desktop,
   expect,
   expectNoAxeViolations,
@@ -28,23 +29,29 @@ import {
   NEW_MANAGER_VIEW,
   ORDER,
   REPORT,
+  SIX_VIEWS,
   managersEntrance,
+  sixViewsEntrance,
 } from './entrances';
 
 /**
  * An audience entrance as its reader meets it (D165 items 2, 5 and 8; canvas boards 10, 11 and 13, and 18 and 19 for
  * the managers' entrance, whose assumed content the mock holds): `/entrances/<slug>`, a board as Start is. The name and
- * its line, the sections of the view that opens first for the reader under their headings, and an item per card: a key
- * figure read after the page's first answer, one request per figure, a view that opens on its page with the entrance as
- * its way back, a link out, an action that opens the action dialog, and another system's assistant whose card comes when
- * the assistants answer. The entrance has no choice of its own: "Visa som" is the person menu's, for a person with two
- * assignments or more, and steers which view opens (D167 item 6); an address from before that named a view opens the
- * page all the same. An address the reader may not read is the page's own "finns inte". Axe, keyboard and reflow at
- * 320 px.
+ * its line, "Vy" with the view shown chosen and a chosen view in the address, the view's sections under their headings,
+ * and an item per card: a key figure read after the page's first answer, one request per figure, a view that opens on
+ * its page with the entrance at the same view as its way back, a link out, an action that opens the action dialog, and
+ * another system's assistant whose card comes when the assistants answer. "Visa som" is the person menu's, for a person
+ * with two assignments or more, and decides which view opens first; "Vy" is the entrance's own choice of every view the
+ * reader has, and a view named in the address wins (D167 item 6, the product owner 2026-12-04). An address the reader
+ * may not read is the page's own "finns inte". Axe, keyboard and reflow at 320 px.
  */
 const main = (page: Page) => page.getByRole('main');
-/** A choice of views of the entrance's own, which it no longer has (D167 item 6): by radios or by a list. */
-const ownChoice = (page: Page) =>
+/** "Vy", the entrance's own choice of its views, as segments. */
+const views = (page: Page) => main(page).getByRole('radiogroup', { name: 'Vy', exact: true });
+/** "Vy" as segments or as a selector, whichever the page draws. */
+const anyViews = (page: Page) => views(page).or(main(page).getByRole('combobox', { name: 'Vy', exact: true }));
+/** A control on the page named "Visa som", which is the person menu's name alone (D167 item 6). */
+const visaSomOnPage = (page: Page) =>
   main(page)
     .getByRole('radiogroup', { name: 'Visa som' })
     .or(main(page).getByRole('combobox', { name: 'Visa som' }));
@@ -112,8 +119,18 @@ test.describe('an audience entrance', () => {
     await expect(
       main(page).getByText('Läget på din enhet, verktyg och vägledning i ditt uppdrag som chef.'),
     ).toBeVisible();
-    // The entrance has no choice of views of its own (D167 item 6): the view that opens first for the reader is shown.
-    await expect(ownChoice(page)).toHaveCount(0);
+    // "Vy" on the title's line, with the view that opens first for the reader chosen; nothing on the page is named
+    // "Visa som", which is the person menu's (D167 item 6).
+    await expect(views(page).getByRole('radio')).toHaveCount(2);
+    await expect(views(page).getByRole('radio', { name: 'Chef', exact: true })).toBeChecked();
+    await expect(views(page).getByRole('radio', { name: 'Ny som chef' })).not.toBeChecked();
+    await expect(visaSomOnPage(page)).toHaveCount(0);
+    const [titleBox, control] = [
+      (await page.getByRole('heading', { level: 1, name: 'Chef', exact: true }).boundingBox())!,
+      (await views(page).boundingBox())!,
+    ];
+    expect(control.x).toBeGreaterThan(titleBox.x + titleBox.width);
+    await expect(page).toHaveURL(MANAGERS_PATH);
     // The sections in order, each a heading with the editor's line. The section that holds only an assistant the
     // reader may not ask, and the figure whose system answers none, are not drawn: nothing stands in their place.
     await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Vägledning']);
@@ -162,19 +179,21 @@ test.describe('an audience entrance', () => {
     await expectNoAxeViolations(page);
   });
 
-  test('keyboard: Fråga om sidan on the title’s line, then the figures and the cards in their order', async ({
+  test('keyboard: one stop for "Vy", then Fråga om sidan, then the figures and the cards in their order; an arrow chooses the other view, which is said, kept in the address and on a reload, with the focus kept on "Vy"', async ({
     page,
     api,
   }) => {
     given(api);
     await open(page, MANAGERS_PATH);
-    await tabTo(page, page.getByRole('button', { name: 'Fråga om sidan', exact: true }));
+    const chosen = views(page).getByRole('radio', { name: 'Chef', exact: true });
+    await tabTo(page, chosen);
     const stops: string[] = [];
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 8; i++) {
       await page.keyboard.press('Tab');
       stops.push((await focused(page)).text);
     }
     expect(stops).toEqual([
+      'Fråga om sidan',
       'Sjukfrånvaro 6,2 %, Bevaka',
       'Öppna tillbud 2',
       'Telefonbok',
@@ -183,6 +202,28 @@ test.describe('an audience entrance', () => {
       REPORT.title,
       'Ny som chef (öppnas i ny flik)',
     ]);
+    // Back to "Vy"; the arrow chooses the next view in place, and the focus stays on the control.
+    await chosen.focus();
+    await page.keyboard.press('ArrowRight');
+    const next = views(page).getByRole('radio', { name: 'Ny som chef' });
+    await expect(next).toBeChecked();
+    await expect(next).toBeFocused();
+    await expect(page).toHaveURL(`${MANAGERS_PATH}?view=${NEW_MANAGER_VIEW}`);
+    await expect(sectionHeadings(page)).toHaveText(['Din första tid']);
+    await expect.poll(() => announcements(page)).toContainEqual(expect.stringContaining('Visar vyn Ny som chef.'));
+    await expectNoAxeViolations(page);
+    // The choice replaced the address, so a reload shows the same view.
+    await page.reload();
+    await expect(views(page).getByRole('radio', { name: 'Ny som chef' })).toBeChecked();
+    await expect(sectionHeadings(page)).toHaveText(['Din första tid']);
+    // Back to the view that opens first: the address names none again, and the view is said once.
+    await views(page).getByRole('radio', { name: 'Ny som chef' }).focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(views(page).getByRole('radio', { name: 'Chef', exact: true })).toBeFocused();
+    await expect(page).toHaveURL(MANAGERS_PATH);
+    await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Vägledning']);
+    await expect.poll(() => announcements(page)).toContainEqual(expect.stringContaining('Visar vyn Chef.'));
+    expect((await announcements(page)).filter(a => a.includes('Visar vyn Chef.'))).toHaveLength(1);
   });
 
   test('the way back from a view’s page leads to the entrance, named by it, at the view the choice under "Visa som" shows, with the focus on the card', async ({
@@ -210,6 +251,33 @@ test.describe('an audience entrance', () => {
     await page.keyboard.press('Enter');
     await expect(page.getByRole('heading', { level: 1, name: 'Telefonbok' })).toBeVisible();
     await page.goBack();
+    await expect(sectionHeadings(page)).toHaveText(['Din första tid']);
+    await expect(card(page, 'link', 'Telefonbok')).toBeFocused();
+  });
+
+  test('the way back from a view’s page leads to the view chosen under "Vy", named in the address, with the focus on the card', async ({
+    page,
+    api,
+  }) => {
+    given(api);
+    await open(page, MANAGERS_PATH);
+    await views(page).getByRole('radio', { name: 'Ny som chef' }).click();
+    const at = `${MANAGERS_PATH}?view=${NEW_MANAGER_VIEW}`;
+    await expect(page).toHaveURL(at);
+    await expect(sectionHeadings(page)).toHaveText(['Din första tid']);
+    const telefonbok = card(page, 'link', 'Telefonbok');
+    await expect(telefonbok).toHaveAttribute(
+      'href',
+      `/tools/phonebook.directory?title=Telefonbok&from=${encodeURIComponent(at)}`,
+    );
+    await telefonbok.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { level: 1, name: 'Telefonbok' })).toBeVisible();
+    const back = main(page).getByRole('link', { name: 'Chef', exact: true });
+    await expect(back).toHaveAttribute('href', at);
+    await back.click();
+    await expect(page).toHaveURL(at);
+    await expect(views(page).getByRole('radio', { name: 'Ny som chef' })).toBeChecked();
     await expect(sectionHeadings(page)).toHaveText(['Din första tid']);
     await expect(card(page, 'link', 'Telefonbok')).toBeFocused();
   });
@@ -251,8 +319,9 @@ test.describe('an audience entrance', () => {
     const release = entrances.holdAssistants();
     // Not `open`: the held answer keeps the network busy.
     await page.goto(MANAGERS_PATH);
-    // The title and its line are the first answer's: drawn at once, with the door on the title's line.
+    // The title, its line and "Vy" are the first answer's: drawn at once, with the door on the title's line.
     await expect(page.getByRole('heading', { level: 1, name: 'Chef', exact: true })).toBeVisible();
+    await expect(views(page).getByRole('radio', { name: 'Chef', exact: true })).toBeChecked();
     const door = page.getByRole('button', { name: 'Fråga om sidan', exact: true });
     await expect(door).toBeVisible();
     // No section yet, and no card: the sections' place is the app's loading shape, said once.
@@ -450,19 +519,25 @@ test.describe('an audience entrance', () => {
     await expectNoAxeViolations(page);
   });
 
-  test('an address from before that named a view still opens the entrance: the name is dropped from it, and the view is the one that opens first for the reader', async ({
+  test('an address that names a view the reader has opens at it; one that names none of theirs opens at the view that opens first, the name dropped in place', async ({
     page,
     api,
   }) => {
     given(api);
-    for (const named of [NEW_MANAGER_VIEW, 'borttagen']) {
-      await open(page, `${MANAGERS_PATH}?view=${named}`);
-      await expect(page.getByRole('heading', { level: 1, name: 'Chef', exact: true })).toBeVisible();
-      await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Vägledning']);
-      await expect(page).toHaveURL(MANAGERS_PATH);
-      await expect(ownChoice(page)).toHaveCount(0);
-    }
+    await open(page, `${MANAGERS_PATH}?view=${NEW_MANAGER_VIEW}`);
+    await expect(views(page).getByRole('radio', { name: 'Ny som chef' })).toBeChecked();
+    await expect(sectionHeadings(page)).toHaveText(['Din första tid']);
+    await expect(page).toHaveURL(`${MANAGERS_PATH}?view=${NEW_MANAGER_VIEW}`);
+    // A view that is gone: the page opens as it would without it, and the address no longer names it. The name is
+    // replaced, not pushed: one step back leaves the entrance.
+    await open(page, '/');
+    await open(page, `${MANAGERS_PATH}?view=borttagen`);
+    await expect(page).toHaveURL(MANAGERS_PATH);
+    await expect(views(page).getByRole('radio', { name: 'Chef', exact: true })).toBeChecked();
+    await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Vägledning']);
     await expectNoAxeViolations(page);
+    await page.goBack();
+    await expect(page).toHaveURL('/');
   });
 
   test('a card with an owner and a state says both under its rule, in its name too; a coming card is no link, skipped by Tab, and says "Kommer snart" (D167 item 7)', async ({
@@ -549,7 +624,26 @@ test.describe('an audience entrance', () => {
       ),
     ).toBeVisible();
     await expect(main(page).getByRole('link', { name: 'Till startsidan' })).toHaveAttribute('href', '/');
-    await expect(ownChoice(page)).toHaveCount(0);
+    await expect(anyViews(page)).toHaveCount(0);
+    await expectNoAxeViolations(page);
+  });
+
+  test('a reader whose entrance has one view has no "Vy": the title’s line holds the door alone', async ({
+    page,
+    api,
+  }) => {
+    const entrances = given(api);
+    const one = managersEntrance();
+    entrances.readings.chef = { ...one, views: [one.views[0]!] };
+    await open(page, MANAGERS_PATH);
+    await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Vägledning']);
+    await expect(anyViews(page)).toHaveCount(0);
+    await expect(main(page).getByText('Vy', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Fråga om sidan', exact: true })).toBeVisible();
+    // An address that names a view the entrance does not have opens it all the same, the name dropped.
+    await open(page, `${MANAGERS_PATH}?view=${NEW_MANAGER_VIEW}`);
+    await expect(page).toHaveURL(MANAGERS_PATH);
+    await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Vägledning']);
     await expectNoAxeViolations(page);
   });
 
@@ -762,9 +856,10 @@ test.describe('an action on an entrance whose list is read when it is pressed', 
 
 /**
  * "Visa som" in the person menu (D167 item 6): for a person with two assignments or more, one choice of them in the
- * settings the person on the band opens. It steers which view of an entrance opens, from the server's answer for each of
- * the session's own assignments, and never what a list holds (D135): Start and Att göra hold what they held. A choice is
- * kept in the browser, drawn at once with no reload, and said by the radio's checked state alone.
+ * settings the person on the band opens. It steers which view of an entrance opens first, from the server's answer for
+ * each of the session's own assignments, and never what a list holds (D135): Start and Att göra hold what they held. A
+ * choice is kept in the browser, drawn at once with no reload, and said by the radio's checked state alone. A view named
+ * in the address, as a choice under the entrance's own "Vy" names it, wins over it (the product owner, 2026-12-04).
  */
 test.describe('"Visa som" in the person menu steers which view of an entrance opens', () => {
   test.use({ viewport: desktop });
@@ -844,6 +939,59 @@ test.describe('"Visa som" in the person menu steers which view of an entrance op
     await open(page, MANAGERS_PATH);
     await expect(sectionHeadings(page)).toHaveText(['Din första tid']);
     await expect(viewAs(await openSettings(page)).getByRole('radio', { name: HAGA.unitLabel })).toBeChecked();
+  });
+
+  test('"Visa som" decides which view opens first while the address names none, and "Vy" says it; a view chosen under "Vy" stands in the address and wins over a later choice under "Visa som"', async ({
+    page,
+    api,
+  }) => {
+    twoAssignments(api);
+    await open(page, MANAGERS_PATH);
+    await expect(views(page).getByRole('radio', { name: 'Chef', exact: true })).toBeChecked();
+    // No view in the address: "Visa som" moves what opens first, and "Vy" follows with the address untouched.
+    await chooseViewAs(page, HAGA.unitLabel);
+    await expect(sectionHeadings(page)).toHaveText(['Din första tid']);
+    await expect(views(page).getByRole('radio', { name: 'Ny som chef' })).toBeChecked();
+    await expect(page).toHaveURL(MANAGERS_PATH);
+    // "Chef" is not what opens first for Hagaskolan, so choosing it under "Vy" names it in the address.
+    await views(page).getByRole('radio', { name: 'Chef', exact: true }).click();
+    await expect(page).toHaveURL(`${MANAGERS_PATH}?view=chef`);
+    await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Vägledning']);
+    // The address wins: another choice under "Visa som" leaves the view and the address as they are.
+    await chooseViewAs(page, user.unitLabel);
+    await chooseViewAs(page, HAGA.unitLabel);
+    await expect(views(page).getByRole('radio', { name: 'Chef', exact: true })).toBeChecked();
+    await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Vägledning']);
+    await expect(page).toHaveURL(`${MANAGERS_PATH}?view=chef`);
+    // Choosing the view that opens first for Hagaskolan clears the address, and "Visa som" decides again.
+    await views(page).getByRole('radio', { name: 'Ny som chef' }).click();
+    await expect(page).toHaveURL(MANAGERS_PATH);
+    await chooseViewAs(page, user.unitLabel);
+    await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Vägledning']);
+    await expect(views(page).getByRole('radio', { name: 'Chef', exact: true })).toBeChecked();
+    await expectNoAxeViolations(page);
+  });
+
+  test('a view that none of the person’s assignments opens first is reached under "Vy"', async ({ page, api }) => {
+    const entrances = twoAssignments(api);
+    // Both assignments open "Chef" first: "Ny som chef" is no assignment's, and "Visa som" never shows it.
+    entrances.readings.chef = {
+      ...entrances.readings.chef!,
+      opensFirstAs: [
+        { unitId: user.unitId, view: 'chef' },
+        { unitId: HAGA.unitId, view: 'chef' },
+      ],
+    };
+    await open(page, MANAGERS_PATH);
+    await chooseViewAs(page, HAGA.unitLabel);
+    await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Vägledning']);
+    await views(page).getByRole('radio', { name: 'Chef', exact: true }).focus();
+    await page.keyboard.press('ArrowRight');
+    const other = views(page).getByRole('radio', { name: 'Ny som chef' });
+    await expect(other).toBeChecked();
+    await expect(other).toBeFocused();
+    await expect(sectionHeadings(page)).toHaveText(['Din första tid']);
+    await expect(page).toHaveURL(`${MANAGERS_PATH}?view=${NEW_MANAGER_VIEW}`);
   });
 
   for (const colorScheme of ['light', 'dark'] as const)
@@ -940,15 +1088,73 @@ test.describe('a service card with a long line (D167 item 7)', () => {
   });
 });
 
+/**
+ * "Vy" with six views (the contract allows six of 40 letters): segments while every name fits whole, else a selector of
+ * the same name, so no view's name is ever cut (1.4.10). The review of 2026-12-02 found the segments cut to "C… N… R…"
+ * on a phone.
+ */
+test.describe('an entrance with six views', () => {
+  const six = (api: MockApi) => {
+    const entrances = given(api);
+    entrances.readings.chefer = sixViewsEntrance();
+    return entrances;
+  };
+  const path = '/entrances/chefer';
+
+  test('at 1440 px "Vy" is segments on the title’s line, every name whole', async ({ page, api }) => {
+    six(api);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page, path);
+    await expect(views(page).getByRole('radio')).toHaveText(SIX_VIEWS);
+    await expect(main(page).getByRole('combobox', { name: 'Vy' })).toHaveCount(0);
+    expect(await reflowProblems(page)).toEqual([]);
+    await expectNoAxeViolations(page);
+  });
+
+  for (const size of [
+    { width: 390, height: 844 },
+    { width: narrow.width, height: narrow.height },
+  ])
+    test(`at ${size.width} px "Vy" is a selector under the title, every name whole, and a choice is said and kept in the address`, async ({
+      page,
+      api,
+    }) => {
+      six(api);
+      await page.setViewportSize(size);
+      await open(page, path);
+      await expect(views(page)).toHaveCount(0);
+      const selector = main(page).getByRole('combobox', { name: 'Vy', exact: true });
+      await expect(selector).toBeVisible();
+      await expect(selector).toContainText('Chef');
+      await expect(main(page).getByText('Vy', { exact: true })).toBeVisible();
+      const title = (await page.getByRole('heading', { level: 1, name: 'Chefer' }).boundingBox())!;
+      expect((await selector.boundingBox())!.y).toBeGreaterThan(title.y + title.height);
+      expect(await reflowProblems(page)).toEqual([]);
+      await expectNoAxeViolations(page);
+      await selector.click();
+      await page.getByRole('option', { name: 'Enhetschef i äldreomsorgen' }).click();
+      await expect(page).toHaveURL(`${path}?view=v4`);
+      await expect(sectionHeadings(page)).toHaveText(['Stöd för enhetschef i äldreomsorgen']);
+      await expect
+        .poll(() => announcements(page))
+        .toContainEqual(expect.stringContaining('Visar vyn Enhetschef i äldreomsorgen.'));
+      await expect(selector).toContainText('Enhetschef i äldreomsorgen');
+      await expect(selector).toBeFocused();
+      expect(await reflowProblems(page)).toEqual([]);
+    });
+});
+
 test.describe('an audience entrance on a narrow screen', () => {
-  test('on a phone the cards are one column under the title, with no choice of views on the page', async ({
+  test('on a phone "Vy" stands under the title at the column’s width, and the cards are one column', async ({
     page,
     api,
   }) => {
     given(api);
     await page.setViewportSize(phone);
     await open(page, MANAGERS_PATH);
-    await expect(ownChoice(page)).toHaveCount(0);
+    const title = (await page.getByRole('heading', { level: 1, name: 'Chef', exact: true }).boundingBox())!;
+    const control = (await views(page).boundingBox())!;
+    expect(control.y).toBeGreaterThan(title.y + title.height);
     const [a, b] = [
       (await main(page).getByRole('heading', { level: 3, name: 'Telefonbok', exact: true }).boundingBox())!,
       (await main(page).getByRole('heading', { level: 3, name: ORDER.title, exact: true }).boundingBox())!,
@@ -981,6 +1187,8 @@ test.describe('an audience entrance on a narrow screen', () => {
     await page.setViewportSize(narrow);
     await open(page, MANAGERS_PATH);
     await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Vägledning']);
+    // "Vy" under the title, both names whole in segments that share the column.
+    await expect(views(page).getByRole('radio')).toHaveText(['Chef', 'Ny som chef']);
     expect(await reflowProblems(page)).toEqual([]);
     const cardHeadings = ['Telefonbok', ORDER.title, 'Medarbetarsamtal och lönesamtal för hela förvaltningen'];
     const boxes = await Promise.all(
@@ -1006,6 +1214,11 @@ test.describe('an audience entrance on a narrow screen', () => {
     await expect(viewAs(settings).getByRole('radio', { name: HAGA.unitLabel })).toBeChecked();
     await page.keyboard.press('Escape');
     await expect(sectionHeadings(page)).toHaveText(['Din första tid']);
+    expect(await reflowProblems(page)).toEqual([]);
+    // And "Vy" at 320 px: a choice there draws the other view with nothing cut.
+    await views(page).getByRole('radio', { name: 'Chef', exact: true }).click();
+    await expect(views(page).getByRole('radio', { name: 'Chef', exact: true })).toBeChecked();
+    await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Vägledning']);
     expect(await reflowProblems(page)).toEqual([]);
   });
 });

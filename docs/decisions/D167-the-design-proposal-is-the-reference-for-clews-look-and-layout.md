@@ -40,8 +40,8 @@ said.
    ([D138](D138-the-corners-fraga-ai-opens-the-assistants-pane-a-card-in-the-shells-column.md)).
 6. **"Visa som".** One choice in the person menu, of an assignment the person has. It steers what Start and an
    entrance lift forward and never what a list holds:
-   [D135](D135-a-person-with-several-assignments-sees-the-work-of-all-of-them.md) stands, and the choice an entrance
-   has of its own moves there.
+   [D135](D135-a-person-with-several-assignments-sees-the-work-of-all-of-them.md) stands. An entrance keeps its own
+   choice of its views, named "Vy", and "Visa som" decides which of them opens first (product owner, 2026-12-04).
 7. **One service card.** An entrance's cards, the tools' and "Mina verktyg" draw the same card: the whole card a link,
    a name, one line, an arrow, and under a rule who owns the service and whether it is new or coming. Owner and state
    are fields of an entrance's item, set by the administrator in the editor; a card that is coming is not a link. A
@@ -131,9 +131,23 @@ the entrances, their administration, the guidance page, the footer and a convers
   server never reads it. An entrance's reading carries `opensFirstAs`, the view each of the session's assignments
   opens first, and the page draws the chosen one without a reload. The entrance's own control and `?view=` are gone;
   an old address still opens.
-- Left for the product owner: an entrance's view that none of a person's assignments opens first can no longer be
-  reached, where the entrance's own control reached every view; Start does not follow "Visa som", since a source's
-  figure read names no unit; the proposal has a footer on every page, and the fixed work surfaces have none.
+- Settled by the product owner on 2026-12-04. Start does not follow "Visa som": a source's figure read names no
+  unit, and the protocol is not changed for it until a real source needs it. The fixed work surfaces (Att göra with
+  its pane, Kalender, the review, a conversation) have no footer in a wide window, an exception to the proposal's
+  footer on every page. The reminders' popover has no link to Att göra, which is reached from "Mina verktyg", the
+  field and the trail. An entrance's view that none of a person's assignments opened first could not be reached:
+  see below.
+
+Item 6 again, 2026-12-04, on the entrances' branch, with the unit tests of the entrance's address and the browser
+scenarios of the entrance and the guidance page; read with no screen reader.
+
+- The entrance keeps a choice of its views, "Vy", never "Visa som", which names the person menu's choice: Astryx's
+  `SegmentedControl` at the end of the title's line, under the title on a phone, while every view's name fits whole,
+  else a `Selector` of the same name; none for a reader with one view. A choice replaces `?view=` in the address,
+  keeps the focus on the control and is said once the view is drawn ("Visar vyn …"); the view that opens first needs
+  no `view`.
+- A view the address names wins over "Visa som" and stands in the way back from what a card opens; with none named,
+  "Visa som" decides which view opens first. One the reader does not have is dropped from the address in place.
 
 **Replaces.** D130 as the reference where the two differ; its item on the assistant's blue. D71's hue per system.
 The row of D116 ("Start and the row under it are Clew's") and D152 once item 3 is built, rule 8 of D126 once item 4

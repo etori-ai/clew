@@ -30,7 +30,7 @@ import {
 
 /**
  * A guidance page as its reader meets it (D165 items 3, 8 and 9; canvas boards 12, 12b and 29): a page of its own under
- * its entrance, `/entrances/<entrance>/<page>`, the way back to the entrance it was opened from, the title
+ * its entrance, `/entrances/<entrance>/<page>`, the way back to the entrance at the view it was opened from, the title
  * and its line, the page's own menu of its parts (Astryx's `Outline`, and on a phone a button that opens the list), and
  * every kind of block a reader can be given. The mock's page (`entrance-pages.ts`) holds them all. Axe, keyboard,
  * reflow at 320 px, and the page staying put once drawn.
@@ -69,7 +69,8 @@ const portrait = (page: Page) =>
   );
 /**
  * The page from the entrance: the view "Ny som chef" holds its card, and the card's link has the entrance as its way
- * back. The entrance's address names no view (D167 item 6): the view is the one "Visa som" in the person menu gives.
+ * back. Here the entrance's address names no view, so the view is the one that opens first, as "Visa som" in the person
+ * menu gives it; a view chosen under the entrance's "Vy" is named in the address, and in the way back (D167 item 6).
  */
 const FROM_VIEW = MANAGERS_PATH;
 const OPENED = `${PAGE_PATH}?from=${encodeURIComponent(FROM_VIEW)}`;
@@ -710,6 +711,34 @@ test.describe('a guidance page on the entrance', () => {
     await expect(page).toHaveURL(FROM_VIEW);
     // Back at the view the choice gives, the one the page was opened from.
     await expect(main(page).getByRole('heading', { level: 2, name: 'Din första tid' })).toBeVisible();
+    await expect(main(page).getByRole('link', { name: PAGE_TITLE, exact: true })).toBeFocused();
+    await expectNoAxeViolations(page);
+  });
+
+  test('opened from a view chosen under "Vy", the way back names the view in the address, and leads back to it with the focus on the card', async ({
+    page,
+    api,
+  }) => {
+    given(api);
+    await open(page, MANAGERS_PATH);
+    await main(page)
+      .getByRole('radiogroup', { name: 'Vy', exact: true })
+      .getByRole('radio', { name: 'Ny som chef' })
+      .click();
+    const at = `${MANAGERS_PATH}?view=${NEW_MANAGER_VIEW}`;
+    await expect(page).toHaveURL(at);
+    const card = main(page).getByRole('link', { name: PAGE_TITLE, exact: true });
+    await expect(card).toHaveAttribute('href', `${PAGE_PATH}?from=${encodeURIComponent(at)}`);
+    await card.focus();
+    await page.keyboard.press('Enter');
+    await expect(title(page)).toBeVisible();
+    const back = main(page).getByRole('link', { name: 'Chef', exact: true });
+    await expect(back).toHaveAttribute('href', at);
+    await back.click();
+    await expect(page).toHaveURL(at);
+    await expect(
+      main(page).getByRole('radiogroup', { name: 'Vy', exact: true }).getByRole('radio', { name: 'Ny som chef' }),
+    ).toBeChecked();
     await expect(main(page).getByRole('link', { name: PAGE_TITLE, exact: true })).toBeFocused();
     await expectNoAxeViolations(page);
   });
