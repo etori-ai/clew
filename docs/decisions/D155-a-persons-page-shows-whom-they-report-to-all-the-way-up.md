@@ -44,7 +44,7 @@ names the people above it instead, read as Personal and Administration › Organ
    ([D117](D117-the-core-decides-who-a-source-may-be-asked-about-on-every-call-and-signs-the-relation.md)).
 7. **Where a name leads.** A person on a line is a link to their own page when they have one, which is that a
    source can be asked about them (an active person with a user name, D97); otherwise the name is text. A unit the
-   person leads is always a link: to the unit's own page where the reader may open it
+   person leads, and the person's own unit under Enhet, is always a link: to the unit's own page where the reader may open it
    ([D117](D117-a-manager-follows-up-the-units-below-and-a-source-is-told-them.md)): one they manage, belong to or
    follow up from above, and always on the reader's own page; and otherwise to the unit's place in Organisation
    (`/organisation?unit=<id>`,
@@ -56,21 +56,22 @@ names the people above it instead, read as Personal and Administration › Organ
    whoever reports. Two employments are parted by a divider. First stands a button, named for what a press does
    ("Visa 3 chefer ovanför", then "Dölj 3 chefer ovanför"): an Astryx `Button` over Astryx's `useCollapsible`, which
    says whether it is open. Opened, everyone above the manager is a list between the button and the manager, the
-   highest first, their avatars a size smaller than the manager's. Then the manager the employment names as a row,
+   highest first. Then the manager the employment names as a row,
    an avatar (the person's portrait where the directory published one,
    [D153](D153-the-directory-publishes-optional-employee-portraits.md)), the name and under it the title, with the
-   badge "Närmaste chef" where anybody stands above them. Last the person the page is about, an outlined mark where
-   the others have an avatar, the name with no link and "Den här sidan" under it, so that the direction has an end
-   to be read from. A line runs from under the avatar of each row but the last down to the row that reports to it, so
+   badge "Närmaste chef" where anybody stands above them. Last the person the page is about, their initials in a ring
+   of dashes where the others have a filled avatar, the name with no link and "Den här sidan" under it, so that the
+   direction has an end to be read from. A line runs from under the avatar of each row but the last down to the row that reports to it, so
    the eye reads who reports to whom (the product owner, 2026-11-30: it must be plain at a glance that this is a
    hierarchy). Two people of one step stand under each other with no line between them. The line is hidden from
    assistive technology, which has the order and the lists' names ("Chefer ovanför …, högsta först", "Närmaste chef,
    och under …"). The reader's own row says "du", which is what "Chef: Du" under Anställning said before. Why nobody
    is above (item 4) stands after the employments. "Leder", the last part of the facts, has how many units at the end
-   of its heading ("9 enheter"), then how many report to the person, the number large beside a mark and the rest of
-   the sentence under it ("personer rapporterar till …"), then the units as a list, each row a link with the unit's
+   of its heading ("9 enheter"), then how many report to the person, the number large beside an icon on a soft round
+   plate and the rest of the sentence under it ("personer rapporterar till …"), then the units as a list, each row a link with the unit's
    mark, its name and the arrow that says it leads somewhere (item 7); somebody people report to who leads no unit
-   has the figure alone. There is no part "Rapporterar till": it is a label under an employment.
+   has the figure alone. The person's own unit under Enhet is drawn as one such row, so that a unit looks the same in
+   both places and is seen to lead somewhere. There is no part "Rapporterar till": it is a label under an employment.
 
 **Why the line reads from the top (2026-12-04).** With the nearest first, the fold opened downward under the manager
 and each arrow pointed down at the next row. Read on a manager's page it said the opposite of what it meant: the rows
@@ -101,7 +102,12 @@ faint, and the rows' own padding broke it before the next avatar, so the record 
 rows of a line are now stacks (`HStack as="li"` in a `VStack as="ul"`, Astryx's layout with the list's own elements)
 and not a `List`'s, so nothing breaks the line, and the divider is the strong variant: Astryx components only, with no
 custom element and no CSS. An avatar's colour is the theme's for every avatar and Astryx has no prop for it, so the
-nearest manager is told from the people above by size and by the badge, never by a colour of their own. With a line
+nearest manager is told from the people above by the badge, never by a colour of their own; a smaller avatar for the
+people above was tried and read as uneven, so every avatar of a line is one size. The page's own
+person is no `Avatar` for the same reason: their initials stand in a `Card` of the theme's variant `line-end`, a ring
+of dashes, and the icon beside the count on one of the variant `mark`, a round plate in the blue tint with no edge
+(the tinted `blue` card has a 2 px edge for the focus news, which beside a figure was too hard a contrast). Both are
+the theme's documented extension of a component's variants, typed in `theme-variants.ts`. With a line
 per employment there is no fork left to draw. "Rapporterar till" has its label above the value, where the other facts
 of an employment have theirs beside it: a row with an avatar, a name and a title needs the panel's whole width. The
 units a person leads were first drawn as tokens in a row and are a list instead: a unit's name is as long as the

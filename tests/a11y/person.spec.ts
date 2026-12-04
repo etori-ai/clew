@@ -136,16 +136,21 @@ test.describe('the person as a page', () => {
     await expect(facts).toContainText('Testa Testsson (du)');
     await expect(facts.locator('[aria-level="2"]').filter({ hasText: /^Leder$/ })).toHaveCount(0);
     // The line ends in the manager, marked as the nearest where anybody stands above, and under them Johan himself,
-    // no link and an outlined mark for an avatar: the page is about him. A line runs from under the manager's avatar
-    // down to his row, and none leaves his.
+    // no link and, for an avatar, his initials in a ring of dashes: the page is about him. A line runs from under the
+    // manager's avatar down to his row, and none leaves his.
     const nearest = nearestOf(page, 'Johan Byström');
     await expect(nearest.getByRole('listitem')).toHaveText([
       'Testa Testsson (du)Närmaste chefRektor',
-      'Johan ByströmDen här sidan',
+      'JBJohan ByströmDen här sidan',
     ]);
     await expect(nearest.getByRole('link')).toHaveText(['Testa Testsson']);
     await expect(linesOf(nearest)).toHaveCount(1);
     await expect(linesOf(nearest.getByRole('listitem').last())).toHaveCount(0);
+    await expect(nearest.getByRole('listitem').last().locator('[data-variant="line-end"]')).toHaveText('JB');
+    await expect(nearest.getByRole('listitem').last().locator('[data-variant="line-end"]')).toHaveAttribute(
+      'aria-hidden',
+      'true',
+    );
     await expect(nearest.getByRole('separator')).toHaveCount(0);
     // Everyone above the manager is behind the button that stands first, closed until asked for: the button says so.
     const fold = foldOf(page, '2 chefer'),
@@ -371,7 +376,7 @@ test.describe('the person as a page', () => {
     await expectNoAxeViolations(page);
   });
 
-  test('a colleague’s page has one tab of sources, no way back without an origin, the employment’s line without the reader on it, and the unit named but not linked', async ({
+  test('a colleague’s page has one tab of sources, no way back without an origin, the employment’s line without the reader on it, and the unit leading to its place in Organisation', async ({
     page,
     api: _,
   }) => {
@@ -396,8 +401,12 @@ test.describe('the person as a page', () => {
       'Elin LindqvistSkolchef',
     ]);
     await expect(facts).not.toContainText('(du)');
-    await expect(facts.getByText('Bergsåkers skola', { exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Bergsåkers skola/ })).toHaveCount(0);
+    // The unit's own page does not open for a colleague (D117); its name leads to its place in Organisation, which
+    // every reader may open (D158).
+    await expect(facts.getByRole('link', { name: 'Bergsåkers skola', exact: true })).toHaveAttribute(
+      'href',
+      '/organisation?unit=unit-skola',
+    );
     await expectNoAxeViolations(page);
   });
 
@@ -435,7 +444,7 @@ test.describe('the person as a page', () => {
     await expectNoAxeViolations(page);
   });
 
-  test('someone placed on a unit below without a manager of its own names it, not linked (D99, D117)', async ({
+  test('someone placed on a unit below without a manager of its own names it, a link to its place in Organisation (D99, D117, D158)', async ({
     page,
     api: _,
   }) => {
@@ -444,8 +453,10 @@ test.describe('the person as a page', () => {
     await people.route(page);
     await open(page, '/people/johan?from=%2Fstaff');
     const facts = page.getByRole('complementary', { name: 'Uppgifter' });
-    await expect(facts.getByText(MELLANSTADIET.label, { exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: new RegExp(MELLANSTADIET.label) })).toHaveCount(0);
+    await expect(facts.getByRole('link', { name: MELLANSTADIET.label, exact: true })).toHaveAttribute(
+      'href',
+      `/organisation?unit=${MELLANSTADIET.id}`,
+    );
     await expectNoAxeViolations(page);
   });
 

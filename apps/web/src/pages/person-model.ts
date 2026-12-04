@@ -27,6 +27,19 @@ export const employmentTitles = (employments: readonly Employment[]): string | n
   return titles.length ? titles.join(', ') : null;
 };
 
+/**
+ * A person's initials as an avatar writes them, for the mark of the page's own person at the end of a reporting line:
+ * the first letter or digit of the first word and of the last, as capitals ("Saga Edberg" is "SE", "Alice" is "A").
+ */
+export const initialsOf = (name: string): string => {
+  const letters = name
+    .split(/\s+/)
+    .map(word => /[\p{L}\p{N}]/u.exec(word)?.[0])
+    .filter((letter): letter is string => !!letter);
+  const picked = letters.length > 1 ? [letters[0]!, letters[letters.length - 1]!] : letters;
+  return picked.join('').toLocaleUpperCase('sv-SE');
+};
+
 /** One person of an employment's reporting line as the page draws them. */
 export interface ChainRow {
   person: LinePerson;

@@ -7,6 +7,7 @@ import {
   employmentTitles,
   gapText,
   higherText,
+  initialsOf,
   leadsText,
   reportsFigure,
 } from '../src/pages/person-model';
@@ -94,6 +95,14 @@ describe("an employment's reporting line", () => {
     expect(employmentChain(undefined, 'someone')).toBeNull();
     expect(employmentChain([], 'someone')).toBeNull();
     expect(employmentChain([above()[0]!], 'someone')!.higher).toEqual([]);
+  });
+  test('the initials of the page’s own person, as an avatar writes them: the first and the last word', () => {
+    expect(initialsOf('Saga Edberg')).toBe('SE');
+    expect(initialsOf('Hillevi Wilhelmina Bergenstråhle-Lindqvist')).toBe('HB');
+    expect(initialsOf('åsa  öhman')).toBe('ÅÖ');
+    expect(initialsOf('Alice')).toBe('A');
+    expect(initialsOf('Northwind Workbench (automation)')).toBe('NA');
+    expect(initialsOf('')).toBe('');
   });
   test('the button over a manager says what a press does and how many stand above', () => {
     expect(higherText(1, false)).toBe('Visa 1 chef ovanför');
