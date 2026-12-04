@@ -1,9 +1,9 @@
 # D155 · A person's page shows whom they report to, all the way up
 
-**Status:** provisional (Max Eriksson, product owner, 2026-11-30: the chain in the facts beside the page, chosen from two sketches; amended by the product owner on 2026-12-02 after reading it on a person with two employments: the manager under the employment that names them, and everyone above the manager folded under them; built with unit tests and the person page's browser scenarios; not read with a screen reader; accepted when the people of a real directory have used it to find who answers for somebody) · **Date:** 2026-11-30 · **Area:** identity, ui
+**Status:** provisional (Max Eriksson, product owner, 2026-11-30: the chain in the facts beside the page, chosen from two sketches; amended by the product owner on 2026-12-02 after reading it on a person with two employments: the manager under the employment that names them, and everyone above the manager folded under them; amended again by the product owner on 2026-12-04 after reading it on a manager of nine units: the line is drawn with the top of the organisation first and a line between its avatars, the count of reports is drawn large and every unit's row is a link with a mark; built with unit tests and the person page's browser scenarios; not read with a screen reader; accepted when the people of a real directory have used it to find who answers for somebody) · **Date:** 2026-11-30 · **Area:** identity, ui
 
 **Decision.** A person's page says whom each of the person's employments reports to: the manager it names, under the
-employment, and behind a fold under that manager everyone above them to the top of the organisation. It also says what
+employment, and behind a fold over that manager everyone above them to the top of the organisation. It also says what
 the person leads and how many report to them. Everyone who may open the page reads it.
 
 This changes item 5 of
@@ -44,23 +44,49 @@ names the people above it instead, read as Personal and Administration › Organ
    ([D117](D117-the-core-decides-who-a-source-may-be-asked-about-on-every-call-and-signs-the-relation.md)).
 7. **Where a name leads.** A person on a line is a link to their own page when they have one, which is that a
    source can be asked about them (an active person with a user name, D97); otherwise the name is text. A unit the
-   person leads is a link only where the reader may open the unit's page
+   person leads, and the person's own unit under Enhet, is always a link: to the unit's own page where the reader may open it
    ([D117](D117-a-manager-follows-up-the-units-below-and-a-source-is-told-them.md)): one they manage, belong to or
-   follow up from above, and always on the reader's own page.
+   follow up from above, and always on the reader's own page; and otherwise to the unit's place in Organisation
+   (`/organisation?unit=<id>`,
+   [D158](D158-the-head-of-a-reporting-line-is-no-gap-and-a-unit-card-says-who-leads-it-and-where-they-are-employed.md)),
+   which every reader may open. Nothing more of a unit is shown to anybody by this: the link leads only where the
+   reader could already go.
 8. **How it is drawn.** Under Anställning, the first part of the facts beside the page. Each employment is a block:
-   its own facts, then "Chef" with the manager it names as a row, an avatar (the person's portrait where the directory
-   published one, [D153](D153-the-directory-publishes-optional-employee-portraits.md)), the name and under it the
-   title. Two employments are parted by a divider. Under the manager stands a fold, closed until asked for, named for
-   what it holds ("Ledet uppåt · 3 chefer"): Astryx's `Collapsible`, a button that says whether it is open. Opened, it
-   is an Astryx `List` of everyone above the manager, the nearest first, so that the rows read as the words do:
-   reports to, who reports to. Under the avatar of each row an arrow (`Icon`, `arrowDown`) points down at the row it
-   reports to, so the eye reads who reports to whom (the product owner, 2026-11-30: it must be plain at a glance that
-   this is a hierarchy). Two people of one step stand under each other with no arrow between them. The arrows are
-   hidden from assistive technology, which has the order and the list's name ("Chefer ovanför …, närmaste först"). The
-   reader's own row says "du", which is what "Chef: Du" under Anställning said before. The person the page is about is
-   no row: the page is about them. Why nobody is above (item 4) stands after the employments. "Leder", the last part of
-   the facts, is a list of the units' names and under it how many report to the person; somebody people report to who
-   leads no unit has the count alone. There is no part "Rapporterar till".
+   its own facts, then "Rapporterar till" with the line as an organisation is drawn, whoever is reported to above
+   whoever reports. Two employments are parted by a divider. First stands a button, named for what a press does
+   ("Visa 3 chefer ovanför", then "Dölj 3 chefer ovanför"): an Astryx `Button` over Astryx's `useCollapsible`, which
+   says whether it is open. Opened, everyone above the manager is a list between the button and the manager, the
+   highest first. Then the manager the employment names as a row,
+   an avatar (the person's portrait where the directory published one,
+   [D153](D153-the-directory-publishes-optional-employee-portraits.md)), the name and under it the title, with the
+   badge "Närmaste chef" where anybody stands above them. Last the person the page is about, their initials in a ring
+   of dashes where the others have a filled avatar, the name with no link and "Den här sidan" under it, so that the
+   direction has an end to be read from. A line runs from under the avatar of each row but the last down to the row that reports to it, so
+   the eye reads who reports to whom (the product owner, 2026-11-30: it must be plain at a glance that this is a
+   hierarchy). Two people of one step stand under each other with no line between them. The line is hidden from
+   assistive technology, which has the order and the lists' names ("Chefer ovanför …, högsta först", "Närmaste chef,
+   och under …"). The reader's own row says "du", which is what "Chef: Du" under Anställning said before. Why nobody
+   is above (item 4) stands after the employments. "Leder", the last part of the facts, has how many units at the end
+   of its heading ("9 enheter"), then how many report to the person, the number in bold beside an icon on a soft round
+   plate and the rest of the sentence under it ("personer rapporterar till …"), then the units as a list, each row a link with the unit's
+   mark, its name and the arrow that says it leads somewhere (item 7); somebody people report to who leads no unit
+   has the figure alone. The person's own unit under Enhet is drawn as one such row, so that a unit looks the same in
+   both places and is seen to lead somewhere. The name is the link and the row around it is Astryx's enlarged target
+   for it (`ListItem`'s `interactiveRef`, as the rows of Att göra and Nyheter are): a press on the mark, the arrow or
+   the row's own inset follows the link. The rows were first given `href`, where with a mouse only the label is the
+   link while the whole row shows the hand, which read as a fault (product owner, 2026-12-04). There is no part "Rapporterar till": it is a label under an employment.
+
+**Why the line reads from the top (2026-12-04).** With the nearest first, the fold opened downward under the manager
+and each arrow pointed down at the next row. Read on a manager's page it said the opposite of what it meant: the rows
+grew downward, so the person seemed to report downward. An organisation is drawn with its top at the top, and the line
+now is too. What the amendment of 2026-12-02 was for still holds: closed, the manager is the first person a reader
+sees, and the top of the organisation is one press away. The person of the page is a row after all, the last: without
+it the line had no end to read the direction from. The fold was Astryx's `Collapsible`, whose trigger is a line of
+supporting text with a chevron; on the page it was hard to see that anything could be opened, so it is a bordered
+button. On the same page the units a person leads were names in a column with nothing to say what they were and, for
+most readers, nowhere to lead, and "191 personer rapporterar till …" was a line of supporting text under nine of
+them, easily missed: the count is the larger fact for a manager, so it stands first, in a box of its own with the number in bold, and a unit
+leads to the place every reader has for it.
 
 **Why the manager first and the rest folded (2026-12-02).** The record first drew the whole chain as one list in a
 part of its own, from the top of the organisation down to the person. Read on a real page it had two faults. The
@@ -71,15 +97,29 @@ federation stood on a step under the municipality's director and no row said whi
 employment. The fact is an employment's (D147: an employment names the person it reports to), so it stands on the
 employment. The rest of the line is one press away and never mixed with another employment's.
 
-**Why arrows in a list and no drawn tree.** Astryx's `List` has no connector between two rows. A `TreeList` draws
+**Why a line between rows and no drawn tree.** Astryx's `List` has no connector between two rows. A `TreeList` draws
 branch lines, but six levels deep it does not fit a panel 340 px wide, each row gets a control to fold a branch that
-has one row in it, and someone with two managers is not a tree. A vertical `Divider` under each avatar was tried as a
-line: it is faint, and the rows' own padding breaks it before the next avatar. The arrow is an Astryx icon in the
-row's own slot, with no custom element and no CSS. With a line per employment there is no fork left to draw, so
-nothing outside Astryx was needed. "Chef" has its label above the value, where the other facts of an employment have
-theirs beside it: a row with an avatar, a name and a title needs the panel's whole width. The units a person leads
-were first drawn as tokens in a row and are a list instead: a unit's name is as long as the directory made it, and a
-token does not wrap, so a long name ran past the edge at 320 px.
+has one row in it, and someone with two managers is not a tree. A `Stepper` has a connector, but it says progress
+through steps, to a screen reader too. A vertical `Divider` under each avatar in a `List`'s row was tried first: it was
+faint, and the rows' own padding broke it before the next avatar, so the record of 2026-11-30 drew arrows instead. The
+rows of a line are now stacks (`HStack as="li"` in a `VStack as="ul"`, Astryx's layout with the list's own elements)
+and not a `List`'s, so nothing breaks the line, and the divider is the strong variant: Astryx components only, with no
+custom element and no CSS. An avatar's colour is the theme's for every avatar and Astryx has no prop for it, so the
+nearest manager is told from the people above by the badge, never by a colour of their own; a smaller avatar for the
+people above was tried and read as uneven, so every avatar of a line is one size. The page's own
+person is no `Avatar` for the same reason: their initials stand in a `Card` of the theme's variant `line-end`, a ring
+of dashes, and the icon beside the count on one of the variant `mark`, a round plate in the blue tint with no edge
+(the tinted `blue` card has a 2 px edge for the focus news, which beside a figure was too hard a contrast). Both are
+the theme's documented extension of a component's variants, typed in `theme-variants.ts`. With a line
+per employment there is no fork left to draw. "Rapporterar till" has its label above the value, where the other facts
+of an employment have theirs beside it: a row with an avatar, a name and a title needs the panel's whole width. The
+units a person leads were first drawn as tokens in a row and are a list instead: a unit's name is as long as the
+directory made it, and a token does not wrap, so a long name ran past the edge at 320 px. How many report to the
+person is a muted `Card`, not a `KeyFigure`: a key figure's tile has its label in
+small capitals over the number and no place for a mark, and here the sentence under the number is what reads best.
+The number is the large text type in bold (17 px). It was first the key figure's display type (30 px, 800), which
+in a column this narrow, beside a small icon and over one line of text, read as shouting (product owner,
+2026-12-04): the box, the mark and its place first already make the count hard to miss.
 
 **Known limits.**
 
