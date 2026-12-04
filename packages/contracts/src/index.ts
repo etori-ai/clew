@@ -364,7 +364,8 @@ function worded(schema: TSchema, errors: ReturnType<typeof Value.Errors>, value:
   }
   return problems;
 }
-const id = Type.String({ minLength: 1, maxLength: 80 });
+export const ID_MAX_LENGTH = 80;
+const id = Type.String({ minLength: 1, maxLength: ID_MAX_LENGTH });
 
 /** A calendar occurrence as the browser sees it. Participant names stay inside the calendar surface. */
 export const CalendarEventSchema = object({
@@ -592,6 +593,23 @@ export type Subject = Static<typeof SubjectSchema>;
  */
 export const foldSourceKey = (entity: EntityKind, key: string) =>
   entity === 'person' ? key.normalize('NFC').toLowerCase() : key;
+/**
+ * Whether a source can be asked about this person (D97), which is also whether they stand on a list of people (D161):
+ * active, with an id that can be Clew's key (never a NUL, no longer than an id) and a user name that fits a source's
+ * key on the wire, each counted as the schema counts it. The one rule in TypeScript: the entities module's `personKey`
+ * and the memory store's pages ask it, and the SQL that cuts the pages in PostgreSQL (`listedReport`) is held to it by
+ * the provisioning store's contract (`tests/scim-store-contract.ts`).
+ */
+export const isAskablePerson = <P extends { id: string; userName: string | null; enabled: boolean }>(
+  person: P,
+): person is P & { userName: string } =>
+  person.enabled &&
+  person.id.length >= 1 &&
+  !person.id.includes('\u0000') &&
+  [...person.id].length <= ID_MAX_LENGTH &&
+  person.userName !== null &&
+  person.userName.length >= 1 &&
+  [...person.userName].length <= ENTITY_KEY_MAX;
 /**
  * Whether two subjects of Clew's own records name the same entity (D122): a person by the person's id and a unit by its
  * id, both compared exactly. A source's key (a person's user name) is resolved to the id when it arrives.
@@ -2530,7 +2548,6 @@ export const EntityActionSchema = object({
   path: Type.Optional(ActionPathSchema),
 });
 export type EntityAction = Static<typeof EntityActionSchema>;
-/** `GET /api/entities/:kind`: the entities the reader may ask about, in groups (for a person, one per unit the reader manages), with the administrator's columns and lenses and the actions. */
 /**
  * "Just nu" on the list (D97 item 5): for one entity, how many of the reader's cards that name it wait for the reader's
  * decision (`act`) or are Clew's proposals (`proposals`), and the card when there is exactly one of those, so "1 att agera
@@ -2544,18 +2561,145 @@ export const EntityAttentionSchema = object({
   threadId: Type.Optional(id),
 });
 export type EntityAttention = Static<typeof EntityAttentionSchema>;
+/** How many entities of a group one page of a list holds: twenty unless the reader chooses another of these. */
+export const ENTITY_PAGE_SIZES = [20, 50, 100] as const;
+export type EntityPageSize = (typeof ENTITY_PAGE_SIZES)[number];
+/** The longest search a list takes: a name, or parts of one. */
+export const ENTITY_WORDS_MAX = 100;
+/** The most groups one selection names a page for; a group it does not name is at its first page. */
+export const ENTITY_PAGES_MAX = 200;
+export const ENTITY_PAGE_MAX = 1_000_000;
+export const ENTITY_CAPABILITY_MAX = 121;
+/** A capability's name as an address or a body names it: `<connector id>.<verb>`. */
+const capabilityName = Type.String({ minLength: 3, maxLength: ENTITY_CAPABILITY_MAX });
+/**
+ * What the reader narrowed a list to (`POST /api/entities/:kind/list`, D161): the words of a search, one group, how many
+ * a page holds, the page of each group that is past its first (`pages`, or `page` where one group is drawn alone), and
+ * the lens the groups are ordered by. The server
+ * applies all of it to everybody the reader may ask about and cuts the pages from what is left, so a search never looks
+ * in one page alone. It is posted, never in an address, because the words are a person's name (D100 item 5). Whatever
+ * names nothing of the reader's (a group, a lens, a page past the last, a `pageUnit` that is none of the groups drawn)
+ * narrows nothing: a selection never empties a list by being mistaken.
+ */
+export const EntitySelectSchema = object({
+  words: Type.Optional(Type.String({ maxLength: ENTITY_WORDS_MAX })),
+  group: Type.Optional(Type.String({ minLength: 1, maxLength: ENTITY_KEY_MAX })),
+  /**
+   * Answer the page of this group alone, with the counts and a lens's order still those of the whole selection: what a
+   * step to another page of one unit asks for. A group that is not one of those drawn narrows nothing.
+   */
+  pageUnit: Type.Optional(Type.String({ minLength: 1, maxLength: ENTITY_KEY_MAX })),
+  size: Type.Optional(Type.Union([Type.Literal(20), Type.Literal(50), Type.Literal(100)])),
+  /** The page of the group, where the answer draws one group alone: the reader's only one, or the one `group` names. */
+  page: Type.Optional(Type.Integer({ minimum: 1, maximum: ENTITY_PAGE_MAX })),
+  pages: Type.Optional(
+    Type.Array(
+      object({
+        group: Type.String({ minLength: 1, maxLength: ENTITY_KEY_MAX }),
+        page: Type.Integer({ minimum: 1, maximum: ENTITY_PAGE_MAX }),
+      }),
+      { maxItems: ENTITY_PAGES_MAX },
+    ),
+  ),
+  lens: Type.Optional(capabilityName),
+});
+export type EntitySelect = Static<typeof EntitySelectSchema>;
+/**
+ * A name, or the words of a search, as they are compared (D161): composed, so "å" typed as one letter is the "å" a
+ * directory sent as an "a" and a ring, and lower-cased as Swedish. The one fold in TypeScript; the SQL that searches in
+ * PostgreSQL (`matchesName`) is held to it by the provisioning store's contract.
+ */
+export const foldEntityName = (text: string) => text.normalize('NFC').toLocaleLowerCase('sv-SE');
+/** The words of a search as the terms a name must hold: folded (`foldEntityName`) and split at blanks. */
+export const entitySearchTerms = (words: string | undefined) =>
+  foldEntityName(words ?? '')
+    .split(/\s+/)
+    .filter(Boolean);
+/**
+ * Whether a name holds every term of a search (`entitySearchTerms`), wherever in it: "an lind" finds Anna Lindqvist,
+ * and the order typed is no matter.
+ */
+export const entityNameHolds = (name: string, terms: readonly string[]): boolean => {
+  const folded = foldEntityName(name);
+  return terms.every(term => folded.includes(term));
+};
+/** One value of a lens's title field and how many of the entities asked about have it ("Bokat", 3). */
+export const EntityValueCountSchema = object({ value: Type.String(), count: Type.Integer({ minimum: 0 }) });
+export type EntityValueCount = Static<typeof EntityValueCountSchema>;
+/** The most values a summary counts; a source with more distinct values than this is counted for the first of them. */
+export const ENTITY_VALUES_MAX = 50;
+/**
+ * A lens over everybody of a list or of one of its groups, as numbers (D161): how many entities were asked about (`of`),
+ * how many of them the source has a row for (`covered`), how many of those rows need the reader (`marked`, with the
+ * strongest `tone` among them), and the counts per value of the lens's title field where it is a status. The source is
+ * asked about every one of them; none of its rows reaches the browser.
+ */
+export const EntitySummarySchema = object({
+  capability: Type.String(),
+  status: entityAnswer,
+  of: Type.Integer({ minimum: 0 }),
+  covered: Type.Integer({ minimum: 0 }),
+  marked: Type.Integer({ minimum: 0 }),
+  tone: Type.Optional(Type.Union([Type.Literal('warn'), Type.Literal('alert')])),
+  values: Type.Array(EntityValueCountSchema, { maxItems: ENTITY_VALUES_MAX }),
+});
+export type EntitySummary = Static<typeof EntitySummarySchema>;
+/**
+ * `GET /api/entities/:kind` and `POST /api/entities/:kind/list` (D161): the entities the reader may ask about, a page of
+ * each group. `allGroups` is every group of the reader's with how many it holds, whatever the selection, `people` how
+ * many distinct entities the groups drawn hold before a search, and `found` how many of those the search leaves: someone
+ * in two groups is one in both numbers. A group in `groups` carries `count`, everybody in it, `total`, how many of them
+ * the selection leaves, `page`, the page drawn (brought inside what there is), and that page's `entities`. `attention` is about the entities drawn. `lens` is there when the selection named a lens the reader
+ * may use: the groups are then in its order of need, and it holds the source's rows for the entities drawn, with its
+ * summary over everybody of the groups drawn.
+ */
 export const EntityListSchema = object({
   kind: EntityKind,
-  groups: Type.Array(object({ id: Type.String(), label: Type.String(), entities: Type.Array(EntityRefSchema) })),
+  people: Type.Integer({ minimum: 0 }),
+  found: Type.Integer({ minimum: 0 }),
+  allGroups: Type.Array(object({ id: Type.String(), label: Type.String(), count: Type.Integer({ minimum: 0 }) })),
+  groups: Type.Array(
+    object({
+      id: Type.String(),
+      label: Type.String(),
+      count: Type.Integer({ minimum: 0 }),
+      total: Type.Integer({ minimum: 0 }),
+      page: Type.Integer({ minimum: 1 }),
+      entities: Type.Array(EntityRefSchema),
+    }),
+  ),
   columns: Type.Array(EntityColumnSchema, { maxItems: ENTITY_COLUMNS_MAX }),
   lenses: Type.Array(EntitySourceSchema),
   actions: Type.Array(EntityActionSchema),
   attention: Type.Array(EntityAttentionSchema),
+  lens: Type.Optional(
+    object({
+      capability: Type.String(),
+      status: entityAnswer,
+      rows: Type.Array(Type.Record(Type.String(), Type.Unknown())),
+      heading: Type.Optional(Type.String()),
+      note: Type.Optional(Type.String()),
+      summary: EntitySummarySchema,
+    }),
+  ),
 });
 export type EntityList = Static<typeof EntityListSchema>;
+export type EntityGroup = EntityList['groups'][number];
+/** The most keys one rows read takes: a page that draws more asks in several. */
+export const ENTITY_ROWS_KEYS_MAX = 1000;
 /**
- * `GET /api/entities/:kind/rows?capability=`: one source over every entity the reader may ask about. Each row carries
- * `key`, the source's key of its entity (`EntityRef.sourceKey`); an entity without a row is absent.
+ * `POST /api/entities/:kind/rows`: one source about the entities a page draws, named by Clew's key (D122). The keys go
+ * in the body, never in an address; one that is not on the reader's list is left out, and the source is asked about the
+ * rest alone (D161).
+ */
+export const EntityRowsInputSchema = object({
+  capability: capabilityName,
+  keys: Type.Array(Type.String({ minLength: 1, maxLength: ENTITY_KEY_MAX }), { maxItems: ENTITY_ROWS_KEYS_MAX }),
+});
+export type EntityRowsInput = Static<typeof EntityRowsInputSchema>;
+/**
+ * The answer: the source's rows for the entities asked about. Each row carries `key`, the source's key of its entity
+ * (`EntityRef.sourceKey`); an entity without a row is absent.
  */
 export const EntityRowsSchema = object({
   capability: Type.String(),
@@ -2565,6 +2709,32 @@ export const EntityRowsSchema = object({
   note: Type.Optional(Type.String()),
 });
 export type EntityRows = Static<typeof EntityRowsSchema>;
+/** `POST /api/entities/:kind/summary`: a lens over everybody of the list, or of one group of it, as `EntitySummary`. */
+export const EntitySummaryInputSchema = object({
+  capability: capabilityName,
+  group: Type.Optional(Type.String({ minLength: 1, maxLength: ENTITY_KEY_MAX })),
+});
+export type EntitySummaryInput = Static<typeof EntitySummaryInputSchema>;
+/** The most fields one match names: what a view's `open` takes from a row. */
+export const ENTITY_MATCH_FIELDS_MAX = 10;
+/**
+ * `POST /api/entities/:kind/match`: the entity of the reader's list whose row in a lens holds these values, each
+ * compared as text. It answers a read that was opened from such a row with which entity the row is about, without the
+ * browser holding every row (D161). The values go in the body: they may name a person.
+ */
+export const EntityMatchInputSchema = object({
+  capability: capabilityName,
+  fields: Type.Record(Type.String({ minLength: 1, maxLength: 80 }), Type.String({ maxLength: 400 }), {
+    minProperties: 1,
+    maxProperties: ENTITY_MATCH_FIELDS_MAX,
+  }),
+});
+export type EntityMatchInput = Static<typeof EntityMatchInputSchema>;
+/** The answer: Clew's key of the entity, absent when no row of the lens holds the values. */
+export const EntityMatchSchema = object({
+  key: Type.Optional(Type.String({ minLength: 1, maxLength: ENTITY_KEY_MAX })),
+});
+export type EntityMatch = Static<typeof EntityMatchSchema>;
 /** A card of the reader's whose rows name the entity: "Behöver dig" on the opened entity (D97 item 5). */
 export const EntityCardSchema = object({
   threadId: id,

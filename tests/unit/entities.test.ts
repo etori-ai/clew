@@ -19,6 +19,10 @@ import {
   isKey,
   listedKeys,
   managedPerson,
+  nameHolds,
+  pageSizeOf,
+  pagesOf,
+  searchTerms,
 } from '../../apps/server/src/modules/entities/domain';
 import { entityUsecases } from '../../apps/server/src/modules/entities/usecases';
 import { relationUsecases } from '../../apps/server/src/modules/entities/relations';
@@ -233,7 +237,12 @@ const connector = (id: string, source: string, capabilities: Capability[]): Conn
 
 function world(
   sources: Connector[],
-  options: { budget?: Partial<EntityBudget>; directory?: ReturnType<typeof directory> } = {},
+  options: {
+    budget?: Partial<EntityBudget>;
+    directory?: ReturnType<typeof directory>;
+    /** What a kept lens order is built under (composition: the reader's change counters); absent, nothing moves it. */
+    lensRevision?: () => string;
+  } = {},
 ) {
   const people = options.directory ?? directory();
   // Who may be asked about as composition installs it (D117): the entities module's rule over the same directory, so
@@ -248,7 +257,7 @@ function world(
   const cardsAsked: Subject[] = [];
   const card: EntityCard = { threadId: 'thread-1', title: 'Sjukanmälan', source: 'Personalsystemet', kind: 'act' };
   const logged: unknown[][] = [];
-  const entities = entityUsecases({
+  const real = entityUsecases({
     directory: people.staff,
     sources: {
       reads: async (actor, kind) => registry.aboutReads(actor, kind),
@@ -261,8 +270,22 @@ function world(
       return subject.key === 'anna' ? [card] : [];
     },
     budget: { totalMs: 200, concurrency: 2, ...options.budget },
+    ...(options.lensRevision && { lensRevision: async () => options.lensRevision!() }),
     log: (...line) => logged.push(line),
   });
+  /**
+   * A read of rows that names no keys asks as a page that names everybody the directory holds, people and units alike:
+   * the rule keeps the reader's own (D161), so such a test says what it said when the list was read whole.
+   */
+  const entities = {
+    ...real,
+    rows: (
+      persona: AuthenticatedContext,
+      kind: 'person' | 'unit',
+      capability: string,
+      keys: readonly string[] = [...people.state.users.keys(), ...people.state.units.keys()],
+    ) => real.rows(persona, kind, capability, keys),
+  };
   /** What an administrator chose for a connector (D97 items 3 and 4), as the governance carries it. */
   const choose = (id: string, capabilities: Record<string, { lens?: true; column?: string; enabled?: false }>) =>
     registry.govern(id, { ...openGovernance(), capabilities });
@@ -474,6 +497,9 @@ describe('the list of people or units', () => {
       {
         id: 'unit-skola',
         label: 'Bergsåkers skola',
+        count: 3,
+        total: 3,
+        page: 1,
         entities: [
           // Clew's key is the id (D122); the source's key is the user name, in the directory's spelling.
           {
@@ -503,6 +529,9 @@ describe('the list of people or units', () => {
         ],
       },
     ]);
+    expect([list.people, list.allGroups]).toEqual([3, [{ id: 'unit-skola', label: 'Bergsåkers skola', count: 3 }]]);
+    // No lens was asked for, so none is answered and no source was called.
+    expect(list.lens).toBeUndefined();
     expect(list.columns).toEqual([
       {
         capability: 'hr.absence',
@@ -547,6 +576,9 @@ describe('the list of people or units', () => {
       {
         id: 'units',
         label: 'Mina enheter',
+        count: 1,
+        total: 1,
+        page: 1,
         entities: [
           { kind: 'unit', key: 'unit-omsorg', sourceKey: 'unit-omsorg', name: 'Hemtjänsten', id: 'unit-omsorg' },
         ],
@@ -562,7 +594,633 @@ describe('the list of people or units', () => {
   });
 });
 
-describe('one source over the whole list', () => {
+/** Forty-five more people on the school, whose names sort after Anna, Erik and Maria: "Person 00" to "Person 44". */
+const crowd = (n = 45) =>
+  Array.from({ length: n }, (_, i) => ({
+    id: 'p' + i,
+    name: 'Person ' + String(i).padStart(2, '0'),
+    userName: 'p' + i,
+  }));
+/** Hillevi with the school's crowd and, on Arkivet which she also leads, five archivists who report to her. */
+function twoUnits(sources: Connector[], options: Parameters<typeof world>[1] = {}) {
+  const people = directory({ onSkola: crowd() });
+  people.state.units.set('unit-arkiv', { organisationId: 'poc', label: 'Arkivet' });
+  hold(people.state, 'hillevi', [...unitsHeld(people.state, 'hillevi')!, { unitId: 'unit-arkiv', role: 'manager' }]);
+  for (let i = 0; i < 5; i++) {
+    people.place({ id: 'a' + i, name: 'Arkivarie ' + i, userName: 'a' + i }, 'unit-arkiv', 'employee');
+    people.state.users.get('a' + i)!.employments = [{ unitId: 'unit-arkiv', managerId: 'hillevi' }];
+  }
+  return world(sources, { ...options, directory: people });
+}
+const names = (group: { entities: Array<{ name: string }> } | undefined) => group?.entities.map(e => e.name);
+
+describe('a page of each unit, cut by the server from everybody (D161)', () => {
+  test("a unit answers twenty people at a time, at the page asked for, with how many it holds; the size is the reader's", async () => {
+    const w = world([], { directory: directory({ onSkola: crowd() }) });
+    const hillevi = w.people.persona('hillevi');
+    const whole = (await w.entities.list(hillevi, 'person', { size: 100 })).groups[0]!;
+    // Everybody: Anna, Erik, Maria and the forty-five. The deactivated and the nameless are never listed.
+    expect([whole.count, whole.total, whole.page, whole.entities.length]).toEqual([48, 48, 1, 48]);
+    const order = names(whole)!;
+    const first = await w.entities.list(hillevi, 'person');
+    expect([first.people, first.allGroups]).toEqual([48, [{ id: 'unit-skola', label: 'Bergsåkers skola', count: 48 }]]);
+    expect(first.groups).toHaveLength(1);
+    expect([first.groups[0]!.count, first.groups[0]!.total, first.groups[0]!.page]).toEqual([48, 48, 1]);
+    expect(names(first.groups[0])).toEqual(order.slice(0, 20));
+    // The page of the one unit drawn is the number alone, as the address says it.
+    const second = (await w.entities.list(hillevi, 'person', { page: 2 })).groups[0]!;
+    expect([second.page, names(second)]).toEqual([2, order.slice(20, 40)]);
+    const last = (await w.entities.list(hillevi, 'person', { pages: [{ group: 'unit-skola', page: 3 }] })).groups[0]!;
+    expect([last.page, names(last)]).toEqual([3, order.slice(40)]);
+    // A page past the last is the last, and fifty at a time is two pages: a selection never answers an empty page.
+    const past = (await w.entities.list(hillevi, 'person', { page: 99 })).groups[0]!;
+    expect([past.page, names(past)]).toEqual([3, order.slice(40)]);
+    const fifty = (await w.entities.list(hillevi, 'person', { size: 50, page: 2 })).groups[0]!;
+    expect([fifty.page, names(fifty)]).toEqual([1, order]);
+  });
+  test("a list of units is answered whole, whatever size is asked for: the pages are a list of people's", async () => {
+    const units = Array.from({ length: 45 }, (_, i) => ({
+      kind: 'unit' as const,
+      key: 'u' + i,
+      sourceKey: 'u' + i,
+      name: 'Enhet ' + i,
+      id: 'u' + i,
+    }));
+    const below = [{ id: 'below', label: 'Enheter under dig', entities: units }];
+    // Läget's register and the menu of the units followed up draw every unit: forty-five are one page.
+    const [whole] = pagesOf(below, { page: 3 }, pageSizeOf('unit', { size: 20 }));
+    expect([whole!.count, whole!.total, whole!.page, whole!.entities.length]).toEqual([45, 45, 1, 45]);
+    // The words narrow units as they narrow people: nine hold a "4".
+    expect(pagesOf(below, { words: 'ENHET 4' }, pageSizeOf('unit', {}))[0]!.total).toBe(9);
+    expect([pageSizeOf('person', {}), pageSizeOf('person', { size: 50 })]).toEqual([20, 50]);
+    // And through the use case: the school's manager has one unit in the list, drawn whole on its one page.
+    const w = world([]);
+    const list = await w.entities.list(w.people.persona('hillevi'), 'unit', { size: 20, page: 9 });
+    expect(list.groups.map(g => [g.id, g.count, g.page, g.entities.map(e => e.key)])).toEqual([
+      ['units', 1, 1, ['unit-skola']],
+    ]);
+  });
+  test('a search looks through everybody of every unit and the pages are cut from what it leaves, never one page alone', async () => {
+    const w = twoUnits([]);
+    const hillevi = w.people.persona('hillevi');
+    // "Person 44" is on the school's third page. Asked for from the first, the search finds them all the same.
+    const found = await w.entities.list(hillevi, 'person', { words: 'person 44' });
+    expect(found.groups.map(g => [g.id, g.count, g.total, g.page, names(g)])).toEqual([
+      ['unit-arkiv', 5, 0, 1, []],
+      ['unit-skola', 48, 1, 1, ['Person 44']],
+    ]);
+    // Every word must be in the name, wherever and in any order; case is no difference, in Swedish letters too.
+    const of = async (words: string) =>
+      (await w.entities.list(hillevi, 'person', { words })).groups.flatMap(g => names(g)!);
+    expect(await of('LIND an')).toEqual(['Anna Lindqvist']);
+    expect(await of('öst')).toEqual(['Maria Öst']);
+    expect(await of('  ')).toHaveLength(25);
+    expect(await of('person arkivarie')).toEqual([]);
+    // A letter with dots or a ring is the same letter however it is encoded: the words typed as an "o" and its dots
+    // find the name kept as one letter, and a name a directory sent in pieces is found by the words typed whole.
+    expect(await of('öst')).toEqual(['Maria Öst']);
+    expect(nameHolds('Åsa Ström', searchTerms('ström åsa'))).toBe(true);
+    // Forty-five match "person": the pager counts the matches, and their third page holds the last five.
+    const many = await w.entities.list(hillevi, 'person', {
+      words: 'person',
+      pages: [{ group: 'unit-skola', page: 3 }],
+    });
+    const school = many.groups.find(g => g.id === 'unit-skola')!;
+    expect([school.count, school.total, school.page, school.entities.length]).toEqual([48, 45, 3, 5]);
+    // Fourteen have a "1" in the name. The third page that was asked for is not there, so the last one is answered.
+    const fewer = await w.entities.list(hillevi, 'person', {
+      words: 'person 1',
+      pages: [{ group: 'unit-skola', page: 3 }],
+    });
+    const left = fewer.groups.find(g => g.id === 'unit-skola')!;
+    expect([left.total, left.page, names(left)]).toEqual([
+      14,
+      1,
+      ['Person 01', ...Array.from({ length: 10 }, (_, i) => 'Person 1' + i), 'Person 21', 'Person 31', 'Person 41'],
+    ]);
+    // How many people there are is said before the search: forty-eight on the school and five in the archive.
+    expect([found.people, found.found, found.allGroups.map(g => g.count)]).toEqual([53, 1, [5, 48]]);
+    expect((await w.entities.list(hillevi, 'person')).found).toBe(53);
+  });
+  test("someone on two of the reader's units stands under both and is one person, and one hit of a search", async () => {
+    const w = twoUnits([]);
+    // Anna of the school has an employment in the archive too, and reports to Hillevi on both.
+    w.people.place({ id: 'anna', name: 'Anna Lindqvist', userName: 'anna' }, 'unit-arkiv', 'employee');
+    w.people.state.users.get('anna')!.employments = [
+      { unitId: 'unit-skola', managerId: 'hillevi' },
+      { unitId: 'unit-arkiv', managerId: 'hillevi' },
+    ];
+    const hillevi = w.people.persona('hillevi');
+    const all = await w.entities.list(hillevi, 'person');
+    expect([all.people, all.found, all.allGroups.map(g => g.count)]).toEqual([53, 53, [6, 48]]);
+    const anna = await w.entities.list(hillevi, 'person', { words: 'anna lind' });
+    expect(anna.groups.map(g => [g.id, g.total, names(g)])).toEqual([
+      ['unit-arkiv', 1, ['Anna Lindqvist']],
+      ['unit-skola', 1, ['Anna Lindqvist']],
+    ]);
+    expect([anna.people, anna.found]).toEqual([53, 1]);
+    // In the one unit drawn alone she is counted there, as everybody is.
+    const archive = await w.entities.list(hillevi, 'person', { group: 'unit-arkiv', words: 'a' });
+    expect([archive.people, archive.found]).toEqual([6, 6]);
+  });
+  test('each unit is stepped through on its own, one unit can be drawn alone, and a unit the reader has not narrows nothing', async () => {
+    const w = twoUnits([]);
+    const hillevi = w.people.persona('hillevi');
+    const both = await w.entities.list(hillevi, 'person', { pages: [{ group: 'unit-skola', page: 2 }] });
+    expect(both.groups.map(g => [g.id, g.page, g.entities.length])).toEqual([
+      ['unit-arkiv', 1, 5],
+      ['unit-skola', 2, 20],
+    ]);
+    // A page named without its unit is nobody's where several units are drawn.
+    expect((await w.entities.list(hillevi, 'person', { page: 2 })).groups.map(g => g.page)).toEqual([1, 1]);
+    const one = await w.entities.list(hillevi, 'person', { group: 'unit-skola', page: 2 });
+    expect(one.groups.map(g => [g.id, g.page, g.entities.length])).toEqual([['unit-skola', 2, 20]]);
+    // The units to narrow to are all of them, whatever was chosen; the people counted are those of the unit drawn.
+    expect([one.people, one.allGroups.map(g => g.id)]).toEqual([48, ['unit-arkiv', 'unit-skola']]);
+    const mistaken = await w.entities.list(hillevi, 'person', { group: 'unit-ekonomi' });
+    expect(mistaken.groups.map(g => g.id)).toEqual(['unit-arkiv', 'unit-skola']);
+  });
+  test('"Just nu" is read for the people the pages draw, and nobody else', async () => {
+    const naming: Subject[][] = [];
+    const people = directory({ onSkola: crowd() });
+    const registry = new Registry({});
+    const entities = entityUsecases({
+      directory: people.staff,
+      sources: {
+        reads: async (a, k) => registry.aboutReads(a, k),
+        actions: async (a, k) => registry.aboutActions(a, k),
+      },
+      read: async () => ({}),
+      cards: async () => [],
+      cardsNaming: async (_p, subjects) => {
+        naming.push(subjects);
+        return [{ threadId: 't1', title: 'x', source: 'y', kind: 'act', subjects: [{ entity: 'person', key: 'p44' }] }];
+      },
+    });
+    const hillevi = people.persona('hillevi');
+    expect((await entities.list(hillevi, 'person')).attention).toEqual([]);
+    expect(naming[0]).toHaveLength(20);
+    expect((await entities.list(hillevi, 'person', { page: 3 })).attention).toEqual([
+      { key: 'p44', act: 1, proposals: 0, threadId: 't1' },
+    ]);
+    expect(naming[1]).toHaveLength(8);
+  });
+  test('under a lens the whole unit is put in its order of need before the page is cut; its rows come for the people drawn and its numbers for everybody', async () => {
+    const calls: string[][] = [];
+    // The source knows forty of the forty-eight: "Person 44", last in the directory, is late, as "Person 30" is.
+    const answer = (keys: string[]) => ({
+      rows: keys
+        .filter(k => /^p\d+$/.test(k) && Number(k.slice(1)) >= 5)
+        .map(key => ({ key, state: key === 'p44' || key === 'p30' ? 'Försenat' : 'Bokat', count: 1 })),
+      heading: 'Samtal 2026',
+    });
+    const w = world([connector('hr', 'Personalsystemet', [aboutRead('hr.absence', 'Frånvaro', { calls, answer })])], {
+      directory: directory({ onSkola: crowd() }),
+    });
+    w.choose('hr', { 'hr.absence': { lens: true } });
+    const hillevi = w.people.persona('hillevi');
+    const list = await w.entities.list(hillevi, 'person', { lens: 'hr.absence' });
+    // One call for everybody of the unit: the order is the whole unit's.
+    expect(calls.map(c => c.length)).toEqual([48]);
+    const page = list.groups[0]!;
+    // The late ones first, in the directory's order, then those with a row; the people the source does not know last.
+    expect(names(page)!.slice(0, 3)).toEqual(['Person 30', 'Person 44', 'Person 05']);
+    expect(list.lens).toMatchObject({ capability: 'hr.absence', status: 'ok', heading: 'Samtal 2026' });
+    // The rows that reach the browser are the twenty drawn, and only what the view draws of each.
+    expect(list.lens!.rows).toHaveLength(20);
+    expect(list.lens!.rows[0]).toEqual({ key: 'p30', state: 'Försenat', count: 1 });
+    expect(list.lens!.summary).toEqual({
+      capability: 'hr.absence',
+      status: 'ok',
+      of: 48,
+      covered: 40,
+      marked: 2,
+      tone: 'warn',
+      values: [
+        { value: 'Bokat', count: 38 },
+        { value: 'Försenat', count: 2 },
+      ],
+    });
+    // The last page holds those the source has no row for, and no row comes with them.
+    const last = await w.entities.list(hillevi, 'person', { lens: 'hr.absence', page: 3 });
+    expect(names(last.groups[0])).toEqual([
+      'Anna Lindqvist',
+      'Erik Sund',
+      'Maria Öst',
+      'Person 00',
+      'Person 01',
+      'Person 02',
+      'Person 03',
+      'Person 04',
+    ]);
+    expect(last.lens!.rows).toEqual([]);
+    // A search under the lens keeps the lens's order among those it leaves, and the numbers stay everybody's.
+    const searched = await w.entities.list(hillevi, 'person', { lens: 'hr.absence', words: 'person 4' });
+    // Nine have a "4" in the name: the late one first, those with a row after, and "Person 04" without one last.
+    expect(names(searched.groups[0])).toEqual([
+      'Person 44',
+      'Person 14',
+      'Person 24',
+      'Person 34',
+      'Person 40',
+      'Person 41',
+      'Person 42',
+      'Person 43',
+      'Person 04',
+    ]);
+    expect([searched.groups[0]!.total, searched.lens!.summary.of, searched.lens!.summary.marked]).toEqual([9, 48, 2]);
+  });
+  test('paging or searching a warm lens only asks for visible people, and a membership change rebuilds its order', async () => {
+    const calls: string[][] = [];
+    const w = twoUnits([connector('hr', 'HR', [aboutRead('hr.status', 'Status', { calls })])]);
+    w.choose('hr', { 'hr.status': { lens: true } });
+    const actor = w.people.persona('hillevi');
+    const select = { lens: 'hr.status' };
+    const first = await w.entities.list(actor, 'person', select);
+    expect(calls.flat()).toHaveLength(first.people);
+    calls.length = 0;
+    const second = await w.entities.list(actor, 'person', {
+      ...select,
+      pageUnit: 'unit-skola',
+      pages: [{ group: 'unit-skola', page: 2 }],
+    });
+    expect(second.groups.map(g => [g.id, g.page])).toEqual([['unit-skola', 2]]);
+    expect(calls.flat()).toEqual(second.groups[0]!.entities.map(e => e.sourceKey));
+    calls.length = 0;
+    const searched = await w.entities.list(actor, 'person', { ...select, words: 'Person 44' });
+    expect(searched.found).toBe(1);
+    expect(calls).toEqual([['p44']]);
+    calls.length = 0;
+    w.people.state.users.get('p44')!.enabled = false;
+    const updated = await w.entities.list(actor, 'person', { ...select, words: 'Person 44' });
+    expect(updated.found).toBe(0);
+    expect(updated.lens?.summary.of).toBe(first.people - 1);
+    expect(calls.flat()).toHaveLength(first.people - 1);
+    expect(calls.flat()).not.toContain('p44');
+  });
+  test('a changed priority in a visible source row rebuilds the order before returning the page', async () => {
+    let overdue = false;
+    const calls: string[][] = [];
+    const source = aboutRead('hr.status', 'Status', {
+      calls,
+      answer: keys => ({
+        rows: keys.map(key => ({ key, state: overdue && key === 'p44' ? 'Försenat' : 'Bokat' })),
+      }),
+    });
+    const w = twoUnits([connector('hr', 'HR', [source])]);
+    w.choose('hr', { 'hr.status': { lens: true } });
+    const actor = w.people.persona('hillevi');
+    const select = { lens: 'hr.status', group: 'unit-skola' };
+    const first = await w.entities.list(actor, 'person', select);
+    expect(first.lens!.summary.marked).toBe(0);
+    overdue = true;
+    calls.length = 0;
+    const last = await w.entities.list(actor, 'person', { ...select, page: 3 });
+    expect(last.lens!.summary.marked).toBe(1);
+    expect(last.groups[0]!.entities.map(e => e.id)).not.toContain('p44');
+    expect(calls.map(keys => keys.length)).toEqual([8, 48]);
+    const updated = await w.entities.list(actor, 'person', select);
+    expect(updated.groups[0]!.entities[0]!.id).toBe('p44');
+  });
+  test('a warm lens discards its order and summary if a visible read fails, and is read again if its people change during the call', async () => {
+    const source: SourceOptions = {};
+    const w = twoUnits([connector('hr', 'HR', [aboutRead('hr.status', 'Status', source)])]);
+    w.choose('hr', { 'hr.status': { lens: true } });
+    const actor = w.people.persona('hillevi');
+    const select = { lens: 'hr.status', words: 'Person 44' };
+    const first = await w.entities.list(actor, 'person', select);
+    expect(first.lens!.summary.covered).toBe(first.people);
+    source.fail = true;
+    const failed = await w.entities.list(actor, 'person', select);
+    expect(failed.lens).toMatchObject({
+      status: 'unavailable',
+      rows: [],
+      summary: { status: 'unavailable', covered: 0 },
+    });
+    source.fail = false;
+    await w.entities.list(actor, 'person', select);
+    // Someone leaves while the source answers. The numbers made before are about a list that is no more, so the lens is
+    // read once more and answers about the people as they then are.
+    source.during = () => {
+      w.people.state.users.get('p44')!.enabled = false;
+    };
+    const changed = await w.entities.list(actor, 'person', select);
+    expect(changed.found).toBe(0);
+    expect(changed.lens).toMatchObject({
+      status: 'ok',
+      rows: [],
+      summary: { status: 'ok', of: first.people - 1, covered: first.people - 1 },
+    });
+  });
+  test('people who change on every read of a lens leave it unanswered: it is read twice, never without end', async () => {
+    const calls: string[][] = [];
+    const source: SourceOptions = { calls };
+    const w = twoUnits([connector('hr', 'HR', [aboutRead('hr.status', 'Status', source)])]);
+    w.choose('hr', { 'hr.status': { lens: true } });
+    const actor = w.people.persona('hillevi');
+    const plain = await w.entities.list(actor, 'person');
+    let leaving = 0;
+    source.during = () => {
+      w.people.state.users.get('p' + leaving++)!.enabled = false;
+    };
+    const list = await w.entities.list(actor, 'person', { lens: 'hr.status' });
+    expect(calls).toHaveLength(2);
+    expect(list.people).toBe(plain.people - 2);
+    expect(list.lens).toEqual({
+      capability: 'hr.status',
+      status: 'unavailable',
+      rows: [],
+      summary: {
+        capability: 'hr.status',
+        status: 'unavailable',
+        of: plain.people - 2,
+        covered: 0,
+        marked: 0,
+        values: [],
+      },
+    });
+    // The list is the directory's, in its own order, and the next read answers once the people stand still.
+    expect(names(list.groups[1])!.slice(0, 3)).toEqual(['Anna Lindqvist', 'Erik Sund', 'Maria Öst']);
+    source.during = undefined;
+    const settled = await w.entities.list(actor, 'person', { lens: 'hr.status' });
+    expect(settled.lens).toMatchObject({ status: 'ok', summary: { covered: plain.people - 2 } });
+  });
+  test('a counter that moves while the source answers withholds nothing: the lens answers, and its order is built again next time', async () => {
+    const calls: string[][] = [];
+    const source: SourceOptions = { calls };
+    let revision = 1;
+    const w = twoUnits([connector('hr', 'HR', [aboutRead('hr.status', 'Status', source)])], {
+      lensRevision: () => String(revision),
+    });
+    w.choose('hr', { 'hr.status': { lens: true } });
+    const actor = w.people.persona('hillevi');
+    const select = { lens: 'hr.status' };
+    // The reader's own content moves while the source answers (a card of theirs is written, a timer of theirs fires).
+    source.during = () => {
+      revision++;
+    };
+    const first = await w.entities.list(actor, 'person', select);
+    expect(first.lens).toMatchObject({ status: 'ok', summary: { status: 'ok', covered: first.people } });
+    expect(first.lens!.rows.length).toBeGreaterThan(0);
+    expect(calls.flat()).toHaveLength(first.people);
+    // The order was built under a revision that is no more, so it was not kept: everybody is asked about again.
+    source.during = undefined;
+    calls.length = 0;
+    await w.entities.list(actor, 'person', select);
+    expect(calls.flat()).toHaveLength(first.people);
+    // Under a revision that stands the order is kept, and the next page asks about those it draws.
+    calls.length = 0;
+    const warm = await w.entities.list(actor, 'person', select);
+    const drawn = new Set(warm.groups.flatMap(g => g.entities.map(e => e.sourceKey)));
+    expect(drawn.size).toBeLessThan(first.people);
+    expect(new Set(calls.flat())).toEqual(drawn);
+    // And a revision that moved between two reads builds it again.
+    revision++;
+    calls.length = 0;
+    await w.entities.list(actor, 'person', select);
+    expect(calls.flat()).toHaveLength(first.people);
+  });
+  test("a unit that is not the reader's narrows nothing, and its read shares the whole list's order", async () => {
+    const calls: string[][] = [];
+    const w = twoUnits([connector('hr', 'HR', [aboutRead('hr.status', 'Status', { calls })])], {
+      budget: { lensOrders: 1 },
+    });
+    w.choose('hr', { 'hr.status': { lens: true } });
+    const actor = w.people.persona('hillevi');
+    const whole = await w.entities.list(actor, 'person', { lens: 'hr.status' });
+    expect(calls.flat()).toHaveLength(whole.people);
+    // Any string may be posted as the unit. None of them takes a place among the orders kept.
+    for (const group of ['unit-none', 'unit-other', 'x']) {
+      calls.length = 0;
+      const stray = await w.entities.list(actor, 'person', { lens: 'hr.status', group });
+      expect(stray.groups.map(g => [g.id, names(g)])).toEqual(whole.groups.map(g => [g.id, names(g)]));
+      expect(stray.lens!.summary).toEqual(whole.lens!.summary);
+      expect(calls.flat().length).toBeLessThan(whole.people);
+    }
+    calls.length = 0;
+    await w.entities.list(actor, 'person', { lens: 'hr.status' });
+    expect(calls.flat().length).toBeLessThan(whole.people);
+  });
+  test('the orders kept are bounded: the oldest gives way, and a budget of none keeps none', async () => {
+    const calls: string[][] = [];
+    const build = (budget: Partial<EntityBudget>) => {
+      const w = twoUnits([connector('hr', 'HR', [aboutRead('hr.status', 'Status', { calls })])], { budget });
+      w.choose('hr', { 'hr.status': { lens: true } });
+      const actor = w.people.persona('hillevi');
+      /** How many people the source was asked about when the list narrowed to this unit was read. */
+      return async (group?: string) => {
+        calls.length = 0;
+        const list = await w.entities.list(actor, 'person', { lens: 'hr.status', ...(group && { group }) });
+        return [new Set(calls.flat()).size, list.people] as const;
+      };
+    };
+    const cold = ([asked, people]: readonly [number, number]) => asked === people;
+    // Room for one: the unit's order takes the whole list's place.
+    const one = build({ lensOrders: 1 });
+    expect(cold(await one())).toBe(true);
+    expect(cold(await one())).toBe(false);
+    expect(cold(await one('unit-arkiv'))).toBe(true);
+    expect(cold(await one())).toBe(true);
+    // Room for none.
+    const none = build({ lensOrders: 0 });
+    expect(cold(await none())).toBe(true);
+    expect(cold(await none())).toBe(true);
+    // Room for a hundred and one priorities in all: everybody's fifty-three and the school's forty-eight fit together.
+    // Arkivet's five then push out the oldest, which is everybody's, and the school's stays.
+    const both = build({ lensOrderPeopleInAll: 101 });
+    expect(await both()).toEqual([53, 53]);
+    expect(await both('unit-skola')).toEqual([48, 48]);
+    expect(cold(await both())).toBe(false);
+    expect(cold(await both('unit-skola'))).toBe(false);
+    await both('unit-arkiv');
+    expect(cold(await both('unit-skola'))).toBe(false);
+    expect(cold(await both())).toBe(true);
+    // A list larger than an order may be is asked about on every read; a smaller one's order is kept.
+    const small = build({ lensOrderPeople: 50 });
+    expect(cold(await small())).toBe(true);
+    expect(cold(await small())).toBe(true);
+    expect(cold(await small('unit-skola'))).toBe(true);
+    expect(cold(await small('unit-skola'))).toBe(false);
+  });
+  test('the page of a unit that is none of those drawn narrows nothing: a selection never answers a list without its groups', async () => {
+    const w = twoUnits([]);
+    const actor = w.people.persona('hillevi');
+    const all = await w.entities.list(actor, 'person');
+    expect(all.groups.map(g => g.id)).toEqual(['unit-arkiv', 'unit-skola']);
+    const one = await w.entities.list(actor, 'person', {
+      pageUnit: 'unit-skola',
+      pages: [{ group: 'unit-skola', page: 2 }],
+    });
+    expect(one.groups.map(g => [g.id, g.page])).toEqual([['unit-skola', 2]]);
+    const stray = await w.entities.list(actor, 'person', { pageUnit: 'unit-none' });
+    expect(stray.groups.map(g => [g.id, names(g)])).toEqual(all.groups.map(g => [g.id, names(g)]));
+    // Narrowed to one unit and asked for the page of another: the unit narrowed to is drawn.
+    const other = await w.entities.list(actor, 'person', { group: 'unit-skola', pageUnit: 'unit-arkiv' });
+    expect(other.groups.map(g => g.id)).toEqual(['unit-skola']);
+    expect([other.people, other.allGroups.map(g => g.id)]).toEqual([48, ['unit-arkiv', 'unit-skola']]);
+  });
+  test("a lens nobody offers orders nothing and calls nothing; one that does not answer says so and the directory's order stands", async () => {
+    const calls: string[][] = [];
+    const w = world(
+      [
+        connector('hr', 'Personalsystemet', [
+          aboutRead('hr.absence', 'Frånvaro', { calls, fail: true }),
+          aboutRead('hr.skills', 'Kompetenser', { calls }),
+        ]),
+      ],
+      { directory: directory({ onSkola: crowd() }) },
+    );
+    w.choose('hr', { 'hr.absence': { lens: true }, 'hr.skills': { column: 'state' } });
+    const hillevi = w.people.persona('hillevi');
+    const plain = names((await w.entities.list(hillevi, 'person')).groups[0]);
+    // A column is no lens, and neither is a source that does not exist.
+    for (const lens of ['hr.skills', 'hr.none']) {
+      const list = await w.entities.list(hillevi, 'person', { lens });
+      expect([lens, list.lens, names(list.groups[0])]).toEqual([lens, undefined, plain]);
+    }
+    expect(calls).toEqual([]);
+    const silent = await w.entities.list(hillevi, 'person', { lens: 'hr.absence' });
+    expect(silent.lens).toEqual({
+      capability: 'hr.absence',
+      status: 'unavailable',
+      rows: [],
+      summary: { capability: 'hr.absence', status: 'unavailable', of: 48, covered: 0, marked: 0, values: [] },
+    });
+    expect(names(silent.groups[0])).toEqual(plain);
+  });
+  test('a lens taken back while its source answers releases nothing: neither its rows nor its order', async () => {
+    let w!: ReturnType<typeof world>;
+    const answer = (keys: string[]) => ({
+      rows: keys.map(key => ({ key, state: key === 'p44' ? 'Försenat' : 'Bokat' })),
+    });
+    w = world(
+      [
+        connector('hr', 'Personalsystemet', [
+          aboutRead('hr.absence', 'Frånvaro', { answer, during: () => w.choose('hr', { 'hr.absence': {} }) }),
+        ]),
+      ],
+      { directory: directory({ onSkola: crowd() }) },
+    );
+    w.choose('hr', { 'hr.absence': { lens: true } });
+    const list = await w.entities.list(w.people.persona('hillevi'), 'person', { lens: 'hr.absence' });
+    expect(list.lens).toBeUndefined();
+    expect(names(list.groups[0])![0]).toBe('Anna Lindqvist');
+  });
+  test("a page of twenty asks a source about those twenty in one call, and a key that is not the reader's is left out", async () => {
+    const calls: string[][] = [];
+    const w = world([connector('hr', 'Personalsystemet', [aboutRead('hr.absence', 'Frånvaro', { calls })])], {
+      directory: directory({ onSkola: crowd() }),
+    });
+    w.choose('hr', { 'hr.absence': { column: 'state' } });
+    const hillevi = w.people.persona('hillevi');
+    const page = (await w.entities.list(hillevi, 'person', { page: 2 })).groups[0]!;
+    const keys = page.entities.map(e => e.key);
+    const rows = await w.entities.rows(hillevi, 'person', 'hr.absence', keys);
+    expect(calls).toEqual([page.entities.map(e => e.sourceKey)]);
+    expect(rows?.rows.map(r => r.key)).toEqual(page.entities.map(e => e.sourceKey));
+    // Another manager's report, the reader, a deactivated person, nobody at all and a key asked twice: none is asked.
+    calls.length = 0;
+    await w.entities.rows(hillevi, 'person', 'hr.absence', ['anna', 'anna', 'karin', 'hillevi', 'bo', 'nobody']);
+    expect(calls).toEqual([['anna']]);
+    // No key of the reader's: the source is not called at all.
+    calls.length = 0;
+    expect(await w.entities.rows(hillevi, 'person', 'hr.absence', ['karin'])).toEqual({
+      capability: 'hr.absence',
+      status: 'ok',
+      rows: [],
+    });
+    expect(calls).toEqual([]);
+  });
+  test('a lens as numbers over everybody, or over one unit: none of its rows leaves the server', async () => {
+    const calls: string[][] = [];
+    const answer = (keys: string[]) => ({
+      rows: keys
+        .filter(k => k !== 'a4')
+        .map(key => ({ key, state: key === 'a0' ? 'Försenat' : 'Bokat', secret: 'never shown' })),
+    });
+    const w = twoUnits([
+      connector('hr', 'Personalsystemet', [
+        aboutRead('hr.absence', 'Frånvaro', { calls, answer }),
+        aboutRead('hr.skills', 'Kompetenser'),
+        aboutRead('hr.down', 'Nere', { fail: true }),
+      ]),
+    ]);
+    w.choose('hr', { 'hr.absence': { lens: true }, 'hr.skills': { column: 'state' }, 'hr.down': { lens: true } });
+    const hillevi = w.people.persona('hillevi');
+    expect(await w.entities.summary(hillevi, 'person', 'hr.absence')).toEqual({
+      capability: 'hr.absence',
+      status: 'ok',
+      of: 53,
+      covered: 52,
+      marked: 1,
+      tone: 'warn',
+      values: [
+        { value: 'Försenat', count: 1 },
+        { value: 'Bokat', count: 51 },
+      ],
+    });
+    expect(calls.map(c => c.length)).toEqual([53]);
+    expect(await w.entities.summary(hillevi, 'person', 'hr.absence', 'unit-arkiv')).toMatchObject({
+      of: 5,
+      covered: 4,
+      marked: 1,
+    });
+    expect(await w.entities.summary(hillevi, 'person', 'hr.absence', 'unit-skola')).toEqual({
+      capability: 'hr.absence',
+      status: 'ok',
+      of: 48,
+      covered: 48,
+      marked: 0,
+      values: [{ value: 'Bokat', count: 48 }],
+    });
+    // A source that does not answer gives its status and no numbers; a column and an unknown source are not there.
+    expect(await w.entities.summary(hillevi, 'person', 'hr.down')).toEqual({
+      capability: 'hr.down',
+      status: 'unavailable',
+      of: 53,
+      covered: 0,
+      marked: 0,
+      values: [],
+    });
+    expect(await w.entities.summary(hillevi, 'person', 'hr.skills')).toBeUndefined();
+    expect(await w.entities.summary(hillevi, 'person', 'hr.none')).toBeUndefined();
+    // Someone who manages nobody asks no source.
+    calls.length = 0;
+    expect(await w.entities.summary(w.people.persona('hassan'), 'person', 'hr.absence')).toMatchObject({ of: 0 });
+    expect(calls).toEqual([]);
+  });
+  test('the person a row of a lens is about is found among everybody, by the values the row holds', async () => {
+    const answer = (keys: string[]) => ({
+      rows: keys.map(key => ({ key, state: 'Bokat', count: key === 'p44' ? 44 : key === 'Erik.S' ? 7 : 1 })),
+    });
+    const w = world(
+      [
+        connector('hr', 'Personalsystemet', [
+          aboutRead('hr.absence', 'Frånvaro', { answer }),
+          aboutRead('hr.skills', 'Kompetenser'),
+          aboutRead('hr.down', 'Nere', { fail: true }),
+        ]),
+      ],
+      { directory: directory({ onSkola: crowd() }) },
+    );
+    w.choose('hr', { 'hr.absence': { lens: true }, 'hr.skills': { column: 'state' }, 'hr.down': { lens: true } });
+    const hillevi = w.people.persona('hillevi');
+    // "Person 44" is on the third page of the list; the answer is Clew's key, never the source's.
+    expect(await w.entities.match(hillevi, 'person', 'hr.absence', { count: '44' })).toEqual({ key: 'p44' });
+    expect(await w.entities.match(hillevi, 'person', 'hr.absence', { count: '7', state: 'Bokat' })).toEqual({
+      key: 'erik',
+    });
+    // No row holds the values, a field the rows lack, or a source that does not answer: an answer without a key.
+    expect(await w.entities.match(hillevi, 'person', 'hr.absence', { count: '999' })).toEqual({});
+    expect(await w.entities.match(hillevi, 'person', 'hr.absence', { secret: 'never shown' })).toEqual({});
+    expect(await w.entities.match(hillevi, 'person', 'hr.down', { count: '44' })).toEqual({});
+    // A source that is no lens of the reader's is not there.
+    expect(await w.entities.match(hillevi, 'person', 'hr.skills', { count: '44' })).toBeUndefined();
+    expect(await w.entities.match(hillevi, 'person', 'hr.none', { count: '44' })).toBeUndefined();
+  });
+});
+
+describe('one source about the people a page draws', () => {
   test('the rows are about the people asked, each once, in the spelling Clew asked with; heading and note pass', async () => {
     const { entities, people } = standard({
       hr: {
@@ -1453,6 +2111,9 @@ describe('the units below the reader (D117)', () => {
       {
         id: 'units',
         label: 'Mina enheter',
+        count: 1,
+        total: 1,
+        page: 1,
         entities: [
           {
             kind: 'unit',
@@ -1466,6 +2127,9 @@ describe('the units below the reader (D117)', () => {
       {
         id: 'below',
         label: 'Enheter under dig',
+        count: 1,
+        total: 1,
+        page: 1,
         entities: [
           { kind: 'unit', key: 'unit-skola', sourceKey: 'unit-skola', name: 'Bergsåkers skola', id: 'unit-skola' },
         ],

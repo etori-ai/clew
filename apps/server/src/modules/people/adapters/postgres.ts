@@ -3,7 +3,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import { database, schema, type Database, type Transaction } from '@clew/db';
 import { writeAudit } from '@clew/db/threads';
 import { UNIT_KEY } from '@clew/contracts/scim-group-key';
-import type { Employment } from '@clew/contracts';
+import { ENTITY_KEY_MAX, ID_MAX_LENGTH, type Employment } from '@clew/contracts';
 import {
   ERASED,
   managersNamedOnUnit,
@@ -15,7 +15,17 @@ import {
   type UserRecord,
   type UserSearch,
 } from '../domain';
-import type { ErasureTx, LeaverChange, LeaversTx, ProvisionStore, ProvisionTx, UserReads } from '../ports';
+import type {
+  ErasureTx,
+  LeaverChange,
+  LeaversTx,
+  ProvisionStore,
+  ProvisionTx,
+  ReportScope,
+  ReportCount,
+  ReportPageRow,
+  UserReads,
+} from '../ports';
 
 /**
  * Read the local user and grant tables. The directory is not read here: it is `directoryUsecases` over the provisioning
@@ -139,6 +149,23 @@ const writeEmployments = async (tx: Transaction, personId: string, list: readonl
     })),
   );
 };
+// Both aggregates and bounded page reads use the same employment and eligibility predicates. Who is listed
+// (`listedReport`) is `isAskablePerson` of the contracts in SQL, and a name is matched (`matchesName`) as
+// `entityNameHolds` matches one: the store's contract (`tests/scim-store-contract.ts`) holds each pair together.
+const reportScope = (scope: ReportScope) => sql`job.manager_id = ${scope.managerId}
+  and person.organisation_id = ${scope.organisationId} and person.id <> ${scope.managerId}
+  ${scope.above.length ? sql`and person.id not in ${scope.above}` : sql``}`;
+const listedReport = sql`person.enabled and char_length(person.id) between 1 and ${ID_MAX_LENGTH}
+  and char_length(person.user_name) between 1 and ${ENTITY_KEY_MAX}`;
+const matchesName = (terms: readonly string[]) =>
+  terms.some(t => t.includes('\u0000'))
+    ? sql`false`
+    : terms.length
+      ? sql.join(
+          terms.map(term => sql`strpos(lower(normalize(person.name, NFC) collate "sv-x-icu"), ${term}) > 0`),
+          sql` and `,
+        )
+      : sql`true`;
 const personRowHasPhoto = schema.personHasPhoto(alias(schema.people, 'person'));
 const userColumns = {
   id: schema.people.id,
@@ -972,7 +999,51 @@ export function postgresProvisionStore(options: ProvisionStoreOptions = {}): Pro
       const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
       return pairs.sort((a, b) => byCodeUnit(a.personId, b.personId) || byCodeUnit(a.managerId, b.managerId));
     },
-    async reportsTo(organisationId, managerId) {
+    async reportCounts(scope, terms, fingerprint) {
+      // The grouping set with no unit counts a person employed on two units once.
+      return tx.execute<ReportCount & Record<string, unknown>>(sql`
+        with members as (
+          select distinct job.unit_id, person.id, person.user_name, (${listedReport}) as listed,
+            (${matchesName(terms)}) as matches
+          from auth_employment job join auth_person person on person.id = job.person_id
+          where ${reportScope(scope)}
+        )
+        select unit_id as "unitId", count(distinct id) filter (where listed)::int as count,
+          count(distinct id) filter (where listed and matches)::int as total,
+          ${fingerprint ? sql`md5(coalesce(string_agg(jsonb_build_array(unit_id,id,user_name)::text, ',' order by unit_id collate "C", id collate "C") filter (where listed), ''))` : sql`''`} as membership
+        from members group by grouping sets ((unit_id), ())`);
+    },
+    async reportLensMembers(scope, units) {
+      if (!units.length) return [];
+      return tx.execute<{ key: string; sourceKey: string }>(sql`
+        select person.id as key, person.user_name as "sourceKey"
+        from jsonb_array_elements_text(${JSON.stringify(units)}::jsonb) with ordinality as selected(unit, position)
+        join auth_employment job on job.unit_id = selected.unit join auth_person person on person.id = job.person_id
+        where ${reportScope(scope)} and ${listedReport}
+        group by person.id
+        order by min(selected.position), person.name collate "sv-x-icu", person.id collate "C"`);
+    },
+    async reportPageRows(scope, terms, windows, size, ranks) {
+      if (!windows.length) return [];
+      // One bounded result per requested unit. A repeated employment on a unit still gives one row.
+      return tx.execute<ReportPageRow & Record<string, unknown>>(sql`
+        with windows as (select * from jsonb_to_recordset(${JSON.stringify(windows)}::jsonb) as w(unit text, "offset" int)),
+        priorities as (select key as id, value::int as rank from jsonb_each_text(${JSON.stringify(Object.fromEntries(ranks))}::jsonb)),
+        ranked as (
+          select members.unit, members.id, members."offset", row_number() over (
+            partition by members.unit order by coalesce(priority.rank,4), members.name collate "sv-x-icu", members.id collate "C"
+          ) as position
+          from (select distinct w.unit, w."offset", person.id, person.name from windows w
+                join auth_employment job on job.unit_id = w.unit join auth_person person on person.id = job.person_id
+                where ${reportScope(scope)} and ${listedReport} and ${matchesName(terms)}) members
+          left join priorities priority on priority.id = members.id
+        )
+        select r.unit, person.id, person.name, person.user_name as "userName", ${personRowHasPhoto} as "hasPhoto"
+        from ranked r join auth_person person on person.id = r.id
+        where r.position > r."offset" and r.position <= r."offset" + ${size}
+        order by r.unit collate "C", r.position`);
+    },
+    async reportsTo(organisationId, managerId, filter) {
       const rows = await tx
         .select({
           id: schema.people.id,
@@ -985,7 +1056,23 @@ export function postgresProvisionStore(options: ProvisionStoreOptions = {}): Pro
         })
         .from(schema.employments)
         .innerJoin(schema.people, eq(schema.people.id, schema.employments.personId))
-        .where(and(eq(schema.employments.managerId, managerId), eq(schema.people.organisationId, organisationId)))
+        .where(
+          and(
+            eq(schema.employments.managerId, managerId),
+            eq(schema.people.organisationId, organisationId),
+            filter?.ids || filter?.names
+              ? or(
+                  filter.ids?.length ? inArray(schema.people.id, [...filter.ids]) : sql`false`,
+                  filter.names?.length
+                    ? sql`lower(normalize(${schema.people.userName}, NFC) collate "und-x-icu") in ${filter.names}`
+                    : sql`false`,
+                )
+              : undefined,
+            filter?.leadersOnly
+              ? sql`exists(select 1 from auth_unit_lead l where l.person_id = ${schema.people.id})`
+              : undefined,
+          ),
+        )
         .orderBy(sql`${schema.people.id} collate "C"`, schema.employments.position);
       const found = new Map<string, Awaited<ReturnType<ProvisionTx['reportsTo']>>[number]>();
       for (const { unitId, hasPhoto, ...person } of rows) {
