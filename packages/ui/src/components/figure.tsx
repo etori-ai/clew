@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Card } from '@astryxdesign/core/Card';
 import { ClickableCard } from '@astryxdesign/core/ClickableCard';
@@ -29,7 +30,16 @@ function Tone({ tone }: { tone: ToneWord }) {
  * tile then a link to it. Without a link it is a plain card and no arrow; without a value it is a sentence under the
  * area's name; a silent source is the warning. The tone is always said in words beside the colour (1.4.1).
  */
-export function FigureTile({ tile, href }: { tile: Tile; href?: string }) {
+export function FigureTile({
+  tile,
+  href,
+  end,
+}: {
+  tile: Tile;
+  href?: string;
+  /** A control of its own at the end of the label's line, after "Svarar inte" and in the arrow's place: a star. */
+  end?: ReactNode;
+}) {
   const linked = tile.kind === 'value' && !!tile.opens && !!href;
   // A figure that needs the person is the error colour, as its word says; else the tone's own.
   const color = tile.alert ? 'error' : tile.tone?.variant;
@@ -38,9 +48,16 @@ export function FigureTile({ tile, href }: { tile: Tile; href?: string }) {
     <HStack justify="between" vAlign="start" gap={2}>
       <Text type="eyebrow">{tile.kind === 'value' ? tile.label : tile.mark.title}</Text>
       {tile.kind === 'silent' ? (
-        <Badge variant="warning" icon={<Icon icon="warning" size="sm" />} label="Svarar inte" />
+        end ? (
+          <HStack gap={2} vAlign="center">
+            <Badge variant="warning" icon={<Icon icon="warning" size="sm" />} label="Svarar inte" />
+            {end}
+          </HStack>
+        ) : (
+          <Badge variant="warning" icon={<Icon icon="warning" size="sm" />} label="Svarar inte" />
+        )
       ) : (
-        linked && <Icon icon="chevronRight" size="sm" color="secondary" />
+        (end ?? (linked && <Icon icon="chevronRight" size="sm" color="secondary" />))
       )}
     </HStack>
   );

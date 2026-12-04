@@ -261,7 +261,7 @@ const withoutText = (details: unknown) => {
 };
 
 describe('entrance.create', () => {
-  test('admin.entrances makes an entrance with no view, kept by nobody else yet, after the step-up, with one audit row', async () => {
+  test('admin.entrances makes an entrance with one view named as it, read by everyone and kept by nobody else yet, after the step-up, with one audit row', async () => {
     const s = stack();
     const view = await s.usecases.create(s.people.mikael, { slug: 'kommunikation', name: '  Kommunikation ' });
     expect(checkContract(EntranceAdminViewSchema, view)).toBe(true);
@@ -274,7 +274,11 @@ describe('entrance.create', () => {
       changed: true,
       updatedAt: T,
       publishedAt: null,
-      draft: { name: 'Kommunikation', audience: { mode: 'all' }, views: [] },
+      draft: {
+        name: 'Kommunikation',
+        audience: { mode: 'all' },
+        views: [{ key: 'view-1', name: 'Kommunikation', opensFirstFor: { mode: 'all' }, sections: [] }],
+      },
       revision: 1,
       publishedRevision: null,
       mayPublish: true,
@@ -288,7 +292,17 @@ describe('entrance.create', () => {
         actor: 'person:mikael',
         action: 'entrance.create',
         subject: 'entrance:e1',
-        details: { slug: 'kommunikation', revision: 1 },
+        details: {
+          slug: 'kommunikation',
+          revision: 1,
+          kinds: [],
+          added: [],
+          removed: [],
+          changed: [],
+          parts: ['name', 'audience', 'views'],
+          audience: { mode: 'all' },
+          opensFirstFor: { 'view-1': { mode: 'all' } },
+        },
       },
     ]);
     withoutText(s.store.audit);
@@ -558,14 +572,18 @@ describe('entrance.publish', () => {
   test('a draft with no view, or a revision saved since, is not published; what is published already writes nothing', async () => {
     const s = stack();
     const before = await made(s);
-    await expect(s.usecases.publish(s.people.karin, 'kommunikation', { revision: before.revision })).rejects.toThrow(
+    const viewless = await s.usecases.change(s.people.karin, 'kommunikation', {
+      revision: before.revision,
+      document: document({ views: [] }),
+    });
+    await expect(s.usecases.publish(s.people.karin, 'kommunikation', { revision: viewless.revision })).rejects.toThrow(
       'Ingången behöver minst en vy för att kunna publiceras.',
     );
     const changed = await s.usecases.change(s.people.karin, 'kommunikation', {
-      revision: before.revision,
+      revision: viewless.revision,
       document: document(),
     });
-    await expect(s.usecases.publish(s.people.karin, 'kommunikation', { revision: before.revision })).rejects.toThrow(
+    await expect(s.usecases.publish(s.people.karin, 'kommunikation', { revision: viewless.revision })).rejects.toThrow(
       EntranceConflictError,
     );
     await s.usecases.publish(s.people.karin, 'kommunikation', { revision: changed.revision });
@@ -704,6 +722,9 @@ describe('a reader', () => {
       slug: 'chef',
       name: 'Chef',
       line: 'Läget på din enhet.',
+      // Hillevi is a reader who keeps nothing and has starred nothing.
+      keeps: false,
+      starred: [],
       opensFirst: 'medarbetare',
       views: [
         {
@@ -717,6 +738,7 @@ describe('a reader', () => {
                 {
                   kind: 'figure',
                   key: 'sjuk',
+                  ref: 'figure:qlik/sickleave',
                   order: 0,
                   connector: 'qlik',
                   area: 'sickleave',
@@ -726,6 +748,7 @@ describe('a reader', () => {
                 {
                   kind: 'figure',
                   key: 'tillbud-siffra',
+                  ref: 'figure:incidents/open',
                   order: 1,
                   connector: 'incidents',
                   area: 'open',
@@ -742,6 +765,7 @@ describe('a reader', () => {
                 {
                   kind: 'view',
                   key: 'telefonbok',
+                  ref: 'view:phonebook.search',
                   order: 0,
                   capability: 'phonebook.search',
                   name: 'Telefonbok',
@@ -753,6 +777,7 @@ describe('a reader', () => {
                 {
                   kind: 'view',
                   key: 'sjuk-vy',
+                  ref: 'view:qlik.sickleaveByUnit',
                   order: 1,
                   capability: 'qlik.sickleaveByUnit',
                   name: 'Sjukfrånvaro per enhet',
@@ -763,6 +788,7 @@ describe('a reader', () => {
                 {
                   kind: 'view',
                   key: 'arenden',
+                  ref: 'view:clew.errands',
                   order: 2,
                   capability: 'clew.errands',
                   name: 'Ärenden',
@@ -773,6 +799,7 @@ describe('a reader', () => {
                 {
                   kind: 'action',
                   key: 'tillbud',
+                  ref: 'action:incidents.report',
                   order: 3,
                   capability: 'incidents.report',
                   name: 'Rapportera tillbud',
@@ -783,6 +810,7 @@ describe('a reader', () => {
                 {
                   kind: 'link',
                   key: 'media',
+                  ref: 'link:https://kompetens.example.se/kurs/media?vem=alla',
                   order: 4,
                   address: 'https://kompetens.example.se/kurs/media?vem=alla',
                   name: 'När media hör av sig',
@@ -797,6 +825,7 @@ describe('a reader', () => {
                 {
                   kind: 'view',
                   key: 'sjuk-vy-2',
+                  ref: 'view:qlik.sickleaveByUnit',
                   order: 0,
                   capability: 'qlik.sickleaveByUnit',
                   name: 'Sjukfrånvaro per enhet',
@@ -821,6 +850,7 @@ describe('a reader', () => {
                 {
                   kind: 'view',
                   key: 'telefonbok-2',
+                  ref: 'view:phonebook.search',
                   order: 1,
                   capability: 'phonebook.search',
                   name: 'Telefonbok',
@@ -883,6 +913,7 @@ describe('a reader', () => {
         {
           kind: 'assistant',
           key: 'hr',
+          ref: 'assistant:eneo:hr',
           view: 'medarbetare',
           section: 'assistenter',
           order: 0,
@@ -895,6 +926,7 @@ describe('a reader', () => {
         {
           kind: 'assistant',
           key: 'klarsprak',
+          ref: 'assistant:eneo:plain',
           view: 'kommunikator',
           section: 'kom',
           order: 0,
@@ -998,10 +1030,12 @@ describe('an editor', () => {
       'assistant:eneo:plain',
     ]);
   });
-  test('the list holds the entrances the person keeps, every one for admin.entrances, with the names of their audiences', async () => {
+  test('the list holds the entrances the person keeps, every one for admin.entrances, with who reads them and the names of their audiences', async () => {
     const s = stack();
     await published(s, document(), 'kommunikation');
-    await s.usecases.create(s.people.mikael, { slug: 'chef', name: 'Chef' });
+    // Read by managers, the HR unit and the HR group: each named in the list's names.
+    const managers = { mode: 'selected' as const, roles: ['manager' as const], units: ['unit-hr'], groups: ['ad:hr'] };
+    await s.usecases.create(s.people.mikael, { slug: 'chef', name: 'Chef', audience: managers });
     const all = await s.usecases.list(s.people.mikael);
     expect(checkContract(EntranceAdminListSchema, all)).toBe(true);
     expect(all.mayCreate).toBe(true);
@@ -1016,7 +1050,9 @@ describe('an editor', () => {
         updatedAt: T,
         publishedAt: null,
         name: 'Chef',
-        views: [],
+        audience: managers,
+        // Made with one view, named as the entrance.
+        views: ['Chef'],
         counts: { view: 0, figure: 0, assistant: 0, action: 0, link: 0, page: 0, tool: 0 },
       },
       {
@@ -1030,11 +1066,16 @@ describe('an editor', () => {
         publishedAt: T,
         name: 'Kommunikation',
         line: 'Verktyg och vägledning när du ska kommunicera.',
+        // Everyone signed in.
+        audience: { mode: 'all' },
         views: ['Medarbetare'],
         counts: { view: 1, figure: 0, assistant: 0, action: 0, link: 1, page: 0, tool: 0 },
       },
     ]);
-    expect(all.names).toEqual({ units: { 'unit-kommunikation': 'Enheten unit-kommunikation' }, groups: {} });
+    expect(all.names).toEqual({
+      units: { 'unit-kommunikation': 'Enheten unit-kommunikation', 'unit-hr': 'Enheten unit-hr' },
+      groups: { 'ad:hr': 'Gruppen ad:hr' },
+    });
     const karin = await s.usecases.list(s.people.karin);
     expect(karin.mayCreate).toBe(false);
     expect(karin.entrances.map(e => e.slug)).toEqual(['kommunikation']);

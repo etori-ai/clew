@@ -39,6 +39,7 @@ export const UNSAFE_TEXT = [
 const pageItem = (): Extract<EntranceReadItem, { kind: 'page' }> => ({
   kind: 'page',
   key: 'rehab-sidan',
+  ref: 'page:rehab',
   order: 2,
   page: 'rehab',
   slug: PAGE_SLUG,
@@ -219,6 +220,7 @@ export const guidancePage = (): EntrancePageReading => ({
           item: {
             kind: 'view',
             key: 'sida-telefonbok',
+            ref: 'view:phonebook.directory',
             order: 0,
             capability: 'phonebook.directory',
             name: 'Telefonbok',
@@ -233,6 +235,7 @@ export const guidancePage = (): EntrancePageReading => ({
           item: {
             kind: 'action',
             key: 'sida-bestall',
+            ref: `action:${ORDER.capability}`,
             order: 0,
             capability: ORDER.capability,
             name: ORDER.title,
@@ -246,6 +249,7 @@ export const guidancePage = (): EntrancePageReading => ({
           item: {
             kind: 'page',
             key: 'sida-intro',
+            ref: 'page:intro',
             order: 0,
             page: 'intro',
             slug: OTHER_SLUG,

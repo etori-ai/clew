@@ -7,17 +7,24 @@ import {
   addProblem,
   addSection,
   addView,
-  changeItem,
+  cardOf,
+  changeEntranceField,
+  changeItemField,
   changeSection,
+  changeSectionField,
+  draftProblems,
   changeView,
   isAddress,
   isSlug,
   itemOf,
   itemOfOffer,
+  itemWith,
   keysOf,
   linkItem,
   mayAddView,
   moveItem,
+  moveItemToSection,
+  moveProblem,
   moveSection,
   moveTo,
   moveView,
@@ -27,21 +34,25 @@ import {
   pageChoices,
   pageItem,
   placedRefs,
+  problemId,
   removeItem,
   removeSection,
   removeView,
+  sameDocument,
+  sectionName,
   sectionOf,
   slugOf,
-  withDetails,
+  tidyDocument,
 } from '../src/pages/admin/entrance-draft';
+import { ENTRANCES_PATH, entranceHref, leavingTo, readerHref, workspaceOf } from '../src/pages/admin/entrance-address';
 import {
-  ENTRANCES_PATH,
-  entranceHref,
-  entrancesHref,
-  offersHref,
-  readerHref,
-  settingsHref,
-} from '../src/pages/admin/entrance-address';
+  cardMark,
+  cardPlaceWords,
+  offerLine,
+  reachWords,
+  sectionHoldsWords,
+  workspaceMeta,
+} from '../src/pages/admin/entrance-words';
 
 /**
  * An entrance's draft as Administration › Ingångar changes it (D165 item 4): each change is a new document, the one it
@@ -185,28 +196,35 @@ describe('views, sections and items', () => {
     expect(removeSection(cleared, 'section-d').views[1]!.sections).toEqual([]);
     valid(cleared);
   });
-  test("an item's line is the editor's; a link's name and address are its own", () => {
-    const lined = changeItem(doc(), 'item-1', { line: ' Sjukfrånvaro i år. ' });
-    expect(itemOf(lined, 'item-1')?.item).toEqual({
+  test("an item's line is the editor's; a link's name and address are its own, kept as written until saved", () => {
+    const lined = changeItemField(doc(), 'item-1', 'line', ' Sjukfrånvaro i år. ');
+    // As written while the editor writes (a space typed last stays), and tidied when the draft is saved.
+    expect(itemOf(lined, 'item-1')?.item.line).toBe(' Sjukfrånvaro i år. ');
+    expect(itemOf(tidyDocument(lined), 'item-1')?.item).toEqual({
       kind: 'figure',
       key: 'item-1',
       connector: 'hr',
       area: 'sickLeave',
       line: 'Sjukfrånvaro i år.',
     });
-    const unlined = changeItem(lined, 'item-2', { line: '' });
+    const unlined = changeItemField(lined, 'item-2', 'line', '');
     expect('line' in itemOf(unlined, 'item-2')!.item).toBe(false);
-    const link = changeItem(doc(), 'item-3', { line: '', name: ' Chefshandboken ', address: ' https://a.se/b ' });
-    expect(itemOf(link, 'item-3')?.item).toEqual({
+    const link = changeItemField(
+      changeItemField(doc(), 'item-3', 'name', ' Chefshandboken '),
+      'item-3',
+      'address',
+      ' https://a.se/b ',
+    );
+    expect(itemOf(tidyDocument(link), 'item-3')?.item).toEqual({
       kind: 'link',
       key: 'item-3',
       name: 'Chefshandboken',
       address: 'https://a.se/b',
     });
     // A name or address offered for something that is not a link is not kept.
-    expect(itemOf(changeItem(doc(), 'item-2', { line: 'x', name: 'y' }), 'item-2')?.item).not.toHaveProperty('name');
+    expect(itemOf(changeItemField(doc(), 'item-2', 'name', 'y'), 'item-2')?.item).not.toHaveProperty('name');
     expect(removeItem(doc(), 'item-2').views[0]!.sections[0]!.items.map(i => i.key)).toEqual(['item-1', 'item-3']);
-    valid(link);
+    valid(tidyDocument(link));
   });
   test('a link is added last in its section', () => {
     const added = addItem(
@@ -224,10 +242,10 @@ describe('views, sections and items', () => {
 describe('an offer placed', () => {
   const offer = (o: Partial<EntranceOffer> & Pick<EntranceOffer, 'kind'>): EntranceOffer =>
     ({ ref: '', name: 'X', connector: 'hr', source: 'Personalsystemet', ...o }) as EntranceOffer;
-  test('points at what the offer is and takes the line its source declares, as the system design says', () => {
+  test('points at what the offer is and takes no line: what a source declares is written for the model', () => {
     expect(
       itemOfOffer(offer({ kind: 'figure', area: 'sickLeave', description: ' Senaste månaden. ' }), 'item-9'),
-    ).toEqual({ kind: 'figure', key: 'item-9', connector: 'hr', area: 'sickLeave', line: 'Senaste månaden.' });
+    ).toEqual({ kind: 'figure', key: 'item-9', connector: 'hr', area: 'sickLeave' });
     expect(itemOfOffer(offer({ kind: 'view', capability: 'hr.absence' }), 'item-9')).toEqual({
       kind: 'view',
       key: 'item-9',
@@ -239,8 +257,8 @@ describe('an offer placed', () => {
       id: 'eneo:hr',
     });
     expect(
-      itemOfOffer(offer({ kind: 'action', capability: 'it.order', description: 'x'.repeat(300) }), 'i').line,
-    ).toHaveLength(200);
+      itemOfOffer(offer({ kind: 'action', capability: 'it.order', description: 'x'.repeat(300) }), 'i'),
+    ).not.toHaveProperty('line');
   });
   test('is marked as already there by the reference an offer carries, in the section it is added to only', () => {
     expect([...placedRefs(doc(), 'section-a')].sort()).toEqual(
@@ -352,18 +370,6 @@ describe('a page the entrance already has, placed in a section', () => {
 });
 
 describe("the entrance's own fields", () => {
-  test('are its name, its line and who may read it; an emptied line is not kept', () => {
-    const changed = withDetails(doc(), {
-      name: ' Chefer ',
-      line: '',
-      audience: { mode: 'selected', roles: ['manager'] },
-    });
-    expect(changed.name).toBe('Chefer');
-    expect('line' in changed).toBe(false);
-    expect(changed.audience).toEqual({ mode: 'selected', roles: ['manager'] });
-    expect(changed.views).toEqual(doc().views);
-    valid(changed);
-  });
   test('an address outside Clew is http or https with no space', () => {
     expect(isAddress('https://a.se')).toBe(true);
     expect(isAddress(' http://a.se/b?c=d ')).toBe(true);
@@ -374,21 +380,283 @@ describe("the entrance's own fields", () => {
 
 describe('the addresses of Ingångar', () => {
   test('are English, and a dialog over a page is a part of its query', () => {
-    expect(entrancesHref()).toBe(ENTRANCES_PATH);
-    expect(entrancesHref(true)).toBe('/admin/entrances?entrance=new');
-    expect(entranceHref('managers')).toBe('/admin/entrances/managers');
+    expect(entranceHref('managers')).toBe(`${ENTRANCES_PATH}/managers`);
     expect(entranceHref('managers', { view: 'view-a', item: 'item-1' })).toBe(
       '/admin/entrances/managers?view=view-a&item=item-1',
     );
     expect(entranceHref('managers', { view: 'view-a', place: 'section-b' })).toBe(
       '/admin/entrances/managers?view=view-a&place=section-b',
     );
-    expect(settingsHref('managers', { view: 'new' })).toBe('/admin/entrances/managers/settings?view=new');
-    expect(settingsHref('managers', { editors: true })).toBe('/admin/entrances/managers/settings?editors=change');
-    expect(offersHref('managers', { view: 'view-a', section: 'section-b', kind: 'figure' })).toBe(
-      '/admin/entrances/managers/add?view=view-a&section=section-b&kind=figure',
+    expect(entranceHref('managers', { view: 'view-a', add: 'section-b' })).toBe(
+      '/admin/entrances/managers?view=view-a&add=section-b',
     );
+    expect(entranceHref('managers', { changeView: 'new' })).toBe('/admin/entrances/managers?change-view=new');
     expect(readerHref('managers')).toBe('/entrances/managers');
+  });
+  test("an address from before the workspace leads to it; a guidance page's cards keep their page of offers", () => {
+    expect(workspaceOf('managers', 'settings', new URLSearchParams('view=new'))).toBe('/admin/entrances/managers');
+    expect(workspaceOf('managers', 'add', new URLSearchParams('view=view-a&section=section-b&kind=figure'))).toBe(
+      '/admin/entrances/managers?view=view-a&add=section-b',
+    );
+    expect(workspaceOf('managers', 'add', new URLSearchParams())).toBe('/admin/entrances/managers');
+    expect(workspaceOf('managers', 'add', new URLSearchParams('page=page-a&block=cards-a'))).toBeNull();
+  });
+  test("a link pressed while editing an entrance leaves it only for another of Clew's pages, which is asked about first", () => {
+    const origin = 'https://clew.kommunen.se';
+    const here = '/admin/entrances/managers';
+    expect(leavingTo(`${origin}/entrances/managers`, origin, here)).toBe('/entrances/managers');
+    expect(leavingTo('/admin/entrances?x=1#y', origin, here)).toBe('/admin/entrances?x=1#y');
+    // Another entrance whose address begins with this one's is another entrance.
+    expect(leavingTo(`${origin}/admin/entrances/managers-2`, origin, here)).toBe('/admin/entrances/managers-2');
+    // The entrance's guidance pages and its page of offers keep the held draft: the editor stays with the entrance.
+    expect(leavingTo(`${origin}/admin/entrances/managers/pages/kom-igang`, origin, here)).toBeNull();
+    expect(leavingTo(`${origin}/admin/entrances/managers/add?page=p&block=b`, origin, here)).toBeNull();
+    // The workspace's own address with another query stays; a file and another site are not asked about here.
+    expect(leavingTo(`${origin}/admin/entrances/managers?view=view-a&link=section-b`, origin, here)).toBeNull();
+    expect(leavingTo(`${origin}/api/admin/entrances/managers/export`, origin, here)).toBeNull();
+    expect(leavingTo('https://intranat.kommunen.se/a', origin, here)).toBeNull();
+  });
+});
+
+describe('the workspace changes the draft', () => {
+  test('a card moved to another section of its view stands last there, and nowhere else', () => {
+    const before = doc();
+    const moved = moveItemToSection(before, 'item-2', 'section-c');
+    expect(sectionOf(moved, 'section-a')!.section.items.map(i => i.key)).toEqual(['item-1', 'item-3']);
+    expect(sectionOf(moved, 'section-c')!.section.items.map(i => i.key)).toEqual(['item-2']);
+    expect(itemOf(moved, 'item-2')!.item).toEqual(itemOf(before, 'item-2')!.item);
+    expect(before).toEqual(doc());
+    valid(moved);
+    // To the section it is in, or one that is not there: the document as it was.
+    expect(moveItemToSection(before, 'item-2', 'section-a')).toBe(before);
+    expect(moveItemToSection(before, 'item-2', 'section-gone')).toBe(before);
+    expect(moveItemToSection(before, 'item-gone', 'section-b')).toBe(before);
+  });
+  test('a move is refused where the section is full or gone, never for the figures it already counts', () => {
+    const full = addSection(doc(), 'view-a', { key: 'section-d', heading: 'Full', line: '' });
+    const filled = Array.from({ length: 40 }, (_, i) =>
+      linkItem(`item-l${i}`, { name: 'L', address: 'https://a.se', line: '' }),
+    ).reduce((d, item) => addItem(d, 'section-d', item), full);
+    expect(moveProblem(filled, 'section-d')).toBe('Ett avsnitt rymmer högst 40 kort.');
+    expect(moveProblem(doc(), 'section-gone')).toBe('Avsnittet finns inte längre.');
+    expect(moveProblem(doc(), 'section-b')).toBeUndefined();
+  });
+  test("a card's field is written alone: the line, and a link's name and address", () => {
+    const lined = changeItemField(doc(), 'item-2', 'line', 'Varje månad. ');
+    expect(itemOf(lined, 'item-2')!.item.line).toBe('Varje månad. ');
+    expect('line' in itemOf(tidyDocument(changeItemField(doc(), 'item-2', 'line', '  ')), 'item-2')!.item).toBe(false);
+    const named = changeItemField(doc(), 'item-3', 'name', 'Chefshandboken');
+    expect(itemOf(named, 'item-3')!.item).toMatchObject({
+      name: 'Chefshandboken',
+      address: 'https://intranat.kommunen.se/handbok',
+    });
+    const moved = changeItemField(doc(), 'item-3', 'address', 'https://a.se/b');
+    expect(itemOf(moved, 'item-3')!.item).toMatchObject({ name: 'Handboken', address: 'https://a.se/b' });
+    // A view's name is its source's: nothing to write.
+    expect(itemWith(itemOf(doc(), 'item-2')!.item, 'name', 'Annat')).toEqual(itemOf(doc(), 'item-2')!.item);
+    valid(named);
+  });
+  test("the entrance's name and line, and a section's heading and line, are written one at a time", () => {
+    expect(changeEntranceField(doc(), 'name', 'Chefer i ').name).toBe('Chefer i ');
+    expect('line' in changeEntranceField(doc(), 'line', '')).toBe(false);
+    expect(changeEntranceField(doc(), 'line', 'Ny rad').line).toBe('Ny rad');
+    const headed = changeSectionField(doc(), 'section-a', 'heading', 'Din ');
+    expect(sectionOf(headed, 'section-a')!.section.heading).toBe('Din ');
+    const lined = changeSectionField(headed, 'section-a', 'line', 'Siffror.');
+    expect(sectionOf(lined, 'section-a')!.section).toMatchObject({ heading: 'Din ', line: 'Siffror.' });
+    // The heading changed keeps the line; an emptied line goes.
+    expect(sectionOf(changeSectionField(lined, 'section-a', 'heading', 'X'), 'section-a')!.section.line).toBe(
+      'Siffror.',
+    );
+    expect('line' in sectionOf(changeSectionField(lined, 'section-a', 'line', ''), 'section-a')!.section).toBe(false);
+  });
+  test('a card dropped in another section stands where it was dropped', () => {
+    const placed = moveItemToSection(
+      addItem(doc(), 'section-b', linkItem('item-9', { name: 'L', address: 'https://a.se', line: '' })),
+      'item-2',
+      'section-b',
+      0,
+    );
+    expect(sectionOf(placed, 'section-b')!.section.items.map(i => i.key)).toEqual(['item-2', 'item-9']);
+    expect(sectionOf(placed, 'section-a')!.section.items.map(i => i.key)).toEqual(['item-1', 'item-3']);
+  });
+});
+
+describe('the draft held until saved', () => {
+  test('is tidied as it is kept: names, headings, lines and addresses trimmed, an empty line left out', () => {
+    const written = changeSectionField(
+      changeEntranceField(changeEntranceField(doc(), 'name', ' Chefer '), 'line', '  '),
+      'section-b',
+      'heading',
+      ' Ta hjälp ',
+    );
+    const tidy = tidyDocument(written);
+    expect(tidy.name).toBe('Chefer');
+    expect('line' in tidy).toBe(false);
+    expect(sectionOf(tidy, 'section-b')!.section.heading).toBe('Ta hjälp');
+    valid(tidy);
+    // What was saved, tidied, is the same draft: nothing is left unsaved.
+    expect(sameDocument(tidyDocument(doc()), doc())).toBe(true);
+    expect(sameDocument(tidy, doc())).toBe(false);
+  });
+  test('says what the server would refuse at the field it stands at, before anything is sent', () => {
+    const written = changeItemField(
+      changeItemField(
+        changeSectionField(changeEntranceField(doc(), 'name', ' '), 'section-b', 'heading', ''),
+        'item-3',
+        'name',
+        '',
+      ),
+      'item-3',
+      'address',
+      'intranat',
+    );
+    const problems = draftProblems(tidyDocument(written));
+    // In the page's order: the entrance's own, then each view's sections and cards as they stand.
+    expect(problems.map(p => problemId(p.at))).toEqual([
+      'entrance:name',
+      'item:item-3:name',
+      'item:item-3:address',
+      'section:section-b:heading',
+    ]);
+    expect(problems.map(p => p.message)).toEqual([
+      'Ge ingången ett namn.',
+      'Ge länken ett namn.',
+      'Skriv en adress som börjar med http:// eller https://.',
+      'Ge avsnittet en rubrik.',
+    ]);
+    expect(draftProblems(doc())).toEqual([]);
+    expect(sectionName({ heading: ' ' })).toBe('utan rubrik');
+    expect(sectionName({ heading: 'Din enhet' })).toBe('Din enhet');
+  });
+});
+
+describe("a draft item drawn as the reader's card", () => {
+  const place = { view: 'view-a', section: 'section-a', order: 1 };
+  test("is named by the editor's check, from the system it names, with the item's reference", () => {
+    const view = itemOf(doc(), 'item-2')!.item;
+    expect(
+      cardOf(doc(), view, { resolves: true, name: 'Frånvaro', source: 'Personalsystemet' }, place, {
+        entrance: 'managers',
+      }),
+    ).toEqual({
+      kind: 'view',
+      key: 'item-2',
+      ref: 'view:hr.absence',
+      order: 1,
+      line: 'Per månad.',
+      capability: 'hr.absence',
+      name: 'Frånvaro',
+      connector: 'hr',
+      source: 'Personalsystemet',
+      path: '/tools/hr.absence',
+    });
+    // Just added, before its check comes: by its offer.
+    const offer = {
+      kind: 'view' as const,
+      ref: 'view:hr.absence',
+      capability: 'hr.absence',
+      connector: 'hr',
+      name: 'Frånvaro per enhet',
+      source: 'Personalsystemet',
+    };
+    expect(cardOf(doc(), view, undefined, place, { entrance: 'managers', offers: [offer] })).toMatchObject({
+      name: 'Frånvaro per enhet',
+      source: 'Personalsystemet',
+    });
+    // Unchecked, or one the editor may not know of: by what it points at, from the system its reference names.
+    expect(cardOf(doc(), view, undefined, place, { entrance: 'managers' })).toMatchObject({
+      name: 'hr.absence',
+      source: 'hr',
+    });
+  });
+  test('a link by its own name, a guidance page by its title leading where the workspace says, a tool by its offer', () => {
+    const link = itemOf(doc(), 'item-3')!.item;
+    expect(cardOf(doc(), link, { resolves: true }, place, { entrance: 'managers' })).toMatchObject({
+      kind: 'link',
+      name: 'Handboken',
+      ref: 'link:https://intranat.kommunen.se/handbok',
+    });
+    const withPage: EntranceDocument = {
+      ...doc(),
+      pages: [{ key: 'page-a', slug: 'kom-igang', title: 'Kom igång', blocks: [] }],
+    };
+    const page = { kind: 'page' as const, key: 'item-p', page: 'page-a' };
+    expect(cardOf(withPage, page, undefined, place, { entrance: 'managers' })).toMatchObject({
+      name: 'Kom igång',
+      slug: 'kom-igang',
+      path: '/entrances/managers/kom-igang',
+    });
+    expect(
+      cardOf(withPage, page, undefined, place, {
+        entrance: 'managers',
+        pagePath: slug => `/admin/entrances/managers/pages/${slug}`,
+      }),
+    ).toMatchObject({ path: '/admin/entrances/managers/pages/kom-igang' });
+    const tool = { kind: 'tool' as const, key: 'item-t', id: 'communication:mailing' };
+    expect(
+      cardOf(doc(), tool, { resolves: true, name: 'Utskick', source: 'Kommunikation' }, place, {
+        entrance: 'managers',
+      }),
+    ).toMatchObject({
+      kind: 'tool',
+      view: 'view-a',
+      section: 'section-a',
+      connector: 'communication',
+      tool: 'mailing',
+      ref: 'tool:communication:mailing',
+    });
+  });
+});
+
+describe('what the workspace says', () => {
+  test('an offer: how many of the readers it is offered to, or that its source decides', () => {
+    expect(offerLine({ count: 212, of: 212 }, 'Personalsystemet')).toBe('Erbjuds alla 212');
+    expect(offerLine({ count: 14, of: 112 }, 'Personalsystemet')).toBe('Erbjuds 14 av 112');
+    expect(offerLine('source-decides', 'Eneo')).toBe('Avgörs i Eneo');
+    expect(offerLine(undefined, 'Eneo')).toBe('För få läsare för att räknas');
+  });
+  test("a card's mark on the canvas, and what Egenskaper tells of it", () => {
+    const view = itemOf(doc(), 'item-2')!.item;
+    const link = itemOf(doc(), 'item-3')!.item;
+    expect(cardMark(view, { resolves: false }, null)).toBe('Visas inte för dig');
+    expect(cardMark(view, { resolves: true, nobody: true }, { count: 0, of: 12 })).toBe('Erbjuds ingen läsare');
+    expect(cardMark(view, { resolves: true }, { count: 14, of: 112 })).toBe('Erbjuds 14 av 112 läsare');
+    expect(cardMark(view, { resolves: true }, { count: 112, of: 112 })).toBeNull();
+    expect(cardMark(view, { resolves: true }, 'source-decides')).toBeNull();
+    expect(cardMark(link, { resolves: true }, null)).toBeNull();
+    expect(reachWords(view, { resolves: true }, { count: 112, of: 112 }, 'Personalsystemet')?.title).toBe(
+      'Erbjuds 112 av 112 läsare',
+    );
+    expect(reachWords(view, { resolves: true }, 'source-decides', 'Eneo')?.title).toBe('Avgörs i Eneo');
+    expect(reachWords(view, { resolves: false }, null, '')?.title).toBe('Visas inte för dig');
+    expect(reachWords(link, { resolves: true }, null, '')).toBeNull();
+    // Said of the kind of thing the card leads to, as board 3 says it of a tool.
+    const figure = itemOf(doc(), 'item-1')!.item;
+    expect(reachWords(view, { resolves: true }, { count: 112, of: 112 }, '')?.about).toBe(
+      'Alla som får läsa ingången får också använda verktyget.',
+    );
+    expect(reachWords(figure, { resolves: true }, { count: 12, of: 112 }, '')?.about).toBe(
+      'Bara de som får se siffran i sitt system ser kortet.',
+    );
+    expect(reachWords(figure, { resolves: false }, null, '')?.about).toMatch(
+      /^Siffran kan vara avstängd eller borttagen/,
+    );
+  });
+  test('where a card stands, what a section holds, and the line under the title', () => {
+    expect(cardPlaceWords(0, 6, 'Verktyg')).toBe('Kort 1 av 6 i Verktyg');
+    expect(sectionHoldsWords(sectionOf(doc(), 'section-a')!.section)).toBe('1 siffra, 2 kort');
+    expect(sectionHoldsWords({ items: [] })).toBe('Inget ännu');
+    const names = { units: {}, groups: {} };
+    expect(workspaceMeta({ publishedAt: '2026-12-03T09:00:00.000Z' }, doc(), names)).toBe(
+      'Du redigerar ingången. Läsarna ser det som publicerades 3 dec. 2026.',
+    );
+    expect(workspaceMeta({ publishedAt: null }, { views: [doc().views[0]!] }, names)).toBe(
+      'Ingången är inte publicerad ännu. Den har vyn Chef, som visas först för alla.',
+    );
+    expect(workspaceMeta({ publishedAt: null }, doc(), names)).toBe(
+      'Ingången är inte publicerad ännu. Den har 2 vyer.',
+    );
   });
 });
 

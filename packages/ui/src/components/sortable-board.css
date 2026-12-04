@@ -1,0 +1,49 @@
+/*
+ * What dragging on a sortable board draws beyond Astryx's own components (`sortable-board.tsx`; the product owner's
+ * exception of 2026-12-04, recorded in D130), in Astryx's tokens only: the wrapper dnd-kit moves with its inline
+ * `transform`, sliding with Astryx's motion while the others make room; the place what is carried would land in, an
+ * empty slot of its size, its handle kept in sight while it holds the keyboard's focus; and the copy that follows the
+ * pointer. Imported by `sortable-board.tsx` alone.
+ */
+.clew-sortable {
+  position: relative;
+}
+.clew-sortable--item {
+  block-size: 100%;
+}
+.clew-sortable[data-moving='true'] {
+  transition: transform var(--duration-fast) var(--ease-move);
+}
+/* The place it would land in: no layout change, its content hidden, the slot drawn with border and overlay tokens. */
+.clew-sortable[data-dragging='true'] {
+  border-radius: var(--radius-container);
+  outline: var(--border-width) dashed var(--color-border-emphasized);
+  outline-offset: calc(-1 * var(--border-width));
+  background-color: var(--color-overlay-hover);
+}
+.clew-sortable[data-dragging='true'] > * {
+  visibility: hidden;
+}
+.clew-sortable[data-dragging='true'] :focus-visible {
+  visibility: visible;
+}
+/* The copy that follows the pointer: a card is raised by its own Astryx elevation, a section by the surface's. */
+.clew-sortable-overlay {
+  block-size: 100%;
+  cursor: grabbing;
+}
+/* A section's copy stands on a raised surface that reaches a step beyond the section on every side, so its words keep
+   their place and do not touch the surface's edge. */
+.clew-sortable-overlay--group {
+  block-size: auto;
+  margin: calc(-1 * var(--spacing-3));
+  padding: var(--spacing-3);
+  border-radius: var(--radius-container);
+  background-color: var(--color-background-surface);
+  box-shadow: var(--shadow-high);
+}
+@media (prefers-reduced-motion: reduce) {
+  .clew-sortable[data-moving='true'] {
+    transition: none;
+  }
+}

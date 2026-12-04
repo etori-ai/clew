@@ -21,6 +21,7 @@ import {
   ENTRANCE_TEXT_MAX,
   type EntranceDocument,
   type EntranceItemCheck,
+  type EntranceOffer,
   type EntrancePage,
   type EntrancePageCard,
   type EntrancePageEntry,
@@ -70,24 +71,21 @@ import { KIND_WORD } from './entrance-words';
 
 /**
  * The second tab of the page editor, Egenskaper (D165 step 2; canvas board 17): the selected entry's fields, written per
- * kind with Astryx inputs, and the page's own when nothing is selected. A field edits the editor's copy of the entry,
- * which the canvas draws at once; typing saves nothing. The copy is saved, as one change of the entrance's draft, when
- * the field is left (`commit`), or at once for a choice (a tone, a layout, a right answer, a move of a row: `set`). The
- * browser's check and the server's refusal are placed on the field they are about (`problem`), and the copy stays
- * what was written until it is saved.
+ * kind with Astryx inputs, and the page's own when nothing is selected. A field changes the entry in the entrance's
+ * held draft as it is written (`edit`), and a choice as it is made (a tone, a layout, a right answer, a move of a row:
+ * `set`, which may send the focus on), as the workspace's fields do; the canvas draws it at once and nothing is sent
+ * until "Spara ändringar". What the browser's check before a save finds is placed on the field it is about (`problem`).
  */
 
-/** What every kind's fields are given: the copy, its problem, and the three ways a field changes it. */
+/** What every kind's fields are given: the entry as held, its problem, and the two ways a field changes it. */
 export interface FieldsProps<E extends EntrancePageEntry = EntrancePageEntry> {
   entry: E;
   problem: FieldProblem | undefined;
   /** A conflict stopped the page: every field is disabled as Astryx disables, and says why. */
   stopped: boolean;
-  /** The copy changed by typing; nothing is saved. */
+  /** The entry changed as a field is written: held and drawn at once. */
   edit: (next: E, field: string) => void;
-  /** The field is left: the copy is checked and saved. */
-  commit: (field: string) => void;
-  /** A choice: the copy changed and saved at once, and the focus sent to the element named when it is drawn. */
+  /** A choice: the entry changed, and the focus sent to the element named when it is drawn. */
   set: (next: E, field: string, focus?: string) => void;
   /** A new id within the page, for a new row. */
   id: (prefix: string) => string;
@@ -100,6 +98,8 @@ export interface FieldsContext {
   checks: Readonly<Record<string, EntranceItemCheck>>;
   /** The directory's positions by code, from its `position:` groups, for a contact person's role. */
   positions: ReadonlyArray<{ code: string; label: string }>;
+  /** What the connected systems offer the editor: what names a card added from them until it is saved. */
+  offers?: readonly EntranceOffer[] | undefined;
 }
 
 /** The Markdown rule, said briefly under every field that takes Markdown. */
@@ -127,7 +127,7 @@ function Line({
   value: string;
   max: number;
   field: string;
-  props: Pick<FieldsProps, 'problem' | 'stopped' | 'commit'>;
+  props: Pick<FieldsProps, 'problem' | 'stopped'>;
   description?: string;
   optional?: boolean;
   id?: string;
@@ -138,8 +138,6 @@ function Line({
       label={label}
       value={value}
       onChange={v => onChange(v.slice(0, max))}
-      onBlur={() => props.commit(field)}
-      onEnter={() => props.commit(field)}
       {...(description ? { description } : {})}
       {...(optional ? { isOptional: true } : { isRequired: true })}
       {...(id ? { id } : {})}
@@ -166,7 +164,7 @@ function Prose({
   value: string;
   max: number;
   field: string;
-  props: Pick<FieldsProps, 'problem' | 'stopped' | 'commit'>;
+  props: Pick<FieldsProps, 'problem' | 'stopped'>;
   markdown?: boolean;
   description?: string;
   optional?: boolean;
@@ -180,7 +178,6 @@ function Prose({
       value={value}
       rows={rows}
       onChange={v => onChange(v.slice(0, max))}
-      onBlur={() => props.commit(field)}
       {...(said ? { description: said } : {})}
       {...(optional ? { isOptional: true } : { isRequired: true })}
       {...(max > ENTRANCE_BLOCK_TEXT_MAX ? { maxLength: max } : {})}
@@ -326,7 +323,6 @@ export function PageFields({
   problem,
   stopped,
   edit,
-  commit,
 }: {
   copy: PageCopy;
   entrance: string;
@@ -334,9 +330,8 @@ export function PageFields({
   problem: FieldProblem | undefined;
   stopped: boolean;
   edit: (next: PageCopy, field: string) => void;
-  commit: (field: string) => void;
 }) {
-  const props = { problem, stopped, commit };
+  const props = { problem, stopped };
   return (
     <FormLayout>
       <Line
@@ -363,8 +358,6 @@ export function PageFields({
         description={`Sidan nås på /entrances/${entrance}/${copy.slug || '…'}. ${SLUG_WORDS}${published ? ' Ändrar du adressen på en sida som är publicerad slutar den gamla adressen att fungera när du publicerar.' : ''}`}
         value={copy.slug}
         onChange={slug => edit({ ...copy, slug: slug.slice(0, ENTRANCE_SLUG_MAX) }, 'slug')}
-        onBlur={() => commit('slug')}
-        onEnter={() => commit('slug')}
         isRequired
         autoComplete="off"
         autoCapitalize="none"
@@ -1210,7 +1203,7 @@ function LeadingCardFields({
 }) {
   const item = c.item;
   const check = context.checks[item.key];
-  const name = cardName(context.document, item, check);
+  const name = cardName(context.document, item, check, context.offers);
   const lost = (item.kind === 'view' || item.kind === 'action') && check?.resolves === false;
   const from = item.kind === 'link' ? undefined : item.kind === 'page' ? 'den här ingången' : check?.source;
   return (

@@ -66,6 +66,10 @@ export const keys = {
     assistants: (slug: string) => ['entrances', 'one', slug, 'assistants'] as const,
     tools: (slug: string) => ['entrances', 'one', slug, 'tools'] as const,
     page: (slug: string, page: string) => ['entrances', 'one', slug, 'pages', page] as const,
+    /** The person's stars ("Mina verktyg" on Start), each resolved for them now. */
+    favourites: ['entrances', 'favourites'] as const,
+    /** Its starred assistants and tools, resolved by asking their sources, which may take a few seconds. */
+    favouriteSources: ['entrances', 'favourite-sources'] as const,
   },
   /**
    * The action dialog's reads (D112 item 10): what an action would write for exactly these rows and answers, and the

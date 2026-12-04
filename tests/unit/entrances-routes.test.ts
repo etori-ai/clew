@@ -6,10 +6,11 @@ import { protectedRoute } from '../../apps/server/src/context';
 import { AuthError, type Session } from '../../apps/server/src/auth';
 import { memoryEntranceStore } from '../../apps/server/src/modules/entrances/adapters/memory';
 import type { EntranceCatalogue } from '../../apps/server/src/modules/entrances/ports';
-import { entranceUsecases } from '../../apps/server/src/modules/entrances/usecases';
+import { EDITORS_NAMED, RESERVED_ADDRESS, entranceUsecases } from '../../apps/server/src/modules/entrances/usecases';
 import { compiledChecks } from '../../apps/server/src/modules/entrances/adapters/checks';
 import { entranceRoutes } from '../../apps/server/src/routes/entrances';
 import { entranceAdminRoutes } from '../../apps/server/src/routes/entrances-admin';
+import { favouriteRoutes } from '../../apps/server/src/routes/favourites';
 
 /**
  * Audience entrances over HTTP (D165): a reader's routes at `/api/entrances` and Administration › Ingångar under
@@ -120,6 +121,7 @@ function stack() {
   };
   const reader = entranceRoutes({ entrances: usecases, guard: protectedRoute(read) });
   const admin = entranceAdminRoutes(usecases, protectedRoute(read));
+  const stars = favouriteRoutes({ entrances: usecases, guard: protectedRoute(read) });
   const headers = (as: string, extra: Record<string, string> = {}) => ({
     cookie: `__Host-clew-session=${as}`,
     origin: ORIGIN,
@@ -151,7 +153,18 @@ function stack() {
     const changed = await usecases.change(people.admin!, 'chef', { revision: 1, document: document() });
     await usecases.publish(people.admin!, 'chef', { revision: changed.revision });
   }
-  return { store, get, send, publish };
+  /** A request to `/api/favourites`, as the reader unless said otherwise. */
+  const favourites = (
+    method: 'GET' | 'PUT',
+    body?: unknown,
+    { as = 'reader', extra = {}, path = '/' }: { as?: string; extra?: Record<string, string>; path?: string } = {},
+  ) =>
+    stars.request('http://clew.test' + path, {
+      method,
+      headers: headers(as, extra),
+      ...(body === undefined ? {} : { body: typeof body === 'string' ? body : JSON.stringify(body) }),
+    });
+  return { store, get, send, publish, favourites };
 }
 async function refused(response: Response, status: number, body: Record<string, unknown>) {
   expect(response.status).toBe(status);
@@ -169,7 +182,13 @@ describe('`/api/entrances`', () => {
     expect(await list.json()).toEqual({ entrances: [{ slug: 'chef', name: 'Chef', line: 'Läget på din enhet.' }] });
     const page = await get('/chef');
     expect(page.status).toBe(200);
-    expect(await page.json()).toMatchObject({ slug: 'chef', opensFirst: 'chef', views: [{ key: 'chef' }] });
+    expect(await page.json()).toMatchObject({
+      slug: 'chef',
+      opensFirst: 'chef',
+      views: [{ key: 'chef' }],
+      keeps: false,
+      starred: [],
+    });
     expect(await (await get('/chef/figures/sjuk')).json()).toEqual({
       figure: { label: 'Sjukfrånvaro', value: '6,2 %', tone: 'warn', observedAt: T },
     });
@@ -178,6 +197,7 @@ describe('`/api/entrances`', () => {
         {
           kind: 'assistant',
           key: 'hr',
+          ref: 'assistant:eneo:hr',
           view: 'chef',
           section: 'verktyg',
           order: 2,
@@ -213,9 +233,170 @@ describe('`/api/entrances`', () => {
     await publish();
     expect((await get('/chef', 'nobody')).status).toBe(401);
   });
+  test('whoever keeps the entrance reads its published page outside its audience, unlisted; a draft stays unknown to them', async () => {
+    const { get, publish, send, favourites } = stack();
+    await publish();
+    // The administrator and the HR editor are outside the school's audience.
+    for (const as of ['admin', 'editor']) {
+      // Listed for its audience alone: they open it by its address.
+      expect(await (await get('/', as)).json()).toEqual({ entrances: [] });
+      const page = await get('/chef', as);
+      expect(page.status).toBe(200);
+      expect(await page.json()).toMatchObject({ slug: 'chef', keeps: true, starred: [] });
+      expect((await get('/chef/figures/sjuk', as)).status).toBe(200);
+      expect((await get('/chef/assistants', as)).status).toBe(200);
+    }
+    expect(await (await get('/chef', 'reader')).json()).toMatchObject({ keeps: false });
+    expect(await (await get('/', 'reader')).json()).toEqual({
+      entrances: [{ slug: 'chef', name: 'Chef', line: 'Läget på din enhet.' }],
+    });
+    expect(
+      (await favourites('PUT', { entrance: 'chef', ref: 'view:phonebook.search', starred: true }, { as: 'admin' }))
+        .status,
+    ).toBe(200);
+    // A draft, kept by the same people, is no page of theirs to read.
+    expect(
+      (await send('POST', '/', { slug: 'utkast', name: 'Utkast', editors: { mode: 'selected', units: ['unit-hr'] } }))
+        .status,
+    ).toBe(201);
+    for (const as of ['admin', 'editor']) {
+      await refused(await get('/utkast', as), 404, UNKNOWN);
+      await refused(await get('/utkast/assistants', as), 404, UNKNOWN);
+    }
+    // Whoever neither keeps nor reads it: the same 404 as before.
+    await refused(await get('/chef', 'outside'), 404, UNKNOWN);
+    expect(await (await get('/', 'outside')).json()).toEqual({ entrances: [] });
+  });
+});
+
+describe('`/api/favourites`', () => {
+  test('a reader stars a thing, reads Mina verktyg and the entrance with it starred, and takes the star away', async () => {
+    const { get, favourites, publish, store } = stack();
+    await publish();
+    const audited = store.audit.length;
+    const starred = await favourites('PUT', { entrance: 'chef', ref: 'view:phonebook.search', starred: true });
+    expect(starred.status).toBe(200);
+    expect(starred.headers.get('cache-control')).toBe('no-store, private');
+    expect(await starred.json()).toEqual({ starred: ['view:phonebook.search'] });
+    const mine = await favourites('GET');
+    expect(mine.status).toBe(200);
+    expect(mine.headers.get('cache-control')).toBe('no-store, private');
+    expect(await mine.json()).toEqual({
+      items: [
+        {
+          kind: 'view',
+          key: 'telefonbok',
+          ref: 'view:phonebook.search',
+          order: 0,
+          capability: 'phonebook.search',
+          name: 'Telefonbok',
+          connector: 'phonebook',
+          source: 'Telefonboken',
+          path: '/tools/phonebook.search',
+          entrance: 'chef',
+          entranceName: 'Chef',
+          position: 0,
+        },
+      ],
+    });
+    // A starred assistant: answered from what is kept, here the sources' answer when it was starred.
+    expect((await favourites('PUT', { entrance: 'chef', ref: 'assistant:eneo:hr', starred: true })).status).toBe(200);
+    const sources = await favourites('GET', undefined, { path: '/sources' });
+    expect(sources.status).toBe(200);
+    expect(sources.headers.get('cache-control')).toBe('no-store, private');
+    expect(await sources.json()).toEqual({
+      items: [
+        {
+          kind: 'assistant',
+          key: 'hr',
+          ref: 'assistant:eneo:hr',
+          view: 'chef',
+          section: 'verktyg',
+          order: 2,
+          id: 'eneo:hr',
+          name: 'HR-assistenten',
+          connector: 'eneo',
+          source: 'Eneo',
+          entrance: 'chef',
+          entranceName: 'Chef',
+          position: 1,
+        },
+      ],
+    });
+    expect((await favourites('GET', undefined, { path: '/sources', as: 'nobody' })).status).toBe(401);
+    expect((await favourites('PUT', { entrance: 'chef', ref: 'assistant:eneo:hr', starred: false })).status).toBe(200);
+    expect(await (await get('/chef')).json()).toMatchObject({ starred: ['view:phonebook.search'], keeps: false });
+    expect(await (await favourites('GET', undefined, { as: 'outside' })).json()).toEqual({ items: [] });
+    const taken = await favourites('PUT', { entrance: 'chef', ref: 'view:phonebook.search', starred: false });
+    expect(await taken.json()).toEqual({ starred: [] });
+    expect(store.audit.slice(audited).map(a => [a.actor, a.action, a.details])).toEqual([
+      ['person:hillevi', 'favourite.add', { kind: 'view' }],
+      ['person:hillevi', 'favourite.add', { kind: 'assistant' }],
+      ['person:hillevi', 'favourite.remove', { kind: 'assistant' }],
+      ['person:hillevi', 'favourite.remove', { kind: 'view' }],
+    ]);
+  });
+  test('what may not be starred is the 404 of an address nobody made; a body out of contract, no CSRF token or no session is refused', async () => {
+    const { favourites, publish, store } = stack();
+    await publish();
+    const audited = store.audit.length;
+    for (const [body, as] of [
+      [{ entrance: 'chef', ref: 'view:phonebook.search', starred: true }, 'outside'],
+      [{ entrance: 'chef', ref: 'view:nothing.placed', starred: true }, 'reader'],
+      [{ entrance: 'ingen', ref: 'view:phonebook.search', starred: true }, 'reader'],
+    ] as const)
+      await refused(await favourites('PUT', body, { as }), 404, UNKNOWN);
+    for (const body of [
+      { entrance: 'chef', ref: 'view:phonebook.search' },
+      { entrance: 'Chef!', ref: 'view:phonebook.search', starred: true },
+      { entrance: 'chef', ref: '', starred: true },
+      { entrance: 'chef', ref: 'x'.repeat(3000), starred: true },
+      { entrance: 'chef', ref: 'view:phonebook.search', starred: true, name: 'Telefonbok' },
+      '{"entrance":',
+    ])
+      await refused(await favourites('PUT', body), 400, { error: INVALID });
+    await refused(await favourites('PUT', 'x'.repeat(20_000)), 400, { error: 'För stor förfrågan.' });
+    await refused(
+      await favourites(
+        'PUT',
+        { entrance: 'chef', ref: 'view:phonebook.search', starred: true },
+        { extra: { 'x-csrf-token': 'csrf-2' } },
+      ),
+      403,
+      { error: DENIED, code: 'invalid' },
+    );
+    expect((await favourites('GET', undefined, { as: 'nobody' })).status).toBe(401);
+    expect(store.audit).toHaveLength(audited);
+  });
 });
 
 describe('`/api/admin/entrances`', () => {
+  test('an entrance is made with its readers, its editors and its first view; the address new and editors for everyone are refused', async () => {
+    const { send, store } = stack();
+    const made = await send('POST', '/', {
+      slug: 'chef',
+      name: 'Chef',
+      audience: { mode: 'selected', units: ['unit-skola'] },
+      editors: { mode: 'selected', units: ['unit-hr'] },
+    });
+    expect(made.status).toBe(201);
+    expect(await made.json()).toMatchObject({
+      editors: { mode: 'selected', units: ['unit-hr'] },
+      draft: {
+        audience: { mode: 'selected', units: ['unit-skola'] },
+        views: [{ key: 'view-1', name: 'Chef', opensFirstFor: { mode: 'all' }, sections: [] }],
+      },
+    });
+    expect(store.audit.map(a => a.action)).toEqual(['entrance.create', 'entrance.editors']);
+    await refused(await send('POST', '/', { slug: 'new', name: 'Ny' }), 400, { error: RESERVED_ADDRESS });
+    await refused(await send('POST', '/', { slug: 'ny', name: 'Ny', editors: { mode: 'all' } }), 400, {
+      error: EDITORS_NAMED,
+    });
+    await refused(await send('POST', '/', { slug: 'ny', name: 'Ny', audience: { mode: 'some' } }), 400, {
+      error: INVALID,
+    });
+    expect(store.audit).toHaveLength(2);
+  });
   test('the administrator makes, changes, publishes, sets the editors of and removes an entrance', async () => {
     const { send, store } = stack();
     const made = await send('POST', '/', { slug: 'chef', name: 'Chef' });
@@ -237,7 +418,11 @@ describe('`/api/admin/entrances`', () => {
     });
     expect(((await editors.json()) as EntranceAdminView).publishKept).toBe(true);
     const list = await send('GET', '/');
-    expect(await list.json()).toMatchObject({ mayCreate: true, entrances: [{ slug: 'chef', published: true }] });
+    // Each row says who reads the entrance, as its draft does.
+    expect(await list.json()).toMatchObject({
+      mayCreate: true,
+      entrances: [{ slug: 'chef', published: true, audience: { mode: 'selected', units: ['unit-skola'] } }],
+    });
     expect((await send('GET', '/chef/offers')).status).toBe(200);
     const removed = await send('DELETE', '/chef');
     expect(removed.status).toBe(204);

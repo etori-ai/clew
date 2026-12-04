@@ -3,17 +3,19 @@ import {
   ENTRANCE_PAGES_MAX,
   ENTRANCE_SECTION_ITEMS_MAX,
   ENTRANCE_ITEMS_MAX,
+  entranceItemRef,
   type EntranceContactRole,
   type EntranceDocument,
   type EntranceItem,
   type EntranceItemCheck,
+  type EntranceOffer,
   type EntrancePage,
   type EntrancePageCard,
   type EntrancePageEntry,
   type EntranceReadBlock,
   type EntranceReadPageCard,
 } from '@clew/contracts/entrances';
-import { drawKey, isAddress, isSlug, lineOf } from './entrance-draft';
+import { draftProblems, drawKey, isAddress, isSlug, lineOf, type ProblemAt } from './entrance-draft';
 
 /**
  * A guidance page's draft as its editor changes it (D165 items 3 and 8; boards 17 and 17b): a page is part of the
@@ -168,7 +170,10 @@ export function addPageProblem(document: EntranceDocument, section: string): str
   if (itemCount(document) >= ENTRANCE_ITEMS_MAX) return `En ingång rymmer högst ${ENTRANCE_ITEMS_MAX} kort.`;
   return undefined;
 }
-/** A page's title, the line under it and its address name. */
+/**
+ * A page's title, the line under it and its address name, as written (the page holds what is typed; the draft is tidied
+ * as it is saved, `tidyDocument`).
+ */
 export function changePage(
   document: EntranceDocument,
   key: string,
@@ -176,9 +181,9 @@ export function changePage(
 ): EntranceDocument {
   return mapPage(document, key, ({ line: _line, ...page }) => ({
     ...page,
-    title: fields.title.trim(),
-    ...lineOf(fields.line),
-    slug: fields.slug.trim(),
+    title: fields.title,
+    ...(fields.line ? { line: fields.line } : {}),
+    slug: fields.slug,
   }));
 }
 /** A field of a page or of an entry, and why it cannot be kept as it is, in the server's words. */
@@ -300,7 +305,7 @@ export function idMaker(page: EntrancePage, bytes: (count: number) => Uint8Array
 }
 /**
  * A new entry of a kind, filled with what the server takes (as the template's `defaultProps` fills a new block) so it is
- * saved at once and drawn as the reader will see it: the editor writes over it in Properties.
+ * drawn as the reader will see it and may be saved as it is: the editor writes over it in Properties.
  */
 export function newEntry(kind: AddableKind, id: (prefix: string) => string): EntrancePageEntry {
   switch (kind) {
@@ -542,6 +547,28 @@ const PART = 'Ge varje del av en sida en rubrik och ett kort namn.';
 const COLUMNS = 'Ge båda kolumnerna en rubrik och en text.';
 const CHOICE = 'Ge varje val ett namn och en text.';
 /** What an address outside Clew must be, as the link dialog on Innehåll says it. */
+/**
+ * What in a whole draft (as it is saved, `tidyDocument`) the server would refuse that the editor wrote: the entrance's
+ * own (`draftProblems`), then each guidance page's own fields and entries, each with the field it stands at and the
+ * server's words. Checked before "Spara ändringar" sends anything, so the refusal stands where it is to be put right,
+ * on whichever page of the entrance draws that field.
+ */
+export function documentProblems(document: EntranceDocument): Array<{ at: ProblemAt; message: string }> {
+  const problems = draftProblems(document);
+  for (const page of document.pages ?? []) {
+    const own = pageProblem(document, page.key, page);
+    if (own) problems.push({ at: { kind: 'page', key: page.key, field: own.field }, message: own.message });
+    for (const entry of page.blocks) {
+      const found = entryProblem(entry);
+      if (found)
+        problems.push({
+          at: { kind: 'entry', page: page.key, id: entry.id, field: found.field },
+          message: found.message,
+        });
+    }
+  }
+  return problems;
+}
 export const ADDRESS_WORDS = 'Skriv en adress som börjar med http:// eller https://.';
 /** The words of the rule every question of a test is held to. */
 export const ONE_RIGHT = 'Varje fråga i ett test har ett enda rätt svar.';
@@ -785,10 +812,20 @@ export interface PreviewContext {
    * editor's preview leads to the page's editor, since a draft page has no reader's page yet.
    */
   pagePath?: (slug: string) => string;
+  /** What the connected systems offer the editor: what names a card added from them until its draft is saved. */
+  offers?: readonly EntranceOffer[] | undefined;
 }
 type CardItem = Extract<EntrancePageCard, { item: unknown }>['item'];
-/** The name a card that leads somewhere is drawn by: the source's, the link's own, the page's title, or what it points at. */
-export function cardName(document: EntranceDocument, item: CardItem, check: EntranceItemCheck | undefined): string {
+/**
+ * The name a card that leads somewhere is drawn by: the source's, the link's own, the page's title, the offer's it was
+ * added from while its draft is not saved (and has no check yet), or what it points at.
+ */
+export function cardName(
+  document: EntranceDocument,
+  item: CardItem,
+  check: EntranceItemCheck | undefined,
+  offers?: readonly EntranceOffer[],
+): string {
   switch (item.kind) {
     case 'link':
       return item.name;
@@ -796,7 +833,7 @@ export function cardName(document: EntranceDocument, item: CardItem, check: Entr
       return pageByKey(document, item.page)?.title ?? item.page;
     case 'view':
     case 'action':
-      return check?.name ?? item.capability;
+      return check?.name ?? offers?.find(o => o.ref === entranceItemRef(item))?.name ?? item.capability;
   }
 }
 /** A card that leads somewhere as the reader's page gets it, resolved from the draft and the editor's check. */
@@ -808,8 +845,10 @@ function readCard(
   check: EntranceItemCheck | undefined,
 ): EntranceReadPageCard {
   const item = card.item;
-  const name = cardName(document, item, check);
+  const name = cardName(document, item, check, context.offers);
   const line = lineOf(item.line);
+  // What the card points at, as the reader's read gives every item it resolves.
+  const ref = entranceItemRef(item);
   switch (item.kind) {
     case 'view':
       return {
@@ -817,6 +856,7 @@ function readCard(
         item: {
           kind: 'view',
           key: item.key,
+          ref,
           order,
           capability: item.capability,
           name,
@@ -832,6 +872,7 @@ function readCard(
         item: {
           kind: 'action',
           key: item.key,
+          ref,
           order,
           capability: item.capability,
           name,
@@ -841,7 +882,7 @@ function readCard(
         },
       };
     case 'link':
-      return { id: card.id, item: { kind: 'link', key: item.key, order, address: item.address, name, ...line } };
+      return { id: card.id, item: { kind: 'link', key: item.key, ref, order, address: item.address, name, ...line } };
     case 'page': {
       const page = pageByKey(document, item.page);
       const slug = page?.slug ?? item.page;
@@ -850,6 +891,7 @@ function readCard(
         item: {
           kind: 'page',
           key: item.key,
+          ref,
           order,
           page: item.page,
           slug,
@@ -885,7 +927,7 @@ export function draftPreview(document: EntranceDocument, page: EntrancePage, con
             return card;
           }
           const check = context.checks[card.item.key];
-          const name = cardName(document, card.item, check);
+          const name = cardName(document, card.item, check, context.offers);
           if (card.item.kind === 'page' && !pageByKey(document, card.item.page))
             marks.push(`Kortet ${name} leder till en sida som inte finns.`);
           else if (check?.resolves === false && card.item.kind !== 'link' && card.item.kind !== 'page') {

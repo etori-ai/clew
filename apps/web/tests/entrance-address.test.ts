@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ViewEntry } from '@clew/contracts';
+import { CARD_GAP, FIGURES_IN_A_ROW, sectionMeasure } from '@clew/ui';
 import type {
   EntranceReadAssistant,
   EntranceReading,
@@ -10,6 +11,9 @@ import {
   entranceHref,
   entranceOf,
   entranceToolPath,
+  entranceWorkspaceHref,
+  favouriteOf,
+  isStarred,
   drawnSections,
   entranceOrigin,
   keptFigureStates,
@@ -19,6 +23,7 @@ import {
   figureState,
   kindLine,
   linkHost,
+  holdsFigures,
   runsOf,
   sectionsOf,
   shownView,
@@ -42,6 +47,7 @@ const reading: Pick<EntranceReading, 'views' | 'opensFirst'> = {
 const assistant = (key: string, section: string, order: number, at = 'chef'): EntranceReadAssistant => ({
   kind: 'assistant',
   key,
+  ref: `assistant:eneo:${key}`,
   view: at,
   section,
   order,
@@ -56,6 +62,11 @@ describe('an entrance has an address, with the view shown in it (D165 item 8, D4
     expect(entranceHref('chef')).toBe('/entrances/chef');
     expect(entranceHref('chef', 'ny-som-chef')).toBe('/entrances/chef?view=ny-som-chef');
     expect(entranceHref('chef', null)).toBe('/entrances/chef');
+  });
+
+  test('"Redigera" leads whoever keeps it to the workspace where it is edited (board 1)', () => {
+    expect(entranceWorkspaceHref('chef')).toBe('/admin/entrances/chef');
+    expect(entranceWorkspaceHref('vård och omsorg')).toBe('/admin/entrances/v%C3%A5rd%20och%20omsorg');
   });
 
   test('the entrance an address is the page of, and none for any other page', () => {
@@ -204,6 +215,7 @@ describe('a view’s sections as the page draws them (the system design, section
         {
           kind: 'view',
           key: 'telefonbok',
+          ref: 'view:phonebook.directory',
           order: 0,
           capability: 'phonebook.directory',
           name: 'Telefonbok',
@@ -214,6 +226,7 @@ describe('a view’s sections as the page draws them (the system design, section
         {
           kind: 'link',
           key: 'intranat',
+          ref: 'link:https://intranat.example.se/chef',
           order: 3,
           address: 'https://intranat.example.se/chef',
           name: 'Chefshandboken',
@@ -229,6 +242,7 @@ describe('a view’s sections as the page draws them (the system design, section
         {
           kind: 'figure',
           key: 'sjuk',
+          ref: 'figure:qlik/sick',
           order: 0,
           connector: 'qlik',
           area: 'sick',
@@ -268,6 +282,7 @@ describe('a view’s sections as the page draws them (the system design, section
     const tool: EntranceReadTool = {
       kind: 'tool',
       key: 'utskick',
+      ref: 'tool:eneo:mailing',
       view: 'chef',
       section: 'verktyg',
       order: 2,
@@ -303,6 +318,19 @@ describe('a view’s sections as the page draws them (the system design, section
     ]);
     expect(runsOf([])).toEqual([]);
   });
+
+  test("a section with a figure stands in the figures' columns, its cards cells among them; one without, in the card grid", () => {
+    const fig = { ...sections[2]!.items[0]!, key: 'a', order: 0 };
+    const card = { ...sections[0]!.items[0]!, key: 'b', order: 1 };
+    expect(holdsFigures([card, fig])).toBe(true);
+    expect(holdsFigures([card])).toBe(false);
+    expect(holdsFigures([])).toBe(false);
+    // The figures' measure: four across where they fit, one on a phone; the cards': at least 340 px.
+    expect(sectionMeasure(true, false)).toEqual({ columns: { minWidth: 140, max: FIGURES_IN_A_ROW }, gap: CARD_GAP });
+    expect(sectionMeasure(true, true)).toEqual({ columns: 1, gap: CARD_GAP });
+    expect(sectionMeasure(false, false)).toEqual({ columns: { minWidth: 340 }, gap: 3 });
+    expect(sectionMeasure(false, true)).toEqual({ columns: { minWidth: 340 }, gap: 3 });
+  });
 });
 
 describe('what a card says it leads to (boards 10 and 18)', () => {
@@ -311,6 +339,7 @@ describe('what a card says it leads to (boards 10 and 18)', () => {
       kindLine({
         kind: 'view',
         key: 'v',
+        ref: 'view:hr.absence',
         order: 0,
         capability: 'hr.absence',
         name: 'Frånvaro',
@@ -323,6 +352,7 @@ describe('what a card says it leads to (boards 10 and 18)', () => {
       kindLine({
         kind: 'action',
         key: 'a',
+        ref: 'action:servicedesk.order',
         order: 0,
         capability: 'servicedesk.order',
         name: 'Beställ',
@@ -332,13 +362,27 @@ describe('what a card says it leads to (boards 10 and 18)', () => {
     ).toBe('Verktyg · IT-tjänster');
     expect(kindLine(assistant('hr', 'x', 0))).toBe('Assistent · Eneo');
     expect(
-      kindLine({ kind: 'link', key: 'l', order: 0, address: 'https://www.kompetens.example.se/chef', name: 'Ny' }),
+      kindLine({
+        kind: 'link',
+        key: 'l',
+        ref: 'link:https://www.kompetens.example.se/chef',
+        order: 0,
+        address: 'https://www.kompetens.example.se/chef',
+        name: 'Ny',
+      }),
     ).toBe('Länk · kompetens.example.se');
   });
 
   test('a link on the address Clew is served at says the site’s name, not the host every page has', () => {
     const here = { origin: 'http://localhost:3020', site: 'Startsidan' };
-    const link = (address: string) => ({ kind: 'link' as const, key: 'l', order: 0, address, name: 'Ny' });
+    const link = (address: string) => ({
+      kind: 'link' as const,
+      key: 'l',
+      ref: `link:${address}`,
+      order: 0,
+      address,
+      name: 'Ny',
+    });
     expect(kindLine(link('http://localhost:3020/intranat/anstallning'), here)).toBe('Länk\u00a0· Startsidan');
     expect(kindLine(link('http://localhost:3020/intranat/anstallning'), { ...here, site: '' })).toBe('Länk');
     expect(kindLine(link('https://kompetens.example.se/ny'), here)).toBe('Länk\u00a0· kompetens.example.se');
@@ -400,6 +444,7 @@ describe('the page draws once and stays put (the product owner, 2026-12-02)', ()
   const fig = (key: string, order: number) => ({
     kind: 'figure' as const,
     key,
+    ref: `figure:qlik/${key}`,
     order,
     connector: 'qlik',
     area: key,
@@ -409,6 +454,7 @@ describe('the page draws once and stays put (the product owner, 2026-12-02)', ()
   const card = (key: string, order: number) => ({
     kind: 'link' as const,
     key,
+    ref: `link:https://example.se/${key}`,
     order,
     address: `https://example.se/${key}`,
     name: key,
@@ -500,5 +546,49 @@ describe('the page draws once and stays put (the product owner, 2026-12-02)', ()
         ]),
       ).sections.map(s => s.key),
     ).toEqual(['mer']);
+  });
+});
+
+describe('a star on a card (board 10)', () => {
+  const hr = assistant('hr', 'verktyg', 1);
+  test('a card is starred when the read names its reference, whatever else it names', () => {
+    expect(isStarred({ starred: ['view:x', hr.ref] }, hr)).toBe(true);
+    expect(isStarred({ starred: ['view:x'] }, hr)).toBe(false);
+    expect(isStarred({ starred: [] }, hr)).toBe(false);
+  });
+  test('starred, a card is the one Start draws: the entrance’s own card and the entrance it was starred in', () => {
+    expect(favouriteOf(hr, { slug: 'chef', name: 'Chef' })).toEqual({
+      ...hr,
+      entrance: 'chef',
+      entranceName: 'Chef',
+      position: 0,
+    });
+  });
+});
+
+describe('a starred figure is drawn whatever it answers, so its star stays in reach (the review of 2026-12-04)', () => {
+  const fig = (key: string, order: number) => ({
+    kind: 'figure' as const,
+    key,
+    ref: `figure:qlik/${key}`,
+    order,
+    connector: 'qlik',
+    area: key,
+    name: key,
+    source: 'Beslutsstödet',
+  });
+  const view: EntranceReadView = {
+    key: 'chef',
+    name: 'Chef',
+    sections: [{ key: 'laget', heading: 'Din enhet', items: [fig('a', 0), fig('b', 1)] }],
+  };
+  const gone = new Map<string, FigureState>([
+    ['a', { kind: 'gone' }],
+    ['b', { kind: 'gone' }],
+  ]);
+  test('a figure that answered nothing is left out, unless it is kept for its star, and its section with it', () => {
+    expect(drawnSections(view, [], gone).sections).toEqual([]);
+    const kept = drawnSections(view, [], gone, item => item.ref === 'figure:qlik/b');
+    expect(kept.sections.map(s => s.items.map(i => i.key))).toEqual([['b']]);
   });
 });

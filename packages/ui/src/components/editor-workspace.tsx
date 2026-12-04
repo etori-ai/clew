@@ -4,7 +4,7 @@ import { Divider } from '@astryxdesign/core/Divider';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Icon } from '@astryxdesign/core/Icon';
 import { IconButton } from '@astryxdesign/core/IconButton';
-import { HStack, Layout, LayoutContent, LayoutHeader, LayoutPanel, VStack } from '@astryxdesign/core/Layout';
+import { HStack, Layout, LayoutContent, LayoutHeader, LayoutPanel, StackItem, VStack } from '@astryxdesign/core/Layout';
 import { Section } from '@astryxdesign/core/Section';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { SelectableCard } from '@astryxdesign/core/SelectableCard';
@@ -35,10 +35,12 @@ import { READING_COLUMN } from './measures';
 const BLOCK_INSET = 16;
 /**
  * The widths the canvas is shown at. Wide, a block's card holds the reader's column (`READING_COLUMN`), so a block is
- * drawn at the width its reader gets it at; a tablet's and a phone's are the template's own (`VIEWPORT_MAX`).
+ * drawn at the width its reader gets it at; a tablet's and a phone's are the template's own (`VIEWPORT_MAX`). A board
+ * (an entrance, whose reader's page is a board of sections of cards as Start is) is drawn at the whole width beside the
+ * panel: `board`, which has no measure of its own.
  */
 export const EDITOR_VIEWPORTS = { desktop: READING_COLUMN + 2 * BLOCK_INSET, tablet: 768, phone: 375 } as const;
-export type EditorViewport = keyof typeof EDITOR_VIEWPORTS;
+export type EditorViewport = keyof typeof EDITOR_VIEWPORTS | 'board';
 /** The side panel's width beside the canvas, the template's. */
 export const EDITOR_PANEL_WIDTH = 320;
 export type EditorTab = 'blocks' | 'properties';
@@ -50,6 +52,7 @@ export type EditorTab = 'blocks' | 'properties';
  */
 export function EditorTabs({
   label,
+  first = 'Block',
   tab,
   onTabChange,
   blocks,
@@ -57,9 +60,11 @@ export function EditorTabs({
 }: {
   /** What the tab list is named: "Redigera sidan". */
   label: string;
+  /** The first tab's name: "Block" for a page, "Innehåll" for an entrance. */
+  first?: string;
   tab: EditorTab;
   onTabChange: (tab: EditorTab) => void;
-  /** The first tab, "Block": what may be added, and what the page holds in order. */
+  /** The first tab: what may be added, and what the page holds in order. */
   blocks: ReactNode;
   /** The second tab, "Egenskaper": the selected block's fields. */
   properties: ReactNode;
@@ -76,7 +81,7 @@ export function EditorTabs({
           value={tab}
           onChange={value => onTabChange(value as EditorTab)}
         >
-          <Tab value="blocks" label="Block" panelId={panel} />
+          <Tab value="blocks" label={first} panelId={panel} />
           <Tab value="properties" label="Egenskaper" panelId={panel} />
         </TabList>
         <Divider />
@@ -86,7 +91,7 @@ export function EditorTabs({
         padding={4}
         role="tabpanel"
         id={panel}
-        aria-label={tab === 'blocks' ? 'Block' : 'Egenskaper'}
+        aria-label={tab === 'blocks' ? first : 'Egenskaper'}
       >
         {tab === 'blocks' ? blocks : properties}
       </Section>
@@ -102,12 +107,15 @@ export function EditorPanel({
   label,
   viewport,
   onViewportChange,
+  wide = 'desktop',
   children,
 }: {
   /** The panel's landmark name: "Redigera sidan". */
   label: string;
   viewport: EditorViewport;
   onViewportChange: (viewport: EditorViewport) => void;
+  /** What "Dator" shows: the reader's column (`desktop`, a page), or the whole width (`board`, an entrance). */
+  wide?: 'desktop' | 'board';
   children: ReactNode;
 }) {
   return (
@@ -123,7 +131,7 @@ export function EditorPanel({
                 onChange={value => onViewportChange(value as EditorViewport)}
               >
                 <SegmentedControlItem
-                  value="desktop"
+                  value={wide}
                   label="Dator"
                   icon={<Icon icon={ComputerDesktopIcon} size="sm" />}
                   isLabelHidden
@@ -200,7 +208,8 @@ export function EditorFold({
 
 /**
  * The canvas: what is being written, block by block, as its reader will meet it, at the chosen width and centred
- * (the template's canvas). A group named by `label`, of blocks that are each a selectable card (`EditorBlock`).
+ * (the template's canvas). A group named by `label`, of blocks that are each a selectable card (`EditorBlock`). A
+ * board fills the width beside the panel.
  */
 export function EditorCanvas({
   viewport,
@@ -213,7 +222,7 @@ export function EditorCanvas({
 }) {
   return (
     <VStack hAlign="center" role="group" aria-label={label}>
-      <VStack gap={3} width="100%" maxWidth={EDITOR_VIEWPORTS[viewport]}>
+      <VStack gap={3} width="100%" maxWidth={viewport === 'board' ? undefined : EDITOR_VIEWPORTS[viewport]}>
         {children}
       </VStack>
     </VStack>
@@ -237,22 +246,56 @@ export function EditorBlock({
   isSelected,
   onSelectedChange,
   marks,
+  inset = 4,
+  isFill = false,
+  handle,
+  isLifted = false,
   children,
 }: {
-  /** The card's id, by which the page gives a block the focus (`focusEditorBlock`). */
-  id: string;
+  /** The card's id, by which the page gives a block the focus (`focusEditorBlock`); none on a copy of it. */
+  id?: string | undefined;
   label: string;
   isSelected: boolean;
   onSelectedChange: (isSelected: boolean) => void;
   marks?: ReactNode;
+  /** The card's inset: a block's, or a key figure's tile's (5), so what it holds stands where its reader sees it. */
+  inset?: 4 | 5;
+  /** The card fills the height of its row, as a card in a grid of cards does. */
+  isFill?: boolean;
+  /**
+   * A control of its own beside what the block holds, at its top end and not inert: the handle a board's card is moved
+   * by from the keyboard, and the sign that it is dragged. A press on it does not select the block (Astryx's clickable
+   * container leaves nested controls alone).
+   */
+  handle?: ReactNode;
+  /** The block is the copy that follows the pointer while it is carried: drawn raised over what it passes. */
+  isLifted?: boolean;
   children: ReactNode;
 }) {
+  const inside = (
+    <VStack gap={3} inert>
+      {children}
+    </VStack>
+  );
   return (
-    <SelectableCard id={id} label={label} isSelected={isSelected} onChange={onSelectedChange} padding={4}>
+    <SelectableCard
+      {...(id ? { id } : {})}
+      label={label}
+      isSelected={isSelected}
+      onChange={onSelectedChange}
+      padding={inset}
+      elevation={isLifted ? 'high' : 'none'}
+      {...(isFill ? { height: '100%' } : {})}
+    >
       <VStack gap={3}>
-        <VStack gap={3} inert>
-          {children}
-        </VStack>
+        {handle ? (
+          <HStack gap={2} vAlign="start">
+            <StackItem size="fill">{inside}</StackItem>
+            {handle}
+          </HStack>
+        ) : (
+          inside
+        )}
         {marks}
       </VStack>
     </SelectableCard>

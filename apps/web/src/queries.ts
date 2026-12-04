@@ -143,6 +143,22 @@ export const entranceQuery = (slug: string) =>
 export const entrancePageQuery = (slug: string, page: string) =>
   queryOptions({ queryKey: keys.entrances.page(slug, page), queryFn: () => api.entrances.page(slug, page) });
 /**
+ * The person's stars, "Mina verktyg" on Start: each starred thing resolved for them now, in the order starred, as the
+ * card its entrance draws. A star changed on a page is drawn in this cache before the server answers (`favourites.ts`).
+ */
+export const favouritesQuery = queryOptions({
+  queryKey: keys.entrances.favourites,
+  queryFn: () => api.favourites.list(),
+});
+/**
+ * The person's starred assistants and tools resolved by asking their sources (`GET /api/favourites/sources`), read only
+ * where the first answer left one pending, so Start never waits on a slow source for the rest.
+ */
+export const favouriteSourcesQuery = queryOptions({
+  queryKey: keys.entrances.favouriteSources,
+  queryFn: () => api.favourites.sources(),
+});
+/**
  * The longest a placed figure's read is waited for (the system design for entrances, section 6). The server gives every
  * figure's system two seconds and answers a silent one as `unavailable`; this bounds a read that never comes back at
  * all, so a row of figures, drawn once when every figure in it has answered, is never held for good: a read that ends

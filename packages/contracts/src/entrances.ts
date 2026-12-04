@@ -670,6 +670,29 @@ export const entranceItemRef = (item: EntranceItemTarget): string => {
   }
 };
 
+/** The longest reference an item may have: a link's, `link:` and its address. */
+export const ENTRANCE_ITEM_REF_MAX = 'link:'.length + ENTRANCE_ADDRESS_MAX;
+/**
+ * The most stars that count for one person, every entrance counted. A star counts while its entrance is published, the
+ * person is in its audience and the thing is placed in its published views (a published document that no longer fits
+ * the contract places nothing); one that does not count is kept, so that its card comes back with the rights.
+ */
+export const FAVOURITES_MAX = 24;
+/**
+ * The most stars one person holds, counting or not. A star that would pass it first takes away the oldest of the
+ * person's stars that do not count.
+ */
+export const FAVOURITES_KEPT_MAX = 100;
+/**
+ * An item's reference (`entranceItemRef`), as the server gives it with every item it resolves, so the page never builds
+ * one: what a star is kept by.
+ */
+const ref = Type.String({
+  minLength: 1,
+  maxLength: ENTRANCE_ITEM_REF_MAX,
+  description: 'What the item points at (`entranceItemRef`): what a star on it is kept by.',
+});
+
 // --- What a reader gets -------------------------------------------------------------------------------------------
 
 const instant = Type.String({ format: 'date-time', maxLength: 40 });
@@ -680,6 +703,7 @@ const name = Type.String({ description: "Swedish. The thing's name as its source
 export const EntranceReadViewItemSchema = object({
   kind: Type.Literal('view'),
   key,
+  ref,
   order,
   capability,
   name: { ...name, description: "The view's row in the menu, or the read's title when it has none." },
@@ -694,6 +718,7 @@ export const EntranceReadViewItemSchema = object({
 export const EntranceReadFigureItemSchema = object({
   kind: Type.Literal('figure'),
   key,
+  ref,
   order,
   connector,
   area,
@@ -707,6 +732,7 @@ export const EntranceReadFigureItemSchema = object({
 export const EntranceReadActionItemSchema = object({
   kind: Type.Literal('action'),
   key,
+  ref,
   order,
   capability,
   name: { ...name, description: "The action's title." },
@@ -717,6 +743,7 @@ export const EntranceReadActionItemSchema = object({
 export const EntranceReadLinkItemSchema = object({
   kind: Type.Literal('link'),
   key,
+  ref,
   order,
   address,
   name: text(ENTRANCE_LINK_NAME_MAX, "Swedish. The link's name, the editor's."),
@@ -726,6 +753,7 @@ const pagePath = Type.String({ description: "The page's address in Clew: `/entra
 export const EntranceReadPageItemSchema = object({
   kind: Type.Literal('page'),
   key,
+  ref,
   order,
   page: key,
   slug: EntrancePageSlugSchema,
@@ -772,6 +800,15 @@ export const EntranceReadingSchema = object({
   line: Type.Optional(Type.String()),
   opensFirst: key,
   views: Type.Array(EntranceReadViewSchema, { minItems: 1, maxItems: ENTRANCE_VIEWS_MAX }),
+  keeps: Type.Boolean({
+    description:
+      'The reader may change this entrance\'s draft: they are among its editors or hold `admin.entrances`. What shows the page\'s "Redigera".',
+  }),
+  starred: Type.Array(ref, {
+    maxItems: FAVOURITES_KEPT_MAX,
+    description:
+      "The references (`ref`) of this entrance's things the reader has starred, in the order starred. A reference may name a thing the page does not draw for them now; a star gives no access.",
+  }),
 });
 export type EntranceReading = Static<typeof EntranceReadingSchema>;
 /** `GET /api/entrances`: the published entrances the reader may read, by name, for where entrances are reached from. */
@@ -789,6 +826,7 @@ export type EntranceFigureValue = Static<typeof EntranceFigureValueSchema>;
 export const EntranceReadAssistantSchema = object({
   kind: Type.Literal('assistant'),
   key,
+  ref,
   view: key,
   section: key,
   order,
@@ -820,6 +858,7 @@ const toolFacts = {
 export const EntranceReadToolSchema = object({
   kind: Type.Literal('tool'),
   key,
+  ref,
   view: key,
   section: key,
   order,
@@ -934,6 +973,88 @@ export const EntrancePageReadingSchema = object({
 });
 export type EntrancePageReading = Static<typeof EntrancePageReadingSchema>;
 
+// --- A person's stars ("Mina verktyg") ----------------------------------------------------------------------------
+
+/**
+ * `PUT /api/favourites`: one star added or taken away. A star is kept as the entrance and the thing's reference in it
+ * and nothing of the thing: starring something not placed in the published entrance, or that the person may not read
+ * or use, is answered as for an address nobody made; taking away a star that is not there succeeds. At most
+ * `FAVOURITES_MAX` of a person's stars count, and a person holds at most `FAVOURITES_KEPT_MAX`.
+ */
+export const FavouriteInput = object({
+  entrance: EntranceSlugSchema,
+  ref: { ...ref, description: "The thing's reference in the entrance, as its read gives it (`ref`)." },
+  starred: Type.Boolean({ description: '`true` stars the thing, `false` takes its star away.' }),
+});
+export type FavouriteInputType = Static<typeof FavouriteInput>;
+/** The answer to `PUT /api/favourites`: the person's stars in that entrance after the change, in the order starred. */
+export const FavouriteStarredSchema = object({ starred: Type.Array(ref, { maxItems: FAVOURITES_KEPT_MAX }) });
+export type FavouriteStarred = Static<typeof FavouriteStarredSchema>;
+const starredIn = {
+  entrance: {
+    ...EntranceSlugSchema,
+    description:
+      "The entrance the thing was starred in: what a figure's value is read through (`GET /api/entrances/<entrance>/figures/<key>`) and the way to the entrance.",
+  },
+  entranceName: Type.String({
+    description:
+      "The published entrance's name: what tells apart one thing starred in two entrances, which stands on Start twice.",
+  }),
+  position: Type.Integer({
+    minimum: 0,
+    maximum: FAVOURITES_KEPT_MAX - 1,
+    description:
+      "The star's place in the order the person starred in, counted from 0 over all their stars: where the card stands on Start, and what `GET /api/favourites/sources` answers a pending one by. Not consecutive: a star that is not drawn keeps its place.",
+  }),
+};
+/**
+ * One starred thing as the person's Start draws it: the card the entrance's own read gives it (its `ref` included), the
+ * entrance it was starred in and its place in the order starred. An assistant and a tool keep the view, section and
+ * order they are drawn at there.
+ */
+export const FavouriteCardSchema = Type.Union([
+  object({ ...EntranceReadViewItemSchema.properties, ...starredIn }),
+  object({ ...EntranceReadFigureItemSchema.properties, ...starredIn }),
+  object({ ...EntranceReadActionItemSchema.properties, ...starredIn }),
+  object({ ...EntranceReadLinkItemSchema.properties, ...starredIn }),
+  object({ ...EntranceReadPageItemSchema.properties, ...starredIn }),
+  object({ ...EntranceReadAssistantSchema.properties, ...starredIn }),
+  object({ ...EntranceReadToolSchema.properties, ...starredIn }),
+]);
+export type FavouriteCard = Static<typeof FavouriteCardSchema>;
+/**
+ * A starred assistant or tool whose source Clew has not been asked about for the person lately: drawn in its place while
+ * `GET /api/favourites/sources` asks, and replaced by the card that answer gives it at the same `position`, or taken
+ * away when that answer has none.
+ */
+export const FavouritePendingSchema = object({
+  pending: Type.Literal(true),
+  ...starredIn,
+  ref,
+  kind: Type.Union([Type.Literal('assistant'), Type.Literal('tool')]),
+});
+export type FavouritePending = Static<typeof FavouritePendingSchema>;
+/**
+ * `GET /api/favourites`: the person's starred things in the order starred, answered at once, without asking a source.
+ * Each is resolved for them now through the same checks the entrance's own read makes; a starred assistant or tool from
+ * what Clew keeps of the sources' last answer for the person, and pending where it keeps none. A star that does not
+ * resolve (the thing is not placed any more, the entrance is unpublished or not theirs to read, the thing is not theirs
+ * to use) is left out and kept, so it is back if the thing is.
+ */
+export const FavouritesAnswerSchema = object({
+  items: Type.Array(Type.Union([FavouriteCardSchema, FavouritePendingSchema]), { maxItems: FAVOURITES_KEPT_MAX }),
+});
+export type FavouritesAnswer = Static<typeof FavouritesAnswerSchema>;
+/**
+ * `GET /api/favourites/sources`: the person's starred assistants and tools, each asked of its source as the entrance's
+ * own reads ask (within their budgets, and kept a short time, so the next `GET /api/favourites` has them), at the
+ * `position` the first answer gave them. One the source does not answer for the person is left out.
+ */
+export const FavouriteSourcesAnswerSchema = object({
+  items: Type.Array(FavouriteCardSchema, { maxItems: FAVOURITES_KEPT_MAX }),
+});
+export type FavouriteSourcesAnswer = Static<typeof FavouriteSourcesAnswerSchema>;
+
 // --- What an editor gets ------------------------------------------------------------------------------------------
 
 /**
@@ -966,11 +1087,16 @@ const record = {
   updatedAt: instant,
   publishedAt: Type.Union([instant, Type.Null()]),
 };
-/** One row of Administration › Ingångar: the draft's name, line and views, what it holds, and who keeps it. */
+/** One row of Administration › Ingångar: the draft's name, line and views, what it holds, who reads and who keeps it. */
 export const EntranceAdminRowSchema = object({
   ...record,
   name: Type.String(),
   line: Type.Optional(Type.String()),
+  audience: {
+    ...ConnectorAudienceSchema,
+    description:
+      "Who reads the entrance, as its draft says (D160): everyone signed in (`mode: 'all'`), or roles, units by id and groups by external id, whose names the list's `names` gives.",
+  },
   views: Type.Array(Type.String(), { description: "The draft's views' names, in order." }),
   counts,
 });
@@ -1074,14 +1200,30 @@ export type EntranceOffers = Static<typeof EntranceOffersSchema>;
 // --- What an editor sends -----------------------------------------------------------------------------------------
 
 /**
- * `POST /api/admin/entrances`: a new entrance, kept by nobody but `admin.entrances` until its editors are set. Without a
- * document it has no view yet; with one it is that document taken in, as `GET /api/admin/entrances/<slug>/export` gives
- * it (D165, answer 8), under `name`, as a draft.
+ * Addresses no entrance may have, since Clew's own pages stand there: `/admin/entrances/new` is where one is made.
+ */
+export const ENTRANCE_SLUGS_RESERVED: readonly string[] = ['new'];
+/**
+ * `POST /api/admin/entrances`: a new entrance, as a draft. Without a document it is made with one view, named as the
+ * entrance and opened first for everyone, so it never stands without one; with one it is that document taken in, as
+ * `GET /api/admin/entrances/<slug>/export` gives it (D165, answer 8), under `name`. `audience` is who reads it, and
+ * replaces a document's; `editors` who keeps it, nobody but `admin.entrances` when left out. Its address may not be one
+ * of `ENTRANCE_SLUGS_RESERVED`.
  */
 export const EntranceCreateInput = object({
   slug: EntranceSlugSchema,
   name: text(ENTRANCE_NAME_MAX, "Swedish. The entrance's name; a document taken in is given this name."),
   document: Type.Optional(EntranceDocumentSchema),
+  audience: Type.Optional({
+    ...ConnectorAudienceSchema,
+    description:
+      "Who may read the entrance (D160). Everyone signed in when left out and no document is taken in; a document's own when one is; given, it is the entrance's either way.",
+  }),
+  editors: Type.Optional({
+    ...ConnectorAudienceSchema,
+    description:
+      'Who keeps the entrance: units, groups or roles (D165 item 6). Nobody chosen when left out: only those who hold `admin.entrances` change it.',
+  }),
 });
 export type EntranceCreateInputType = Static<typeof EntranceCreateInput>;
 const revision = Type.Integer({ minimum: 1, description: "The draft's revision the change was made against." });

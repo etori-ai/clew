@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { SessionUser } from '@clew/contracts';
@@ -58,9 +58,9 @@ import { usePageTitle } from '../../page-title';
 import { mobileQuery } from '../../media';
 import { AdminShell } from './shell';
 import { STOPPED, useEntranceDraft, type EntranceDraft } from './entrance-save';
-import { DraftTrouble, useSaidWhenSaved } from './entrance-parts';
+import { useAfterDraw, useHeldEditing } from './entrance-parts';
 import { BLOCK_PARAM, ENTRANCES_PATH, entranceHref, pageEditorHref } from './entrance-address';
-import { browserBytes } from './entrance-draft';
+import { browserBytes, entryProblemPrefix, onAPage, type ProblemAt } from './entrance-draft';
 import {
   ADDABLE,
   ADD_WORDS,
@@ -70,14 +70,12 @@ import {
   changeEntry,
   changePage,
   draftPreview,
-  entryProblem,
   entrySummary,
   idMaker,
   moveEntry,
   newEntry,
   pageByKey,
   pageBySlug,
-  pageProblem,
   placeWords,
   removeEntry,
   removalWords,
@@ -102,10 +100,15 @@ import { PageMenuButton, PageMenuPanel } from '../../components/entrances/page-m
  * as its reader will meet it, drawn with the reader's components from `draftPreview`, every entry a selectable card.
  * The entry selected is in the address (`block`), so a reload and the offers' page come back to it.
  *
- * Everything is the entrance's one draft, saved through its one saving (`entrance-save.ts`): an entry added, moved or
- * removed is a change at once; a field saves when it is left, a choice when it is made, and "Spara" saves what the
- * selected entry's fields hold. A conflict stops the page as on the entrance's other pages; a refusal is said where the
- * field is, and what was written stays in the field. Publishing is the entrance's, on its page.
+ * Everything is the entrance's one draft, held in its one saving (`entrance-save.ts`) and saved as its workspace saves
+ * it (`useHeldEditing`, the product owner, 2026-12-04: "Ja, samma läge"): an entry added, moved or removed, and a field
+ * as it is written, is held and drawn at once, and nothing is sent until "Spara ändringar" in the head, which sends the
+ * whole draft once. The held draft goes with the editor to the entrance's workspace and back, so a page made there is
+ * written here before anything is saved. "Osparade ändringar" stands beside the entrance's state while something is
+ * held, with "Ångra ändringar", which asks first. What the browser can see the server would refuse is said at its
+ * field, with the focus there; the server's refusal under the head; nothing written is taken back. A conflict stops the
+ * page as on the entrance's other pages and keeps what was written until the entrance is read in again. Publishing is
+ * the entrance's, on its workspace.
  */
 const PAGE = '#page';
 const PROPERTIES_HEAD = 'page-properties-head';
@@ -147,11 +150,13 @@ export function AdminEntrancePageEditor({ user }: { user: SessionUser }) {
   useEffect(() => {
     if (page && page.key !== known) setKnown(page.key);
   }, [page?.key, known]);
-  // A new address saved for the page is the editor's address too, in place of the old.
+  // A new address saved for the page is the editor's address too, in place of the old: once it is saved, so an
+  // address being written is never the editor's address on the way.
+  const savedSlug = page && view ? pageByKey(view.draft, page.key)?.slug : undefined;
   useEffect(() => {
-    if (page && page.slug !== pageSlug)
-      navigate(pageEditorHref(slug, page.slug, { block: params.get(BLOCK_PARAM) }), { replace: true });
-  }, [page?.slug]);
+    if (savedSlug && savedSlug !== pageSlug)
+      navigate(pageEditorHref(slug, savedSlug, { block: params.get(BLOCK_PARAM) }), { replace: true });
+  }, [savedSlug]);
   const missing = query.isError && query.error instanceof ApiError && query.error.status === 404;
   const readError =
     query.isError && !missing && query.data === undefined
@@ -224,106 +229,6 @@ export function AdminEntrancePageEditor({ user }: { user: SessionUser }) {
   return <Workspace user={user} slug={slug} draft={draft} view={view} doc={doc} page={page} />;
 }
 
-/** How a copy in Properties is checked, saved and known to hold nothing new. */
-interface How<T> {
-  problem: (value: T) => FieldProblem | undefined;
-  apply: (document: EntranceDocument, value: T) => EntranceDocument;
-  same: (value: T) => boolean;
-}
-/**
- * What the editor has written in Egenskaper and not yet saved, per entry (and the page's own fields under `PAGE`): the
- * canvas draws it at once, and it stays what was written until a save of it goes through, whatever else is saved or
- * refused meanwhile. The browser's check and a refusal are kept per entry, with the field they are about.
- */
-function useEdits(draft: EntranceDraft) {
-  const announce = useAnnounce();
-  const [copies, setCopies] = useState<Record<string, unknown>>({});
-  const [problems, setProblems] = useState<Record<string, FieldProblem>>({});
-  const current = useRef<Record<string, unknown>>({});
-  const put = (next: Record<string, unknown>) => {
-    current.current = next;
-    setCopies(next);
-  };
-  const forget = (id: string) => {
-    const { [id]: _gone, ...rest } = current.current;
-    put(rest);
-  };
-  const clearProblem = (id: string) =>
-    setProblems(p => {
-      const { [id]: _gone, ...rest } = p;
-      return rest;
-    });
-  const { changePlaced } = draft;
-  // While a conflict stops the page, a field left (the focus going to "Läs in igen") sends nothing and says nothing:
-  // the page has said why, and what was written stays in the field.
-  const halted = useRef(!!draft.conflict);
-  halted.current = !!draft.conflict;
-  const edit = useCallback((id: string, value: unknown) => put({ ...current.current, [id]: value }), []);
-  const commit = useCallback(
-    async <T,>(id: string, field: string, how: How<T>) => {
-      if (!(id in current.current) || halted.current) return;
-      const value = current.current[id] as T;
-      if (how.same(value)) {
-        forget(id);
-        clearProblem(id);
-        return;
-      }
-      const problem = how.problem(value);
-      if (problem) {
-        setProblems(p => ({ ...p, [id]: problem }));
-        announce(`Inte sparat. ${problem.message}`, 'assertive');
-        return;
-      }
-      // Its refusal is this change's alone (the saving sends a refused run of changes again one by one), so the
-      // server's words go on the field that was left and are said once, here; the page's line does not say them.
-      const answer = changePlaced(d => how.apply(d, value));
-      if (!answer) {
-        announce(STOPPED, 'assertive');
-        return;
-      }
-      clearProblem(id);
-      const { saved, refusal } = await answer;
-      if (saved) {
-        if (current.current[id] === value) forget(id);
-        return;
-      }
-      if (!refusal) return;
-      setProblems(p => ({ ...p, [id]: { field, message: refusal } }));
-      announce(`Inte sparat. ${refusal}`, 'assertive');
-    },
-    [changePlaced, announce],
-  );
-  // A conflict read in again starts from what the server has: what was written over the old draft is not kept.
-  const stopped = !!draft.conflict;
-  const wasStopped = useRef(stopped);
-  useEffect(() => {
-    if (wasStopped.current && !stopped) {
-      put({});
-      setProblems({});
-    }
-    wasStopped.current = stopped;
-  }, [stopped]);
-  return {
-    copy: <T,>(id: string, saved: T): T => (id in copies ? (copies[id] as T) : saved),
-    unsaved: (id: string) => id in copies,
-    problem: (id: string): FieldProblem | undefined => problems[id],
-    edit,
-    commit,
-    forget: (id: string) => {
-      forget(id);
-      clearProblem(id);
-    },
-  };
-}
-
-/** Runs something once the page has drawn the change that called for it: two frames, as `useFocusLater` waits. */
-function useAfterDraw() {
-  const frames = useRef<number[]>([]);
-  useEffect(() => () => frames.current.forEach(cancelAnimationFrame), []);
-  return useCallback((run: () => void) => {
-    frames.current.push(requestAnimationFrame(() => frames.current.push(requestAnimationFrame(run))));
-  }, []);
-}
 const focusRow = (id: string) =>
   document.getElementById(rowElementId(id))?.querySelector<HTMLElement>('button, a')?.focus();
 
@@ -339,18 +244,21 @@ function Workspace({
   slug: string;
   draft: EntranceDraft;
   view: EntranceAdminView;
+  /** The entrance's draft as the editor has it: what is held, else what is saved. */
   doc: EntranceDocument;
+  /** The page as the editor has it. */
   page: EntrancePage;
 }) {
   const [params, setParams] = useSearchParams();
   const mobile = useMediaQuery(mobileQuery);
   const announce = useAnnounce();
   const after = useAfterDraw();
-  const said = useSaidWhenSaved(slug);
+  const title = useRef<HTMLHeadingElement>(null);
   const groups = useQuery(adminQueries.groups);
+  // What a card added from the offers is named by until it is saved and has its check.
+  const offers = useQuery(adminQueries.entranceOffers(slug)).data?.offers;
   const positions = useMemo(() => positionsOf(groups.data?.groups), [groups.data]);
   const positionNames = useMemo(() => Object.fromEntries(positions.map(p => [p.code, p.label])), [positions]);
-  const edits = useEdits(draft);
   const stopped = !!draft.conflict;
   const selectedParam = params.get(BLOCK_PARAM);
   const [tab, setTab] = useState<EditorTab>(selectedParam ? 'properties' : 'blocks');
@@ -363,16 +271,11 @@ function Workspace({
   // An action's card in preview, pressed: what its card says (no action is started from a preview).
   const [previewRefusals, setPreviewRefusals] = useState<Record<string, string>>({});
   const [removing, setRemoving] = useState<{ id: string; from: 'list' | 'properties' } | null>(null);
-  // The page as the editor has it now: what is saved, with what is written in Egenskaper and not yet saved.
-  const working: EntrancePage = useMemo(
-    () => ({ ...page, blocks: page.blocks.map(entry => edits.copy(entry.id, entry)) }),
-    [page, edits],
-  );
-  const entries = working.blocks;
+  const entries = page.blocks;
   const total = entries.length;
   const selectedIndex = entries.findIndex(e => e.id === selectedParam);
   const selected = selectedIndex >= 0 ? entries[selectedIndex]! : null;
-  const newId = useMemo(() => idMaker(working, browserBytes), [working]);
+  const newId = useMemo(() => idMaker(page, browserBytes), [page]);
   // An address that names an entry the page no longer has loses it, in place of the address before (D83 rule 8).
   useEffect(() => {
     if (selectedParam && !page.blocks.some(e => e.id === selectedParam))
@@ -408,13 +311,66 @@ function Workspace({
   const place = (entry: EntrancePageEntry, index = entries.findIndex(e => e.id === entry.id)) =>
     placeWords(entry, index, total);
 
+  // --- The held draft ------------------------------------------------------------------------------------------------
+
+  /** A change held and drawn at once, or refused where it is made while a conflict stops the page. */
+  const edit = (change: (document: EntranceDocument) => EntranceDocument): boolean => {
+    if (draft.hold(change)) return true;
+    announce(STOPPED, 'assertive');
+    return false;
+  };
+  const pagePrefix = `page:${page.key}:`;
+  /** What the draft held cannot be saved with at one of this page's own fields, or one of an entry's. */
+  const problemOf = (prefix: string): FieldProblem | undefined => {
+    const found = Object.entries(draft.problems).find(([id]) => id.startsWith(prefix));
+    return found ? { field: found[0].slice(prefix.length), message: found[1] } : undefined;
+  };
+  const entryProblemOf = (id: string) => problemOf(entryProblemPrefix(page.key, id));
+  // The entry (or the page's own fields) whose problem takes the focus once its fields are drawn: the first field the
+  // problem marks, or the head of the fields for a problem of a group of rows.
+  const [focusProblemOf, setFocusProblemOf] = useState<string | null>(null);
+  useEffect(() => {
+    if (!focusProblemOf || focusProblemOf !== (selected?.id ?? PAGE)) return;
+    setFocusProblemOf(null);
+    after(() => {
+      const head = document.getElementById(PROPERTIES_HEAD);
+      const fields = head?.closest('[role="tabpanel"]');
+      (fields?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? head)?.focus();
+    });
+  });
+  /** Where a problem of this page stands: its entry selected (or none, for the page's own), Egenskaper open. */
+  const goToProblem = (at: ProblemAt) => {
+    if (at.kind !== 'entry' && at.kind !== 'page') return;
+    const id = at.kind === 'entry' ? at.id : null;
+    setParams(
+      p => {
+        const next = new URLSearchParams(p);
+        if (id) next.set(BLOCK_PARAM, id);
+        else next.delete(BLOCK_PARAM);
+        return next;
+      },
+      { replace: true },
+    );
+    setTab('properties');
+    if (mobile) setFolded(true);
+    setFocusProblemOf(id ?? PAGE);
+  };
+  // The draft held, saved, let go and left with: one implementation with the entrance's workspace. A problem of the
+  // entrance's own or another page's is shown where that is drawn.
+  const editing = useHeldEditing({
+    slug,
+    draft,
+    title,
+    handles: at => onAPage(at) && (at.kind === 'page' ? at.key : at.page) === page.key,
+    goTo: goToProblem,
+  });
+
   const add = (kind: AddableKind) => {
-    const full = addEntryProblem(working);
+    const full = addEntryProblem(page);
     if (full) return announce(full, 'assertive');
     const entry = newEntry(kind, newId);
     const at = selected ? selectedIndex + 1 : total;
-    const answer = draft.change(d => addEntry(d, page.key, entry, selected?.id));
-    if (!answer) return announce(STOPPED, 'assertive');
+    if (!edit(d => addEntry(d, page.key, entry, selected?.id))) return;
     announce(`Nytt på sidan: ${KIND_NAME[entry.kind]}, plats ${at + 1} av ${total + 1}.`);
     select(entry.id, 'add');
   };
@@ -423,7 +379,7 @@ function Workspace({
     const to = index + by;
     if (to < 0 || to >= total) return;
     // Said as it is made, or why it is not: a move refused where it is made is never silent.
-    if (!draft.change(d => moveEntry(d, page.key, entry.id, to))) return announce(STOPPED, 'assertive');
+    if (!edit(d => moveEntry(d, page.key, entry.id, to))) return;
     announce(`${KIND_NAME[entry.kind]}, plats ${to + 1} av ${total}.`);
     // The row moves under the button pressed; the focus goes with it. In Egenskaper the button stays where it is.
     if (from === 'list') after(() => document.getElementById(`page-${by < 0 ? 'up' : 'down'}-${entry.id}`)?.focus());
@@ -434,11 +390,10 @@ function Workspace({
     if (!entry) return;
     const next = entries[index + 1] ?? entries[index - 1];
     const words = place(entry, index);
-    const answer = draft.change(d => removeEntry(d, page.key, id));
-    if (!answer) return announce(STOPPED, 'assertive');
-    edits.forget(id);
+    if (!edit(d => removeEntry(d, page.key, id))) return;
+    draft.clearProblems(entryProblemPrefix(page.key, id));
     if (selected?.id === id) select(null, 'canvas');
-    said(`Borttaget ur sidan: ${words}.`, answer);
+    announce(`Borttaget ur sidan: ${words}.`);
     // The focus goes to the entry after, where the removal was made: its row, or its block on the canvas. On a phone
     // the canvas lies under the dialog, so the focus stays in it.
     after(() => {
@@ -449,20 +404,16 @@ function Workspace({
     });
   };
 
-  // Egenskaper: the selected entry's copy, saved when a field is left, at once for a choice.
-  const entryHow = (id: string): How<EntrancePageEntry> => ({
-    problem: entryProblem,
-    apply: (d, value) => changeEntry(d, page.key, id, value),
-    same: value => JSON.stringify(value) === JSON.stringify(page.blocks.find(e => e.id === id)),
-  });
-  const saved: PageCopy = { title: page.title, line: page.line ?? '', slug: page.slug };
-  const pageCopy = edits.copy<PageCopy>(PAGE, saved);
-  const pageHow: How<PageCopy> = {
-    problem: value => pageProblem(doc, page.key, value),
-    apply: (d, value) => changePage(d, page.key, value),
-    same: value => value.title === saved.title && value.line === saved.line && value.slug === saved.slug,
+  // Egenskaper: the selected entry's fields and the page's own write the held draft as they are written, as the
+  // workspace's fields do; a field written in again lets go of the problem it had.
+  const writeEntry = (id: string, next: EntrancePageEntry) => {
+    if (edit(d => changeEntry(d, page.key, id, next))) draft.clearProblems(entryProblemPrefix(page.key, id));
   };
-  const context: FieldsContext = { slug, document: doc, page: working, checks: view.items, positions };
+  const pageCopy: PageCopy = { title: page.title, line: page.line ?? '', slug: page.slug };
+  const writePage = (next: PageCopy) => {
+    if (edit(d => changePage(d, page.key, next))) draft.clearProblems(pagePrefix);
+  };
+  const context: FieldsContext = { slug, document: doc, page, checks: view.items, positions, offers };
 
   const moveButtons = (entry: EntrancePageEntry, index: number, from: 'list' | 'properties') => {
     const words = place(entry, index);
@@ -558,18 +509,6 @@ function Workspace({
     </VStack>
   );
 
-  const saveButton = (run: () => void) => (
-    <Button
-      size="sm"
-      variant="secondary"
-      label="Spara"
-      isDisabled={stopped}
-      {...(stopped ? { tooltip: STOPPED } : {})}
-      onClick={run}
-    />
-  );
-  const saveState = (id: string) =>
-    edits.unsaved(id) ? 'Det du har skrivit är inte sparat ännu.' : draft.saving ? 'Sparar …' : 'Sparat i utkastet.';
   const problemAbove = (problem: FieldProblem | undefined) =>
     problem && !problem.field ? (
       <Text as="p" color="accent">
@@ -579,30 +518,24 @@ function Workspace({
   const propertiesTab = selected ? (
     <VStack gap={4}>
       <FieldsHead id={PROPERTIES_HEAD} kind={KIND_NAME[selected.kind]} place={`${selectedIndex + 1} av ${total}`} />
-      {problemAbove(edits.problem(selected.id))}
+      {problemAbove(entryProblemOf(selected.id))}
       <EntryFields
         key={selected.id}
         entry={selected}
-        problem={edits.problem(selected.id)}
+        problem={entryProblemOf(selected.id)}
         stopped={stopped}
-        edit={next => edits.edit(selected.id, next)}
-        commit={field => void edits.commit(selected.id, field, entryHow(selected.id))}
-        set={(next, field, focus) => {
-          edits.edit(selected.id, next);
-          void edits.commit(selected.id, field, entryHow(selected.id));
+        edit={next => writeEntry(selected.id, next)}
+        set={(next, _field, focus) => {
+          writeEntry(selected.id, next);
           if (focus) after(() => document.getElementById(focus)?.focus());
         }}
         id={newId}
         context={context}
       />
       <Divider />
-      <HStack gap={2} vAlign="center" justify="between" wrap="wrap">
+      <HStack gap={2} vAlign="center" wrap="wrap">
         {moveButtons(selected, selectedIndex, 'properties')}
-        {saveButton(() => void edits.commit(selected.id, '', entryHow(selected.id)))}
       </HStack>
-      <Text type="supporting" color="secondary">
-        {saveState(selected.id)}
-      </Text>
     </VStack>
   ) : (
     <VStack gap={4}>
@@ -611,17 +544,10 @@ function Workspace({
         copy={pageCopy}
         entrance={slug}
         published={view.published}
-        problem={edits.problem(PAGE)}
+        problem={problemOf(pagePrefix)}
         stopped={stopped}
-        edit={next => edits.edit(PAGE, next)}
-        commit={field => void edits.commit(PAGE, field, pageHow)}
+        edit={writePage}
       />
-      <HStack gap={2} vAlign="center" justify="between" wrap="wrap">
-        <Text type="supporting" color="secondary">
-          {saveState(PAGE)}
-        </Text>
-        {saveButton(() => void edits.commit(PAGE, '', pageHow))}
-      </HStack>
       <Text type="supporting" color="secondary">
         Välj ett block på sidan, eller i fliken Block, för att ändra det.
       </Text>
@@ -631,11 +557,10 @@ function Workspace({
     <EditorTabs label="Redigera sidan" tab={tab} onTabChange={setTab} blocks={blocksTab} properties={propertiesTab} />
   );
 
-  const shown = draftPreview(doc, working, { entrance: slug, checks: view.items, positions: positionNames });
+  const shown = draftPreview(doc, page, { entrance: slug, checks: view.items, positions: positionNames, offers });
   const marksOf = (id: string, marks: string[]): ReactNode => {
-    const problem = edits.problem(id);
-    const words = [...marks, ...(edits.unsaved(id) ? ['Det som står här är inte sparat ännu.'] : [])];
-    return words.length || problem ? (
+    const problem = entryProblemOf(id);
+    return marks.length || problem ? (
       <VStack gap={1}>
         {problem && (
           <HStack gap={2} vAlign="center" wrap="wrap">
@@ -643,7 +568,7 @@ function Workspace({
             <Text type="supporting">{problem.message}</Text>
           </HStack>
         )}
-        {words.map(word => (
+        {marks.map(word => (
           <Text key={word} type="supporting" color="secondary">
             {word}
           </Text>
@@ -662,10 +587,11 @@ function Workspace({
   // a card to another page of the entrance leads to that page's editor (a draft page has no reader's page yet), an
   // action's card says in the card that no action is started from a preview, the checklists' ticks are kept only while
   // it is drawn, and the page's own menu stands where the reader's page has it. A contact person stands as the role.
-  const previewed = draftPreview(doc, working, {
+  const previewed = draftPreview(doc, page, {
     entrance: slug,
     checks: view.items,
     positions: positionNames,
+    offers,
     pagePath: pageSlug => pageEditorHref(slug, pageSlug),
   });
   const reads = previewed.flatMap(p => (p.read ? [p.read] : []));
@@ -754,15 +680,23 @@ function Workspace({
     <AdminShell
       user={user}
       section="ingangar"
-      title={pageCopy.title || page.title}
+      title={page.title.trim() || pageByKey(view.draft, page.key)?.title || 'Sida'}
+      titleRef={title}
       thing={{
-        back: { label: doc.name, href: entranceHref(slug) },
-        status: <Badge variant={state.tone} label={state.label} />,
+        back: { label: doc.name.trim() || view.draft.name, href: entranceHref(slug) },
+        status: (
+          <HStack gap={2} vAlign="center" wrap="wrap">
+            <Badge variant={state.tone} label={state.label} />
+            {editing.status}
+          </HStack>
+        ),
         meta: `Sida i ingången ${doc.name}. ${
           view.publishedAt
             ? `Senast publicerad ${date.format(new Date(view.publishedAt))}.`
             : 'Ingången är inte publicerad ännu.'
         }`,
+        // At the end of the title's line, as board 2 draws an editor's head; under it on a phone.
+        actionsOnLine: true,
         actions: (
           <>
             <ToggleButton label="Förhandsvisa" isPressed={preview} onPressedChange={setPreview} />
@@ -777,6 +711,7 @@ function Workspace({
                 }}
               />
             )}
+            {editing.actions}
           </>
         ),
       }}
@@ -792,11 +727,13 @@ function Workspace({
                     {tabs}
                   </EditorPanel>
                 ),
-                pinned: true,
+                // The whole page scrolls under the shell's header, the panel with it (product owner, 2026-12-04): a
+                // scroll inside the card left too little room.
+                pinned: false,
               }
       }
     >
-      <DraftTrouble draft={draft} />
+      {editing.trouble}
       {canvas}
       {/* Only on a phone: elsewhere the same tabs stand in the panel, and one set of them is in the page. */}
       {mobile && (
@@ -830,6 +767,7 @@ function Workspace({
           setRemoving(null);
         }}
       />
+      {editing.dialogs}
     </AdminShell>
   );
 }

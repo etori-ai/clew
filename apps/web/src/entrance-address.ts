@@ -7,6 +7,7 @@ import type {
   EntranceReading,
   EntranceReadTool,
   EntranceReadView,
+  FavouriteCard,
 } from '@clew/contracts/entrances';
 import { insideClew, wayBack } from './person-address';
 import { declaredPage, offersView, viewPageHref } from './view-address';
@@ -27,6 +28,12 @@ export function entranceHref(slug: string, view?: string | null): string {
   const path = ENTRANCES + encodeURIComponent(slug);
   return view ? `${path}?${ENTRANCE_VIEW_PARAM}=${encodeURIComponent(view)}` : path;
 }
+
+/**
+ * Where the entrance is edited: its workspace in Administration › Ingångar, which "Redigera" on the reader's page leads
+ * to for whoever keeps it (board 1; the read's `keeps`).
+ */
+export const entranceWorkspaceHref = (slug: string) => `/admin/entrances/${encodeURIComponent(slug)}`;
 
 /** The entrance an address is the page of (`/entrances/<slug>`, with or without a view), or null for any other. */
 export function entranceOf(path: string | null | undefined): string | null {
@@ -91,11 +98,13 @@ const PHONE_INSET = 48;
  * segments share the column's width equally (`layout="fill"`), so the widest label decides. Where it does not hold the
  * page draws a selector instead. A window query, moved by the assistant's pane where it stands beside the page
  * (`useColumnQuery`), since Astryx has no container query and a width measured by hand would rebuild `useMediaQuery`.
+ * `beside`: what else takes the window's width beside the page's column on a wide window, in px (an editor's panel
+ * beside the entrance drawn on its canvas, D169).
  */
-export function viewsFitQuery(names: readonly string[], phone: boolean): string {
+export function viewsFitQuery(names: readonly string[], phone: boolean, beside = 0): string {
   const need = phone
     ? names.length * Math.max(...names.map(segmentWidth)) + TRACK + PHONE_INSET
-    : names.reduce((sum, n) => sum + segmentWidth(n), 0) + TRACK + BESIDE_ON_LINE + WIDE_INSET;
+    : names.reduce((sum, n) => sum + segmentWidth(n), 0) + TRACK + BESIDE_ON_LINE + WIDE_INSET + beside;
   return `(min-width: ${need}px)`;
 }
 
@@ -206,6 +215,18 @@ export type EntranceArrived = EntranceReadAssistant | EntranceReadTool;
 /** A tool's page (D166), as its card leads to it: the connector and the tool's key, which the tool's read gives. */
 export const entranceToolPath = (tool: Pick<EntranceReadTool, 'connector' | 'tool'>) =>
   toolPagePath(tool.connector, tool.tool);
+/**
+ * A card of the entrance as Start's "Mina verktyg" draws it once starred: the card the entrance's read gives, and the
+ * entrance it was starred in (`GET /api/favourites` answers the same shape).
+ */
+export const favouriteOf = (
+  item: EntranceCard,
+  entrance: Pick<EntranceReading, 'slug' | 'name'>,
+  position = 0,
+): FavouriteCard => ({ ...item, entrance: entrance.slug, entranceName: entrance.name, position }) as FavouriteCard;
+/** Whether the reader has starred a card, by its reference, as the entrance's read says (`starred`). */
+export const isStarred = (reading: Pick<EntranceReading, 'starred'>, item: Pick<EntranceCard, 'ref'>) =>
+  reading.starred.includes(item.ref);
 export interface EntranceSectionShown {
   key: string;
   heading: string;
@@ -234,8 +255,16 @@ export function sectionsOf(
 }
 
 /**
- * A section's items in runs, in their order: the figures that stand next to each other as one row of tiles (board 18,
- * Hem's row), every other item as a card in the section's grid.
+ * Whether a section's things hold a key figure: such a section stands in the figures' columns, its cards as cells among
+ * them (`SectionGrid`); else in the card grid's.
+ */
+export function holdsFigures(items: ReadonlyArray<{ kind: string }>): boolean {
+  return items.some(item => item.kind === 'figure');
+}
+
+/**
+ * A section's items in runs, in their order: the figures that stand next to each other, read together (the figures of
+ * a run are drawn once all of them have answered, `drawnSections`), and every other item between them.
  */
 export function runsOf(items: readonly EntranceCard[]): Array<{ figures: boolean; items: EntranceCard[] }> {
   const runs: Array<{ figures: boolean; items: EntranceCard[] }> = [];
@@ -358,12 +387,14 @@ export function keptFigureStates(
  * figures that stand together (`runsOf`) is drawn once, when every figure in it has an answer (`states`, as
  * `keptFigureStates` keeps them), with those that have something to show; until then its figures are `waiting`, and
  * none of them is left out. A figure that answered nothing is left out of a row that is complete, a row left with none is
- * not drawn, and a section left with nothing is not either (`sectionsOf`).
+ * not drawn, and a section left with nothing is not either (`sectionsOf`), unless the reader has starred it (`kept`):
+ * a starred thing is always drawn, so its star stays in reach.
  */
 export function drawnSections(
   view: EntranceReadView,
   later: readonly EntranceArrived[] | undefined,
   states: ReadonlyMap<string, FigureState>,
+  kept: (item: EntranceCard) => boolean = () => false,
 ): { sections: EntranceSectionShown[]; waiting: ReadonlySet<string> } {
   const waiting = new Set<string>();
   for (const section of sectionsOf(view, later))
@@ -373,7 +404,7 @@ export function drawnSections(
   const sections = sectionsOf(
     view,
     later,
-    item => item.kind === 'figure' && !waiting.has(item.key) && states.get(item.key)?.kind === 'gone',
+    item => item.kind === 'figure' && !waiting.has(item.key) && states.get(item.key)?.kind === 'gone' && !kept(item),
   );
   return { sections, waiting };
 }

@@ -273,6 +273,7 @@ describe('a reader and a tool', () => {
         {
           kind: 'tool',
           key: 'utskick',
+          ref: 'tool:communication:mailing',
           view: 'medarbetare',
           section: 'verktyg',
           order: 0,

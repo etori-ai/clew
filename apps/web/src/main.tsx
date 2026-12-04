@@ -67,8 +67,8 @@ import { AdminModelPage } from './pages/admin/model';
 import { AdminProviderPage } from './pages/admin/provider';
 import { AdminIndexPage, NotAdmin } from './pages/admin/shell';
 import { AdminEntrancesPage } from './pages/admin/entrances';
-import { AdminEntrancePage } from './pages/admin/entrance';
-import { AdminEntranceOffersPage } from './pages/admin/entrance-offers';
+import { AdminEntranceNewPage } from './pages/admin/entrance-new';
+import { AdminEntranceFormerPage, AdminEntrancePage } from './pages/admin/entrance';
 import { AdminEntrancePageEditor } from './pages/admin/entrance-page';
 import { AdminAppearancePage } from './pages/admin/appearance';
 import { AdminCompetencePage } from './pages/admin/competence';
@@ -507,30 +507,37 @@ function App() {
           <AdminIndexPage user={shell.user} />
         ))}
       />
-      {/* Ingångar (D165): the entrances, one entrance's views and sections with its settings as its second tab, and
-          what an editor may place from connected systems, a page of its own since that list grows with every system. */}
+      {/* Ingångar (D165): the entrances, and the workspace one entrance is edited in (D169). */}
       <Route
         path="/admin/entrances"
         element={keeper(shell => (
           <AdminEntrancesPage user={shell.user} />
         ))}
       />
+      {/* Making an entrance (board 7), a page of its own; `new` is no entrance's address. */}
       <Route
-        path="/admin/entrances/:slug"
+        path="/admin/entrances/new"
         element={keeper(shell => (
-          <AdminEntrancePage user={shell.user} tab="content" />
+          <AdminEntranceNewPage user={shell.user} />
         ))}
       />
       <Route
+        path="/admin/entrances/:slug"
+        element={keeper(shell => (
+          <AdminEntrancePage user={shell.user} />
+        ))}
+      />
+      {/* Addresses from before the workspace (D169): they lead to it; `/add` with a page's cards is still a page. */}
+      <Route
         path="/admin/entrances/:slug/settings"
         element={keeper(shell => (
-          <AdminEntrancePage user={shell.user} tab="settings" />
+          <AdminEntranceFormerPage user={shell.user} kind="settings" />
         ))}
       />
       <Route
         path="/admin/entrances/:slug/add"
         element={keeper(shell => (
-          <AdminEntranceOffersPage user={shell.user} />
+          <AdminEntranceFormerPage user={shell.user} kind="add" />
         ))}
       />
       {/* A guidance page's editor (D165 step 2), on Astryx's `editor` template. */}

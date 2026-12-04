@@ -55,6 +55,7 @@ import { competence, startCompetenceCopy } from './composition/competence';
 import { boardingRoutes } from './routes/boarding';
 import { boarding } from './composition/boarding';
 import { entranceRoutes } from './routes/entrances';
+import { favouriteRoutes } from './routes/favourites';
 import { entrances } from './composition/entrances';
 import { toolRoutes } from './routes/tools';
 import { tools } from './composition/tools';
@@ -147,6 +148,8 @@ app.route('/api/competence', competenceRoutes({ competence, writable: competence
 app.route('/api/boarding', boardingRoutes({ boarding, writable: boardingWritable }));
 // Audience entrances (D165): the published entrances a reader may read, and one resolved for them.
 app.route('/api/entrances', entranceRoutes({ entrances }));
+// A person's stars on things of entrances, "Mina verktyg" on their Start: resolved for them whenever they are read.
+app.route('/api/favourites', favouriteRoutes({ entrances }));
 // Tools of connected systems (D166): what the person may run, a tool's form, a run started by their press, its state,
 // result, documents and release. Nothing of a run is kept but its audit row.
 app.route('/api/tools', toolRoutes({ tools }));

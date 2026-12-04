@@ -187,6 +187,7 @@ export {
   ArrowRightIcon,
   ArrowsPointingOutIcon,
   ArrowsRightLeftIcon,
+  ArrowsUpDownIcon,
   AtSymbolIcon,
   Bars3BottomLeftIcon,
   BellIcon,
@@ -223,6 +224,9 @@ export {
   UsersIcon,
   XMarkIcon,
 } from '@heroicons/react/24/outline';
+// A person's star on a thing of an entrance ("Mina verktyg"): the outline where it is not starred, solid where it is.
+export { StarIcon } from '@heroicons/react/24/outline';
+export { StarIcon as StarSolidIcon } from '@heroicons/react/24/solid';
 export {
   SessionBoundary,
   SessionUnreachable,
@@ -246,8 +250,9 @@ export { DayStrip, EventList, DatePicker } from './calendar-embeds';
 export { agendaItems, CHOSEN_ID, entryOf, inviteeName, PROPOSAL_MARK } from './agenda-items';
 export { FigureLine, FigureTile, FigureTileSkeleton } from './components/figure';
 export { BoardCard } from './components/board-card';
-// The page editor's workspace (D165 step 2), after Astryx's page template `editor`.
+// The workspace a guidance page and an entrance are edited in (D165 step 2), after Astryx's page template `editor`.
 export {
+  EDITOR_PANEL_WIDTH,
   EDITOR_VIEWPORTS,
   EditorBlock,
   EditorCanvas,
@@ -258,8 +263,22 @@ export {
   type EditorTab,
   type EditorViewport,
 } from './components/editor-workspace';
-export { BoardSection, BoardSections, CardGrid } from './components/board-section';
-export { KeyFigure } from './components/key-figure';
+export { BoardSection, BoardSections, CardGrid, SectionGrid } from './components/board-section';
+// A section's heading and line written where they stand, and a board sorted by dragging (D169; the product owner's
+// exceptions of 2026-12-04, recorded in D130).
+export { InlineText } from './components/inline-text';
+export {
+  SortableBoard,
+  SortableGroup,
+  SortableHandle,
+  SortableItem,
+  useSortableLifted,
+  type SortableGroupShape,
+  type SortableHandleProps,
+  type SortablePlace,
+  type SortableWords,
+} from './components/sortable-board';
+export { KeyFigure, KeyFigureWords, type KeyFigureFace } from './components/key-figure';
 export { StatusRow, type RowStatus } from './components/status-row';
 export { UntrustedMarkdown } from './components/untrusted-markdown';
 export {
@@ -270,6 +289,7 @@ export {
   READING_COLUMN,
   SECTION_GAP,
   registerTable,
+  sectionMeasure,
 } from './components/measures';
 export {
   figureItems,

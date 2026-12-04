@@ -1,29 +1,26 @@
 import { Fragment, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { stockholmClock, type SessionUser } from '@clew/contracts';
+import type { SessionUser } from '@clew/contracts';
 import type { EntranceReadAssistant, EntranceReading, EntranceReadView } from '@clew/contracts/entrances';
 import {
   BoardSection,
   BoardSections,
   Button,
-  CardGrid,
   EmptyState,
-  FigureRow,
-  FigureTile,
+  SectionGrid,
   FigureTileSkeleton,
   Heading,
   HStack,
-  KeyFigure,
+  Icon,
+  PencilSquareIcon,
   SegmentedControl,
   SegmentedControlItem,
   Selector,
   Text,
-  TONE_WORDS,
   VStack,
   useAnnounce,
   useMediaQuery,
-  type FigureTileItem,
 } from '@clew/ui';
 import { ApiError } from '../api';
 import {
@@ -38,15 +35,17 @@ import {
 import { errorMessage } from '../query-policy';
 import { usePageTitle } from '../page-title';
 import { mobileQuery } from '../media';
-import { DOT } from '../dot';
 import {
   ENTRANCE_VIEW_PARAM,
   entranceHref,
+  entranceWorkspaceHref,
+  favouriteOf,
   figureOpensHref,
   drawnSections,
   figureState,
+  isStarred,
   keptFigureStates,
-  runsOf,
+  holdsFigures,
   shownView,
   viewParamFor,
   viewsFitQuery,
@@ -58,12 +57,13 @@ import {
 } from '../entrance-address';
 import { ASSISTANT_PARAM } from '../conversation-about';
 import { useStandaloneAction } from '../standalone-actions';
+import { starKey, useStars } from '../favourites';
 import { Shell, SiteName, shortQuery } from '../components/shell/shell';
 import { useColumnQuery } from '../components/shell/page-frame-context';
 import { useNav } from '../components/shell/nav';
 import { PageFrame } from '../components/shell/page-frame';
 import { AsyncContent, ContentSkeleton } from '../components/shell/loading';
-import { ItemCard } from '../components/entrances/item-card';
+import { FigureCard, ItemCard, type CardStar } from '../components/entrances/item-card';
 import { pageSubject, withPageThing } from '../components/conversation/page-conversation';
 import { useAskAbout } from '../components/conversation/thing-panel';
 
@@ -86,7 +86,9 @@ const NO_ARRIVED: readonly EntranceArrived[] = [];
  * another system's assistant opens a new conversation with that assistant beside it (D128), with this page as where it
  * closes to; a tool of a connected system opens on its own page with the entrance as the way back (D166); an action
  * that stands by itself opens the action dialog (`useStandaloneAction`), whose last button makes the work item and opens
- * it on its page.
+ * it on its page. Every card and figure carries the reader's star at the end of its kind's line (the canvas's board 10,
+ * the product owner 2026-12-04): a starred thing stands on their Start under "Mina verktyg" (`favourites.ts`). Whoever
+ * keeps the entrance (the read's `keeps`) has "Redigera" beside "Visa som", the way to its workspace (board 1).
  *
  * The page draws once and stays put (the product owner, 2026-12-02). The title, its line and "Visa som" stand from the
  * server's first answer; the sections are drawn when the entrance's assistants and tools have answered too (or their
@@ -215,13 +217,26 @@ function Entrance({ reading }: { reading: EntranceReading }) {
   if (kept.current.view !== view.key) kept.current = { view: view.key, states: new Map() };
   kept.current.states = keptFigureStates(kept.current.states, live);
   const states = kept.current.states;
+  // What the reader has starred while the page has been open: always drawn, a figure with nothing to show too, so its
+  // star stays in reach, and still drawn once its star is taken away, since the page stays put.
+  const everStarred = useRef(new Set<string>());
+  for (const ref of reading.starred) everStarred.current.add(ref);
+  const keptForStar = (item: EntranceCard) => everStarred.current.has(item.ref);
   const { sections, waiting } = ready
-    ? drawnSections(drawn.view, drawn.arrived, states)
+    ? drawnSections(drawn.view, drawn.arrived, states, keptForStar)
     : { sections: [], waiting: new Set<string>() };
   // The tab is named, and the page said ready, once the sections are drawn: one announcement, not one per tile.
   usePageTitle(ready ? reading.name : null);
   const actions = useStandaloneAction();
   const askAbout = useAskAbout();
+  // The reader's stars (board 10): every card and figure carries one, pressed from the read's `starred`, changed at once
+  // in the cache and said; a refusal is said in the card.
+  const stars = useStars();
+  const starOf = (item: EntranceCard): CardStar => ({
+    starred: isStarred(reading, item),
+    onChange: on => void stars.set({ entrance: reading.slug, ref: item.ref, card: favouriteOf(item, reading) }, on),
+    refusal: stars.refusals[starKey(reading.slug, item.ref)],
+  });
   // Another system's assistant (D128): a new conversation with it beside the transcript, closing back to this page.
   const ask = (assistant: EntranceReadAssistant) =>
     askAbout({
@@ -287,6 +302,37 @@ function Entrance({ reading }: { reading: EntranceReading }) {
     );
   // A link on the address Clew is served at says the site's name rather than the host every page has.
   const site = { origin: window.location.origin, site: useContext(SiteName) };
+  // "Redigera" (board 1): for whoever keeps the entrance, as the server says (`keeps`), the way to its workspace, beside
+  // "Visa som" and before "Fråga AI"; on a phone under the title with "Visa som", as a page's actions stand there.
+  const edit = reading.keeps ? (
+    <Button
+      variant="secondary"
+      label="Redigera"
+      icon={<Icon icon={PencilSquareIcon} />}
+      href={entranceWorkspaceHref(reading.slug)}
+    />
+  ) : null;
+  const wide =
+    views && edit ? (
+      <HStack gap={3} vAlign="center" wrap="wrap">
+        {views}
+        {edit}
+      </HStack>
+    ) : (
+      (views ?? edit ?? undefined)
+    );
+  // On a phone the views share the column's width; the button keeps its own.
+  const narrow =
+    views && edit ? (
+      <VStack gap={3}>
+        {views}
+        <HStack>{edit}</HStack>
+      </VStack>
+    ) : edit ? (
+      <HStack>{edit}</HStack>
+    ) : (
+      (views ?? undefined)
+    );
   return (
     <>
       <PageFrame
@@ -294,8 +340,8 @@ function Entrance({ reading }: { reading: EntranceReading }) {
         cards
         title={reading.name}
         meta={reading.line}
-        actions={mobile ? undefined : views}
-        below={mobile ? views : undefined}
+        actions={mobile ? undefined : wide}
+        below={mobile ? narrow : undefined}
         label={reading.name}
       >
         {/* While the assistants and the tools are asked the sections' place is the app's loading shape, said once
@@ -313,6 +359,8 @@ function Entrance({ reading }: { reading: EntranceReading }) {
                 waiting={waiting}
                 from={here}
                 catalogue={catalogue}
+                starOf={starOf}
+                keptForStar={keptForStar}
                 card={item => (
                   <ItemCard
                     item={item}
@@ -322,6 +370,7 @@ function Entrance({ reading }: { reading: EntranceReading }) {
                     reading={item.kind === 'action' && actions.reading === item.capability}
                     refusal={item.kind === 'action' ? actions.refusals[item.capability] : undefined}
                     onAssistant={ask}
+                    star={starOf(item)}
                   />
                 )}
               />
@@ -335,8 +384,8 @@ function Entrance({ reading }: { reading: EntranceReading }) {
 }
 
 /**
- * One section of a view (the canvas's `Section`): its heading at level 2 with the editor's line under it, then its items
- * in order, the figures that stand together as one row of tiles and every other item as a card in a grid.
+ * One section of a view: its heading at level 2 with the editor's line under it, then its items in order in one grid
+ * (`SectionGrid`), figures and cards alike, as the entrance's workspace draws them.
  */
 function Section({
   section,
@@ -344,6 +393,8 @@ function Section({
   waiting,
   from,
   catalogue,
+  starOf,
+  keptForStar,
   card,
 }: {
   section: EntranceSectionShown;
@@ -352,106 +403,39 @@ function Section({
   waiting: ReadonlySet<string>;
   from: string;
   catalogue: Catalogue;
+  /** The reader's star on a figure, as on every card. */
+  starOf: (item: EntranceCard) => CardStar;
+  /** A figure kept for its star: one with nothing to show is drawn as one whose system did not answer. */
+  keptForStar: (item: EntranceCard) => boolean;
   card: (item: EntranceCard) => ReactNode;
 }) {
   const loading = section.items.some(i => waiting.has(i.key));
   return (
     <BoardSection heading={section.heading} line={section.line} isBusy={loading}>
-      {runsOf(section.items).map(run =>
-        run.figures ? (
-          <FigureRow key={run.items[0]!.key}>
-            {run.items.some(i => waiting.has(i.key))
-              ? // The row's shape while its figures are read, as Hem's row keeps it (`Lage`), drawn once when all have answered.
-                run.items.map((item, i) => <FigureTileSkeleton key={item.key} index={i} />)
-              : run.items.map(item =>
-                  item.kind === 'figure' ? (
-                    <Figure
-                      key={item.key}
-                      item={item}
-                      state={states.get(item.key)!}
-                      href={hrefOf(states.get(item.key), catalogue, from)}
-                    />
-                  ) : null,
-                )}
-          </FigureRow>
-        ) : (
-          <CardGrid key={run.items[0]!.key}>
-            {run.items.map(item => (
-              <Fragment key={item.key}>{card(item)}</Fragment>
-            ))}
-          </CardGrid>
-        ),
-      )}
+      <SectionGrid hasFigures={holdsFigures(section.items)}>
+        {section.items.map((item, i) =>
+          item.kind !== 'figure' ? (
+            <Fragment key={item.key}>{card(item)}</Fragment>
+          ) : waiting.has(item.key) ? (
+            // A figure's shape while the figures that stand with it are read, as Hem's row keeps it (`Lage`), drawn
+            // once when all have answered.
+            <FigureTileSkeleton key={item.key} index={i} />
+          ) : (
+            <FigureCard
+              key={item.key}
+              item={item}
+              state={
+                keptForStar(item) && states.get(item.key)?.kind === 'gone' ? { kind: 'silent' } : states.get(item.key)!
+              }
+              href={hrefOf(states.get(item.key), catalogue, from)}
+              star={starOf(item)}
+            />
+          ),
+        )}
+      </SectionGrid>
     </BoardSection>
   );
 }
 
 const hrefOf = (state: FigureState | undefined, catalogue: Catalogue, from: string) =>
   state?.kind === 'shown' ? figureOpensHref(state.figure, catalogue, from) : null;
-
-/**
- * A placed figure as a tile (D54; board 18): while its value is read, the shape Hem's tiles keep; a value as Hem draws
- * it, the shared key figure with its status in words and the system it is from, the whole tile the way to the view it
- * counts where the reader may open it; a figure without a value as its sentence; and a system that did not answer as
- * the warning tile, "Svarar inte". Not drawn when the system answered none.
- */
-function Figure({
-  item,
-  state,
-  href,
-}: {
-  item: Extract<EntranceCard, { kind: 'figure' }>;
-  state: FigureState;
-  href: string | null;
-}) {
-  const mark = { title: item.name, ordinal: null, source: item.source };
-  switch (state.kind) {
-    case 'loading':
-    case 'gone':
-      return null;
-    case 'silent': {
-      const tile: FigureTileItem = {
-        kind: 'silent',
-        mark,
-        tone: null,
-        alert: false,
-        label: `${item.source} svarar inte.`,
-        comparison: state.observedAt
-          ? `Senast läst ${stockholmClock(state.observedAt)}`
-          : 'Värdet kan inte visas just nu.',
-        name: `${item.name}: ${item.source} svarar inte`,
-      };
-      return <FigureTile tile={tile} />;
-    }
-    case 'shown': {
-      const { figure } = state;
-      const tone = figure.tone === 'none' ? null : TONE_WORDS[figure.tone];
-      if (!figure.value)
-        return (
-          <FigureTile
-            tile={{
-              kind: 'sentence',
-              mark,
-              tone,
-              alert: false,
-              label: figure.label,
-              name: `${item.name}: ${figure.label}`,
-            }}
-          />
-        );
-      return (
-        <KeyFigure
-          label={figure.label}
-          value={figure.value}
-          tone={tone?.variant}
-          line={[tone?.word, figure.comparison].filter(Boolean).join(DOT)}
-          foot={href ? item.source : `${item.source}${DOT}Ingen tillgänglig detaljvy`}
-          href={href}
-          name={[`${figure.label} ${figure.value}`.trim(), tone?.word, !href && 'Ingen tillgänglig detaljvy']
-            .filter(Boolean)
-            .join(', ')}
-        />
-      );
-    }
-  }
-}

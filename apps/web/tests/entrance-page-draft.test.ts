@@ -6,7 +6,7 @@ import {
   type EntrancePage,
   type EntrancePageEntry,
 } from '@clew/contracts/entrances';
-import { keysOf, newKey } from '../src/pages/admin/entrance-draft';
+import { keysOf, newKey, onAPage, problemId, tidyDocument } from '../src/pages/admin/entrance-draft';
 import {
   ADDABLE,
   ADD_WORDS,
@@ -17,6 +17,7 @@ import {
   addPageProblem,
   changeEntry,
   changePage,
+  documentProblems,
   draftPreview,
   entryProblem,
   entrySummary,
@@ -118,11 +119,15 @@ describe('pages', () => {
     // Without a place the page stands in no view, which the contract allows.
     valid(addPage(before, { key: 'page-c', slug: 'c', title: 'C' }));
   });
-  test("a page's title, line and address, checked first in the server's words", () => {
-    const changed = changePage(doc(), 'page-a', { title: ' Ny rubrik ', line: '', slug: 'ny-adress' });
-    valid(changed);
-    expect(pageByKey(changed, 'page-a')).toMatchObject({ title: 'Ny rubrik', slug: 'ny-adress' });
-    expect(pageByKey(changed, 'page-a')!.line).toBeUndefined();
+  test("a page's title, line and address, held as written, tidied as saved, checked first in the server's words", () => {
+    // Held as written, so a field keeps the space being typed; tidied as the draft is saved.
+    const changed = changePage(doc(), 'page-a', { title: ' Ny rubrik ', line: ' ', slug: 'ny-adress ' });
+    expect(pageByKey(changed, 'page-a')).toMatchObject({ title: ' Ny rubrik ', line: ' ', slug: 'ny-adress ' });
+    const tidy = tidyDocument(changed);
+    valid(tidy);
+    expect(pageByKey(tidy, 'page-a')).toMatchObject({ title: 'Ny rubrik', slug: 'ny-adress' });
+    expect(pageByKey(tidy, 'page-a')!.line).toBeUndefined();
+    expect(pageByKey(changePage(doc(), 'page-a', { title: 'A', line: '', slug: 'a' }), 'page-a')!.line).toBeUndefined();
     expect(pageProblem(doc(), 'page-a', { title: ' ', slug: 'a' })).toEqual({
       field: 'title',
       message: 'Ge varje sida en rubrik.',
@@ -135,6 +140,26 @@ describe('pages', () => {
     expect(pageProblem(doc(), 'page-a', { title: 'A', slug: 'kom-igang' })).toBeUndefined();
     expect(addPageProblem(doc(), 'section-a')).toBeUndefined();
     expect(addPageProblem(doc(), 'section-gone')).toBe('Avsnittet finns inte längre.');
+  });
+  test('a whole draft is checked before it is saved: the entrance first, then each page and each of its entries', () => {
+    expect(documentProblems(tidyDocument(doc()))).toEqual([]);
+    let written = changePage(doc(), 'page-a', { title: ' ', line: '', slug: 'kom-igang' });
+    const entry = pageByKey(written, 'page-a')!.blocks[0]!;
+    written = changeEntry(written, 'page-a', entry.id, { kind: 'text', id: entry.id, text: '  ' });
+    written = { ...written, name: ' ' };
+    const found = documentProblems(tidyDocument(written));
+    expect(found.map(p => problemId(p.at))).toEqual([
+      'entrance:name',
+      'page:page-a:title',
+      `entry:page-a:${entry.id}:text`,
+    ]);
+    expect(found.map(p => p.message)).toEqual([
+      'Ge ingången ett namn.',
+      'Ge varje sida en rubrik.',
+      'En text på en sida är tom.',
+    ]);
+    // Which page of the entrance draws each: the workspace the entrance's, the page's editor its own and its entries'.
+    expect(found.map(p => onAPage(p.at))).toEqual([false, true, true]);
   });
   test('a page removed takes every card that leads to it with it, and a group left with none', () => {
     const before = doc();
@@ -421,6 +446,7 @@ describe('what the editor reads', () => {
           item: {
             kind: 'view',
             key: 'item-budget',
+            ref: 'view:finance.budget',
             order: 1,
             capability: 'finance.budget',
             name: 'Budgetuppföljning',
@@ -434,6 +460,7 @@ describe('what the editor reads', () => {
           item: {
             kind: 'page',
             key: 'item-to-b',
+            ref: 'page:page-b',
             order: 2,
             page: 'page-b',
             slug: 'rehab',

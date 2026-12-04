@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { EntranceDocument } from '@clew/contracts/entrances';
-import type { EntranceRecord, EntranceStore } from '../apps/server/src/modules/entrances/ports';
+import { FAVOURITES_MAX } from '@clew/contracts/entrances';
+import type { EntranceRecord, EntranceStar, EntranceStore } from '../apps/server/src/modules/entrances/ports';
 import { everyBlockPage } from './entrance-page-fixture';
 
 /**
@@ -11,6 +12,10 @@ export interface EntranceStoreHarness {
   store: EntranceStore;
   /** A name of this run's own for an id or an address name, so the Postgres harness finds and removes its rows. */
   own(name: string): string;
+  /** A person of the installation, made for this run and active, whose id a star may name. */
+  person(name: string): Promise<string>;
+  /** The person deactivated, as the directory's push does. */
+  deactivate(person: string): Promise<void>;
   /** The audit rows this store's transactions wrote about the subject, oldest first. */
   audit(subject: string): Promise<Array<{ actor: string; action: string; subject: string; details: unknown }>>;
 }
@@ -55,6 +60,13 @@ const full: EntranceDocument = {
     },
   ],
 };
+/** A star as the store keeps it. */
+const star = (person: string, entrance: string, ref: string, starredAt = T): EntranceStar => ({
+  person,
+  entrance,
+  ref,
+  starredAt,
+});
 const record = (id: string, slug: string, overrides: Partial<EntranceRecord> = {}): EntranceRecord => ({
   id,
   slug,
@@ -281,8 +293,15 @@ export function entranceStoreContract(name: string, make: () => Promise<Entrance
       expect(await store.published(own('r-utkast'))).toBeUndefined();
       expect(await store.published(own('ingen'))).toBeUndefined();
       const read = await store.published(own('r-publicerad'));
-      expect(read).toEqual({ id: own('r2'), slug: own('r-publicerad'), revision: 2, document: full });
-      expect(Object.keys(read!).sort()).toEqual(['document', 'id', 'revision', 'slug']);
+      // Who keeps it comes with it, for whether the reader may change it.
+      expect(read).toEqual({
+        id: own('r2'),
+        slug: own('r-publicerad'),
+        revision: 2,
+        document: full,
+        editors: { mode: 'selected', units: ['unit-kommunikation'] },
+      });
+      expect(Object.keys(read!).sort()).toEqual(['document', 'editors', 'id', 'revision', 'slug']);
     });
 
     test('the summaries hold what the list draws of each draft, by address name, and not the documents', async () => {
@@ -346,6 +365,183 @@ export function entranceStoreContract(name: string, make: () => Promise<Entrance
         await store.transaction(tx => tx.insert(record(own(id!), own(slug!))));
       const mine = (await store.list()).filter(r => [own('g1'), own('g2'), own('g3')].includes(r.id));
       expect(mine.map(r => r.slug)).toEqual([own('alfa'), own('mitt'), own('zeta')]);
+    });
+
+    test("a star is kept by person, entrance and reference, read back in the order starred with its entrance's address name, once", async () => {
+      const { store, own, person, audit } = await make();
+      const [hillevi, otto] = [await person('hillevi'), await person('otto')];
+      await store.transaction(async tx => {
+        await tx.insert(record(own('st1'), own('st-alfa')));
+        await tx.insert(record(own('st2'), own('st-beta')));
+      });
+      expect(await store.stars(hillevi, FAVOURITES_MAX)).toEqual([]);
+      const added = await store.transaction(async tx => {
+        expect(await tx.stars(hillevi)).toEqual([]);
+        const first = await tx.star(star(hillevi, own('st2'), 'view:phonebook.search'));
+        const second = await tx.star(star(hillevi, own('st1'), 'tool:eneo:mailing', T2));
+        const again = await tx.star(star(hillevi, own('st2'), 'view:phonebook.search', T2));
+        const others = await tx.star(star(otto, own('st1'), 'view:phonebook.search'));
+        await tx.audit({
+          actor: 'person:' + hillevi,
+          action: 'favourite.add',
+          subject: 'entrance:' + own('st2'),
+          details: { kind: 'view' },
+        });
+        return [first, second, again, others, await tx.stars(hillevi)];
+      });
+      const hillevis = [
+        { ...star(hillevi, own('st2'), 'view:phonebook.search'), slug: own('st-beta') },
+        { ...star(hillevi, own('st1'), 'tool:eneo:mailing', T2), slug: own('st-alfa') },
+      ];
+      expect(added).toEqual([true, true, false, true, hillevis]);
+      expect(await store.stars(hillevi, FAVOURITES_MAX)).toEqual(hillevis);
+      // At most as many as asked for, the first starred.
+      expect(await store.stars(hillevi, 1)).toEqual([hillevis[0]!]);
+      expect(await store.stars(otto, FAVOURITES_MAX)).toEqual([
+        { ...star(otto, own('st1'), 'view:phonebook.search'), slug: own('st-alfa') },
+      ]);
+      expect((await audit('entrance:' + own('st2'))).map(a => [a.action, a.details])).toEqual([
+        ['favourite.add', { kind: 'view' }],
+      ]);
+    });
+
+    test('a star taken away is gone and says so; one that is not there says it was not', async () => {
+      const { store, own, person } = await make();
+      const hillevi = await person('hillevi');
+      await store.transaction(async tx => {
+        await tx.insert(record(own('su1'), own('su-alfa')));
+        await tx.star(star(hillevi, own('su1'), 'view:phonebook.search'));
+        await tx.star(star(hillevi, own('su1'), 'action:incidents.report'));
+      });
+      expect(
+        await store.transaction(async tx => [
+          await tx.unstar(hillevi, own('su1'), 'view:phonebook.search'),
+          await tx.unstar(hillevi, own('su1'), 'view:phonebook.search'),
+          await tx.unstar(hillevi, own('su1'), 'figure:qlik/sickleave'),
+        ]),
+      ).toEqual([true, false, false]);
+      expect((await store.stars(hillevi, FAVOURITES_MAX)).map(s => s.ref)).toEqual(['action:incidents.report']);
+    });
+
+    test("a link's reference of two thousand characters, not all of them ASCII, is kept and starred once", async () => {
+      const { store, own, person } = await make();
+      const hillevi = await person('hillevi');
+      const ref = 'link:https://kompetens.example.se/' + 'å'.repeat(1960) + '?vem=alla';
+      await store.transaction(tx => tx.insert(record(own('sl1'), own('sl-alfa'))));
+      expect(
+        await store.transaction(async tx => [
+          await tx.star(star(hillevi, own('sl1'), ref)),
+          await tx.star(star(hillevi, own('sl1'), ref)),
+        ]),
+      ).toEqual([true, false]);
+      expect((await store.stars(hillevi, FAVOURITES_MAX)).map(s => s.ref)).toEqual([ref]);
+    });
+
+    test('an entrance removed takes its stars with it, and a transaction that throws leaves no star', async () => {
+      const { store, own, person } = await make();
+      const hillevi = await person('hillevi');
+      await store.transaction(async tx => {
+        await tx.insert(record(own('sr1'), own('sr-alfa')));
+        await tx.insert(record(own('sr2'), own('sr-beta')));
+        await tx.star(star(hillevi, own('sr1'), 'view:phonebook.search'));
+        await tx.star(star(hillevi, own('sr2'), 'view:phonebook.search'));
+      });
+      await expect(
+        store.transaction(async tx => {
+          await tx.star(star(hillevi, own('sr2'), 'action:incidents.report'));
+          await tx.unstar(hillevi, own('sr1'), 'view:phonebook.search');
+          throw new Error('refused');
+        }),
+      ).rejects.toThrow('refused');
+      expect((await store.stars(hillevi, FAVOURITES_MAX)).map(s => [s.slug, s.ref])).toEqual([
+        [own('sr-alfa'), 'view:phonebook.search'],
+        [own('sr-beta'), 'view:phonebook.search'],
+      ]);
+      await store.transaction(tx => tx.remove(own('sr1')));
+      expect((await store.stars(hillevi, FAVOURITES_MAX)).map(s => s.slug)).toEqual([own('sr-beta')]);
+    });
+
+    test("a published entrance's outline is read by id and by address name, and nothing of its draft or its pages' blocks", async () => {
+      const { store, own } = await make();
+      const page = everyBlockPage();
+      const withPages: EntranceDocument = { ...full, pages: [page] };
+      await store.transaction(async tx => {
+        await tx.insert(
+          record(own('sp1'), own('sp-publicerad'), {
+            draft: { ...full, name: 'Utkastet', views: [] },
+            draftRevision: 2,
+            published: withPages,
+            publishedRevision: 2,
+            publishedAt: T,
+          }),
+        );
+        await tx.insert(record(own('sp2'), own('sp-utkast')));
+      });
+      const outline = {
+        id: own('sp1'),
+        slug: own('sp-publicerad'),
+        revision: 2,
+        name: full.name,
+        audience: full.audience,
+        editors: { mode: 'selected' as const, units: ['unit-kommunikation'] },
+        views: full.views,
+        pages: [{ key: page.key, slug: page.slug, title: page.title }],
+      };
+      expect(await store.outlines([own('sp1'), own('sp2'), own('ingen'), own('sp1')])).toEqual([outline]);
+      expect(await store.transaction(tx => tx.outlines([own('sp2'), own('sp1')]))).toEqual([outline]);
+      expect(await store.outline(own('sp-publicerad'))).toEqual(outline);
+      expect(await store.outline(own('sp-utkast'))).toBeUndefined();
+      expect(await store.outline(own('ingen'))).toBeUndefined();
+      expect(await store.outlines([])).toEqual([]);
+      // A document without pages has an outline without pages.
+      const { pages: _pages, ...unpaged } = withPages;
+      await store.transaction(async tx => tx.write({ ...(await tx.read(own('sp-publicerad')))!, published: unpaged }));
+      expect((await store.outline(own('sp-publicerad')))?.pages).toEqual([]);
+    });
+
+    test('an entrance is held by id while a star is added to it, and one that is gone is not', async () => {
+      const { store, own } = await make();
+      await store.transaction(tx => tx.insert(record(own('sh1'), own('sh-alfa'))));
+      expect(await store.transaction(tx => tx.hold(own('sh1')))).toBe(true);
+      await store.transaction(tx => tx.remove(own('sh1')));
+      expect(await store.transaction(tx => tx.hold(own('sh1')))).toBe(false);
+      expect(await store.transaction(tx => tx.hold(own('ingen')))).toBe(false);
+    });
+
+    test("a person's erasure finds them active, deactivated or unknown, and takes away every star they hold", async () => {
+      const { store, own, person, deactivate } = await make();
+      const [hillevi, otto] = [await person('hillevi'), await person('otto')];
+      await store.transaction(async tx => {
+        await tx.insert(record(own('se1'), own('se-alfa')));
+        await tx.insert(record(own('se2'), own('se-beta')));
+        await tx.star(star(hillevi, own('se1'), 'view:phonebook.search'));
+        await tx.star(star(hillevi, own('se2'), 'action:incidents.report'));
+        await tx.star(star(otto, own('se1'), 'view:phonebook.search'));
+      });
+      expect(await store.transaction(tx => tx.lockPersonForErasure(hillevi))).toBe(true);
+      expect(await store.transaction(tx => tx.lockPersonForErasure(own('ingen')))).toBeUndefined();
+      await deactivate(hillevi);
+      expect(await store.transaction(tx => tx.lockPersonForErasure(hillevi))).toBe(false);
+      expect(await store.transaction(tx => tx.eraseStars(hillevi))).toBe(2);
+      expect(await store.transaction(tx => tx.eraseStars(hillevi))).toBe(0);
+      expect(await store.stars(hillevi, FAVOURITES_MAX)).toEqual([]);
+      expect((await store.stars(otto, FAVOURITES_MAX)).map(s => s.ref)).toEqual(['view:phonebook.search']);
+    });
+
+    test("two changes of one person's stars at once run one after the other, so what one counted still holds", async () => {
+      const { store, own, person } = await make();
+      const hillevi = await person('hillevi');
+      await store.transaction(tx => tx.insert(record(own('sc1'), own('sc-alfa'))));
+      // Each adds its star only while the person has none: one after the other, only the first does.
+      const add = (ref: string) =>
+        store.transaction(async tx => {
+          const had = await tx.stars(hillevi);
+          await new Promise(resolve => setTimeout(resolve, 5));
+          return had.length ? false : tx.star(star(hillevi, own('sc1'), ref));
+        });
+      const added = await Promise.all([add('view:a.b'), add('view:c.d'), add('view:e.f')]);
+      expect(added.filter(Boolean)).toHaveLength(1);
+      expect(await store.stars(hillevi, FAVOURITES_MAX)).toHaveLength(1);
     });
   });
 }

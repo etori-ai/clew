@@ -10,6 +10,7 @@ import {
   open,
   phone,
   reflowProblems,
+  scrollPage,
   test,
   type MockApi,
 } from './support';
@@ -187,13 +188,13 @@ test.describe('Administration › Introduktion och avslut on small screens', () 
     await page.setViewportSize(phone);
     await open(page, '/admin/boarding');
     await expect(page.getByRole('list', { name: 'Lager för introduktion' })).toBeVisible();
-    const layers = page.getByRole('group', { name: 'Introduktion och avslut', exact: true });
-    await expect(layers).toHaveAttribute('tabindex', '0');
+    // The section scrolls as one with the page (D130 item 8 as amended 2026-12-04): its card is no region of its own
+    // with a tab stop, and the keys that scroll move the page from whatever control has the focus (2.1.1).
+    await expect(page.getByRole('group', { name: 'Introduktion och avslut', exact: true })).toHaveCount(0);
     await page.getByRole('link', { name: 'Importera från fil' }).focus();
-    await page.keyboard.press('Tab');
-    await expect(layers).toBeFocused();
-    await page.keyboard.press('ArrowDown');
-    await expect.poll(() => layers.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+    expect((await scrollPage(page, 0)).room).toBeGreaterThan(0);
+    await page.keyboard.press('PageDown');
+    await expect.poll(async () => (await scrollPage(page, 0)).scrolled).toBeGreaterThan(0);
     await expectNoAxeViolations(page);
     await page.setViewportSize(narrow);
     expect(await reflowProblems(page)).toEqual([]);

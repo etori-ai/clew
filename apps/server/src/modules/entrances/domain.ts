@@ -13,6 +13,7 @@ import {
   ENTRANCE_ITEM_KINDS,
   ENTRANCE_PAGE_REFERENCES_MAX,
   ENTRANCE_VIEW_FIGURES_MAX,
+  ENTRANCE_VIEW_NAME_MAX,
   entranceItemRef,
   type EntranceBlockKind,
   type EntranceContactPerson,
@@ -252,7 +253,7 @@ export function normalizeDocument(document: EntranceDocument): EntranceDocument 
   };
 }
 /** Every item of the document's views where it stands, view by view and section by section, in order. */
-export const placedItems = (document: EntranceDocument): PlacedItem[] =>
+export const placedItems = (document: Pick<EntranceDocument, 'views'>): PlacedItem[] =>
   document.views.flatMap(view =>
     view.sections.flatMap(section =>
       section.items.map((item, order) => ({ view: view.key, section: section.key, order, item })),
@@ -751,12 +752,15 @@ export function resolveReading(
   document: EntranceDocument,
   answer: CatalogueAnswer,
   inAudience: (audience: ConnectorAudience) => boolean,
+  reader: Pick<EntranceReading, 'keeps' | 'starred'>,
 ): EntranceReading {
   const resolve = resolver(slug, document, answer);
   return {
     slug,
     name: document.name,
     ...(document.line ? { line: document.line } : {}),
+    keeps: reader.keeps,
+    starred: [...reader.starred],
     opensFirst: opensFirst(document.views, inAudience)!,
     views: document.views.map(view => ({
       key: view.key,
@@ -846,7 +850,7 @@ export const shownOfPage = (entrance: string, title: string): EntranceShown => (
  * them, or, for a page, against the document's own pages; undefined when it resolves to nothing. An assistant and a
  * tool are left for their own reads.
  */
-function resolver(slug: string, document: EntranceDocument, answer: CatalogueAnswer) {
+function resolver(slug: string, document: EntranceOutline, answer: CatalogueAnswer) {
   const found = lookups(answer);
   const pages = new Map((document.pages ?? []).map(page => [page.key, page]));
   return (item: EntranceItem, order: number): EntranceReadItem | undefined => {
@@ -858,6 +862,7 @@ function resolver(slug: string, document: EntranceDocument, answer: CatalogueAns
           ? {
               kind: 'view',
               key: item.key,
+              ref: entranceItemRef(item),
               order,
               capability: item.capability,
               name: view.name,
@@ -874,6 +879,7 @@ function resolver(slug: string, document: EntranceDocument, answer: CatalogueAns
           ? {
               kind: 'figure',
               key: item.key,
+              ref: entranceItemRef(item),
               order,
               connector: item.connector,
               area: item.area,
@@ -889,6 +895,7 @@ function resolver(slug: string, document: EntranceDocument, answer: CatalogueAns
           ? {
               kind: 'action',
               key: item.key,
+              ref: entranceItemRef(item),
               order,
               capability: item.capability,
               name: action.name,
@@ -899,13 +906,22 @@ function resolver(slug: string, document: EntranceDocument, answer: CatalogueAns
           : undefined;
       }
       case 'link':
-        return { kind: 'link', key: item.key, order, address: item.address, name: item.name, ...line };
+        return {
+          kind: 'link',
+          key: item.key,
+          ref: entranceItemRef(item),
+          order,
+          address: item.address,
+          name: item.name,
+          ...line,
+        };
       case 'page': {
         const page = pages.get(item.page);
         return page
           ? {
               kind: 'page',
               key: item.key,
+              ref: entranceItemRef(item),
               order,
               page: page.key,
               slug: page.slug,
@@ -986,31 +1002,63 @@ export function resolvePage(
     blocks,
   };
 }
+/** A placed assistant as the reader gets it, where it is drawn, or undefined when the sources do not list it for them. */
+function readAssistant(
+  { view, section, order, item }: PlacedItem,
+  listed: ReadonlyMap<string, CatalogueAssistant>,
+): EntranceReadAssistant | undefined {
+  const assistant = item.kind === 'assistant' ? listed.get(item.id) : undefined;
+  return assistant
+    ? {
+        kind: 'assistant',
+        key: item.key,
+        ref: entranceItemRef(item),
+        view,
+        section,
+        order,
+        id: assistant.id,
+        name: assistant.name,
+        connector: assistant.connector,
+        source: assistant.source,
+        ...(item.line ? { line: item.line } : {}),
+      }
+    : undefined;
+}
+/** A placed tool as the reader gets it, where it is drawn, or undefined when its source did not answer it for them. */
+function readTool(
+  { view, section, order, item }: PlacedItem,
+  answered: ReadonlyMap<string, CatalogueTool>,
+): EntranceReadTool | undefined {
+  const tool = item.kind === 'tool' ? answered.get(item.id) : undefined;
+  return tool
+    ? {
+        kind: 'tool',
+        key: item.key,
+        ref: entranceItemRef(item),
+        view,
+        section,
+        order,
+        id: tool.id,
+        connector: tool.connector,
+        tool: tool.tool,
+        name: tool.name,
+        ...(tool.description ? { description: tool.description } : {}),
+        model: tool.model,
+        kept: tool.kept,
+        source: tool.source,
+        ...(item.line ? { line: item.line } : {}),
+      }
+    : undefined;
+}
 /** The document's assistants the reader may ask, each where it is drawn; one the sources did not list is left out. */
 export function resolveAssistants(
   document: EntranceDocument,
   listed: readonly CatalogueAssistant[],
 ): EntranceReadAssistant[] {
   const byId = new Map(listed.map(a => [a.id, a]));
-  return placedItems(document).flatMap(({ view, section, order, item }) => {
-    if (item.kind !== 'assistant') return [];
-    const assistant = byId.get(item.id);
-    return assistant
-      ? [
-          {
-            kind: 'assistant' as const,
-            key: item.key,
-            view,
-            section,
-            order,
-            id: assistant.id,
-            name: assistant.name,
-            connector: assistant.connector,
-            source: assistant.source,
-            ...(item.line ? { line: item.line } : {}),
-          },
-        ]
-      : [];
+  return placedItems(document).flatMap(placed => {
+    const assistant = readAssistant(placed, byId);
+    return assistant ? [assistant] : [];
   });
 }
 /**
@@ -1020,30 +1068,83 @@ export function resolveAssistants(
  */
 export function resolveTools(document: EntranceDocument, answered: readonly CatalogueTool[]): EntranceReadTool[] {
   const byId = new Map(answered.map(t => [t.id, t]));
-  return placedItems(document).flatMap(({ view, section, order, item }) => {
-    if (item.kind !== 'tool') return [];
-    const tool = byId.get(item.id);
-    return tool
-      ? [
-          {
-            kind: 'tool' as const,
-            key: item.key,
-            view,
-            section,
-            order,
-            id: tool.id,
-            connector: tool.connector,
-            tool: tool.tool,
-            name: tool.name,
-            ...(tool.description ? { description: tool.description } : {}),
-            model: tool.model,
-            kept: tool.kept,
-            source: tool.source,
-            ...(item.line ? { line: item.line } : {}),
-          },
-        ]
-      : [];
+  return placedItems(document).flatMap(placed => {
+    const tool = readTool(placed, byId);
+    return tool ? [tool] : [];
   });
+}
+/**
+ * What resolves a placed thing for a reader: a document's views, and its guidance pages by key, address name and title,
+ * with nothing of their blocks. A published document is one, and so is the outline read without its pages' blocks.
+ */
+export type EntranceOutline = Pick<EntranceDocument, 'views'> & {
+  pages?: ReadonlyArray<Pick<EntrancePage, 'key' | 'slug' | 'title'>>;
+};
+/** A thing of an entrance's views as its card is drawn for a reader: an item, an assistant or a tool. */
+export type EntranceCardRead = EntranceReadItem | EntranceReadAssistant | EntranceReadTool;
+/**
+ * Where a reference stands in the document's views: its first placement there, in the views', sections' and items'
+ * order, or undefined. Only the views' items are starred: a guidance page's card is not, and what a page's card leads
+ * to is found here only where a view places it too.
+ */
+export const placedRef = (document: Pick<EntranceDocument, 'views'>, ref: string): PlacedItem | undefined =>
+  placedItems(document).find(placed => entranceItemRef(placed.item) === ref);
+/**
+ * One placed thing resolved for a reader as the entrance's own read resolves it (`resolveReading`, `resolveAssistants`,
+ * `resolveTools`): what its card draws, or undefined when it resolves to nothing for them. An assistant and a tool only
+ * where the answer holds what the sources said of them.
+ */
+export function resolvePlaced(
+  slug: string,
+  document: EntranceOutline,
+  placed: PlacedItem,
+  answer: CatalogueAnswer,
+): EntranceCardRead | undefined {
+  switch (placed.item.kind) {
+    case 'assistant':
+      return readAssistant(placed, new Map((answer.assistants ?? []).map(a => [a.id, a])));
+    case 'tool':
+      return readTool(placed, new Map((answer.tools ?? []).map(t => [t.id, t])));
+    default:
+      return resolver(slug, document, answer)(placed.item, placed.order);
+  }
+}
+/**
+ * Of a person's stars, those whose thing is placed in the views of its entrance's outline (`outlines`, by entrance id):
+ * with the published outlines, every star but those whose thing has left its entrance or whose entrance is not
+ * published; with the outlines the person may read now, the stars that count towards the most they keep
+ * (`FAVOURITES_MAX`).
+ */
+export function starsPlacedIn<S extends { entrance: string; ref: string }>(
+  stars: readonly S[],
+  outlines: ReadonlyMap<string, Pick<EntranceDocument, 'views'>>,
+): S[] {
+  const refs = new Map(
+    [...outlines].map(([entrance, outline]) => [
+      entrance,
+      new Set(placedItems(outline).map(placed => entranceItemRef(placed.item))),
+    ]),
+  );
+  return stars.filter(star => refs.get(star.entrance)?.has(star.ref));
+}
+/** The kind a reference names, by what comes before its first `:`, or undefined for none of the closed list. */
+export function refKind(ref: string): EntranceItemKind | undefined {
+  const kind = ref.slice(0, ref.indexOf(':'));
+  return (ENTRANCE_ITEM_KINDS as readonly string[]).includes(kind) ? (kind as EntranceItemKind) : undefined;
+}
+/** The key of a new entrance's first view: the editor's page draws every other key, unlike those it holds. */
+export const FIRST_VIEW_KEY = 'view-1';
+/**
+ * The view a new entrance is made with when no document is taken in, so it never stands without one: named as the
+ * entrance, as much of its name as a view's name may hold, opened first for everyone, and with no section yet.
+ */
+export function firstView(name: string): EntranceView {
+  return {
+    key: FIRST_VIEW_KEY,
+    name: Array.from(name).slice(0, ENTRANCE_VIEW_NAME_MAX).join('').trim(),
+    opensFirstFor: { mode: 'all' },
+    sections: [],
+  };
 }
 /** The ids of the document's tools, each once, in the order they are placed: what is checked with a declaration. */
 export const placedTools = (document: EntranceDocument): string[] => [

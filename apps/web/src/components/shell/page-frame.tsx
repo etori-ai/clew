@@ -132,8 +132,38 @@ const STUCK_TABS: CSSProperties = {
  * the row, never behind it (2.4.11).
  */
 const STUCK_ROOM = 'calc(var(--spacing-10) + var(--spacing-6))';
+/**
+ * The second thing the frame sticks (the product owner, 2026-12-04, "Ja, panelen stannar"; D130, Astryx gaps): a panel
+ * of the card's row stays in the window while a page that scrolls as one goes by beside it. An editor's panel before the
+ * column, so the fields of a card selected far down are in reach, and the page's own pane at the column's end (`end`:
+ * Att göra's reading pane beside a long queue, a tool's result beside its form; the product owner, 2026-12-04, when the
+ * queue came to scroll as one). An inline `style` on the Astryx `HStack` around the panel (`Stays`): it stands at the
+ * top of the page's scroller (under a sticking tab row, `STUCK_ROOM`), no higher than the room the window leaves there,
+ * and the panel, stretched to it, scrolls in itself. Within the card's row, so it never reaches the page's closing line,
+ * and the card's rounded edge clips it. It goes when Astryx ships a sticky.
+ */
+const STUCK_PANEL: CSSProperties = { position: 'sticky' };
+/** The custom property the window's room in the page's scroller is kept in, for the panel's height (`STUCK_PANEL`). */
+const WINDOW_ROOM = '--clew-window-room';
+/**
+ * What the page holds under its card where it ends, the closing line and the column's inset (57 px, measured at
+ * 1280 px), which a panel that stays leaves free: a sticking panel goes no lower than its card, so one as high as the
+ * whole room was pushed up by that much at the very end of the page, its head and its decisions under the shell's header.
+ */
+const PAGE_END = 'calc(var(--spacing-12) + var(--spacing-3))';
+/**
+ * The third (the product owner, 2026-12-04, choosing that the review scroll as one page): the page's foot, the review's
+ * decision, stays at the foot of the window while the step scrolls, and sits in the flow at the end of its card. An
+ * inline `style` on the Astryx `VStack` around the page's `LayoutFooter`, tokens only: over the content, with the colour
+ * of the surface it stands on behind it (the card's; the ground's on a phone, where the page is the window) so nothing
+ * shows through. A control that takes the focus under it is scrolled up over it (2.4.11), by a `focusin` listener on
+ * the page's scroller: the tab row's way, a `scroll-padding-bottom` of its height, would also lift the foot's own
+ * buttons out of its room, and the review, which opens on its verb, opened scrolled by half a window, its title gone. It
+ * goes when Astryx ships a sticky.
+ */
+const STUCK_FOOT: CSSProperties = { position: 'sticky', insetBlockEnd: 0, zIndex: 1 };
 /** The element that scrolls an element's page: its nearest ancestor that scrolls on the block axis (the shell's column). */
-function scrollerOf(element: HTMLElement | null): HTMLElement | null {
+export function scrollerOf(element: HTMLElement | null): HTMLElement | null {
   for (let parent = element?.parentElement; parent; parent = parent.parentElement) {
     const overflow = getComputedStyle(parent).overflowY;
     if (overflow === 'auto' || overflow === 'scroll') return parent;
@@ -201,6 +231,39 @@ function Closing({ ruled }: { ruled: boolean }) {
   );
 }
 
+/**
+ * A panel of the card's row that stays in the window while the page scrolls as one (`STUCK_PANEL`): at the top of the
+ * page's scroller, or `under` a sticking tab row, and no higher than the room the window leaves there less the page's
+ * end (`PAGE_END`). That room is the scroller's own height, which no token holds (the shell's header and banner take the
+ * rest), so it is read from the scroller and read again when the scroller changes size. The page's own pane (`fill`) is
+ * as high as that room from its first frame, as it was while the frame pinned it: what it holds measures itself against
+ * it (Att göra's conversation takes a share of the pane), and an item on its way would leave it as low as a skeleton.
+ */
+function Stays({ under, fill = false, children }: { under: boolean; fill?: boolean; children: ReactNode }) {
+  const panel = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = panel.current;
+    const scroller = scrollerOf(element);
+    if (!element || !scroller) return;
+    const fit = () => element.style.setProperty(WINDOW_ROOM, `${scroller.clientHeight}px`);
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(scroller);
+    return () => watch.disconnect();
+  }, []);
+  const top = under ? STUCK_ROOM : '0px';
+  const room = `calc(var(${WINDOW_ROOM}, 100dvh) - ${top} - ${PAGE_END})`;
+  return (
+    <HStack
+      ref={panel}
+      vAlign="stretch"
+      style={{ ...STUCK_PANEL, insetBlockStart: top, ...(fill ? { blockSize: room } : { maxBlockSize: room }) }}
+    >
+      {children}
+    </HStack>
+  );
+}
+
 interface PageFrameProps {
   /** Whether and about what the page has the assistant's pane (D138 item 3). Required, so no page can leave it out. */
   ask: PageAsk;
@@ -259,25 +322,26 @@ interface PageFrameProps {
   /**
    * A pane of the page's own in the end slot (a `LayoutPanel`), where the page has no facts' panel: Att göra's reading
    * pane, Kalender's entry, the thing beside a conversation. While it holds something the box stands at its foot, and
-   * the assistant's pane is not drawn (D141 rule 5, D138 item 2).
+   * the assistant's pane is not drawn (D141 rule 5, D138 item 2). On a page that scrolls as one it stays in the window
+   * beside the column (`STUCK_PANEL`), where the screen is tall enough (1.4.10).
    */
   end?: ReactNode;
   /** A panel before the column (a `LayoutPanel`): Administration's sections. */
   start?: ReactNode;
+  /**
+   * The start panel stays in the window while the page scrolls as one (`STUCK_PANEL`): an editor's panel, where the
+   * screen is tall enough (1.4.10). Administration's sections and every other page scroll with the page.
+   */
+  startStays?: boolean;
   /** Only Att göra may widen its column (the list and the pane side by side), and only by the product owner's decision. */
   width?: number;
   /**
-   * Whether the header stays while the content scrolls. By default only on a fixed work surface (a pane of the page's
-   * own, a footer, a transcript, Kalender's grid), on a page with neither panels nor tabs, and on any page while the
-   * assistant's pane stands beside it, where the screen is tall enough (1.4.10); a read with facts, sections or tabs
-   * scrolls as one (D130 item 8 as amended 2026-11-21).
+   * Whether the header stays while the content scrolls. By default only where the content fills the window and scrolls
+   * in itself (`bleed`, `bare`) and on any page while the assistant's pane stands beside it, where the screen is tall
+   * enough (1.4.10); every other page scrolls as one (D130 item 8 as amended 2026-12-04). Kalender says so in every
+   * state of its page; the conversation says `false` where its transcript scrolls the page.
    */
   pinned?: boolean;
-  /**
-   * A read that scrolls as one page whether or not it has facts this time: a record's page, whose panel of facts is
-   * there only when the answer has some. How a page scrolls is the page's, never the answer's.
-   */
-  read?: boolean;
   /** The content is the page's own scroller and inset (the conversation's ChatLayout): no padding of the frame's. */
   bare?: boolean;
   /**
@@ -286,14 +350,15 @@ interface PageFrameProps {
    */
   bleed?: boolean;
   /**
-   * The column scrolls in Astryx's `ScrollableArea`, which takes a tab stop while it scrolls, so a column that may hold
-   * nothing focusable (a work item's read, a record, a review's step) can still be read by keyboard (axe:
-   * scrollable-region-focusable).
+   * Where the page keeps its header (beside the assistant's pane, Kalender), the column scrolls in Astryx's
+   * `ScrollableArea`, which takes a tab stop while it scrolls, so a column that may hold nothing focusable (a work item's
+   * read, a record, a review's step) can still be read by keyboard (axe: scrollable-region-focusable). A page that
+   * scrolls as one needs none: the window scrolls it.
    */
   scrollTabStop?: boolean;
   /**
-   * What stays under the column (a `LayoutFooter`): the review's decision. On a page with a subject the frame draws the
-   * corner's "Fråga AI" at its start (`withDoor`), since the corner gives way to it.
+   * What stays under the column (a `LayoutFooter`): the review's decision. On a page that scrolls as one it stays at
+   * the window's foot (`STUCK_FOOT`) and sits at the end of the card, where the screen is tall enough (1.4.10).
    */
   footer?: ReactNode;
   /** Astryx's entry motion, when the column changes hands (Hem and the conversation, D92). */
@@ -311,11 +376,13 @@ interface PageFrameProps {
  * item's decisions, Hem's box) and the page's tabs at its foot. The content is the column; `facts` is the end panel of
  * the `work-item-detail` template (above the column at `narrowPageQuery`), `end` a pane of the page's own (Att göra's
  * reading pane, the thing beside a conversation) and `start` a panel before the column (Administration's sections), all
- * inside the same frame. A read with facts, sections or tabs (a work item, a record, a person, a unit, a plan,
- * Administration) scrolls as one page, as a board does, and where it has tabs their row alone stays at the top of the
- * window (`STUCK_TABS`, D130 item 8 as amended 2026-11-21); a fixed work surface (Kalender, Att göra with its reading
- * pane, a conversation, the review) keeps its header while its column scrolls, as does every page while the
- * assistant's pane stands beside it; on a short screen nothing is pinned or sticks and the page scrolls as one (1.4.10). Every page says what it is about (`ask`): the frame draws "Fråga AI" at the end of the title's
+ * inside the same frame. Every page scrolls as one under the shell's header, as a board does (D130 item 8 as amended
+ * 2026-12-04, the product owner), and what must stay in reach sticks: a tab row at the top of the window (`STUCK_TABS`),
+ * an editor's panel and the page's own pane beside the column (`STUCK_PANEL`), the page's foot at the window's foot
+ * (`STUCK_FOOT`). Only a content that fills the window keeps its header while it scrolls in itself (Kalender's grid, a
+ * conversation with the thing beside it), as does every page while the assistant's pane stands beside it; on a short
+ * screen nothing is pinned or sticks and the page scrolls as one (1.4.10).
+ * Every page says what it is about (`ask`): the frame draws "Fråga AI" at the end of the title's
  * line (the product owner, 2026-11-20, in place of the corner's floating button of D138 items 1 and 5) and provides the
  * assistant's pane, a card at the end of the shell's column (`AskingFrame`, D138 item 4). No page draws a way to ask of
  * its own. Hem alone keeps the corner's button, which leads to its line. On a phone the button is its mark alone, named
@@ -628,9 +695,9 @@ function FrameBody({
   factsAbove = true,
   end,
   start,
+  startStays = false,
   width = PAGE_WIDTH,
   pinned,
-  read = false,
   bare = false,
   bleed = false,
   scrollTabStop = false,
@@ -669,16 +736,20 @@ function FrameBody({
     containerRef: row,
   });
   const paneWidth = besidePane ? region.size + (board ? BOARD_PANE_GAP : PANE_GAP) : 0;
-  // A board (Hem, a register of cards) scrolls as one page under the shell's header, as the startsidan prototype's
-  // pages do (D130): nothing of it stays behind. So does a read with facts, sections or tabs beside it (a work item, a
-  // record, a person, a unit, a plan, Administration; item 8 as amended 2026-11-21): the pinned title, buttons and tabs
-  // left too little of a window for the read. A fixed work surface keeps its header while its column scrolls: a pane of
-  // the page's own (Att göra's, Kalender's, the thing beside a conversation), a footer (the review's decision), a
-  // transcript and Kalender's grid; so does a page with neither panels nor tabs, whose card is its one region, and
-  // every page while the assistant's pane stands beside it (D138 item 4), since the pane is as high as the window and
-  // has its own scroll. On a short screen nothing is pinned anywhere (1.4.10).
-  // A read says so itself (`read`), since its facts come and go with the answer.
-  const asOne = board || ((!!facts || !!start || !!tabs || read) && !end && !footer && !bare && !bleed);
+  // Every page scrolls as one under the shell's header, as the startsidan prototype's pages do (D130 item 8 as amended
+  // 2026-12-04): its way back, title, buttons and tabs scroll away with what it holds, and nothing scrolls inside the
+  // card. The product owner, shown a page whose head stayed while its content scrolled inside the card: "hela
+  // contentdelen scrollar, det blir för trångt att scrolla inuti den vita containern, detta är generellt"; asked which of
+  // the pages the frame still pinned should scroll as one, they chose the pages of one card (a list, a form, an empty or
+  // missing page), Att göra with its reading pane, the review with its decision at its foot and the conversation with
+  // its box, and left Kalender as it was. What must stay in reach sticks instead: the tab row (`STUCK_TABS`), an
+  // editor's panel and the page's own pane (`STUCK_PANEL`), the page's foot (`STUCK_FOOT`). A content that fills the
+  // window and scrolls in itself keeps the header over it: Kalender's grid (`bleed`; Kalender says `pinned` in every
+  // state of its page) and a content that is its own scroller (`bare`: the conversation's ChatLayout, which says
+  // `pinned: false` where it scrolls the page instead). So does every page while the assistant's pane stands beside it
+  // (D138 item 4), since the pane is as high as the window and has its own scroll. On a short screen nothing is pinned
+  // anywhere and nothing sticks (1.4.10).
+  const asOne = !bare && !bleed;
   const pin = pinned ?? (!short && (!asOne || besidePane));
   // The tab row of a page that scrolls as one stays at the top of the window (`STUCK_TABS`); on a short screen it
   // scrolls away with the rest, so it takes nothing of the little height there is.
@@ -693,6 +764,11 @@ function FrameBody({
       scroller.style.scrollPaddingTop = '';
     };
   }, [sticks, mobile]);
+  // A panel of the card's row that stays in the window (`STUCK_PANEL`, `Stays`): an editor's panel before the column
+  // where the page asks for it, and the page's own pane at the column's end on every page that scrolls as one. Not on a
+  // phone, where nothing stands beside the column, nor on a short screen (1.4.10).
+  const stays = !pin && !short && !mobile;
+  const startPanel = stays && startStays && !!start ? <Stays under={sticks}>{start}</Stays> : start;
   const gutter = tight ? 4 : 6;
   // A page's facts line is running text under its title, as the startsidan prototype sets it (D130 item 18, measured:
   // 16 px in the softer ink); Hem's day line stays the small line it is under the greeting.
@@ -876,9 +952,10 @@ function FrameBody({
     ) : (
       children
     );
-  // A scrolling page ends with its signature after all content. A short page uses the remaining height
-  // above the signature. Pinned work surfaces keep their scroll and decision controls inside the layout.
-  const flowFooter = !pin && !bare && !bleed && !footer;
+  // A scrolling page ends with its signature after all content, its foot included (after the card where the window is
+  // wide, after the page on a phone). A short page uses the remaining height above the signature. Pinned work surfaces
+  // keep their scroll and decision controls inside the layout.
+  const flowFooter = !pin && !bare && !bleed && (!footer || mobile);
   const closed =
     !flowFooter && !bare && (board || mobile) ? (
       <VStack gap={10} minHeight="100%" justify="between">
@@ -933,8 +1010,47 @@ function FrameBody({
     <LayoutPanel width={FACTS_WIDTH} padding={6} role="complementary" label={factsLabel} hasDivider isScrollable={pin}>
       {facts}
     </LayoutPanel>
+  ) : stays && end ? (
+    <Stays under={sticks} fill>
+      {end}
+    </Stays>
   ) : (
     end
+  );
+  // The page's foot stays at the window's foot while the page scrolls as one (`STUCK_FOOT`), on a phone too, where the
+  // decision is a thumb's reach under the document it is about (D73); not on a short screen (1.4.10). A control that
+  // takes the focus under it is brought up over it (2.4.11): by the time the browser says the focus has come it has
+  // scrolled the control into the window, not knowing that the foot covers the window's last part.
+  const footStays = !!footer && !pin && !short;
+  const stayingFoot = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const foot = stayingFoot.current;
+    const scroller = scrollerOf(foot);
+    if (!footStays || !foot || !scroller) return;
+    const lift = (event: FocusEvent) => {
+      const target = event.target;
+      // What stands over the page (a menu, a dialog: the top layer) is never under the foot.
+      if (!(target instanceof Element) || foot.contains(target) || target.closest('dialog, [popover]')) return;
+      const at = target.getBoundingClientRect();
+      const [top, edge] = [scroller.getBoundingClientRect().top, foot.getBoundingClientRect().top];
+      if (at.bottom <= edge) return;
+      // To the middle of the room over the foot, as the browser itself places a control it scrolls to, and never past
+      // its own top: a part taller than that room keeps its start in the window.
+      const by = Math.min(at.top - top, at.top - (top + (edge - top - at.height) / 2));
+      if (by > 0) scroller.scrollTop += by;
+    };
+    scroller.addEventListener('focusin', lift);
+    return () => scroller.removeEventListener('focusin', lift);
+  }, [footStays, mobile]);
+  const foot = footStays ? (
+    <VStack
+      ref={stayingFoot}
+      style={{ ...STUCK_FOOT, backgroundColor: `var(--color-background-${ground ? 'card' : 'body'})` }}
+    >
+      {footer}
+    </VStack>
+  ) : (
+    footer
   );
   const layout = ground ? (
     // The header on the ground and, under it, the card with the page's own regions: an Astryx `Layout` in a `Layout`'s
@@ -952,9 +1068,9 @@ function FrameBody({
               <Layout
                 {...(layoutRef ? { ref: layoutRef } : {})}
                 height={pin ? 'fill' : 'auto'}
-                start={start}
+                start={startPanel}
                 content={content}
-                footer={footer}
+                footer={foot}
                 end={endPanel}
               />
             </Card>
@@ -979,9 +1095,9 @@ function FrameBody({
       // A page whose content runs to the card's edges has its header on the same edges, not on Hem's measure.
       {...((end && !panelFacts) || bleed ? {} : { contentWidth: width })}
       header={header}
-      start={start}
+      start={startPanel}
       content={content}
-      footer={footer}
+      footer={foot}
       end={endPanel}
     />
   );
@@ -995,7 +1111,12 @@ function FrameBody({
   // göra's reading pane, the thing beside a conversation) stays in the same column, so its title does not move when the
   // pane opens, and so does a page with the assistant's pane beside it (D138 item 4).
   const signature = flowFooter && (
-    <VStack paddingInline={ground ? 0 : gutter} paddingBlockEnd={mobile ? gutter : 3}>
+    // Under a card a step off it, as where the line closes the review's card (the outer layout's footer).
+    <VStack
+      paddingInline={ground ? 0 : gutter}
+      paddingBlockEnd={mobile ? gutter : 3}
+      {...(ground ? { paddingBlockStart: 3 } : {})}
+    >
       <Closing ruled={!ground} />
     </VStack>
   );
@@ -1054,7 +1175,11 @@ function FrameBody({
             </StackItem>
           </HStack>
         ) : (
-          inColumn
+          // In a stack as high as the page, never higher: the page's own `Layout` would otherwise take the column's
+          // whole height on a short page and push the signature under the window's foot.
+          <VStack hAlign="stretch" height={pin ? '100%' : undefined}>
+            {inColumn}
+          </VStack>
         )}
         {signature}
       </VStack>

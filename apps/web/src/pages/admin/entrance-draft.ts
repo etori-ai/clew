@@ -1,6 +1,5 @@
 import {
   ENTRANCE_ITEMS_MAX,
-  ENTRANCE_LINE_MAX,
   ENTRANCE_SECTION_ITEMS_MAX,
   ENTRANCE_SECTIONS_MAX,
   ENTRANCE_SLUG_MAX,
@@ -10,6 +9,7 @@ import {
   type EntranceAdminView,
   type EntranceDocument,
   type EntranceItem,
+  type EntranceItemCheck,
   type EntranceItemKind,
   type EntranceOffer,
   type EntrancePage,
@@ -17,6 +17,7 @@ import {
   type EntranceView,
 } from '@clew/contracts/entrances';
 import type { ConnectorAudience } from '@clew/contracts';
+import type { EntranceCard } from '../../entrance-address';
 
 /**
  * An entrance's draft as Administration › Ingångar changes it (D165 item 4): the whole document is what the page sends,
@@ -123,17 +124,6 @@ const mapSections = (
 ): EntranceDocument => mapViews(document, view => ({ ...view, sections: view.sections.map(change) }));
 const mapSection = (document: EntranceDocument, key: string, change: (section: EntranceSection) => EntranceSection) =>
   mapSections(document, section => (section.key === key ? change(section) : section));
-
-// --- The entrance --------------------------------------------------------------------------------------------------
-
-/** The entrance's name, its line and who may read it, as the form on Inställningar saves them. */
-export function withDetails(
-  document: EntranceDocument,
-  details: { name: string; line: string; audience: ConnectorAudience },
-): EntranceDocument {
-  const { line: _line, ...rest } = document;
-  return { ...rest, name: details.name.trim(), ...lineOf(details.line), audience: details.audience };
-}
 
 // --- Views ---------------------------------------------------------------------------------------------------------
 
@@ -258,28 +248,6 @@ export function addProblem(document: EntranceDocument, sectionKey: string, kind:
 /** An item added last in its section. */
 export const addItem = (document: EntranceDocument, sectionKey: string, item: EntranceItem): EntranceDocument =>
   mapSection(document, sectionKey, section => ({ ...section, items: [...section.items, item] }));
-/** The line under an item's name, and for a link its name and its address. */
-export function changeItem(
-  document: EntranceDocument,
-  key: string,
-  change: { line: string; name?: string; address?: string },
-): EntranceDocument {
-  return mapSections(document, section => ({
-    ...section,
-    items: section.items.map(item => {
-      if (item.key !== key) return item;
-      const { line: _line, ...rest } = item;
-      const lined = { ...rest, ...lineOf(change.line) } as EntranceItem;
-      return lined.kind === 'link'
-        ? {
-            ...lined,
-            name: (change.name ?? lined.name).trim(),
-            address: (change.address ?? lined.address).trim(),
-          }
-        : lined;
-    }),
-  }));
-}
 /** The item gone. */
 export const removeItem = (document: EntranceDocument, key: string): EntranceDocument =>
   mapSections(document, section => ({ ...section, items: section.items.filter(item => item.key !== key) }));
@@ -288,23 +256,209 @@ export const moveItem = (document: EntranceDocument, key: string, to: number): E
   mapSections(document, section =>
     section.items.some(item => item.key === key) ? { ...section, items: moveTo(section.items, key, to) } : section,
   );
+/** The fields of an item the workspace's Egenskaper writes: the line under its name, and a link's name and address. */
+export type ItemField = 'line' | 'name' | 'address';
 /**
- * The item an offer becomes: what it points at, and the line under its name filled with what its source declares about
- * it (the system design, section 4), which the editor then changes as they will.
+ * Raw text as the editor writes it: kept as typed while they write (a space typed last stays), and tidied once, when the
+ * draft is saved (`tidyDocument`). An empty line is no line.
+ */
+const lineAsWritten = (line: string): { line?: string } => (line ? { line } : {});
+/**
+ * An item with one of its fields as written: the line under its name, and for a link its name and address. A field an
+ * item does not have (a view's name, which is its source's) leaves it as it is.
+ */
+export function itemWith(item: EntranceItem, field: ItemField, value: string): EntranceItem {
+  if (field === 'line') {
+    const { line: _line, ...rest } = item;
+    return { ...rest, ...lineAsWritten(value) } as EntranceItem;
+  }
+  if (item.kind !== 'link') return item;
+  return field === 'name' ? { ...item, name: value } : { ...item, address: value };
+}
+/** One field of an item changed in the document, as written. */
+export const changeItemField = (
+  document: EntranceDocument,
+  key: string,
+  field: ItemField,
+  value: string,
+): EntranceDocument =>
+  mapSections(document, section => ({
+    ...section,
+    items: section.items.map(item => (item.key === key ? itemWith(item, field, value) : item)),
+  }));
+/** A section's heading or the line under it, as written where they stand on the canvas. */
+export function changeSectionField(
+  document: EntranceDocument,
+  key: string,
+  field: 'heading' | 'line',
+  value: string,
+): EntranceDocument {
+  return mapSection(document, key, ({ line: _line, ...section }) =>
+    field === 'heading'
+      ? { ...section, heading: value, ...lineAsWritten(_line ?? '') }
+      : { ...section, ...lineAsWritten(value) },
+  );
+}
+/** The entrance's name or the line under it, as written in Egenskaper. */
+export function changeEntranceField(
+  document: EntranceDocument,
+  field: 'name' | 'line',
+  value: string,
+): EntranceDocument {
+  if (field === 'name') return { ...document, name: value };
+  const { line: _line, ...rest } = document;
+  return { ...rest, ...lineAsWritten(value) };
+}
+/**
+ * The draft as it is saved: every name, heading, line and address trimmed, and a line with nothing left in it left out,
+ * as the dialogs that make a section, a link or a view already keep them; a guidance page's title, address and line
+ * likewise. A page's entries are kept as they are written.
+ */
+export function tidyDocument(document: EntranceDocument): EntranceDocument {
+  const { line, pages, ...rest } = document;
+  return {
+    ...rest,
+    name: document.name.trim(),
+    ...lineOf(line),
+    ...(pages
+      ? {
+          pages: pages.map(({ line: pageLine, ...page }) => ({
+            ...page,
+            title: page.title.trim(),
+            slug: page.slug.trim(),
+            ...lineOf(pageLine),
+          })),
+        }
+      : {}),
+    views: document.views.map(view => ({
+      ...view,
+      name: view.name.trim(),
+      sections: view.sections.map(({ line: sectionLine, ...section }) => ({
+        ...section,
+        heading: section.heading.trim(),
+        ...lineOf(sectionLine),
+        items: section.items.map(item => {
+          const { line: itemLine, ...bare } = item;
+          const lined = { ...bare, ...lineOf(itemLine) } as EntranceItem;
+          return lined.kind === 'link' ? { ...lined, name: lined.name.trim(), address: lined.address.trim() } : lined;
+        }),
+      })),
+    })),
+  };
+}
+/** A value as one string whatever order its objects' keys were written in. */
+const canonical = (value: unknown): string =>
+  Array.isArray(value)
+    ? `[${value.map(canonical).join(',')}]`
+    : value && typeof value === 'object'
+      ? `{${Object.keys(value)
+          .sort()
+          .filter(key => (value as Record<string, unknown>)[key] !== undefined)
+          .map(key => `${JSON.stringify(key)}:${canonical((value as Record<string, unknown>)[key])}`)
+          .join(',')}}`
+      : JSON.stringify(value);
+/** Whether two drafts say the same, in whatever order their keys stand: what the workspace holds against what is saved. */
+export const sameDocument = (a: EntranceDocument, b: EntranceDocument) => canonical(a) === canonical(b);
+/**
+ * Where a draft's problem stands: the field it is about. The entrance's own, its views', sections' and cards' are drawn
+ * by its workspace; a guidance page's own fields (`page`) and its entries' (`entry`, by the page's key, the entry's id
+ * and the field's path in it) by the page's editor.
+ */
+export type ProblemAt =
+  | { kind: 'entrance'; field: 'name' }
+  | { kind: 'view'; key: string }
+  | { kind: 'section'; key: string; field: 'heading' }
+  | { kind: 'item'; key: string; field: 'name' | 'address' }
+  | { kind: 'page'; key: string; field: string }
+  | { kind: 'entry'; page: string; id: string; field: string };
+/** One problem's id, by which its field finds it. */
+export const problemId = (at: ProblemAt) =>
+  at.kind === 'entrance'
+    ? 'entrance:name'
+    : at.kind === 'view'
+      ? `view:${at.key}`
+      : at.kind === 'entry'
+        ? `${entryProblemPrefix(at.page, at.id)}${at.field}`
+        : `${at.kind}:${at.key}:${at.field}`;
+/** What every problem of one entry of a guidance page begins with: its id less the field. */
+export const entryProblemPrefix = (page: string, id: string) => `entry:${page}:${id}:`;
+/** Whether a problem is drawn by a guidance page's editor rather than the entrance's workspace. */
+export const onAPage = (at: ProblemAt): at is Extract<ProblemAt, { kind: 'page' | 'entry' }> =>
+  at.kind === 'page' || at.kind === 'entry';
+/**
+ * What in a draft (as it is saved, `tidyDocument`) the server would refuse that the editor wrote, each with the field it
+ * stands at and the server's words, in the order the page shows them: checked before "Spara ändringar" sends anything,
+ * so the refusal stands where it is to be put right.
+ */
+export function draftProblems(document: EntranceDocument): Array<{ at: ProblemAt; message: string }> {
+  const problems: Array<{ at: ProblemAt; message: string }> = [];
+  if (!document.name) problems.push({ at: { kind: 'entrance', field: 'name' }, message: 'Ge ingången ett namn.' });
+  for (const view of document.views) {
+    if (!view.name) problems.push({ at: { kind: 'view', key: view.key }, message: 'Ge vyn ett namn.' });
+    for (const section of view.sections) {
+      if (!section.heading)
+        problems.push({
+          at: { kind: 'section', key: section.key, field: 'heading' },
+          message: 'Ge avsnittet en rubrik.',
+        });
+      for (const item of section.items) {
+        if (item.kind !== 'link') continue;
+        if (!item.name)
+          problems.push({ at: { kind: 'item', key: item.key, field: 'name' }, message: 'Ge länken ett namn.' });
+        if (!isAddress(item.address))
+          problems.push({
+            at: { kind: 'item', key: item.key, field: 'address' },
+            message: 'Skriv en adress som börjar med http:// eller https://.',
+          });
+      }
+    }
+  }
+  return problems;
+}
+/** A section's name as the workspace says it: its heading, or that it has none yet. */
+export const sectionName = (section: Pick<EntranceSection, 'heading'>) => section.heading.trim() || 'utan rubrik';
+/**
+ * Why an item cannot be moved to another section of its view, in the server's words, or undefined when it can: a
+ * section holds at most forty. A figure moved within its view leaves the view's figures as many as they were.
+ */
+export function moveProblem(document: EntranceDocument, sectionKey: string): string | undefined {
+  const found = sectionOf(document, sectionKey);
+  if (!found) return 'Avsnittet finns inte längre.';
+  if (found.section.items.length >= ENTRANCE_SECTION_ITEMS_MAX)
+    return `Ett avsnitt rymmer högst ${ENTRANCE_SECTION_ITEMS_MAX} kort.`;
+  return undefined;
+}
+/**
+ * An item moved to another section of its view: last there (Egenskaper's "Avsnitt"), or at `to` (dropped there on the
+ * canvas). The document as it was when the item or the section is not there, or the item already stands in it.
+ */
+export function moveItemToSection(
+  document: EntranceDocument,
+  key: string,
+  sectionKey: string,
+  to?: number,
+): EntranceDocument {
+  const found = itemOf(document, key);
+  if (!found || found.section.key === sectionKey || !sectionOf(document, sectionKey)) return document;
+  const moved = addItem(removeItem(document, key), sectionKey, found.item);
+  return to === undefined ? moved : moveItem(moved, key, to);
+}
+/**
+ * The item an offer becomes: what it points at, with no line under its name. What a source declares about a thing is
+ * written for the model, so it is never put before a reader (D169 item 4); the editor writes the line.
  */
 export function itemOfOffer(offer: EntranceOffer, key: string): EntranceItem {
-  const line = lineOf(offer.description?.slice(0, ENTRANCE_LINE_MAX));
   switch (offer.kind) {
     case 'view':
-      return { kind: 'view', key, capability: offer.capability, ...line };
+      return { kind: 'view', key, capability: offer.capability };
     case 'figure':
-      return { kind: 'figure', key, connector: offer.connector, area: offer.area, ...line };
+      return { kind: 'figure', key, connector: offer.connector, area: offer.area };
     case 'assistant':
-      return { kind: 'assistant', key, id: offer.id, ...line };
+      return { kind: 'assistant', key, id: offer.id };
     case 'action':
-      return { kind: 'action', key, capability: offer.capability, ...line };
+      return { kind: 'action', key, capability: offer.capability };
     case 'tool':
-      return { kind: 'tool', key, id: offer.id, ...line };
+      return { kind: 'tool', key, id: offer.id };
   }
 }
 /** A link, the one item that keeps its own name. */
@@ -367,3 +521,102 @@ export const newestOf = (
   saved: EntranceAdminView | null,
 ): EntranceAdminView | undefined =>
   !read ? (saved ?? undefined) : saved && saved.revision > read.revision ? saved : read;
+
+/**
+ * The connected system an item's reference names, before its first `.` or `:`: what a card says it is from when the
+ * editor's check names no system.
+ */
+const connectorOf = (reference: string) => reference.split(/[.:]/)[0] || reference;
+/** Where a card stands, for one that is drawn in its place once its source has answered (an assistant, a tool). */
+export interface CardPlace {
+  view: string;
+  section: string;
+  order: number;
+}
+/**
+ * One draft item as the reader's page would draw it (`EntranceCard`), for the workspace's canvas and its preview to draw
+ * with the reader's own card (`ItemCardWords`, `ItemCard`): named by the editor's check (the source's name), a link by
+ * its own and a guidance page by its title in the draft; from the system the check names, or, where the editor may not
+ * know it, the one its reference names; one just added, by its offer until its check comes. A view leads to its own
+ * page and a page of the entrance to `pagePath` (the page
+ * editor, since a draft page has no reader's page yet); a tool's facts are what its offer says, where the editor is
+ * offered it.
+ */
+export function cardOf(
+  document: EntranceDocument,
+  item: EntranceItem,
+  check: EntranceItemCheck | undefined,
+  place: CardPlace,
+  context: { entrance: string; pagePath?: (slug: string) => string; offers?: readonly EntranceOffer[] | undefined },
+): EntranceCard {
+  const ref = entranceItemRef(item);
+  const line = lineOf(item.line);
+  const base = { key: item.key, ref, order: place.order, ...line };
+  // A thing just added has no check until its save answers: its offer names it meanwhile.
+  const offer = context.offers?.find(o => o.ref === ref);
+  const told = check ?? (offer ? { resolves: true, name: offer.name, source: offer.source } : undefined);
+  switch (item.kind) {
+    case 'view':
+    case 'action': {
+      const connector = connectorOf(item.capability);
+      const named = { name: told?.name ?? item.capability, connector, source: told?.source ?? connector };
+      return item.kind === 'view'
+        ? { kind: 'view', ...base, capability: item.capability, ...named, path: `/tools/${item.capability}` }
+        : { kind: 'action', ...base, capability: item.capability, ...named };
+    }
+    case 'figure':
+      return {
+        kind: 'figure',
+        ...base,
+        connector: item.connector,
+        area: item.area,
+        name: told?.name ?? `${item.connector}/${item.area}`,
+        source: told?.source ?? item.connector,
+      };
+    case 'link':
+      return { kind: 'link', ...base, address: item.address, name: item.name };
+    case 'page': {
+      const page = (document.pages ?? []).find(p => p.key === item.page);
+      const slug = page?.slug ?? item.page;
+      return {
+        kind: 'page',
+        ...base,
+        page: item.page,
+        slug,
+        name: page?.title ?? told?.name ?? item.page,
+        path: context.pagePath ? context.pagePath(slug) : `/entrances/${context.entrance}/${slug}`,
+      };
+    }
+    case 'assistant': {
+      const connector = connectorOf(item.id);
+      return {
+        kind: 'assistant',
+        ...base,
+        view: place.view,
+        section: place.section,
+        id: item.id,
+        name: told?.name ?? item.id,
+        connector,
+        source: told?.source ?? connector,
+      };
+    }
+    case 'tool': {
+      const facts = offer?.kind === 'tool' ? offer : undefined;
+      const at = item.id.indexOf(':');
+      const connector = facts?.connector ?? (at > 0 ? item.id.slice(0, at) : item.id);
+      return {
+        kind: 'tool',
+        ...base,
+        view: place.view,
+        section: place.section,
+        id: item.id,
+        connector,
+        tool: facts?.tool ?? (at > 0 ? item.id.slice(at + 1) : item.id),
+        name: told?.name ?? item.id,
+        model: facts?.model ?? false,
+        kept: facts?.kept ?? false,
+        source: told?.source ?? connector,
+      };
+    }
+  }
+}

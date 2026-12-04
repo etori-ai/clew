@@ -783,6 +783,7 @@ describe('a reader', () => {
           item: {
             kind: 'view',
             key: 'kort-telefonbok',
+            ref: 'view:phonebook.search',
             order: 0,
             capability: 'phonebook.search',
             name: 'Telefonbok',
@@ -796,6 +797,7 @@ describe('a reader', () => {
           item: {
             kind: 'view',
             key: 'kort-sjuk',
+            ref: 'view:qlik.sickleaveByUnit',
             order: 1,
             capability: 'qlik.sickleaveByUnit',
             name: 'Sjukfrånvaro per enhet',
@@ -809,6 +811,7 @@ describe('a reader', () => {
           item: {
             kind: 'action',
             key: 'kort-tillbud',
+            ref: 'action:incidents.report',
             order: 2,
             capability: 'incidents.report',
             name: 'Rapportera tillbud',
@@ -821,6 +824,7 @@ describe('a reader', () => {
           item: {
             kind: 'page',
             key: 'kort-media',
+            ref: 'page:media',
             order: 3,
             page: 'media',
             slug: 'hantera-fragor-fran-media',
@@ -854,6 +858,7 @@ describe('a reader', () => {
       {
         kind: 'page',
         key: 'till-media',
+        ref: 'page:media',
         order: 0,
         page: 'media',
         slug: 'hantera-fragor-fran-media',
@@ -863,6 +868,7 @@ describe('a reader', () => {
       {
         kind: 'page',
         key: 'till-evenemang',
+        ref: 'page:evenemang',
         order: 1,
         page: 'evenemang',
         slug: 'kommunicera-evenemang',

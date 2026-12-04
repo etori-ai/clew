@@ -167,6 +167,10 @@ import type {
   EntrancePageReading,
   EntranceReading,
   EntranceTools,
+  FavouriteInputType,
+  FavouritesAnswer,
+  FavouriteSourcesAnswer,
+  FavouriteStarred,
 } from '@clew/contracts/entrances';
 import type {
   ToolPage,
@@ -468,6 +472,16 @@ export const api = {
     /** One guidance page of the entrance, resolved for the reader (D165 item 8). */
     page: (slug: string, page: string) =>
       call<EntrancePageReading>(`/api/entrances/${encodeURIComponent(slug)}/pages/${encodeURIComponent(page)}`),
+  },
+  /**
+   * The person's stars ("Mina verktyg"): the starred things resolved for them now, in the order starred, and one star
+   * added or taken away, answered with their stars in that entrance after the change.
+   */
+  favourites: {
+    list: () => call<FavouritesAnswer>('/api/favourites'),
+    /** The starred assistants and tools resolved by asking their sources: what the first answer left pending. */
+    sources: () => call<FavouriteSourcesAnswer>('/api/favourites/sources'),
+    star: (input: FavouriteInputType) => put<FavouriteStarred>('/api/favourites', input),
   },
   /**
    * Tools of connected systems (D166), as the person: the declaration a tool's page is drawn from, a run started by a

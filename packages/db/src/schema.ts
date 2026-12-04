@@ -939,6 +939,8 @@ export const changeSignals: ReadonlyArray<{ table: string; trigger: string; fn: 
   { table: 'attention_delivery', trigger: 'delivery_content_changed', fn: 'clew_content_changed' },
   { table: 'followup_policy', trigger: 'followup_content_changed', fn: 'clew_content_changed' },
   { table: 'model_choice', trigger: 'model_choice_content_changed', fn: 'clew_content_changed' },
+  // A person's stars (D165): what "Mina verktyg" on their Start and the stars on an entrance's cards draw.
+  { table: 'entrance_star', trigger: 'entrance_star_content_changed', fn: 'clew_content_changed' },
   {
     table: 'competence_holding',
     trigger: 'competence_holding_content_changed',
@@ -1360,6 +1362,32 @@ export const entrances = pgTable(
       'entrance_revisions',
       sql`${t.draftRevision} >= 1 AND (${t.publishedRevision} IS NULL OR ${t.publishedRevision} BETWEEN 1 AND ${t.draftRevision})`,
     ),
+  ],
+);
+// A person's stars on things of entrances, "Mina verktyg" on their Start: the entrance and the thing's reference in it
+// (`entranceItemRef`), nothing of the thing, which is resolved for the person whenever their stars are read, so a star
+// gives no access. A row goes with its person and with its entrance. `id` rises with every star, so it is also the order
+// the person starred in. A thing is starred once per person and entrance, compared by the SHA-256 of its reference in
+// hex (`ref_hash`, written by the store's adapter), since a link's reference holds an address of up to two thousand
+// characters, more than an index entry may hold.
+export const entranceStars = pgTable(
+  'entrance_star',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    personId: text('person_id')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
+    entranceId: text('entrance_id')
+      .notNull()
+      .references(() => entrances.id, { onDelete: 'cascade' }),
+    ref: text('ref').notNull(),
+    refHash: text('ref_hash').notNull(),
+    starredAt: timestamp('starred_at', { withTimezone: true }).notNull(),
+  },
+  t => [
+    uniqueIndex('entrance_star_thing').on(t.personId, t.entranceId, t.refHash),
+    index('entrance_star_person').on(t.personId, t.id),
+    index('entrance_star_entrance').on(t.entranceId),
   ],
 );
 // Talks (D96): Clew's first owned domain. A round is the period in which everyone on a unit is due a talk with the

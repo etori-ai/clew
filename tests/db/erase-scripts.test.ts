@@ -22,7 +22,9 @@ import { enqueuedWorkflows, forgetTestWorkflows, testDurable } from './durable';
  * that fails is answered, by each of them and by person-erase, with the database's own message and that nothing was
  * written, never with the statement the ORM wraps it in. Each test that runs scripts gives them a minute, since every
  * script loads the server's composition and a busy machine takes seconds for each. Run with `bun run test:db` inside
- * the devcontainer.
+ * the devcontainer. The runbook's sixth erasure of step 4, `entrances-erase.ts` (a leaver's stars on things of audience
+ * entrances, D170), is not run here yet: its use case is held by `tests/unit/entrance-favourites.test.ts` and its
+ * stores by `tests/entrance-store-contract.ts`.
  */
 if (!process.env.DATABASE_URL)
   throw new Error('DATABASE_URL is not set. Run `bun run test:db` inside the devcontainer.');

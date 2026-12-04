@@ -212,6 +212,7 @@ export const SUMMARY_TEXT = '## Sammanfattning\n\n- Storgatan stängs på lörda
 export const MAILING_ON_ENTRANCE: EntranceReadTool = {
   kind: 'tool',
   key: 'utskick',
+  ref: 'tool:communication:mailing',
   view: 'chef',
   section: 'verktyg',
   // Last in the section, after the report of a near miss.

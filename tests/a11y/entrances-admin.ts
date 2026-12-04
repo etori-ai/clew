@@ -1,7 +1,9 @@
 import type { Route } from '@playwright/test';
 import type { ConnectorAudience } from '@clew/contracts';
 import {
+  ENTRANCE_SLUGS_RESERVED,
   entranceItemRef,
+  type EntranceCreateInputType,
   type EntranceAdminList,
   type EntranceAdminRow,
   type EntranceAdminView,
@@ -35,6 +37,9 @@ const UNKNOWN = 'Okänd adress.';
 const DENIED = 'Du saknar behörighet för åtgärden.';
 const PUBLISH_KEPT = 'Den här ingången publiceras av en administratör.';
 const NOT_OFFERED = 'Du kan bara lägga till sådant som du själv får använda.';
+/** The server's refusals of a new entrance's address and editors (`modules/entrances/usecases.ts`). */
+export const RESERVED_ADDRESS = 'Den adressen används av Clew. Välj en annan adress för ingången.';
+export const EDITORS_NAMED = 'Välj vilka som får ändra ingången bland roller, enheter och grupper.';
 
 /** What the connected systems declare that the editor may use: a hundred is realistic, these are enough to read. */
 export const offers = (): EntranceOffer[] => [
@@ -247,6 +252,8 @@ export class EntrancesAdminMock {
   offers: EntranceOffer[] = offers();
   /** Every write, in order, with its body. */
   writes: Array<{ method: string; path: string; body?: unknown }> = [];
+  /** Every entrance made, as the body that made it. */
+  created: EntranceCreateInputType[] = [];
   /** The next change of the draft finds it saved by another editor since: the 409. */
   savedElsewhere = false;
   /** How long a change of the draft takes to answer, in ms. */
@@ -314,6 +321,7 @@ export class EntrancesAdminMock {
       ...this.fields(r),
       name: r.draft.name,
       ...(r.draft.line ? { line: r.draft.line } : {}),
+      audience: r.draft.audience,
       views: r.draft.views.map(v => v.name),
       counts: this.counts(r.draft),
     };
@@ -361,22 +369,30 @@ export class EntrancesAdminMock {
         return json(this.list(holds));
       }
       if (!holds) return refuse(403, DENIED);
-      const { slug, name, document } = body() as { slug: string; name: string; document?: EntranceDocument };
+      const { slug, name, document, audience, editors } = body() as EntranceCreateInputType;
+      if (ENTRANCE_SLUGS_RESERVED.includes(slug)) return refuse(400, RESERVED_ADDRESS);
       if (!name.trim()) return refuse(400, 'Ge ingången ett namn.');
+      if (editors?.mode === 'all') return refuse(400, EDITORS_NAMED);
       if (this.records.some(r => r.slug === slug)) return refuse(400, 'Adressen används redan av en annan ingång.');
-      // A document taken in is held to every rule of a draft, under the name given.
+      // A document taken in is held to every rule of a draft, under the name given and with the readers chosen.
       const problem = document ? pagesProblem(document) : undefined;
       if (problem) return refuse(400, problem);
+      this.created.push(body() as EntranceCreateInputType);
       const made: Record_ = {
         id: `e-${slug}`,
         slug,
         draft: document
-          ? { ...trimmed(document), name: name.trim() }
-          : { name: name.trim(), audience: { mode: 'all' }, views: [] },
+          ? { ...trimmed(document), name: name.trim(), ...(audience ? { audience } : {}) }
+          : // Without a file, one view named as the entrance and opened first for everyone, as the server makes it.
+            {
+              name: name.trim(),
+              audience: audience ?? { mode: 'all' },
+              views: [{ key: 'view-first', name: name.trim(), opensFirstFor: { mode: 'all' }, sections: [] }],
+            },
         revision: 1,
         published: null,
         publishedRevision: null,
-        editors: { mode: 'selected', roles: [], units: [], groups: [] },
+        editors: editors ?? { mode: 'selected' },
         publishKept: false,
         updatedAt: NOW,
         publishedAt: null,

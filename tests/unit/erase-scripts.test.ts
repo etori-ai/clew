@@ -59,6 +59,11 @@ const SCRIPTS: Array<{ script: string; unconfirmed: string }> = [
     unconfirmed:
       'Erasing person "p1" from introduction and leaving removes every plan about them and the cards of its items and of the items they own, and cannot be undone. Run again with --confirm to erase.',
   },
+  {
+    script: 'entrances-erase.ts',
+    unconfirmed:
+      'Erasing person "p1" from the entrances removes every star they hold on things of entrances, and cannot be undone. Run again with --confirm to erase.',
+  },
 ];
 for (const { script, unconfirmed } of SCRIPTS)
   describe(`scripts/${script} refuses, asking the database nothing,`, () => {
@@ -76,6 +81,7 @@ const CONFIRMED: Array<[string, string[]]> = [
   ['competence-erase.ts', ['--person', 'p1', '--confirm']],
   ['dialogue-erase.ts', ['--person', 'p1', '--confirm']],
   ['boarding-erase.ts', ['--person', 'p1', '--confirm']],
+  ['entrances-erase.ts', ['--person', 'p1', '--confirm']],
   ['person-erase.ts', ['--person', 'p1', '--confirm']],
 ];
 describe('each erasure, when its database cannot be reached, says why in one line and that nothing was written:', () => {
