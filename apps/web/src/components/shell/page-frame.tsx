@@ -908,7 +908,9 @@ function FrameBody({
       </VStack>
     </LayoutContent>
   ) : (
-    <LayoutContent padding={gutter} isScrollable={pin} {...(label ? { label } : {})}>
+    // The label names the column only where the column scrolls by itself: Astryx gives the box a role only then, and a
+    // name on a box with no role is an error (axe: aria-prohibited-attr). A page that scrolls as one needs no name here.
+    <LayoutContent padding={gutter} isScrollable={pin} {...(label && pin ? { label } : {})}>
       {closed}
     </LayoutContent>
   );

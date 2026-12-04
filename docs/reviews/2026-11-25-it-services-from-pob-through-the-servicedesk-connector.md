@@ -72,7 +72,7 @@ department might retire its present service portal was the meeting's assessment,
   report, the equipment registered to a person. Its source is behind a port in `desk.mjs` that speaks POB's envelope
   already, and whose comment says a real desk is a second implementation of the same functions. The boarding layers use
   `servicedesk.order` and `servicedesk.equipment`.
-- [`connectors/pob`](../../connectors/pob/README.md): POB as an errand source and a request source, on a made-up POB,
+- `connectors/pob` (removed 2026-12-03, when it was folded into [servicedesk](../../connectors/servicedesk/README.md)): POB as an errand source and a request source, on a made-up POB,
   with a draft API adapter that has met no POB. Its identity check, its relation rule, its access log and its
   configuration are built and tested. It takes a ready `Authorization` value (`POB_AUTHORIZATION`) as well as a user
   name and password, so an API key in that header needs no change. It has never been registered outside a developer's
@@ -672,6 +672,34 @@ Read the same way, and then through the connector from the development stack.
   a designation are shown on a person's list. The description is a text about where the item stands that often
   names a person, and is not read.
 
+**A comment on a case (2026-12-04)**
+
+Tried on Clew's own test case 1150073 in the test environment, at Oliver Borgström's request. One comment was written.
+
+- **There is no comment call.** POB's description (`/doc`) has no endpoint for a comment or a message on a case. Text
+  is added by changing the case: `POST /case` with `{ Type: 'Case', Data: { Id }, Memo: { <type>: { Memo, Extension } } }`.
+  It answered 200 with an empty body.
+- **The text is added, not replaced.** Sent without `Style`, the comment became a new entry at the top of the memo, and
+  the description under it was kept. POB stores the memo as HTML, one block per entry, newest first, even when the
+  text was sent as `.txt`. What `Style` (0, 1 or 2) and `HandleSeparators` change is still not known.
+- **The memo types in use are `Problem` and `Solution`.** All 40 newest cases had `Problem`, 39 had `Solution`. The
+  person's own description is in `Problem`, so a comment from the person belongs there too.
+- **POB does not say who wrote an entry or when.** The entry has no author or time, and the case's history got no
+  row for it. Everything is written by the API's own user. A comment from Clew must therefore say in its own text who
+  wrote it and when.
+- **Nothing to find it again by.** An entry has no reference field. To avoid writing the same comment twice after a
+  timeout, Clew would have to read the memo back and look for its own text, or put a short mark in the text.
+- **Not tried yet:** whether the desk's handlers are told about a new entry, and whether a case that is closed takes a
+  comment.
+
+**Built 2026-12-04**, behind `POB_COMMENTS=on`. The comment goes into the `Problem` memo. Its first line says who
+wrote it and when, and its last line is a mark made from Clew's operation id. The connector reads the memo before it
+writes and does not write a mark that is already there. On the request's page the entries Clew wrote are the comments
+and every other entry is the description. A closed case takes no comment (decided after the review of the same day). Sent from Clew the same day on test case 1150073, signed in: POB has
+the entry with the name, the time and the mark, and the case's page shows it as "Din senaste kommentar". How it
+works is in the
+[connector README](../../connectors/servicedesk/README.md#a-comment-to-pob).
+
 ## Phase 1 · POB becomes an adapter of servicedesk
 
 No new surface: the same reads and actions, from either source.
@@ -683,6 +711,14 @@ No new surface: the same reads and actions, from either source.
 - The API adapter checks its configured fields against POB's description at start, as `pob.mjs` does.
 - **Done when** the unit suite runs `servicedesk` on the fixture and on the adapter against recorded POB answers, the
   connector check passes, the development stack lists requests and errands, and D151 lands.
+
+**Built 2026-12-03, after phases 2 and 3.** `connectors/pob` is removed and its rule, identity check, access log,
+listener and case configuration are in `servicedesk` (`cases.mjs`, `http.mjs`, `POB_CASE_TYPES` and the settings
+beside it); the fixture has a handler's view and a fault report, and POB answers requests and errands through the same
+port. Not as planned: the identity check is on for POB and is not turned on in the development stack, whose fixture
+knows the person by Clew's assertion; the fault report is not sent to POB; the case adapter's tests run against
+answers written for them, not recorded ones, since no case has been read from a POB; and `pob.unitCosts`, built after
+this plan was written, was not carried over ([D148](../decisions/D148-a-unit-carries-the-identifiers-other-systems-know-it-by.md)).
 
 ## Phase 2 · What a person and a unit pay for
 

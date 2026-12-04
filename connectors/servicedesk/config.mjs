@@ -1,6 +1,7 @@
 // Reads and checks the connector's configuration. Every error names its variable, so a wrong setting is found when the
 // connector starts and not when a person opens a page. README.md has the full table.
 import { readFileSync } from 'node:fs';
+import { STATUS_KINDS } from './cases.mjs';
 import { DEFAULT_AUDIENCE } from './manifest.mjs';
 import { fieldMap } from './pob.mjs';
 
@@ -24,7 +25,7 @@ const plainHttpAllowed = (url, insecureHosts) => {
 };
 
 /**
- * `{ source, identity?, audience, accountClaim, pob? }`. The check of the person's own token (`identity`) is required
+ * `{ source, identity?, audience, accountClaim, pob?, cases?, caseCheck? }`. The check of the person's own token (`identity`) is required
  * with a source that takes one credential (D151 item 3) and may be turned on for the fixture, so the development stack
  * can run the path a real desk uses.
  */
@@ -32,6 +33,11 @@ export function readConfig(env = process.env) {
   const source = env.SERVICEDESK_SOURCE || 'fixture';
   if (!SOURCES.includes(source))
     throw new Error(`Unknown SERVICEDESK_SOURCE "${source}". Known: ${SOURCES.join(', ')}.`);
+  // The made-up desk is the default source, so an address or a credential of POB's without the source named would
+  // start it where an operator meant POB, and people would read made-up records as theirs.
+  if (source === 'fixture')
+    for (const name of ['POB_URL', 'POB_AUTHORIZATION', 'POB_API_KEY', 'POB_API_KEY_FILE'])
+      if (env[name]) throw new Error(`${name} is set, but the source is the fixture: set SERVICEDESK_SOURCE=pob.`);
   const insecureHosts = hosts(env.SERVICEDESK_INSECURE_HTTP_HOSTS);
 
   const audience = env.SERVICEDESK_AUDIENCE || DEFAULT_AUDIENCE;
@@ -61,13 +67,23 @@ export function readConfig(env = process.env) {
     identity,
     audience,
     accountClaim,
-    ...(source === 'pob'
-      ? {
-          pob: readPob(env, insecureHosts),
-          unitAccounts: readUnitAccounts(env),
-          unitOrganisations: readUnitOrganisations(env),
-        }
-      : {}),
+    ...(source === 'pob' ? readPobSource(env, insecureHosts) : {}),
+  };
+}
+
+/** Everything the POB source is configured with. How a fault is written as a case is the adapter's (`pob.fault`). */
+function readPobSource(env, insecureHosts) {
+  const pob = readPob(env, insecureHosts);
+  const { cases, caseCheck, faultCase, places } = readCases(env);
+  // What a reported fault becomes reads as the installation's own word for the type, where it has one.
+  if (cases?.fault && pob.typeLabels[cases.fault.caseType])
+    cases.fault.typeLabel = pob.typeLabels[cases.fault.caseType];
+  return {
+    pob: { ...pob, ...(faultCase ? { fault: faultCase } : {}) },
+    ...(cases ? { cases, caseCheck } : {}),
+    ...(places ? { places } : {}),
+    unitAccounts: readUnitAccounts(env),
+    unitOrganisations: readUnitOrganisations(env),
   };
 }
 
@@ -99,8 +115,149 @@ function readUnitAccounts(env) {
   return table;
 }
 
-const ORDER_MODES = ['off', 'dry', 'send'];
+const jsonOf = (env, name) => {
+  if (!env[name]) return undefined;
+  try {
+    return JSON.parse(env[name]);
+  } catch {
+    throw new Error(`${name} must be valid JSON.`);
+  }
+};
+/** What only says something about how cases are read: set without `POB_CASE_TYPES`, each is a mistake. */
+const CASE_SETTINGS = [
+  'POB_STATUS_KINDS',
+  'POB_PROBLEM_MEMO',
+  'POB_CASE_LINK',
+  'POB_STATUS_LABELS',
+  'POB_TYPE_LABELS',
+  'POB_CASE_LIMIT',
+  'POB_FAULT_TYPE',
+  'POB_COMMENTS',
+];
+/** What only says how a reported fault is written as a case: set without `POB_FAULT_TYPE`, each is a mistake. */
+const FAULT_SETTINGS = [
+  'POB_FAULT_CATEGORY',
+  'POB_FAULT_GROUP',
+  'POB_FAULT_FIELDS',
+  'POB_FAULT_REFERENCE_FIELD',
+  'POB_FAULT_PLACE_FIELD',
+  'POB_FAULT_COMPUTER_FIELD',
+  'POB_PLACES',
+];
 const CASE_FIELD = /^[A-Za-z0-9_.]{1,80}$/;
+/** A name of POB's as an installation writes it: a type, a category or a group, which may have spaces in it. */
+const POB_NAME = /^[^\p{Cc}]{1,200}$/u;
+/**
+ * A fault report sent to POB as a case (D151 item 8): on when the installation says which type of case a reported
+ * fault is (`POB_FAULT_TYPE`), since which type, category, group and priority it gets are the desk's to say and there
+ * is nothing to default to. The type is one of the types Clew reads, so the person finds what they reported among
+ * their requests. Answers `{ fault, faultCase, places? }`: what the rule files a fault as, the
+ * adapter's part of it, and whether its place is searched among POB's places.
+ */
+function readFault(env, caseTypes) {
+  const caseType = env.POB_FAULT_TYPE;
+  if (!caseType) {
+    for (const name of FAULT_SETTINGS) if (env[name]) throw new Error(`${name} is set without POB_FAULT_TYPE.`);
+    return {};
+  }
+  if (!caseTypes.includes(caseType))
+    throw new Error('POB_FAULT_TYPE must be one of POB_CASE_TYPES: a person reads what they reported there.');
+  const named = name => {
+    const value = env[name] || undefined;
+    if (value !== undefined && !POB_NAME.test(value))
+      throw new Error(`${name} must be a name of at most 200 characters.`);
+    return value;
+  };
+  const category = named('POB_FAULT_CATEGORY');
+  const groupId = named('POB_FAULT_GROUP');
+  const fields = jsonOf(env, 'POB_FAULT_FIELDS') ?? {};
+  if (
+    !fields ||
+    typeof fields !== 'object' ||
+    Array.isArray(fields) ||
+    !Object.entries(fields).every(([key, value]) => CASE_FIELD.test(key) && typeof value === 'string' && value)
+  )
+    throw new Error('POB_FAULT_FIELDS must be a JSON object of case fields, each with a text value.');
+  const fieldOf = name => {
+    const field = env[name] || undefined;
+    if (field !== undefined && !CASE_FIELD.test(field)) throw new Error(`${name} must be a field name.`);
+    return field;
+  };
+  const referenceField = fieldOf('POB_FAULT_REFERENCE_FIELD');
+  // The case's own fields for the place and the computer, which are written only where the installation names them.
+  const placeField = fieldOf('POB_FAULT_PLACE_FIELD');
+  const computerField = fieldOf('POB_FAULT_COMPUTER_FIELD');
+  // Whether the place is searched among POB's places (D163). Every place is then found by anyone who may report a fault.
+  const places = env.POB_PLACES || 'off';
+  if (!['on', 'off'].includes(places)) throw new Error('POB_PLACES must be on or off.');
+  // A place is written by its id in POB, which is known only from the list of places.
+  if (placeField && places !== 'on') throw new Error('POB_FAULT_PLACE_FIELD needs POB_PLACES=on.');
+  return {
+    ...(places === 'on' ? { places: true } : {}),
+    fault: { caseType, ...(category ? { category } : {}), ...(groupId ? { groupId } : {}) },
+    faultCase: {
+      fields,
+      ...(referenceField ? { referenceField } : {}),
+      ...(placeField ? { placeField } : {}),
+      ...(computerField ? { computerField } : {}),
+    },
+  };
+}
+/**
+ * The errands a person handles and what a person reported, read from POB's cases (cases.mjs): on when the installation
+ * says which case types Clew may read (`POB_CASE_TYPES`), since a POB holds other kinds of cases too and there is
+ * nothing to default to. What each status means is the installation's own as well (`POB_STATUS_KINDS`), and required
+ * with it. Answers `{ cases, caseCheck }` (and `faultCase`, the adapter's part of a fault report that is switched on),
+ * or nothing when cases are not read.
+ */
+function readCases(env) {
+  // The former connector's switch said nothing about what a fault becomes at the desk, which is what turns it on now.
+  if ((env.POB_WRITES || '').trim())
+    throw new Error('POB_WRITES is not read: a fault report is switched on with POB_FAULT_TYPE.');
+  if (!env.POB_CASE_TYPES) {
+    for (const name of [...CASE_SETTINGS, ...FAULT_SETTINGS])
+      if (env[name]) throw new Error(`${name} is set without POB_CASE_TYPES.`);
+    return {};
+  }
+  const caseTypes = jsonOf(env, 'POB_CASE_TYPES');
+  if (!Array.isArray(caseTypes) || !caseTypes.length || !caseTypes.every(t => typeof t === 'string' && t))
+    throw new Error('POB_CASE_TYPES must be a JSON array of case types, at least one.');
+  const statusKinds = jsonOf(env, 'POB_STATUS_KINDS');
+  if (!statusKinds)
+    throw new Error('POB_STATUS_KINDS is required with POB_CASE_TYPES: what each status of a case means.');
+  if (typeof statusKinds !== 'object' || Array.isArray(statusKinds))
+    throw new Error('POB_STATUS_KINDS must be a JSON object.');
+  for (const [status, kind] of Object.entries(statusKinds))
+    if (!STATUS_KINDS.includes(kind))
+      throw new Error(
+        `POB_STATUS_KINDS: "${status}" has the unknown kind "${kind}". Known: ${STATUS_KINDS.join(', ')}.`,
+      );
+  const problemMemo = env.POB_PROBLEM_MEMO || 'Problem';
+  if (!/^[A-Za-z0-9_.]{1,80}$/.test(problemMemo)) throw new Error('POB_PROBLEM_MEMO must be a memo type.');
+  const caseLink = env.POB_CASE_LINK || undefined;
+  if (caseLink && !/\{(id|number)\}/.test(caseLink)) throw new Error('POB_CASE_LINK must have {id} or {number} in it.');
+  const caseCheck = env.POB_START_CHECK || 'warn';
+  if (!['strict', 'warn', 'off'].includes(caseCheck)) throw new Error('POB_START_CHECK must be strict, warn or off.');
+  const { fault, faultCase, places } = readFault(env, caseTypes);
+  // A person's comment on a case they reported is written into the memo that holds their own text (D137).
+  const comments = env.POB_COMMENTS || 'off';
+  if (!['on', 'off'].includes(comments)) throw new Error('POB_COMMENTS must be on or off.');
+  return {
+    cases: {
+      statusKinds,
+      caseTypes,
+      problemMemo,
+      ...(caseLink ? { caseLink } : {}),
+      ...(fault ? { fault } : {}),
+      ...(comments === 'on' ? { comments: true } : {}),
+    },
+    caseCheck,
+    ...(faultCase ? { faultCase } : {}),
+    ...(places ? { places } : {}),
+  };
+}
+
+const ORDER_MODES = ['off', 'dry', 'send'];
 /**
  * Whether a manager may order the desk to end services or move them to another cost centre (D151 item 7), and how the
  * order is written as a case in POB. `POB_ORDERS` is `off` (the default: nothing is offered), `dry` (the whole way is
@@ -223,6 +380,32 @@ function readPob(env, insecureHosts) {
   if (!Number.isInteger(inFlight) || inFlight < 1 || inFlight > 16)
     throw new Error('POB_IN_FLIGHT must be a whole number from 1 to 16.');
 
+  // How cases are read (cases.mjs): the most one question may answer with, what a person reads for a status value,
+  // and the zone POB writes a time without a zone in.
+  const caseLimit = Number(env.POB_CASE_LIMIT ?? 500);
+  if (!Number.isInteger(caseLimit) || caseLimit < 1 || caseLimit > 5000)
+    throw new Error('POB_CASE_LIMIT must be a whole number from 1 to 5000.');
+  const labels = name => {
+    const table = jsonOf(env, name) ?? {};
+    if (
+      !table ||
+      typeof table !== 'object' ||
+      Array.isArray(table) ||
+      !Object.values(table).every(v => typeof v === 'string')
+    )
+      throw new Error(`${name} must be a JSON object of strings.`);
+    return table;
+  };
+  const statusLabels = labels('POB_STATUS_LABELS');
+  // What a person reads for a case type, where the installation has a word of its own for POB's name of it.
+  const typeLabels = labels('POB_TYPE_LABELS');
+  const timeZone = env.POB_TIMEZONE || 'Europe/Stockholm';
+  try {
+    new Intl.DateTimeFormat('en', { timeZone });
+  } catch {
+    throw new Error('POB_TIMEZONE is not a time zone.');
+  }
+
   return {
     url,
     authorization,
@@ -231,6 +414,10 @@ function readPob(env, insecureHosts) {
     ...(env.POB_ACCOUNT_DOMAIN ? { accountDomain: env.POB_ACCOUNT_DOMAIN } : {}),
     listLimit,
     unitListLimit,
+    caseLimit,
+    statusLabels,
+    typeLabels,
+    timeZone,
     timeoutMs,
     inFlight,
     trace: env.POB_TRACE === 'true',

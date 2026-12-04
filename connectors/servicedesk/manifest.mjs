@@ -1,8 +1,9 @@
-// The service-desk fixture's contract (D21, D38, D123): what the asking person ordered or reported and waits for, one
-// such request with its free text, a comment the person adds to one of their requests from its page (D137), an order
-// placed for a person from the desk's catalogue with what it will do, and the equipment the desk has registered to a
-// person. The system it stands for is a municipality's IT service desk; no
-// vendor is named (D52). connector.mjs holds the handlers, desk.mjs the source port and the one mapping to these rows.
+// The service desk connector's contract (D21, D38, D123, D151): what the asking person ordered or reported and waits
+// for, one such request with its free text, a comment the person adds to one of their requests from its page (D137), an
+// order placed for a person from the desk's catalogue with what it will do, the equipment the desk has registered to a
+// person, the errands a person handles as one of the desk's staff (D89), and a fault report the assistant prepares and
+// the person sends. The system it stands for is a municipality's IT service desk; no vendor is named here (D52).
+// connector.mjs holds the handlers, desk.mjs the source port and the one mapping to these rows.
 
 export const CONNECTOR = 'servicedesk';
 export const SOURCE = 'IT-servicedesken';
@@ -28,8 +29,15 @@ export const KEYS_MAX = 200;
 /** Who a read or an order about a person answers for (D117): the caller, and a manager's direct reports. Never a colleague. */
 export const ADMITS = ['self', 'managed'];
 
-/** `request:servicedesk:<the desk's number>` (D123). Clew treats it as opaque. */
-export const requestRefPattern = '^request:servicedesk:SD-[0-9]{4,12}$';
+/**
+ * `request:servicedesk:<the desk's number or id of the case>` (D123). Clew treats it as opaque. The fixture's numbers
+ * are `SD-` and digits; another desk's are its own, so the pattern is as wide as an id can be.
+ */
+export const requestRefPattern = '^request:servicedesk:[A-Za-z0-9-]{1,80}$';
+/** `errand:servicedesk:<the same>` (D89): the same case as the person who handles it meets it. */
+export const errandRefPattern = '^errand:servicedesk:[A-Za-z0-9-]{1,80}$';
+/** The shared state of an errand (D89): what lets lists from several case systems be ordered together. */
+export const ERRAND_STATES = ['new', 'active', 'waiting-on-me', 'waiting-on-others', 'closed'];
 /** Where a request stands, seen from the person who waits (D123): whose move it is. */
 export const STATES = ['waiting-on-me', 'new', 'active', 'closed'];
 
@@ -71,7 +79,7 @@ const requests = {
   kind: 'read',
   title: 'Mina beställningar i IT-servicedesken',
   description:
-    'Det personen har beställt eller felanmält i IT-servicedesken: nummer, typ, status och när det beräknas klart. Aldrig rubrik, beskrivning eller namn.',
+    'Det personen har beställt eller felanmält i IT-servicedesken: nummer, typ, status och när det beräknas klart. Även det som är stängt, sist. Aldrig rubrik, beskrivning eller namn.',
   model: true,
   scope: {},
   input: empty,
@@ -109,12 +117,12 @@ const request = {
       ...requestRow,
       group: text(120),
       title: text(200),
-      description: text(4000),
+      // Its history, the person's comments in it (desk.mjs, `HISTORY_MAX`).
+      description: text(12000),
       latest: text(1000),
-      // The person's own latest comment (D137), under a key every panel can name ("Text").
-      text: text(COMMENT_MAX),
     },
-    [...requiredRow, 'group', 'title'],
+    // The group is the desk's to name: a desk that names none for a case shows none.
+    [...requiredRow, 'title'],
   ),
   view: {
     kind: 'detail',
@@ -124,10 +132,98 @@ const request = {
       { key: 'expectedAt', label: 'Beräknas klar', format: 'date' },
       { key: 'since', label: 'Registrerad', format: 'date' },
       { key: 'group', label: 'Handläggs av' },
-      { key: 'title', label: 'Rubrik' },
-      { key: 'description', label: 'Beskrivning' },
-      { key: 'latest', label: 'Senast från servicedesken' },
-      { key: 'text', label: 'Din senaste kommentar' },
+      // The case's own words are read in the page's column, the facts beside them.
+      { key: 'title', label: 'Rubrik', format: 'long-text' },
+      { key: 'description', label: 'Beskrivning och kommentarer', format: 'long-text' },
+      { key: 'latest', label: 'Senast från servicedesken', format: 'long-text' },
+      { key: 'link', label: 'Öppna i IT-servicedesken', format: 'link' },
+    ],
+  },
+};
+
+// ---- The errands a person handles (D35, D89): the desk's own staff. ----
+
+const errandRow = {
+  ref: { type: 'string', pattern: errandRefPattern, maxLength: 200 },
+  label: string,
+  state: { type: 'string', enum: ERRAND_STATES },
+  status: string,
+  waitingOn: string,
+  since: string,
+  area: string,
+  link: string,
+};
+const requiredErrandRow = ['ref', 'label', 'state', 'status', 'since', 'area'];
+// Only the person the errand waits on is given a tone; every other value stays neutral.
+const waitingOnField = { key: 'waitingOn', label: 'Väntar på', format: 'status', tones: { Dig: 'warn' } };
+
+// The errands a person handles: assigned to them, or waiting unassigned in a group they belong to. The name is the
+// errand profile's: Clew lists every connector's `<id>.errands` together as `clew.errands`, and that list is the one a
+// person sees. The profile's `view` is taken, since Clew's list says it to every system, but what a person reported
+// to the desk is a request (`servicedesk.requests`), so `reported` answers no rows here.
+const errands = {
+  name: 'servicedesk.errands',
+  kind: 'read',
+  title: 'Ärenden i IT-servicedesken',
+  description:
+    'Öppna ärenden i IT-servicedesken som personen handlägger: tilldelade personen eller väntande i personens grupp. Ärendenummer, typ, status och grupp; aldrig rubrik, beskrivning eller parter.',
+  model: true,
+  scope: {},
+  input: {
+    type: 'object',
+    properties: { view: { type: 'string', enum: ['assigned', 'reported'] } },
+    additionalProperties: false,
+  },
+  output: {
+    type: 'object',
+    properties: {
+      rows: { type: 'array', items: { type: 'object', properties: errandRow, required: requiredErrandRow } },
+    },
+    required: ['rows'],
+  },
+  view: {
+    kind: 'list',
+    title: 'label',
+    ref: 'ref',
+    open: { capability: 'servicedesk.errand', title: 'Ärende', params: { ref: 'ref' } },
+    modelReads: 'summary',
+    noun: { one: 'ärende', other: 'ärenden' },
+    empty: 'Du har inga öppna ärenden här.',
+    fields: [
+      { key: 'label', label: 'Ärende' },
+      { key: 'status', label: 'Status' },
+      waitingOnField,
+      { key: 'area', label: 'Område' },
+      { key: 'since', label: 'Senast ändrat', format: 'date' },
+    ],
+  },
+};
+
+// One errand the person handles, with the reporter's own text, read live. Never a tool: the text may name anyone.
+const errand = {
+  name: 'servicedesk.errand',
+  kind: 'read',
+  title: 'Ärende',
+  description:
+    'Ett ärende som personen handlägger, med rubrik och beskrivning, läst direkt från IT-servicedesken för personen som öppnar det.',
+  model: false,
+  scope: {},
+  input: object({ ref: { type: 'string', pattern: errandRefPattern, maxLength: 200 } }),
+  output: {
+    type: 'object',
+    properties: { ...errandRow, title: string, description: string },
+    required: requiredErrandRow,
+  },
+  view: {
+    kind: 'detail',
+    title: 'label',
+    fields: [
+      { key: 'status', label: 'Status' },
+      waitingOnField,
+      { key: 'area', label: 'Område' },
+      { key: 'since', label: 'Senast ändrat', format: 'date' },
+      { key: 'title', label: 'Rubrik', format: 'long-text' },
+      { key: 'description', label: 'Beskrivning', format: 'long-text' },
       { key: 'link', label: 'Öppna i IT-servicedesken', format: 'link' },
     ],
   },
@@ -255,6 +351,129 @@ const commentEffect = {
   scope: {},
   input: commentInput,
   output: effectOutput,
+};
+
+// ---- Reporting a fault. The assistant prepares, the person sends. ----
+
+// As little as possible is asked: what is wrong. The computer's name and the place are there for who wants to say them,
+// and the desk's own staff give the case its category.
+const faultProperties = {
+  about: {
+    type: 'string',
+    enum: ['own-computer', 'other-computer', 'not-computer'],
+    description:
+      'Om felet gäller personens egen dator ("min dator", "datorn"), en annan dator (en kollegas, en lånedator) eller inte en dator (program, inloggning, skrivare, telefon, nätverk). Ange det varje gång du anropar verktyget.',
+  },
+  problem: {
+    type: 'string',
+    maxLength: 4000,
+    description:
+      'Vad som inte fungerar, med personens egna ord, och det personen har sagt om vilken sak det gäller, vems den är, rum eller våning. Utelämna om personen bara har sagt vilken sak det gäller, var den finns eller att den ska felanmälas: det säger inte vad som är fel, så fråga.',
+  },
+  computer: {
+    type: 'string',
+    maxLength: 80,
+    description:
+      'Datornamnet, som står på en etikett på datorn. Bara när felet gäller en dator. Utelämna om personen inte har sagt det, och gissa aldrig. IT-servicedesken fyller i personens egen dator, eller säger vilka personen har att välja mellan. Gäller det en annan dator, eller fyllde servicedesken inte i något: fråga en gång efter datornamnet. Personen får hoppa över det.',
+  },
+  place: {
+    type: 'string',
+    maxLength: 200,
+    description:
+      'Platsen, om personen själv har sagt den: namnet på huset, skolan eller arbetsplatsen, eller gatuadressen, och inget mer. Aldrig enheten eller avdelningen personen är anställd på. Fråga aldrig efter platsen.',
+  },
+};
+const faultInput = {
+  type: 'object',
+  properties: {
+    problem: { type: 'string', minLength: 1, maxLength: 4000 },
+    computer: { type: 'string', minLength: 1, maxLength: 80 },
+    place: { type: 'string', minLength: 1, maxLength: 200 },
+  },
+  required: ['problem'],
+  additionalProperties: false,
+};
+
+// A propose the model may call: it writes nothing and answers a work item whose one button sends the report. Clew
+// starts that item, and shows what the assistant was told as a draft of the answers the person can change. `about` is
+// the assistant's alone and is nothing the form asks: it decides whether the person's own computer is suggested.
+const reportFault = {
+  name: 'servicedesk.reportFault',
+  kind: 'propose',
+  title: 'Felanmäl IT',
+  description:
+    'Förbereder en felanmälan till IT som utkast. Gäller felet en annan dator än personens egen: fråga efter datornamnet. Aldrig för fel i lokaler (lampa, lås, värme): säg att det anmäls på annat håll.',
+  model: true,
+  scope: {},
+  input: { type: 'object', properties: faultProperties, additionalProperties: false },
+  output: {
+    type: 'object',
+    properties: {
+      topic: string,
+      area: string,
+      title: string,
+      summary: string,
+      reason: string,
+      items: { type: 'array', items: { type: 'object' } },
+      actions: { type: 'array', items: { type: 'object' } },
+    },
+    required: ['topic', 'area', 'title', 'summary', 'reason', 'items', 'actions'],
+  },
+};
+
+// The write. Never a tool: it runs only when the person has decided. A desk may have no way to tell a repeated create
+// from a new one, so Clew never repeats it by itself (`manual`).
+const createCase = {
+  name: 'servicedesk.createCase',
+  kind: 'execute',
+  title: 'Skicka felanmälan',
+  description: 'Skapar ett ärende i IT-servicedesken med personen som anmälare.',
+  model: false,
+  scope: {},
+  execution: { strategy: 'manual' },
+  effect: 'servicedesk.createEffect',
+  asks: [
+    { kind: 'long-text', property: 'problem', label: 'Vad är fel?', required: true },
+    { kind: 'text', property: 'computer', label: 'Datornamn, om det gäller en dator', required: false },
+    { kind: 'text', property: 'place', label: 'Plats', required: false, search: 'servicedesk.places' },
+  ],
+  input: faultInput,
+  output: executeResult,
+};
+
+// What the write will do, for exactly the input it would get, without writing anything: "Det här händer".
+const createEffect = {
+  name: 'servicedesk.createEffect',
+  kind: 'read',
+  title: 'Vad felanmälan gör',
+  description: 'Vad som skapas i IT-servicedesken när felanmälan skickas.',
+  model: false,
+  scope: {},
+  input: faultInput,
+  output: effectOutput,
+};
+
+// The desk's places that match what the person has written, for the place of a fault report (D163). Never a tool: Clew
+// asks it while the person writes, and once for a place the assistant has passed on.
+const places = {
+  name: 'servicedesk.places',
+  kind: 'read',
+  title: 'Sök plats',
+  description: 'Platser i IT-servicedesken vars namn, beskrivning eller adress stämmer med det som skrivs.',
+  model: false,
+  scope: {},
+  input: object({ query: { type: 'string', minLength: 1, maxLength: 200 } }),
+  output: object(
+    {
+      options: {
+        type: 'array',
+        maxItems: 25,
+        items: object({ value: { type: 'string', maxLength: 200 }, label: { type: 'string', maxLength: 120 } }),
+      },
+      more: { const: true },
+    },
+    ['options'],
+  ),
 };
 
 const lookup = {
@@ -387,7 +606,23 @@ export const manifest = {
       schedules: [{ label: 'Beställningar och felanmälningar som inte är klara', when: 'Varje vardag 06:00' }],
     },
   ],
-  capabilities: [requests, request, comment, commentEffect, order, orderEffect, lookup, person, equipment],
+  capabilities: [
+    requests,
+    request,
+    comment,
+    commentEffect,
+    order,
+    orderEffect,
+    lookup,
+    person,
+    equipment,
+    errands,
+    errand,
+    reportFault,
+    createCase,
+    createEffect,
+    places,
+  ],
 };
 
 const services = { one: 'tjänst', other: 'tjänster' };
@@ -456,8 +691,10 @@ const mine = {
   title: 'Mina IT-tjänster',
   menu: { label: 'Mina IT-tjänster', icon: 'document' },
   description:
-    'Datorer, mobiler, abonnemang och licenser som IT-servicedesken har registrerade på dig, med servicedeskens pris för var och en.',
-  model: false,
+    'Datorer, mobiler, abonnemang och licenser som IT-servicedesken har registrerade på dig, med servicedeskens pris för var och en. En dators namn står som beteckning (designation).',
+  // The assistant may read it: the person's own services, asked for by nobody's key, so it can say what the person
+  // has and name the right computer in a fault report instead of asking for what the desk already knows.
+  model: true,
   scope: {},
   input: empty,
   output: object({ title: text(200), note: text(400), metrics, rows: equipment.output.properties.rows }, [
@@ -928,7 +1165,14 @@ export function manifestFor({ supports, audience, prices = false } = {}) {
   const declared = [
     ...manifest.capabilities.filter(c => !supports || supports.includes(c.name)),
     ...invoicedOnly.filter(c => supports?.includes(c.name)),
-  ].map(c => (prices && invoiced[c.name] ? { ...c, ...invoiced[c.name] } : c));
+  ]
+    .map(c => (prices && invoiced[c.name] ? { ...c, ...invoiced[c.name] } : c))
+    // A desk whose places are not searched asks for the place as a line of text.
+    .map(c =>
+      c.asks && supports && !supports.includes('servicedesk.places')
+        ? { ...c, asks: c.asks.map(({ search, ...ask }) => ask) }
+        : c,
+    );
   const requestsToo = declared.some(c => c.name === 'servicedesk.requests');
   return {
     ...manifest,

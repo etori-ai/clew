@@ -7,6 +7,7 @@ import type {
   Provisioner,
   ProvisionStore,
 } from '../apps/server/src/modules/people/ports';
+import { entityNameHolds, entitySearchTerms, foldSourceKey, isAskablePerson } from '@clew/contracts';
 import { directoryUsecases } from '../apps/server/src/modules/people/usecases';
 
 /**
@@ -153,6 +154,253 @@ export function scimStoreContract(name: string, make: () => Promise<ScimStoreHar
         await verify(true, true);
         await tx.updateUser(employee, { enabled: false, updatedAt: T });
         await verify(false, false);
+      });
+    });
+    test("a manager's reports are counted, searched and cut into pages as the contracts' rules say (D161)", async () => {
+      const { store, prefix: p } = await make();
+      const org = p + '-org',
+        [boss, above] = [p + '-boss', p + '-above'],
+        [school, depot, office] = [p + '-school', p + '-depot', p + '-office'];
+      const id = (name: string) => p + '-' + name;
+      const at = (...units: string[]) => ({ employments: units.map(unitId => ({ unitId, managerId: boss })) });
+      // An id and a user name at the longest a key may be, and one past it. They are counted as the schema counts them,
+      // in characters: each of these is two code units long.
+      const wide = (length: number) => '𝒳'.repeat(length);
+      const [id80, id81] = [(id('bo') + '-').padEnd(80, 'x'), (id('long') + '-').padEnd(81, 'x')];
+      const photo = { type: 'photo' as const, value: 'https://portraits.example.test/staff/adam.jpg' };
+      const scope = { organisationId: org, managerId: boss, above: [above] };
+      await store.transaction(async tx => {
+        await tx.writeUnits(org, [{ id: school, label: 'School' }]);
+        // The reader, and the manager above them, who is employed under them too and is no report of theirs. (Nobody is
+        // their own manager: the store refuses such an employment.)
+        await tx.insertUser(userRow(boss, org));
+        await tx.insertUser(userRow(above, org, at(school)));
+        // The school's people, in the order a page draws them. Åsa's name is stored decomposed, and Zeb is employed
+        // twice on the school and once on the depot.
+        await tx.insertUser(userRow(id('adam'), org, { name: 'Adam', photos: [photo], ...at(school) }));
+        await tx.insertUser(userRow(id80, org, { name: 'Bo', ...at(school) }));
+        await tx.insertUser(
+          userRow(id('cia'), org, { name: 'Cia %_', userName: p + wide(256 - p.length), ...at(school) }),
+        );
+        await tx.insertUser(userRow(id('kim-a'), org, { name: 'Kim', ...at(school) }));
+        await tx.insertUser(userRow(id('kim-b'), org, { name: 'Kim', ...at(school) }));
+        await tx.insertUser(userRow(id('zeb'), org, { name: 'Zeb', ...at(school, depot, school) }));
+        await tx.insertUser(userRow(id('asa'), org, { name: 'Åsa Berg', ...at(school) }));
+        await tx.insertUser(userRow(id('arla'), org, { name: 'Ärla', ...at(school) }));
+        await tx.insertUser(userRow(id('osten'), org, { name: 'Östen', ...at(school) }));
+        // Nobody a list holds: deactivated, without a user name, with a user name or an id too long to be a key, of
+        // another organisation, and employed under somebody else.
+        await tx.insertUser(userRow(id('off'), org, { name: 'Kim', enabled: false, ...at(school) }));
+        await tx.insertUser(userRow(id('nameless'), org, { name: 'Kim', userName: null, ...at(office) }));
+        await tx.insertUser(
+          userRow(id('wide'), org, { name: 'Kim', userName: p + wide(257 - p.length), ...at(school) }),
+        );
+        await tx.insertUser(userRow(id81, org, { name: 'Kim', ...at(school) }));
+        await tx.insertUser(userRow(id('other'), p + '-elsewhere', { name: 'Kim', ...at(school) }));
+        await tx.insertUser(
+          userRow(id('theirs'), org, { name: 'Kim', employments: [{ unitId: school, managerId: above }] }),
+        );
+        await tx.replaceUnits(id('kim-a'), { belongs: [], leads: [school] });
+      });
+      const listed = ['adam', id80, 'cia', 'kim-a', 'kim-b', 'zeb', 'asa', 'arla', 'osten'].map(name =>
+        name === id80 ? id80 : id(name),
+      );
+      const everybody = [...listed, id('off'), id('nameless'), id('wide'), id81];
+      await store.transaction(async tx => {
+        // Whom the store lists is whom the contracts' rule lists: one rule, asked here of every row the store holds.
+        for (const personId of everybody) {
+          const person = (await tx.readUser(org, personId))!;
+          expect([personId, isAskablePerson(person)]).toEqual([personId, listed.includes(personId)]);
+        }
+        const counts = async (terms: readonly string[], fingerprint = false) =>
+          new Map((await tx.reportCounts(scope, terms, fingerprint)).map(c => [c.unitId, c]));
+        const numbers = async (terms: readonly string[]) =>
+          Object.fromEntries([...(await counts(terms))].map(([unit, c]) => [String(unit), [c.count, c.total]]));
+        // Each person once however many units and employments hold them; a unit of nobody listed counts none.
+        expect(await numbers([])).toEqual({ null: [9, 9], [school]: [9, 9], [depot]: [1, 1], [office]: [0, 0] });
+        expect([...(await counts([])).values()].map(c => c.membership)).toEqual(['', '', '', '']);
+        // A search leaves those whose name holds every word, as the contracts fold a name: without regard to case or
+        // to how an accent is composed, and with nothing in the words read as a pattern.
+        for (const [words, school_, all] of [
+          ['kim', 2, 2],
+          ['ÅSA  berg', 1, 1],
+          ['Åsa', 1, 1],
+          ['berg åsa', 1, 1],
+          ['%_', 1, 1],
+          ['%', 1, 1],
+          ['_', 1, 1],
+          ['a', 4, 4],
+          ['zeb', 1, 1],
+          ['nobody', 0, 0],
+        ] as const) {
+          const terms = entitySearchTerms(words);
+          const found = await numbers(terms);
+          expect([words, found[school], found.null]).toEqual([words, [9, school_], [9, all]]);
+          // The same people by the rule itself, over the names as they are stored.
+          const held = [];
+          for (const personId of listed)
+            if (entityNameHolds((await tx.readUser(org, personId))!.name, terms)) held.push(personId);
+          expect([words, held.length]).toEqual([words, all]);
+        }
+        expect((await numbers(entitySearchTerms('zeb')))[depot]).toEqual([1, 1]);
+        // Everybody a source is asked about, each once, by the units' order and then the page's.
+        const members = async (units: string[]) => (await tx.reportLensMembers(scope, units)).map(m => ({ ...m }));
+        expect((await members([school])).map(m => m.key)).toEqual(listed);
+        expect((await members([depot, school])).map(m => m.key)).toEqual([
+          id('zeb'),
+          ...listed.filter(k => k !== id('zeb')),
+        ]);
+        expect((await members([school]))[0]).toEqual({ key: id('adam'), sourceKey: 'u:' + id('adam') });
+        expect(await members([])).toEqual([]);
+        expect(await members([office, p + '-nowhere'])).toEqual([]);
+        // A page: Swedish order (å, ä and ö after z), the id where two share a name, a window of each unit asked for.
+        const rows = async (
+          terms: readonly string[],
+          windows: Array<{ unit: string; offset: number }>,
+          size: number,
+          ranks: ReadonlyMap<string, number> = new Map(),
+        ) => (await tx.reportPageRows(scope, terms, windows, size, ranks)).map(r => ({ ...r }));
+        const ids = async (...args: Parameters<typeof rows>) => (await rows(...args)).map(r => r.id);
+        expect(await ids([], [{ unit: school, offset: 0 }], 100)).toEqual(listed);
+        expect(await ids([], [{ unit: school, offset: 0 }], 3)).toEqual(listed.slice(0, 3));
+        expect(await ids([], [{ unit: school, offset: 3 }], 3)).toEqual(listed.slice(3, 6));
+        expect(await ids([], [{ unit: school, offset: 6 }], 20)).toEqual(listed.slice(6));
+        expect(await ids([], [{ unit: school, offset: 9 }], 20)).toEqual([]);
+        expect(await ids([], [], 20)).toEqual([]);
+        expect(await ids([], [{ unit: office, offset: 0 }], 20)).toEqual([]);
+        const both = await rows(
+          [],
+          [
+            { unit: school, offset: 1 },
+            { unit: depot, offset: 0 },
+          ],
+          2,
+        );
+        expect(both.filter(r => r.unit === school).map(r => r.id)).toEqual(listed.slice(1, 3));
+        expect(both.filter(r => r.unit === depot).map(r => r.id)).toEqual([id('zeb')]);
+        expect(both).toHaveLength(3);
+        // A row is what a page draws of a person, and nothing of the portrait but that there is one.
+        expect((await rows([], [{ unit: school, offset: 0 }], 2))[0]).toEqual({
+          unit: school,
+          id: id('adam'),
+          name: 'Adam',
+          userName: 'u:' + id('adam'),
+          hasPhoto: true,
+        });
+        expect((await rows([], [{ unit: school, offset: 1 }], 1))[0]).toMatchObject({ id: id80, hasPhoto: false });
+        // A search cuts the page from those it leaves, and a lens's priorities order it before the names do.
+        expect(await ids(entitySearchTerms('KIM'), [{ unit: school, offset: 0 }], 20)).toEqual([
+          id('kim-a'),
+          id('kim-b'),
+        ]);
+        expect(await ids(entitySearchTerms('kim'), [{ unit: school, offset: 1 }], 20)).toEqual([id('kim-b')]);
+        expect(await ids(entitySearchTerms('åsa'), [{ unit: school, offset: 0 }], 20)).toEqual([id('asa')]);
+        const ranks = new Map([
+          [id('osten'), 0],
+          [id('zeb'), 1],
+          [id('kim-b'), 1],
+          [id('off'), 0],
+        ]);
+        expect(await ids([], [{ unit: school, offset: 0 }], 4, ranks)).toEqual(
+          ['osten', 'kim-b', 'zeb', 'adam'].map(id),
+        );
+        expect(await ids(entitySearchTerms('k'), [{ unit: school, offset: 0 }], 4, ranks)).toEqual(
+          ['kim-b', 'kim-a'].map(id),
+        );
+        // The fingerprint of who is listed: the same for the same people whatever is searched for, another when
+        // somebody joins, leaves or changes the name a source knows them by, and then only where they stand.
+        const prints = async (terms: readonly string[] = []) => {
+          const read = await counts(terms, true);
+          return [read.get(null)!.membership, read.get(school)!.membership, read.get(depot)!.membership];
+        };
+        const before = await prints();
+        expect(before.every(print => print.length > 0)).toBe(true);
+        expect(await prints(entitySearchTerms('kim'))).toEqual(before);
+        expect(await prints()).toEqual(before);
+        await tx.updateUser(id('off'), { enabled: true, updatedAt: T });
+        const joined = await prints();
+        expect([joined[0] === before[0], joined[1] === before[1], joined[2] === before[2]]).toEqual([
+          false,
+          false,
+          true,
+        ]);
+        await tx.updateUser(id('off'), { enabled: false, updatedAt: T });
+        expect(await prints()).toEqual(before);
+        await tx.updateUser(id('zeb'), { userName: 'u:' + id('zeb') + '-renamed', updatedAt: T });
+        const renamed = await prints();
+        expect(renamed.map((print, i) => print === before[i])).toEqual([false, false, false]);
+        await tx.updateUser(id('zeb'), { userName: 'u:' + id('zeb'), updatedAt: T });
+        // The manager above is left out only while the scope names them.
+        expect((await tx.reportCounts({ ...scope, above: [] }, [], false)).find(c => c.unitId === null)!.count).toBe(
+          10,
+        );
+        // And another organisation's reader has that organisation's people alone.
+        expect(
+          (await tx.reportCounts({ ...scope, organisationId: p + '-elsewhere' }, [], false)).map(c => [
+            c.unitId,
+            c.count,
+          ]),
+        ).toEqual(expect.arrayContaining([[null, 1]]));
+      });
+    });
+    test("a read of a manager's reports is bounded to the people named, by id or by a source's name, or to those who lead a unit (D161)", async () => {
+      const { store, prefix: p } = await make();
+      const org = p + '-org',
+        boss = p + '-boss',
+        unit = p + '-unit';
+      const id = (name: string) => p + '-' + name;
+      const under = { employments: [{ unitId: unit, managerId: boss }] };
+      // A user name as a directory may spell it: in capitals, and with an accent that is not composed.
+      const spelled = 'U:' + p + '-ÅSA';
+      await store.transaction(async tx => {
+        await tx.writeUnits(org, [{ id: unit, label: 'Unit' }]);
+        await tx.insertUser(userRow(boss, org));
+        await tx.insertUser(userRow(id('adam'), org, under));
+        await tx.insertUser(userRow(id('asa'), org, { userName: spelled, ...under }));
+        await tx.insertUser(userRow(id('lead'), org, under));
+        await tx.insertUser(userRow(id('nameless'), org, { userName: null, ...under }));
+        await tx.insertUser(userRow(id('off'), org, { enabled: false, ...under }));
+        await tx.insertUser(userRow(id('other'), p + '-elsewhere', under));
+        await tx.insertUser(userRow(id('free'), org));
+        await tx.replaceUnits(id('lead'), { belongs: [unit], leads: [unit] });
+      });
+      await store.transaction(async tx => {
+        const reports = async (filter?: Parameters<typeof tx.reportsTo>[2]) =>
+          (await tx.reportsTo(org, boss, filter)).map(r => r.id);
+        const all = ['adam', 'asa', 'lead', 'nameless', 'off'].map(id);
+        expect(await reports()).toEqual(all);
+        expect(await reports({})).toEqual(all);
+        // By id: those of the reader's reports and nobody else, a deactivated one among them for the use case to decide.
+        expect(await reports({ ids: [id('off'), id('adam'), id('other'), id('free'), boss, p + '-nobody'] })).toEqual(
+          ['adam', 'off'].map(id),
+        );
+        // No id asked for is nobody, never everybody.
+        expect(await reports({ ids: [] })).toEqual([]);
+        expect(await reports({ names: [] })).toEqual([]);
+        expect(await reports({ ids: [], names: [] })).toEqual([]);
+        // By a source's name, folded as Clew compares one: the name as it is stored answers to its folded form alone.
+        expect(await reports({ names: [foldSourceKey('person', spelled)] })).toEqual([id('asa')]);
+        expect(await reports({ names: [foldSourceKey('person', 'u:' + p + '-ÅSA')] })).toEqual([id('asa')]);
+        expect(await reports({ names: [spelled] })).toEqual([]);
+        expect(await reports({ names: [foldSourceKey('person', 'u:' + id('other')), 'u:' + p + '-nobody'] })).toEqual(
+          [],
+        );
+        // Either names a person: the two are joined, and a person named twice is read once.
+        expect(
+          await reports({
+            ids: [id('nameless'), id('asa')],
+            names: [foldSourceKey('person', spelled), 'u:' + id('adam')],
+          }),
+        ).toEqual(['adam', 'asa', 'nameless'].map(id));
+        // Those who lead a unit themselves, which narrows a read by id or name further.
+        expect(await reports({ leadersOnly: true })).toEqual([id('lead')]);
+        expect(await reports({ leadersOnly: true, ids: [id('adam'), id('lead')] })).toEqual([id('lead')]);
+        expect(await reports({ leadersOnly: true, ids: [id('adam')] })).toEqual([]);
+        expect(await reports({ leadersOnly: false, ids: [id('adam')] })).toEqual([id('adam')]);
+        // A bounded read answers each person as the whole read does.
+        const [whole] = (await tx.reportsTo(org, boss)).filter(r => r.id === id('lead'));
+        expect(await tx.reportsTo(org, boss, { ids: [id('lead')] })).toEqual([whole!]);
+        expect(whole).toMatchObject({ unitIds: [unit], leads: [unit] });
       });
     });
     test('a person on several units is read on each by the employment there: its title, and whom it names as manager', async () => {

@@ -365,7 +365,7 @@ function world() {
     expect(store.dump()).toEqual([]);
     expect(store.audit).toEqual([]);
     expect(ledger.audit()).toEqual([]);
-    expect(await request(hillevi)).not.toHaveProperty('text');
+    expect(((await request(hillevi)) as { description?: string }).description ?? '').not.toContain('Din kommentar');
   };
   return { registry, store, ledger, access, decisions, actions, request, reads, nothingWritten };
 }
@@ -483,7 +483,7 @@ describe('an action about a record, listed and run from its page (D137)', () => 
     expect(execution.payload).toEqual(approved);
     expect(execution.presentation).toMatchObject({ threadId, actionId: STARTED_ACTION });
     expect(w.ledger.enqueued().map(s => s.id)).toEqual(['execution:execution-1']);
-    expect(await w.request(hillevi)).not.toHaveProperty('text');
+    expect(((await w.request(hillevi)) as { description?: string }).description ?? '').not.toContain('Din kommentar');
     // Dispatched as the ledger dispatches it: the desk keeps the comment once, and the request's read shows it.
     const receipt = {
       headline: 'Kommentaren är tillagd i IT-servicedesken.',
@@ -502,7 +502,10 @@ describe('an action about a record, listed and run from its page (D137)', () => 
       });
     expect(await send()).toEqual(receipt);
     expect(await send()).toEqual(receipt);
-    expect(await w.request(hillevi)).toMatchObject({ text: 'Felkoden är E07.' });
+    // The comment stands last in the request's history, under when it was written.
+    expect(((await w.request(hillevi)) as { description?: string }).description).toMatch(
+      /\n\n---\n\nDin kommentar, \d{1,2} \p{L}+ \d{4} kl\. \d{2}:\d{2}:\n\nFelkoden är E07\.$/u,
+    );
     expect(
       await w.registry.run(audiencedActorOf(hillevi), 'servicedesk.lookup', { operationId: execution.id }),
     ).toEqual({ found: true, result: receipt });

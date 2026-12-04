@@ -12,7 +12,8 @@ or without a model.
    `$defs.View` in the published schema). Four kinds: `table` and `list` over an array of records (`rows`, default
    `"rows"`), `detail` over one record, `text` over one Markdown string. A field is `{ key, label, format }` with a
    Swedish label and a format from a fixed list (`text`, `phone`, `email`, `link`, `date`, `instant`, `number`,
-   `status` with a tone per value). There is no layout, no styling, no component tree and no markup in the contract;
+   `status` with a tone per value, and `long-text` since
+   [D164](D164-free-text-in-a-record-is-read-in-the-pages-column.md)). There is no layout, no styling, no component tree and no markup in the contract;
    `additionalProperties: false` keeps it so. The field is optional, so the protocol stays version 1.
 2. **Input is the capability's own.** A `table` or `list` may bind a search field (`input.query`) and one choice
    (`input.filter`) to properties of the capability's input schema. Clew draws the controls, a change reads the

@@ -47,7 +47,16 @@ export function relationUsecases(deps: RelationDeps) {
     if (!keys.length || !admits.length) return [];
     const reader = await deps.reader(actor);
     if (!reader || reader.id !== actor.id) return [];
-    const reach = await deps.directory.reach(reader);
+    const names = keys.filter(isSourceKey);
+    const reach = await deps.directory.reach(
+      reader,
+      entity === 'person'
+        ? {
+            names: names.map(key => foldSourceKey('person', key)),
+            ...(options.ids && { ids: keys.filter(key => isKey('person', key)) }),
+          }
+        : { leadersOnly: true },
+    );
     if (entity === 'unit') {
       const related = keys.flatMap((asked): Related[] => {
         const relation = isKey('unit', asked) ? unitRelation(reach, asked) : undefined;

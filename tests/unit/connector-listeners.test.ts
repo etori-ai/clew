@@ -22,7 +22,6 @@ const OWN_SERVER: Record<string, string> = {
   communication: 'a fixture of the development stack (D61) on synthetic data, with a 64 kB limit of its own',
   timesheet: 'a fixture of the development stack (D61) on synthetic data, with a 64 kB limit of its own',
   payroll: 'a fixture of the development stack (D61) on synthetic data, with a 64 kB limit of its own',
-  servicedesk: 'a fixture of the development stack (D61) on synthetic data, with a 64 kB limit of its own',
   reference: "the durability suite's synthetic fixture, started by `bun run test:durability` alone, with a 16 kB limit",
 };
 const FOLDERS = readdirSync(root, { withFileTypes: true })

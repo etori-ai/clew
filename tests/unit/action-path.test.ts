@@ -761,6 +761,81 @@ describe('free times for a meeting ask, from the person own calendar (D112)', ()
       'Ogiltigt datum.',
     );
   });
+  test('a text ask is searched at its source as the person, only where the ask says so (D163)', async () => {
+    const { connectors } = fixtureConnectors({ only: ['servicedesk', 'hr'], clock: () => T0 });
+    const registry = new Registry();
+    for (const connector of connectors) registry.register(connector);
+    const asked: unknown[] = [];
+    let answer: unknown = { options: [{ value: 'Stadshuset', label: 'Stadshuset · Storgatan 1' }], more: true };
+    const none = async () => {
+      throw new Error('No calendar is read for a search.');
+    };
+    const asks = askUsecases({
+      registry,
+      calendar: { free: none, day: none },
+      run: async (_p, name, input) => {
+        asked.push([name, input]);
+        return answer;
+      },
+    });
+    expect(await asks.search(persona(), 'servicedesk.createCase', 'place', ' stads ')).toEqual({
+      options: [{ value: 'Stadshuset', label: 'Stadshuset · Storgatan 1' }],
+      more: true,
+    });
+    expect(asked).toEqual([['servicedesk.places', { query: 'stads' }]]);
+    // Another ask, an ask without a search, a read and nothing written: the source is not asked.
+    asked.length = 0;
+    for (const [capability, property] of [
+      ['servicedesk.createCase', 'computer'],
+      ['servicedesk.createCase', 'problem'],
+      ['servicedesk.createCase', 'nowhere'],
+      ['servicedesk.places', 'query'],
+      ['hr.bookTalk', 'place'],
+      ['servicedesk.unknown', 'place'],
+    ])
+      await expect(asks.search(persona(), capability!, property!, 'stads')).rejects.toThrow('Okänd förmåga.');
+    expect(await asks.search(persona(), 'servicedesk.createCase', 'place', '   ')).toEqual({ options: [] });
+    expect(asked).toEqual([]);
+    // An answer Clew cannot verify is no list of places.
+    answer = { options: [{ value: 'Stadshuset' }] };
+    await expect(asks.search(persona(), 'servicedesk.createCase', 'place', 'stads')).rejects.toThrow(
+      'svarade inte på sökningen.',
+    );
+  });
+  test('a search names a read of the same connector that is no tool and takes the query alone (D163)', () => {
+    const search = (name: string, change: (m: any) => void = () => {}) =>
+      problemsOf(m => {
+        cap(m, 'hr.bookTalk').asks[1].search = name;
+        change(m);
+      });
+    const places = (extra: Record<string, unknown> = {}) => ({
+      name: 'hr.places',
+      kind: 'read',
+      title: 'Sök plats',
+      description: 'Platser.',
+      model: false,
+      scope: {},
+      input: {
+        type: 'object',
+        properties: { query: { type: 'string' } },
+        required: ['query'],
+        additionalProperties: false,
+      },
+      output: { type: 'object' },
+      ...extra,
+    });
+    expect(search('hr.places', m => m.capabilities.push(places()))).toEqual([]);
+    const named = 'Capability hr.bookTalk: ask "place" search ';
+    expect(search('hr.places')).toContain(named + 'names hr.places, which is not a read of this connector (D163).');
+    expect(search('hr.bookTalk')).toContain(named + 'names hr.bookTalk, which is not a read of this connector (D163).');
+    expect(search('hr.places', m => m.capabilities.push(places({ model: true })))).toContain(
+      named + 'hr.places is offered to the model; a search read declares model: false (D163).',
+    );
+    const other = { type: 'object', properties: { query: { type: 'string' }, unit: { type: 'string' } } };
+    expect(search('hr.places', m => m.capabilities.push(places({ input: other })))).toContain(
+      named + 'hr.places takes something else than { query }, a string (D163).',
+    );
+  });
   test('the dialog asks for an action the person may call that asks a meeting there, and gets the times and the day', async () => {
     const { connectors } = fixtureConnectors({ only: ['hr'], clock: () => T0 });
     const registry = new Registry();
@@ -769,6 +844,9 @@ describe('free times for a meeting ask, from the person own calendar (D112)', ()
     const calls: unknown[] = [];
     const asks = askUsecases({
       registry,
+      run: async () => {
+        throw new Error('No search is made for a meeting.');
+      },
       calendar: {
         free: async (_p, input) => {
           calls.push(input);

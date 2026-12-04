@@ -142,6 +142,28 @@ test.describe('a page whose read fails says so where its content would stand', (
     await expect(page.getByRole('main').getByRole('table').first()).toBeVisible();
   });
 
+  test('Personal, when a search cannot be read: the card says so under the search field, which keeps the words and the focus', async ({
+    page,
+    api: _,
+  }) => {
+    await open(page, '/staff');
+    await expect(page.getByRole('main').getByRole('table').first()).toBeVisible();
+    // The search is the server's (D161): its read is posted, and fails on its own.
+    const heal = await failing(page, exactly('/api/entities/person/list'), 'POST');
+    const search = page.getByRole('searchbox', { name: 'Sök medarbetare' });
+    await search.fill('karin');
+    await expect(alertIn(page)).toBeVisible();
+    await expect(page.getByRole('main').getByRole('table')).toHaveCount(0);
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue('karin');
+    await expect(search).not.toHaveAttribute('aria-busy', 'true');
+    await expectNoAxeViolations(page);
+    await tryAgain(page, page.getByRole('main'), heal);
+    await expect(alertIn(page)).toHaveCount(0);
+    await expect(page.getByRole('main').locator('tbody tr')).toHaveText([/Karin Lindqvist/]);
+    await expect(search).toHaveValue('karin');
+  });
+
   test('a person’s page', async ({ page, api: _ }) => {
     const heal = await failing(page, exactly('/api/entities/person/johan'));
     await open(page, '/people/johan');

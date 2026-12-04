@@ -679,6 +679,15 @@ describe('the rules', () => {
       }),
       'hr',
     ],
+    'ask-search-is-a-read': [
+      broken(aboutManifest, m => {
+        m.capabilities[1].asks = [
+          { kind: 'text', property: 'nowhere', label: 'Var', required: false, search: 'hr.nowhere' },
+        ];
+        m.capabilities[1].input.properties.nowhere = { type: 'string' };
+      }),
+      'hr',
+    ],
     'effect-is-a-read': [
       broken(aboutManifest, m => {
         m.capabilities[1].effect = 'hr.employment';

@@ -54,7 +54,7 @@ function drained(res, signal) {
  */
 export function listener(
   handle,
-  { limit = BODY_LIMIT, log = name => console.error('pob connector: unexpected', name) } = {},
+  { limit = BODY_LIMIT, log = name => console.error('servicedesk connector: unexpected', name) } = {},
 ) {
   return async (req, res) => {
     const gone = new AbortController();

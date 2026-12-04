@@ -7,7 +7,7 @@ WORKDIR /connector
 # database's mode, so the command below makes the database file first, group-writable: a volume made by one user is
 # written by the next, in either order. Mount a volume there to keep the records past the container.
 RUN install -d -o node -g 0 -m 2770 /data
-COPY LICENSE manifest.mjs connector.mjs desk.mjs fixture.mjs state.mjs verification.mjs server.mjs config.mjs identity.mjs pob.mjs ./
+COPY LICENSE manifest.mjs connector.mjs desk.mjs cases.mjs fixture.mjs state.mjs verification.mjs http.mjs server.mjs config.mjs identity.mjs pob.mjs ./
 ENV PORT=4054 FIXTURE_DB=/data/servicedesk.sqlite
 EXPOSE 4054
 USER node:0

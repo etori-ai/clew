@@ -16,15 +16,8 @@ import type {
   SiteHeaderView,
   HandoverAssistant,
 } from '@clew/contracts';
-import type {
-  EntityAction,
-  EntityDetail,
-  EntityList,
-  EntityRef,
-  EntityRows,
-  EntitySource,
-  View,
-} from '@clew/contracts';
+import type { EntityAction, EntityDetail, EntityRef, EntityRows, EntitySource, View } from '@clew/contracts';
+import type { EntityRoster } from './entity-pages';
 import type { ActionPath, DayView, MeetingTimes } from '@clew/contracts';
 import type {
   Area,
@@ -2004,10 +1997,11 @@ const entityPerson = (key: string, userName: string, name: string, detail: strin
   id: key,
 });
 /**
- * `GET /api/entities/person`: the directory's order, which is the list's order on "Alla". "Just nu" as artboard A2:
- * Erik and Johan each have a card to act on, Karin one of Clew's proposals; each is the one card, so its link opens it.
+ * The people behind `GET /api/entities/person`, whole (`EntityRoster`): the directory's order, which is the list's
+ * order on "Alla"; the mock cuts the pages a request asks for (D161). "Just nu" as artboard A2: Erik and Johan each
+ * have a card to act on, Karin one of Clew's proposals; each is the one card, so its link opens it.
  */
-export const entityList = (): EntityList => ({
+export const entityList = (): EntityRoster => ({
   kind: 'person',
   attention: [
     { key: 'erik', act: 1, proposals: 0, threadId: 'omtanke' },
@@ -2034,8 +2028,8 @@ export const entityList = (): EntityList => ({
   actions: entityActions(),
 });
 /**
- * `GET /api/entities/person/rows?capability=`: each source's rows, one per person it knows, in its own order, each by
- * the person's user name, the key the source was asked with (D122).
+ * What each source knows of the people, behind `POST /api/entities/person/rows` and a lens of the list: one row per
+ * person it knows, in its own order, each by the person's user name, the key the source was asked with (D122).
  */
 export const entityRows = (): Record<string, EntityRows> => ({
   [TALK_LENS]: {
@@ -2071,7 +2065,7 @@ export const entityRows = (): Record<string, EntityRows> => ({
   },
 });
 /** `GET /api/entities/person/:key`: the opened person, Johan as artboard C draws him, the others with no cards. */
-export function entityDetail(list: EntityList, key: string): EntityDetail | undefined {
+export function entityDetail(list: Pick<EntityRoster, 'groups' | 'actions'>, key: string): EntityDetail | undefined {
   const group = list.groups.find(g => g.entities.some(e => e.key === key));
   const entity = group?.entities.find(e => e.key === key);
   if (!group || !entity) return undefined;

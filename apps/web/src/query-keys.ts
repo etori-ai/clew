@@ -69,11 +69,21 @@ export const keys = {
     unit: (id: string) => ['organisation', 'unit', id] as const,
     reporting: ['organisation', 'reporting'] as const,
   },
-  /** Entities (D97): the list per kind, one source's rows over it, one opened entity and one source's section on it. */
+  /**
+   * Entities (D97, D161): the list per kind and, under it, the list as a selection narrowed it; one source's rows for
+   * the entities a page draws; a lens as numbers; the entity a lens's row is about; one opened entity and one source's
+   * section on it. A selection's words are in its key, which is held in memory alone and never written anywhere.
+   */
   entities: {
     all: ['entities'] as const,
     list: (kind: string) => ['entities', kind, 'list'] as const,
-    rows: (kind: string, capability: string) => ['entities', kind, 'rows', capability] as const,
+    pages: (kind: string, select: unknown) => ['entities', kind, 'list', 'pages', select] as const,
+    rows: (kind: string, capability: string, entityKeys: readonly string[]) =>
+      ['entities', kind, 'rows', capability, entityKeys] as const,
+    summary: (kind: string, capability: string, group: string | null, people: number) =>
+      ['entities', kind, 'summary', capability, group, people] as const,
+    match: (kind: string, capability: string, fields: unknown) =>
+      ['entities', kind, 'match', capability, fields] as const,
     detail: (kind: string, key: string) => ['entities', kind, 'detail', key] as const,
     section: (kind: string, key: string, capability: string) =>
       ['entities', kind, 'detail', key, 'section', capability] as const,

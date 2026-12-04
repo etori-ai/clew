@@ -126,10 +126,10 @@ import type {
   CommitmentAddBody,
   CommitmentsInput,
   EntityDetail,
-  EntityList,
   EntityNames,
   EntityRows,
   EntitySection,
+  EntitySelect,
   ModelSummary,
   Subject,
   ProviderSummary,
@@ -161,6 +161,7 @@ import {
 import { errandsOutput, errandsSpec, smErrandOutput, smErrandSpec } from './errands';
 import { deskRequestOutput, deskRequestSpec, requestsOutput, requestsSpec } from './requests';
 import { BoardingMock, boardingOff, equipmentAnswer, orderReceipt } from './boarding';
+import { entityMatchFor, entityPages, entityRowsFor, entitySummaryFor, type EntityRoster } from './entity-pages';
 import { manifestReference } from '../../packages/connectors/src/reference';
 import { previewManifest } from '../../packages/connectors/src/preview';
 import { parseManifest } from '../../packages/connectors/src/remote';
@@ -426,6 +427,10 @@ export class MockApi {
   effectDelay = 0;
   freeTimes: Array<{ start: string; end: string }> | null = meetingSlots();
   timesReads: string[] = [];
+  /** What a text ask's search was asked (D163), and the answers it has; null for a source that does not answer. */
+  askSearches: Array<{ capability: string; property: string; query: string }> = [];
+  askAnswers: Array<{ value: string; label: string }> | null = [];
+  askMore = false;
   sessionDelay = 0;
   signedIn = true;
   /** The session's authorization version (`policyVersion`): a spec moves it as a change of the person's access does. */
@@ -516,10 +521,10 @@ export class MockApi {
   /** Personal for someone who manages no unit: the server refuses whatever the session's role says. */
   staffForbidden = false;
   /**
-   * Entities (D97): the list of people, each source's rows over them, and the opened person, as `data.ts` draws the
-   * canvas. A test may replace any of them.
+   * Entities (D97): the people, whole, each source's rows over them, and the opened person, as `data.ts` draws the
+   * canvas. A test may replace any of them; the mock cuts the pages a request asks for from them (D161).
    */
-  entityList: EntityList = entityList();
+  entityList: EntityRoster = entityList();
   entityRows: Record<string, EntityRows> = entityRows();
   /** The reader may ask about nobody (manages no unit): the list answers with no groups, as the server does. */
   entitiesEmpty = false;
@@ -529,6 +534,12 @@ export class MockApi {
   entityRowsDelay: Record<string, number> = {};
   /** Every entities read that reached the mock, as path and query, in order. */
   entityReads: string[] = [];
+  /** Every selection the list was asked with (`POST /api/entities/person/list`): its search, unit, pages and lens. */
+  entitySelects: EntitySelect[] = [];
+  /** Every read of one source about a page's people (`POST /api/entities/person/rows`), as it was asked. */
+  entityRowsAsked: Array<{ capability: string; keys: string[] }> = [];
+  /** While set, a selection of the list waits for it, so a spec sees the page while a search is on its way. */
+  entityListHold?: Promise<unknown>;
   /** Every names read (`POST /api/entities/names`), as the subjects it asked, in order. */
   entityNamesAsked: Subject[][] = [];
   /** While set, a names read waits for it, so a spec sees a list before its names arrive. */
@@ -1044,6 +1055,7 @@ export class MockApi {
     // answer for them. A key the reader may not ask about answers 404 as if it did not exist.
     if (path === '/entities/names' && post) return this.entityNames(route);
     if (path.startsWith('/entities/') && !post) return this.entities(route, path, url);
+    if (/^\/entities\/[^/]+\/(list|rows|summary|match)$/.test(path) && post) return this.entitiesAsked(route, path);
     if (path.startsWith('/entities/') && post) return this.entityStart(route, path);
     // Personal (D94): the manager's units and their people, or the server's refusal.
     if (path === '/staff')
@@ -1531,6 +1543,18 @@ export class MockApi {
         durationMinutes: 45,
         slots: this.freeTimes ?? [],
         ...(date && this.freeTimes ? { day: ownDay(date) } : {}),
+      });
+    }
+    // A text ask's search at its source (D163), as `POST /api/asks/search` answers it.
+    if (path === '/asks/search' && post) {
+      const asked = request.postDataJSON() as { capability: string; property: string; query: string };
+      this.askSearches.push(asked);
+      if (!this.askAnswers)
+        return route.fulfill({ status: 400, json: { error: 'Personalsystemet svarade inte på sökningen.' } });
+      const words = asked.query.toLowerCase();
+      return json({
+        options: this.askAnswers.filter(a => a.label.toLowerCase().includes(words)),
+        ...(this.askMore ? { more: true } : {}),
       });
     }
     if (path === '/attention') return json(attention);
@@ -3040,7 +3064,7 @@ export class MockApi {
       return route.fulfill({ status: 400, json: { error: 'Ogiltig förfrågan.' } });
     this.entityNamesAsked.push(subjects);
     await this.entityNamesHold;
-    const list: EntityList = this.entitiesEmpty || this.employee ? { ...this.entityList, groups: [] } : this.entityList;
+    const list = this.entityRoster();
     const names = [...new Map(subjects.map(s => [`${s.entity}:${s.key}`, s])).values()].flatMap(s => {
       const detail =
         s.entity === 'person'
@@ -3052,29 +3076,32 @@ export class MockApi {
     });
     return route.fulfill({ json: { names } satisfies EntityNames });
   }
+  /** The people the reader may ask about: nobody for someone who manages no unit, as the server answers. */
+  private entityRoster(): EntityRoster {
+    return this.entitiesEmpty || this.employee ? { ...this.entityList, groups: [] } : this.entityList;
+  }
+  /** How one source answers in the mock: silent with its status, its rows, or no rows when the fixture has none. */
+  private entityAnswer(capability: string): EntityRows {
+    const silent = this.entitySilent[capability];
+    if (silent) return { capability, status: silent, rows: [] };
+    return this.entityRows[capability] ?? { capability, status: 'ok', rows: [] };
+  }
+  /** A source that takes its time (`entityRowsDelay`), so a spec sees the page while it answers. */
+  private async entityWait(capability: string | undefined) {
+    const delay = capability === undefined ? undefined : this.entityRowsDelay[capability];
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+  }
   private async entities(route: Route, path: string, url: URL) {
     const json = (body: unknown) => route.fulfill({ json: body });
     const missing = () => route.fulfill({ status: 404, json: { error: 'Personen finns inte.', code: 'not_found' } });
     this.entityReads.push(path + url.search);
     const [, , kind, key, sub] = path.split('/');
     if (kind !== 'person') return route.fulfill({ status: 404, json: { error: 'Sidan finns inte.' } });
-    const list: EntityList = this.entitiesEmpty || this.employee ? { ...this.entityList, groups: [] } : this.entityList;
+    const list = this.entityRoster();
     const capability = url.searchParams.get('capability') ?? '';
     const silent = this.entitySilent[capability];
-    if (key === undefined) return json(list);
-    if (key === 'rows') {
-      const delay = this.entityRowsDelay[capability];
-      if (delay) await new Promise(resolve => setTimeout(resolve, delay));
-      // A source is asked with each person's user name and answers with it (D122).
-      const known = new Set(list.groups.flatMap(g => g.entities.map(e => e.sourceKey)));
-      const rows = this.entityRows[capability];
-      const answer: EntityRows = silent
-        ? { capability, status: silent, rows: [] }
-        : rows
-          ? { ...rows, rows: rows.rows.filter(r => known.has(String(r.key))) }
-          : { capability, status: 'ok', rows: [] };
-      return json(answer);
-    }
+    // The list without a selection: the first twenty of every unit.
+    if (key === undefined) return json(entityPages(list, {}, c => this.entityAnswer(c)));
     const detail = this.entityDetailOf?.(decodeURIComponent(key)) ?? entityDetail(list, decodeURIComponent(key));
     if (!detail) return missing();
     if (sub === undefined) return json(detail);
@@ -3084,6 +3111,40 @@ export class MockApi {
       ? { capability, status: silent }
       : { capability, status: 'ok', ...(row ? { row } : {}) };
     return json(section);
+  }
+  /**
+   * The posted reads of the people (D161), answered as the entities module does and by its own rules (`entity-pages.ts`):
+   * a page of each unit, searched and ordered over everybody; one source about the people a page draws; a lens as
+   * numbers; and the person a lens's row is about. A source that is no lens is the server's 404.
+   */
+  private async entitiesAsked(route: Route, path: string) {
+    const json = (body: unknown) => route.fulfill({ json: body });
+    const missing = () => route.fulfill({ status: 404, json: { error: 'Sidan finns inte.', code: 'not_found' } });
+    this.entityReads.push(path);
+    const [, , kind, what] = path.split('/');
+    if (kind !== 'person') return missing();
+    const body = (route.request().postDataJSON() ?? {}) as Record<string, unknown>;
+    const list = this.entityRoster();
+    const answerOf = (capability: string) => this.entityAnswer(capability);
+    if (what === 'list') {
+      const select = body as EntitySelect;
+      this.entitySelects.push(select);
+      await this.entityListHold;
+      await this.entityWait(select.lens);
+      return json(entityPages(list, select, answerOf));
+    }
+    const capability = String(body.capability ?? '');
+    await this.entityWait(capability);
+    if (what === 'rows') {
+      const keys = (body.keys ?? []) as string[];
+      this.entityRowsAsked.push({ capability, keys });
+      return json(entityRowsFor(list, keys, answerOf(capability)));
+    }
+    const answer =
+      what === 'summary'
+        ? entitySummaryFor(list, capability, body.group as string | undefined, answerOf(capability))
+        : entityMatchFor(list, capability, (body.fields ?? {}) as Record<string, string>, answerOf(capability));
+    return answer ? json(answer) : missing();
   }
   /**
    * Utvecklingssamtal (D96), answered as the server would: the reads through the capability route (refused for a person

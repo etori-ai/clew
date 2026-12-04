@@ -9,7 +9,8 @@ clew-web                         apps/web/Dockerfile                     .
 clew-connector-nextcloud-approval connectors/nextcloud-approval/Dockerfile connectors/nextcloud-approval
 clew-connector-moodle            connectors/moodle/Dockerfile            connectors/moodle
 clew-connector-supportmanagement connectors/supportmanagement/Dockerfile connectors/supportmanagement
-clew-connector-pob               connectors/pob/Dockerfile               connectors/pob
+# The IT service desk (D151): POB as its source, or its own fixture, which the development stack runs
+clew-connector-servicedesk       connectors/servicedesk/Dockerfile       connectors/servicedesk
 clew-connector-qlik              connectors/qlik/Dockerfile              connectors/qlik
 clew-connector-eneo              connectors/eneo/Dockerfile              connectors/eneo
 
@@ -25,6 +26,5 @@ clew-connector-incidents         connectors/incidents/Dockerfile         connect
 clew-connector-communication     connectors/communication/Dockerfile     connectors/communication
 clew-connector-timesheet         connectors/timesheet/Dockerfile         connectors/timesheet
 clew-connector-payroll           connectors/payroll/Dockerfile           connectors/payroll
-clew-connector-servicedesk       connectors/servicedesk/Dockerfile       connectors/servicedesk
 clew-connector-intranet          connectors/intranet/Dockerfile          connectors/intranet
 clew-connector-appraisals        connectors/appraisals/Dockerfile        connectors/appraisals

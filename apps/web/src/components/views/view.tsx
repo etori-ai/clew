@@ -22,6 +22,8 @@ import { displayDate, shortDayLabel, timeLabel } from '@clew/calendar/dates';
 import {
   AreaChip,
   CARD_INSET,
+  Divider,
+  LIST_INSET,
   MetricView,
   registerTable,
   SeriesView,
@@ -40,7 +42,6 @@ import {
   MetadataListItem,
   Card,
   Selector,
-  StackItem,
   StatusDot,
   Table,
   Text,
@@ -51,12 +52,12 @@ import {
   useAnnounce,
 } from '@clew/ui';
 import { counted, dayText, fieldValue, statusWord, type DayLength } from './panel-labels';
+import { entriesOf } from './long-text';
 import { DOT } from '../../dot';
 import { groupFields, rowGroups, wholeRow, type FieldGroup } from '../../view-fields';
 import { useMarks } from '../../marks';
 import { useConversation } from '../conversation/conversation-context';
 import { AddToConversation } from '../conversation/add-to-conversation';
-import { PageHeader } from '../shell/page-header';
 import { useColumnQuery } from '../shell/page-frame-context';
 import { DocumentReader } from './document-reader';
 import { useLocation } from 'react-router';
@@ -71,8 +72,8 @@ import { useBranding } from '../../branding';
  * fields with which Swedish labels) and this file draws it, with Astryx components only. It is the one renderer for
  * every placement: the side panel, a tool's page and the compact embed under an answer, and every kind gets the one
  * header (D71, artboards 4 and 7): the area's chip, the source and the count in supporting, the view's own controls or
- * "Visa allt" at the end of the same line. On a tool's page (D112 item 6, board Tool) the title comes first with the
- * system's badge at the end of its line, then the filter bar: the view's own controls and the count of its rows. Under
+ * "Visa allt" at the end of the same line. On a tool's page (D112 item 6) the page frame draws the title, the system's
+ * badge, the count and the controls (`framed`), and the view only its rows, in their card. Under
  * a section of a person's or a unit's page (D124 item 6) the section has already named the source, so the view has a
  * small heading with its own title in place of the header, and says the source no second time. A connector never sends
  * markup, so a view looks, reads and tabs the same whichever system it comes from.
@@ -102,10 +103,13 @@ export interface DeclaredViewProps {
    * the assistant's pane while it stands beside the page (`useColumnQuery`, D141 rule 11).
    */
   tableQuery?: string;
-  /** A tool page's title: the page's heading at level 1 with the system's badge on its line, the filter bar under it. */
-  title?: string;
-  /** The id of that heading, so the page can send the focus to it (`PageHeader`'s `titleId`). */
-  titleId?: string;
+  /**
+   * A tool's page (D112 item 6, a register as Samtal is one): the page frame draws the title with the system's badge
+   * beside it, the count under it and the view's controls at the end of its line (`SourceChip`, `viewCount`,
+   * `Controls`), so they stand on the ground with every page's title. The view draws its rows alone, in their card, at
+   * the register's measure.
+   */
+  framed?: boolean;
   /** Under an answer (artboard 4): "Visa allt" at the end of the header opens the whole view. */
   onShowAll?: () => void;
   /** Where "Visa allt" leads, as a link (a list's own page, D116); with it `onShowAll` is not needed. */
@@ -205,8 +209,8 @@ function MarkRow({ view, count }: { view: PanelViewSpec; count: number | null })
     </HStack>
   );
 }
-/** Whose a tool's view is, on the title's line (board Tool): the system's name in the system's hue. */
-function SourceChip({ view }: { view: PanelViewSpec }) {
+/** Whose a tool's view is, beside the page's title (board Tool): the system's name in the system's hue. */
+export function SourceChip({ view }: { view: PanelViewSpec }) {
   const mark = useMarks().ofCapability(view.capability, view.connector, view.source);
   return <AreaChip ordinal={mark.ordinal} label={mark.source || view.source} />;
 }
@@ -256,16 +260,63 @@ function EmbedHeader({
   );
 }
 const empty = (value: unknown) => value === undefined || value === null || value === '';
+/** Free text of more than a line (`long-text`): on a record's own page it is read in the column, not among the facts. */
+const isLongText = (field: ViewField) => field.format === 'long-text';
+const recordOf = (output: unknown): Row =>
+  output && typeof output === 'object' && !Array.isArray(output) ? (output as Row) : {};
 /**
  * Whether a record's answer has anything for the panel of facts: a fact with a value, or an address that is one. A
- * record's page draws no panel for an answer with none, where it would say only that there is nothing to show.
+ * record's page draws no panel for an answer with none, where it would say only that there is nothing to show. Free
+ * text is read in the column, so it is no fact here.
  */
 export const hasFacts = (view: Extract<PanelViewSpec, { kind: 'detail' | 'record' }>, output: unknown) => {
-  const record = output && typeof output === 'object' && !Array.isArray(output) ? (output as Row) : {};
+  const record = recordOf(output);
   return wholeRow(view.fields).some(
-    f => !empty(record[f.key]) && (f.format !== 'link' || isWebAddress(String(record[f.key]))),
+    f => !isLongText(f) && !empty(record[f.key]) && (f.format !== 'link' || isWebAddress(String(record[f.key]))),
   );
 };
+/** Whether a record or a detail declares free text, which its own page reads in the column beside its facts. */
+export const hasLongText = (view: PanelViewSpec) =>
+  (view.kind === 'detail' || view.kind === 'record') && view.fields.some(isLongText);
+/**
+ * A record's free text on its own page (`long-text`): each field a section under its label, a heading one level under
+ * the page's title. The source's line breaks are kept: a blank line starts a paragraph, a single one a line of its own
+ * (Astryx's `Text` keeps no line breaks of its own), and a line of only `---` ends one entry of a text that holds
+ * several, such as the messages on a case, with a divider between them (D164). A field with no value is left out.
+ */
+function LongTexts({ fields, record, level }: { fields: ViewField[]; record: Row; level: 2 | 3 }) {
+  const shown = fields.filter(f => typeof record[f.key] === 'string' && (record[f.key] as string).trim());
+  if (!shown.length) return null;
+  return (
+    <VStack gap={6}>
+      {shown.map(f => (
+        <VStack key={f.key} gap={2}>
+          <Heading level={3} accessibilityLevel={level}>
+            {f.label}
+          </Heading>
+          <VStack gap={4}>
+            {entriesOf(record[f.key] as string).map((entry, e) => (
+              <VStack key={e} gap={4}>
+                {e > 0 && <Divider />}
+                <VStack gap={3}>
+                  {entry.split(/\n\s*\n/).map((paragraph, i) => (
+                    <Text key={i} as="p" display="block">
+                      {paragraph.split('\n').map((line, j) => (
+                        <Text key={j} display="block">
+                          {line}
+                        </Text>
+                      ))}
+                    </Text>
+                  ))}
+                </VStack>
+              </VStack>
+            ))}
+          </VStack>
+        </VStack>
+      ))}
+    </VStack>
+  );
+}
 /** The systems a combined list could not reach, as the server names them. */
 const unansweredIn = (output: unknown): string[] => {
   const names = output && typeof output === 'object' ? (output as Row).unanswered : undefined;
@@ -276,6 +327,15 @@ const omittedIn = (output: unknown): number => {
   const n = output && typeof output === 'object' ? (output as Row).omitted : undefined;
   return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : 0;
 };
+/**
+ * How many rows a list or a table holds, those a read of Clew's own left out included, said in the view's own word
+ * ("10 beställningar och felanmälningar"); null for any other kind of view.
+ */
+export function viewCount(view: PanelViewSpec, output: unknown): string | null {
+  if (view.kind !== 'table' && view.kind !== 'list') return null;
+  const all = viewRows(view, output) ?? [];
+  return counted(all.length + (view.rowViews ? omittedIn(output) : 0), view.noun);
+}
 /** A number as something a phone can dial: digits and a leading plus. Too short to be a number is drawn as text. */
 const dial = (value: string) => {
   const n = value.replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '');
@@ -878,7 +938,8 @@ function Rows({
       })}
     </List>
   );
-  return carded ? <Card padding={0}>{list}</Card> : list;
+  // In its card the list's rows stand 12 px from the card's edges, as a board card's list does (`LIST_INSET`).
+  return carded ? <Card padding={LIST_INSET}>{list}</Card> : list;
 }
 
 export function DeclaredView({
@@ -892,8 +953,7 @@ export function DeclaredView({
   only,
   headingLevel = 3,
   tableQuery = '(min-width: 1010px)',
-  title,
-  titleId,
+  framed = false,
   onShowAll,
   showAllHref,
   isOpen,
@@ -944,26 +1004,9 @@ export function DeclaredView({
   ) : onShowAll ? (
     <Button size="sm" variant="secondary" label="Visa allt" onClick={onShowAll} />
   ) : undefined;
-  // A tool's page (D112 item 6, board Tool, the `table-filter` template): the title with the system's badge and the
-  // page's own control at the end of its line, then the filter bar: the view's search field and its choice, and how
-  // many rows there are at the bar's end. Any other placement keeps the one view header (D71).
-  const header = title ? (
-    <VStack gap={4}>
-      <PageHeader title={title} {...(titleId ? { titleId } : {})} end={<SourceChip view={view} />} />
-      {count !== null && (
-        <HStack gap={3} vAlign="center" wrap="wrap">
-          {controls && (
-            <StackItem size="fill">
-              <Controls controls={controls} input={input} output={output} onInput={onInput!} isLoading={isLoading} />
-            </StackItem>
-          )}
-          <Text type="supporting" hasTabularNumbers>
-            {counted(count, view.kind === 'table' || view.kind === 'list' ? view.noun : undefined)}
-          </Text>
-        </HStack>
-      )}
-    </VStack>
-  ) : section ? (
+  // On a tool's page the frame has drawn the title, the badge, the count and the controls (`framed`). Any other
+  // placement keeps the one view header (D71).
+  const header = framed ? null : section ? (
     // The section over the view has named the source: the view's own name, small, and nothing about whose it is.
     <Heading level={4} accessibilityLevel={headingLevel} id={sectionId}>
       {section.title}
@@ -1034,6 +1077,8 @@ export function DeclaredView({
     if (part === 'body')
       return (
         <VStack gap={6}>
+          {/* Free text is what the page is read for: it comes first in the column. */}
+          <LongTexts fields={view.fields.filter(isLongText)} record={record} level={headingLevel} />
           {view.kind === 'record' && view.document && (
             <DocumentReader
               bundle={record[view.document] as DocumentBundle}
@@ -1070,7 +1115,10 @@ export function DeclaredView({
           )}
         </VStack>
       );
-    if (part === 'facts')
+    if (part === 'facts') {
+      // The free text is read in the column (`part="body"`), so the panel holds the other facts.
+      const panelFacts = facts.filter(f => !isLongText(f));
+      const panelLines = factLines.filter(g => panelFacts.includes(g.lead));
       return (
         <VStack gap={3}>
           {/* The person or unit the record names leads to them (D97 item 6), as its heading did beside a page. */}
@@ -1079,12 +1127,12 @@ export function DeclaredView({
               {String(record[view.title])}
             </Link>
           )}
-          {facts.length > 0 && (
+          {panelLines.length > 0 && (
             <MetadataList>
-              {factLines.map(g => (
+              {panelLines.map(g => (
                 <MetadataListItem key={g.lead.key} label={g.lead.label}>
                   <Cell
-                    group={{ lead: g.lead, beside: g.beside.filter(f => facts.includes(f)) }}
+                    group={{ lead: g.lead, beside: g.beside.filter(f => panelFacts.includes(f)) }}
                     row={record}
                     day="long"
                   />
@@ -1099,9 +1147,10 @@ export function DeclaredView({
               ))}
             </HStack>
           )}
-          {shown.length === 0 && <Text type="supporting">Inget att visa.</Text>}
+          {panelFacts.length === 0 && out.length === 0 && <Text type="supporting">Inget att visa.</Text>}
         </VStack>
       );
+    }
     return (
       <VStack gap={3}>
         {header}
@@ -1206,7 +1255,7 @@ export function DeclaredView({
           wide={wide && !limit && !only}
           isOpen={isOpen}
           labelledBy={section ? sectionId : undefined}
-          carded={!!title}
+          carded={framed}
         />
       )}
       {only && rows.length > 0 && rows.length < new Set(only).size && (

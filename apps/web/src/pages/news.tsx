@@ -9,10 +9,9 @@ import { Shell, shortQuery } from '../components/shell/shell';
 import { useNav } from '../components/shell/nav';
 import { viewOpenHref } from '../view-address';
 import { useShownForTheWayBack } from '../way-back';
-import { DeclaredView } from '../components/views/view';
+import { Controls, DeclaredView, SourceChip, viewCount } from '../components/views/view';
 import { useView, useViewInput } from '../components/views/view-read';
 import { pageSubject } from '../components/conversation/page-conversation';
-import { PageHeader } from '../components/shell/page-header';
 import { ContentArrival, ContentSkeleton } from '../components/shell/loading';
 import { PageFrame } from '../components/shell/page-frame';
 import { NEWS_CAPABILITY } from '../components/hem/news';
@@ -64,10 +63,31 @@ export function NewsPage({ user, admin = false }: { user: SessionUser; admin?: b
   usePageTitle(heading, heading);
   const failed =
     main.failed && !missing ? { message: errorMessage(main.failed, 'Kunde inte hämta.'), retry: main.retry } : null;
+  const spec = list?.spec;
+  const controls = spec && (spec.kind === 'table' || spec.kind === 'list') ? spec.input : undefined;
   return (
     <Shell user={user} nav={nav} height={short ? 'auto' : 'fill'}>
-      {/* A register (D126 rule 8) in the one page frame: the view draws its own title line (D74) in the column. */}
-      <PageFrame ask={{ subject }} label={title}>
+      {/* A register (D126 rule 8), drawn as a tool's page draws one: the title, the system's badge, the count and the
+          controls on the ground, the rows in their card under them, and the page scrolls as one. */}
+      <PageFrame
+        ask={{ subject }}
+        cards
+        title={missing ? undefined : title}
+        status={!missing && spec ? <SourceChip view={spec} /> : undefined}
+        meta={!missing && spec && list ? (viewCount(spec, list.output) ?? undefined) : undefined}
+        actions={
+          !missing && spec && list && controls ? (
+            <Controls
+              controls={controls}
+              input={list.input}
+              output={list.output}
+              onInput={next => viewInput.onInput(next, spec)}
+              isLoading={main.isLoading}
+            />
+          ) : undefined
+        }
+        label={title}
+      >
         <VStack gap={4}>
           {missing ? (
             <EmptyState
@@ -78,8 +98,6 @@ export function NewsPage({ user, admin = false }: { user: SessionUser; admin?: b
             />
           ) : (
             <>
-              {/* The one page header (D74): the view draws it once it has arrived; until then the title stands alone. */}
-              {!list?.spec && <PageHeader title={title} />}
               {failed && (
                 <Banner
                   status="error"
@@ -99,7 +117,7 @@ export function NewsPage({ user, admin = false }: { user: SessionUser; admin?: b
                       isLoading={main.isLoading}
                       headingLevel={2}
                       tableQuery={tableQuery}
-                      title={title}
+                      framed
                       onInput={next => viewInput.onInput(next, list.spec)}
                       /* A piece of news is one thing: its own page, with the list as the way back (D126). */
                       hrefFor={v => viewOpenHref(areas?.views, location.pathname, location.search, v)}

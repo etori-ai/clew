@@ -4,6 +4,8 @@ export declare const DEFAULT_FIELDS: Record<string, string>;
 export declare const PERIODS: Record<number, string | undefined>;
 export declare function amount(value: unknown): number | undefined;
 export declare function fieldMap(overrides?: Record<string, string>): Record<string, string>;
+/** An instant from what POB wrote: with a zone as it stands, without one in `timeZone`. */
+export declare function instantIn(value: unknown, timeZone: string): string | undefined;
 export interface PobAgreement {
   id: string;
   service: string;
@@ -33,6 +35,16 @@ export interface PobOrderFields {
   /** The same for an order that moves services to another cost centre. */
   move: Record<string, string>;
 }
+export interface PobFaultFields {
+  /** The installation's further case fields with their values: a priority, an urgency. */
+  fields?: Record<string, string>;
+  /** The field that holds Clew's reference, which a repeated create finds the case by. */
+  referenceField?: string;
+  /** The case's reference to a place, written by the place's id. */
+  placeField?: string;
+  /** The case's reference to an item, written by the item's id. */
+  computerField?: string;
+}
 export declare function createPobServices(options?: {
   url?: string;
   authorization?: string;
@@ -48,12 +60,24 @@ export declare function createPobServices(options?: {
   insecureHosts?: string[];
   /** How an order to the desk is written as a case: without it no order can be sent. */
   order?: PobOrderFields;
+  /** How a reported fault is written as a case: without it no fault can be filed. */
+  fault?: PobFaultFields;
+  /** The most cases one question about a person's cases may answer with. */
+  caseLimit?: number;
+  /** What a person reads for a status value of a case. */
+  statusLabels?: Record<string, string>;
+  /** What a person reads for a case type, by the type's id, where the installation has a word of its own. */
+  typeLabels?: Record<string, string>;
+  /** The zone POB writes a time without a zone in. */
+  timeZone?: string;
   fetch?: (input: string, init?: RequestInit) => Promise<Response>;
   now?: () => number;
   today?: () => string;
   /** One line for the operator when POB does not answer or refuses: never a value of a record. */
   log?: (message: string) => void;
 }): {
+  /** The case port (cases.mjs), and which configured case fields POB's own description of a case lacks. */
+  cases: import('./cases.mjs').CaseSource & { missingFields(): Promise<string[]> };
   person(account: string): Promise<{ status: 'one'; id: string } | { status: 'none' }>;
   services(customerId: string): Promise<{ agreements: PobAgreement[]; complete: boolean }>;
   people(
@@ -77,5 +101,16 @@ export declare function createPobServices(options?: {
     text: string;
     requester?: string;
   }): Promise<{ number: string }>;
+  places(): Promise<{
+    places: Array<{
+      id: string;
+      name: string;
+      numbered: boolean;
+      description?: string;
+      street?: string;
+      town?: string;
+    }>;
+    complete: boolean;
+  }>;
   check(): Promise<void>;
 };

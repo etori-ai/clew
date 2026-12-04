@@ -1,6 +1,6 @@
 // Who the person is, proven by the identity provider and not by Clew. SupportManagement trusts whatever `X-Sent-By`
 // says, so for an errand's owner this connector is where the token is checked: the signature against the provider's
-// keys, the issuer, the audience and the expiry. A copy of the POB connector's: a connector imports nothing. Node only.
+// keys, the issuer, the audience and the expiry. A copy of the servicedesk connector's: a connector imports nothing. Node only.
 import { createPublicKey, verify } from 'node:crypto';
 
 const b64 = value => Buffer.from(value, 'base64url');

@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import type { Area, RequestsResult } from '@clew/contracts';
 import {
   desktop,
@@ -41,6 +41,8 @@ const requestArea: Area = {
 const LABEL = requestCapabilities({ list: async () => ({ rows: [], systems: [], unanswered: [] }) }, () => true)
   .capabilities[0]!.menu!.label;
 const PAGE = '/tools/clew.requests';
+/** The page's rows: every list item in the main area except the trail over the title ("Startsidan › …"), a list in a navigation. */
+const rowItems = (main: Locator) => main.getByRole('listitem').and(main.locator(':not(nav *)'));
 const closed = (n: number): RequestsResult['rows'][number] => ({
   ref: `request:servicedesk:SD-2610040${n}`,
   label: `SD-2610040${n} · Programvara, Beställning`,
@@ -88,7 +90,7 @@ test.describe('Beställningar och felanmälningar as a tool', () => {
     await expect(page).toHaveURL(PAGE);
     await expect(heading(page, 1, 'Beställningar och felanmälningar')).toBeVisible();
     const main = page.getByRole('main');
-    const items = main.getByRole('listitem');
+    const items = rowItems(main);
     await expect(items).toHaveCount(7);
     // What waits on the person is the first row, marked in Clew's words for the shared state, the only row so marked;
     // the system's own word and the system's name are on every row.
@@ -156,11 +158,11 @@ test.describe('Beställningar och felanmälningar as a tool', () => {
     await expect(
       main.getByText('Inget av systemen för beställningar och felanmälningar svarar just nu.'),
     ).toBeVisible();
-    await expect(main.getByRole('listitem')).toHaveCount(0);
+    await expect(rowItems(main)).toHaveCount(0);
     await expectNoAxeViolations(page);
     down = false;
     await main.getByRole('button', { name: 'Försök igen' }).click();
-    await expect(main.getByRole('listitem')).toHaveCount(3);
+    await expect(rowItems(main)).toHaveCount(3);
   });
 });
 

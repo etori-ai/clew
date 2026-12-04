@@ -153,9 +153,9 @@ test.describe('a page held on its first read stands as placeholders and says wha
   });
 
   test('a lens on Personal, while its source answers', async ({ page, api: _ }) => {
-    const lens = (url: URL) =>
-      url.pathname === '/api/entities/person/rows' && url.searchParams.get('capability') === PRESENCE_LENS;
-    const release = await hold(page, lens);
+    // Under a lens the list is asked for with it, and the source's rows come with the page of people (D161).
+    const lens = exactly('/api/entities/person/list');
+    const release = await hold(page, lens, 'POST');
     await openHeld(page, `/staff?show=${PRESENCE_LENS}`, lens);
     await expect(status(page, 'Hämtar innehåll …')).toBeAttached();
     await expect(h1(page)).toHaveCount(1);

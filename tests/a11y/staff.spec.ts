@@ -31,7 +31,7 @@ import { PRESENCE_LENS, TALK_LENS } from './data';
  * and Registrera frånvaro as actions; a work item for Erik and for Johan to act on and a proposal for Karin.
  */
 const LENS = `/staff?show=${TALK_LENS}`;
-const row = (page: Page, name: string) => page.getByRole('row').filter({ hasText: name });
+const row = (page: Page | Locator, name: string) => page.getByRole('row').filter({ hasText: name });
 const tabs = (page: Page) => page.getByRole('navigation', { name: 'Personal' });
 /** A unit's pager: named for the unit where the reader has several, plainly where the register is one unit. */
 const pager = (page: Page, unit?: string) =>
@@ -431,6 +431,130 @@ test.describe('Personal', () => {
       await expect(rows(fritids).first()).toContainText('Fritidsperson 01');
     });
 
+    test('turning Fritids fetches only Fritids and changing the unit hides the old unit actions while waiting', async ({
+      page,
+      api,
+    }) => {
+      crowd(api);
+      await open(page, '/staff');
+      const school = page.getByRole('region', { name: 'Bergsåkers skola', exact: true });
+      const fritids = page.getByRole('region', { name: 'Fritids', exact: true });
+      await expect(rows(school)).toHaveCount(20);
+      const initialKeys = api.entityList.groups.flatMap(g => g.entities.slice(0, 20).map(e => e.key));
+      expect(api.entityRowsAsked.map(q => q.keys)).toEqual([initialKeys, initialKeys]);
+      const before = api.entityRowsAsked.length;
+      await pager(page, 'Fritids').getByRole('button', { name: 'Gå till nästa sida' }).click();
+      await expect(rows(fritids).first()).toContainText('Fritidsperson 21');
+      expect(api.entitySelects).toEqual([{ pageUnit: 'unit-fritids', pages: [{ group: 'unit-fritids', page: 2 }] }]);
+      expect(api.entityRowsAsked.slice(before).map(q => q.keys)).toEqual(
+        [1, 2].map(() => api.entityList.groups[1]!.entities.slice(20, 40).map(e => e.key)),
+      );
+      let release!: () => void;
+      api.entityListHold = new Promise<void>(resolve => {
+        release = resolve;
+      });
+      try {
+        await page.getByRole('combobox', { name: 'Enhet' }).click();
+        await page.getByRole('option', { name: 'Fritids', exact: true }).click();
+        await expect.poll(() => api.entitySelects.at(-1)?.group).toBe('unit-fritids');
+        await expect(school).toHaveCount(0);
+        await expect(page.getByRole('combobox', { name: 'Enhet' })).toContainText('Fritids');
+      } finally {
+        release();
+      }
+      await expect(rows(fritids)).toHaveCount(20);
+    });
+    test('a step to another page shows at once while its people are on their way: the pager stands on the page stepped to, the unit says it is busy, and the page before stands', async ({
+      page,
+      api,
+    }) => {
+      crowd(api);
+      await open(page, '/staff');
+      const school = page.getByRole('region', { name: 'Bergsåkers skola', exact: true });
+      const fritids = page.getByRole('region', { name: 'Fritids', exact: true });
+      const pages = pager(page, 'Fritids');
+      await expect(rows(fritids)).toHaveCount(20);
+      await expect(fritids).not.toHaveAttribute('aria-busy', 'true');
+      let release!: () => void;
+      api.entityListHold = new Promise<void>(resolve => (release = resolve));
+      const next = pages.getByRole('button', { name: 'Gå till nästa sida' });
+      await next.click();
+      await expect
+        .poll(() => api.entitySelects.at(-1))
+        .toEqual({ pageUnit: 'unit-fritids', pages: [{ group: 'unit-fritids', page: 2 }] });
+      // The step is taken and said (Astryx's pager says the page aloud): the pager is on the second page, the unit is
+      // busy, and its first people stand until the next are there. The other unit waits for nothing.
+      await expect(pages.getByRole('button', { name: 'Gå till sida 2' })).toHaveAttribute('aria-current', 'page');
+      await expect(pages.getByRole('button', { name: 'Gå till sida 1' })).not.toHaveAttribute('aria-current', 'page');
+      await expect(fritids).toHaveAttribute('aria-busy', 'true');
+      await expect(school).not.toHaveAttribute('aria-busy', 'true');
+      await expect(rows(fritids).first()).toContainText('Fritidsperson 01');
+      await expect(rows(fritids)).toHaveCount(20);
+      await expect.poll(() => announcements(page)).toContain('Sida 2 av 3');
+      await expect(next).toBeFocused();
+      await expectNoAxeViolations(page);
+      // A second step before the answer builds on the first: the pager is on the third page, the last.
+      await next.click();
+      await expect(pages.getByRole('button', { name: 'Gå till sida 3' })).toHaveAttribute('aria-current', 'page');
+      await expect(page).toHaveURL('/staff?page=unit-fritids%3A3');
+      await expect(rows(fritids).first()).toContainText('Fritidsperson 01');
+      release();
+      await expect(rows(fritids).first()).toContainText('Fritidsperson 41');
+      await expect(rows(fritids)).toHaveCount(5);
+      await expect(fritids).not.toHaveAttribute('aria-busy', 'true');
+      await expect(pages.getByRole('button', { name: 'Gå till sida 3' })).toHaveAttribute('aria-current', 'page');
+    });
+    test('a bookmark reads the requested unit pages directly and can turn one back to its first page', async ({
+      page,
+      api,
+    }) => {
+      crowd(api);
+      await open(page, '/staff?page=unit-fritids:2&page=unit-skola:2');
+      const fritids = page.getByRole('region', { name: 'Fritids', exact: true });
+      const school = page.getByRole('region', { name: 'Bergsåkers skola', exact: true });
+      await expect(rows(fritids).first()).toContainText('Fritidsperson 21');
+      await expect(rows(school)).toHaveCount(5);
+      expect(api.entitySelects).toEqual([
+        {
+          pages: [
+            { group: 'unit-fritids', page: 2 },
+            { group: 'unit-skola', page: 2 },
+          ],
+        },
+      ]);
+      expect(api.entityRowsAsked.map(r => r.keys.length)).toEqual([25, 25]);
+      await pager(page, 'Fritids').getByRole('button', { name: 'Gå till föregående sida' }).click();
+      await expect(rows(fritids).first()).toContainText('Fritidsperson 01');
+      expect(api.entitySelects.at(-1)).toEqual({
+        pageUnit: 'unit-fritids',
+        pages: [{ group: 'unit-fritids', page: 1 }],
+      });
+      await expect(rows(school)).toHaveCount(5);
+    });
+    test('a membership change between unit requests refreshes the counts and visible rows together', async ({
+      page,
+      api,
+    }) => {
+      crowd(api);
+      await open(page, '/staff');
+      const school = page.getByRole('region', { name: 'Bergsåkers skola', exact: true });
+      const removed = api.entityList.groups[0]!.entities[0]!;
+      await expect(row(school, removed.name)).toBeVisible();
+      api.entityList.groups[0]!.entities.shift();
+      await pager(page, 'Fritids').getByRole('button', { name: 'Gå till nästa sida' }).click();
+      await expect(page.getByText('2 enheter · 69 medarbetare', { exact: true })).toBeVisible();
+      await expect(row(school, removed.name)).toHaveCount(0);
+      await expect(rows(page.getByRole('region', { name: 'Fritids', exact: true })).first()).toContainText(
+        'Fritidsperson 21',
+      );
+      expect(api.entitySelects.at(-1)).toEqual({ pages: [{ group: 'unit-fritids', page: 2 }] });
+      await pager(page, 'Fritids').getByRole('button', { name: 'Gå till föregående sida' }).click();
+      await expect(rows(page.getByRole('region', { name: 'Fritids', exact: true })).first()).toContainText(
+        'Fritidsperson 01',
+      );
+      await expect(row(school, removed.name)).toHaveCount(0);
+      await expect(page.getByText('2 enheter · 69 medarbetare', { exact: true })).toBeVisible();
+    });
     test('the search looks through everybody, never one page, and what it finds starts from the first page', async ({
       page,
       api,
@@ -443,7 +567,20 @@ test.describe('Personal', () => {
       // Karin is on the first page. The words find her from the third, and the address forgets the page, never holds them.
       await expect(row(page, 'Karin Lindqvist')).toHaveCount(0);
       const search = page.getByRole('searchbox', { name: 'Sök medarbetare' });
+      // The answer to the words is held back. Until it is there the third page stands: the first page without the
+      // words is neither asked for nor drawn in between.
+      let release!: () => void;
+      api.entityListHold = new Promise<void>(resolve => (release = resolve));
+      const unsearched = () => api.entityReads.filter(read => read === '/entities/person').length;
+      const before = unsearched();
       await search.pressSequentially('karin');
+      await expect.poll(() => api.entitySelects.at(-1)).toEqual({ words: 'karin' });
+      await expect(page).toHaveURL('/staff');
+      await expect(rows(page)).toHaveCount(5);
+      await expect(row(page, 'Karin Lindqvist')).toHaveCount(0);
+      expect(unsearched()).toBe(before);
+      expect(api.entitySelects.filter(select => !select.words && !select.page)).toEqual([]);
+      release();
       await expect(row(page, 'Karin Lindqvist')).toBeVisible();
       await expect(rows(page)).toHaveCount(1);
       await expect(page).toHaveURL('/staff');
@@ -507,6 +644,73 @@ test.describe('Personal', () => {
       await expect(page).toHaveURL('/staff?page=unit-fritids%3A3');
       await expect(search).toHaveValue('fritidsperson');
       await expect(rows(fritids)).toHaveCount(5);
+    });
+
+    test('the server searches and cuts the pages: the words reach it once and stand in no address, each source is asked about the people drawn alone, and the list before stands until the answer is there and is said', async ({
+      page,
+      api,
+    }) => {
+      // One unit of forty-five: three pages of the directory's order.
+      api.entityList.groups[0]!.entities.push(...more('skola', 'Skolperson', 40));
+      await open(page, '/staff');
+      await expect(rows(page)).toHaveCount(20);
+      // Each chosen source was asked about the twenty people drawn, by Clew's key, and never about the forty-five.
+      const firstPage = api.entityList.groups[0]!.entities.slice(0, 20).map(e => e.key);
+      await expect
+        .poll(() => api.entityRowsAsked.map(a => a.capability).sort())
+        .toEqual([PRESENCE_LENS, TALK_LENS].sort());
+      for (const asked of api.entityRowsAsked) expect(asked.keys).toEqual(firstPage);
+      // The answer to the search is held back: the list before stands, and the field says that it waits.
+      let release!: () => void;
+      api.entityListHold = new Promise<void>(resolve => (release = resolve));
+      const search = page.getByRole('searchbox', { name: 'Sök medarbetare' });
+      await search.fill('Skolperson  4');
+      await expect(search).toHaveAttribute('aria-busy', 'true');
+      await expect.poll(() => api.entitySelects).toEqual([{ words: 'Skolperson 4' }]);
+      await expect(rows(page)).toHaveCount(20);
+      await expect(row(page, 'Anna Lindqvist')).toBeVisible();
+      release();
+      // Five of the forty-five hold both words, on all three pages of the directory's order; none was in the browser.
+      await expect(rows(page)).toHaveText([
+        /Skolperson 04/,
+        /Skolperson 14/,
+        /Skolperson 24/,
+        /Skolperson 34/,
+        /Skolperson 40/,
+      ]);
+      await expect(search).not.toHaveAttribute('aria-busy', 'true');
+      await expect(search).toBeFocused();
+      await expect.poll(() => announcements(page)).toContain('5 träffar bland medarbetarna');
+      // The words are a person's name: asked once, in the request's body, and in no address the mock was read at.
+      expect(api.entitySelects).toEqual([{ words: 'Skolperson 4' }]);
+      await expect(page).toHaveURL('/staff');
+      expect(api.entityReads.filter(read => /skolperson/i.test(read))).toEqual([]);
+      // The sources are asked again about the five that are drawn, and nobody else.
+      const found = ['skola-04', 'skola-14', 'skola-24', 'skola-34', 'skola-40'];
+      expect(api.entityRowsAsked.slice(-2).map(a => a.keys)).toEqual([found, found]);
+      // Nobody found is said too, by the empty state in the rows' place, once.
+      await search.fill('zzz');
+      await expect(page.getByRole('heading', { level: 2, name: 'Ingen medarbetare heter så' })).toBeVisible();
+      await expect
+        .poll(async () => (await announcements(page)).filter(said => said.includes('Ingen medarbetare heter så')))
+        .toEqual(['Ingen medarbetare heter så Sök på en del av förnamnet eller efternamnet.']);
+    });
+
+    test('someone on two of the reader’s units stands under both and is one hit of a search', async ({ page, api }) => {
+      const anna = api.entityList.groups[0]!.entities.find(person => person.key === 'anna')!;
+      api.entityList.groups.push({
+        id: 'unit-fritids',
+        label: 'Fritids',
+        entities: [anna, ...more('fritids', 'Fritidsperson', 3)],
+      });
+      await open(page, '/staff');
+      await expect(page.getByText('2 enheter · 8 medarbetare', { exact: true })).toBeVisible();
+      await page.getByRole('searchbox', { name: 'Sök medarbetare' }).fill('anna');
+      const school = page.getByRole('region', { name: 'Bergsåkers skola', exact: true });
+      const fritids = page.getByRole('region', { name: 'Fritids', exact: true });
+      await expect(rows(school)).toHaveText([/Anna Lindqvist/]);
+      await expect(rows(fritids)).toHaveText([/Anna Lindqvist/]);
+      await expect.poll(() => announcements(page)).toContain('1 träff bland medarbetarna');
     });
 
     test('a lens orders a whole unit by need before its pages are cut, and a tab opens every unit at its first page', async ({
