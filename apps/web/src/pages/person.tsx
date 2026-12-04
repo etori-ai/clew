@@ -431,7 +431,7 @@ function Leads({ detail, here }: { detail: EntityDetail; here: string }) {
               <StackItem size="fill">
                 {/* One paragraph, so that the number and its words are read as the sentence they are. */}
                 <VStack as="p" gap={0}>
-                  <Text type="display-3" color="accent" hasTabularNumbers>
+                  <Text type="large" weight="bold" hasTabularNumbers>
                     {figure.value}
                   </Text>
                   <Text>{figure.line}</Text>

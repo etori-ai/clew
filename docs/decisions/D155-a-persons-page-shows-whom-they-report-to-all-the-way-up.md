@@ -67,7 +67,7 @@ names the people above it instead, read as Personal and Administration › Organ
    assistive technology, which has the order and the lists' names ("Chefer ovanför …, högsta först", "Närmaste chef,
    och under …"). The reader's own row says "du", which is what "Chef: Du" under Anställning said before. Why nobody
    is above (item 4) stands after the employments. "Leder", the last part of the facts, has how many units at the end
-   of its heading ("9 enheter"), then how many report to the person, the number large beside an icon on a soft round
+   of its heading ("9 enheter"), then how many report to the person, the number in bold beside an icon on a soft round
    plate and the rest of the sentence under it ("personer rapporterar till …"), then the units as a list, each row a link with the unit's
    mark, its name and the arrow that says it leads somewhere (item 7); somebody people report to who leads no unit
    has the figure alone. The person's own unit under Enhet is drawn as one such row, so that a unit looks the same in
@@ -82,7 +82,7 @@ it the line had no end to read the direction from. The fold was Astryx's `Collap
 supporting text with a chevron; on the page it was hard to see that anything could be opened, so it is a bordered
 button. On the same page the units a person leads were names in a column with nothing to say what they were and, for
 most readers, nowhere to lead, and "191 personer rapporterar till …" was a line of supporting text under nine of
-them, easily missed: the count is the larger fact for a manager, so it is drawn large and stands first, and a unit
+them, easily missed: the count is the larger fact for a manager, so it stands first, in a box of its own with the number in bold, and a unit
 leads to the place every reader has for it.
 
 **Why the manager first and the rest folded (2026-12-02).** The record first drew the whole chain as one list in a
@@ -112,8 +112,11 @@ per employment there is no fork left to draw. "Rapporterar till" has its label a
 of an employment have theirs beside it: a row with an avatar, a name and a title needs the panel's whole width. The
 units a person leads were first drawn as tokens in a row and are a list instead: a unit's name is as long as the
 directory made it, and a token does not wrap, so a long name ran past the edge at 320 px. How many report to the
-person is a muted `Card` with the number in the display type, not a `KeyFigure`: a key figure's tile has its label in
+person is a muted `Card`, not a `KeyFigure`: a key figure's tile has its label in
 small capitals over the number and no place for a mark, and here the sentence under the number is what reads best.
+The number is the large text type in bold (17 px). It was first the key figure's display type (30 px, 800), which
+in a column this narrow, beside a small icon and over one line of text, read as shouting (product owner,
+2026-12-04): the box, the mark and its place first already make the count hard to miss.
 
 **Known limits.**
 
