@@ -4,7 +4,7 @@
 
 Which decisions bind work today, one line each. This page is drawn from the first word of every record's status; the [full index](README.md) lists every record with its complete status, and each record holds the reasoning.
 
-**165 in force**: 99 accepted and 66 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 6 no longer in force.
+**166 in force**: 99 accepted and 67 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 6 no longer in force.
 
 In force does not mean built: [implementation status](../reference/status.md) says what works. "Read with" names the later decisions that a record's status says refine, amend or replace part of it.
 
@@ -102,6 +102,7 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D149 · A manager is who leads a unit or is reported to](D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md) | 2026-11-27 | provisional | [D159](D159-an-employment-carries-the-directorys-id-and-its-mark-on-the-main-one.md) |
 | [D150 · A saved answer is shown while the reader may still be asked about whom it is about](D150-a-saved-answer-is-shown-while-the-reader-may-still-be-asked-about-whom-it-is-about.md) | 2026-11-27 | provisional |  |
 | [D153 · The directory publishes optional employee portraits](D153-the-directory-publishes-optional-employee-portraits.md) | 2026-11-30 | provisional |  |
+| [D154 · A person links an account once where a system issues its own credential, and Clew holds the token](D154-a-person-links-an-account-once-where-a-system-issues-its-own-credential.md) | 2026-11-25 | provisional |  |
 | [D155 · A person's page shows whom they report to, all the way up](D155-a-persons-page-shows-whom-they-report-to-all-the-way-up.md) | 2026-11-30 | provisional |  |
 | [D158 · The head of a reporting line is no gap, and a unit's card says who leads it and where they are employed](D158-the-head-of-a-reporting-line-is-no-gap-and-a-unit-card-says-who-leads-it-and-where-they-are-employed.md) | 2026-12-01 | provisional |  |
 | [D159 · An employment carries the directory's id and its mark on the main one](D159-an-employment-carries-the-directorys-id-and-its-mark-on-the-main-one.md) | 2026-12-02 | provisional | [D160](D160-an-audience-that-names-a-unit-reaches-everyone-who-belongs-to-it-or-leads-it.md) |

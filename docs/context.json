@@ -1784,6 +1784,15 @@
       "area": "identity"
     },
     {
+      "key": "D154-a-person-links-an-account-once-where-a-system-issues-its-own-credential",
+      "number": 154,
+      "path": "docs/decisions/D154-a-person-links-an-account-once-where-a-system-issues-its-own-credential.md",
+      "title": "D154 · A person links an account once where a system issues its own credential, and Clew holds the token",
+      "status": "provisional (drafted 2026-11-24 with four choices left to the product owner, who took them on 2026-11-25: \"as drafted, and include a service we can test this with, either a custom one via orbstack or some widely available service\". Nothing is built. Accepted when item 15 holds. The record was written as D147 on its branch, and the branch's commits name it so; `main` took D147 to D150 meanwhile, and it was renumbered D151 on 2026-11-29 when `main` was merged into the branch, then D153 and at last D154 on 2026-11-30, as `main` took D151 to D153 as well.)",
+      "date": "2026-11-25",
+      "area": "identity, integrations"
+    },
+    {
       "key": "D155-a-persons-page-shows-whom-they-report-to-all-the-way-up",
       "number": 155,
       "path": "docs/decisions/D155-a-persons-page-shows-whom-they-report-to-all-the-way-up.md",
@@ -2065,6 +2074,14 @@
         "The phone book API",
         "What it never does",
         "Run and check"
+      ]
+    },
+    {
+      "path": "connectors/purchasing/README.md",
+      "title": "purchasing: a generic purchasing system that issues its own credential, as a fixture connector",
+      "category": "integrator-guide",
+      "headings": [
+        "Run it"
       ]
     },
     {
@@ -2844,6 +2861,15 @@
       "title": "D153 · The directory publishes optional employee portraits",
       "category": "decision-history",
       "headings": []
+    },
+    {
+      "path": "docs/decisions/D154-a-person-links-an-account-once-where-a-system-issues-its-own-credential.md",
+      "title": "D154 · A person links an account once where a system issues its own credential, and Clew holds the token",
+      "category": "decision-history",
+      "headings": [
+        "As built",
+        "Sources"
+      ]
     },
     {
       "path": "docs/decisions/D155-a-persons-page-shows-whom-they-report-to-all-the-way-up.md",
@@ -3999,6 +4025,7 @@
         "A leaver's record and its erasure",
         "Organisation tree",
         "User delegation",
+        "Linked accounts",
         "Connector signing authority"
       ]
     },

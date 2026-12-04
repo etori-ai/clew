@@ -58,6 +58,8 @@ export const keys = {
   manifestReference: ['protocol', 'manifest-reference'] as const,
   /** The shared header (D88): the person's, kept for the visit. */
   header: ['header'] as const,
+  /** The systems the person can link an account at (D154). */
+  linkedAccounts: ['linked-accounts'] as const,
   /** The news from every news source the person may read (D112, amended 2026-11-11), Hem's "Nyheter". */
   news: ['news'] as const,
   /** Personal (D94): the manager's units and their people. */
@@ -148,6 +150,8 @@ export const keys = {
     all: ['admin'] as const,
     connectors: ['admin', 'connectors'] as const,
     connector: (id: string) => ['admin', 'connector', id] as const,
+    /** Under the connector's own key, so what reads the connector again reads its linked account again (D154). */
+    connectorAccount: (id: string) => ['admin', 'connector', id, 'account'] as const,
     units: ['admin', 'units'] as const,
     groups: ['admin', 'groups'] as const,
     users: ['admin', 'users'] as const,

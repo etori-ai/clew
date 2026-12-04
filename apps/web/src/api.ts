@@ -31,6 +31,9 @@ import type {
   ReviewEvidence,
   ReviewPreview,
   SiteHeaderView,
+  LinkedAccountAdminView,
+  LinkedAccountApprovalInput,
+  LinkedAccountsView,
   AskValues,
   AskSearchOutput,
   EffectPreview,
@@ -185,8 +188,12 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(response.status, 'Tjänsten svarade oväntat.');
   }
   if (!response.ok) {
-    const failure = data as { error?: string; code?: string } | null;
-    throw new ApiError(response.status, failure?.error ?? 'Något gick fel.', failure?.code);
+    const failure = data as { error?: string; code?: unknown } | null;
+    throw new ApiError(
+      response.status,
+      failure?.error ?? 'Något gick fel.',
+      typeof failure?.code === 'string' ? failure.code : undefined,
+    );
   }
   return data as T;
 }
@@ -727,6 +734,18 @@ export const api = {
   // Administration (D23). Every call is checked again on the server; no secret ever comes back.
   /** The shared header (D88): what the person's header connector lists for them, else Clew's default. */
   header: () => call<SiteHeaderView>('/api/header'),
+  /** The systems the person can link an account at (D154), with what each link is. */
+  linkedAccounts: () => call<LinkedAccountsView>('/api/linked-accounts'),
+  /** Starts linking: the address of the system's own sign-in, which the page opens in a window of its own. */
+  linkAccount: (connector: string, returnTo: string) =>
+    post<{ url: string }>(`/api/linked-accounts/${encodeURIComponent(connector)}/link`, { returnTo }),
+  /** "Inte nu": Hem stops saying that these systems need the person's account. */
+  putOffAccounts: (connectors: string[]) => post<{ putOff: string[] }>('/api/linked-accounts/later', { connectors }),
+  /** Takes the person's link away; the answer says whether the system could be told. */
+  unlinkAccount: (connector: string) =>
+    del<{ unlinked: boolean; revocation: 'revoked' | 'not-offered' | 'failed' }>(
+      `/api/linked-accounts/${encodeURIComponent(connector)}`,
+    ),
   /**
    * `clew.news` (D112, amended 2026-11-11): the news from every source the person may read, newest first. Refused for a
    * person with no news source; `queries.ts` turns that refusal into `null`.
@@ -789,6 +808,11 @@ export const api = {
       post<ConnectorDetail>(`/api/admin/connectors/${id}/secret`, { secret }),
     test: (id: string) =>
       post<CheckReport & { health: ConnectorHealth; offered: boolean }>(`/api/admin/connectors/${id}/test`),
+    // Where the connector's people link their own account (D154): what is approved, what the system names, how many.
+    account: (id: string) =>
+      call<{ account: LinkedAccountAdminView | null }>(`/api/admin/connectors/${id}/linked-account`),
+    approveAccount: (id: string, input: LinkedAccountApprovalInput) =>
+      post<{ account: LinkedAccountAdminView | null }>(`/api/admin/connectors/${id}/linked-account`, input),
     /** `offered` names the offer reviewed, when applying it (D144). */
     refresh: (id: string, input: RefreshManifestInput) =>
       post<{ diff: ManifestDiff; connector: ConnectorDetail }>(`/api/admin/connectors/${id}/refresh`, input),
