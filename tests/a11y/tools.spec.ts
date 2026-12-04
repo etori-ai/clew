@@ -1,17 +1,20 @@
+import type { Page } from '@playwright/test';
 import {
   SITE,
   announcements,
   desktop,
   expect,
   expectNoAxeViolations,
+  goTo,
   narrow,
   open,
-  pagesNav,
+  openSearch,
+  palette,
   phone,
   reflowProblems,
+  searchHit,
   test,
-  toolRow,
-  toolsButton,
+  trail,
 } from './support';
 import { menuRows } from './phonebook';
 import { roomsMenuRow } from './rooms';
@@ -28,10 +31,13 @@ const directory = '/tools/phonebook.directory';
 const team = '/tools/phonebook.team';
 const wide = { width: 1440, height: 900 };
 const withInput = (input: object) => `${directory}?input=${encodeURIComponent(JSON.stringify(input))}`;
-const rail = pagesNav;
-/** The tools' menu's button (D130), named by the tool whose page is open. */
-const named = (page: import('@playwright/test').Page, tool: string) =>
-  rail(page).getByRole('button', { name: tool, exact: true });
+/** The tools the band's palette lists before anything is typed (D167 item 3), where the row's "Verktyg" menu was. */
+const toolRows = (page: Page) => palette(page).getByRole('group', { name: 'Verktyg', exact: true }).getByRole('option');
+/**
+ * Since the row under the header went (D167 item 3) nothing in the header says which page is open: no button named by
+ * the open tool, no place marked.
+ */
+const nothingMarked = (page: Page) => expect(page.getByRole('banner').locator('[aria-current="page"]')).toHaveCount(0);
 
 test.describe('a tool as a page', () => {
   test.use({ viewport: wide });
@@ -63,12 +69,12 @@ test.describe('a tool as a page', () => {
     await expect(page.getByRole('link', { name: '0980-319 203' })).toHaveAttribute('href', 'tel:0980319203');
     await expect(page.getByText('14 rader · Telefonboken')).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect(named(page, 'Telefonbok')).toBeVisible();
+    await nothingMarked(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(wide.width);
     await expectNoAxeViolations(page);
   });
 
-  test("the calendar's rooms are a tool like any connector's view: a row under Verktyg, a page named by it, and no axe violations", async ({
+  test("the calendar's rooms are a tool like any connector's view: a row of the palette's Verktyg, a page named by it, and no axe violations", async ({
     page,
     api,
   }) => {
@@ -79,9 +85,12 @@ test.describe('a tool as a page', () => {
     await expect(page.getByRole('columnheader')).toHaveText(['Rum', 'Platser', 'Utrustning']);
     await expect(page.getByRole('row')).toHaveCount(8);
     await expect(page.getByText('7 rader · Kalendern')).toBeVisible();
-    await expect(named(page, 'Mötesrum')).toBeVisible();
+    await nothingMarked(page);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expectNoAxeViolations(page);
+    // Among the tools of the palette, in alphabetical order with the phone book's, before Alla verktyg.
+    await openSearch(page);
+    await expect(toolRows(page)).toHaveText([/^Mitt team/, /^Mötesrum/, /^Telefonbok/, /^Alla verktyg/]);
   });
 
   test('typing asks again in place: the field keeps the focus, the address never holds the words, the count is spoken, and one step back leaves the tool', async ({
@@ -90,7 +99,7 @@ test.describe('a tool as a page', () => {
   }) => {
     api.menu = menuRows;
     await open(page, '/');
-    await (await toolRow(page, 'Telefonbok')).click();
+    await goTo(page, 'Telefonbok');
     const field = page.getByRole('searchbox', { name: 'Sök i telefonboken' });
     await field.fill('lärare');
     await expect(page.getByRole('row')).toHaveCount(3);
@@ -146,21 +155,24 @@ test.describe('a tool as a page', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
-  test('the page asks through the corner’s Fråga AI, not a button on its title line or a box at its foot, the page stays when it is pressed, and nothing offers Lägg till i samtalet', async ({
+  test('the page asks through the door Fråga om sidan, not a box at its foot, the page stays when it is pressed, and nothing offers Lägg till i samtalet', async ({
     page,
     api,
   }) => {
     api.menu = menuRows;
     await open(page, directory);
-    // The corner's button (D138 items 1 and 3): the door to the assistant's pane beside the page, which stays
-    // (`ask-pane.spec.ts`). The page draws no way to ask of its own.
-    const ask = page.getByRole('button', { name: 'Fråga AI', exact: true });
+    // The frame's door (D167 item 5, D138 item 3): it opens the assistant's pane beside the page, which stays
+    // (`ask-pane.spec.ts`). The page draws no way to ask of its own, and nothing floats over it.
+    const ask = page.getByRole('main').getByRole('button', { name: 'Fråga om sidan', exact: true });
     await expect(ask).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Fråga AI', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Fråga assistenten' })).toHaveCount(0);
     await expect(page.getByRole('combobox', { name: 'Vad vill du göra' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Lägg till i samtalet' })).toHaveCount(0);
     await ask.click();
     await expect(page).toHaveURL(/\/tools\/phonebook\.directory\?ask=1$/);
+    await expect(page.getByRole('complementary', { name: 'Fråga AI' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Telefonbok' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Lägg till i samtalet' })).toHaveCount(0);
   });
 
@@ -171,7 +183,7 @@ test.describe('a tool as a page', () => {
     api.menu = menuRows;
     await open(page, directory);
     await expect(page.getByRole('row')).toHaveCount(15);
-    await (await toolRow(page, 'Mitt team')).click();
+    await goTo(page, 'Mitt team');
     await expect(page.locator('h1:not([aria-level]), [aria-level="1"]')).toHaveText('Mitt team');
     await expect(page.getByRole('list', { name: 'Telefonboken' }).getByRole('listitem')).toHaveCount(5);
     await expect(page.getByRole('table')).toHaveCount(0);
@@ -179,7 +191,7 @@ test.describe('a tool as a page', () => {
     // A view without controls has a filter bar of its count alone.
     await expect(page.getByRole('main').getByText('5 kontakter', { exact: true })).toBeVisible();
     await expect.poll(() => announcements(page)).toContainEqual(expect.stringContaining('Mitt team'));
-    await expect(named(page, 'Mitt team')).toBeVisible();
+    await nothingMarked(page);
     await expectNoAxeViolations(page);
   });
 
@@ -193,16 +205,17 @@ test.describe('a tool as a page', () => {
     await expect(title).toHaveText('Sök i telefonboken');
     await expect(page).toHaveTitle(`Sök i telefonboken · ${SITE}`);
     await expect(page.getByRole('row')).toHaveCount(15);
-    // Opened from nowhere it names no way back, and neither a page nor a tool is said to be open.
-    await expect(page.getByRole('main').getByRole('link', { name: 'Hem', exact: true })).toHaveCount(0);
-    await expect(rail(page).locator('a[aria-current="page"]')).toHaveCount(0);
-    await expect(toolsButton(page)).toHaveCount(0);
+    // Opened from nowhere it names no way back of its own: it opens with its trail, Start and the page (D167 item 3),
+    // and the header marks nothing.
+    await nothingMarked(page);
+    await expect(trail(page).getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
+    await expect(trail(page)).toContainText('Sök i telefonboken');
     await expectNoAxeViolations(page);
-    // Opened from Hem under another name: that name, Hem as the way back, and Start marked among the pages.
+    // Opened from Start under another name: that name and Start as the way back, which stands for the trail.
     await open(page, `${directory}?title=Telefonlistan&from=%2F`);
     await expect(title).toHaveText('Telefonlistan');
-    await expect(page.getByRole('main').getByRole('link', { name: 'Hem', exact: true })).toHaveAttribute('href', '/');
-    await expect(rail(page).locator('a[aria-current="page"]')).toHaveText('Start');
+    await expect(page.getByRole('main').getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
+    await expect(trail(page)).toHaveCount(0);
     // Its own search keeps the name and the way back, and its words stay out of the address.
     await page.getByRole('searchbox', { name: 'Sök i telefonboken' }).fill('lärare');
     await expect(page.getByRole('row')).toHaveCount(3);
@@ -321,7 +334,8 @@ test.describe("a tool's page on a smaller screen", () => {
  * Alla verktyg (D126 rule 7, the `library` template): every tool the person may open, where the menu's first four end.
  * The title and how many there are, a search field that narrows the tiles in place, the tiles in sections by the
  * system they belong to, each tile the link to its tool's page with the catalogue as its way back, and at the foot the
- * intranet's own page of tools when the shared header names one. The menu's last row leads here, and the menu's button is named by it while it is open.
+ * intranet's own page of tools when the shared header names one. The last row of the palette's Verktyg leads here (D167
+ * item 3), and the page opens with its trail, Start and Alla verktyg.
  */
 test.describe('Alla verktyg', () => {
   test.use({ viewport: wide });
@@ -330,30 +344,33 @@ test.describe('Alla verktyg', () => {
     catalogue(page).getByRole('link', { name, exact: true });
   const field = (page: import('@playwright/test').Page) => page.getByRole('searchbox', { name: 'Sök bland verktygen' });
 
-  test('every tool by its system, each tile its link with its icon, name, what it is and system; the menu’s button named by it; one heading order', async ({
+  test('every tool by its system, each tile its link with its icon, name, what it is and system; the page’s trail names it; one heading order', async ({
     page,
     api,
   }) => {
     api.menu = [...menuRows, roomsMenuRow];
     await open(page, '/');
-    const all = await toolRow(page, 'Alla verktyg');
-    await expect(all).toHaveAttribute('href', '/tools');
-    await all.click();
+    await openSearch(page);
+    await expect(toolRows(page).last()).toHaveText(/^Alla verktyg/);
+    await searchHit(page, 'Alla verktyg').click();
     await expect(page).toHaveURL('/tools');
     await expect(page).toHaveTitle(`Alla verktyg · ${SITE}`);
     await expect(page.locator('h1:not([aria-level]), [aria-level="1"]')).toHaveText('Alla verktyg');
-    await expect(named(page, 'Alla verktyg')).toBeVisible();
+    await expect(trail(page).getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
+    await expect(trail(page)).toContainText('Alla verktyg');
+    await nothingMarked(page);
     await expect(catalogue(page).getByText('3 verktyg', { exact: true })).toBeVisible();
-    // A section per system, Clew's own (the calendar's house mark) before the systems in their registered order.
+    // A section per system, Clew's own (the calendar, with no ordinal) before the systems in their registered order.
     const sections = catalogue(page).getByRole('region');
-    await expect(sections).toHaveCount(2);
+    await expect(sections).toHaveCount(3);
     await expect(sections.nth(0).getByRole('heading', { level: 2 })).toHaveText('Kalendern');
     await expect(sections.nth(1).getByRole('heading', { level: 2 })).toHaveText('Telefonboken');
     const phonebook = page.getByRole('region', { name: 'Telefonboken' });
     await expect(phonebook.getByRole('heading', { level: 3 })).toHaveText(['Mitt team', 'Telefonbok']);
-    // What the tool is, when the read's own title says more than its name, and its system.
+    // What the tool is, when the read's own title says more than its name; the system is the section's heading alone
+    // (the one service card, D167 item 7, has one line).
     await expect(phonebook.getByText('Sök i telefonboken', { exact: true })).toBeVisible();
-    await expect(phonebook.getByText('Telefonboken', { exact: true })).toHaveCount(3);
+    await expect(phonebook.getByText('Telefonboken', { exact: true })).toHaveCount(1);
     await expect(tile(page, 'Telefonbok')).toHaveAttribute('href', '/tools/phonebook.directory?from=%2Ftools');
     // The tiles of a row are one height.
     const [a, b] = await Promise.all([tile(page, 'Mitt team').boundingBox(), tile(page, 'Telefonbok').boundingBox()]);
@@ -407,7 +424,12 @@ test.describe('Alla verktyg', () => {
     await expect(page).toHaveURL('/tools/phonebook.directory?from=%2Ftools');
     await expect(page.locator('h1:not([aria-level]), [aria-level="1"]')).toHaveText('Telefonbok');
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect(named(page, 'Telefonbok')).toBeVisible();
+    // Its way back names the catalogue, so it has no trail beside it.
+    await expect(page.getByRole('main').getByRole('link', { name: 'Alla verktyg', exact: true })).toHaveAttribute(
+      'href',
+      '/tools',
+    );
+    await expect(trail(page)).toHaveCount(0);
     await page.goBack();
     await expect(page).toHaveURL('/tools');
     await expect(tile(page, 'Telefonbok')).toBeFocused();
@@ -430,13 +452,15 @@ test.describe('Alla verktyg', () => {
     await expectNoAxeViolations(page);
   });
 
-  test('without a tool the page says so, with no field, and the pages have no Verktyg', async ({ page, api }) => {
+  test('without a tool the page says so, with no field, and the palette has no Verktyg', async ({ page, api }) => {
     api.menu = [];
     await open(page, '/tools');
     await expect(page.getByRole('heading', { level: 2, name: 'Inga verktyg för dig än' })).toBeVisible();
     await expect(field(page)).toHaveCount(0);
-    await expect(toolsButton(page)).toHaveCount(0);
     await expectNoAxeViolations(page);
+    await openSearch(page);
+    await expect(palette(page).getByRole('group', { name: 'Sidor', exact: true })).toBeVisible();
+    await expect(palette(page).getByRole('group', { name: 'Verktyg', exact: true })).toHaveCount(0);
   });
 
   test('at 320 px the tiles are one column, nothing reflows past the edge, and the field narrows them', async ({

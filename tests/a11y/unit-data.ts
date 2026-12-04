@@ -87,7 +87,7 @@ export const unitAction: EntityAction = {
   kind: 'propose',
   param: 'unit',
 };
-/** A card of the reader's whose rows name the school: Behöver dig on the unit's page. */
+/** A card of the reader's whose rows name the school: Att agera på on the unit's page. */
 export const unitCard: EntityCard = {
   threadId: 'tillbud',
   title: 'Tillbud 2026-1182, halkolycka i duschen',

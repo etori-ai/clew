@@ -1,5 +1,5 @@
 import { Type, type Static, type TSchema } from 'typebox';
-import { AreaFigureSchema, ConnectorAudienceSchema } from './index';
+import { AreaFigureSchema, ConnectorAudienceSchema, PROVISIONED_KEY_LENGTH } from './index';
 import { HandoverAssistantSchema } from './handover';
 import { TOOL_REF_MAX, ToolRefSchema } from './tools';
 
@@ -27,6 +27,15 @@ const object = <T extends Record<string, TSchema>>(properties: T, description?: 
  */
 export const ENTRANCE_ITEM_KINDS = ['view', 'figure', 'assistant', 'action', 'link', 'page', 'tool'] as const;
 export type EntranceItemKind = (typeof ENTRANCE_ITEM_KINDS)[number];
+
+/**
+ * Whether the service an item leads to is new or coming (D167 item 7), set by the entrance's editor: a closed list. A
+ * card that is `coming` is drawn but leads nowhere yet; neither state changes who may see the item.
+ */
+export const ENTRANCE_ITEM_STATES = ['new', 'coming'] as const;
+export type EntranceItemState = (typeof ENTRANCE_ITEM_STATES)[number];
+/** Who answers for the service an item leads to, as a reader knows them ("HR-avdelningen"): the longest it may be. */
+export const ENTRANCE_OWNER_MAX = 80;
 
 export const ENTRANCE_SLUG_MAX = 60;
 export const ENTRANCE_NAME_MAX = 80;
@@ -122,9 +131,27 @@ const address = Type.String({
   pattern: '^https?://[^\\s]+$',
   description: 'An address outside Clew, opened in a new tab as every link out.',
 });
+/**
+ * Who owns the service and whether it is new or coming (D167 item 7): what a card says under its rule, set by the
+ * editor. An item drawn as a card has them; a figure, drawn as a tile, has neither.
+ */
+const service = {
+  owner: Type.Optional(
+    text(
+      ENTRANCE_OWNER_MAX,
+      'Swedish. Who answers for the service the card leads to, as a reader knows them: "HR-avdelningen". Drawn as "Ägs av …" under the card\'s rule. One line.',
+    ),
+  ),
+  state: Type.Optional(
+    Type.Union([Type.Literal('new'), Type.Literal('coming')], {
+      description:
+        '`new`: the card says "Ny". `coming`: it says "Kommer snart" and leads nowhere yet. Neither changes who sees the card.',
+    }),
+  ),
+};
 
 export const EntranceViewItemSchema = object(
-  { kind: Type.Literal('view'), key, capability, line },
+  { kind: Type.Literal('view'), key, capability, line, ...service },
   'A read with a view that opens without input, by its capability name. Opens on its own page, with the entrance as the way back.',
 );
 export const EntranceFigureItemSchema = object(
@@ -132,15 +159,15 @@ export const EntranceFigureItemSchema = object(
   "An area's figure (D54), by connector and area. Drawn as a tile with its value, read after the page's first answer.",
 );
 export const EntranceAssistantItemSchema = object(
-  { kind: Type.Literal('assistant'), key, id: assistantId, line },
+  { kind: Type.Literal('assistant'), key, id: assistantId, line, ...service },
   "Another system's assistant, `<connector>:<ref>` as the assistants profile names it. Its card appears when the source says the reader may ask it.",
 );
 export const EntranceActionItemSchema = object(
-  { kind: Type.Literal('action'), key, capability, line },
+  { kind: Type.Literal('action'), key, capability, line, ...service },
   'A propose or an execute that stands by itself, about nobody, by its capability name. Started through the action dialog.',
 );
 export const EntranceToolItemSchema = object(
-  { kind: Type.Literal('tool'), key, id: toolId, line },
+  { kind: Type.Literal('tool'), key, id: toolId, line, ...service },
   "A tool of a connected system (D164, D166), `<connector>:<ref>`. Its card appears when the source answers its declaration for the reader, as one they may run; it opens on the tool's page.",
 );
 export const EntranceLinkItemSchema = object(
@@ -150,6 +177,7 @@ export const EntranceLinkItemSchema = object(
     address,
     name: text(ENTRANCE_LINK_NAME_MAX, 'Swedish. What the link is called: a link has no source to name it.'),
     line,
+    ...service,
   },
   'An address outside Clew. The only item that stores its own name.',
 );
@@ -159,6 +187,7 @@ export const EntrancePageItemSchema = object(
     key,
     page: { ...key, description: "The `key` of a guidance page of the same document. Named by the page's title." },
     line,
+    ...service,
   },
   "A guidance page of the entrance's own (D165 item 8). Resolves for every reader of the entrance while the page is in the published document.",
 );
@@ -182,11 +211,14 @@ export const EntranceSectionSchema = object({
 export type EntranceSection = Static<typeof EntranceSectionSchema>;
 export const EntranceViewSchema = object({
   key,
-  name: text(ENTRANCE_VIEW_NAME_MAX, 'Swedish. The view\'s name in the page\'s "Visa som" control.'),
+  name: text(
+    ENTRANCE_VIEW_NAME_MAX,
+    "Swedish. The view's name, as the editor and the assistant beside the page know it.",
+  ),
   opensFirstFor: {
     ...ConnectorAudienceSchema,
     description:
-      'Whom the view opens first for, tested by the one rule for audiences (D160). Of the views whose audience names people, the first in order the reader is in opens; otherwise the first view for everyone; otherwise the first view. Anyone who may read the entrance may look at every view.',
+      'Whom the view opens first for, tested by the one rule for audiences (D160). Of the views whose audience names people, the first in order the reader is in opens; otherwise the first view for everyone; otherwise the first view. A reader with several assignments is shown the view that opens first for the one they chose under "Visa som" in the person menu (D167 item 6), tested as that assignment alone.',
   },
   sections: Type.Array(EntranceSectionSchema, { maxItems: ENTRANCE_SECTIONS_MAX }),
 });
@@ -613,6 +645,7 @@ export const ENTRANCE_DOCUMENT_RULES: readonly string[] = [
   'A page item, in a view or on a card, names a page the document holds, and no two pages have one address.',
   `A view holds at most ${ENTRANCE_VIEW_FIGURES_MAX} figures; the views hold at most ${ENTRANCE_ITEMS_MAX} items in all, and the pages at most ${ENTRANCE_PAGE_REFERENCES_MAX} cards that lead somewhere.`,
   'Names, headings, titles, labels, questions and the texts of a text block, a column, a choice and a text to copy are not empty once trimmed; a contact by position names a position.',
+  "An item's owner is one line: it holds no line break and no other control character.",
   `Blocks of the kinds ${ENTRANCE_BLOCKS_NOT_YET.join(' and ')} are not used yet: where a file is kept, and whether a page's text may be given to an assistant, are not settled.`,
   `Questions with an outcome, scored \`correct\`: ${ENTRANCE_QUESTIONS_RULES.correct}`,
   `Questions with an outcome, scored \`points\`: ${ENTRANCE_QUESTIONS_RULES.points}`,
@@ -686,6 +719,7 @@ export const EntranceReadViewItemSchema = object({
   connector,
   source,
   line,
+  ...service,
   path: Type.String({
     description:
       "Clew's page the view opens at: the read's own page where Clew has one, else `/tools/<capability>`. The page adds the way back to the entrance (`from`).",
@@ -713,6 +747,7 @@ export const EntranceReadActionItemSchema = object({
   connector,
   source,
   line,
+  ...service,
 });
 export const EntranceReadLinkItemSchema = object({
   kind: Type.Literal('link'),
@@ -721,6 +756,7 @@ export const EntranceReadLinkItemSchema = object({
   address,
   name: text(ENTRANCE_LINK_NAME_MAX, "Swedish. The link's name, the editor's."),
   line,
+  ...service,
 });
 const pagePath = Type.String({ description: "The page's address in Clew: `/entrances/<entrance>/<page>`." });
 export const EntranceReadPageItemSchema = object({
@@ -731,6 +767,7 @@ export const EntranceReadPageItemSchema = object({
   slug: EntrancePageSlugSchema,
   name: text(ENTRANCE_PAGE_TITLE_MAX, "The page's title."),
   line,
+  ...service,
   path: pagePath,
 });
 /**
@@ -771,6 +808,12 @@ export const EntranceReadingSchema = object({
   name: Type.String(),
   line: Type.Optional(Type.String()),
   opensFirst: key,
+  opensFirstAs: Type.Optional(
+    Type.Array(object({ unitId: Type.String({ minLength: 1, maxLength: PROVISIONED_KEY_LENGTH }), view: key }), {
+      description:
+        'For a reader who holds several assignments (D135): for each of them, by its unit, the view that opens first when the reader is taken as that assignment alone, its unit and its role with their groups (D167 item 6). The page shows the one for the assignment chosen under "Visa som" in the person menu, a choice the browser keeps and the server never reads; the assignments are the session\'s own. Absent for a reader with one.',
+    }),
+  ),
   views: Type.Array(EntranceReadViewSchema, { minItems: 1, maxItems: ENTRANCE_VIEWS_MAX }),
 });
 export type EntranceReading = Static<typeof EntranceReadingSchema>;
@@ -797,6 +840,7 @@ export const EntranceReadAssistantSchema = object({
   connector,
   source,
   line,
+  ...service,
 });
 export type EntranceReadAssistant = Static<typeof EntranceReadAssistantSchema>;
 /**
@@ -833,6 +877,7 @@ export const EntranceReadToolSchema = object({
   ...toolFacts,
   source,
   line,
+  ...service,
 });
 export type EntranceReadTool = Static<typeof EntranceReadToolSchema>;
 /**
@@ -931,6 +976,11 @@ export const EntrancePageReadingSchema = object({
   path: pagePath,
   pages: Type.Array(EntranceReadPageRefSchema, { maxItems: ENTRANCE_PAGES_MAX }),
   blocks: Type.Array(EntranceReadBlockSchema, { maxItems: ENTRANCE_PAGE_BLOCKS_MAX }),
+  publishedAt: Type.Optional({
+    ...instant,
+    description:
+      'When the document the page is part of was published: the last time what its reader sees changed (D167 item 8). A page has no time of its own; its entrance is published whole.',
+  }),
 });
 export type EntrancePageReading = Static<typeof EntrancePageReadingSchema>;
 

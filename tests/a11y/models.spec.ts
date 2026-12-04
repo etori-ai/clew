@@ -8,7 +8,6 @@ import {
   hiddenFocusStops,
   narrow,
   open,
-  pagesNav,
   phone,
   reflowProblems,
   SITE,
@@ -370,9 +369,10 @@ test.describe('model administration', () => {
       api.admin = true;
       await page.setViewportSize({ width: 740, height: 900 });
       await open(page, '/admin/models');
-      // The frame: the header's "Meny" in place of the pages' row.
-      await expect(page.getByRole('banner').getByRole('button', { name: 'Meny', exact: true })).toBeVisible();
-      await expect(pagesNav(page)).toHaveCount(0);
+      // The frame: the band's field is the search's icon, as on a phone (D167 item 3).
+      const banner = page.getByRole('banner');
+      await expect(banner.getByRole('button', { name: 'Sök eller fråga', exact: true })).toBeVisible();
+      await expect(banner.getByRole('combobox', { name: 'Sök eller fråga' })).toHaveCount(0);
       // The page: a provider's models as rows of a list, not a table, by the same line.
       const main = page.getByRole('main');
       await expect(main.getByRole('list', { name: 'Modeller hos Kommunens modeller' })).toBeVisible();

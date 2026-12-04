@@ -1074,7 +1074,7 @@
       "number": 88,
       "path": "docs/decisions/D88-the-web-app-draws-the-shared-header-and-an-administrator-owns-its-content.md",
       "title": "D88 · The web app draws the shared header above its rail, a connector gives Clew its content, and Clew has one front end",
-      "status": "accepted, built 2026-11-09 on `main`; item 5 amended 2026-11-12 in the fixes of the review of users and the organisation (A2): the last good header is kept per person, authorization version and provisioned groups, so a changed group membership is a new read too; items 4 and 5 amended 2026-11-13 in the fixes of the gaps that review left: a holder that fails, a 401 for Clew's key or assertion included, leaves the last good header in place for up to an hour, a holder that refuses the person with a 403 takes their places away at that answer, which the conformance check takes as an answer, and who may have the header is decided at every read; Start and the row under it are Clew's since [D116](D116-start-and-the-row-under-it-are-clews.md) (provisional, 2026-11-13), the connector gives the other places; items 2 and 4 amended 2026-11-24 in batch 15 of the fixes of the review of 2026-11-23 (`BL-9`, `WA-L6`): the web app has no public folder and its image carries no logo, so Sundsvall's white dragon is the dark variant of the example in `themes/sundsvall/`, drawn on the band when an installation applies that example through its saved appearance (D98); Clew's default header names the installation by its saved name and falls back to its saved logo; and the intranet fixture names its site Intranätet and gives no logo",
+      "status": "accepted, built 2026-11-09 on `main`; item 5 amended 2026-11-12 in the fixes of the review of users and the organisation (A2): the last good header is kept per person, authorization version and provisioned groups, so a changed group membership is a new read too; items 4 and 5 amended 2026-11-13 in the fixes of the gaps that review left: a holder that fails, a 401 for Clew's key or assertion included, leaves the last good header in place for up to an hour, a holder that refuses the person with a 403 takes their places away at that answer, which the conformance check takes as an answer, and who may have the header is decided at every read; Start and the row under it are Clew's since [D116](D116-start-and-the-row-under-it-are-clews.md) (provisional, 2026-11-13), the connector gives the other places; items 2 and 4 amended 2026-11-24 in batch 15 of the fixes of the review of 2026-11-23 (`BL-9`, `WA-L6`): the web app has no public folder and its image carries no logo, so Sundsvall's white dragon is the dark variant of the example in `themes/sundsvall/`, drawn on the band when an installation applies that example through its saved appearance (D98); Clew's default header names the installation by its saved name and falls back to its saved logo; and the intranet fixture names its site Intranätet and gives no logo; amended by [D167](D167-the-design-proposal-is-the-reference-for-clews-look-and-layout.md) (2026-12-03, provisional: the header read is to answer the footer's content too, not built)",
       "date": "2026-11-09",
       "area": "ui, product, integrations"
     },
@@ -1371,7 +1371,7 @@
       "number": 116,
       "path": "docs/decisions/D116-start-and-the-row-under-it-are-clews.md",
       "title": "D116 · Start and the row under it are Clew's; the intranet keeps the other places",
-      "status": "provisional (Oliver Borgström, 2026-11-13; built on the branch `start-is-clews`, tested by nothing outside the repository; amended the same day: Start has no row of pages, the rail holds Clew's places once, Dialogstöd joins the rail as an exception to the freeze, D101, at Oliver Borgström's choice; item 4 amended by [D152](D152-an-administrator-may-move-a-view-of-the-menu-to-the-row-under-the-header.md), 2026-11-30, provisional: the row may also hold at most three views an administrator placed there)",
+      "status": "provisional (Oliver Borgström, 2026-11-13; built on the branch `start-is-clews`, tested by nothing outside the repository; amended the same day: Start has no row of pages, the rail holds Clew's places once, Dialogstöd joins the rail as an exception to the freeze, D101, at Oliver Borgström's choice; item 4 amended by [D152](D152-an-administrator-may-move-a-view-of-the-menu-to-the-row-under-the-header.md), 2026-11-30, provisional: the row may also hold at most three views an administrator placed there); amended by [D167](D167-the-design-proposal-is-the-reference-for-clews-look-and-layout.md) (2026-12-03, provisional: the row goes once D167's item 3 is built)",
       "date": "2026-11-13",
       "area": "ui, integrations"
     },
@@ -1533,7 +1533,7 @@
       "number": 126,
       "path": "docs/decisions/D126-one-page-per-thing-one-astryx-template-per-page-type.md",
       "title": "D126 · One page per thing, and one Astryx template per page type",
-      "status": "provisional (product owner, 2026-11-14; accepted when a manager outside the repository has cleared a day's queue and handed a question to another system's assistant in it, and a manual screen-reader pass has been made over the queue, a thing's page and the conversation; item 4 amended by [D140](D140-the-assistant-is-asked-in-place-where-its-answer-is-drawn-on-the-page.md) on 2026-11-18: a page whose answer is drawn on the page itself may hold the assistant's box in its pane, Kalender first; and by [D141](D141-the-assistant-is-asked-beside-every-page-through-one-button-and-one-pane-of-the-page-frame.md) the same day: the assistant is asked beside every page, which replaces the item's last sentence when built)",
+      "status": "provisional (product owner, 2026-11-14; accepted when a manager outside the repository has cleared a day's queue and handed a question to another system's assistant in it, and a manual screen-reader pass has been made over the queue, a thing's page and the conversation; item 4 amended by [D140](D140-the-assistant-is-asked-in-place-where-its-answer-is-drawn-on-the-page.md) on 2026-11-18: a page whose answer is drawn on the page itself may hold the assistant's box in its pane, Kalender first; and by [D141](D141-the-assistant-is-asked-beside-every-page-through-one-button-and-one-pane-of-the-page-frame.md) the same day: the assistant is asked beside every page, which replaces the item's last sentence when built); amended by [D167](D167-the-design-proposal-is-the-reference-for-clews-look-and-layout.md) (2026-12-03, provisional: rule 8 amended: Start gets \"Mina verktyg\")",
       "date": "2026-11-14",
       "area": "ui"
     },
@@ -1569,7 +1569,7 @@
       "number": 130,
       "path": "docs/decisions/D130-clews-look-and-layout-are-the-startsidan-prototypes-built-with-astryx.md",
       "title": "D130 · Clew's look and layout are the startsidan prototype's, built with Astryx",
-      "status": "provisional (Oliver Borgström, 2026-11-18; first chosen 2026-11-11 and built on the branch `prototype-look`, PR #40, which did not land; accepted once a manager outside the team has used it); item 19 amended 2026-11-23: on a phone Att göra's queue is a list of rows, not a table (see the amendment)",
+      "status": "provisional (Oliver Borgström, 2026-11-18; first chosen 2026-11-11 and built on the branch `prototype-look`, PR #40, which did not land; accepted once a manager outside the team has used it); item 19 amended 2026-11-23: on a phone Att göra's queue is a list of rows, not a table (see the amendment); amended by [D167](D167-the-design-proposal-is-the-reference-for-clews-look-and-layout.md) (2026-12-03, provisional: the design proposal is the reference where it and the prototype differ, and the assistant is purple, not the info blue)",
       "date": "2026-11-18",
       "area": "ui, product"
     },
@@ -1614,7 +1614,7 @@
       "number": 135,
       "path": "docs/decisions/D135-a-person-with-several-assignments-sees-the-work-of-all-of-them.md",
       "title": "D135 · A person with several assignments sees the work of all of them, and a source is told every one",
-      "status": "provisional (Oliver Borgström, 2026-11-20; accepted once a real directory has pushed people with more than one assignment and one connector that was not written for Clew answers for each of them); amended 2026-11-24 in the fixes of the review of batch 9 of the review of 2026-11-23: the time fixture declares `assignments: true` too and answers for every unit a person manages, as the HR fixture does, so \"Only the HR fixture\" under the build's limits reads \"Only the HR and time fixtures\"; amended 2026-11-27 by [D149](D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md): the unit a person acts as is the one they are employed on, so item 1 holds only for someone the directory sends no employment for; an assignment's role is `manager` where the person leads the unit, and the person's own role says that they are a manager, which they are too when people report to them; and the grant, the fingerprint, the context and the actor carry the assignments whenever they say more than the unit and the role, where items 2 to 5 say \"more than one\"; amended 2026-12-02 by [D160](D160-an-audience-that-names-a-unit-reaches-everyone-who-belongs-to-it-or-leads-it.md) (provisional): an audience that names a unit is decided on every unit the person belongs to or leads, so the audience half of item 6 and the first known limit no longer hold, and in \"Why\" the sentence \"Audience and scope stay on the primary assignment\" holds for a scope's role alone",
+      "status": "provisional (Oliver Borgström, 2026-11-20; accepted once a real directory has pushed people with more than one assignment and one connector that was not written for Clew answers for each of them); amended 2026-11-24 in the fixes of the review of batch 9 of the review of 2026-11-23: the time fixture declares `assignments: true` too and answers for every unit a person manages, as the HR fixture does, so \"Only the HR fixture\" under the build's limits reads \"Only the HR and time fixtures\"; amended 2026-11-27 by [D149](D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md): the unit a person acts as is the one they are employed on, so item 1 holds only for someone the directory sends no employment for; an assignment's role is `manager` where the person leads the unit, and the person's own role says that they are a manager, which they are too when people report to them; and the grant, the fingerprint, the context and the actor carry the assignments whenever they say more than the unit and the role, where items 2 to 5 say \"more than one\"; amended 2026-12-02 by [D160](D160-an-audience-that-names-a-unit-reaches-everyone-who-belongs-to-it-or-leads-it.md) (provisional): an audience that names a unit is decided on every unit the person belongs to or leads, so the audience half of item 6 and the first known limit no longer hold, and in \"Why\" the sentence \"Audience and scope stay on the primary assignment\" holds for a scope's role alone; amended by [D167](D167-the-design-proposal-is-the-reference-for-clews-look-and-layout.md) (2026-12-03, provisional: clarified: \"Visa som\" in the person menu steers what Start and an entrance lift, never what a list holds)",
       "date": "2026-11-20",
       "area": "identity, integrations"
     },
@@ -1767,7 +1767,7 @@
       "number": 152,
       "path": "docs/decisions/D152-an-administrator-may-move-a-view-of-the-menu-to-the-row-under-the-header.md",
       "title": "D152 · An administrator may move a view of the menu to the row under the header",
-      "status": "provisional (Oliver Borgström, 2026-11-30; built with unit tests and the menu's browser scenarios; tried by nobody outside the repository and not read with a screen reader; accepted when an installation has placed a real source's page in the row and people have used it)",
+      "status": "provisional (Oliver Borgström, 2026-11-30; built with unit tests and the menu's browser scenarios; tried by nobody outside the repository and not read with a screen reader; accepted when an installation has placed a real source's page in the row and people have used it); amended by [D167](D167-the-design-proposal-is-the-reference-for-clews-look-and-layout.md) (2026-12-03, provisional: a view moved to the row stands in \"Mina verktyg\" on Start once the row goes)",
       "date": "2026-11-30",
       "area": "ui"
     },
@@ -1887,6 +1887,15 @@
       "status": "provisional (product owner, 2026-12-03: \"yes, set it to provisional\"; drafted the same day from the proposal of the session that builds Eneo's side, which accepted it as drafted, with its notes written into items 3, 5, 8 and 9; nothing is built in Clew or in Eneo; accepted when a tool of a real installation has been listed, run and read through it)",
       "date": "2026-12-03",
       "area": "integrations"
+    },
+    {
+      "key": "D167-the-design-proposal-is-the-reference-for-clews-look-and-layout",
+      "number": 167,
+      "path": "docs/decisions/D167-the-design-proposal-is-the-reference-for-clews-look-and-layout.md",
+      "title": "D167 · The design proposal for the intranet and the start page is the reference for Clew's look and layout",
+      "status": "provisional (Alexander Andersson, product owner, 2026-12-03, who named the proposal \"the truth we work toward\" and answered the eleven choices of [the review](../reviews/2026-12-03-the-design-proposal-against-clew-and-a-plan-to-build-it.md) one at a time the same day; every item is built, see \"As built\", items 6 to 9 on the entrances' branch; accepted once the proposal's own open points are settled by those who own the graphic profile and a manager outside the team has used the header and Start as items 3 to 5 describe them)",
+      "date": "2026-12-03",
+      "area": "ui, product"
     }
   ],
   "documents": [
@@ -2993,6 +3002,12 @@
     {
       "path": "docs/decisions/D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md",
       "title": "D166 · The tools profile: a connector lists, declares and runs tools as the person, and Clew keeps nothing of a run",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D167-the-design-proposal-is-the-reference-for-clews-look-and-layout.md",
+      "title": "D167 · The design proposal for the intranet and the start page is the reference for Clew's look and layout",
       "category": "decision-history",
       "headings": []
     },
@@ -4150,7 +4165,7 @@
         "Shared header",
         "Type levels and the area mark",
         "Initial page loading",
-        "Clew's pages under the band",
+        "The band's field and Clew's places",
         "The conversation and the thing beside it",
         "The assistant beside a page",
         "Adding to the box",
@@ -5446,6 +5461,20 @@
         "7. Three ways to stand",
         "8. What followed for the documents on this branch, before the direction",
         "9. The direction chosen"
+      ]
+    },
+    {
+      "path": "docs/reviews/2026-12-03-the-design-proposal-against-clew-and-a-plan-to-build-it.md",
+      "title": "The design proposal against Clew, and a plan to build it",
+      "category": "review-history",
+      "headings": [
+        "What the proposal is",
+        "What Clew already has",
+        "What differs",
+        "Where Astryx is left",
+        "The choices, as the product owner answered them",
+        "Plan",
+        "What the proposal leaves open itself"
       ]
     },
     {

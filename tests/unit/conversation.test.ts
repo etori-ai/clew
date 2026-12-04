@@ -1872,7 +1872,7 @@ describe('a question about a person the asker manages (D115)', () => {
 
   test('with a model: Anna is resolved, the routine is read, the work item about her is drawn, and no health row reaches the model', async () => {
     const answer =
-      'Två veckor är gränsen till lång sjukfrånvaro: från dag 15 anmäler du sjukfallet till Försäkringskassan och håller kontakten. Under Behöver dig väntar också ärendet om att boka ett omtankesamtal med Anna senast 16 november; knappen Boka samtalet gör det.';
+      'Två veckor är gränsen till lång sjukfrånvaro: från dag 15 anmäler du sjukfallet till Försäkringskassan och håller kontakten. Under Att agera på väntar också ärendet om att boka ett omtankesamtal med Anna senast 16 november; knappen Boka samtalet gör det.';
     const model = scripted(
       [
         ['clew__findPerson', { name: 'Anna' }],
@@ -1887,7 +1887,7 @@ describe('a question about a person the asker manages (D115)', () => {
     // The prompt names who "Anna" is and the work about her by title, last day and buttons; nothing a source holds.
     expect(system).toContain('Medarbetare som personen nämnde (bland dem personen är chef för):');
     expect(system).toContain(
-      '- "Anna" är Anna Lindqvist på Skönsmons skola, användarnamn anna. Öppna ärenden om medarbetaren under Behöver dig: Ärende "Boka ett omtankesamtal med en medarbetare" (Personalsystemet, senast måndag 16 november). Knappar i ärendet nu: Boka samtalet, Se mönstret i personalsystemet, Inte nu, Fler val (Avfärda).',
+      '- "Anna" är Anna Lindqvist på Skönsmons skola, användarnamn anna. Öppna ärenden om medarbetaren under Att agera på: Ärende "Boka ett omtankesamtal med en medarbetare" (Personalsystemet, senast måndag 16 november). Knappar i ärendet nu: Boka samtalet, Se mönstret i personalsystemet, Inte nu, Fler val (Avfärda).',
     );
     expect(system).toContain('Uppgifter om medarbetarnas hälsa och frånvaro lämnas inte till dig.');
     // The lookup is Clew's own and answers the same, with the user name a read about one person takes (D122); the
@@ -2014,7 +2014,7 @@ describe('a question about a person the asker manages (D115)', () => {
     const turn = await w.assistant.converse(hillevi, { text: QUESTION });
     expect(turn).toMatchObject({ assistant: 'router', shape: 'svar', answer: { source: 'Personalsystemet' } });
     expect(turn.answer.body).toBe(
-      'Under Behöver dig finns ett öppet ärende om Anna Lindqvist: "Boka ett omtankesamtal med en medarbetare", senast måndag 16 november.',
+      'Under Att agera på finns ett öppet ärende om Anna Lindqvist: "Boka ett omtankesamtal med en medarbetare", senast måndag 16 november.',
     );
     // Without a model nothing can tell whether the question is about that work: it is kept, and drawn as a quiet row.
     expect(turn.thread.messages.at(-1)!.meta).toMatchObject({ cards: [card.id], cardsAs: 'rows' });
@@ -2058,7 +2058,7 @@ describe('a question about a person the asker manages (D115)', () => {
     for (const marker of HEALTH) expect(model.handed.at(-2)!).not.toContain(marker);
   });
 
-  // A card pointed at is not always under Behöver dig: the guard is read from the card itself, whatever state it is in.
+  // A card pointed at is not always under Att agera på: the guard is read from the card itself, whatever state it is in.
   for (const [state, patch, says] of [
     ['set aside under Inte nu', { snoozedUntil: '2026-12-01T07:00:00.000Z' }, 'Ärendet ligger under Inte nu.'],
     ['waiting on someone else', { waitingOn: 'HR' }, 'Ärendet väntar på HR.'],
@@ -2501,7 +2501,7 @@ describe('the assistant switch keeps a connector from the model, not only its to
     w.registry.govern('hr', { ...openGovernance(), toolsEnabled: false });
     await w.assistant.converse(hillevi, { text: 'Anna har varit sjuk i två veckor, vad gör jag?' });
     expect(model.systems[0]).toContain(
-      '- "Anna" är Anna Lindqvist på Skönsmons skola, användarnamn anna. Inga öppna ärenden om medarbetaren under Behöver dig.',
+      '- "Anna" är Anna Lindqvist på Skönsmons skola, användarnamn anna. Inga öppna ärenden om medarbetaren under Att agera på.',
     );
     expect(model.offered[0]).not.toContain('clew__draftAction');
   });
@@ -3219,7 +3219,7 @@ describe('a question asked beside a page (D141 rule 6)', () => {
 describe('a person whose page stands open (D136)', () => {
   const OPEN = 'Öppet bredvid samtalet just nu';
   const ANNA =
-    'Sidan om medarbetaren Anna Lindqvist på Skönsmons skola, användarnamn anna, som personen är chef för. Öppna ärenden om medarbetaren under Behöver dig: Ärende "Boka ett omtankesamtal med en medarbetare" (Personalsystemet, senast måndag 16 november). Knappar i ärendet nu: Boka samtalet, Se mönstret i personalsystemet, Inte nu, Fler val (Avfärda).';
+    'Sidan om medarbetaren Anna Lindqvist på Skönsmons skola, användarnamn anna, som personen är chef för. Öppna ärenden om medarbetaren under Att agera på: Ärende "Boka ett omtankesamtal med en medarbetare" (Personalsystemet, senast måndag 16 november). Knappar i ärendet nu: Boka samtalet, Se mönstret i personalsystemet, Inte nu, Fler val (Avfärda).';
   /** What a source holds about Anna's health, as the rehab card's summary and row say it: never handed to the model. */
   const HEALTH = ['Namnet visas i personalsystemet', 'korta perioder sedan', 'Sjuk ·', '"periods"', 'hr:emp:1001'];
   const annasPage = {

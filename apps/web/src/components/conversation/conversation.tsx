@@ -259,23 +259,18 @@ function pendingSwitch(
 }
 /**
  * A line in the transcript where whom the person talks to changes (D125 items 5 and 12): Astryx's system message, with
- * the words in the interface's strong weight and, before them, the mark of who answers from here on: the other system's, in
- * its own colour and with its word, or Clew's own. It enters on Astryx's entry motion when it appears in a conversation
+ * the words in the interface's strong weight and, before them, the mark of who answers from here on: the other system's
+ * grey badge with its word, or Clew's own assistant's purple sparkles (D167 item 2). It enters on Astryx's entry motion when it appears in a conversation
  * already on the page, so a change that takes a moment (an assistant handing a question back) is seen as it happens;
  * nothing moves when the conversation is opened with the line already in it, or under reduced motion.
  */
 function TurnLine({ line }: { line: TurnLineContent }) {
-  const marks = useMarks();
   const entry = useEntryAnimation('slideDown');
   // The status row, not the ruled divider: its content wraps, which a mark and a sentence need at 320 px (1.4.10).
   return (
     <ChatSystemMessage xstyle={entry ?? undefined}>
       <HStack gap={2} vAlign="center" hAlign="center" wrap="wrap">
-        {line.system ? (
-          <AreaChip ordinal={marks.system(line.system.connector)?.ordinal ?? null} label={line.system.source} />
-        ) : (
-          <Icon icon={SparklesIcon} size="sm" color="accent" />
-        )}
+        {line.system ? <AreaChip label={line.system.source} /> : <Icon icon={SparklesIcon} size="sm" color="purple" />}
         <Text weight="semibold" color="primary">
           {line.text}
         </Text>
@@ -300,16 +295,15 @@ function SuggestedLine({ name, source }: { name: string; source: string }) {
   );
 }
 /**
- * Above what another system's assistant wrote: its name, and the mark of the system it lives in, in that system's own
- * colour (D71) with the system's word on it, so the colour never stands alone. With the surface under it and the
- * assistant's initials beside it, that says whose answer this is without saying whose it is not.
+ * Above what another system's assistant wrote: its name, and the mark of the system it lives in, the grey badge with
+ * the system's word on it (D71, D167 item 2). With the surface under it and the assistant's initials beside it, that
+ * says whose answer this is without saying whose it is not.
  */
-function AssistantName({ assistant, name, source }: { assistant: string; name: string; source: string }) {
-  const marks = useMarks();
+function AssistantName({ name, source }: { name: string; source: string }) {
   return (
     <HStack gap={2} vAlign="center" wrap="wrap">
       <Text weight="semibold">{name}</Text>
-      <AreaChip ordinal={marks.system(assistant.slice(0, assistant.indexOf(':')))?.ordinal ?? null} label={source} />
+      <AreaChip label={source} />
     </HStack>
   );
 }
@@ -1048,7 +1042,7 @@ export function AssistantTurn({
           {!pane && m.meta?.sources && m.meta.sources.length > 0 && (
             <Button
               size="sm"
-              label="Lägg under Behöver dig"
+              label="Lägg under Att agera på"
               isDisabled={talk.busy}
               clickAction={() => talk.makeCard(m.id)}
             />
@@ -1255,7 +1249,6 @@ export function Transcript({
 }) {
   const talk = useConversation();
   const markOf = useObjectMark();
-  const marks = useMarks();
   /** A chip above the person's bubble carries its system's glyph (D71, artboard 8). */
   const glyph = (ref: string) => {
     const icon = markOf(ref)?.icon;
@@ -1289,7 +1282,7 @@ export function Transcript({
     (joined.get(i) ?? []).map(h => (
       <ChatSystemMessage key={`joined-${h.assistant}`}>
         <HStack gap={2} vAlign="center" hAlign="center" wrap="wrap">
-          <AreaChip ordinal={marks.system(connectorOf(h.assistant))?.ordinal ?? null} label={h.source} />
+          <AreaChip label={h.source} />
           <Text weight="semibold" color="primary">{`Du frågade ${h.name} i sidofältet`}</Text>
           {asideHref && asideOpen !== h.assistant && (
             <Button size="sm" variant="ghost" label="Visa" href={asideHref(h.assistant)} />
@@ -1369,11 +1362,7 @@ export function Transcript({
     );
   /** Another system's assistant over its own answer: its mark, its name and its system's; in its panel, its name unseen. */
   const otherName = (who: { assistant: string; name: string; source: string }) =>
-    aside ? (
-      <VisuallyHidden>{who.name}</VisuallyHidden>
-    ) : (
-      <AssistantName assistant={who.assistant} name={who.name} source={who.source} />
-    );
+    aside ? <VisuallyHidden>{who.name}</VisuallyHidden> : <AssistantName name={who.name} source={who.source} />;
   const otherMark = (name: string) => (aside ? undefined : <AssistantMark name={name} />);
   const written = (m: ThreadMessage, i: number) => {
     if (m.role === 'user') {

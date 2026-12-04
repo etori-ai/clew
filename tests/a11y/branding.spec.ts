@@ -1,18 +1,35 @@
 import type { Locator } from '@playwright/test';
+import type { SiteHeaderView } from '@clew/contracts';
 import {
   SITE,
   desktop,
   expect,
+  goTo,
   narrow,
   open,
   openNav,
   openSettings,
-  pagesNav,
   personButton,
   reflowProblems,
   test,
 } from './support';
 import { a11yBrandProfile, brandingFixtures, savedBranding } from './branding-fixtures';
+
+/** A header connector's band (D88): the intranet's places, Clew's Start first, as the server answers it. */
+const intranetHeader = (): SiteHeaderView => ({
+  menu: {
+    version: 1,
+    site: { name: 'Intranätet', href: '/' },
+    items: [
+      { id: 'start', label: 'Start', href: '/' },
+      { id: 'organisation', label: 'Organisation', href: 'https://intranat.example.se/organisation' },
+      { id: 'service', label: 'Service, IT och lokaler', href: 'https://intranat.example.se/service' },
+    ],
+  },
+  logo: null,
+  footer: null,
+  source: { id: 'intranet', label: 'Intranätet' },
+});
 
 const surfaces = [
   ['start', '/'],
@@ -60,7 +77,7 @@ test.describe(`D98 installation logo and theme (${profile})`, () => {
         if (expectedLogo) {
           const logo = heading.getByRole('img', { name: expectedLogo.alt, exact: true });
           await expect(logo).toBeVisible();
-          // These fixtures have a dark band in both appearances.
+          // These fixtures have a dark band in both appearances: the theme's own in the light one, the cards' in the dark.
           await expect(logo).toHaveAttribute('src', expectedLogo.darkSrc ?? expectedLogo.src);
           await expect(logo).toHaveJSProperty('complete', true);
           const shape = await logo.evaluate((img: HTMLImageElement) => ({
@@ -84,8 +101,13 @@ test.describe(`D98 installation logo and theme (${profile})`, () => {
       });
     }
 
+  // In the dark appearance the band is the cards' dark surface whatever the light band is (D167 item 2): the logo for a
+  // dark ground where the installation has one, else its own on its light plate.
   for (const savedProfile of ['sundsvall', 'custom'] as const)
-    test(`a pale band uses the light-ground ${savedProfile} logo in both appearances`, async ({ page, api }) => {
+    test(`a pale band uses the light-ground ${savedProfile} logo, and the dark appearance's band the dark-ground one`, async ({
+      page,
+      api,
+    }) => {
       const saved = savedBranding(savedProfile);
       const theme = saved.appearance.theme!;
       const logo = saved.appearance.logo!;
@@ -100,8 +122,12 @@ test.describe(`D98 installation logo and theme (${profile})`, () => {
         await page.emulateMedia({ colorScheme: mode });
         const heading = page.getByRole('main').getByRole('heading', { level: 1 }).first();
         await expect(heading).toHaveCSS('color', mode === 'light' ? 'rgb(0, 0, 0)' : 'rgb(255, 255, 255)');
-        await expect(image).toHaveAttribute('src', logo.src);
-        await expect(image).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+        if (mode === 'light' || !logo.darkSrc) await expect(image).toHaveAttribute('src', logo.src);
+        else await expect(image).toHaveAttribute('src', logo.darkSrc);
+        await expect(image).toHaveCSS(
+          'background-color',
+          mode === 'dark' && !logo.darkSrc ? 'rgb(255, 255, 255)' : 'rgba(0, 0, 0, 0)',
+        );
       }
     });
 
@@ -123,12 +149,14 @@ test.describe(`D98 installation logo and theme (${profile})`, () => {
       await expect(page).toHaveURL('/');
     });
 
-  // The page that is open is marked among Clew's pages by more than a colour (1.4.1, D130 item 5): a line under the
-  // word and a heavier weight in the row, a painted row in the phone's drawer.
-  test('the open page stands out among the pages, in both appearances and in the phone drawer (D46, D88, D130)', async ({
+  // Since the row of Clew's pages went (D167 item 3) the header marks only a header connector's place, the one the page
+  // belongs to: by more than a colour under the installation's theme (1.4.1, D167 item 2), a line under the word and a
+  // heavier weight on the band, a painted row in the phone's drawer. The page itself says where it is in its trail.
+  test('the selected place of the header’s band stands out, in both appearances and in the phone drawer (D46, D88, D167)', async ({
     page,
-    api: _,
+    api,
   }) => {
+    api.header = intranetHeader();
     const painted = (target: Locator) =>
       target.evaluate(element => {
         for (let node: Element | null = element; node; node = node.parentElement) {
@@ -144,27 +172,27 @@ test.describe(`D98 installation logo and theme (${profile})`, () => {
       });
     await page.setViewportSize(desktop);
     await open(page, '/calendar');
-    const nav = pagesNav(page);
+    const nav = page.getByRole('banner').getByRole('navigation', { name: 'Huvudmeny', exact: true });
     const selected = nav.locator('a[aria-current="page"]');
-    const other = nav.getByRole('link', { name: 'Samtal', exact: true });
+    const other = nav.getByRole('link', { name: 'Organisation', exact: true });
     for (const appearance of ['light', 'dark'] as const) {
       if (appearance === 'dark') {
         await openSettings(page);
         await page.getByRole('radio', { name: 'Mörkt', exact: true }).check();
         await page.keyboard.press('Escape');
       }
-      await expect(selected).toHaveText('Kalender');
+      await expect(selected).toHaveText('Start');
       const [marked, rest] = [await drawn(selected), await drawn(other)];
       expect(marked.line).not.toBe('none');
       expect(rest.line).toBe('none');
       expect(marked.weight).toBeGreaterThan(rest.weight);
     }
-    // In the drawer the open page is a painted row.
+    // In the drawer the selected place is a painted row.
     await page.setViewportSize(narrow);
     await expect(page.getByRole('button', { name: 'Meny', exact: true })).toBeVisible();
     const drawer = await openNav(page);
     const row = drawer.locator('a[aria-current="page"]');
-    await expect(row).toHaveText('Kalender');
+    await expect(row).toHaveText('Start');
     await expect.poll(async () => (await painted(row)) !== (await painted(row.locator('xpath=..')))).toBe(true);
   });
 
@@ -197,7 +225,8 @@ test.describe(`D98 installation logo and theme (${profile})`, () => {
       );
     }
     await page.keyboard.press('Escape');
-    await pagesNav(page).getByRole('link', { name: 'Kalender', exact: true }).click();
+    // Moved to in the app, from the band's field (D167 item 3).
+    await goTo(page, 'Kalender');
     await expect(page).toHaveURL('/calendar');
     // Navigation can detach the previous heading between lookup and style measurement.
     await expect.poll(async () => (await appearance()).mode).toBe(dark.mode);

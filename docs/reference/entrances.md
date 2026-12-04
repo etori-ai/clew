@@ -11,7 +11,7 @@ Mounted at `/api/entrances` behind the session guard ([routes/entrances.ts](../.
 | Route | Answers | Who gets what |
 |---|---|---|
 | `GET /api/entrances` | `EntranceListing`: the published entrances the reader may read, by name (sorted in Swedish), each with its address name and line | Anyone signed in; an empty list for a person in no entrance's audience |
-| `GET /api/entrances/<name>` | `EntranceReading`: every view of the published entrance with what in it resolves for the reader, and `opensFirst`, the view that opens first for them. Figures carry their names, not their values; assistants and tools are not in it, and a section that holds one is kept even when nothing else in it resolves | A reader in the entrance's audience |
+| `GET /api/entrances/<name>` | `EntranceReading`: every view of the published entrance with what in it resolves for the reader, and `opensFirst`, the view that opens first for them; for a reader with several assignments also `opensFirstAs`, for each of the session's own, by its unit, the view that opens first as that assignment alone ([D167](../decisions/D167-the-design-proposal-is-the-reference-for-clews-look-and-layout.md) item 6). Figures carry their names, not their values; assistants and tools are not in it, and a section that holds one is kept even when nothing else in it resolves | A reader in the entrance's audience |
 | `GET /api/entrances/<name>/figures/<key>` | `EntranceFigureValue`: one placed figure's value for the reader, read from its system then, with the time Clew read it; `unavailable` when the system did not answer, `figure: null` when it answered none | A reader in the audience, for a key that is a figure the reader may be shown |
 | `GET /api/entrances/<name>/assistants` | `EntranceAssistants`: the entrance's assistants the reader may ask, each with the view, section and order it is drawn at. Asked of the sources within four seconds and kept two minutes | A reader in the audience |
 | `GET /api/entrances/<name>/tools` | `EntranceTools`: the entrance's tools the reader may run, each with the view, section and order it is drawn at, `id` (`<connector>:<ref>`), `connector`, `tool` (the ref), `name`, `description`?, `model`, `kept`, `source` and the editor's `line`?. Each placed tool is checked by its declaration as the reader ([D166](../decisions/D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md) item 2), all within four seconds, and the answer kept two minutes unless a source failed; a tool the source does not let the reader run is left out | A reader in the audience |
@@ -69,9 +69,9 @@ A document that fits the schema and breaks a rule beyond it is refused with the 
 | Part | Fields |
 |---|---|
 | The document | `name`; `line`?; `audience`, who may read it; `views`, at most six, in order; `pages`?, the guidance pages, in no order of their own |
-| A view | `key`; `name`, as "Visa som" shows it; `opensFirstFor`, an audience; `sections`, in order |
+| A view | `key`; `name`, as the editor and the assistant beside the page know it; `opensFirstFor`, an audience; `sections`, in order |
 | A section | `key`; `heading`; `line`?; `items`, in order |
-| An item | `kind` and `key`, the editor's `line`?, and what it points at: `view` and `action` a `capability`; `figure` a `connector` and an `area`; `assistant` and `tool` an `id`, `<connector>:<ref>`; `link` an `address` (`http://` or `https://`) and its `name`; `page` the `page` key of a guidance page of the document. A card of a page leads to a `view`, an `action`, a `link` or a `page`, never a tool |
+| An item | `kind` and `key`, the editor's `line`?, and what it points at: `view` and `action` a `capability`; `figure` a `connector` and an `area`; `assistant` and `tool` an `id`, `<connector>:<ref>`; `link` an `address` (`http://` or `https://`) and its `name`; `page` the `page` key of a guidance page of the document. Every kind but `figure` may also say `owner`?, who answers for the service, one line of at most `ENTRANCE_OWNER_MAX` characters, and `state`?, `new` or `coming` ([D167](../decisions/D167-the-design-proposal-is-the-reference-for-clews-look-and-layout.md) item 7). The reader's answers carry both as stored. A card that is `coming` is drawn without a link; neither field changes who is given the item. A card of a page leads to a `view`, an `action`, a `link` or a `page`, never a tool |
 | A guidance page | `key`; `slug`, its address name; `title`; `line`?; `blocks`, its entries in order |
 | An entry | `kind` and `id`, and the fields of its kind: a `part` (`heading`, `short`) or one of the eleven kinds of block below |
 | An audience | `{ "mode": "all" }`, or `{ "mode": "selected", "roles"?, "units"?, "groups"? }`, roles `manager` and `employee`, units by id and groups by external id |
@@ -128,7 +128,9 @@ A complete document: the entrance "Chef" for managers, one view with a figure, a
               "kind": "view",
               "key": "ledighet",
               "capability": "hr.leaveRequests",
-              "line": "Ansökningar som väntar på ditt beslut."
+              "line": "Ansökningar som väntar på ditt beslut.",
+              "owner": "HR-avdelningen",
+              "state": "new"
             },
             { "kind": "action", "key": "rapportera", "capability": "incidents.report" },
             {
@@ -219,6 +221,7 @@ A link to a part, `#<id>`, leads to the part with that `id` on the same page; th
 | `ENTRANCE_VIEW_NAME_MAX` | 40 | A view's name |
 | `ENTRANCE_HEADING_MAX` | 120 | A section's heading and a part's heading |
 | `ENTRANCE_LINK_NAME_MAX` | 120 | A link's name |
+| `ENTRANCE_OWNER_MAX` | 80 | An item's owner, the service's owner its card names |
 | `ENTRANCE_ADDRESS_MAX` | 2000 | A link's address |
 | `ENTRANCE_VIEWS_MAX` | 6 | Views in an entrance |
 | `ENTRANCE_SECTIONS_MAX` | 20 | Sections in one view |
@@ -270,7 +273,7 @@ The schema also bounds a column's title (80 characters), a checklist point's lin
 
 ## Audit rows
 
-Every change is one transaction with one audit row, written by the use case ([usecases.ts](../../apps/server/src/modules/entrances/usecases.ts)). The actor is the principal who acted; the subject is `entrance:<id>`. A change that changes nothing writes no row. A row never carries a text, a title or a name; a link is named by its origin alone.
+Every change is one transaction with one audit row, written by the use case ([usecases.ts](../../apps/server/src/modules/entrances/usecases.ts)). The actor is the principal who acted; the subject is `entrance:<id>`. A change that changes nothing writes no row. A row never carries a text, a title or a name, with one exception: an item's owner, which names who answers for a service and not a person (`presentation` below). A link is named by its origin alone.
 
 | Action | Written when | `details` |
 |---|---|---|
@@ -287,6 +290,7 @@ The summary (`changeSummary` in [domain.ts](../../apps/server/src/modules/entran
 - `changed`: the references of placements that stayed and moved or got another line.
 - `parts`: which of `name`, `line`, `audience`, `views` and `sections` changed.
 - `audience` and `opensFirstFor` (by view key), as they are now, when they changed: roles, unit ids and group external ids.
+- `presentation`, when an item's owner or state was set, changed or taken away: one `{ ref, owner, state }` per such placement, sorted by `ref`, with both fields as they are now and `null` for one not set. A placement that stays changed by them is in `changed` as well.
 - `pages` (`added`, `removed`, `changed`, by key) and `blocks`, the kinds of entry added, removed, changed or moved, when a page changed.
 
 The row of a change that added a link to a section and changed a notice on the page `rehab`, as the use case wrote it:

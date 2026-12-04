@@ -18,8 +18,8 @@ Where an entrance stands among Clew's places:
 
 | Place | What it has of entrances |
 |---|---|
-| Hem | Nothing. There is no setting of where an entrance shows (D165 item 8). |
-| The menu under "Verktyg" | The entrances the person may read, under the heading "Ingångar", after the tools and before "Alla verktyg"; on a phone, rows of "Meny". |
+| Start | A card for each entrance the person may read in "Mina verktyg", after the tools, with the entrance's own line ([D167](../decisions/D167-the-design-proposal-is-the-reference-for-clews-look-and-layout.md) item 4). There is no setting of where an entrance shows (D165 item 8). |
+| The band's field "Sök eller fråga" | The entrances the person may read, in the palette's group "Ingångar" after the tools, listed before anything is typed and found by name (D167 item 3, which took away the row under the header and the list under its "Verktyg"). |
 | `/entrances/<name>` | The entrance, a board as Start is ([interface spaces](../reference/interface-spaces.md)). |
 | `/entrances/<name>/<page>` | One of its guidance pages. |
 | Administration › Ingångar | The entrances the person keeps, their drafts, the page that places things of connected systems and the editor of a guidance page. |
@@ -41,6 +41,8 @@ One document and not a table per item, so publishing is one write, order is the 
 ## The kinds of item
 
 An item stores what it points at and the editor's line under it, and nothing of the thing itself. Its name is the source's, so a thing has one name wherever it stands. The line is the editor's; it is first filled with what the source declares about the thing.
+
+Every item but a figure is drawn as the one service card ([D167](../decisions/D167-the-design-proposal-is-the-reference-for-clews-look-and-layout.md) item 7, `ServiceCard` in `packages/ui`), which "Mina verktyg" on Start and Alla verktyg draw too: the whole card one link or one press, its name a heading, the editor's line, and an arrow at the end. Two more fields of the item are the editor's, kept in the document as the line is: `owner`, who answers for the service ("HR-avdelningen", one line), and `state`, `new` or `coming`. The card says them under a rule, "Ägs av …" and a grey badge "Ny" or "Kommer snart". A card that is coming is drawn without a link and takes no focus. The server resolves it as any other item, so the audience rule stays the one gate, and nothing on the server knows whether a card was pressed. The change's audit row says both fields as they are now for each placement whose fields changed (`presentation`): the owner is the one text an audit row of an entrance holds.
 
 | Kind | Stores | Resolves for a reader when | Opens as |
 |---|---|---|---|
@@ -64,7 +66,7 @@ What is not in memory is read after the first answer, so the page does not wait 
 - **A figure's value**, `GET /api/entrances/<name>/figures/<key>`, one request per tile, reading that area alone, so a slow system costs one tile. A connector that did not answer gives the warning figure (`unavailable`); one that answered nothing gives null.
 - **The assistants**, `GET /api/entrances/<name>/assistants`, asked of every source within the registry's four-second budget and kept for two minutes (`ASSISTANTS_KEPT_MS`) by the person, the version of their authority and their groups. An answer in which a source failed or ran out of time is used once and not kept.
 
-The reader's page ([entrance.tsx](../../apps/web/src/pages/entrance.tsx)) draws once and stays put: the title, its line and "Visa som" from the first answer; the sections all at once when the assistants have answered (the page waits six seconds at most); a row of figures once every figure in it has answered or five seconds have passed ("Svarar inte"). A later answer is used when the page is next drawn.
+The reader's page ([entrance.tsx](../../apps/web/src/pages/entrance.tsx)) draws once and stays put: the title, its line and "Vy" from the first answer; the sections all at once when the assistants have answered (the page waits six seconds at most); a row of figures once every figure in it has answered or five seconds have passed ("Svarar inte"). A later answer is used when the page is next drawn.
 
 When a reference breaks, the editor is told and nothing is repaired:
 
@@ -76,7 +78,8 @@ When a reference breaks, the editor is told and nothing is repaired:
 Every audience in an entrance is a connector audience (`ConnectorAudienceSchema`): everyone, or any of roles, units and provisioned groups, tested by the one rule for audiences (`inAudience` in [`packages/connectors/src/index.ts`](../../packages/connectors/src/index.ts), D160). A unit admits everyone who belongs to it or leads it; a unit below it in the tree is another unit.
 
 - **The entrance's audience** decides who may read it. Anyone outside it, an unpublished entrance and an address nobody made answer the same 404, "Okänd adress.", so an entrance cannot be probed.
-- **A view's `opensFirstFor`** decides which view opens first for a reader (`opensFirst`): of the views whose audience names people, the first in order the reader is in; otherwise the first view for everyone; otherwise the first view. A view for a group is found before a view for everyone, wherever the editor put it. Anyone who may read the entrance may look at every view, chosen under "Visa som" and kept in the address (`?view=`).
+- **A view's `opensFirstFor`** decides which view opens first for a reader (`opensFirst`): of the views whose audience names people, the first in order the reader is in; otherwise the first view for everyone; otherwise the first view. A view for a group is found before a view for everyone, wherever the editor put it. The page shows that view until the reader chooses another under "Vy", the page's own choice of every view, which names it in the address (`?view=`) and wins over "Visa som" ([D167](../decisions/D167-the-design-proposal-is-the-reference-for-clews-look-and-layout.md) item 6, product owner 2026-12-04); a view the reader does not have is dropped from the address.
+- **"Visa som"** is one choice in the person menu, of an assignment the person holds, offered to a person with two or more ([D135](../decisions/D135-a-person-with-several-assignments-sees-the-work-of-all-of-them.md)). For such a reader the answer carries `opensFirstAs`: for each of the session's own assignments, the view that opens first when the reader is taken as that assignment alone: its unit and the role there, with the reader's groups and none of their other units (`asAssignment`). While the address names no view the page shows the one for the chosen assignment, and another choice draws another view at once, from the answer it has. The choice is a display preference the browser keeps, as it keeps the appearance (`clew:view-as`, [view-as.ts](../../apps/web/src/view-as.ts)): a unit id and nothing else, which the server never reads, so nothing is written and nothing audited. Until the person chooses, and when the kept unit is no longer one of theirs, the choice is the unit Start's Läget is about (a unit they lead, the one they are employed on if they lead it), else the unit they act as. The narrowing decides which view opens and nothing else: every view holds what resolves for the reader's whole authority, and no list anywhere holds less for the choice. "Visa som" decides which view opens first; every view stays reachable under "Vy".
 - **The editors** are an audience too, never everyone.
 
 A draft may have no view; publishing needs at least one.

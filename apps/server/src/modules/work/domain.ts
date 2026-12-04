@@ -6,7 +6,7 @@ import { isAnswerCard, isSnoozed, type Thread } from '@clew/contracts';
  */
 export type Pile = 'needs-you' | 'waiting';
 export const PILES: Pile[] = ['needs-you', 'waiting'];
-export const PILE_WORDS: Record<Pile, string> = { 'needs-you': 'Behöver dig', waiting: 'Väntar på andra' };
+export const PILE_WORDS: Record<Pile, string> = { 'needs-you': 'Att agera på', waiting: 'Väntar på andra' };
 /** The most items one read answers: a pile longer than this says how many it holds and lists the most urgent. */
 export const WORK_MAX = 50;
 

@@ -13,7 +13,7 @@ import {
   type EntranceReadBlock,
   type EntranceReadPageCard,
 } from '@clew/contracts/entrances';
-import { drawKey, isAddress, isSlug, lineOf } from './entrance-draft';
+import { drawKey, isAddress, isSlug, lineOf, serviceOf } from './entrance-draft';
 
 /**
  * A guidance page's draft as its editor changes it (D165 items 3 and 8; boards 17 and 17b): a page is part of the
@@ -809,7 +809,8 @@ function readCard(
 ): EntranceReadPageCard {
   const item = card.item;
   const name = cardName(document, item, check);
-  const line = lineOf(item.line);
+  // What the card says under its rule (D167 item 7): drawn in the preview as the reader's card draws it.
+  const line = { ...lineOf(item.line), ...serviceOf(item.owner, item.state) };
   switch (item.kind) {
     case 'view':
       return {

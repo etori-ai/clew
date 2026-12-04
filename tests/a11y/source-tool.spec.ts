@@ -8,9 +8,9 @@ import {
   expectNoAxeViolations,
   narrow,
   open,
-  pagesNav,
   reflowProblems,
   test,
+  trail,
   type MockApi,
 } from './support';
 import { NOW } from './data';
@@ -475,7 +475,8 @@ test.describe("a tool's page: a queued run", () => {
     ).toBeVisible();
     await runSummary(page);
     await expect(result(page)).toBeFocused({ timeout: 15_000 });
-    await pagesNav(page).getByRole('link', { name: 'Start' }).click();
+    // Opened from nowhere, the page opens with its trail from Start (D167 item 3), which leaves it inside Clew.
+    await trail(page).getByRole('link', { name: 'Start', exact: true }).click();
     await expect(page).toHaveURL('/');
     await page.waitForTimeout(500);
     expect(tools.released).toEqual([]);

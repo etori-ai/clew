@@ -8,7 +8,7 @@ import { rowStep } from '../../row-step';
 import { useCardAction, useItemStatus } from './card';
 
 /**
- * A work item as a row of Hem's "Behöver dig" (D130 item 13) whose button names the next press (D142, `rowStep`):
+ * A work item as a row of Hem's "Att agera på" (D130 item 13) whose button names the next press (D142, `rowStep`):
  * "Öppna" to the item's page; "Granska N" to the same page where it is the review of the item's rows; or the item's
  * one decision itself, run from the row when there is nothing to read first (D70 item 1), through the same path as on
  * the item (`useCardAction`: the decision endpoint, the wait for the source, D45/D47). The row then keeps its place

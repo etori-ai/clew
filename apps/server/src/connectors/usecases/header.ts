@@ -35,6 +35,7 @@ import { CLEWS_START, withClewsStart } from '../header-start';
 export const DEFAULT_HEADER: SiteHeaderView = {
   menu: { version: 1, site: { name: SITE_NAME_DEFAULT, href: '/' }, items: [CLEWS_START] },
   logo: null,
+  footer: null,
   source: null,
 };
 export const HEADER_TIMEOUT_MS = 3000;
@@ -70,10 +71,15 @@ interface Kept {
   asked: number;
   refreshing: boolean;
 }
-/** The holder's answer as the band draws it, with Clew's Start first. */
+/**
+ * The holder's answer as the band and the footer draw it, with Clew's Start first. The footer's columns (D167) are the
+ * holder's as it gave them, checked with the rest of the answer, and kept and served with it, a last good footer
+ * included.
+ */
 const viewOf = (found: Extract<HeaderAnswer, { status: 'answered' }>): SiteHeaderView => ({
   menu: { version: 1, site: found.output.site, items: withClewsStart(found.output.items) },
   logo: found.output.logo ?? null,
+  footer: found.output.footer ?? null,
   source: { id: found.connector.id, label: found.connector.source },
 });
 

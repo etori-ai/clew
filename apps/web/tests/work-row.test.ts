@@ -108,12 +108,12 @@ describe("a work item's row says its state in words (WCAG 1.4.1)", () => {
       });
     // The badge is the reason in the day's colour, the state is the pile's word, and the line does not say it again.
     expect(rowFacts(expired(), NOW, TODAY)).toEqual({
-      state: { variant: 'warning', label: 'Behöver dig' },
+      state: { variant: 'warning', label: 'Att agera på' },
       due: { variant: 'error', label: 'Har gått ut' },
       why: '',
     });
-    expect(rowLine(rowFacts(expired(), NOW, TODAY))).toBe('Behöver dig');
-    // Without a day the badge has the colour of Behöver dig; a day far off is grey, as any day is.
+    expect(rowLine(rowFacts(expired(), NOW, TODAY))).toBe('Att agera på');
+    // Without a day the badge has the colour of Att agera på; a day far off is grey, as any day is.
     const missing = { reason: 'Saknas', source: 'Kompetens', at: NOW };
     expect(rowFacts(expired({ deadline: null, trigger: missing }), NOW, TODAY).due).toEqual({
       variant: 'warning',

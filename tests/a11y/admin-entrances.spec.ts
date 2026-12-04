@@ -8,6 +8,7 @@ import {
   hiddenFocusStops,
   narrow,
   open,
+  openSettings,
   phone,
   reflowProblems,
   test,
@@ -427,6 +428,72 @@ test.describe('Administration › Ingångar', () => {
     await expect.poll(() => mock.draft(MANAGERS).views[0]!.sections[0]!.items[2]!.line).toBe('Följ upp varje månad.');
   });
 
+  test("by keyboard: a card's owner and state are set and cleared in its dialog, and its row shows them (D167 item 7)", async ({
+    page,
+    api,
+  }) => {
+    const mock = administrator(api);
+    await open(page, CONTENT);
+    const unit = section(page, 'Din enhet');
+    const name = unit.getByRole('link', { name: 'Budgetuppföljning' });
+    await name.focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Budgetuppföljning' });
+    const owner = dialog.getByRole('textbox', { name: /^Ägare/ });
+    const states = dialog.getByRole('radiogroup', { name: /^Tillstånd/ });
+    await expect(owner).toHaveValue('');
+    await expect(states.getByRole('radio')).toHaveCount(3);
+    await expect(states.getByRole('radio', { name: 'Inget' })).toBeChecked();
+    await expectNoAxeViolations(page);
+    // From the line to the owner, typed; to the state, and an arrow chooses "Ny".
+    await dialog.getByLabel('Rad under namnet').focus();
+    await page.keyboard.press('Tab');
+    await expect(owner).toBeFocused();
+    await page.keyboard.type('  Ekonomiavdelningen ');
+    await page.keyboard.press('Tab');
+    await expect(states.getByRole('radio', { name: 'Inget' })).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(states.getByRole('radio', { name: 'Ny', exact: true })).toBeChecked();
+    await dialog.getByRole('button', { name: 'Spara' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(dialog).toBeHidden();
+    await expect(name).toBeFocused();
+    // The row says both, as the reader's card does.
+    const row = unit.getByRole('listitem', { name: 'Budgetuppföljning', exact: true });
+    await expect(row.getByText('Ny', { exact: true })).toBeVisible();
+    await expect(row.getByText('Ägs av Ekonomiavdelningen', { exact: true })).toBeVisible();
+    await expect
+      .poll(() => mock.draft(MANAGERS).views[0]!.sections[0]!.items[2])
+      .toMatchObject({ owner: 'Ekonomiavdelningen', state: 'new' });
+    // Opened again: the two as saved; the owner emptied and "Inget" chosen take them away.
+    await page.keyboard.press('Enter');
+    await expect(owner).toHaveValue('Ekonomiavdelningen');
+    await expect(states.getByRole('radio', { name: 'Ny', exact: true })).toBeChecked();
+    await owner.focus();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('ArrowUp');
+    await expect(states.getByRole('radio', { name: 'Inget' })).toBeChecked();
+    await dialog.getByRole('button', { name: 'Spara' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(dialog).toBeHidden();
+    await expect(row.getByText(/^Ägs av/)).toHaveCount(0);
+    await expect(row.getByText('Ny', { exact: true })).toHaveCount(0);
+    await expect.poll(() => mock.draft(MANAGERS).views[0]!.sections[0]!.items[2]).not.toHaveProperty('owner');
+    expect(mock.draft(MANAGERS).views[0]!.sections[0]!.items[2]).not.toHaveProperty('state');
+    // A figure is a tile: its dialog has neither.
+    const figure = unit
+      .getByRole('listitem')
+      .filter({ hasText: 'Senaste månadens sjukfrånvaro' })
+      .locator('[id^="entrance-item-"]');
+    await figure.click();
+    const figureDialog = page.getByRole('dialog');
+    await expect(figureDialog.getByLabel('Rad under namnet')).toBeVisible();
+    await expect(figureDialog.getByRole('textbox', { name: /^Ägare/ })).toHaveCount(0);
+    await expect(figureDialog.getByRole('radiogroup', { name: /^Tillstånd/ })).toHaveCount(0);
+  });
+
   test('a draft saved by someone else since is never overwritten: said at once, and nothing looks usable until read in', async ({
     page,
     api,
@@ -735,9 +802,10 @@ test.describe('Administration › Ingångar', () => {
     test.slow();
     const mock = editorOnly(api, [COMMUNICATION]);
     await open(page, '/');
-    // The session says they keep an entrance: the row is there, and the shell asked nothing more for it.
+    // The session says they keep an entrance: Administration is in the person menu (D167 item 3), and the shell asked
+    // nothing more for it.
     expect(mock.listReads).toBe(0);
-    await page.getByRole('link', { name: 'Administration' }).first().click();
+    await (await openSettings(page)).getByRole('link', { name: 'Administration', exact: true }).click();
     // `/admin` leads them to the one section that is theirs.
     await expect(page).toHaveURL(LIST);
     await expect(panel(page).getByRole('link')).toHaveText(['Ingångar']);
@@ -795,34 +863,36 @@ test.describe('Administration › Ingångar', () => {
     await expect(page.getByRole('dialog', { name: 'Ny ingång' })).toHaveCount(0);
   });
 
-  test('made an editor, the Administration row comes with the session after the entrances change, without a reload', async ({
+  test('made an editor, Administration comes into the person menu with the session after the entrances change, without a reload', async ({
     page,
     api,
   }) => {
     const mock = editorOnly(api, []);
     await open(page, '/');
-    const row = page.getByRole('link', { name: 'Administration' });
-    await expect(row).toHaveCount(0);
-    // A mark that a reload would wipe, and a watch for the row coming and going while nothing is the person's.
-    await page.evaluate(() => {
-      const w = window as unknown as { stayed: boolean; sawAdmin: boolean };
-      w.stayed = true;
-      w.sawAdmin = false;
-      new MutationObserver(() => {
-        if ([...document.querySelectorAll('a')].some(a => a.textContent?.trim() === 'Administration'))
-          w.sawAdmin = true;
-      }).observe(document.body, { subtree: true, childList: true });
-    });
+    const administration = async () =>
+      (await openSettings(page)).getByRole('link', { name: 'Administration', exact: true });
+    await expect(await administration()).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    // A mark that a reload would wipe.
+    await page.evaluate(() => ((window as unknown as { stayed: boolean }).stayed = true));
     // Someone else's entrance changes: the session is read again, and says nothing new for this person.
     const first = page.waitForResponse(r => r.url().endsWith('/api/auth/session'));
     await api.entrancesChanged();
     await first;
     await page.waitForTimeout(300);
-    expect(await page.evaluate(() => (window as unknown as { sawAdmin: boolean }).sawAdmin)).toBe(false);
-    // Now they are made an editor: the row comes, and the page was never loaded again.
+    await expect(await administration()).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    // Now they are made an editor: Administration comes, and the page was never loaded again.
     mock.keeps = [COMMUNICATION];
+    const second = page.waitForResponse(r => r.url().endsWith('/api/auth/session'));
     await api.entrancesChanged();
-    await expect(row.first()).toBeVisible();
+    await second;
+    await expect(async () => {
+      const link = await administration();
+      const seen = await link.isVisible();
+      if (!seen) await page.keyboard.press('Escape');
+      expect(seen).toBe(true);
+    }).toPass();
     expect(await page.evaluate(() => (window as unknown as { stayed?: boolean }).stayed)).toBe(true);
     expect(mock.listReads).toBe(0);
   });
@@ -851,7 +921,7 @@ test.describe('Administration › Ingångar', () => {
       page.getByRole('heading', { level: 1, name: 'Du saknar behörighet till administrationen' }),
     ).toBeVisible();
     await open(page, '/');
-    await expect(page.getByRole('link', { name: 'Administration' })).toHaveCount(0);
+    await expect((await openSettings(page)).getByRole('link', { name: 'Administration', exact: true })).toHaveCount(0);
   });
 });
 

@@ -1,4 +1,4 @@
-import { desktop, expect, open, openNav, phone, test } from './support';
+import { desktop, expect, open, openSearch, phone, test } from './support';
 import type { Page } from '@playwright/test';
 
 /**
@@ -39,17 +39,18 @@ test.describe('a finger reaches every control at 44 px (docs/history/handover.md
   // D74, amended 2026-11-23: the title on a line of its own, then the controls as two rows, the steps with the view menu
   // and Förslag with Ny bokning. It holds in each view (the view menu is widest in the month) and at 360 px, the
   // narrowest of the common phones; at 320 px the controls may wrap to a third row, which the reflow specs cover.
-  // "Fråga AI" is its mark alone at the end of the title's line, 44 px, and adds no row (D138 as amended 2026-11-20).
-  test("the calendar's head has Fråga AI on its title's line and stays two rows of controls at that size", async ({
-    page,
-    api: _,
-  }) => {
-    for (const width of [phone.width, 360])
-      for (const [path, calendar] of [
-        ['/calendar', /^Vecka 45/],
-        ['/calendar?view=day', 'Onsdag 4 november'],
-        ['/calendar?view=month', 'November 2026'],
-      ] as const) {
+  // The door "Fråga om sidan" is its mark alone at the end of the title's line, 44 px, and adds no row (D138 as amended
+  // 2026-11-20, D167 item 5).
+  for (const width of [phone.width, 360])
+    for (const [path, calendar] of [
+      ['/calendar', /^Vecka 45/],
+      ['/calendar?view=day', 'Onsdag 4 november'],
+      ['/calendar?view=month', 'November 2026'],
+    ] as const)
+      test(`the calendar's head on ${path} has Fråga om sidan on its title's line and stays two rows of controls at ${width} px`, async ({
+        page,
+        api: _,
+      }) => {
         const where = `${path} at ${width} px`;
         await page.setViewportSize({ ...phone, width });
         await open(page, path);
@@ -63,24 +64,26 @@ test.describe('a finger reaches every control at 44 px (docs/history/handover.md
         const tops = await Promise.all(controls.map(async control => Math.round((await control.boundingBox())!.y)));
         expect([...new Set(tops)], where).toHaveLength(2);
         const title = (await page.getByRole('heading', { level: 1 }).boundingBox())!;
-        const door = (await page.getByRole('main').getByRole('button', { name: 'Fråga AI' }).boundingBox())!;
+        const door = (await page
+          .getByRole('main')
+          .getByRole('button', { name: 'Fråga om sidan', exact: true })
+          .boundingBox())!;
         expect(door.height, where).toBeGreaterThanOrEqual(44);
         expect(door.width, where).toBeGreaterThanOrEqual(44);
-        expect(door.y, `Fråga AI is on the title’s line, ${where}`).toBeLessThanOrEqual(title.y);
+        expect(door.y, `Fråga om sidan is on the title’s line, ${where}`).toBeLessThanOrEqual(title.y);
         expect(door.y + door.height, where).toBeGreaterThanOrEqual(title.y + title.height);
         expect(Math.min(...tops), `the controls stand under it, ${where}`).toBeGreaterThanOrEqual(
           Math.round(door.y + door.height),
         );
         // Measured from the shell's bar, not from the top of the screen: the bar is the shared header's heading row
         // since D88 (61 px with the bell and the person at touch size), and its height is not the calendar's. The
-        // frame's inset (24 px), the trail (28 and 12 under it), the title (32 and 8), two rows of 44 px controls with
-        // the 8 px between them, the head's foot (24 and its rule) and the column's inset (24) are 249 px; a third row
-        // would make it 301.
+        // frame's inset (24 px), the trail every page but Start opens with again (28 and 12 under it, D167 item 3), the
+        // title's line as high as the door on it (44 and 8), two rows of 44 px controls with the 8 px between them, the
+        // head's foot (24 and its rule) and the column's inset (24) are 261 px; a third row would make it 313.
         const list = await page.getByRole('group', { name: calendar }).boundingBox();
         const bar = await page.getByRole('banner').boundingBox();
-        expect(list!.y - (bar!.y + bar!.height), where).toBeLessThan(260);
-      }
-  });
+        expect(list!.y - (bar!.y + bar!.height), where).toBeLessThan(280);
+      });
 
   for (const path of [
     '/',
@@ -96,10 +99,31 @@ test.describe('a finger reaches every control at 44 px (docs/history/handover.md
       expect(await shortTargets(page)).toEqual([]);
     });
 
-  test('in the rail', async ({ page, api: _ }) => {
+  // Without a header connector the band has no "Meny" (D167 item 3): the search's icon opens the palette, the way to
+  // every page, and each of its rows is a target of its own.
+  test('in the palette the band’s search icon opens', async ({ page, api: _ }) => {
     await open(page, '/');
-    await openNav(page);
+    await expect(page.getByRole('button', { name: 'Meny', exact: true })).toHaveCount(0);
+    const dialog = await openSearch(page);
+    // The palette grows in from a slightly smaller scale (Astryx's dialog entrance), and a row measured on the way is
+    // that much shorter than it stands (42 of 44 px): the rows are measured once the entrance has ended.
+    await dialog.evaluate(el =>
+      Promise.all(
+        el
+          .getAnimations({ subtree: true })
+          .filter(a => a.effect?.getComputedTiming().endTime !== Infinity)
+          .map(a => a.finished),
+      ),
+    );
     expect(await shortTargets(page)).toEqual([]);
+    const rows = await dialog.getByRole('option').evaluateAll(els =>
+      els.map(el => ({
+        name: (el.textContent ?? '').trim().slice(0, 40),
+        height: Math.round(el.getBoundingClientRect().height),
+      })),
+    );
+    expect(rows.length).toBeGreaterThan(1);
+    expect(rows.filter(row => row.height < 44)).toEqual([]);
   });
 
   test('in the administration', async ({ page, api }) => {

@@ -242,7 +242,7 @@ export const managersEntrance = (): EntranceReading => ({
 
 /**
  * An entrance with six views (the contract allows six of 40 letters), realistic names for a municipality's managers:
- * what "Visa som" has to hold on a phone (the review of 2026-12-02 found its segments cut to "C… N… R…").
+ * what "Vy" has to hold on a phone (the review of 2026-12-02 found its segments cut to "C… N… R…").
  */
 export const SIX_VIEWS = [
   'Chef',

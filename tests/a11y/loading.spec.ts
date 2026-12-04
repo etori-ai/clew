@@ -1,5 +1,16 @@
 import type { Page } from '@playwright/test';
-import { composer, expect, expectNoAxeViolations, hemLine, narrow, open, reflowProblems, test } from './support';
+import {
+  composer,
+  expect,
+  expectNoAxeViolations,
+  hemLine,
+  narrow,
+  open,
+  reflowProblems,
+  searchButton,
+  test,
+  trail,
+} from './support';
 import { menuRows } from './phonebook';
 
 /** Release responses explicitly: slow-loading assertions must not race an arbitrary timeout. */
@@ -25,7 +36,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, narrow]) {
       if (refresh) await page.reload();
       else await page.goto('/');
       await expect(page.getByRole('region', { name: 'I dag', exact: true })).toBeAttached();
-      await expect(page.getByText('Hämtar det som behöver dig …')).toBeAttached();
+      await expect(page.getByText('Hämtar det du har att agera på …')).toBeAttached();
       await expect(page.getByText('Lugnt läge', { exact: true })).toHaveCount(0);
       await composer(page).fill('En fråga medan sidan hämtas');
       const before = await composer(page).boundingBox();
@@ -33,7 +44,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, narrow]) {
       threads();
       // Each block arrives with its own read (D112 item 2): the work items with the cards, while the figures keep their
       // shape until the areas have answered and the day until it has.
-      await expect(page.getByText('Hämtar det som behöver dig …')).toHaveCount(0);
+      await expect(page.getByText('Hämtar det du har att agera på …')).toHaveCount(0);
       // Läget is the manager's unit, named in its heading (board Hem): "Läget på <enhet>".
       await expect(page.getByRole('region', { name: /^Läget på / })).toHaveAttribute('aria-busy', 'true');
       await expect(page.getByText('Hämtar i dag …')).toBeAttached();
@@ -82,7 +93,12 @@ test('session verification has a named loading state without protected content',
   await expect(page.getByText('Hämtar sidan …', { exact: true })).toHaveCount(0);
 });
 
-test('while the session is checked the shell stands in its final shape: the band as it will be, the pages’ row at its height and the page as placeholders', async ({
+/**
+ * The first paint before the session is known (D167 item 3): the band as it will stand, with no row of Clew's pages
+ * under it, the field "Sök eller fråga" as a placeholder of its own size in the band's middle on a wide window, and the
+ * page as placeholders; when the session comes nothing moves.
+ */
+test('while the session is checked the shell stands in its final shape: the band as it will be, the field’s place held and the page as placeholders', async ({
   page,
   api,
 }) => {
@@ -96,6 +112,7 @@ test('while the session is checked the shell stands in its final shape: the band
       ],
     },
     logo: null,
+    footer: null,
     source: { id: 'intranet', label: 'Intranätet' },
   };
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -104,9 +121,12 @@ test('while the session is checked the shell stands in its final shape: the band
   // The header is public, so the band stands with its name and places; no spinner on an empty page.
   const banner = page.getByRole('banner');
   await expect(banner.getByRole('link', { name: 'Organisation' })).toBeVisible();
-  // The pages' row stands with the page every person has; the rest come with the session, after it.
-  const pages = page.getByRole('navigation', { name: 'Mina sidor', exact: true });
-  await expect(pages.getByRole('link')).toHaveText(['Att göra']);
+  // No row of Clew's pages under the band, now or after (D167 item 3).
+  await expect(page.getByRole('navigation', { name: 'Mina sidor', exact: true })).toHaveCount(0);
+  // The field needs the session: until it comes, a placeholder of the field's size holds its place in the band's middle.
+  await expect(searchButton(page)).toHaveCount(0);
+  const held = (await banner.locator('.astryx-skeleton').first().boundingBox())!;
+  expect(Math.round(held.width)).toBe(440);
   // Läget's own placeholder (D126 rule 10: the units the reader follows up, under Min enhet), where the page will be.
   await expect(page.getByRole('main').getByRole('status').filter({ hasText: 'Hämtar enheterna …' })).toBeAttached();
   await expect(page.getByRole('heading', { level: 1 })).toHaveCount(0);
@@ -119,8 +139,14 @@ test('while the session is checked the shell stands in its final shape: the band
   release();
   await expect(page.getByRole('heading', { level: 1, name: 'Läget' })).toBeVisible();
   expect(await place()).toEqual(before);
-  await expect(pages.getByRole('link').first()).toHaveText(/^Att göra/);
-  await expect(pages.getByRole('link', { name: 'Läget', exact: true })).toHaveAttribute('aria-current', 'page');
+  // The field stands where its placeholder stood, as wide.
+  const field = (await banner.getByRole('search', { name: 'Sök eller fråga', exact: true }).boundingBox())!;
+  expect(Math.abs(field.x - held.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(field.width - held.width)).toBeLessThanOrEqual(1);
+  await expect(page.getByRole('navigation', { name: 'Mina sidor', exact: true })).toHaveCount(0);
+  // The page says where it is in its trail, Start first.
+  await expect(trail(page).getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
+  await expect(trail(page)).toContainText('Läget');
 });
 
 test('coming back to the window asks about the session without hiding a page confirmed moments ago', async ({
@@ -188,9 +214,9 @@ test('loading finishes on failure, including the optional day', async ({ page, a
     route.fulfill({ status: 400, json: { error: 'Områden kunde inte läsas.' } }),
   );
   await page.goto('/');
-  await expect(page.getByText('Hämtar det som behöver dig …')).toBeAttached();
+  await expect(page.getByText('Hämtar det du har att agera på …')).toBeAttached();
   release();
-  await expect(page.getByText('Hämtar det som behöver dig …')).toHaveCount(0);
+  await expect(page.getByText('Hämtar det du har att agera på …')).toHaveCount(0);
   await expect(page.getByText('Hämtar i dag …')).toHaveCount(0);
   await expect(page.getByText('Hämtar sedan i går …')).toHaveCount(0);
   await expect(page.getByRole('alert').filter({ hasText: 'Områden kunde inte läsas.' })).toBeVisible();
@@ -201,13 +227,13 @@ test('reduced motion disables the content entrance', async ({ page, api: _ }) =>
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const release = await hold(page, '**/api/threads');
   await page.goto('/');
-  await expect(page.getByText('Hämtar det som behöver dig …')).toBeAttached();
+  await expect(page.getByText('Hämtar det du har att agera på …')).toBeAttached();
   release();
-  await expect(page.getByText('Hämtar det som behöver dig …')).toHaveCount(0);
+  await expect(page.getByText('Hämtar det du har att agera på …')).toHaveCount(0);
   // What arrived in the card: the box Astryx's entry motion is drawn on, around the rows.
   const content = page
-    .getByRole('region', { name: 'Behöver dig' })
-    .getByRole('list', { name: 'Behöver dig' })
+    .getByRole('region', { name: 'Att agera på' })
+    .getByRole('list', { name: 'Att agera på' })
     .locator('xpath=..');
   expect(await content.evaluate(el => getComputedStyle(el).animationName)).toBe('none');
 });
@@ -237,8 +263,8 @@ test('a background refresh preserves content, focus and the composer draft', asy
   });
   await open(page, '/');
   const content = page
-    .getByRole('region', { name: 'Behöver dig' })
-    .getByRole('list', { name: 'Behöver dig' })
+    .getByRole('region', { name: 'Att agera på' })
+    .getByRole('list', { name: 'Att agera på' })
     .locator('xpath=..');
   expect(await content.evaluate(el => getComputedStyle(el).animationName)).not.toBe('none');
   await content.evaluate(el => el.setAttribute('data-kept', 'yes'));
@@ -248,7 +274,7 @@ test('a background refresh preserves content, focus and the composer draft', asy
   await page.evaluate(() => (window as unknown as { refresh(): void }).refresh());
   await request;
   await expect(content).toHaveAttribute('data-kept', 'yes');
-  await expect(page.getByText('Hämtar det som behöver dig …')).toHaveCount(0);
+  await expect(page.getByText('Hämtar det du har att agera på …')).toHaveCount(0);
   await expect(composer(page)).toBeFocused();
   release();
   await page.waitForLoadState('networkidle');

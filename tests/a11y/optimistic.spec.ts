@@ -8,10 +8,10 @@ async function dismiss(page: Page, row: Locator) {
   await page.getByRole('main').getByRole('button', { name: 'Fler åtgärder' }).first().click();
   await page.getByRole('menuitem', { name: 'Avfärda · inte aktuellt' }).click();
 }
-const row = (page: Page, id: string) => page.getByRole('table', { name: 'Behöver dig' }).locator(`#work-${id}`);
+const row = (page: Page, id: string) => page.getByRole('table', { name: 'Att agera på' }).locator(`#work-${id}`);
 /** On a phone the queue is a list of rows, not a table (D130 item 19, amended 2026-11-23). */
 const phoneRow = (page: Page, id: string) =>
-  page.getByRole('main').getByRole('list', { name: 'Behöver dig', exact: true }).locator(`#work-${id}`);
+  page.getByRole('main').getByRole('list', { name: 'Att agera på', exact: true }).locator(`#work-${id}`);
 
 test.describe("a card shows the person's own action at once (D64)", () => {
   test.use({ viewport: desktop });

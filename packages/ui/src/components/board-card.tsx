@@ -15,7 +15,7 @@ function Arrived({ children }: { children: ReactNode }) {
 
 /**
  * A card on a board (D130 item 13), as the startsidan prototype draws one: its heading inside the card with how many it
- * holds after it ("Behöver dig · 7") and the way to all of them at the end of that line, and its content under them.
+ * holds after it ("Att agera på · 7") and the way to all of them at the end of that line, and its content under them.
  * A region named by its heading. `list` is for content that is rows with their own inset (an Astryx `List`), so a row's
  * words stand on the heading's line; `flush` for a table, which reaches the card's edges, and `tools` for a register's
  * search under the heading. Where the page already names the card in view, directly over it (the current tab of a

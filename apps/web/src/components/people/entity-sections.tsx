@@ -44,7 +44,7 @@ import { LinkRow } from '../work/work-row';
 import { staleWhy, useSilentSources } from '../shell/silent-sources';
 
 /**
- * The opened person's or unit's content (D97 item 5, D112 item 5, board Person): "Behöver dig" with the reader's work
+ * The opened person's or unit's content (D97 item 5, D112 item 5, board Person): "Att agera på" with the reader's work
  * items about them, then one section per source that is about them, each named with its source and each read on its
  * own, so a slow or silent source never holds the others. A source that answered without a row says nothing (no row
  * means "none" or "not allowed"); one that did not answer says so in its own place with a way to ask again. The person's
@@ -353,13 +353,13 @@ export function personTitle(entity: EntityDetail['entity']): string | undefined 
 }
 
 /**
- * Whose a section is (board Person): the source's name as a badge in the system's hue. A section of Clew's own domain
- * names no source (the product owner, 2026-11-14: what comes from Clew itself does not have to say "Clew").
+ * Whose a section is (board Person): the source's name as the grey badge of a system's mark (D167 item 2). A section of
+ * Clew's own domain names no source (the product owner, 2026-11-14: what comes from Clew itself does not have to say
+ * "Clew").
  */
 export function SourceBadge({ source }: { source: EntitySource }) {
-  const ordinal = useMarks().system(source.connector)?.ordinal ?? null;
   if (source.own) return null;
-  return <AreaChip ordinal={ordinal} label={sourceCaption(source)} />;
+  return <AreaChip label={sourceCaption(source)} />;
 }
 
 /**
@@ -438,7 +438,7 @@ export function UnitSourceBody({ answer }: { answer: SectionAnswer }) {
 }
 
 /**
- * "Behöver dig" on a person's or a unit's page (board Person): the reader's work items about them as rows in a card,
+ * "Att agera på" on a person's or a unit's page (board Person): the reader's work items about them as rows in a card,
  * the row Hem draws (`LinkRow`): the title the link to the item's own page with this page as the way back (D126 rule
  * 1), the system it comes from and why it is here under it, and when it is due as the badge at its end. An item the
  * stream does not hold (not read yet, or past its history) keeps its title and its source.
@@ -461,7 +461,7 @@ export function NeedsYouRows({ cards }: { cards: EntityCard[] }) {
   const from = pageOnly(pathname, search);
   return (
     <Card padding={0}>
-      <List hasDividers aria-label="Behöver dig">
+      <List hasDividers aria-label="Att agera på">
         {cards.map(c => {
           const thread = threads.data?.threads.find(t => t.id === c.threadId);
           const href = itemPageHref(c.threadId, from);

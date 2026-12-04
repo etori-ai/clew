@@ -11,7 +11,6 @@ import {
   Heading,
   HStack,
   Icon,
-  Link,
   List,
   ListItem,
   Flyout,
@@ -25,7 +24,11 @@ import { errorMessage } from '../../query-policy';
 import { activeReminders } from '../../stream';
 import { cardOverPage } from '../../panel-address';
 
-/** The active reminders and what is said about them: the session's cache, as the start page has it (no read state). */
+/**
+ * The active reminders and what is said about them: the session's cache, as the start page has it (no read state).
+ * The bell counts its own, the reminders that are due; Att göra's count stands on its card in "Mina verktyg" on Start
+ * (product owner, 2026-12-03).
+ */
 function useReminders() {
   const threadsQ = useQuery(threadsQuery);
   const reminders = activeReminders(threadsQ.data?.threads ?? [], new Date().toISOString());
@@ -121,12 +124,6 @@ function RemindersPopover({
                 ))}
               </List>
             ))}
-          <Divider />
-          <HStack padding={3}>
-            <Link href="/todo" hasUnderline>
-              Öppna Att göra
-            </Link>
-          </HStack>
         </VStack>
       }
       trigger={press => trigger(reminders.length, name, press)}
@@ -135,9 +132,10 @@ function RemindersPopover({
 }
 
 /**
- * The bell on the shared header's band (D88): how many are due as a badge beside it (D130). The button is named by
- * what it is and how many are due ("Påminnelser: 2"); with a count the badge is its only visible text, and the name
- * holds that number (2.5.3), so the visible label is empty and Astryx's `Button` names it by `label`.
+ * The bell on the shared header's band (D88): how many are due as a badge beside it (D130), Astryx's button with a
+ * trailing badge (`ButtonWithEndSlot`). The button is named by what it is and how many are due ("Påminnelser: 2");
+ * with a count the badge is its only visible text, and the name holds that number (2.5.3), so the visible label is
+ * empty and Astryx's `Button` names it by `label`.
  */
 export function ReminderBell() {
   return (

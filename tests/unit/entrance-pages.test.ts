@@ -756,6 +756,8 @@ describe('a reader', () => {
       slug: 'kommunicera-evenemang',
       title: 'Kommunicera evenemang',
       path: '/entrances/kommunikation/kommunicera-evenemang',
+      // "Senast uppdaterad" (D167 item 8): when the entrance's document was published, as the store keeps it.
+      publishedAt: T,
       // In the order the entrance places them: media first in its view.
       pages: [
         {

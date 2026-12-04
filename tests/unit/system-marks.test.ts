@@ -7,11 +7,12 @@ import {
   type Connector,
 } from '../../packages/connectors/src/index';
 import { governanceOf } from '../../apps/server/src/connectors/usecases/admin';
-import { hueOf, ordinalWord, systemHues } from '../../packages/ui/src/system-hues';
+import { ordinalWord, systemOrderWords } from '../../packages/ui/src/system-order';
 
 /**
- * The area mark's hue (D71): a system's place in the order the administrator registered it, from its row through the
- * registry's governance to what `/api/areas` gives the browser. Clew's own connectors are the house and have none.
+ * A system's place in the order the administrator registered it (D71), from its row through the registry's governance
+ * to what `/api/areas` gives the browser. Clew's own connectors have none. The place is said in words and is no longer
+ * a colour (D167 item 2).
  */
 const actor: Actor = {
   id: 'person:hillevi',
@@ -79,10 +80,10 @@ describe('system marks', () => {
     expect('ordinal' in governanceOf({ ...row, ordinal: null })).toBe(false);
   });
 
-  test('six hues in order, the seventh starts over, the house has none', () => {
-    expect(systemHues).toEqual(['teal', 'purple', 'orange', 'cyan', 'pink', 'gray']);
-    expect([1, 2, 6, 7, 13].map(hueOf)).toEqual(['teal', 'purple', 'gray', 'teal', 'teal']);
-    expect(hueOf(null)).toBeNull();
+  test('the place is said in words with its Swedish ordinal, and a system of Clew’s own is its own', () => {
+    expect(systemOrderWords(2)).toBe('2:a anslutna systemet');
+    expect(systemOrderWords(13)).toBe('13:e anslutna systemet');
+    expect(systemOrderWords(null)).toBe('Clews egen');
     expect([1, 2, 3, 11, 12, 21, 22, 23].map(ordinalWord)).toEqual([
       '1:a',
       '2:a',

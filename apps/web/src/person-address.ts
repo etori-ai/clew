@@ -10,7 +10,7 @@ import { DIALOGUE_PARAM } from './dialogue-address';
  * `/units/<id>` is the unit as a page, with `from` the same way. A person is a page only: nothing draws them beside a
  * list, and the address that once did (`?person=`) leads to their page (`fromPersonBeside`).
  */
-/** The value Behöver dig takes in the address (`?section=`): never a capability's name, which always has a dot. */
+/** The value Att agera på takes in the address (`?section=`): never a capability's name, which always has a dot. */
 export const NEEDS_YOU = 'needs-you';
 /**
  * The tabs of a person's own page that are not a source's (D126 rule 7: a person's own competences and plan are tabs of
@@ -75,7 +75,7 @@ export function fromPersonBeside(pathname: string, search: URLSearchParams | str
 }
 /**
  * Where an address that listed a person's cards beside Personal now leads (D111, amended 2026-11-11: the panel holds one
- * opened thing): `?cards=<key>`, with `cards-kind`, is the person's page at Behöver dig with the list as its way back,
+ * opened thing): `?cards=<key>`, with `cards-kind`, is the person's page at Att agera på with the list as its way back,
  * and a card open over that list stays open beside the page. Null for any other address.
  */
 export function fromCardsBeside(pathname: string, search: URLSearchParams | string): string | null {
@@ -145,7 +145,7 @@ export function originLabel(path: string | null): string | null {
   if (pathname === '/organisation' || pathname === '/admin/organisation' || pathname.startsWith('/admin/organisation/'))
     return 'Organisation';
   if (pathname === '/staff') return 'Personal';
-  if (pathname === '/') return 'Hem';
+  if (pathname === '/') return 'Start';
   if (pathname === '/todo') return 'Att göra';
   if (pathname === '/calendar') return 'Kalender';
   // The rail's names for the registers it ends its lists with (D126 rule 7).

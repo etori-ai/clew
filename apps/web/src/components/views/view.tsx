@@ -195,7 +195,7 @@ function MarkRow({ view, count }: { view: PanelViewSpec; count: number | null })
   const noun = view.kind === 'table' || view.kind === 'list' ? view.noun : undefined;
   return (
     <HStack gap={2} vAlign="center" wrap="wrap">
-      <AreaChip ordinal={mark.ordinal} label={mark.title} {...(mark.icon ? { icon: mark.icon } : {})} />
+      <AreaChip label={mark.title} {...(mark.icon ? { icon: mark.icon } : {})} />
       <Text type="supporting">
         {/* A view with no area of its own has the system's word on its chip, and it is not said twice. */}
         {[mark.title === mark.source ? '' : mark.source, count === null ? '' : counted(count, noun)]
@@ -208,7 +208,7 @@ function MarkRow({ view, count }: { view: PanelViewSpec; count: number | null })
 /** Whose a tool's view is, on the title's line (board Tool): the system's name in the system's hue. */
 function SourceChip({ view }: { view: PanelViewSpec }) {
   const mark = useMarks().ofCapability(view.capability, view.connector, view.source);
-  return <AreaChip ordinal={mark.ordinal} label={mark.source || view.source} />;
+  return <AreaChip label={mark.source || view.source} />;
 }
 /**
  * The header of a view in the panel and under an answer (D71): the mark row with the controls or "Visa allt" at the end

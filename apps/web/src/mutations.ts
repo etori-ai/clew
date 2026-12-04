@@ -453,7 +453,7 @@ export type EntityStarted = { threadId: string } | { error: string } | null;
  * Start an action from an entity's menu (D97, D8): the server makes the card the person decides on, without the model.
  * `start(fn, entity)` settles, never rejects: it resolves the new card's thread id, or the source's refusal in Swedish,
  * which also stays in `error` until the next start. The stream is read again before it resolves, so the page that opens
- * the card has it; the list's "Just nu" and the opened entity's Behöver dig follow without waiting. A second start while
+ * the card has it; the list's "Just nu" and the opened entity's Att agera på follow without waiting. A second start while
  * one is in flight is ignored.
  */
 export function useEntityStart({ fallback = 'Åtgärden kunde inte startas.' }: { fallback?: string } = {}) {

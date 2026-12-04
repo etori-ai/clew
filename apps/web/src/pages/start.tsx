@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, type ReactNode, type RefObject } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { unresolvedExecution, type Area, type SessionUser, type Thread } from '@clew/contracts';
@@ -56,10 +56,10 @@ import { Shell, mobileQuery, shortQuery } from '../components/shell/shell';
 import { ReceiptNotice, receiptMessage } from '../components/work/receipt-notice';
 import { MyCommitments } from '../components/work/my-commitments';
 import { NoCalendar, TodayCard } from '../components/hem/today';
-import { hemLine, useClearCorner } from '../components/shell/assistant-corner';
 import { silentLine, staleWhy, useSaySilent, useSilentSources } from '../components/shell/silent-sources';
 import { Lage } from '../components/hem/lage';
 import { NewsBlock } from '../components/hem/news';
+import { MyTools } from '../components/hem/my-tools';
 import { FocusNews, focusOf } from '../components/hem/focus-news';
 import { HemAnswer } from '../components/hem/answer';
 import { usePageTitle } from '../page-title';
@@ -69,7 +69,7 @@ import { createAskFieldTheme } from '@clew/ui/theme';
 import { useBranding } from '../branding';
 import { lageUnit, unitsLine, workUnit } from '../user-units';
 
-/** How many work items Hem shows under "Behöver dig" (board Hem): the most urgent; every one is in Att göra. */
+/** How many work items Start shows under "Att agera på" (board Hem): the most urgent; every one is in Att göra. */
 const ON_HEM = 4;
 /** At this width and below, the board's two columns stack (D130). */
 const stackedBoardQuery = '(max-width: 1180px)';
@@ -93,16 +93,16 @@ const dayLine = (date: string, unit: string) => {
 };
 
 /**
- * The start page (D34, D50, D112, D126). At `/` the column is Hem (D126, board Hem): the greeting and the day, one line
- * under them to ask Clew (`HemQuestion`, board HemFraga), whose answer stands under it as a card (`HemAnswer`, D138
- * item 9), and then the blocks, each a heading over its card that leads to its place: "Behöver dig", the most urgent
- * work items, beside "I dag", the day as the calendar family draws it (D32); for a manager "Läget på <enhet>", the
- * unit's figures as tiles; then "Nyheter". The item that asks for the person's read receipt stands above the blocks as
- * one callout (Fokusnyhet). Under them the person's own action points (D96 item 7), drawn as a block, until they are
- * rows in Att göra. No digest sentences, no suggestion chips and no tool tiles (D126 rule 8): the tools are in the rail
- * and on Alla verktyg, and Mina ärenden (D90) and what the person ordered or reported (D123) are two of them. Every row
- * and tile leads to the page of what it names (D126 rule 1), with Hem as the way back; nothing opens over Hem, and an
- * address that opened something beside it before leads to that thing's page (the shell's `panelRedirect`, rule 3).
+ * The start page (D34, D50, D112, D126), named Start (D167 item 4). At `/` the column is Start (D126, board Hem): the
+ * greeting and the day, one line under them to ask Clew (`HemQuestion`, board HemFraga), whose answer stands under it
+ * as a card (`HemAnswer`, D138 item 9), and then the blocks, each a heading over its card that leads to its place: "Att
+ * agera på", the most urgent work items, beside "I dag", the day as the calendar family draws it (D32); for a manager
+ * "Läget på <enhet>", the unit's figures as tiles; then "Mina verktyg", the person's places and tools as cards (D167
+ * item 4, amending rule 8 of D126), and "Nyheter". The item that asks for the person's read receipt stands above the
+ * blocks as one callout (Fokusnyhet). Under "Att agera på" the person's own action points (D96 item 7), drawn as a
+ * block, until they are rows in Att göra. No digest sentences and no suggestion chips. Every row and tile leads to the
+ * page of what it names (D126 rule 1), with Start as the way back; nothing opens over Start, and an address that opened
+ * something beside it before leads to that thing's page (the shell's `panelRedirect`, rule 3).
  *
  * A conversation takes the column at `/conversations/:id` (D31), with what it is about in the panel beside it (rule 2):
  * the view an answer names, the card or view that was open when it was asked, or the page it was asked on. The address
@@ -151,9 +151,9 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
   const itemHref = (threadId: string) => itemPageHref(threadId, HEM);
   const toast = useToast();
   const announce = useAnnounce();
-  // Hem's line (`HemQuestion`), and the box on the page: the conversation's own while its transcript has the column,
+  // Start's line (`HemQuestion`), and the box on the page: the conversation's own while its transcript has the column,
   // else the line.
-  const line = hemLine;
+  const line = useRef<HTMLInputElement>(null);
   const focusBox = () => (talk.open ? talk.focus() : line.current?.focus());
   // A card's own button changed it (in the pane beside a conversation, in an answer, in the callout): when that took
   // the focused button away, the focus goes to the item's title where the item is beside the transcript, else back to
@@ -211,9 +211,9 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
   const failed = [threadsQ, areasQ].find(q => q.isError && q.data === undefined);
   const error = failed ? errorMessage(failed.error, 'Sidan kunde inte läsas.') : null;
   const railCurrent: NavCurrent = { surface: 'start', conversationId, conversation: talk.open, newQuestion: fresh };
-  // A conversation names itself in the tab (`ConversationPage`: its question, or before one what it is about); Hem is
-  // named and spoken here.
-  usePageTitle(talk.open ? null : 'Hem');
+  // A conversation names itself in the tab (`ConversationPage`: its question, or before one what it is about); Start
+  // is named and spoken here (D167 item 4).
+  usePageTitle(talk.open ? null : 'Start');
   const manager = user.role === 'manager';
   const nav = useNav({ current: railCurrent, admin, manager });
 
@@ -245,7 +245,7 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
    * A work item's supporting line on Hem (board Hem): the system it comes from and why it is here. A system of Clew's
    * own (an owned domain such as introductions, the house mark of D71: a known system without an ordinal) is not named,
    * since the whole page is Clew's: the reason alone. Its state in words where the pile and the due badge do not already
-   * say it: "Ska göras" is what every row under Behöver dig is, so only another state is named (a proposal, a notice, a
+   * say it: "Ska göras" is what every row under Att agera på is, so only another state is named (a proposal, a notice, a
    * reminder, an action that waits on its source or needs a check). An open item whose system does not answer says at
    * the end that it may be old (D116, amended 2026-11-12).
    */
@@ -254,7 +254,7 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
     const mark = marks.ofThread(t);
     const own = !!marks.system(mark.connector) && mark.ordinal === null;
     const stale = t.state === 'open' && !!silent.of(t.connector);
-    // "Behöver dig" is the card's own heading: the state of an item with nothing to decide is not said again under it.
+    // "Att agera på" is the card's own heading: the state of an item with nothing to decide is not said again under it.
     const plain = facts.state.label.startsWith('Ska göras') || facts.state.label === STATUS['needs-you'].word;
     const state = plain && !unresolvedExecution(t) ? null : facts.state.label;
     // D135: the unit the work item is about, for a person with several.
@@ -263,7 +263,7 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
       .join(DOT);
   };
   /**
-   * A work item as a row of "Behöver dig" (D130 item 13): an edge in its due day's colour, its name, the line that says
+   * A work item as a row of "Att agera på" (D130 item 13): an edge in its due day's colour, its name, the line that says
    * where it is from and why, the due day as its badge and the button that names its next press (`NeedRow`, D142). The answer under the
    * line draws the items it names with the same row (D138 item 9); only the board's own rows carry the id the focus is
    * sent to.
@@ -282,19 +282,19 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
     );
   };
   /**
-   * "Behöver dig" (D112 item 2; D130 item 13): the most urgent work items as rows in a board card, the count after the
+   * "Att agera på" (D112 item 2; D130 item 13; D167 item 4): the most urgent work items as rows in a board card, the count after the
    * heading and the way to all of them in Att göra. While the cards load the card keeps its shape; with nothing to draw
    * it says so in the card.
    */
   const needsBlock = (
     <BoardCard
       id="behover-dig"
-      title="Behöver dig"
+      title="Att agera på"
       count={loadingThreads ? undefined : needsYou.length}
-      countLabel="behöver dig"
+      countLabel="att agera på"
       action={loadingThreads ? undefined : <Link href={todoHref({})}>Visa alla</Link>}
       pending={loadingThreads}
-      pendingLabel="Hämtar det som behöver dig …"
+      pendingLabel="Hämtar det du har att agera på …"
     >
       {(sourcesLine || first.length === 0) && (
         <VStack gap={1}>
@@ -308,8 +308,8 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
               {sourcesLine || silent.list.length
                 ? 'Inväntar källornas besked.'
                 : focus
-                  ? 'Inget mer behöver dig just nu.'
-                  : 'Inget behöver dig just nu.'}
+                  ? 'Inget mer att agera på just nu.'
+                  : 'Inget att agera på just nu.'}
             </Text>
           )}
           {/* With nothing to draw, the system that does not answer is named where its work items would be. */}
@@ -321,7 +321,7 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
         </VStack>
       )}
       {first.length > 0 && (
-        <VStack gap={2} role="list" aria-label="Behöver dig">
+        <VStack gap={2} role="list" aria-label="Att agera på">
           {first.map(t => (
             <VStack key={t.id} role="listitem">
               {needRow(t, `work-${t.id}`)}
@@ -380,9 +380,11 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
       tileHref={area => figureHref(area.figure, areasQ.data, HEM)}
     />
   ) : null;
+  /** Mina verktyg (D167 item 4): the person's places and tools, after the board and before the news. */
+  const tools = <MyTools manager={manager} />;
   /**
-   * Hem's blocks, in the reference's order (D130): the answer to what was asked on the line (D133 item 9), the callout,
-   * Läget, and the board's two columns.
+   * Start's blocks, in the reference's order (D130, D167): the answer to what was asked on the line (D133 item 9), the
+   * callout, Läget, the board's two columns, Mina verktyg and the news.
    */
   const blocks = (
     <VStack gap={CARD_GAP}>
@@ -397,32 +399,37 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
       {focus && <FocusNews thread={focus} href={itemHref(focus.id)} />}
       {/* Läget (D54, D117) before the work, as the reference's board has its key figures (D130): a manager's unit, each
           tile leading to the page of what it counts. On a phone the work comes first: Läget's tiles stand one under
-          the other there, a screen of them, and what needs the person is what Hem is for. */}
+          the other there, a screen of them, and what needs the person is what Start is for. */}
       {mobile ? null : lage}
-      {/* The board (D130 item 13), as the reference lays it out: what needs the person in the wide column, and beside
-          it a narrow one with the day and the news. Where the window is too narrow for both, one under the other. */}
+      {/* The board (D130 item 13), as the reference lays it out: what the person has to act on in the wide column, and
+          beside it a narrow one with the day; then Mina verktyg and the news (D167 item 4). Where the window is too
+          narrow for both columns, one under the other. */}
       {stacked ? (
         <VStack gap={CARD_GAP}>
           {needsBlock}
           {mobile ? lage : null}
           {dayBlock}
+          {tools}
           <NewsBlock hrefFor={pageHref} />
           <MyCommitments />
         </VStack>
       ) : (
-        <HStack gap={CARD_GAP} vAlign="start">
-          <StackItem size="fill">
-            <VStack gap={CARD_GAP}>
-              {needsBlock}
-              {/* The person's own action points (D96 item 7), drawn as a block, until they are rows in Att göra. */}
-              <MyCommitments />
+        <VStack gap={CARD_GAP}>
+          <HStack gap={CARD_GAP} vAlign="start">
+            <StackItem size="fill">
+              <VStack gap={CARD_GAP}>
+                {needsBlock}
+                {/* The person's own action points (D96 item 7), drawn as a block, until they are rows in Att göra. */}
+                <MyCommitments />
+              </VStack>
+            </StackItem>
+            <VStack gap={CARD_GAP} width="clamp(360px, 28%, 400px)">
+              {dayBlock}
             </VStack>
-          </StackItem>
-          <VStack gap={CARD_GAP} width="clamp(360px, 28%, 400px)">
-            {dayBlock}
-            <NewsBlock hrefFor={pageHref} />
-          </VStack>
-        </HStack>
+          </HStack>
+          {tools}
+          <NewsBlock hrefFor={pageHref} />
+        </VStack>
       )}
     </VStack>
   );
@@ -445,8 +452,8 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
     if (fresh) return <NewQuestionPage greeting={greetingOf(user.name, new Date())} entry={entry} />;
     if (talk.open) return <ConversationPage entry={entry} onChange={replace} />;
     // Hem (D130): the greeting, the day line and the line to ask in the frame's header, and the board under them.
-    // Nothing is pinned: the whole page scrolls under the shell's header, as the reference's start page does, and the
-    // floating "Fråga AI" leads back to the line from anywhere on it.
+    // Nothing is pinned: the whole page scrolls under the shell's header, as the reference's start page does; nothing
+    // floats over it (D167 item 5).
     return (
       <PageFrame
         ask={{ none: 'assistant' }}
@@ -456,7 +463,7 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
         titleId="hem"
         meta={dayLine(todayDate, unitsLine(user))}
         below={<HemQuestion field={line} stacked={mobile} />}
-        label="Hem"
+        label="Start"
       >
         {blocks}
       </PageFrame>
@@ -519,27 +526,11 @@ function HemQuestion({ field, stacked }: { field: RefObject<HTMLInputElement | n
   const { mode } = useAppearance();
   const branding = useBranding();
   const askTheme = useMemo(() => createAskFieldTheme(branding), [branding]);
-  const [fieldVisible, setFieldVisible] = useState(true);
-  useClearCorner(fieldVisible);
-  useEffect(() => {
-    const input = field.current;
-    if (!input) return;
-    const observer = new IntersectionObserver(([entry]) => setFieldVisible(!!entry?.isIntersecting));
-    observer.observe(input);
-    return () => observer.disconnect();
-  }, [field]);
   const written = talk.value.trim() !== '';
   const ask = () => {
     if (written && !talk.busy) void talk.submit(talk.value, FROM_HEM);
   };
-  // ⌘K takes the focus to the box from anywhere (the conversation's own keys); on Hem the box is this line.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') field.current?.focus();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [field]);
+  // ⌘K is the band's palette's (D167 item 3), on Start too: the line does not take it.
   // The field, its mark and its button stand in one pill (D130 item 14), as the reference draws its ask field: a card
   // in the theme's `ask` variant, and inside it a nested theme in which the field has no edge of its own.
   return (

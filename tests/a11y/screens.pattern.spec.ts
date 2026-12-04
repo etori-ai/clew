@@ -70,7 +70,7 @@ test.describe('screens', () => {
     );
     await open(page, '/');
     await page
-      .getByRole('region', { name: 'Behöver dig' })
+      .getByRole('region', { name: 'Att agera på' })
       .getByRole('link', { name: /^Granska 3: / })
       .click();
     // The item's page is the review (D142), and Hem's row leads straight to it: wait for its document.

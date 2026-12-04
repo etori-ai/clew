@@ -8,9 +8,12 @@ import {
   hiddenFocusStops,
   narrow,
   open,
+  openSearch,
   phone,
   reflowProblems,
+  searchHit,
   test,
+  trail,
 } from './support';
 
 /**
@@ -24,9 +27,11 @@ import {
 const wide = { width: 1440, height: 900 };
 const LIST = '/boarding';
 const TITLE = 'Introduktion och avslut';
-const rail = (page: Page) => page.getByRole('navigation', { name: 'Mina sidor', exact: true });
-/** The place among the rail's places (no spec here holds `admin.boarding`, so there is no row of that name under Administration). */
-const place = (page: Page) => rail(page).getByRole('link', { name: TITLE, exact: true });
+/**
+ * The list as a page of its own among Clew's pages in the band's palette (D167 item 3), which lists them before anything
+ * is typed (no spec here holds `admin.boarding`, so there is no page of that name under Administration).
+ */
+const place = (page: Page) => searchHit(page, TITLE);
 const heading = (page: Page, name: string) => page.getByRole('heading', { name, exact: true });
 const plans = (page: Page) => page.getByRole('table', { name: 'Medarbetarnas planer' });
 const suggested = (page: Page) => page.getByRole('list', { name: 'Nya medarbetare utan introduktion' });
@@ -36,7 +41,7 @@ const sections = (page: Page) => page.getByRole('main').getByRole('heading', { l
 test.describe('Personal’s tab', () => {
   test.use({ viewport: wide });
 
-  test('a manager is led to the list by Personal’s tab Introduktion och avslut, which is marked; the rail marks Personal', async ({
+  test('a manager is led to the list by Personal’s tab Introduktion och avslut, which is marked; the trail says Personal, and the list is no page of its own in the band’s palette', async ({
     page,
     api,
   }) => {
@@ -49,10 +54,12 @@ test.describe('Personal’s tab', () => {
     await expect(page).toHaveTitle(`${TITLE} · Personal · ${SITE}`);
     await expect(tab).toHaveAttribute('aria-current', 'true');
     await expect(tab).toBeFocused();
-    await expect(rail(page).getByRole('link', { name: 'Personal', exact: true })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
+    // Where the page stands, now that no row under the header marks it (D167 item 3): Start, then Personal.
+    await expect(trail(page).getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
+    await expect(trail(page)).toContainText('Personal');
+    // Personal is one of Clew's pages; Introduktion och avslut is its tab, not a page of its own.
+    await openSearch(page);
+    await expect(searchHit(page, 'Personal')).toBeVisible();
     await expect(place(page)).toHaveCount(0);
   });
 
@@ -121,10 +128,7 @@ test.describe('the list', () => {
     await name.click();
     await expect(page).toHaveURL(`/boarding/${ANNA}?plan=${PLAN}&from=%2Fboarding`);
     await expect(heading(page, 'Introduktion för Anna Lindqvist')).toBeVisible();
-    await expect(rail(page).getByRole('link', { name: 'Personal', exact: true })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
+    // Where the plan belongs is its way back, the list, now that no row under the header marks Personal (D167 item 3).
     const back = page.getByRole('main').getByRole('link', { name: TITLE, exact: true });
     await expect(back).toHaveAttribute('href', LIST);
     await back.click();
@@ -176,15 +180,16 @@ test.describe('the list', () => {
     await expect(
       page.getByRole('heading', { level: 2, name: 'Ingen introduktion eller något avslut för dig' }),
     ).toBeVisible();
-    // The page's links: where it stands and the one way on. The way to the assistant is the button by the title.
-    await expect(page.getByRole('main').getByRole('link')).toHaveText([SITE, 'Till startsidan']);
-    await expect(page.getByRole('main').getByRole('button', { name: 'Fråga AI', exact: true })).toHaveCount(1);
+    // The page's links: where it stands, its trail from Start (D167 item 3), and the one way on. The way to the
+    // assistant is the door by the title, "Fråga om sidan" (D167 item 5).
+    await expect(page.getByRole('main').getByRole('link')).toHaveText(['Start', 'Till startsidan']);
+    await expect(page.getByRole('main').getByRole('button', { name: 'Fråga om sidan', exact: true })).toHaveCount(1);
     await expectNoAxeViolations(page);
   });
 });
 
 test.describe('a realistic size, and small screens', () => {
-  test('thirty plans read as a table beside the rail, and on a phone as rows', async ({ page, api }) => {
+  test('thirty plans read as a table on a wide window, and on a phone as rows', async ({ page, api }) => {
     const boarding = (api.boarding = new BoardingMock());
     boarding.addPlans(29);
     await page.setViewportSize(wide);

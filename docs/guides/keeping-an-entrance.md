@@ -40,9 +40,9 @@ On **Inställningar**, the card "Ingången" holds:
 
 "Spara" saves the card; "Ångra ändringar" lets go of what you wrote.
 
-The card **"Vyer"** holds the entrance's views. A view is what one group sees first when it opens the entrance: managers might get "Chef" and someone new in the role "Ny som chef". "Ny vy" asks for the view's **"Namn"**, as it stands in the reader's choice "Visa som", and **"Visas först för"**. An entrance has at most six views, and needs at least one before it can be published.
+The card **"Vyer"** holds the entrance's views. A view is what one group sees when it opens the entrance: managers might get "Chef" and someone new in the role "Ny som chef". "Ny vy" asks for the view's **"Namn"**, as it stands in the reader's choice "Vy", and **"Visas först för"**. An entrance has at most six views, and needs at least one before it can be published.
 
-Which view opens first for a reader is decided in this order: the first view in the list whose "Visas först för" names the reader's role, unit or group, wherever a view for everyone stands; otherwise the first view for everyone; otherwise the first view. Every reader may choose any of the views under "Visa som". Move a view by its handle; removing one that holds sections asks first, since what is in it goes with it.
+Which view opens first for a reader is decided in this order: the first view in the list whose "Visas först för" names the reader's role, unit or group, wherever a view for everyone stands; otherwise the first view for everyone; otherwise the first view. A reader with more than one assignment chooses one of them under "Visa som" in the menu under their name, and the view that the rule gives for that unit and the role they have there, with their groups, opens first ([D167](../decisions/D167-the-design-proposal-is-the-reference-for-clews-look-and-layout.md) item 6). Every reader may choose any of the views under "Vy" on the entrance's page. Move a view by its handle; removing one that holds sections asks first, since what is in it goes with it.
 
 ## Sections and what goes in them
 
@@ -55,7 +55,7 @@ On **Innehåll**, "Vy" chooses the view you work on, and "Nytt avsnitt" adds a s
 - **"Något som redan finns"**: a view, a figure, an assistant or an action of a connected system. See [Place things from connected systems](#place-things-from-connected-systems).
 - **"Länk"**: an address outside Clew, with its **"Namn"**, its **"Adress"** (beginning with `http://` or `https://`) and a **"Rad under namnet"**. A link opens in a new tab and says so.
 
-Each card in a section says what it is and where it is from ("Verktyg · HR-systemet"), its name and the line under it. A card's name is its system's own and cannot be changed; the line under it is yours. Press the name to write the line ("Rad under namnet"); it starts with what the system says about the thing. A guidance page's card is named by the page's title, which leads to the page's editor, and its line is behind its pencil. Move a card by its handle, with the keyboard or by dragging, and remove it with its own button.
+Each card in a section says what it is and where it is from ("Verktyg · HR-systemet"), its name and the line under it. A card's name is its system's own and cannot be changed; the line under it is yours. Press the name to write the line ("Rad under namnet"); it starts with what the system says about the thing. In the same dialog, every card but a figure has **"Ägare"**, who answers for the service ("HR-avdelningen"), and **"Tillstånd"**: "Inget", "Ny" or "Kommer snart". The reader's card says them under a line, "Ägs av HR-avdelningen" and the word of the state. A card that is coming is shown with its name and line but leads nowhere, so a reader cannot open it yet; choose "Inget" or "Ny" when it is ready. Neither changes who sees the card: only those who may use the thing ever see it. The row on Innehåll shows the state and the owner too. A guidance page's card is named by the page's title, which leads to the page's editor, and its line is behind its pencil. Move a card by its handle, with the keyboard or by dragging, and remove it with its own button.
 
 A section holds at most 40 cards, a view at most 20 sections and four figures, and the entrance at most 200 cards in all.
 
@@ -115,7 +115,7 @@ A new entry goes after the one selected, filled with words for you to write over
 |---|---|---|---|
 | "Text" | Stycken, listor, mellanrubriker och citat | The text, in [Markdown](#what-a-text-may-hold) | The text |
 | "Notis" | Viktigt att veta, ett tips eller en varning | "Ton" ("Viktigt att veta", "Tips", "Varning"), "Rubrik", "Text" | A banner that says its tone in words |
-| "Kort" | En grupp kort, med eller utan länk vidare | "Hur korten visas" ("Sida vid sida", "Steg i ordning", "Utfällbara"); "Lägg till kort": "Skrivet kort" ("Rubrik", "Siffra", "Text"), "Sida i ingången", "Länk", or "Något som redan finns" (a view or an action) | Cards side by side, numbered steps or fold-outs; a card that leads somewhere opens it |
+| "Kort" | En grupp kort, med eller utan länk vidare | "Hur korten visas" ("Sida vid sida", "Steg i ordning", "Utfällbara"); "Lägg till kort": "Skrivet kort" ("Rubrik", "Siffra", "Text"), "Sida i ingången", "Länk", or "Något som redan finns" (a view or an action); a card that leads somewhere has its "Rad under namnet", "Ägare" and "Tillstånd", as on Innehåll | Cards side by side, numbered steps or fold-outs; a card that leads somewhere opens it |
 | "Jämförelse" | Gör så och undvik, eller före och efter | Two columns, each "Rubrik", "Markering" ("Ingen", "Bra", "Inte bra") and "Text" | Two cards side by side, the mark named in words |
 | "Checklista" | Punkter i grupper, med räknare | "Grupper", each with a "Rubrik" and its points ("Punkt", "Rad under punkten") | Boxes to tick, a count and "Nollställ". The ticks stay in the reader's own browser and are seen by nobody else |
 | "Väljare" | Välj en situation, som lista eller flikar | "Vad läsaren väljer", "Visas som" ("En lista att välja i", "Flikar"), and each "Val": "Namn", "Rubrik över det som gäller", "Det som gäller" | The choices, and what holds for the one chosen |
@@ -143,7 +143,7 @@ A text block holds at most 12 000 characters, and the text of a notice, a card, 
 
 "Förhandsvisa" in the page editor's head draws the page whole, as its reader will meet it, with the page's own menu. A card to a view leads to the view with the editor as its way back; a card to another page of the entrance leads to that page's editor, since a draft page has no reader's page yet; and an action's card says that no action is started from a preview. "Förhandsvisa" again goes back to editing.
 
-Readers are only ever given what was last published. Until the entrance is first published, it is listed under "Verktyg" for nobody, and its address shows "Ingången finns inte", as an address nobody made does. "Publicera" in the entrance's head (on its Innehåll and Inställningar, not in the page editor) publishes the whole draft, its guidance pages with it, and says the entrance's name with "är publicerad. Läsarna ser nu ingången så som den ser ut här." From then on the entrance is listed under "Verktyg" › "Ingångar" for everyone who may read it, opens at the view meant for them, and shows each reader only the cards they may use. "Visa ingången" opens it as a reader does.
+Readers are only ever given what was last published. Until the entrance is first published, it is listed for nobody, and its address shows "Ingången finns inte", as an address nobody made does. "Publicera" in the entrance's head (on its Innehåll and Inställningar, not in the page editor) publishes the whole draft, its guidance pages with it, and says the entrance's name with "är publicerad. Läsarna ser nu ingången så som den ser ut här." From then on the entrance is listed under "Ingångar" in the search of the header's field and as a card in "Mina verktyg" on Start for everyone who may read it, opens at the view meant for them, and shows each reader only the cards they may use. "Visa ingången" opens it as a reader does.
 
 What you change after that stays in the draft until you publish again; the state says "Ändringar är inte publicerade". The states are "Utkast" (never published), "Publicerad" and "Ändringar är inte publicerade".
 
@@ -164,7 +164,7 @@ The file's format is published as JSON Schema; see the [reference](../reference/
 ## What is not built
 
 - Files and pictures on a page, and an assistant on a page, wait for their questions.
-- An entrance has no assistant of its own, and there is no choice of where an entrance shows: it is always under "Verktyg" › "Ingångar", never on Hem.
+- An entrance has no assistant of its own, and there is no choice of where an entrance shows: it is always under "Ingångar" in the header's search and a card of "Mina verktyg" on Start, never a block of its own there.
 - Tools of Eneo's are not placed yet ([D164](../decisions/D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md), step 3).
 - The assistant does not change an entrance or a page. "Fråga AI" on an entrance is told the entrance, the view open and the cards on it the reader may use, by their names, never the lines you wrote under them; on a guidance page it is told the page's title and not its text.
 - Search does not find an entrance or a guidance page.

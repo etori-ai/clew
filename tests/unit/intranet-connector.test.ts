@@ -123,6 +123,12 @@ describe('the intranet connector and the shared header (D88)', () => {
       output: { items: employee.output.items },
     });
     expect(employee.output.logo).toBeUndefined();
+    // The footer's columns come with the header (D167), the same for everyone the menu lists anything for.
+    expect(employee.output.footer?.columns.map(c => c.title)).toEqual(['Kontakt', 'Besök', 'Om intranätet']);
+    expect(employee.output.footer?.columns.every(c => c.lines.length > 0 && c.lines.length <= 8)).toBe(true);
+    expect(employee.output.footer?.columns.flatMap(c => c.lines).some(l => l.href)).toBe(true);
+    expect(employee.output.footer?.columns.flatMap(c => c.lines).some(l => !l.href)).toBe(true);
+    expect((await registry.header(hillevi)) as unknown).toMatchObject({ output: { footer: employee.output.footer } });
     expect(headerFor(hassan).items.map(i => i.href)).toContain('/intranat/organisation');
     // The menu is a file: a place or a page with `roles` is listed to those roles only, and `roles` never leaves the connector.
     const menu = loadMenu();
@@ -167,6 +173,41 @@ describe('the intranet connector and the shared header (D88)', () => {
     registry.govern('broken', openGovernance());
     registry.govern('other', { ...openGovernance(), header: true });
     expect(await registry.header(hassan)).toMatchObject({ status: 'answered', output: { site: { name: 'Annan' } } });
+  });
+  test("a footer out of the protocol's shape fails the whole answer, as a place out of shape does (D167)", async () => {
+    const refused: string[] = [];
+    const registry = new Registry({ onRefused: (id, topic, problem) => refused.push(`${id} ${topic}: ${problem}`) });
+    const line = { text: 'Kontaktcenter' };
+    const column = { title: 'Kontakt', lines: [line] };
+    const header = (footer: unknown) => ({ site: { name: 'Portalen', href: '/' }, items: PORTAL.items, footer });
+    const shapes: Array<[how: string, footer: unknown]> = [
+      ['five columns', { columns: Array.from({ length: 5 }, () => column) }],
+      ['no columns', { columns: [] }],
+      ['a column with no lines', { columns: [{ title: 'Kontakt', lines: [] }] }],
+      ['nine lines', { columns: [{ title: 'Kontakt', lines: Array.from({ length: 9 }, () => line) }] }],
+      ['a script address', { columns: [{ title: 'Kontakt', lines: [{ text: 'Ring', href: 'javascript:alert(1)' }] }] }],
+      [
+        'an address on another host without a scheme',
+        { columns: [{ title: 'Kontakt', lines: [{ text: 'X', href: '//x.se' }] }] },
+      ],
+      ['a line break', { columns: [{ title: 'Kontakt', lines: [{ text: 'Rad ett\nrad två' }] }] }],
+      ['markup', { columns: [{ title: 'Kontakt', lines: [{ text: 'X', html: '<b>X</b>' }] }] }],
+    ];
+    for (const [how, footer] of shapes) {
+      registry.register(answering(`p${refused.length}`, 0, header(footer)));
+      registry.govern(`p${refused.length}`, { ...openGovernance(), header: true });
+      expect([how, (await registry.header(hassan)).status]).toEqual([how, 'failed']);
+      registry.govern(`p${refused.length - 1}`, openGovernance());
+    }
+    expect(refused).toHaveLength(shapes.length);
+    expect(refused.every(r => / header: answer is not a SiteHeaderOutput: \/footer/.test(r))).toBe(true);
+    // Within the bounds the footer is part of the answer; without one the header answers as before.
+    registry.register(answering('whole', 0, header({ columns: [column, column, column, column] })));
+    registry.govern('whole', { ...openGovernance(), header: true });
+    expect(await registry.header(hassan)).toMatchObject({
+      status: 'answered',
+      output: { footer: { columns: [column, column, column, column] } },
+    });
   });
   test('a refusal is told from a failure: no header for the person is refused, the holder they may have failing is failed', async () => {
     let mode: 'answer' | 'throw' | 'hide' | 'move' = 'answer';
@@ -334,12 +375,14 @@ describe('the intranet connector and the shared header (D88)', () => {
     const header = report.items.filter(i => i.label === 'Sidhuvud');
     expect(header.map(i => i.level)).toEqual(['ok', 'ok']);
     expect(header.map(i => i.description)).toEqual([
-      // The fixture names no logo (BL-9): the installation's own shows, and the check says none came along.
-      'Kan ge sidhuvudet: för chef 4 platser.',
-      'Kan ge sidhuvudet: för medarbetare 4 platser.',
+      // The fixture names no logo (BL-9): the installation's own shows, and the check says none came along. The
+      // footer's columns are counted, never read out (D167).
+      'Kan ge sidhuvudet: för chef 4 platser och en sidfot med 3 kolumner.',
+      'Kan ge sidhuvudet: för medarbetare 4 platser och en sidfot med 3 kolumner.',
     ]);
-    expect(report.findings.map(f => f.text)).toContain('header as manager: 4 places');
+    expect(report.findings.map(f => f.text)).toContain('header as manager: 4 places, a footer of 3 columns');
     expect(JSON.stringify(report)).not.toContain('Kompetensförsörjning');
+    expect(JSON.stringify(report)).not.toContain('Kontaktcenter');
   });
   test("the conformance check takes a holder's denied as its answer for that person, and fails only a failure", async () => {
     // The fixture lists a place for managers alone, and answers `denied` (403) for an employee, as the guide says.
@@ -532,6 +575,7 @@ describe('the header a person is served, kept for a minute (D88)', () => {
   const VIEW: SiteHeaderView = {
     menu: { version: 1, ...PORTAL },
     logo: null,
+    footer: null,
     source: { id: 'portal', label: 'portal' },
   };
 
@@ -665,6 +709,34 @@ describe('the header a person is served, kept for a minute (D88)', () => {
     await settled();
     expect((await headers.read(hassanIn)).menu.items).toEqual([...PORTAL.items, NEWS]);
     expect(state.asked).toBe(4);
+  });
+  test("the footer comes with the holder's header and is kept with it: a failure leaves the last good footer, the default has none (D167)", async () => {
+    const { state, headers, at } = portal();
+    const hassanIn = signedIn([]);
+    const footer = {
+      columns: [{ title: 'Kontakt', lines: [{ text: 'Kontaktcenter' }, { text: 'Om oss', href: '/om' }] }],
+    };
+    state.answer = { ...PORTAL, footer };
+    expect(await headers.read(hassanIn)).toEqual({ ...VIEW, footer });
+    at(HEADER_FRESH_MS);
+    state.fail = true;
+    expect(await headers.read(hassanIn)).toEqual({ ...VIEW, footer });
+    await settled();
+    expect((await headers.read(hassanIn)).footer).toEqual(footer);
+    // An answer without a footer takes it away at the next refresh, as a place that is gone is taken away.
+    at(2 * HEADER_FRESH_MS);
+    state.fail = false;
+    state.answer = PORTAL;
+    await headers.read(hassanIn);
+    await settled();
+    expect(await headers.read(hassanIn)).toEqual(VIEW);
+    // A holder that refuses the person gives Clew's default, which has no footer of its own.
+    at(3 * HEADER_FRESH_MS);
+    state.deny = true;
+    await headers.read(hassanIn);
+    await settled();
+    expect((await headers.read(hassanIn)).footer).toBeNull();
+    expect(DEFAULT_HEADER.footer).toBeNull();
   });
   test('the last good header is served through failures for an hour after the holder gave it, and then the default', async () => {
     const { state, headers, at } = portal();

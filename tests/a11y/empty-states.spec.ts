@@ -30,7 +30,8 @@ test.describe('an empty page says so in its place', () => {
     await open(page, '/conversations');
     await expect(main(page).getByRole('heading', { level: 2, name: 'Inga samtal än' })).toBeVisible();
     await expect(main(page).getByRole('link', { name: 'Ny fråga', exact: true })).toHaveCount(1);
-    await expect(main(page).getByRole('button', { name: /Fråga AI|Fråga om listan/ })).toHaveCount(0);
+    // Nothing to ask about yet, so no door (D167 item 5).
+    await expect(main(page).getByRole('button', { name: /Fråga AI|Fråga om listan|Fråga om sidan/ })).toHaveCount(0);
     await expect(h1(page)).toHaveCount(1);
     await expectNoAxeViolations(page);
   });

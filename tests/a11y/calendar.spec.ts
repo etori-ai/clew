@@ -9,8 +9,10 @@ import {
   heading,
   narrow,
   open,
+  openSearch,
   phone,
   reflowProblems,
+  searchHit,
   silentSaidIn,
   test,
 } from './support';
@@ -149,8 +151,10 @@ test.describe('the three views', () => {
     await open(page, '/calendar');
     for (const day of ['mån 2 nov', 'tis 3 nov', 'ons 4 nov', 'tors 5 nov', 'fre 6 nov'])
       await expect(heading(page, 2, day)).toBeVisible();
-    // No page draws a way to ask of its own (D138 item 1): on a phone the corner's "Fråga AI" is the way.
+    // No page draws a way to ask of its own (D138 item 1): on a phone the frame's door, its mark alone named "Fråga om
+    // sidan" (D167 item 5), is the way.
     await expect(page.getByRole('main').getByRole('button', { name: 'Fråga assistenten' })).toHaveCount(0);
+    await expect(page.getByRole('main').getByRole('button', { name: 'Fråga om sidan', exact: true })).toBeVisible();
     // The view switch is an adaptive menu on a phone (D31 §5). Its button shows the view alone, so that it fits beside
     // the steps (D74, amended 2026-11-23), and its name holds what it shows (2.5.3).
     const viewMenu = page.getByRole('button', { name: 'Vy: Vecka' });
@@ -252,7 +256,45 @@ test.describe('the levels and the mark (D71, artboard 6)', () => {
     await expect(panel.getByRole('link', { name: 'Öppna som sida' })).toHaveCount(0);
     // The old Förslag panel is gone from the end slot.
     await expect(page.getByRole('complementary', { name: 'Förslag' })).toHaveCount(0);
-    await expectNoAxeViolations(page);
+    // "Förslag, inte bokat" marks a proposal the assistant made: the assistant's light purple with its words and a thin
+    // purple edge, never info and never filled (D167 item 2, product owner 2026-12-03). Read as the browser draws it
+    // against what the page's purple tokens resolve to, and its words pass axe's contrast in both appearances.
+    const status = panel.locator('[data-variant="ai"]', { hasText: 'Förslag, inte bokat' });
+    const drawn = () =>
+      status.evaluate(element => {
+        const token = (name: string) => {
+          const probe = document.createElement('span');
+          probe.style.color = `var(${name})`;
+          element.append(probe);
+          const value = getComputedStyle(probe).color;
+          probe.remove();
+          return value;
+        };
+        const style = getComputedStyle(element);
+        return {
+          ground: style.backgroundColor,
+          ink: style.color,
+          shadow: style.boxShadow,
+          purple: token('--color-background-purple'),
+          text: token('--color-text-purple'),
+          border: token('--color-border-purple'),
+          info: token('--color-background-blue'),
+        };
+      });
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect
+        .poll(async () => {
+          const { ground, purple } = await drawn();
+          return ground === purple;
+        })
+        .toBe(true);
+      const badge = await drawn();
+      expect(badge.ground).not.toBe(badge.info);
+      expect(badge.ink).toBe(badge.text);
+      expect(badge.shadow).toContain(badge.border);
+      await expectNoAxeViolations(page);
+    }
   });
   test('a sent time whose invitee an erasure cleared is drawn and heard as Okänd, in the grid and in the panel (D123)', async ({
     page,
@@ -775,16 +817,18 @@ test.describe('an entry opened from the grid (D112 item 9)', () => {
     await dialog.getByRole('button', { name: 'Ja, ställ in' }).click();
     await expect.poll(() => sent.length).toBe(1);
   });
-  test('the corner’s Fråga AI gives the pane to the week: the box has the focus, the question goes with the week’s read, and Esc gives the focus back (D141, D138)', async ({
+  test('Fråga om sidan gives the pane to the week: the box has the focus, the question goes with the week’s read, and Esc gives the focus back (D141, D138, D167 item 5)', async ({
     page,
     api,
   }) => {
     await page.setViewportSize(WIDE);
     await open(page, '/calendar');
-    // One door, the same on every page, in the corner: no "Fråga om veckan" and no button on the title's line.
+    // One door, the same on every page, at the end of the title's line: no "Fråga om veckan" and no way to ask of the
+    // page's own.
     await expect(page.getByRole('button', { name: 'Fråga om veckan' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Fråga assistenten' })).toHaveCount(0);
-    const button = page.getByRole('button', { name: 'Fråga AI', exact: true });
+    const button = page.getByRole('button', { name: 'Fråga om sidan', exact: true });
+    await expect(button).toHaveCount(1);
     await button.click();
     const pane = page.getByRole('complementary', { name: 'Fråga AI', exact: true });
     await expect(pane.getByText('Om vecka 45', { exact: true })).toBeVisible();
@@ -807,13 +851,13 @@ test.describe('an entry opened from the grid (D112 item 9)', () => {
     await expect(page).not.toHaveURL(/ask=1/);
     await expect(button).toBeFocused();
   });
-  test('an entry opened takes the place of the assistant’s pane with the box at its foot, so the corner is not drawn, and Back gives the pane its place again (D141 rule 5, D138 item 5)', async ({
+  test('an entry opened takes the place of the assistant’s pane with the box at its foot, so the door is not drawn, and Back gives the pane its place again (D141 rule 5, D138 item 5)', async ({
     page,
     api: _,
   }) => {
     await page.setViewportSize(WIDE);
     await open(page, '/calendar');
-    const button = page.getByRole('button', { name: 'Fråga AI', exact: true });
+    const button = page.getByRole('button', { name: 'Fråga om sidan', exact: true });
     await button.click();
     const pane = page.getByRole('complementary', { name: 'Fråga AI', exact: true });
     await expect(pane).toBeVisible();
@@ -823,8 +867,9 @@ test.describe('an entry opened from the grid (D112 item 9)', () => {
     await expect(pane).toHaveCount(0);
     await expect(page).toHaveURL(/entry=/);
     await expect(page).not.toHaveURL(/ask=1/);
-    // The entry's own pane holds the box, so no "Fråga AI" floats over the page.
+    // The entry's own pane holds the box, so no door stands on the title's line and nothing floats over the page.
     await expect(button).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Fråga AI', exact: true })).toHaveCount(0);
     await expect(entry.getByRole('textbox').last()).toBeVisible();
     // Back gives the pane its place again.
     await page.goBack();
@@ -838,7 +883,7 @@ test.describe('an entry opened from the grid (D112 item 9)', () => {
   }) => {
     await page.setViewportSize(WIDE);
     await open(page, '/calendar');
-    await page.getByRole('button', { name: 'Fråga AI', exact: true }).click();
+    await page.getByRole('button', { name: 'Fråga om sidan', exact: true }).click();
     const pane = page.getByRole('complementary', { name: 'Fråga AI', exact: true });
     // Before anything is asked, one box (D138 item 7 as amended 2026-11-21): that the assistant reads what the page
     // shows, the week the header names ("Om vecka 45") and so no list of one, and where the answer stays with what
@@ -996,12 +1041,12 @@ test.describe('an entry opened from the grid (D112 item 9)', () => {
 /**
  * The calendar that does not answer says so in the page's own head, with since when and Försök igen, and the grid keeps
  * what it has (D116, amended 2026-11-12): no banner over the page. A person with no calendar gets the page's answer, not
- * a warning; the rail draws Kalender while the calendar is the person's to see (D23).
+ * a warning, and no door to the assistant, since the page has nothing to ask about (D167 item 5); the band's palette
+ * lists Kalender among Clew's pages while the calendar is the person's to see (D23, D167 item 3).
  */
 test.describe('Kalender when the calendar does not answer, and for a person with no calendar', () => {
   const said = async (page: Page, words: string) =>
     (await announcements(page)).filter(text => text.includes(words)).length;
-  const rail = (page: Page) => page.getByRole('navigation', { name: 'Mina sidor', exact: true });
 
   test('the head says that the calendar does not answer, with Försök igen, which reads the week again; nothing is drawn as a free week, and it is said once', async ({
     page,
@@ -1048,7 +1093,7 @@ test.describe('Kalender when the calendar does not answer, and for a person with
     expect(await reflowProblems(page)).toEqual([]);
   });
 
-  for (const [state, line, inRail] of [
+  for (const [state, line, listed] of [
     ['hidden', 'En administratör kopplar kalendern under Anslutna system.', false],
     ['unbound', 'En administratör kopplar ditt kalenderkonto.', true],
   ] as const)
@@ -1067,7 +1112,13 @@ test.describe('Kalender when the calendar does not answer, and for a person with
       expect(await silentSaidIn(page)).toEqual([]);
       expect(await said(page, 'svarar inte')).toBe(0);
       await expect(page).toHaveTitle(`Kalender · ${SITE}`);
-      await expect(rail(page).getByRole('link', { name: 'Kalender', exact: true })).toHaveCount(inRail ? 1 : 0);
+      // Nothing to ask about: no door on the title's line (D167 item 5).
+      await expect(page.getByRole('main').getByRole('button', { name: /^Fråga (AI|om sidan)$/ })).toHaveCount(0);
       await expectNoAxeViolations(page);
+      // Before anything is typed the palette lists Clew's pages: Kalender among them only while it is the person's.
+      const dialog = await openSearch(page);
+      await expect(searchHit(page, 'Start')).toBeVisible();
+      await expect(searchHit(page, 'Kalender')).toHaveCount(listed ? 1 : 0);
+      await expect(dialog.getByRole('combobox')).toBeFocused();
     });
 });

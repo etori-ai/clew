@@ -38,11 +38,11 @@ describe('figureItems (D54, artboard 3)', () => {
     });
     expect(word).toEqual({ variant: 'warning', word: 'Bevaka' });
   });
-  test('ok is Lugnt, alert is Behöver dig with the red tile, none has no tone at all', () => {
+  test('ok is Lugnt, alert is Att agera på with the red tile, none has no tone at all', () => {
     expect(figureItems({ ...absence, tone: 'ok' }, personal, { now: NOW }).tile.tone?.word).toBe('Lugnt');
     const alert = figureItems({ ...absence, tone: 'alert' }, personal, { now: NOW }).tile;
-    expect(alert).toMatchObject({ alert: true, tone: { variant: 'error', word: 'Behöver dig' } });
-    expect(alert.name).toBe('Personal: Sjukfrånvaro 4,2 %, behöver dig. Öppnar Frånvaro per person');
+    expect(alert).toMatchObject({ alert: true, tone: { variant: 'error', word: 'Att agera på' } });
+    expect(alert.name).toBe('Personal: Sjukfrånvaro 4,2 %, att agera på. Öppnar Frånvaro per person');
     const none = figureItems({ label: 'Utvecklingssamtal bokade', value: '14 av 23', tone: 'none' }, personal, {
       now: NOW,
     });
@@ -114,7 +114,7 @@ describe('figureItems (D54, artboard 3)', () => {
       ]),
     ).toEqual({
       variant: 'error',
-      word: 'Behöver dig',
+      word: 'Att agera på',
     });
   });
 });

@@ -2,6 +2,7 @@ import {
   useCallback,
   useContext,
   useLayoutEffect,
+  useMemo,
   useRef,
   type CSSProperties,
   type ReactNode,
@@ -25,29 +26,32 @@ import {
   IconButton,
   Layout,
   LayoutContent,
-  LayoutFooter,
   LayoutHeader,
   LayoutPanel,
   Link,
+  READING_COLUMN,
   ResizeHandle,
   ScrollableArea,
   Section,
   SparklesIcon,
   StackItem,
   Text,
+  Theme,
   VStack,
   percent,
   pixel,
+  useAppearance,
   useEntryAnimation,
   useMediaQuery,
   useResizable,
 } from '@clew/ui';
+import { createReadingTheme } from '@clew/ui/theme';
+import { SiteFooter } from '@clew/site-header';
 import { mobileQuery, paneBesideQuery, shortQuery, tightQuery } from '../../media';
 import { asksBeside, withAsk, withoutAsk } from '../../panel-address';
-import { RowPage, SHELL_WIDTH, SiteName } from './shell';
-import { useClearCorner, useCornerDoor, useReturnFocusToCorner, type CornerDoor } from './assistant-corner';
+import { SHELL_WIDTH, SiteFoot } from './shell';
 import { PageFrameContext } from './page-frame-context';
-import { useConversation, useModelConfigured } from '../conversation/conversation-context';
+import { useModelConfigured } from '../conversation/conversation-context';
 import {
   PageTalk,
   useOpenAsConversation,
@@ -57,7 +61,6 @@ import {
 } from '../conversation/page-conversation';
 import { useAskAbout } from '../conversation/thing-panel';
 import { useBranding } from '../../branding';
-import { DOT } from '../../dot';
 
 /**
  * Hem's column (board Hem): the product owner decided on 2026-11-14 that the start page's container is every page's, so
@@ -77,9 +80,9 @@ const FACTS_WIDTH = 340;
  * D136), null until the page knows it (while its data loads, on a thing's missing page) and while a pane of the page's
  * own holds the end slot (Att göra's item). `none` is a page with no subject and why: Administration, where nothing is a
  * read the assistant may make; the assistant's own pages, Hem, Ny fråga and a conversation; a frame that is no page of
- * the person's work, the first load's or a missing calendar's. On those the corner's "Fråga AI" starts a new question
- * (`CornerDoor`). A tool's page (`tool`, D166 item 6) has none either: what is filled in on it and its result are never
- * the assistant's to read.
+ * the person's work, the first load's or a missing calendar's. A tool's page (`tool`, D166 item 6) has none either:
+ * what is filled in on it and its result are never the assistant's to read. Those have no door: a new question is asked
+ * from the header's field "Sök eller fråga" on every page, and on Start from its line (D167 items 3 and 5).
  */
 export type PageAsk = AskAbout | { none: 'administration' | 'assistant' | 'no-page' | 'tool' };
 /** A page with the assistant's pane (D141 rules 2 to 4, D138 items 3 and 4). */
@@ -133,7 +136,7 @@ const STUCK_TABS: CSSProperties = {
  */
 const STUCK_ROOM = 'calc(var(--spacing-10) + var(--spacing-6))';
 /** The element that scrolls an element's page: its nearest ancestor that scrolls on the block axis (the shell's column). */
-function scrollerOf(element: HTMLElement | null): HTMLElement | null {
+export function scrollerOf(element: HTMLElement | null): HTMLElement | null {
   for (let parent = element?.parentElement; parent; parent = parent.parentElement) {
     const overflow = getComputedStyle(parent).overflowY;
     if (overflow === 'auto' || overflow === 'scroll') return parent;
@@ -171,33 +174,37 @@ export function WayBack({ back }: { back: WayBackTarget }) {
 }
 
 /**
- * The line that closes a page (D130 item 12), as the startsidan prototype closes every page: the site's name as the
- * header gives it and the organisation the installation's logo names. Text only: it names nothing the page above does
- * not already hold. `ruled` draws the rule over it where the line ends a column that scrolls.
+ * The footer at the foot of a page (D167 items 1 and 9), in the place of the line that closed a page (D130 item 12),
+ * which is its last line now: the header's holder's columns, the installation's name and the organisation, from the
+ * shell (`SiteFoot`). Astryx's `AppShell` scrolls the page inside its `main`, and the footer scrolls with the page, so it
+ * is a region named "Sidfot" there, not the top-level `contentinfo` it would be outside `main`. Its content stands on
+ * the page's lines (`inset`), and its ground runs to the column's edges: Astryx's `Section` escapes the padding of the
+ * region it stands in.
  */
-function Closing({ ruled }: { ruled: boolean }) {
-  const site = useContext(SiteName);
-  const organisation = useBranding().logo?.alt;
-  const line = (
-    <HStack gap={0} wrap="wrap">
-      <Text type="supporting" weight="bold">
-        {site}
-      </Text>
-      {organisation ? (
-        <Text type="supporting" color="secondary">
-          {DOT}
-          {organisation}
-        </Text>
-      ) : null}
+function Foot({ inset }: { inset: 2 | 3 | 4 | 5 | 6 | 8 }) {
+  const foot = useContext(SiteFoot);
+  return <SiteFooter {...foot} contentWidth={SHELL_WIDTH} inset={inset} landmark="region" />;
+}
+
+/**
+ * A page for reading (D167 item 8): the cards' own colour from the band to the footer and from edge to edge, as a
+ * nested Astryx `Theme` (`createReadingTheme`) over a `Section`, which paints it. Every other page stands on the work
+ * ground of the shell (`AppShell`'s `wash`).
+ */
+function ReadingGround({ fill, children }: { fill: boolean; children: ReactNode }) {
+  const branding = useBranding();
+  const { mode } = useAppearance();
+  const theme = useMemo(() => createReadingTheme(branding), [branding]);
+  // The ground is a row's stretched item, so it is as high as the row, at least the window's, and what it holds can
+  // take that height to put the footer at its foot (`minHeight` alone gives a box's content no height to fill).
+  return (
+    <HStack vAlign="stretch" {...(fill ? { height: '100%' } : { minHeight: '100%' })}>
+      <Theme theme={theme} mode={mode}>
+        <Section variant="section" padding={0} width="100%">
+          {children}
+        </Section>
+      </Theme>
     </HStack>
-  );
-  return ruled ? (
-    <VStack gap={4}>
-      <Divider />
-      {line}
-    </VStack>
-  ) : (
-    line
   );
 }
 
@@ -247,6 +254,11 @@ interface PageFrameProps {
   children: ReactNode;
   /** What the column is named while it scrolls. */
   label?: string | undefined;
+  /**
+   * The page's name in its trail ("Start › …", D167 item 3) where the frame's title is not that name or there is none:
+   * Kalender, whose title is the week, and a register whose view draws its own title line. Else the title.
+   */
+  crumb?: string | undefined;
   /** The facts: the end panel beside the column, above the column where the window is narrow. */
   facts?: ReactNode;
   /** The facts' landmark name: "Uppgifter", or what the panel holds (the review's "Hittills"). */
@@ -291,15 +303,19 @@ interface PageFrameProps {
    * scrollable-region-focusable).
    */
   scrollTabStop?: boolean;
-  /**
-   * What stays under the column (a `LayoutFooter`): the review's decision. On a page with a subject the frame draws the
-   * corner's "Fråga AI" at its start (`withDoor`), since the corner gives way to it.
-   */
+  /** What stays under the column (a `LayoutFooter`): the review's decision. */
   footer?: ReactNode;
   /** Astryx's entry motion, when the column changes hands (Hem and the conversation, D92). */
   entry?: EntryStyle;
   /** The page's own box, for a page that measures it (Att göra's `table-inbox` measure). */
   layoutRef?: Ref<HTMLDivElement>;
+  /**
+   * What the page is for (D167 items 1 and 8). `work`, the default: the grey-blue work ground with what the page holds
+   * on the frame's card or on cards of its own, as every page of Clew has it but one. `reading`: a page to read, on the
+   * cards' own colour, white in the light appearance, with no card around its text, and its content in the reading
+   * column (`READING_COLUMN`), parts a step apart; a guidance page under an entrance, and nothing else.
+   */
+  surface?: 'work' | 'reading';
 }
 
 /**
@@ -315,56 +331,43 @@ interface PageFrameProps {
  * Administration) scrolls as one page, as a board does, and where it has tabs their row alone stays at the top of the
  * window (`STUCK_TABS`, D130 item 8 as amended 2026-11-21); a fixed work surface (Kalender, Att göra with its reading
  * pane, a conversation, the review) keeps its header while its column scrolls, as does every page while the
- * assistant's pane stands beside it; on a short screen nothing is pinned or sticks and the page scrolls as one (1.4.10). Every page says what it is about (`ask`): the frame draws "Fråga AI" at the end of the title's
- * line (the product owner, 2026-11-20, in place of the corner's floating button of D138 items 1 and 5) and provides the
+ * assistant's pane stands beside it; on a short screen nothing is pinned or sticks and the page scrolls as one (1.4.10). Every page says what it is about (`ask`): on a page with a subject the frame draws the door
+ * "Fråga om sidan" at the end of the title's line (D167 item 5; the product owner, 2026-11-20) and provides the
  * assistant's pane, a card at the end of the shell's column (`AskingFrame`, D138 item 4). No page draws a way to ask of
- * its own. Hem alone keeps the corner's button, which leads to its line. On a phone the button is its mark alone, named
- * "Fråga AI", at the end of the title's own line (`doorShape`), so it adds no row to a page's header.
+ * its own, and nothing floats over a page: Start (`plain`) has its line and no door, and a new question is asked from
+ * the header's field on every page. On a phone the door is its mark alone, named "Fråga om sidan", at the end of the
+ * title's own line (`doorShape`), so it adds no row to a page's header. Every page but Start opens with its trail,
+ * Start and then the page, where it has no way back of its own (D167 item 3).
  */
 export function PageFrame(props: PageFrameProps) {
   const { ask, ...frame } = props;
   return 'subject' in ask ? <AskingFrame {...frame} about={ask} /> : <PageWithoutSubject {...frame} />;
 }
 
+/** The door's words (D167 item 5): it asks about what the page shows. */
+export const DOOR_LABEL = 'Fråga om sidan';
 /**
- * The shape of the frame's "Fråga AI". On a phone it is Astryx's icon-only button, the mark alone with the words as its
+ * The shape of the frame's door. On a phone it is Astryx's icon-only button, the mark alone with the words as its
  * name and its tooltip: the words beside the mark took a row of their own under the title on every page (Kalender's
  * head grew from three rows to four), and the mark fits the title's own line at 320 px.
  */
-const doorShape = (mobile: boolean, label = 'Fråga AI') => (mobile ? { isIconOnly: true, tooltip: label } : {});
+const doorShape = (mobile: boolean, label = DOOR_LABEL) => (mobile ? { isIconOnly: true, tooltip: label } : {});
 
-/** A page with no subject (D141 rule 1): "Fråga AI" on its title's line starts a new question there. */
+/**
+ * A page with no subject (D141 rule 1): Administration, the assistant's own pages and Start, a frame that is no page of
+ * the person's work. It has no door (D167 item 5): there is nothing on it to ask about, and a new question is asked
+ * from the header's field, which every page has, and on Start from its line.
+ */
 function PageWithoutSubject(frame: Omit<PageFrameProps, 'ask'>) {
-  // Hem (`plain`) has its own line to ask and keeps the corner's button, which leads to it.
-  useCornerDoor(frame.plain ? 'question' : 'hidden');
-  return <FrameBody {...frame} {...(frame.plain ? {} : { door: <NewQuestionDoor /> })} />;
-}
-
-/** "Fråga AI" on a page with nothing to ask about, or with no pane to ask in: it starts a new question, with the page as the way back. */
-function NewQuestionDoor() {
-  const talk = useConversation();
-  const { pathname, search } = useLocation();
-  const mobile = useMediaQuery(mobileQuery);
-  // A conversation's own page has its box: nothing more to ask through.
-  if (talk.open) return null;
-  return (
-    <Button
-      variant="ai"
-      label="Fråga AI"
-      icon={<Icon icon={SparklesIcon} color="inherit" />}
-      {...doorShape(mobile)}
-      href="/conversations/new"
-      onClick={() => talk.newConversation({ from: pathname + search, stay: true })}
-    />
-  );
+  return <FrameBody {...frame} />;
 }
 
 /**
  * A page with a subject (D141 rules 2 to 11, D138 items 3 to 5 and 11; canvas boards AttGora-tom and
- * Arende-tom). "Fråga AI" at the end of the title's line opens the pane (the product owner, 2026-11-20: "On title
- * line", in place of the corner's floating button). It is not drawn while the pane stands, while the page's own pane
- * holds its box (`end`), or before the page knows its subject. Without a model the pane is never drawn (D8) and the
- * button starts a new question, as on a page with no subject. Hem (`plain`) has its own line and keeps the corner's.
+ * Arende-tom). The door "Fråga om sidan" at the end of the title's line opens the pane (D167 item 5; the product owner,
+ * 2026-11-20: "On title line"), or the page's own words for it (`alongsideNewQuestion`, "Fråga om listan"). It is not
+ * drawn while the pane stands, while the page's own pane holds its box (`end`), or before the page knows its subject.
+ * Without a model the pane is never drawn (D8) and there is no door: a new question is asked from the header's field.
  *
  * The pane is in the address (`ask=1`): the press pushes it, so Back closes it and a reload opens it again; ✕ and Esc in
  * the pane take it away. It holds the assistant's round mark and "Fråga AI", "Öppna som samtal" and ✕, what it is about
@@ -387,12 +390,11 @@ function AskingFrame({ about, ...frame }: Omit<PageFrameProps, 'ask'> & { about:
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   const askAbout = useAskAbout();
-  const returnFocus = useReturnFocusToCorner();
   const { subject } = about;
   const talk = usePageConversation(subject, { onAnswer: response => about.onAnswer?.(response) });
   const open = model && (!about.alongsideNewQuestion || !!subject) && !mobile && asksBeside(search) && !frame.end;
   // Who changed the pane last: the person's press (the box takes the focus), ✕ or Esc (the focus goes back to the
-  // corner's button), or nobody here (the address: nothing moves).
+  // door), or nobody here (the address: nothing moves).
   const by = useRef<'press' | 'close' | null>(null);
   const close = useCallback(() => {
     by.current = 'close';
@@ -406,34 +408,24 @@ function AskingFrame({ about, ...frame }: Omit<PageFrameProps, 'ask'> & { about:
       navigate(withAsk(pathname, search));
     }
   };
-  // "Fråga AI" at the end of the title's line (the product owner, 2026-11-20): drawn only where no box stands on the
-  // page. The shell's corner draws none on a page with a frame; Hem (`plain`) has its own line and keeps the corner's.
-  const door: CornerDoor = !model
-    ? about.alongsideNewQuestion
-      ? 'hidden'
-      : 'question'
-    : open || frame.end || !subject
-      ? 'hidden'
-      : 'pane';
-  useCornerDoor(frame.plain ? door : 'hidden', press);
+  // The door at the end of the title's line (D167 item 5): drawn only where the page has a subject to ask about, a model
+  // to ask and no box on the page.
   const lineDoor = useRef<HTMLButtonElement>(null);
-  const onLine = frame.plain ? undefined : door === 'pane' ? (
-    <Button
-      ref={lineDoor}
-      variant="ai"
-      label={about.alongsideNewQuestion ?? 'Fråga AI'}
-      icon={<Icon icon={SparklesIcon} color="inherit" />}
-      {...doorShape(mobile, about.alongsideNewQuestion)}
-      onClick={press}
-    />
-  ) : door === 'question' ? (
-    <NewQuestionDoor />
-  ) : undefined;
-  // The focus goes back to the button that opened the pane: the title line's, else the corner's (Hem).
+  const onLine =
+    !model || frame.plain || open || frame.end || !subject ? undefined : (
+      <Button
+        ref={lineDoor}
+        variant="ai"
+        label={about.alongsideNewQuestion ?? DOOR_LABEL}
+        icon={<Icon icon={SparklesIcon} color="inherit" />}
+        {...doorShape(mobile, about.alongsideNewQuestion)}
+        onClick={press}
+      />
+    );
+  // The focus goes back to the door that opened the pane.
   const giveBack = useCallback(() => {
     if (lineDoor.current?.isConnected) lineDoor.current.focus();
-    else if (frame.plain) returnFocus();
-  }, [returnFocus, frame.plain]);
+  }, []);
   const wasOpen = useRef(open);
   const settling = useRef(0);
   const { input } = talk.state;
@@ -525,8 +517,8 @@ function AskingFrame({ about, ...frame }: Omit<PageFrameProps, 'ask'> & { about:
 }
 
 /**
- * The assistant's round mark (D130 item 14, D138 items 6 and 9): Hem's ask pill's, the theme's blue for the assistant
- * alone; over the pane's heading and the answer under Hem's line.
+ * The assistant's round mark (D130 item 14, D138 items 6 and 9): Hem's ask pill's, the assistant's light purple with its
+ * purple sparkles (D167 item 2); over the pane's heading and the answer under Hem's line.
  */
 export function AssistantMark() {
   return (
@@ -623,6 +615,7 @@ function FrameBody({
   cards = false,
   children,
   label,
+  crumb,
   facts,
   factsLabel = 'Uppgifter',
   factsAbove = true,
@@ -637,13 +630,14 @@ function FrameBody({
   footer,
   entry,
   layoutRef,
+  surface = 'work',
   aside,
 }: Omit<PageFrameProps, 'ask'> & {
   /** The assistant's pane, a card of its own at the end of the shell's column (D138 item 4). */
   aside?: ReactNode;
   /**
-   * The frame's "Fråga AI": at the end of the title's line after the page's own actions, and under them where the line
-   * has no room. On a phone it is the mark alone at the end of the title itself, on a line that never wraps.
+   * The frame's door, "Fråga om sidan": at the end of the title's line after the page's own actions, and under them where
+   * the line has no room. On a phone it is the mark alone at the end of the title itself, on a line that never wraps.
    */
   door?: ReactNode;
 }) {
@@ -654,8 +648,6 @@ function FrameBody({
   // Tabs on the title's line are part of that line: only tabs under it are a row of the header's, or a row that sticks.
   const lineTabs = tabsOnLine && !mobile ? pageTabs : null;
   const tabs = lineTabs ? null : pageTabs;
-  // What the page pins at the window's foot is the page's to press: the floating way to the assistant gives way.
-  useClearCorner(!!footer);
   const board = plain || (cards && !end && !facts && !start && !footer);
   const besidePane = !!aside && !mobile;
   // The pane's width, the person's own (Astryx's resizable region, as Att göra's reading pane and the pane beside a
@@ -727,17 +719,15 @@ function FrameBody({
       </Heading>
     );
   // The way back and what stands beside it, a step apart with no rule between them (board Ärende).
-  // A place of its own has no way back: it opens with where it stands, the site and then the page (D130 item 17), as
-  // the startsidan prototype opens a page with its trail. A page reached from another keeps its named way back.
-  // A page of the row "Mina sidor" itself (Att göra, Kalender, Personal, Läget, Samtal, Administration's list) opens with
-  // no trail (item 17 as amended 2026-11-21): the row right above marks it, and the trail said the same once more.
-  const site = useContext(SiteName);
-  const rowPage = useContext(RowPage);
+  // Every work page opens with where it stands, Start and then the page (D167 item 3, which took away the row under the
+  // header that marked a place), as the startsidan prototype opens a page with its trail; Start itself (`plain`) has
+  // none. A page reached from another keeps its named way back, and a deeper page its own trail, which begins at Start.
+  const here = crumb || (typeof title === 'string' ? title : '');
   const crumbs =
-    !plain && !back && !trail && typeof title === 'string' && !(rowPage && (rowPage.own || rowPage.label === title)) ? (
+    !plain && !back && !trail && here ? (
       <Breadcrumbs label="Du är här" variant="supporting" separator="›">
-        <BreadcrumbItem href="/">{site}</BreadcrumbItem>
-        <BreadcrumbItem isCurrent>{title}</BreadcrumbItem>
+        <BreadcrumbItem href="/">Start</BreadcrumbItem>
+        <BreadcrumbItem isCurrent>{here}</BreadcrumbItem>
       </Breadcrumbs>
     ) : null;
   const wayLine =
@@ -757,7 +747,7 @@ function FrameBody({
   ) : (
     heading
   );
-  // Tabs on the title's line stand right after the title, where they stay when "Fråga AI" comes and goes at the line's
+  // Tabs on the title's line stand right after the title, where they stay when the door comes and goes at the line's
   // end; with no room beside the title they wrap under it.
   const titled = lineTabs ? (
     <HStack gap={6} vAlign="center" wrap="wrap">
@@ -767,7 +757,7 @@ function FrameBody({
   ) : (
     named
   );
-  // On a phone the frame's "Fråga AI" is its mark alone and ends the title's own line, which does not wrap: the title
+  // On a phone the frame's door is its mark alone and ends the title's own line, which does not wrap: the title
   // takes the lines it needs beside it, and the facts line and the page's actions keep the header's whole width under.
   const lead =
     mobile && door ? (
@@ -803,6 +793,9 @@ function FrameBody({
   // (`plain`) and a page whose content is cards already (`cards`) are boards with no card of the frame's; a phone keeps
   // the page as the window.
   const ground = !mobile && !board;
+  // A page for reading stands on the cards' colour with no card around its text (D167 item 8), so its content starts on
+  // the title's line, a step under it: the frame's inset only where the page's menu stands before it, and on a phone.
+  const reading = surface === 'reading';
   const header = hasHeader ? (
     <LayoutHeader
       padding={ground ? 0 : gutter}
@@ -864,6 +857,21 @@ function FrameBody({
   // the window is narrow (D136 item 9, D138 item 4; `useFactsInColumn` says the same to a page that places them).
   const factsInColumn = narrow || besidePane;
   const panelFacts = !!facts && !factsInColumn;
+  // A page for reading keeps its text in the reading column (`READING_COLUMN`), its parts a step apart, whatever it holds.
+  // The column insets itself and its region has none, so nothing in the text bleeds to the region's edges (a toolbar,
+  // a table): with no card there is no edge to bleed to.
+  const held = reading ? (
+    <VStack
+      gap={8}
+      maxWidth={READING_COLUMN}
+      {...(mobile ? { padding: gutter } : start ? { paddingInlineStart: gutter, paddingBlock: gutter } : {})}
+      paddingBlockEnd={mobile || start ? gutter : 8}
+    >
+      {children}
+    </VStack>
+  ) : (
+    children
+  );
   const column =
     facts && factsInColumn && factsAbove ? (
       <VStack gap={6}>
@@ -871,19 +879,22 @@ function FrameBody({
           {facts}
         </VStack>
         <Divider />
-        {children}
+        {held}
       </VStack>
     ) : (
-      children
+      held
     );
-  // A scrolling page ends with its signature after all content. A short page uses the remaining height
-  // above the signature. Pinned work surfaces keep their scroll and decision controls inside the layout.
+  // A page that scrolls as one ends with the footer after all its content, at the foot of the window where the page is
+  // short (D167 items 1 and 9). A board's and a phone's page that keeps its header ends its scrolling column with it. A
+  // fixed work surface on the ground has no footer (a pane of the page's own, the review's decision, a transcript,
+  // Kalender's grid, a page whose card is its one region, a page with the assistant's pane beside it): the footer would
+  // take the height the work needs, and in the card's own scroll it would be a band inside the card.
   const flowFooter = !pin && !bare && !bleed && !footer;
   const closed =
-    !flowFooter && !bare && (board || mobile) ? (
+    !flowFooter && !bare && !bleed && (board || mobile) ? (
       <VStack gap={10} minHeight="100%" justify="between">
         {column}
-        <Closing ruled />
+        <Foot inset={gutter} />
       </VStack>
     ) : (
       column
@@ -925,7 +936,7 @@ function FrameBody({
       </VStack>
     </LayoutContent>
   ) : (
-    <LayoutContent padding={gutter} isScrollable={pin} {...(label ? { label } : {})}>
+    <LayoutContent padding={reading ? 0 : gutter} isScrollable={pin} {...(label ? { label } : {})}>
       {closed}
     </LayoutContent>
   );
@@ -935,6 +946,16 @@ function FrameBody({
     </LayoutPanel>
   ) : (
     end
+  );
+  const inner = (
+    <Layout
+      {...(layoutRef ? { ref: layoutRef } : {})}
+      height={pin ? 'fill' : 'auto'}
+      start={start}
+      content={content}
+      footer={footer}
+      end={endPanel}
+    />
   );
   const layout = ground ? (
     // The header on the ground and, under it, the card with the page's own regions: an Astryx `Layout` in a `Layout`'s
@@ -948,27 +969,16 @@ function FrameBody({
           {/* One tree with and without the sticking row, which stays within the card's height under it. */}
           <VStack hAlign="stretch" height={pin ? '100%' : undefined}>
             {stuck}
-            <Card padding={0} height={pin ? '100%' : undefined}>
-              <Layout
-                {...(layoutRef ? { ref: layoutRef } : {})}
-                height={pin ? 'fill' : 'auto'}
-                start={start}
-                content={content}
-                footer={footer}
-                end={endPanel}
-              />
-            </Card>
+            {reading ? (
+              // A page for reading has no card: its regions stand on the page's own ground (D167 item 8).
+              inner
+            ) : (
+              <Card padding={0} height={pin ? '100%' : undefined}>
+                {inner}
+              </Card>
+            )}
           </VStack>
         </LayoutContent>
-      }
-      footer={
-        bare || flowFooter ? undefined : (
-          <LayoutFooter padding={0} hasDivider={false}>
-            <VStack paddingBlockStart={3}>
-              <Closing ruled={false} />
-            </VStack>
-          </LayoutFooter>
-        )
       }
     />
   ) : (
@@ -994,32 +1004,14 @@ function FrameBody({
   // (`plain`) is a board: its greeting and its cards stand on the ground itself. A page with a pane of its own (Att
   // göra's reading pane, the thing beside a conversation) stays in the same column, so its title does not move when the
   // pane opens, and so does a page with the assistant's pane beside it (D138 item 4).
-  const signature = flowFooter && (
-    <VStack paddingInline={ground ? 0 : gutter} paddingBlockEnd={mobile ? gutter : 3}>
-      <Closing ruled={!ground} />
-    </VStack>
-  );
-  if (mobile)
-    return flowFooter ? (
-      <VStack minHeight="100%" justify="between" hAlign="stretch" gap={4}>
-        {inColumn}
-        {signature}
-      </VStack>
-    ) : (
-      inColumn
-    );
-  return (
-    <HStack
-      justify="center"
-      vAlign="stretch"
-      minHeight={flowFooter ? '100%' : undefined}
-      height={pin ? '100%' : undefined}
-    >
+  const page = mobile ? (
+    inColumn
+  ) : (
+    <HStack justify="center" vAlign="stretch" height={pin ? '100%' : undefined}>
       <VStack
         hAlign="stretch"
         width="100%"
         maxWidth={SHELL_WIDTH}
-        justify={flowFooter ? 'between' : undefined}
         height={pin ? '100%' : undefined}
         padding={board ? 0 : 3}
         paddingBlockStart={board ? 0 : 6}
@@ -1056,8 +1048,18 @@ function FrameBody({
         ) : (
           inColumn
         )}
-        {signature}
       </VStack>
     </HStack>
   );
+  // The footer runs the window's width under the page, at its foot where the page is short; its content stands on the
+  // page's lines (the column's inset where the window is wide, the phone's gutter on a phone).
+  const whole = flowFooter ? (
+    <VStack minHeight="100%" justify="between" hAlign="stretch" gap={mobile ? 4 : 8}>
+      {page}
+      <Foot inset={mobile ? gutter : 8} />
+    </VStack>
+  ) : (
+    page
+  );
+  return reading ? <ReadingGround fill={pin}>{whole}</ReadingGround> : whole;
 }

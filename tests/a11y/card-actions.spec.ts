@@ -233,7 +233,7 @@ test.describe('a phone', () => {
 
   test('what needs the person comes before the day', async ({ page, api: _ }) => {
     await open(page, '/');
-    const work = await page.getByRole('heading', { name: 'Behöver dig' }).boundingBox();
+    const work = await page.getByRole('heading', { name: 'Att agera på' }).boundingBox();
     const day = await page.getByRole('region', { name: 'I dag' }).boundingBox();
     expect(work!.y).toBeLessThan(day!.y);
   });
@@ -383,13 +383,13 @@ test.describe('Klart', () => {
     await expect(done.locator('#work-avfardad')).toContainText('Klart\u00a0· avfärdat');
     await expect(done).not.toContainText('Vem är på plats i dag?');
     // A decision with a row in doubt is not done: the server keeps it open until the person has checked it (D45), so it
-    // is under Behöver dig, unconfirmed.
+    // is under Att agera på, unconfirmed.
     await expect(done.locator('#work-attest')).toHaveCount(0);
     await page
       .getByRole('navigation', { name: 'Urval' })
-      .getByRole('link', { name: /^Behöver dig/ })
+      .getByRole('link', { name: /^Att agera på/ })
       .click();
-    await expect(page.getByRole('table', { name: 'Behöver dig' }).locator('#work-attest')).toContainText(
+    await expect(page.getByRole('table', { name: 'Att agera på' }).locator('#work-attest')).toContainText(
       'Obekräftat\u00a0· 1 av 2',
     );
   });
@@ -416,17 +416,18 @@ test.describe('the calendar on a phone', () => {
   // The head in the one page frame (D126, D130): where the page stands, the title's line, and two rows of controls,
   // where in time with how it is shown and what can be done. The title no longer shares a line with what can be done
   // (with the frame's 24 px inset the two need 339 of 327 px), so the head is one text line and the title's line
-  // taller than the 165 px this case once allowed. What it keeps is that nothing adds a row: "Fråga AI" is its mark
-  // alone at the end of the title's line, and each pair of controls shares its row, with proposals waiting too.
-  test('leaves the screen to the calendar: the title’s line with Fråga AI on it and two rows of controls, with proposals waiting too', async ({
+  // taller than the 165 px this case once allowed. What it keeps is that nothing adds a row: the door, "Fråga om sidan"
+  // (D167 item 5), is its mark alone at the end of the title's line, and each pair of controls shares its row, with
+  // proposals waiting too.
+  test('leaves the screen to the calendar: the title’s line with Fråga om sidan on it and two rows of controls, with proposals waiting too', async ({
     page,
     api: _,
   }) => {
     await open(page, '/calendar');
     const main = page.getByRole('main');
     const title = (await page.getByRole('heading', { level: 1, name: 'Vecka 45' }).boundingBox())!;
-    const door = (await main.getByRole('button', { name: 'Fråga AI' }).boundingBox())!;
-    expect(door.y, 'Fråga AI is on the title’s line').toBeLessThan(title.y + title.height);
+    const door = (await main.getByRole('button', { name: 'Fråga om sidan', exact: true }).boundingBox())!;
+    expect(door.y, 'Fråga om sidan is on the title’s line').toBeLessThan(title.y + title.height);
     expect(door.y + door.height).toBeGreaterThan(title.y);
     expect(door.x, 'and ends it').toBeGreaterThan(title.x + title.width);
     // D74, amended 2026-11-23: under the title's line the controls are two rows, the steps with the view menu and

@@ -31,7 +31,7 @@ const byDeadline = (a: Thread, b: Thread) =>
 export function subjectCards({ store, registry, clock }: SubjectCardsDeps) {
   /**
    * The reader's own cards that are still asking for them and whose rows name one of these entities: what Hem lists
-   * under "Behöver dig" (unresolved, not waiting on someone else, not set aside under Inte nu) and only while the card is
+   * under "Att agera på" (unresolved, not waiting on someone else, not set aside under Inte nu) and only while the card is
    * the reader's to see (its connector visible, its source content under their current authority). Cards that wait for
    * the reader first, then Clew's proposals, then what is only for information; by deadline within each. The caller
    * decides which entities the reader may ask about; nothing here checks that a key exists.

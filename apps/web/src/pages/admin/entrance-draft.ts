@@ -11,6 +11,7 @@ import {
   type EntranceDocument,
   type EntranceItem,
   type EntranceItemKind,
+  type EntranceItemState,
   type EntranceOffer,
   type EntrancePage,
   type EntranceSection,
@@ -258,18 +259,40 @@ export function addProblem(document: EntranceDocument, sectionKey: string, kind:
 /** An item added last in its section. */
 export const addItem = (document: EntranceDocument, sectionKey: string, item: EntranceItem): EntranceDocument =>
   mapSection(document, sectionKey, section => ({ ...section, items: [...section.items, item] }));
-/** The line under an item's name, and for a link its name and its address. */
+/**
+ * What an item drawn as a card says under its rule (D167 item 7): who owns the service, trimmed and left out when
+ * nothing is left, and whether it is new or coming, left out for none.
+ */
+export const serviceOf = (owner: string | undefined, state: EntranceItemState | undefined) => {
+  const trimmed = (owner ?? '').trim();
+  return { ...(trimmed ? { owner: trimmed } : {}), ...(state ? { state } : {}) };
+};
+/**
+ * The line under an item's name, and for a link its name and its address. Given `owner` and `state` (D167 item 7), an
+ * item drawn as a card says them under its rule, and an empty owner or no state takes them away; a figure has neither.
+ */
 export function changeItem(
   document: EntranceDocument,
   key: string,
-  change: { line: string; name?: string; address?: string },
+  change: { line: string; name?: string; address?: string; owner?: string; state?: EntranceItemState | null },
 ): EntranceDocument {
+  const service = 'owner' in change || 'state' in change;
   return mapSections(document, section => ({
     ...section,
     items: section.items.map(item => {
       if (item.key !== key) return item;
       const { line: _line, ...rest } = item;
-      const lined = { ...rest, ...lineOf(change.line) } as EntranceItem;
+      let lined = { ...rest, ...lineOf(change.line) } as EntranceItem;
+      if (service && lined.kind !== 'figure') {
+        const { owner: _owner, state: _state, ...bare } = lined;
+        lined = {
+          ...bare,
+          ...serviceOf(
+            'owner' in change ? change.owner : lined.owner,
+            'state' in change ? (change.state ?? undefined) : lined.state,
+          ),
+        } as EntranceItem;
+      }
       return lined.kind === 'link'
         ? {
             ...lined,

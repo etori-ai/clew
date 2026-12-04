@@ -3564,38 +3564,60 @@ export const heading = (scope: Page | Locator, level: number, name = '') =>
 export const announcements = (page: Page) =>
   page.evaluate(() => (window as unknown as { announcements: string[] }).announcements);
 /**
- * Clew's own pages (D130): the row under the shared header's band, a navigation landmark named "Mina sidor". There is
- * no rail. Without a header connector Start stands first in it; with one, Start is a place of the band ("Huvudmeny").
+ * The band's one field (D167 item 3): "Sök eller fråga", a combobox whose popup is the palette, on a wide window; below
+ * the header's breakpoint the search's icon of the same name stands for it among the band's marks. Either opens the
+ * same palette over the page.
  */
-export const pagesNav = (page: Page) => page.getByRole('navigation', { name: 'Mina sidor', exact: true });
+export const searchButton = (page: Page) =>
+  page
+    .getByRole('banner')
+    .getByRole('combobox', { name: 'Sök eller fråga', exact: true })
+    .or(page.getByRole('banner').getByRole('button', { name: 'Sök eller fråga', exact: true }));
+/** The palette the band's field opens (D167 item 3), a dialog named as the field is. */
+export const palette = (page: Page) => page.getByRole('dialog', { name: 'Sök eller fråga', exact: true });
+/** Opens the palette from the band and answers it, its own field holding the focus. */
+export async function openSearch(page: Page) {
+  await searchButton(page).click();
+  const dialog = palette(page);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('combobox')).toBeFocused();
+  return dialog;
+}
 /**
- * Where a person reaches Clew's pages: the row under the band, and below the header's breakpoint the drawer its "Meny"
- * opens, which lists every page, the tools among them, and then the places.
+ * A hit of the open palette by the name it shows: a place, a tool, an administration page, a conversation, a work item.
+ * The row may say what it is under its name, so it is found by the name's own text.
+ */
+export const searchHit = (page: Page, label: string) =>
+  palette(page)
+    .getByRole('option')
+    .filter({ has: page.getByText(label, { exact: true }) })
+    .first();
+/**
+ * Goes to one of Clew's pages, a tool or an administration page by its name, as a person does since the row under the
+ * header went (D167 item 3): the band's field, the name typed, the hit picked. The page changes in the app, as a link
+ * in the row changed it.
+ */
+export async function goTo(page: Page, label: string) {
+  const dialog = await openSearch(page);
+  await dialog.getByRole('combobox').fill(label);
+  await searchHit(page, label).click();
+  await expect(dialog).toBeHidden();
+}
+/**
+ * The header connector's places on a phone (D88): the drawer the band's "Meny" opens, which lists them alone. On a wide
+ * window, and where no connector lists any, the band itself.
  */
 export async function openNav(page: Page) {
   const toggle = page.getByRole('button', { name: 'Meny', exact: true });
-  if (!(await toggle.isVisible())) return pagesNav(page);
+  if (!(await toggle.isVisible())) return page.getByRole('banner');
   await toggle.click();
   // Named by the site, which a header connector may name: found by its own way out.
   const drawer = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'Stäng navigering' }) });
   await expect(drawer).toBeVisible();
   return drawer;
 }
-/**
- * The tools on a wide window (D130): a menu at the end of the pages' row. Its button is named "Verktyg", or by the
- * tool whose page is open, so it is found by what it opens.
- */
-export const toolsButton = (page: Page) => pagesNav(page).locator('button[aria-haspopup="menu"]');
-/** Opens the tools' menu where it is closed and answers it; on a phone the tools are rows of the drawer (`openNav`). */
-export async function openTools(page: Page) {
-  const menu = page.getByRole('menu');
-  if (!(await menu.isVisible())) await toolsButton(page).click();
-  await expect(menu).toBeVisible();
-  return menu;
-}
-/** A tool's row in the tools' menu, the menu opened first. */
-export const toolRow = async (page: Page, label: string) =>
-  (await openTools(page)).getByRole('menuitem', { name: label, exact: true });
+/** The trail every work page but Start opens with (D167 item 3): Start first, then the page. */
+export const trail = (page: Page) => page.getByRole('navigation', { name: 'Du är här', exact: true });
 /**
  * The signed-in person on the band (D87, D130): one button for the avatar, the name and on a wide window the unit, named
  * by what it shows and by what it opens, the settings under it, where "Min sida" leads to the person's own page.
@@ -3614,8 +3636,6 @@ export async function openSettings(page: Page) {
 }
 /** The reminders' bell on the band (D88): named by how many are due, or by that they could not be read. */
 export const bell = (page: Page) => page.getByRole('banner').getByRole('button', { name: /^Påminnelser/ });
-/** The search (D126's "Sök"): its button on the band, which opens the command palette over the page. */
-export const searchButton = (page: Page) => page.getByRole('button', { name: 'Sök', exact: true });
 /**
  * The surface that docks the composer: ChatLayout's sticky wrapper (D31), or null when the row is in the page flow.
  * It starts from the page's own question field (`composer`: Hem's line is a plain input since D130), never from the
@@ -3668,9 +3688,13 @@ export async function expectNoAxeViolations(page: Page, { without = [] }: { with
     .disableRules(['target-size', ...without])
     .analyze();
   // 2.5.8 is about the targets themselves: measured with the dock in the flow, so a row that has scrolled under the sticky dock is not read as too close to its buttons.
-  const undock = (on: boolean) =>
-    page.evaluate(on => {
-      let el = document.querySelector('[role="combobox"]')?.parentElement ?? null;
+  // From the page's own question field (`composer`), as `dockOf` starts: the first combobox in the document is the
+  // band's "Sök eller fråga" since D167 item 3, whose sticking header is not the dock.
+  const undock = async (on: boolean) => {
+    const field = composer(page).first();
+    if (!(await field.count())) return;
+    await field.evaluate((field, on) => {
+      let el = field.parentElement;
       while (el && !['sticky', 'fixed'].includes(getComputedStyle(el).position) && !el.dataset.undocked)
         el = el.parentElement;
       if (!el) return;
@@ -3682,6 +3706,7 @@ export async function expectNoAxeViolations(page: Page, { without = [] }: { with
         delete el.dataset.undocked;
       }
     }, on);
+  };
   await undock(true);
   const { violations: sizes } = await new AxeBuilder({ page }).withTags(tags).withRules(['target-size']).analyze();
   await undock(false);

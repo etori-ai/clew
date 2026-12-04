@@ -90,3 +90,4 @@ Dated evidence, design explorations and recommendations. They are historical con
 - [The communication guide, page by page, against the sketch · 2026-12-01](2026-12-01-the-communication-guide-page-by-page-against-the-sketch.md)
 - [A system design for entrances: how an editor places what connected systems declare · 2026-12-02](2026-12-02-a-system-design-for-entrances-of-connected-systems.md)
 - [Entrances against Eneo: do they fill different purposes? · 2026-12-02](2026-12-02-entrances-against-eneo-do-they-fill-different-purposes.md)
+- [The design proposal against Clew, and a plan to build it](2026-12-03-the-design-proposal-against-clew-and-a-plan-to-build-it.md)

@@ -16,7 +16,7 @@ const pileOf = (thread: Thread) =>
     ? (['done', 'Klart'] as const)
     : thread.waitingOn
       ? (['waiting', 'Väntar på andra'] as const)
-      : (['needs-you', 'Behöver dig'] as const);
+      : (['needs-you', 'Att agera på'] as const);
 /** What the notice says: the source's headline read back and the pile the item went to. */
 export const receiptMessage = (thread: Thread & { receipt: NonNullable<Thread['receipt']> }) =>
   `${thread.receipt.headline.replace(/\.$/, '')}. Ärendet ligger under ${pileOf(thread)[1]}.`;

@@ -559,7 +559,7 @@ test.describe('the item’s page is the review of its rows, one address before a
 
 test.describe('Hem’s row names the next press and leads to the item’s page (D142)', () => {
   test.use({ viewport: desktop });
-  const needs = (page: Page) => page.getByRole('region', { name: 'Behöver dig' });
+  const needs = (page: Page) => page.getByRole('region', { name: 'Att agera på' });
 
   test('Granska N leads to the item’s page with Hem as the way back; once begun it is Fortsätt granska, at the first row not judged', async ({
     page,
@@ -577,7 +577,7 @@ test.describe('Hem’s row names the next press and leads to the item’s page (
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL('/items/fakturor?from=%2F');
     await expect(title(page, INVOICES)).toBeVisible();
-    await expect(page.getByRole('main').getByRole('link', { name: 'Hem', exact: true })).toHaveAttribute('href', '/');
+    await expect(page.getByRole('main').getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
     await expect(verb(page)).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL('/items/fakturor?from=%2F&step=2');
@@ -717,11 +717,12 @@ test.describe('the item’s page as the review on a phone: the same page, stacke
     await expect(img).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Underlag från ekonomisystemet' })).toBeFocused();
     // The decision is pinned at the window's foot and nothing of the assistant's stands in it or over it: the one
-    // "Fråga AI" is by the title (D138 as amended 2026-11-20, `ask-pane.spec.ts`).
+    // door, "Fråga om sidan", is by the title (D138 as amended 2026-11-20, D167 item 5, `ask-pane.spec.ts`).
     await expect(page.getByRole('link', { name: 'Fråga AI', exact: true })).toHaveCount(0);
-    const door = page.getByRole('button', { name: 'Fråga AI', exact: true });
+    await expect(page.getByRole('button', { name: 'Fråga AI', exact: true })).toHaveCount(0);
+    const door = page.getByRole('button', { name: 'Fråga om sidan', exact: true });
     await expect(door).toHaveCount(1);
-    await expect(footer(page).getByRole('button', { name: 'Fråga AI', exact: true })).toHaveCount(0);
+    await expect(footer(page).getByRole('button', { name: 'Fråga om sidan', exact: true })).toHaveCount(0);
     const [paper, button] = [await img.boundingBox(), await verb(page).boundingBox()];
     expect(paper!.y).toBeLessThan(button!.y);
     await expect(verb(page)).toBeInViewport();

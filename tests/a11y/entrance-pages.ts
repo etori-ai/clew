@@ -48,6 +48,9 @@ const pageItem = (): Extract<EntranceReadItem, { kind: 'page' }> => ({
 });
 
 /** Every kind of block a reader can be given, in the order the page draws them. */
+/** When the entrance was published, which the page says under its text (D167 item 8), and the day it reads as. */
+export const PUBLISHED_AT = '2026-11-28T23:30:00.000Z';
+export const UPDATED = 'Senast uppdaterad 29 november 2026';
 export const guidancePage = (): EntrancePageReading => ({
   entrance: { slug: MANAGERS, name: 'Chef', path: `/entrances/${MANAGERS}` },
   key: 'rehab',
@@ -55,6 +58,7 @@ export const guidancePage = (): EntrancePageReading => ({
   title: PAGE_TITLE,
   line: 'Från första sjukdagen till återgång i arbete, med vad du ska göra när.',
   path: PAGE_PATH,
+  publishedAt: PUBLISHED_AT,
   pages: [
     { key: 'rehab', slug: PAGE_SLUG, title: PAGE_TITLE, path: PAGE_PATH },
     { key: 'intro', slug: OTHER_SLUG, title: OTHER_TITLE, path: `/entrances/${MANAGERS}/${OTHER_SLUG}` },

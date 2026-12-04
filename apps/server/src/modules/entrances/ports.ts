@@ -90,6 +90,8 @@ export interface PublishedEntrance {
   /** The draft revision that was published: a published document at a revision never changes. */
   revision: number;
   document: EntranceDocument;
+  /** When that document was published, the last time what its readers see changed (D167 item 8). */
+  publishedAt: string | null;
 }
 /** One entrance as its administration lists it, without its documents. */
 export interface EntranceSummary extends Pick<

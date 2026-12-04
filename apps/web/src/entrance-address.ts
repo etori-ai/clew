@@ -11,16 +11,18 @@ import type {
 import { insideClew, wayBack } from './person-address';
 import { declaredPage, offersView, viewPageHref } from './view-address';
 import { toolPagePath } from './tool-run';
-import { DOT } from './dot';
 
 /**
  * Where an audience entrance is and what its page draws (D165 items 2, 5 and 8; the system design for entrances,
- * sections 4 and 6). An entrance is a page of its own, `/entrances/<slug>`, a board as Start is; the view the reader
- * looks at is in the address (`view`, D43), so a reload and the way back from what a card opened show the same view.
- * Pure: no React, no request.
+ * sections 4 and 6). An entrance is a page of its own, `/entrances/<slug>`, a board as Start is. The view a reader
+ * chose under the page's "Vy" is in the address (`view`, D43), so a reload and the way back from what a card opened
+ * show the same view; without one the page shows the view that opens first for the reader, as the assignment chosen
+ * under "Visa som" in the person menu for a reader with several (D167 item 6, the product owner 2026-12-04). Pure: no
+ * React, no request.
  */
-export const ENTRANCE_VIEW_PARAM = 'view';
 const ENTRANCES = '/entrances/';
+/** The view the reader chose under "Vy": absent, the view that opens first for them. */
+export const ENTRANCE_VIEW_PARAM = 'view';
 
 /** The entrance's page at a view; without one, at the view that opens first for the reader. */
 export function entranceHref(slug: string, view?: string | null): string {
@@ -40,30 +42,54 @@ export function entranceOf(path: string | null | undefined): string | null {
 }
 
 /**
- * The view the page shows: the one the address names when the entrance has it, else the one the server says opens first
- * for the reader (by the views' audiences, D165 item 5), else the first. A view the address names that is gone (the
- * entrance was changed since the link was made) is no error: the page opens as it would without it.
+ * The view that opens first (D165 item 5, D167 item 6): for a reader with several assignments, the one that opens first
+ * for the assignment chosen under "Visa som" (`as`, as `viewAsOf` gives it), from the server's answer for each of the
+ * session's own; else the one that opens first for the reader; else the first. A choice the answer has no view for (an
+ * assignment gained since the page was read) is no error: what opens first for the reader opens.
  */
-export function shownView(reading: Pick<EntranceReading, 'views' | 'opensFirst'>, named: string | null) {
-  const { views, opensFirst } = reading;
-  return views.find(v => v.key === named) ?? views.find(v => v.key === opensFirst) ?? views[0]!;
+export function opensFirstView(
+  reading: Pick<EntranceReading, 'views' | 'opensFirst' | 'opensFirstAs'>,
+  as: string | null,
+): EntranceReadView {
+  const { views, opensFirst, opensFirstAs } = reading;
+  const chosen = as ? opensFirstAs?.find(a => a.unitId === as)?.view : undefined;
+  return views.find(v => v.key === chosen) ?? views.find(v => v.key === opensFirst) ?? views[0]!;
 }
 
 /**
- * What the address's `view` should be once the page shows `shown`: `undefined` while it names no view or the one shown.
- * A view it names that is gone is replaced by the one shown in its place, or dropped (`null`) when that is the one that
- * opens first, so the address never keeps a view as if it were open.
+ * The view the address names (`view`) when the reader has it, or null: for none, and for one they do not have (gone
+ * since the link was made, or never there), which the page drops from the address in place.
  */
-export function viewParamFor(
-  reading: Pick<EntranceReading, 'opensFirst'>,
-  named: string | null,
-  shown: string,
-): string | null | undefined {
-  if (named === null || named === shown) return undefined;
-  return shown === reading.opensFirst ? null : shown;
+export function namedView(reading: Pick<EntranceReading, 'views'>, named: string | null): string | null {
+  return named !== null && reading.views.some(v => v.key === named) ? named : null;
 }
 
-/** The page's search with `view` set, or without it for `null`; every other part of it (the assistant's pane) kept. */
+/**
+ * The view the page shows: the one the address names when the reader has it (`named`, as `namedView` keeps it), else
+ * the one that opens first (`opensFirstView`). The address wins over "Visa som": a choice there while the address names
+ * a view changes nothing on the page.
+ */
+export function shownView(
+  reading: Pick<EntranceReading, 'views' | 'opensFirst' | 'opensFirstAs'>,
+  as: string | null,
+  named: string | null = null,
+): EntranceReadView {
+  return reading.views.find(v => v.key === named) ?? opensFirstView(reading, as);
+}
+
+/**
+ * The address's `view` once the reader chooses `chosen` under "Vy": the view's key, or null for the view that opens
+ * first, so the address names a view only while another is shown and "Visa som" decides again once it names none.
+ */
+export function chosenViewParam(
+  reading: Pick<EntranceReading, 'views' | 'opensFirst' | 'opensFirstAs'>,
+  as: string | null,
+  chosen: string,
+): string | null {
+  return chosen === opensFirstView(reading, as).key ? null : chosen;
+}
+
+/** The page's search with `view` set, or without it for null; every other part of it (the assistant's pane) kept. */
 export function withViewParam(search: URLSearchParams | string, view: string | null): string {
   const q = new URLSearchParams(search);
   if (view) q.set(ENTRANCE_VIEW_PARAM, view);
@@ -73,21 +99,21 @@ export function withViewParam(search: URLSearchParams | string, view: string | n
 }
 
 /**
- * About how wide one segment of "Visa som" is for its label, in px: Astryx's `SegmentedControl` at its middle size sets a
+ * About how wide one segment of "Vy" is for its label, in px: Astryx's `SegmentedControl` at its middle size sets a
  * label in about 8 px a letter, the selected one bold, inside 14 px at each side. Generous on purpose: a segment estimated
  * too wide only gives the selector a little earlier, one estimated too narrow cuts its label.
  */
 const segmentWidth = (name: string) => Math.ceil(name.length * 8.5) + 28;
 /** The track around the segments. */
 const TRACK = 8;
-/** What stands beside the control on the title's line on a wide window: "Fråga AI" and the gap before it. */
-const BESIDE_ON_LINE = 160;
+/** What stands beside the control on the title's line on a wide window: the door "Fråga om sidan" and the gap before it. */
+const BESIDE_ON_LINE = 210;
 /** The page's inset at both sides of the header: 32 px of the shell's column on a wide window, 24 px on a phone. */
 const WIDE_INSET = 64;
 const PHONE_INSET = 48;
 /**
- * The window query under which "Visa som" can be drawn as segments with every label whole (1.4.10: a label is never
- * cut): on a wide window the segments as wide as their labels, on the title's line beside "Fråga AI"; on a phone the
+ * The window query under which "Vy" can be drawn as segments with every label whole (1.4.10: a label is never cut): on
+ * a wide window the segments as wide as their labels, on the title's line beside "Fråga om sidan"; on a phone the
  * segments share the column's width equally (`layout="fill"`), so the widest label decides. Where it does not hold the
  * page draws a selector instead. A window query, moved by the assistant's pane where it stands beside the page
  * (`useColumnQuery`), since Astryx has no container query and a width measured by hand would rebuild `useMediaQuery`.
@@ -100,8 +126,8 @@ export function viewsFitQuery(names: readonly string[], phone: boolean): string 
 }
 
 /**
- * The page a card opens inside Clew, with the entrance at the view shown as its way back (`from`, D116): the page the
- * server resolved for the item, its own query kept. A view's own page (`/tools/<capability>`) is also given the name the
+ * The page a card opens inside Clew, with the entrance as its way back (`from`, D116), at the view the address named
+ * when it named one: the page the server resolved for the item, its own query kept. A view's own page (`/tools/<capability>`) is also given the name the
  * card showed (`title`, the name it was opened under, `viewPageHref`), so the page is called what the card called it.
  * A path that is not inside Clew is not followed: null.
  */
@@ -172,18 +198,23 @@ export function guidanceOrigin(
     : null;
 }
 
-/** An entrance among Clew's pages in the header (`ShellNav.pages`), so the one that is open is the one marked. */
+/** An entrance among Clew's places (`usePlaces`), the id "Mina verktyg" and the search key it by. */
 export const entrancePageId = (slug: string) => 'entrance:' + slug;
 /**
- * The entrances the person may read as pages of the header under Verktyg (D165 item 8 as amended by the product owner,
- * 2026-12-02), in the listing's order, each by its name and leading to its page. They are `more`: on a wide window the
- * Verktyg menu holds them, and on a phone the header's "Meny" lists them with the other pages. None for a person with
- * no entrance.
+ * The entrances the person may read as places (D165 item 8; D167 items 3 and 4, which took away the row under the
+ * header and the list of entrances under its "Verktyg"): in the listing's order, each by its name, leading to its page,
+ * with the entrance's own line when it has one. "Mina verktyg" on Start draws them as cards after the person's tools,
+ * and the search lists them under "Ingångar". None for a person with no entrance.
  */
 export function entrancePages(
   entrances: Pick<EntranceListing, 'entrances'>['entrances'],
-): Array<{ id: string; label: string; href: string; more: true }> {
-  return entrances.map(e => ({ id: entrancePageId(e.slug), label: e.name, href: entranceHref(e.slug), more: true }));
+): Array<{ id: string; label: string; href: string; line?: string }> {
+  return entrances.map(e => ({
+    id: entrancePageId(e.slug),
+    label: e.name,
+    href: entranceHref(e.slug),
+    ...(e.line ? { line: e.line } : {}),
+  }));
 }
 
 /** Where a page was opened from, named as its way back: an entrance by its name, as the reader's listing gives it. */
@@ -246,51 +277,6 @@ export function runsOf(items: readonly EntranceCard[]): Array<{ figures: boolean
     else runs.push({ figures, items: [item] });
   }
   return runs;
-}
-
-/** The host a link leads to, as a reader knows a site ("kompetens.sundsvall.se"), or null for an address it cannot read. */
-export function linkHost(address: string): string | null {
-  try {
-    const host = new URL(address).hostname;
-    return host.replace(/^www\./, '') || null;
-  } catch {
-    return null;
-  }
-}
-/** An address's origin (scheme, host and port), or null for one that cannot be read. */
-const originOf = (address: string): string | null => {
-  try {
-    return new URL(address).origin;
-  } catch {
-    return null;
-  }
-};
-
-/**
- * What a card leads to and where the thing is from, in small capitals over its name (boards 10 and 18): a view or an
- * action of a connected system is a tool of that system ("Verktyg · Personalsystemet"), another system's assistant an
- * assistant of it, and a link the site it leaves for. A figure is a tile and says its system in its foot. A link has no
- * site's name in the contract, so it says its host; one on the address Clew itself is served at (an intranet's page beside
- * Clew) says the site's name the header gives (`here.site`), since its host is the one every page has.
- */
-export function kindLine(item: EntranceCard, here?: { origin: string; site: string }): string {
-  switch (item.kind) {
-    case 'view':
-    case 'action':
-    case 'tool':
-      return `Verktyg${DOT}${item.source}`;
-    case 'assistant':
-      return `Assistent${DOT}${item.source}`;
-    case 'link': {
-      if (here && originOf(item.address) === here.origin) return here.site ? `Länk${DOT}${here.site}` : 'Länk';
-      const host = linkHost(item.address);
-      return host ? `Länk${DOT}${host}` : 'Länk';
-    }
-    case 'figure':
-      return item.source;
-    case 'page':
-      return 'Vägledning';
-  }
 }
 
 /**

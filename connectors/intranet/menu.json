@@ -1,10 +1,38 @@
 {
-  "_comment": "The intranet's header as the fixture connector answers it (D88): the site's name and the intranet's places in the band with their own pages. Start and its pages are Clew's (D116), so they are not listed here. Edit this file, or point INTRANET_MENU_FILE at another, to change what Clew draws; a place with `roles` is listed to those roles only. Addresses are paths on Clew's origin or http(s) addresses. Not Clew's own configuration: the stand-in for what a content system lists.",
+  "_comment": "The intranet's header as the fixture connector answers it (D88): the site's name, the intranet's places in the band with their own pages, and the footer's columns (D167). Start and its pages are Clew's (D116), so they are not listed here. Edit this file, or point INTRANET_MENU_FILE at another, to change what Clew draws; a place with `roles` is listed to those roles only. Addresses are paths on Clew's origin or http(s) addresses. Not Clew's own configuration: the stand-in for what a content system lists.",
   "site": { "name": "Intranätet", "href": "/" },
   "items": [
     { "id": "anstallning-arbetsmiljo", "label": "Anställning och arbetsmiljö", "href": "/intranat/anstallning-arbetsmiljo" },
     { "id": "ekonomi-styrning", "label": "Ekonomi och styrning", "href": "/intranat/ekonomi-styrning" },
     { "id": "kompetensforsorjning", "label": "Kompetensförsörjning", "href": "/intranat/kompetensforsorjning" },
     { "id": "organisation", "label": "Organisation", "href": "/intranat/organisation" }
-  ]
+  ],
+  "footer": {
+    "columns": [
+      {
+        "title": "Kontakt",
+        "lines": [
+          { "text": "Kontaktcenter, vardagar 8–17" },
+          { "text": "IT-servicedesk", "href": "/intranat/organisation" },
+          { "text": "Felanmälan av lokaler", "href": "/intranat/ekonomi-styrning" }
+        ]
+      },
+      {
+        "title": "Besök",
+        "lines": [
+          { "text": "Kommunhuset, entréplan" },
+          { "text": "Receptionen har öppet vardagar 8–16" },
+          { "text": "Hitta till förvaltningarna", "href": "/intranat/organisation/forvaltningar" }
+        ]
+      },
+      {
+        "title": "Om intranätet",
+        "lines": [
+          { "text": "Om webbplatsen", "href": "/intranat/organisation" },
+          { "text": "Tillgänglighet", "href": "/intranat/anstallning-arbetsmiljo" },
+          { "text": "Redaktionen svarar inom två arbetsdagar" }
+        ]
+      }
+    ]
+  }
 }

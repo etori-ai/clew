@@ -8,7 +8,11 @@ import {
   createClewTheme,
   clewBandComponentCSS,
   createHeaderBandTheme,
+  isDarkHeaderBand,
+  resolveBandTokens,
   resolveClewTokens,
+  resolveFooterTokens,
+  resolveReadingTokens,
 } from '../../packages/ui/src/theme';
 
 const custom: Branding = {
@@ -167,15 +171,53 @@ describe('the appearance the browser draws (D98)', () => {
     );
   });
 
-  test("the header's band is the accent with its on-accent text, and Neutral's near-black without one (D88)", () => {
-    const band = createHeaderBandTheme(custom).tokens;
+  test("the header's light band is the accent with its on-accent text, and Neutral's near-black without one (D88)", () => {
+    const band = resolveBandTokens(custom, 'light');
     expect(band['--color-background-surface']).toBe('#5b1f78');
     expect(band['--color-text-primary']).toBe('#ffffff');
     expect(band['--color-on-accent']).toBe('#5b1f78');
-    const plain = createHeaderBandTheme(NEUTRAL_BRANDING).tokens;
+    const plain = resolveBandTokens(NEUTRAL_BRANDING, 'light');
     expect(plain['--color-background-surface']).not.toBe('#5b1f78');
     expect(plain['--color-text-primary']).toBe('#ffffff');
     expect(createHeaderBandTheme(custom)).toBe(createHeaderBandTheme({ ...custom, revision: 4 }));
+  });
+
+  test('in the dark appearance the band is the cards’ surface with the page’s words on it, not the light band’s slab (D167)', () => {
+    for (const branding of [custom, NEUTRAL_BRANDING]) {
+      const band = createHeaderBandTheme(branding);
+      const drawn = resolveBandTokens(branding, 'dark');
+      const page = resolveClewTokens(branding, 'dark');
+      for (const ground of ['body', 'surface', 'card', 'muted'])
+        expect(drawn[`--color-background-${ground}`]).toBe(page['--color-background-card']);
+      for (const token of ['--color-text-primary', '--color-text-accent', '--color-accent', '--focus-outline-color'])
+        expect(drawn[token]).toBe(page[token]);
+      expect(isDarkHeaderBand(band, 'dark')).toBe(true);
+    }
+  });
+
+  test('the band’s selected place is bold over a 4 px line in the band’s words, the others quieter and still read (D167)', () => {
+    for (const branding of [custom, NEUTRAL_BRANDING]) {
+      const band = createHeaderBandTheme(branding);
+      const item = band.components?.['top-nav-item'] as Record<string, Record<string, string>>;
+      expect(item.selected).toMatchObject({
+        fontWeight: 'var(--font-weight-bold)',
+        boxShadow: 'inset 0 -4px 0 var(--color-text-accent)',
+      });
+      expect(item.base?.fontWeight).toBe('var(--font-weight-normal)');
+      const [light, dark] = /^light-dark\((#[0-9a-f]{6}), (#[0-9a-f]{6})\)$/.exec(item.base!.color!)!.slice(1);
+      for (const [mode, quiet] of [
+        ['light', light!],
+        ['dark', dark!],
+      ] as const) {
+        const drawn = resolveBandTokens(branding, mode);
+        expect(quiet).not.toBe(drawn['--color-text-primary']);
+        expect(contrastRatio(quiet, drawn['--color-background-surface']!)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    // The row under the band keeps its own mark: the page's accent, 3 px.
+    expect(createClewTheme(NEUTRAL_BRANDING).components?.['top-nav-item']?.selected).toMatchObject({
+      boxShadow: 'inset 0 -3px 0 var(--color-accent)',
+    });
   });
 
   test('what opens from the band is drawn as the page: a popover and a sheet take back every token the band changes, with or without a saved theme (D39)', () => {
@@ -208,16 +250,15 @@ describe('the appearance the browser draws (D98)', () => {
 
   test("a theme's inverted background is the band's ground, with the white or black text that reads on it (D130)", () => {
     const colors = custom.theme!.colors;
-    const dark = createHeaderBandTheme({
-      ...custom,
-      theme: { ...custom.theme!, colors: { ...colors, 'background-inverted': ['#003c69', '#eaf1f8'] } },
-    }).tokens;
+    const light = (inverted: [string, string]) =>
+      resolveBandTokens(
+        { ...custom, theme: { ...custom.theme!, colors: { ...colors, 'background-inverted': inverted } } },
+        'light',
+      );
+    const dark = light(['#003c69', '#eaf1f8']);
     expect(dark['--color-background-surface']).toBe('#003c69');
     expect(dark['--color-text-primary']).toBe('#ffffff');
-    const pale = createHeaderBandTheme({
-      ...custom,
-      theme: { ...custom.theme!, colors: { ...colors, 'background-inverted': ['#eaf1f8', '#003c69'] } },
-    }).tokens;
+    const pale = light(['#eaf1f8', '#003c69']);
     expect(pale['--color-background-surface']).toBe('#eaf1f8');
     expect(pale['--color-text-primary']).toBe('#000000');
   });
@@ -233,12 +274,46 @@ describe('the appearance the browser draws (D98)', () => {
     }
   });
 
-  test('the question keeps the assistant colour for focus where it contrasts with the card', () => {
+  test('the question keeps the assistant’s purple for focus where it contrasts with the card', () => {
+    expect(createAskFieldTheme(NEUTRAL_BRANDING).tokens['--focus-outline-color']).toBe('light-dark(#5c0e6c, #e496f6)');
     const branding = readBranding({
       revision: 1,
-      theme: { colors: { info: ['#ffffff', '#9dceff'], 'on-info': ['#000000', '#111111'] } },
+      theme: { colors: { 'icon-purple': ['#ffffff', '#9dceff'] } },
     });
     expect(createAskFieldTheme(branding).tokens['--focus-outline-color']).toBe('light-dark(#1b1b1b, #9dceff)');
+  });
+
+  test('the assistant is light purple and never filled: its button, its mark, the ask pill’s edge, its rows and its badge; info is information again (D167)', () => {
+    const theme = createClewTheme(NEUTRAL_BRANDING);
+    const button = theme.components?.button as Record<string, Record<string, string>>;
+    expect(button['variant:ai']).toMatchObject({
+      backgroundColor: 'var(--color-background-purple)',
+      color: 'var(--color-text-purple)',
+      border: 'var(--border-width) solid var(--color-border-purple)',
+    });
+    const card = theme.components?.card as Record<string, Record<string, string>>;
+    expect(card['variant:ai-mark']).toMatchObject({
+      backgroundColor: 'var(--color-background-purple)',
+      color: 'var(--color-icon-purple)',
+      boxShadow: 'inset 0 0 0 1px var(--color-border-purple)',
+    });
+    expect(card['variant:ask']?.boxShadow).toContain('var(--color-border-purple)');
+    expect(card['variant:row-ai']?.boxShadow).toBe('inset 4px 0 0 var(--color-border-purple)');
+    expect(card['variant:row-info']?.boxShadow).toBe('inset 4px 0 0 var(--color-info)');
+    // Kalender's "Förslag, inte bokat" is a proposal the assistant made: its badge is the purple family, not info.
+    const badge = theme.components?.badge as Record<string, Record<string, string>>;
+    expect(badge['variant:ai']).toEqual({
+      backgroundColor: 'var(--color-background-purple)',
+      color: 'var(--color-text-purple)',
+      boxShadow: 'inset 0 0 0 1px var(--color-border-purple)',
+    });
+    const css = clewComponentCSS(NEUTRAL_BRANDING);
+    for (const variant of ['ai', 'ai-mark', 'ask', 'row-ai'])
+      expect(css.match(new RegExp(`\\[data-variant="${variant}"\\] \\{([^}]*)\\}`))?.[1]).not.toMatch(
+        /--color-(on-)?info/,
+      );
+    // A category has no colour: Clew adds no mark of its own to Astryx's badges, the house included.
+    expect((theme.components?.badge as Record<string, unknown>)['variant:house']).toBeUndefined();
   });
 
   test('a previously saved tint stays legible in each appearance and keeps the installation’s readable ink', () => {
@@ -265,15 +340,97 @@ describe('the appearance the browser draws (D98)', () => {
     }
   });
 
-  test('a status badge is a tint with its own words, readable in every example theme and both appearances (D130)', () => {
-    const examples: Branding[] = [NEUTRAL_BRANDING, custom];
-    for (const name of ['startsidan-prototype', 'sundsvall', 'clew']) {
+  const examples = (): Branding[] => {
+    const all: Branding[] = [NEUTRAL_BRANDING, custom];
+    for (const name of ['startsidan-prototype', 'sundsvall', 'clew', 'design-proposal']) {
       const file = parseThemeFile(
         JSON.parse(readFileSync(new URL(`../../themes/${name}/theme.tokens.json`, import.meta.url), 'utf8')),
       );
       if (!file.ok) throw new Error(`${name}: ${file.problems.map(p => p.message).join(' ')}`);
-      examples.push({ revision: 1, name: 'Clew', theme: file.theme, logo: null });
+      all.push({ revision: 1, name: 'Clew', theme: file.theme, logo: null });
     }
+    return all;
+  };
+
+  test('the assistant’s words and edge read in every example theme and both appearances, at rest, under hover and pressed (D167)', () => {
+    // A colour Astryx resolves with an alpha (an overlay) laid over the ground it stands on.
+    const over = (top: string, ground: string) => {
+      if (top.length !== 9) return top.slice(0, 7);
+      const alpha = parseInt(top.slice(7, 9), 16) / 255;
+      const channel = (hex: string, at: number) => parseInt(hex.slice(at, at + 2), 16);
+      return `#${[1, 3, 5]
+        .map(at =>
+          Math.round(channel(top, at) * alpha + channel(ground, at) * (1 - alpha))
+            .toString(16)
+            .padStart(2, '0'),
+        )
+        .join('')}`;
+    };
+    for (const branding of examples())
+      for (const mode of ['light', 'dark'] as const) {
+        const tokens = resolveClewTokens(branding, mode);
+        const where = `${branding.theme?.name ?? 'Neutral'}, ${mode}`;
+        const ground = tokens['--color-background-purple']!.slice(0, 7);
+        for (const state of [
+          ground,
+          over(tokens['--color-overlay-hover']!, ground),
+          over(tokens['--color-overlay-pressed']!, ground),
+        ])
+          expect(contrastRatio(tokens['--color-text-purple']!, state), where).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(tokens['--color-icon-purple']!, ground), where).toBeGreaterThanOrEqual(3);
+        for (const page of ['body', 'surface', 'card'])
+          expect(
+            contrastRatio(tokens['--color-border-purple']!, tokens[`--color-background-${page}`]!.slice(0, 7)),
+            where,
+          ).toBeGreaterThanOrEqual(3);
+      }
+  });
+
+  test('the footer is the band in the light appearance and darker than the page in the dark one, its words, links and focus read on it in every example theme (D167 items 1 and 9)', () => {
+    const luminance = (hex: string) => contrastRatio(hex, '#000000');
+    for (const branding of examples()) {
+      const name = branding.theme?.name ?? 'Neutral';
+      const [light, band] = [resolveFooterTokens(branding, 'light'), resolveBandTokens(branding, 'light')];
+      for (const token of ['--color-background-surface', '--color-text-primary', '--color-text-accent'])
+        expect(light[token], `${token} in ${name}`).toBe(band[token]);
+      const [dark, page] = [resolveFooterTokens(branding, 'dark'), resolveClewTokens(branding, 'dark')];
+      const ground = dark['--color-background-surface']!;
+      // Darker than the page, unless the page is black already: then as dark, with the line over it.
+      const body = page['--color-background-body']!;
+      if (luminance(body) > 1) expect(luminance(ground), `the dark footer in ${name}`).toBeLessThan(luminance(body));
+      else expect(ground.toLowerCase()).toBe(body.toLowerCase());
+      for (const mode of ['light', 'dark'] as const) {
+        const tokens = resolveFooterTokens(branding, mode);
+        const on = tokens['--color-background-surface']!;
+        for (const token of ['--color-text-primary', '--color-text-secondary', '--color-text-accent'])
+          expect(
+            contrastRatio(tokens[token]!, on),
+            `${token} on the footer in ${name}, ${mode}`,
+          ).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(tokens['--focus-outline-color']!, on), `focus in ${name}, ${mode}`).toBeGreaterThanOrEqual(
+          3,
+        );
+      }
+    }
+  });
+
+  test('a page for reading stands on the cards’ colour, which the theme file holds every word and mark to (D167 item 8)', () => {
+    for (const branding of examples())
+      for (const mode of ['light', 'dark'] as const) {
+        const [reading, page] = [resolveReadingTokens(branding, mode), resolveClewTokens(branding, mode)];
+        expect(reading['--color-background-surface']).toBe(page['--color-background-card']);
+        for (const token of ['--color-text-primary', '--color-text-secondary', '--color-text-accent'])
+          expect(
+            contrastRatio(reading[token]!, reading['--color-background-surface']!),
+            `${token} in ${branding.theme?.name ?? 'Neutral'}, ${mode}`,
+          ).toBeGreaterThanOrEqual(4.5);
+      }
+    expect(resolveReadingTokens(NEUTRAL_BRANDING, 'light')['--color-background-surface']?.toLowerCase()).toMatch(
+      /^#fff(fff)?$/,
+    );
+  });
+
+  test('a status badge is a tint with its own words, readable in every example theme and both appearances (D130)', () => {
     // The hue each status variant is drawn in (`theme.ts`): its text on its ground, at text contrast (1.4.3).
     const hues = { error: 'red', warning: 'yellow', success: 'green', info: 'blue' };
     const badge = createClewTheme(NEUTRAL_BRANDING).components?.badge as Record<string, Record<string, string>>;
@@ -282,7 +439,7 @@ describe('the appearance the browser draws (D98)', () => {
         backgroundColor: `var(--color-background-${hue})`,
         color: `var(--color-text-${hue})`,
       });
-      for (const branding of examples)
+      for (const branding of examples())
         for (const mode of ['light', 'dark'] as const) {
           const tokens = resolveClewTokens(branding, mode);
           const ratio = contrastRatio(tokens[`--color-text-${hue}`]!, tokens[`--color-background-${hue}`]!);

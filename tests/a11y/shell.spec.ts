@@ -7,15 +7,20 @@ import {
   desktop,
   expect,
   expectNoAxeViolations,
+  goTo,
+  hemLine,
+  hiddenFocusStops,
   narrow,
   open,
-  openNav,
+  openSearch,
   openSettings,
-  pagesNav,
+  palette,
   personButton,
   reflowProblems,
   searchButton,
+  searchHit,
   test,
+  trail,
   FAILED,
 } from './support';
 import { NOW, user } from './data';
@@ -41,14 +46,19 @@ async function expectProfileRow(settings: Locator) {
   }
 }
 
+/** The bell's name: how many reminders are due (product owner, 2026-12-03; Att göra's count is on its card on Start). */
+const bellName = (due: number) => `Påminnelser: ${due}`;
+
 /**
- * The shell (D130): no rail. The shared header is the top bar on every page: the band with the installation's name,
- * the search, the reminders' bell and the person, and under it Clew's own pages as one row, "Mina sidor". Below the
- * header's breakpoint the bar keeps the name, the search, the bell and the person, and "Meny" opens the pages in a
- * drawer. With a header connector the band also lists the connector's places (`header.spec.ts`).
+ * The shell (D130, D167 item 3): no rail and no row of Clew's pages under the header. The shared header is the top bar
+ * on every page, of one height on all of them: the band with the installation's name, the one field "Sök eller fråga",
+ * the reminders' bell with how many reminders are due and the person, whose menu leads to Administration for a person
+ * who may open it. Below the header's breakpoint the field is the search's icon, and with no header connector there is
+ * no "Meny". Clew's pages are found from the field, from Start's "Mina verktyg" and by each page's trail. With a header
+ * connector the band also lists the connector's places (`header.spec.ts`).
  */
 for (const viewport of [desktop, narrow])
-  test(`Påminnelser is the band's bell, not a page among the pages, and works by keyboard at ${viewport.width}px`, async ({
+  test(`Påminnelser is the band's bell, named by how many are due, not a place among the places, and works by keyboard at ${viewport.width}px`, async ({
     page,
     api: _,
   }) => {
@@ -60,16 +70,21 @@ for (const viewport of [desktop, narrow])
     await expect(home).toHaveAttribute('href', '/');
     await expect(home.locator('button')).toHaveCount(0);
     const reminders = bell(page);
-    await expect(reminders).toHaveAccessibleName('Påminnelser: 0');
+    // Its own count, not Att göra's: the suite's work items wait in Att göra, and none is a reminder that is due.
+    await expect(reminders).toHaveAccessibleName(bellName(0));
+    await expect(reminders).toHaveText('');
     await reminders.focus();
     await page.keyboard.press('Enter');
     const list = page.getByRole('dialog', { name: 'Påminnelser', exact: true });
     await expect(list).toBeVisible();
+    // Att göra's count stands on its card on Start, and the reminders do not repeat it or lead there.
+    await expect(list.getByRole('link', { name: /Att göra/ })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(reminders).toBeFocused();
-    const nav = await openNav(page);
-    await expect(nav.getByRole('link', { name: 'Kalender', exact: true })).toBeVisible();
-    await expect(nav.getByRole('button', { name: /^Påminnelser/ })).toHaveCount(0);
+    // The places are found from the band's field, and the reminders are not one of them.
+    const dialog = await openSearch(page);
+    await expect(searchHit(page, 'Kalender')).toBeVisible();
+    await expect(dialog.getByRole('option', { name: /Påminnelser/ })).toHaveCount(0);
   });
 
 test('a person with several units: the band names both of two, or the first and how many more, and the settings list every one (D135)', async ({
@@ -121,6 +136,8 @@ for (const viewport of [desktop, narrow])
       'href',
       '/people/testperson',
     );
+    // Administration is in the person menu, for a person who holds a section of it (D167 item 3).
+    await expect(settings.getByRole('link', { name: 'Administration', exact: true })).toHaveAttribute('href', '/admin');
     await expectProfileRow(settings);
     await expectNoAxeViolations(page);
     await page.keyboard.press('Escape');
@@ -140,10 +157,10 @@ for (const viewport of [desktop, narrow])
     expect((await reflowProblems(page)).filter(problem => !problem.startsWith('clipped: '))).toEqual([]);
     await page.keyboard.press('Escape');
     await expect(settings).toBeHidden();
-    // The person is not a page among the pages; Administration is, for a person who holds a section of it.
-    const nav = await openNav(page);
-    await expect(nav.getByRole('link', { name: 'Testa Testsson', exact: true })).toHaveCount(0);
-    await expect(nav.getByRole('link', { name: 'Administration', exact: true })).toHaveAttribute('href', '/admin');
+    // Neither the person nor Administration is a link of the band's own: both are under the person.
+    const banner = page.getByRole('banner');
+    await expect(banner.getByRole('link', { name: 'Testa Testsson', exact: true })).toHaveCount(0);
+    await expect(banner.getByRole('link', { name: 'Administration', exact: true })).toHaveCount(0);
   });
 
 for (const viewport of [desktop, narrow])
@@ -251,7 +268,7 @@ for (const viewport of [desktop, narrow])
     await expect(personButton(page)).toBeFocused();
   });
 
-test('the phone bar holds the name, the search, the bell and the person, and "Meny" opens the pages in a drawer', async ({
+test('the phone bar holds the name, the search, the bell and the person, no "Meny" without a header connector, and the search lists every page', async ({
   page,
   api: _,
 }) => {
@@ -259,56 +276,58 @@ test('the phone bar holds the name, the search, the bell and the person, and "Me
   await open(page, '/');
   const banner = page.getByRole('banner');
   await expect(banner.getByRole('link', { name: SITE })).toBeVisible();
-  await expect(searchButton(page)).toBeVisible();
+  const search = searchButton(page);
+  await expect(search).toHaveRole('button');
   await expect(bell(page)).toBeVisible();
   await expect(personButton(page)).toBeVisible();
-  // The pages' row is not drawn on a phone: "Meny" opens them.
-  await expect(pagesNav(page)).toHaveCount(0);
-  const toggle = banner.getByRole('button', { name: 'Meny', exact: true });
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  // No row of pages and, with no header connector to list places, no "Meny" and no drawer (D167 item 3).
+  await expect(page.getByRole('navigation', { name: 'Mina sidor', exact: true })).toHaveCount(0);
+  await expect(banner.getByRole('button', { name: 'Meny', exact: true })).toHaveCount(0);
   expect(await reflowProblems(page, banner)).toEqual([]);
-  // One row at 320 px: the name and the four marks stand on one line, no mark under the name.
+  // One row at 320 px: the name and the three marks stand on one line, no mark under the name.
   const row = await Promise.all(
-    [banner.getByRole('link', { name: SITE }), searchButton(page), bell(page), personButton(page), toggle].map(
+    [banner.getByRole('link', { name: SITE }), search, bell(page), personButton(page)].map(
       async control => (await control.boundingBox())!,
     ),
   );
   const [name, ...marks] = row;
   for (const mark of marks) expect(mark.y).toBeLessThan(name!.y + name!.height);
-  // The four marks are one size on one line.
+  // The marks are one height on one line; the bell is as wide as Att göra's count makes it.
   expect(new Set(marks.map(mark => Math.round(mark.y))).size).toBe(1);
-  expect(new Set(marks.map(mark => `${Math.round(mark.width)}x${Math.round(mark.height)}`)).size).toBe(1);
+  expect(new Set(marks.map(mark => Math.round(mark.height))).size).toBe(1);
   expect(Math.max(...row.map(box => box.x + box.width))).toBeLessThanOrEqual(narrow.width);
-  await toggle.focus();
+  // The search's icon opens the palette, which lists every page of Clew's in order; a manager has Personal and Läget.
+  await search.focus();
   await page.keyboard.press('Enter');
-  const drawer = page.getByRole('dialog', { name: SITE, exact: true });
-  await expect(drawer).toBeVisible();
-  // Every page of Clew's, in the row's order, the one that is the page marked; a manager has Personal and Läget.
-  const pages = drawer.getByRole('group', { name: 'Mina sidor' }).getByRole('link');
-  await expect(pages).toHaveText([/^Start$/, /^Att göra/, /^Kalender$/, /^Personal$/, /^Läget$/, /^Samtal$/]);
-  await expect(drawer.getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('aria-current', 'page');
-  // How much needs the person is said with the page's name.
-  await expect(drawer.getByRole('link', { name: /^Att göra/ })).toHaveAccessibleName(/^Att göra\s*7\s*behöver dig$/);
-  // No header connector, no places of the header's in the drawer.
-  await expect(drawer.getByRole('group', { name: 'Huvudmeny' })).toHaveCount(0);
+  const dialog = palette(page);
+  await expect(dialog.getByRole('combobox')).toBeFocused();
+  await expect(dialog.getByRole('group', { name: 'Sidor' }).getByRole('option')).toHaveText([
+    /^Start/,
+    /^Att göra/,
+    /^Kalender/,
+    /^Personal/,
+    /^Läget/,
+    /^Organisation/,
+    /^Samtal/,
+  ]);
   await expectNoAxeViolations(page);
-  expect(await reflowProblems(page, drawer)).toEqual([]);
-  // Esc closes the drawer and gives the focus back to "Meny" (2.4.3).
+  expect(await reflowProblems(page, dialog)).toEqual([]);
+  // Esc closes it and gives the focus back to the icon (2.4.3).
   await page.keyboard.press('Escape');
-  await expect(drawer).toBeHidden();
-  await expect(toggle).toBeFocused();
-  // A page chosen in the drawer opens, and the drawer is gone.
-  await toggle.click();
-  await drawer.getByRole('link', { name: 'Kalender', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(search).toBeFocused();
+  // A page chosen opens, and the palette is gone.
+  await search.click();
+  await searchHit(page, 'Kalender').click();
   await expect(page).toHaveURL('/calendar');
-  await expect(drawer).toBeHidden();
+  await expect(dialog).toBeHidden();
   await expect(page.getByRole('heading', { level: 1, name: 'Vecka' })).toBeVisible();
 });
 
 test('a reminder opens its work item in Att göra’s reading pane, with the focus on it', async ({ page, api }) => {
   api.threads = api.threads.map(t => (t.id === 'ledighet' ? { ...t, remindedAt: NOW } : t));
   await open(page, '/todo?area=budget');
-  await page.getByRole('button', { name: 'Påminnelser: 1', exact: true }).click();
+  await page.getByRole('button', { name: bellName(1), exact: true }).click();
   const list = page.getByRole('dialog', { name: 'Påminnelser', exact: true });
   await expect(list).toBeVisible();
   await expectNoAxeViolations(page);
@@ -328,7 +347,8 @@ test('a reminder opens its work item in Att göra’s reading pane, with the foc
       .getByRole('complementary', { name: 'Valt ärende' })
       .getByRole('article', { name: 'Ärende: Ledighetsansökan från Johan Byström', exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Påminnelser: 0', exact: true })).toBeAttached();
+  // Handled, it is no longer a reminder that is due.
+  await expect(page.getByRole('button', { name: bellName(0), exact: true })).toBeAttached();
 });
 
 for (const [source, heading] of [['/calendar', 'Vecka']] as const)
@@ -338,7 +358,7 @@ for (const [source, heading] of [['/calendar', 'Vecka']] as const)
   }) => {
     api.threads = api.threads.map(t => (t.id === 'ledighet' ? { ...t, remindedAt: NOW } : t));
     await open(page, source);
-    const reminders = page.getByRole('button', { name: 'Påminnelser: 1', exact: true });
+    const reminders = page.getByRole('button', { name: bellName(1), exact: true });
     await reminders.click();
     const list = page.getByRole('dialog', { name: 'Påminnelser', exact: true });
     await expect(list).toBeVisible();
@@ -349,39 +369,42 @@ for (const [source, heading] of [['/calendar', 'Vecka']] as const)
     await expect(list).not.toBeVisible();
     await expect(page.getByRole('heading', { level: 1, name: /^Ledighetsansökan från Johan Byström/ })).toBeVisible();
     await expect(page.getByRole('dialog', { name: 'Ärende', exact: true })).toHaveCount(0);
-    // Waiting on others and handled cards never count as outstanding reminders; the address still shows the item as it is now.
+    // A handled card neither waits for the person nor is an outstanding reminder; the address still shows the item as
+    // it is now.
     api.threads = api.threads.map(t => (t.id === 'ledighet' ? { ...t, state: 'handled' } : t));
     await page.reload();
     await expect(page.getByRole('heading', { level: 1, name: /^Ledighetsansökan från Johan Byström/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Påminnelser: 0', exact: true })).toBeAttached();
+    await expect(page.getByRole('button', { name: bellName(0), exact: true })).toBeAttached();
     await page.goBack();
     await expect(page.getByRole('heading', { level: 1, name: heading })).toBeAttached();
   });
 
-test('an empty list of reminders says what will appear, leads to the overview and restores focus on Escape', async ({
+test('an empty list of reminders says what will appear, holds no link to Att göra and restores focus on Escape', async ({
   page,
-  api: _,
+  api,
 }) => {
+  // Nothing is due: the bell's number is nought and draws no badge.
+  api.threads = [];
   await page.setViewportSize(narrow);
   await open(page, '/todo?area=personal');
   const reminders = bell(page);
+  await expect(reminders).toHaveAccessibleName(bellName(0));
+  await expect(reminders).toHaveText('');
   await reminders.click();
   const list = page.getByRole('dialog', { name: 'Påminnelser', exact: true });
   await expect(list.getByText('Inga aktuella påminnelser')).toBeVisible();
+  // Att göra is reached from its card on Start and from the band's field, not from the reminders.
+  await expect(list.getByRole('link')).toHaveCount(0);
   expect(await reflowProblems(page, list)).toEqual([]);
   await page.keyboard.press('Escape');
   await expect(reminders).toBeFocused();
-  await reminders.click();
-  await list.getByRole('link', { name: 'Öppna Att göra', exact: true }).click();
-  await expect(page).toHaveURL('/todo');
-  await expect(list).not.toBeVisible();
 });
 
 test('the reminders open under the bell at the desktop and the count is part of the bell', async ({ page, api }) => {
   api.threads = api.threads.map(t => (t.id === 'ledighet' ? { ...t, remindedAt: NOW } : t));
   await page.setViewportSize(desktop);
   await open(page, '/calendar');
-  const reminders = page.getByRole('button', { name: 'Påminnelser: 1', exact: true });
+  const reminders = page.getByRole('button', { name: bellName(1), exact: true });
   await expect(reminders).toContainText('1');
   await reminders.click();
   const list = page.getByRole('dialog', { name: 'Påminnelser', exact: true });
@@ -460,6 +483,32 @@ test.describe('on a touch phone', () => {
     await expect(personButton(page)).toBeFocused();
   });
 
+  test('the account sheet holds "Visa som" first for a person with two assignments: a finger chooses by the unit’s name, the sheet stays, and it reflows (D167 item 6)', async ({
+    page,
+    api,
+  }) => {
+    api.assignments = [
+      { unitId: user.unitId, unitLabel: user.unitLabel, role: 'manager' },
+      { unitId: 'unit-haga', unitLabel: 'Hagaskolan', role: 'employee' },
+    ];
+    await open(page, '/calendar');
+    const settings = await openSettings(page);
+    const group = settings.getByRole('radiogroup', { name: 'Visa som' });
+    await expect(group).toBeVisible();
+    // The unit she leads and acts as is chosen until she chooses; each row names the unit with the role under it.
+    await expect(group.getByRole('radio', { name: user.unitLabel })).toBeChecked();
+    await expect(group).toContainText('Chef');
+    await expect(group).toContainText('Medarbetare');
+    // First in the sheet, before "Min sida".
+    const first = (await group.boundingBox())!;
+    expect(first.y).toBeLessThan((await settings.getByRole('link', { name: 'Min sida' }).boundingBox())!.y);
+    await settings.getByText('Hagaskolan', { exact: true }).tap();
+    await expect(group.getByRole('radio', { name: 'Hagaskolan' })).toBeChecked();
+    await expect(settings).toBeVisible();
+    expect(await reflowProblems(page, settings)).toEqual([]);
+    await expectNoAxeViolations(page);
+  });
+
   test('a backdrop tap, Escape and a downward swipe dismiss the account sheet', async ({ page, api: _ }) => {
     await open(page, '/calendar');
     const settings = await openSettings(page);
@@ -506,18 +555,18 @@ test('a failed reminder read is explicit and can be retried', async ({ page, api
   await expect(list.getByText('Inga aktuella påminnelser')).toBeVisible();
 });
 
-test('a failed refresh keeps the visible reminder count in the bell’s accessible name', async ({ page, api }) => {
+test('a failed refresh keeps the visible count in the bell’s accessible name', async ({ page, api }) => {
   api.threads = api.threads.map(t => (t.id === 'ledighet' || t.id === 'fakturor' ? { ...t, remindedAt: NOW } : t));
   await open(page, '/calendar');
   const reminders = bell(page);
-  await expect(reminders).toHaveAccessibleName('Påminnelser: 2');
+  await expect(reminders).toHaveAccessibleName(bellName(2));
   await page.route('**/api/threads', route => route.fulfill({ status: 503, json: { error: FAILED } }));
-  // Opening the queue after the cached read is stale refreshes it in the same session.
+  // Opening the queue after the cached read is stale refreshes it in the same session: moved to in the app, from the
+  // band's field (D167 item 3).
   await page.clock.setFixedTime(new Date(Date.parse(NOW) + 60_000));
-  await pagesNav(page)
-    .getByRole('link', { name: /^Att göra/ })
-    .click();
-  await expect(reminders).toHaveAccessibleName('Påminnelser: 2 – kunde inte uppdateras');
+  await goTo(page, 'Att göra');
+  await expect(page).toHaveURL('/todo');
+  await expect(reminders).toHaveAccessibleName(`${bellName(2)} – kunde inte uppdateras`);
   await expect(reminders).toContainText('2');
   await reminders.click();
   const list = page.getByRole('dialog', { name: 'Påminnelser', exact: true });
@@ -600,185 +649,155 @@ test.describe('an address that opened a thing over a page', () => {
 });
 
 /**
- * Clew's pages under the band (D130): one navigation landmark, "Mina sidor", with Start first where no header connector
- * lists it, the page that is open marked, and how much needs the person said with Att göra's name. Sök stands on the
- * band and opens Astryx's command palette over the page.
+ * The band in place of the row under it (D167 item 3): the site's name, the one field "Sök eller fråga", the bell and
+ * the person, in that order for the keyboard, and no row of Clew's pages and nothing marked as the page in the header.
+ * A page says where it is in its own trail, Start first. The field opens Astryx's command palette over the page, which
+ * finds every place and what the person works on (`search.spec.ts`).
  */
-test.describe('the pages under the band', () => {
+test.describe('the band in place of the pages’ row', () => {
   test.use({ viewport: desktop });
 
-  test('every page is a link in the row, in order, the open one marked, and the keyboard reaches each in turn', async ({
+  test('the keyboard meets the name, the field, the bell and the person in turn, nothing in the header marks the page, and a page chosen opens with its trail', async ({
     page,
     api: _,
   }) => {
     await open(page, '/');
-    const nav = pagesNav(page);
-    await expect(nav).toHaveCount(1);
-    const rows = [
-      nav.getByRole('link', { name: 'Start', exact: true }),
-      nav.getByRole('link', { name: /^Att göra/ }),
-      nav.getByRole('link', { name: 'Kalender', exact: true }),
-      nav.getByRole('link', { name: 'Personal', exact: true }),
-      nav.getByRole('link', { name: 'Läget', exact: true }),
-      nav.getByRole('link', { name: 'Samtal', exact: true }),
-    ];
-    await expect(nav.getByRole('link')).toHaveCount(rows.length);
-    for (const row of rows) await expect(row).toBeVisible();
-    await expect(rows[0]!).toHaveAttribute('aria-current', 'page');
-    // The count is a badge, and what it counts is said with the page's name.
-    await expect(rows[1]!).toHaveAccessibleName(/^Att göra\s*7\s*behöver dig$/);
-    // The keyboard goes from one page to the next, in the row's order.
-    await rows[0]!.focus();
-    for (const row of rows.slice(1)) {
+    const banner = page.getByRole('banner');
+    const order = [banner.getByRole('link', { name: SITE }), searchButton(page), bell(page), personButton(page)];
+    for (const control of order) await expect(control).toBeVisible();
+    await order[0]!.focus();
+    for (const next of order.slice(1)) {
       await page.keyboard.press('Tab');
-      await expect(row).toBeFocused();
+      await expect(next).toBeFocused();
     }
+    // No row of Clew's pages (D167 item 3), so nothing in the header says which page is open.
+    await expect(page.getByRole('navigation', { name: 'Mina sidor', exact: true })).toHaveCount(0);
+    await expect(banner.locator('[aria-current="page"]')).toHaveCount(0);
     await expectNoAxeViolations(page);
-    // A page chosen is the page marked, and the only one.
-    await rows[2]!.click();
-    await expect(page).toHaveURL('/calendar');
-    await expect(nav.locator('a[aria-current="page"]')).toHaveText('Kalender');
+    // A page chosen from the field opens in the app and says where it is, Start first.
+    await goTo(page, 'Samtal');
+    await expect(page).toHaveURL('/conversations');
+    await expect(trail(page).getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
+    await expect(trail(page)).toContainText('Samtal');
+    await expect(banner.locator('[aria-current="page"]')).toHaveCount(0);
   });
 
-  test('the row wraps and nothing is cut at 400 % zoom of a wide window (1.4.10)', async ({ page, api }) => {
-    api.admin = true;
-    // Above the header's breakpoint and as narrow as the row is ever drawn: the pages wrap to a second line.
+  test('the band’s controls are all drawn and nothing is cut at the narrowest wide window (1.4.10)', async ({
+    page,
+    api: _,
+  }) => {
+    // Above the header's breakpoint and as narrow as the field is ever drawn: the field narrows, and what does not fit
+    // beside it wraps rather than scroll sideways or be cut.
     await page.setViewportSize({ width: 768, height: 800 });
     await open(page, '/');
-    const nav = pagesNav(page);
-    for (const name of ['Start', 'Kalender', 'Personal', 'Läget', 'Samtal', 'Administration'])
-      await expect(nav.getByRole('link', { name, exact: true })).toBeInViewport({ ratio: 1 });
-    expect(await reflowProblems(page, page.getByRole('banner'))).toEqual([]);
+    const banner = page.getByRole('banner');
+    await expect(searchButton(page)).toHaveRole('combobox');
+    for (const control of [
+      banner.getByRole('link', { name: SITE }),
+      searchButton(page),
+      bell(page),
+      personButton(page),
+    ])
+      await expect(control).toBeInViewport({ ratio: 1 });
+    expect(await reflowProblems(page, banner)).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(768);
   });
 
-  test('Sök on the band opens the search over the page, the field takes the focus, and a pick opens what was found', async ({
+  test('the field opens the palette over the page by keyboard, its own field takes the focus, and a pick opens what was found', async ({
     page,
     api: _,
   }) => {
     await open(page, '/');
     await searchButton(page).focus();
     await page.keyboard.press('Enter');
-    const palette = page.getByRole('dialog', { name: 'Sök i samtal och ärenden' });
-    const field = palette.getByRole('combobox', { name: 'Sök i samtal och ärenden' });
+    const dialog = palette(page);
+    const field = dialog.getByRole('combobox', { name: 'Sök eller fråga', exact: true });
     await expect(field).toBeFocused();
     await expectNoAxeViolations(page);
     await field.fill('fakturor');
-    await page.getByRole('option', { name: /Attestera 3 fakturor/ }).click();
-    // Picked on Hem, the work item opens on its own page with Hem as the way back (D126 rule 1).
+    await dialog.getByRole('option', { name: /Attestera 3 fakturor/ }).click();
+    // Picked on Start, the work item opens on its own page with Start as the way back (D126 rule 1).
     await expect(page).toHaveURL('/items/fakturor?from=%2F');
-    await expect(palette).toHaveCount(0);
+    await expect(dialog).toBeHidden();
     await expect(page.getByRole('heading', { level: 1, name: /^Attestera 3 fakturor/ })).toBeVisible();
   });
 
-  test('Esc closes the search and gives the focus back to Sök', async ({ page, api: _ }) => {
-    await open(page, '/');
-    const sok = searchButton(page);
-    await sok.click();
-    const palette = page.getByRole('dialog', { name: 'Sök i samtal och ärenden' });
-    await expect(palette).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(palette).toHaveCount(0);
-    await expect(sok).toBeFocused();
-  });
+  for (const viewport of [desktop, narrow])
+    test(`Esc closes the palette and gives the focus back to the field, or the phone's icon, at ${viewport.width}px`, async ({
+      page,
+      api: _,
+    }) => {
+      await page.setViewportSize(viewport);
+      await open(page, '/');
+      const field = searchButton(page);
+      await field.click();
+      const dialog = palette(page);
+      await expect(dialog).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+      await expect(field).toBeFocused();
+    });
 });
 
 /**
- * The way to the assistant (D130 item 14, D138 as amended 2026-11-20): "Fråga AI" at the end of the title's line on
- * every page with a frame but a conversation's, which has its own box. On a page with a subject it opens the
- * assistant's pane about it (`ask-pane.spec.ts`); on a page with none it starts a new question with that page as the way
- * back. Hem alone keeps the floating button in the lower corner, the mark alone on a phone, which leads to Hem's line: it stands over the page, so
- * it moves to the other corner while the keyboard is on a control it would hide (2.4.11), and it comes after the page's
- * content in the keyboard's order.
+ * The assistant's door (D167 item 5, D138 as amended): "Fråga om sidan" at the end of the title's line, drawn only on a
+ * page with a subject while a model is configured, or the page's own words for it ("Fråga om listan" on Samtal). It
+ * opens the assistant's pane about the page (`ask-pane.spec.ts`), on a phone the conversation's page; on a phone it is
+ * the mark alone, named by the same words. A page with no subject (Start, Administration, Ny fråga, a conversation) has
+ * no door: a new question is asked from the band's field on every page, and on Start from its line. The floating "Fråga
+ * AI" that stood over Hem is gone, and nothing stands over a page.
  */
 test.describe('the way to the assistant', () => {
-  /**
-   * The corner's control: a link elsewhere, and on Hem a button named by what it does there ("Fråga AI: gå till
-   * frågefältet"), since Hem's line has a "Fråga AI" of its own.
-   */
-  const corner = (page: Page) =>
-    page
-      .getByRole('link', { name: 'Fråga AI', exact: true })
-      .or(page.getByRole('button', { name: 'Fråga AI: gå till frågefältet', exact: true }));
-  /** The corner's control on a page with a subject (D138 item 3): a button that opens the assistant's pane. */
-  const paneDoor = (page: Page) => page.getByRole('button', { name: 'Fråga AI', exact: true });
-  /** Tabs through the page and names every stop that lies entirely under the corner's control (2.4.11). */
-  async function stopsUnderTheCorner(page: Page, limit = 150) {
-    await page.evaluate(() => {
-      (document.activeElement as HTMLElement | null)?.blur();
-      window.scrollTo(0, 0);
-    });
-    const under: string[] = [];
-    let stops = 0;
-    for (let i = 0; i < limit; i++) {
-      await page.keyboard.press('Tab');
-      const stop = await page.evaluate(async () => {
-        const active = document.activeElement as HTMLElement | null;
-        if (!active || active === document.body) return null;
-        if (active.dataset.walked) return 'again';
-        active.dataset.walked = '1';
-        // Named "Fråga AI …" on every width; on a phone it is the mark alone, with no text of its own.
-        const control = [...document.querySelectorAll<HTMLElement>('a, button')].find(
-          el =>
-            (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().startsWith('Fråga AI') &&
-            getComputedStyle(el.parentElement!).position === 'fixed',
-        );
-        if (!control) return '';
-        if (control === active) return '';
-        // Where the button stands once it has answered the move of the focus (it reads it on the next frame).
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        const a = active.getBoundingClientRect();
-        const c = control.getBoundingClientRect();
-        return a.top >= c.top && a.bottom <= c.bottom && a.left >= c.left && a.right <= c.right
-          ? `${active.tagName.toLowerCase()} "${(active.getAttribute('aria-label') ?? active.textContent ?? '').trim().slice(0, 50)}"`
-          : '';
-      });
-      if (stop === 'again') break;
-      if (stop === null) {
-        if (stops) break;
-        continue;
-      }
-      stops++;
-      if (stop) under.push(stop);
-    }
-    expect(stops, 'the walk reached the controls').toBeGreaterThan(3);
-    return under;
-  }
+  /** The door on a page's title line (D167 item 5). */
+  const door = (page: Page) => page.getByRole('button', { name: 'Fråga om sidan', exact: true });
+  /** What used to float over Hem's corner (D138), on any page. */
+  const floating = (page: Page) =>
+    page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('a, button')]
+        .filter(el => /^Fråga/.test((el.getAttribute('aria-label') ?? el.textContent ?? '').trim()))
+        .filter(el => {
+          for (let node: HTMLElement | null = el; node; node = node.parentElement)
+            if (getComputedStyle(node).position === 'fixed') return true;
+          return false;
+        })
+        .map(el => (el.getAttribute('aria-label') ?? el.textContent ?? '').trim()),
+    );
 
   for (const viewport of [desktop, narrow])
-    test(`on Hem it gives the focus to Hem's line at ${viewport.width}px`, async ({ page, api: _ }) => {
+    test(`Start has no door and nothing of the assistant's stands over it, its line being the way to ask, at ${viewport.width}px`, async ({
+      page,
+      api: _,
+    }) => {
       await page.setViewportSize(viewport);
       await open(page, '/');
-      const line = page.getByRole('textbox', { name: 'Fråga assistenten', exact: true });
-      const button = corner(page);
-      await expect(line).toBeInViewport();
-      await expect(button).toHaveCount(0);
-      await page.getByRole('main').getByText(SITE, { exact: true }).last().scrollIntoViewIfNeeded();
-      await expect(button).toBeInViewport({ ratio: 1 });
-      // What is drawn is "Fråga AI", and the name starts with it (2.5.3); the line's own button keeps the short name.
-      // On a phone it is the mark alone, a round 48 px target, so it lies over a third of what its label did.
-      await expect(button).toHaveText(viewport === narrow ? '' : 'Fråga AI');
-      if (viewport === narrow) expect((await button.boundingBox())!.width).toBeLessThanOrEqual(56);
-      await expect(page.getByRole('main').getByRole('button', { name: 'Fråga AI', exact: true })).toHaveCount(1);
-      await button.focus();
-      await page.keyboard.press('Enter');
-      await expect(line).toBeFocused();
-      await expect(line).toBeInViewport({ ratio: 1 });
-      await expect(page).toHaveURL('/');
+      await expect(hemLine(page)).toBeInViewport();
+      await expect(door(page)).toHaveCount(0);
+      await expect(page.getByRole('link', { name: 'Fråga AI', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Fråga AI: gå till frågefältet', exact: true })).toHaveCount(0);
+      // Not at the top and not at the end of the page.
+      expect(await floating(page)).toEqual([]);
+      await page.evaluate(() => {
+        for (const el of document.querySelectorAll('*'))
+          if (el.scrollHeight > el.clientHeight) el.scrollTop = el.scrollHeight;
+      });
+      expect(await floating(page)).toEqual([]);
     });
 
   for (const viewport of [desktop, narrow])
-    test(`on a page with a subject it opens the assistant’s pane, or on a phone the conversation’s page, by keyboard, at ${viewport.width}px`, async ({
+    test(`on a page with a subject "Fråga om sidan" opens the assistant’s pane, or on a phone the conversation’s page, by keyboard, at ${viewport.width}px`, async ({
       page,
       api: _,
     }) => {
       await page.setViewportSize(viewport);
       await open(page, '/todo');
       // A button, not a link: the page stays and the pane opens beside it (D138 item 3).
-      const button = paneDoor(page);
+      const button = door(page);
       await expect(button).toBeInViewport({ ratio: 1 });
-      await expect(page.getByRole('link', { name: 'Fråga AI', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('link', { name: 'Fråga om sidan', exact: true })).toHaveCount(0);
+      // On a phone the mark alone, named by the words it no longer draws.
+      await expect(button).toHaveText(viewport === narrow ? '' : 'Fråga om sidan');
       // On the page, by its title, and not floating over it: above the page's content, in the header.
-      expect(await button.evaluate(el => getComputedStyle(el.parentElement!).position)).not.toBe('fixed');
+      expect(await floating(page)).toEqual([]);
       const [title, at] = await Promise.all([
         page.getByRole('heading', { level: 1, name: 'Att göra' }).boundingBox(),
         button.boundingBox(),
@@ -792,145 +811,138 @@ test.describe('the way to the assistant', () => {
       await page.keyboard.press('Enter');
       if (viewport === desktop) {
         await expect(page).toHaveURL('/todo?ask=1');
+        // The pane itself is still the assistant's, "Fråga AI".
         const pane = page.getByRole('complementary', { name: 'Fråga AI', exact: true });
         await expect(pane.getByRole('textbox', { name: 'Fråga om ärendena' })).toBeFocused();
-        // The box is on the page now, so the button is not drawn (item 5); closing the pane gives it the focus back.
-        await expect(paneDoor(page)).toHaveCount(0);
+        // The box is on the page now, so the door is not drawn (item 5); closing the pane gives it the focus back.
+        await expect(door(page)).toHaveCount(0);
         await page.keyboard.press('Escape');
         await expect(pane).toHaveCount(0);
-        await expect(paneDoor(page)).toBeFocused();
+        await expect(door(page)).toBeFocused();
         return;
       }
-      // A phone has no pane (item 11): the conversation's page, which has its own box, so no button there.
+      // A phone has no pane (item 11): the conversation's page, which has its own box, so no door there.
       await expect(page).toHaveURL(/\/conversations\/new/);
       await expect(page.getByRole('combobox', { name: 'Vad vill du göra' })).toBeVisible();
+      await expect(door(page)).toHaveCount(0);
       await expect(page.getByRole('link', { name: 'Fråga AI', exact: true })).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Fråga AI', exact: true })).toHaveCount(0);
     });
 
-  test('on a page with no subject it starts a new question with that page as the way back, by keyboard', async ({
+  test('a page with no subject has no door, nor a page with one while no model is configured; the band’s field is there on all of them', async ({
     page,
     api,
   }) => {
     api.admin = true;
-    await open(page, '/admin');
-    const link = page.getByRole('link', { name: 'Fråga AI', exact: true });
-    await expect(link).toBeInViewport({ ratio: 1 });
-    await expect(link).toHaveAttribute('href', '/conversations/new');
-    await expect(paneDoor(page)).toHaveCount(0);
-    await link.focus();
-    await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(/\/conversations\/new/);
-    await expect(page.getByRole('combobox', { name: 'Vad vill du göra' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Fråga AI', exact: true })).toHaveCount(0);
+    for (const path of ['/admin', '/conversations/new']) {
+      await open(page, path);
+      await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
+      await expect(door(page)).toHaveCount(0);
+      await expect(page.getByRole('link', { name: 'Fråga AI', exact: true })).toHaveCount(0);
+      expect(await floating(page)).toEqual([]);
+      await expect(searchButton(page)).toBeVisible();
+    }
+    // Without a model the pane is never drawn (D8), so a page with a subject has no door either.
+    api.modelChoices = 0;
+    await open(page, '/todo');
+    await expect(page.getByRole('heading', { level: 1, name: 'Att göra' })).toBeVisible();
+    await expect(door(page)).toHaveCount(0);
+    await expect(searchButton(page)).toBeVisible();
   });
 
-  test('the conversation register offers a question about the list, and Hem shows one way to ask while its field is visible', async ({
+  test('the conversation register offers a question about the list, and Start shows one way to ask while its field is visible', async ({
     page,
     api,
   }) => {
     await open(page, '/conversations');
+    // The page's own words for its door (D167 item 5).
     await expect(page.getByRole('button', { name: 'Fråga om listan', exact: true })).toBeInViewport({ ratio: 1 });
-    await pagesNav(page).getByRole('link', { name: 'Start', exact: true }).click();
-    const line = page.getByRole('textbox', { name: 'Fråga assistenten', exact: true });
+    await expect(door(page)).toHaveCount(0);
+    await goTo(page, 'Start');
+    await expect(page).toHaveURL('/');
+    const line = hemLine(page);
     const release = api.holdAnswer();
     await line.fill('Vem är på plats?');
     await line.press('Enter');
-    // The answer stands under the line (D138 item 9): the address is Hem's and the corner still leads to the line.
+    // The answer stands under the line (D138 item 9): the address is Start's, and no door or corner is drawn.
     await expect(page.getByRole('heading', { level: 2, name: 'Vem är på plats?' })).toBeVisible();
     await expect(page).toHaveURL('/');
     await line.scrollIntoViewIfNeeded();
-    await expect(corner(page)).toHaveCount(0);
+    await expect(door(page)).toHaveCount(0);
+    expect(await floating(page)).toEqual([]);
     release();
     await expect(page.getByRole('log')).toContainText('Tio personer är på plats i dag.');
     await expect(page).toHaveURL('/');
     await line.scrollIntoViewIfNeeded();
-    await expect(corner(page)).toHaveCount(0);
+    await expect(door(page)).toHaveCount(0);
+    expect(await floating(page)).toEqual([]);
   });
 
-  test('the corner follows a focused link as scrolling and resizing change its position', async ({ page, api: _ }) => {
-    await page.setViewportSize(narrow);
-    await open(page, '/');
-    const link = page.getByRole('region', { name: 'I dag' }).getByRole('link', { name: 'Kalender', exact: true });
-    const button = corner(page);
-    const cornerSide = () =>
-      button.evaluate(el => {
-        const r = el.getBoundingClientRect();
-        return r.left + r.width / 2 < document.documentElement.clientWidth / 2 ? 'left' : 'right';
-      });
-    await page.keyboard.press('Tab');
-    await link.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
-    await link.focus();
-    const center = await link.evaluate(async el => {
-      // Let the focus settle before the wheel moves the same link under the resting button.
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      const r = el.getBoundingClientRect();
-      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    });
-    await expect(link).toBeFocused();
-    expect(await cornerSide()).toBe('right');
-    const resting = (await button.boundingBox())!;
-    await page.mouse.move(center.x, center.y);
-    await page.mouse.wheel(0, center.y - (resting.y + resting.height / 2));
-    await expect.poll(cornerSide).toBe('left');
-    await expect(link).toBeFocused();
-
-    await page.setViewportSize({ ...narrow, height: narrow.height + 160 });
-    await expect.poll(cornerSide).toBe('right');
-    await expect(link).toBeFocused();
-  });
-
-  for (const [path, viewport] of [
-    ['/', desktop],
-    ['/', narrow],
-  ] as const)
-    test(`no focus stop of ${path} lies entirely under it at ${viewport.width}px (2.4.11)`, async ({
+  for (const viewport of [desktop, narrow])
+    test(`no focus stop of Start lies entirely under anything that stands over the page at ${viewport.width}px (2.4.11)`, async ({
       page,
       api: _,
     }) => {
       await page.setViewportSize(viewport);
-      await open(page, path);
-      expect(await stopsUnderTheCorner(page)).toEqual([]);
+      await open(page, '/');
+      const { hidden } = await hiddenFocusStops(page);
+      expect(hidden).toEqual([]);
     });
-
-  test('on Hem it is the last stop of the page, after the content it stands over', async ({ page, api: _ }) => {
-    await open(page, '/');
-    await page.getByRole('main').getByText(SITE, { exact: true }).last().scrollIntoViewIfNeeded();
-    await expect(corner(page)).toBeVisible();
-    const last = await page.evaluate(() => {
-      const stops = [...document.querySelectorAll<HTMLElement>('[role="main"] a[href], [role="main"] button')].filter(
-        el => el.checkVisibility(),
-      );
-      return stops.at(-1)?.textContent?.trim();
-    });
-    expect(last).toBe('Fråga AI');
-  });
 });
 
 /**
- * Administration among the pages (D126 rule 7, D130): one link, to the administration, drawn for a person who holds any of its
- * sections (D85), Kompetens counting only while the module is switched on (D108 item 13). Its sections are listed by the
- * administration itself (`admin.spec.ts`).
+ * Administration in the person menu (D167 item 3, D126 rule 7): one link, to the administration, drawn for a person who
+ * holds any of its sections (D85), Kompetens counting only while the module is switched on (D108 item 13). The palette
+ * of the band's field lists each section the person may open, under "Administration"; the administration lists them
+ * itself (`admin.spec.ts`).
  */
-test.describe('Administration among the pages, by what the person may open', () => {
+test.describe('Administration in the person menu and the palette, by what the person may open', () => {
   test.use({ viewport: desktop });
-  const row = (page: Page) => pagesNav(page).getByRole('link', { name: 'Administration', exact: true });
+  /** The person menu's link to the administration, read with the menu open and the menu closed again. */
+  async function menuLink(page: Page) {
+    const settings = await openSettings(page);
+    const links = await settings
+      .getByRole('link', { name: 'Administration', exact: true })
+      .evaluateAll(found => found.map(link => link.getAttribute('href')));
+    const sections = await settings.getByRole('link', { name: 'Modeller', exact: true }).count();
+    await page.keyboard.press('Escape');
+    await expect(settings).toBeHidden();
+    return { links, sections };
+  }
+  /** The administration's pages the palette lists before anything is typed. */
+  async function paletteSections(page: Page) {
+    const dialog = await openSearch(page);
+    const group = dialog.getByRole('group', { name: 'Administration', exact: true });
+    const names = (await group.count()) ? await group.getByRole('option').allInnerTexts() : [];
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    return names.map(name => name.split('\n')[0]!.trim());
+  }
 
-  test('every capability: one row to the administration, marked there', async ({ page, api }) => {
+  test('every capability: one link to the administration in the person menu, its sections in the palette, and the trail on its pages', async ({
+    page,
+    api,
+  }) => {
     api.admin = true;
     await open(page, '/');
-    await expect(row(page)).toHaveAttribute('href', '/admin');
-    // Its sections are not pages of the row: the administration lists them itself.
-    await expect(pagesNav(page).getByRole('link', { name: 'Modeller', exact: true })).toHaveCount(0);
-    await open(page, '/admin/connectors');
-    await expect(row(page)).toHaveAttribute('aria-current', 'page');
+    // One link, and the sections are not the person menu's: the administration and the palette list them.
+    expect(await menuLink(page)).toEqual({ links: ['/admin'], sections: 0 });
+    const sections = await paletteSections(page);
+    expect(sections).toEqual(expect.arrayContaining(['Anslutna system', 'Modeller', 'Användare', 'Utseende']));
+    // Nothing in the header marks the administration; its pages say where they are in their trail.
+    await goTo(page, 'Anslutna system');
+    await expect(page).toHaveURL('/admin/connectors');
+    await expect(page.getByRole('banner').locator('[aria-current="page"]')).toHaveCount(0);
+    await expect(trail(page).getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
+    await expect(trail(page)).toContainText('Anslutna system');
   });
 
-  test('only admin.appearance: the row is there', async ({ page, api }) => {
+  test('only admin.appearance: the link is there, and the palette lists Utseende alone', async ({ page, api }) => {
     api.admin = true;
     api.capabilities = ['admin.appearance'];
     await open(page, '/');
-    await expect(row(page)).toBeVisible();
+    expect((await menuLink(page)).links).toEqual(['/admin']);
+    expect(await paletteSections(page)).toEqual(['Utseende']);
+    await openSettings(page);
     await expectNoAxeViolations(page);
   });
 
@@ -938,6 +950,7 @@ test.describe('Administration among the pages, by what the person may open', () 
     api.admin = true;
     api.capabilities = ['admin.competence'];
     await open(page, '/');
-    await expect(row(page)).toHaveCount(0);
+    expect((await menuLink(page)).links).toEqual([]);
+    expect(await paletteSections(page)).toEqual([]);
   });
 });

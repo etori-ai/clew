@@ -7,22 +7,23 @@ import type {
   EntranceReadView,
 } from '@clew/contracts/entrances';
 import {
+  chosenViewParam,
   entranceHref,
   entranceOf,
   entranceToolPath,
   drawnSections,
   entranceOrigin,
+  guidanceWayBack,
   keptFigureStates,
   entrancePageId,
   entrancePages,
   figureOpensHref,
   figureState,
-  kindLine,
-  linkHost,
+  namedView,
+  opensFirstView,
   runsOf,
   sectionsOf,
   shownView,
-  viewParamFor,
   viewsFitQuery,
   withFrom,
   withViewParam,
@@ -35,7 +36,7 @@ const view = (key: string, sections: EntranceReadView['sections'] = []): Entranc
   name: key,
   sections,
 });
-const reading: Pick<EntranceReading, 'views' | 'opensFirst'> = {
+const reading: Pick<EntranceReading, 'views' | 'opensFirst' | 'opensFirstAs'> = {
   views: [view('alla'), view('chef'), view('ny')],
   opensFirst: 'chef',
 };
@@ -51,9 +52,10 @@ const assistant = (key: string, section: string, order: number, at = 'chef'): En
   source: 'Eneo',
 });
 
-describe('an entrance has an address, with the view shown in it (D165 item 8, D43)', () => {
+describe('an entrance has an address, with the view chosen under "Vy" in it (D165 item 8, D167 item 6, D43)', () => {
   test('the page at a view, and without one at the view that opens first', () => {
     expect(entranceHref('chef')).toBe('/entrances/chef');
+    expect(entranceHref('ny som chef')).toBe('/entrances/ny%20som%20chef');
     expect(entranceHref('chef', 'ny-som-chef')).toBe('/entrances/chef?view=ny-som-chef');
     expect(entranceHref('chef', null)).toBe('/entrances/chef');
   });
@@ -68,61 +70,118 @@ describe('an entrance has an address, with the view shown in it (D165 item 8, D4
     expect(entranceOf(null)).toBeNull();
   });
 
-  test('the view shown: the address’s when the entrance has it, else the one that opens first, else the first', () => {
-    expect(shownView(reading, 'ny').key).toBe('ny');
+  test('the view shown: the one that opens first for the reader, else the first', () => {
     expect(shownView(reading, null).key).toBe('chef');
-    // A view the address names that is gone opens the entrance as it would without it.
-    expect(shownView(reading, 'borttagen').key).toBe('chef');
     expect(shownView({ ...reading, opensFirst: 'okand' }, null).key).toBe('alla');
   });
-});
 
-describe('the entrances under Verktyg in the header (D165 item 8 as amended 2026-12-02)', () => {
-  test('each the person may read is a page of the header by its name, kept under Verktyg, in the listing’s order', () => {
-    expect(
-      entrancePages([
-        { slug: 'chef', name: 'Chef', line: 'Läget på din enhet.' },
-        { slug: 'kommunikation', name: 'Kommunikation' },
-      ]),
-    ).toEqual([
-      { id: 'entrance:chef', label: 'Chef', href: '/entrances/chef', more: true },
-      { id: 'entrance:kommunikation', label: 'Kommunikation', href: '/entrances/kommunikation', more: true },
-    ]);
-    expect(entrancePageId('chef')).toBe('entrance:chef');
+  test('for a reader with several assignments, the one that opens first for the assignment chosen under "Visa som"', () => {
+    const several = {
+      ...reading,
+      opensFirstAs: [
+        { unitId: 'unit-skola', view: 'chef' },
+        { unitId: 'unit-haga', view: 'ny' },
+      ],
+    };
+    expect(shownView(several, 'unit-skola').key).toBe('chef');
+    expect(shownView(several, 'unit-haga').key).toBe('ny');
+    // No choice, or one the answer has no view for (an assignment gained since it was read): what opens first.
+    expect(shownView(several, null).key).toBe('chef');
+    expect(shownView(several, 'unit-ny').key).toBe('chef');
+    // A view the answer names for the choice that is not among the views gives way the same.
+    expect(shownView({ ...several, opensFirstAs: [{ unitId: 'unit-haga', view: 'borttagen' }] }, 'unit-haga').key).toBe(
+      'chef',
+    );
+    // A choice with no `opensFirstAs` at all (a reader the server sees with one assignment): what opens first.
+    expect(shownView(reading, 'unit-haga').key).toBe('chef');
+    // `opensFirstView` is the same rule, with no address to read.
+    expect(opensFirstView(several, 'unit-haga').key).toBe('ny');
+    expect(opensFirstView(several, null).key).toBe('chef');
   });
 
-  test('a person with no entrance has none', () => {
-    expect(entrancePages([])).toEqual([]);
+  test('a view the address names that the reader has is shown, and wins over "Visa som"', () => {
+    const several = {
+      ...reading,
+      opensFirstAs: [
+        { unitId: 'unit-skola', view: 'chef' },
+        { unitId: 'unit-haga', view: 'ny' },
+      ],
+    };
+    // A view none of the reader's assignments opens first is reached by the address.
+    expect(shownView(several, 'unit-skola', 'alla').key).toBe('alla');
+    expect(shownView(several, 'unit-haga', 'alla').key).toBe('alla');
+    // Another choice under "Visa som" while the address names a view changes nothing.
+    expect(shownView(several, 'unit-skola', 'ny').key).toBe('ny');
+    expect(shownView(several, 'unit-haga', 'chef').key).toBe('chef');
+    // No view named: "Visa som" decides.
+    expect(shownView(several, 'unit-haga', null).key).toBe('ny');
+    // One named that the reader does not have gives way to what opens first.
+    expect(shownView(several, 'unit-haga', 'borttagen').key).toBe('ny');
   });
 });
 
-describe('the address says the view that is shown (D43)', () => {
-  test('a view that is gone is replaced by the one shown, and dropped when that is the one that opens first', () => {
-    // Gone, and the first view shown in its place, the one that opens first: no `view`.
-    expect(viewParamFor(reading, 'borttagen', 'chef')).toBeNull();
-    // Gone, and the entrance's first view shown since the one that opens first is gone too: named.
-    expect(viewParamFor({ opensFirst: 'okand' }, 'borttagen', 'alla')).toBe('alla');
-    // Already right: nothing to change, a link that names the view that opens first included.
-    expect(viewParamFor(reading, 'ny', 'ny')).toBeUndefined();
-    expect(viewParamFor(reading, null, 'chef')).toBeUndefined();
-    expect(viewParamFor(reading, 'chef', 'chef')).toBeUndefined();
+describe('the address keeps only a view the reader has, and a choice under "Vy" writes it (D43, D167 item 6)', () => {
+  test('a view named that the reader has is kept; none, an empty one or one they do not have is not', () => {
+    expect(namedView(reading, 'ny')).toBe('ny');
+    expect(namedView(reading, 'chef')).toBe('chef');
+    expect(namedView(reading, null)).toBeNull();
+    expect(namedView(reading, '')).toBeNull();
+    expect(namedView(reading, 'borttagen')).toBeNull();
+  });
+
+  test('a choice names the view chosen, and none for the view that opens first, which is "Visa som"’s', () => {
+    const several = {
+      ...reading,
+      opensFirstAs: [
+        { unitId: 'unit-skola', view: 'chef' },
+        { unitId: 'unit-haga', view: 'ny' },
+      ],
+    };
+    expect(chosenViewParam(reading, null, 'ny')).toBe('ny');
+    expect(chosenViewParam(reading, null, 'alla')).toBe('alla');
+    expect(chosenViewParam(reading, null, 'chef')).toBeNull();
+    // What opens first follows "Visa som": as Hagaskolan's, "ny" needs no name and "chef" does.
+    expect(chosenViewParam(several, 'unit-haga', 'ny')).toBeNull();
+    expect(chosenViewParam(several, 'unit-haga', 'chef')).toBe('chef');
+    expect(chosenViewParam(several, 'unit-skola', 'chef')).toBeNull();
   });
 
   test('the view is set or dropped, and the rest of the address (the assistant’s pane) kept', () => {
     expect(withViewParam('?view=borttagen&ask=1', null)).toBe('?ask=1');
+    expect(withViewParam('?view=borttagen', null)).toBe('');
     expect(withViewParam('?ask=1', 'ny')).toBe('?ask=1&view=ny');
+    expect(withViewParam('?view=chef&ask=1', 'ny')).toBe('?view=ny&ask=1');
     expect(withViewParam('', null)).toBe('');
+  });
+
+  test('the way back from what a card opens holds the view the address names, so it leads to the same view', () => {
+    expect(withFrom('/tools/phonebook.directory', entranceHref('chef', 'ny'), 'Telefonbok')).toBe(
+      `/tools/phonebook.directory?title=Telefonbok&from=${encodeURIComponent('/entrances/chef?view=ny')}`,
+    );
+    expect(withFrom('/tools/phonebook.directory', entranceHref('chef', null), 'Telefonbok')).toBe(
+      `/tools/phonebook.directory?title=Telefonbok&from=${encodeURIComponent('/entrances/chef')}`,
+    );
+    // A guidance page opened from the entrance at a view leads back to it at that view.
+    const page = {
+      entrance: { slug: 'chef', name: 'Chef', path: '/entrances/chef' },
+      slug: 'forsta-tiden',
+      pages: [],
+    };
+    expect(guidanceWayBack('/entrances/chef?view=ny', page)).toEqual({
+      label: 'Chef',
+      href: '/entrances/chef?view=ny',
+    });
   });
 });
 
-describe('"Visa som" is drawn as segments only while every view’s name fits whole (1.4.10)', () => {
+describe('"Vy" is drawn as segments only while every view’s name fits whole (1.4.10)', () => {
   const width = (query: string) => Number(/\(min-width: (\d+)px\)/.exec(query)?.[1]);
   test('two short names fit a 320 px phone; three of a dozen letters do not fit a 390 px one', () => {
     expect(width(viewsFitQuery(['Chef', 'Ny som chef'], true))).toBeLessThanOrEqual(320);
     expect(width(viewsFitQuery(['Medarbetare', 'Kommunikatör', 'Chef'], true))).toBeGreaterThan(390);
   });
 
-  test('six realistic names fit a 1440 px window beside "Fråga AI", and not a 960 px one', () => {
+  test('six realistic names fit a 1440 px window beside "Fråga om sidan", and not a 960 px one', () => {
     const six = ['Chef', 'Ny som chef', 'Rektor', 'Förskolechef', 'Enhetschef i äldreomsorgen', 'Avdelningschef'];
     expect(width(viewsFitQuery(six, false))).toBeLessThanOrEqual(1440);
     expect(width(viewsFitQuery(six, false))).toBeGreaterThan(960);
@@ -131,6 +190,25 @@ describe('"Visa som" is drawn as segments only while every view’s name fits wh
 
   test('a longer name needs more room', () => {
     expect(width(viewsFitQuery(['A', 'Bb'], true))).toBeLessThan(width(viewsFitQuery(['A', 'Bbbbbbbbbbbb'], true)));
+  });
+});
+
+describe('the entrances as places, for "Mina verktyg" and the search (D165 item 8, D167 items 3 and 4)', () => {
+  test('each the person may read is a place by its name and its own line, in the listing’s order', () => {
+    expect(
+      entrancePages([
+        { slug: 'chef', name: 'Chef', line: 'Läget på din enhet.' },
+        { slug: 'kommunikation', name: 'Kommunikation' },
+      ]),
+    ).toEqual([
+      { id: 'entrance:chef', label: 'Chef', href: '/entrances/chef', line: 'Läget på din enhet.' },
+      { id: 'entrance:kommunikation', label: 'Kommunikation', href: '/entrances/kommunikation' },
+    ]);
+    expect(entrancePageId('chef')).toBe('entrance:chef');
+  });
+
+  test('a person with no entrance has none', () => {
+    expect(entrancePages([])).toEqual([]);
   });
 });
 
@@ -281,7 +359,6 @@ describe('a view’s sections as the page draws them (the system design, section
     };
     const shown = sectionsOf(chef, [assistant('hr', 'verktyg', 1), tool]);
     expect(shown[0]!.items.map(i => i.key)).toEqual(['telefonbok', 'hr', 'utskick', 'intranat']);
-    expect(kindLine(tool)).toBe('Verktyg\u00a0· Eneo');
     expect(entranceToolPath(tool)).toBe('/tools/eneo/mailing');
     expect(withFrom(entranceToolPath(tool), '/entrances/chef?view=chef')).toBe(
       '/tools/eneo/mailing?from=%2Fentrances%2Fchef%3Fview%3Dchef',
@@ -302,54 +379,6 @@ describe('a view’s sections as the page draws them (the system design, section
       [true, ['e']],
     ]);
     expect(runsOf([])).toEqual([]);
-  });
-});
-
-describe('what a card says it leads to (boards 10 and 18)', () => {
-  test('a view and an action are tools of their system, an assistant an assistant of it, a link its site', () => {
-    expect(
-      kindLine({
-        kind: 'view',
-        key: 'v',
-        order: 0,
-        capability: 'hr.absence',
-        name: 'Frånvaro',
-        connector: 'hr',
-        source: 'Personalsystemet',
-        path: '/tools/hr.absence',
-      }),
-    ).toBe('Verktyg · Personalsystemet');
-    expect(
-      kindLine({
-        kind: 'action',
-        key: 'a',
-        order: 0,
-        capability: 'servicedesk.order',
-        name: 'Beställ',
-        connector: 'servicedesk',
-        source: 'IT-tjänster',
-      }),
-    ).toBe('Verktyg · IT-tjänster');
-    expect(kindLine(assistant('hr', 'x', 0))).toBe('Assistent · Eneo');
-    expect(
-      kindLine({ kind: 'link', key: 'l', order: 0, address: 'https://www.kompetens.example.se/chef', name: 'Ny' }),
-    ).toBe('Länk · kompetens.example.se');
-  });
-
-  test('a link on the address Clew is served at says the site’s name, not the host every page has', () => {
-    const here = { origin: 'http://localhost:3020', site: 'Startsidan' };
-    const link = (address: string) => ({ kind: 'link' as const, key: 'l', order: 0, address, name: 'Ny' });
-    expect(kindLine(link('http://localhost:3020/intranat/anstallning'), here)).toBe('Länk\u00a0· Startsidan');
-    expect(kindLine(link('http://localhost:3020/intranat/anstallning'), { ...here, site: '' })).toBe('Länk');
-    expect(kindLine(link('https://kompetens.example.se/ny'), here)).toBe('Länk\u00a0· kompetens.example.se');
-    // Another port on the same host is another site.
-    expect(kindLine(link('http://localhost:8080/x'), here)).toBe('Länk\u00a0· localhost');
-  });
-
-  test('the host of a link, and none for an address that cannot be read', () => {
-    expect(linkHost('https://www.example.se/a?b=c')).toBe('example.se');
-    expect(linkHost('http://intranat.local:8080/x')).toBe('intranat.local');
-    expect(linkHost('inte en adress')).toBeNull();
   });
 });
 

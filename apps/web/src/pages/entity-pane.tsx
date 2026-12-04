@@ -145,7 +145,7 @@ export function EntityPane({
               key: NEEDS_YOU,
               node: (
                 <PageSection
-                  title="Behöver dig"
+                  title="Att agera på"
                   level={3}
                   end={
                     <Link href={tabHref(NEEDS_YOU)} isStandalone>

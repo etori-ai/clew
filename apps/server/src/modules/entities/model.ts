@@ -128,7 +128,7 @@ export type SourceRead = (
   input: { keys: string[] },
   signal: AbortSignal,
 ) => Promise<unknown>;
-/** "Behöver dig" (D97 item 5): the reader's cards whose rows name this entity, by Clew's key (D122). */
+/** "Att agera på" (D97 item 5): the reader's cards whose rows name this entity, by Clew's key (D122). */
 export type Cards = (persona: AuthenticatedContext, subject: Subject) => Promise<EntityCard[]>;
 /** A card of the reader's with the entities it names among those asked, by Clew's key. */
 export type NamedCard = EntityCard & { subjects: Subject[] };

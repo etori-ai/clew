@@ -14,7 +14,6 @@ import {
   SegmentedControlItem,
   StatusDot,
   Switch,
-  SystemSwatch,
   Table,
   Text,
   Timestamp,
@@ -115,15 +114,12 @@ export function AdminConnectorsPage({ user }: { user: SessionUser }) {
       changeAction={on => flip(c, on)}
     />
   );
-  // The system's colour beside its name (artboard 9): this list is where a person learns which colour is which system.
+  // A system has no colour of its own (D167 item 2, amending artboard 9 of D71): its name and its address line.
   const name = (c: ConnectorSummary) => (
-    <HStack gap={2} vAlign="center">
-      <SystemSwatch ordinal={c.ordinal} />
-      <VStack gap={0}>
-        <Text weight="semibold">{c.source}</Text>
-        <Text type="supporting">{idLine(c, site)}</Text>
-      </VStack>
-    </HStack>
+    <VStack gap={0}>
+      <Text weight="semibold">{c.source}</Text>
+      <Text type="supporting">{idLine(c, site)}</Text>
+    </VStack>
   );
   // The board's register (D126, board Admin): the name is the link to the system's page, then whom it shows to, its
   // state in words, when it was last checked and the switch. What a system can do is said on its page (Översikt), and on a
@@ -134,17 +130,14 @@ export function AdminConnectorsPage({ user }: { user: SessionUser }) {
       header: 'System',
       width: proportional(2, { minWidth: 200 }),
       renderCell: (r: Row) => (
-        <HStack gap={2} vAlign="center">
-          <SystemSwatch ordinal={r.c.ordinal} />
-          <VStack gap={0}>
-            <Link href={`/admin/connectors/${r.c.id}`} color="primary" weight="semibold">
-              {r.c.source}
-            </Link>
-            <Text type="supporting" color="secondary">
-              {idLine(r.c, site)}
-            </Text>
-          </VStack>
-        </HStack>
+        <VStack gap={0}>
+          <Link href={`/admin/connectors/${r.c.id}`} color="primary" weight="semibold">
+            {r.c.source}
+          </Link>
+          <Text type="supporting" color="secondary">
+            {idLine(r.c, site)}
+          </Text>
+        </VStack>
       ),
     },
     {

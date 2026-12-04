@@ -1,10 +1,10 @@
 import type { Locator, Page } from '@playwright/test';
-import { expect, expectNoAxeViolations, heading, open, reflowProblems, test } from './support';
+import { expect, expectNoAxeViolations, goTo, heading, open, reflowProblems, test, trail } from './support';
 import { ENTITY_UNIT } from './data';
 import { BELOW_UNIT, SICK_UNIT, Units } from './unit-data';
 
 /**
- * Läget's register (D117; D126 rule 8, the rail's Läget for a manager who follows up several units): the units the
+ * Läget's register (D117; D126 rule 8, the search's Läget for a manager who follows up several units): the units the
  * reader follows up side by side at `/units`, their own and those of the managers who
  * report to them. What needs a conversation first: "Att ta upp" counts the units by the states that need action or
  * watching, and within a group the unit with the most of them stands first. On a wide screen one row per unit and one
@@ -26,13 +26,14 @@ test.describe('Läget’s register, the units side by side', () => {
     const units = new Units();
     units.withBelow = true;
     await units.route(page);
-    await open(page, '/units');
+    // Läget is a manager's place among the band's search's pages (D126 rule 7, D167 item 3); for several units it is
+    // this register, which opens with its trail.
+    await open(page, '/');
+    await goTo(page, 'Läget');
+    await expect(page).toHaveURL('/units');
     await expect(heading(page, 1, 'Läget')).toBeVisible();
-    // Läget is a manager's place in the rail, after Personal (D126 rule 7), marked here and on every unit's page.
-    const rail = page.getByRole('navigation', { name: 'Mina sidor', exact: true });
-    const entry = rail.getByRole('link', { name: 'Läget', exact: true });
-    await expect(entry).toHaveAttribute('href', '/units');
-    await expect(entry).toHaveAttribute('aria-current', 'page');
+    await expect(trail(page).getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
+    await expect(trail(page)).toContainText('Läget');
     await expect(heading(page, 2, 'Mina enheter')).toBeVisible();
     await expect(heading(page, 2, 'Enheter under dig')).toBeVisible();
     // On top, per source and state, the units it holds, each a link: what needs action before what to watch.
@@ -47,7 +48,7 @@ test.describe('Läget’s register, the units side by side', () => {
       `/units/${BELOW_UNIT.id}?from=%2Funits`,
     );
     // The dot names the level in Clew's words (D54), so a screen reader does not hear the source's word twice.
-    await expect(attention.getByRole('img', { name: 'Behöver dig' })).toHaveCount(1);
+    await expect(attention.getByRole('img', { name: 'Att agera på' })).toHaveCount(1);
     // Each heading says what the figure is and where it comes from.
     const mine = tableOf(page, 'Mina enheter');
     const below = tableOf(page, 'Enheter under dig');
@@ -72,9 +73,10 @@ test.describe('Läget’s register, the units side by side', () => {
     await expectNoAxeViolations(page);
     await school.click();
     await expect(heading(page, 1, ENTITY_UNIT.label)).toBeVisible();
-    const trail = page.getByRole('navigation', { name: 'Enheter', exact: true });
-    await expect(trail.getByRole('link', { name: 'Läget', exact: true })).toHaveAttribute('href', '/units');
-    await expect(entry).toHaveAttribute('aria-current', 'page');
+    // The unit's own trail begins at Start and leads back here (D167 item 3).
+    const unitTrail = page.getByRole('navigation', { name: 'Enheter', exact: true });
+    await expect(unitTrail.getByRole('link', { name: 'Start', exact: true })).toHaveAttribute('href', '/');
+    await expect(unitTrail.getByRole('link', { name: 'Läget', exact: true })).toHaveAttribute('href', '/units');
   });
 
   test('a reader who follows up no unit is told so, not shown an empty table', async ({ page, api: _ }) => {

@@ -4,6 +4,7 @@ import type {
   EntranceItem,
   EntranceItemCheck,
   EntranceItemKind,
+  EntranceItemState,
   EntranceNames,
   EntranceOffered,
   EntranceView,
@@ -14,6 +15,23 @@ import { roleLabel } from './labels';
  * The words Administration › Ingångar says (D165): what a kind of item is called, how much an entrance holds, whom an
  * audience names, how many readers a thing is offered to, and an entrance's state. Pure, so a unit test reads it.
  */
+
+/**
+ * What an item's state is called where the editor sets it (D167 item 7): "Inget" for none, then the words the card
+ * itself says on its badge.
+ */
+export const STATE_CHOICES: ReadonlyArray<{ value: EntranceItemState | 'none'; label: string }> = [
+  { value: 'none', label: 'Inget' },
+  { value: 'new', label: 'Ny' },
+  { value: 'coming', label: 'Kommer snart' },
+];
+/** The word a state is said with in the editor's list, as on the reader's card. */
+export const STATE_WORD: Record<EntranceItemState, string> = { new: 'Ny', coming: 'Kommer snart' };
+/** What the editor's field for the owner says under its label. */
+export const OWNER_HELP =
+  'Den som svarar för tjänsten, till exempel HR-avdelningen. Visas som ”Ägs av …” på kortet. Kan lämnas tom.';
+/** What the editor's choice of state says under its label. */
+export const STATE_HELP = 'Visas på kortet. Ett kort som kommer snart visas utan länk och leder ingenstans än.';
 
 /**
  * A kind of item, as the reader's page and board 15 say it over an item's name and the offers' column "Sort" says it:

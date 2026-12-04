@@ -110,6 +110,7 @@ describe('toolboxPage', () => {
   const header = (items: SiteHeaderView['menu']['items']): SiteHeaderView => ({
     menu: { version: 1, site: { name: 'Clew', href: '/' }, items },
     logo: null,
+    footer: null,
     source: { id: 'intranet', label: 'Intranätet' },
   });
 

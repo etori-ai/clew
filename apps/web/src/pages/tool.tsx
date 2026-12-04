@@ -78,7 +78,7 @@ function placeOf(from: string | null): NavCurrent {
   if (from?.startsWith('/calendar')) return { surface: 'calendar' };
   if (from?.startsWith('/competence')) return { surface: 'competence' };
   if (tool) return { surface: 'verktyg', view: tool };
-  // An audience entrance is a row under Verktyg, as a tool is (D165 item 8), and so is one of its guidance pages.
+  // An audience entrance is a place of its own, as a tool is (D165 item 8), and so is one of its guidance pages.
   const entrance = entranceOf(from) ?? entrancePageOf(from)?.entrance;
   if (entrance) return { surface: 'verktyg', view: null, entrance };
   if (from?.startsWith('/todo') || from?.startsWith('/items/')) return { surface: 'todo' };
@@ -347,6 +347,9 @@ export function ToolPage({ user, admin = false }: { user: SessionUser; admin?: b
             }),
         }}
         label={title || 'Vyn'}
+        // The view draws its own title line, with the way back where it was opened from somewhere; opened from nowhere,
+        // the frame's trail stands over it, named by the read's title (D167 item 3).
+        crumb={back ? undefined : title || undefined}
       >
         <VStack gap={4}>
           {missing ? (
