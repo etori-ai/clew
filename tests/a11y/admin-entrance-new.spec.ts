@@ -86,7 +86,9 @@ test.describe('Making an entrance (board 7)', () => {
     await expect(readers.getByRole('radio', { name: 'Alla som är inloggade' })).toBeChecked();
     await expect(readers.getByText('Alla kan öppna ingången när den är publicerad.')).toBeVisible();
     await expect(
-      readers.getByText('Välj roller, enheter eller grupper. Andra ser inte att ingången finns.'),
+      readers.getByText(
+        'Välj roller, enheter eller grupper. Andra ser ingångens namn under Ingångar men kan inte öppna den.',
+      ),
     ).toBeVisible();
     await readers.getByRole('radio', { name: 'Endast valda' }).focus();
     await page.keyboard.press('Space');

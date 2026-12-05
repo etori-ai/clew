@@ -105,11 +105,19 @@ export interface EntranceStore {
    */
   editors(): Promise<Array<Pick<EntranceRecord, 'id' | 'slug' | 'editors'>>>;
   /**
-   * Every entrance by address name with what a reader's list of entrances needs of its published document (its name,
-   * line and audience), and nothing else of it: a document with its guidance pages may weigh up to two megabytes, and
-   * the list is read wherever entrances are reached from. Null for one not published.
+   * Every entrance by address name with what a reader's list of entrances and the overview need of it: of its published
+   * document its name, line and audience, and who keeps it, and nothing else, in one read: a document with its guidance
+   * pages may weigh up to two megabytes, and the list is read wherever entrances are reached from. Null for one not
+   * published.
    */
-  listing(): Promise<Array<{ id: string; slug: string; published: (EntranceListed & { revision: number }) | null }>>;
+  listing(): Promise<
+    Array<{
+      id: string;
+      slug: string;
+      editors: ConnectorAudience;
+      published: (EntranceListed & { revision: number }) | null;
+    }>
+  >;
   /**
    * The entrance a reader reads, by address name: its id, the published document and its revision, and nothing of the
    * draft. Undefined when nobody made it or nothing of it is published.

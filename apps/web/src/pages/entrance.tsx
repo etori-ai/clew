@@ -5,6 +5,8 @@ import type { SessionUser } from '@clew/contracts';
 import type { EntranceReadAssistant, EntranceReading, EntranceReadView } from '@clew/contracts/entrances';
 import {
   BoardSection,
+  BreadcrumbItem,
+  Breadcrumbs,
   BoardSections,
   Button,
   EmptyState,
@@ -36,6 +38,7 @@ import { errorMessage } from '../query-policy';
 import { usePageTitle } from '../page-title';
 import { mobileQuery } from '../media';
 import {
+  ENTRANCES_OVERVIEW_PATH,
   ENTRANCE_VIEW_PARAM,
   entranceHref,
   entranceWorkspaceHref,
@@ -101,7 +104,8 @@ const NO_ARRIVED: readonly EntranceArrived[] = [];
  * reader is not drawn (D165 item 2).
  *
  * An entrance the reader may not read, one not published and an address nobody made are the same page, "Ingången finns
- * inte", as a work item or a tool the reader may not see is (D23): it never tells that an entrance exists. "Fråga AI" at
+ * inte", as a work item or a tool the reader may not see is (D23): the overview names every published entrance (D171), but
+ * an address never tells whether an entrance stands at it, so addresses cannot be probed. "Fråga AI" at
  * the end of the title's line opens the assistant's pane about the entrance (D141), as on every page, and every question
  * asked there goes with the entrance and the view shown as what stands open (D136 item 1), which the server reads for
  * the reader to tell the assistant what is on the page.
@@ -338,6 +342,14 @@ function Entrance({ reading }: { reading: EntranceReading }) {
       <PageFrame
         ask={{ subject }}
         cards
+        // Where it stands: the site, Ingångar (every published entrance, 2026-12-05), and this entrance.
+        trail={
+          <Breadcrumbs label="Du är här" variant="supporting" separator="›">
+            <BreadcrumbItem href="/">{site.site}</BreadcrumbItem>
+            <BreadcrumbItem href={ENTRANCES_OVERVIEW_PATH}>Ingångar</BreadcrumbItem>
+            <BreadcrumbItem isCurrent>{reading.name}</BreadcrumbItem>
+          </Breadcrumbs>
+        }
         title={reading.name}
         meta={reading.line}
         actions={mobile ? undefined : wide}

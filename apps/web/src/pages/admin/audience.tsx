@@ -37,7 +37,8 @@ const wording = {
   entrance: {
     label: 'Vem får läsa ingången',
     all: 'Alla som är inloggade kan öppna ingången när den är publicerad.',
-    selected: 'Den som inte är med ser inte att ingången finns, inte ens med adressen.',
+    // Every published entrance is listed for everyone under Ingångar (the product owner, 2026-12-05).
+    selected: 'Den som inte är med ser ingångens namn under Ingångar men kan inte öppna den.',
   },
   view: {
     label: 'Visas först för',

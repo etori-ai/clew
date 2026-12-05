@@ -1217,57 +1217,98 @@ test.describe('Mina verktyg on Start (boards 11 and 12)', () => {
     await expectNoAxeViolations(page);
   });
 
-  test('a star taken away on Start takes the card with it at once; the focus goes to the next card’s star, the one before for the last, and then it is said; a refusal puts it back in its place and says why in it', async ({
+  test('a star taken away on Start leaves its card where it is, unstarred, with the focus on its star; pressed again it is starred; a read meanwhile changes nothing drawn', async ({
     page,
     api,
   }) => {
     const entrances = starred(api);
     await open(page, '/');
     const section = mine(page);
-    const telefonbok = section.getByRole('button', { name: 'Ta bort Telefonbok från Mina verktyg' });
-    await telefonbok.focus();
+    const card = section.getByRole('link', { name: 'Telefonbok', exact: true });
+    const before = await box(card);
+    const others = await box(section.getByRole('button', { name: ORDER.title, exact: true }));
+    await section.getByRole('button', { name: 'Ta bort Telefonbok från Mina verktyg' }).focus();
     await page.keyboard.press('Enter');
-    await expect(section.getByRole('link', { name: 'Telefonbok', exact: true })).toHaveCount(0);
-    // The card that took its place has the focus on its star, and then the change is said.
-    await expect(section.getByRole('button', { name: `Ta bort ${ORDER.title} från Mina verktyg` })).toBeFocused();
+    // The card stays in its place, its star unpressed and named for what a press does now, and keeps the focus.
+    const unstarred = section.getByRole('button', { name: 'Lägg till Telefonbok i Mina verktyg' });
+    await expect(unstarred).toHaveAttribute('aria-pressed', 'false');
+    await expect(unstarred).toBeFocused();
+    expect(await box(card)).toEqual(before);
+    expect(await box(section.getByRole('button', { name: ORDER.title, exact: true }))).toEqual(others);
+    await expect(card).toHaveAttribute('href', '/tools/phonebook.directory?title=Telefonbok&from=%2F');
     await expect.poll(() => announcements(page)).toContainEqual(expect.stringContaining('Borttagen från Mina verktyg'));
-    await expect
-      .poll(() => entrances.starWrites)
-      .toEqual([{ entrance: 'chef', ref: 'view:phonebook.directory', starred: false }]);
-    // The last card: the focus goes to the star of the card before it.
-    await section.getByRole('button', { name: 'Ta bort Ny som chef från Mina verktyg' }).focus();
-    await page.keyboard.press('Enter');
-    await expect(section.getByRole('button', { name: 'Ta bort Sjukfrånvaro från Mina verktyg' })).toBeFocused();
-    // The server refuses the next one: the card is back where it stood, its star pressed, and why is said in it.
-    entrances.starRefusal = { status: 400, error: 'Stjärnan kunde inte tas bort just nu.' };
-    await section.getByRole('button', { name: 'Ta bort HR-assistenten från Mina verktyg' }).click();
-    const back = section.getByRole('alert').filter({ hasText: 'Stjärnan kunde inte tas bort just nu.' });
-    await expect(back).toBeVisible();
-    const names = await starsIn(section).evaluateAll(els => els.map(el => el.getAttribute('aria-label')));
-    expect(names).toEqual([
-      `Ta bort ${ORDER.title} från Mina verktyg`,
-      'Ta bort HR-assistenten från Mina verktyg',
-      'Ta bort Sjukfrånvaro från Mina verktyg',
-    ]);
+    await expect.poll(() => entrances.stars.map(s => s.ref)).not.toContain('view:phonebook.directory');
+    // Read again while the person stays (a change notice): nothing drawn changes.
+    const reads = entrances.favouritesReads;
+    await api.entrancesChanged();
+    await expect.poll(() => entrances.favouritesReads).toBeGreaterThan(reads);
+    await page.waitForTimeout(300);
+    expect(await box(card)).toEqual(before);
+    await expect(unstarred).toHaveAttribute('aria-pressed', 'false');
     await expectNoAxeViolations(page);
-    // The entrance's page says the same stars afterwards.
-    await open(page, '/entrances/chef');
-    const entrance = page.getByRole('main');
-    await expect(entrance.getByRole('button', { name: 'Lägg till Telefonbok i Mina verktyg' })).toHaveAttribute(
+    // Pressed again: starred, said, and the server saw the star taken away and given back.
+    await page.keyboard.press('Enter');
+    const again = section.getByRole('button', { name: 'Ta bort Telefonbok från Mina verktyg' });
+    await expect(again).toHaveAttribute('aria-pressed', 'true');
+    await expect(again).toBeFocused();
+    await expect.poll(() => announcements(page)).toContainEqual(expect.stringContaining('Tillagd i Mina verktyg'));
+    await expect
+      .poll(() => entrances.starWrites.map(w => [w.ref, w.starred]))
+      .toEqual([
+        ['view:phonebook.directory', false],
+        ['view:phonebook.directory', true],
+      ]);
+    expect(await box(card)).toEqual(before);
+    // A refusal of a star given back is said in its card, and the star stays unpressed.
+    await section.getByRole('button', { name: 'Ta bort HR-assistenten från Mina verktyg' }).click();
+    entrances.starRefusal = { status: 400, error: 'Du kan ha högst 24 saker i Mina verktyg.' };
+    await section.getByRole('button', { name: 'Lägg till HR-assistenten i Mina verktyg' }).click();
+    await expect(
+      section.getByRole('alert').filter({ hasText: 'Du kan ha högst 24 saker i Mina verktyg.' }),
+    ).toBeVisible();
+    await expect(section.getByRole('button', { name: 'Lägg till HR-assistenten i Mina verktyg' })).toHaveAttribute(
       'aria-pressed',
       'false',
     );
-    await expect(entrance.getByRole('button', { name: 'Ta bort HR-assistenten från Mina verktyg' })).toHaveAttribute(
+    // The entrance's page says the same stars.
+    await open(page, '/entrances/chef');
+    const entrance = page.getByRole('main');
+    await expect(entrance.getByRole('button', { name: 'Ta bort Telefonbok från Mina verktyg' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
-    await expect(entrance.getByRole('button', { name: 'Lägg till Ny som chef i Mina verktyg' })).toHaveAttribute(
+    await expect(entrance.getByRole('button', { name: 'Lägg till HR-assistenten i Mina verktyg' })).toHaveAttribute(
       'aria-pressed',
       'false',
     );
   });
 
-  test('a star of an entrance the person may no longer read is taken away all the same; the last card gives the focus to the heading and the line comes', async ({
+  test('a card whose star was taken away is gone the next time Start is drawn: after another page, and after a reload', async ({
+    page,
+    api,
+  }) => {
+    starred(api);
+    await open(page, '/');
+    const section = mine(page);
+    await section.getByRole('button', { name: 'Ta bort Telefonbok från Mina verktyg' }).click();
+    await expect(section.getByRole('button', { name: 'Lägg till Telefonbok i Mina verktyg' })).toBeVisible();
+    // Another page, then back to Start within the app.
+    await pagesNav(page)
+      .getByRole('link', { name: /^Att göra/ })
+      .click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Att göra' })).toBeVisible();
+    await page.goBack();
+    await expect(section.getByRole('button', { name: `Ta bort ${ORDER.title} från Mina verktyg` })).toBeVisible();
+    await expect(section.getByRole('link', { name: 'Telefonbok', exact: true })).toHaveCount(0);
+    // Another taken away, then a reload.
+    await section.getByRole('button', { name: `Ta bort ${ORDER.title} från Mina verktyg` }).click();
+    await expect(section.getByRole('button', { name: `Lägg till ${ORDER.title} i Mina verktyg` })).toBeVisible();
+    await page.reload();
+    await expect(section.getByRole('button', { name: 'Ta bort HR-assistenten från Mina verktyg' })).toBeVisible();
+    await expect(section.getByRole('button', { name: ORDER.title, exact: true })).toHaveCount(0);
+  });
+
+  test('a star of an entrance the person may no longer read is taken away all the same; every card taken away stays, and the line comes on the next visit', async ({
     page,
     api,
   }) => {
@@ -1278,34 +1319,38 @@ test.describe('Mina verktyg on Start (boards 11 and 12)', () => {
     // The entrance is no longer theirs to read once Start was drawn: taking the star away succeeds, as the server does.
     delete entrances.readings.chef;
     await section.getByRole('button', { name: 'Ta bort Telefonbok från Mina verktyg' }).click();
-    await expect(heading(section, 2, 'Mina verktyg')).toBeFocused();
-    await expect(section.getByText('Stjärnmärk ett verktyg i en ingång, så står det här.')).toBeVisible();
+    await expect(section.getByRole('button', { name: 'Lägg till Telefonbok i Mina verktyg' })).toBeFocused();
+    await expect(section.getByText('Stjärnmärk ett verktyg i en ingång, så står det här.')).toHaveCount(0);
     await expect(section.getByRole('alert')).toHaveCount(0);
     await expect.poll(() => entrances.stars).toEqual([]);
+    await open(page, '/');
+    await expect(section.getByText('Stjärnmärk ett verktyg i en ingång, så står det här.')).toBeVisible();
   });
 
-  test('starred figures with nothing to show are drawn with their stars, in the words of a figure that did not answer, so they can be taken away', async ({
+  test('starred figures with nothing to show are drawn with their stars, in the words of a figure that did not answer; taken away they stay, tile and all', async ({
     page,
     api,
   }) => {
     const entrances = (api.entrances = new EntranceMock());
     entrances.figures.tillbud = null;
-    entrances.star('chef', 'figure:hr/staffing', 'figure:incidents/incidents');
+    entrances.star('chef', 'figure:hr/staffing', 'figure:incidents/incidents', 'figure:qlik/sick-leave');
     await open(page, '/');
     const section = mine(page);
     await expect(section.getByRole('group', { name: 'Bemanning: Bemanningssystemet svarar inte' })).toBeVisible();
     await expect(section.getByRole('group', { name: 'Avvikelser: Avvikelsesystemet svarar inte' })).toBeVisible();
     await expect(section.getByText('Värdet kan inte visas just nu.')).toHaveCount(2);
-    await expect(starsIn(section)).toHaveCount(2);
+    await expect(starsIn(section)).toHaveCount(3);
     await expectNoAxeViolations(page);
-    await section.getByRole('button', { name: 'Ta bort Bemanning från Mina verktyg' }).click();
-    await expect(section.getByRole('button', { name: 'Ta bort Avvikelser från Mina verktyg' })).toBeFocused();
-    await page.keyboard.press('Enter');
-    await expect(heading(section, 2, 'Mina verktyg')).toBeFocused();
-    await expect(section.getByText('Stjärnmärk ett verktyg i en ingång, så står det här.')).toBeVisible();
+    for (const name of ['Bemanning', 'Avvikelser', 'Sjukfrånvaro'])
+      await section.getByRole('button', { name: `Ta bort ${name} från Mina verktyg` }).click();
+    // Every one stays, its star unpressed, the figure with its value too; no line while the person stays.
+    await expect(section.getByRole('button', { name: /^Lägg till .* i Mina verktyg$/ })).toHaveCount(3);
+    await expect(section.getByRole('link', { name: 'Sjukfrånvaro 6,2 %, Bevaka' })).toBeVisible();
+    await expect(section.getByText('Stjärnmärk ett verktyg i en ingång, så står det här.')).toHaveCount(0);
+    await expectNoAxeViolations(page);
   });
 
-  test('one thing starred in two entrances stands twice, each named with the entrance it is from, its star too', async ({
+  test('one thing starred in two entrances stands twice, each named with the entrance it is from, its star too, the names kept while one is unstarred', async ({
     page,
     api,
   }) => {
@@ -1331,8 +1376,9 @@ test.describe('Mina verktyg on Start (boards 11 and 12)', () => {
     await expect
       .poll(() => entrances.starWrites)
       .toEqual([{ entrance: 'rektor', ref: 'view:phonebook.directory', starred: false }]);
-    // Alone again, its name is its own.
-    await expect(section.getByRole('link', { name: 'Telefonbok', exact: true })).toBeVisible();
+    // Still drawn, so no name changes under the person.
+    await expect(section.getByRole('button', { name: 'Lägg till Telefonbok (Rektor) i Mina verktyg' })).toBeVisible();
+    await expect(section.getByRole('link', { name: 'Telefonbok (Chef)', exact: true })).toBeVisible();
   });
 
   test('nothing starred: the one line, and Start otherwise as before', async ({ page, api: _ }) => {
@@ -1413,19 +1459,22 @@ test.describe('Mina verktyg drawn at once, its assistants and tools asked after 
       'Ta bort Sjukfrånvaro från Mina verktyg',
     ]);
     await expectNoAxeViolations(page);
-    // A star pressed while the sources are asked is not held up by them.
+    // A star pressed while the sources are asked is not held up by them; its card stays, unstarred.
     await section.getByRole('button', { name: 'Ta bort Telefonbok från Mina verktyg' }).click();
     await expect.poll(() => entrances.starWrites.length).toBe(1);
-    await expect(telefonbok).toHaveCount(0);
-    const before = await box(sick);
+    await expect(section.getByRole('button', { name: 'Lägg till Telefonbok i Mina verktyg' })).toBeVisible();
+    const [first, before] = [await box(telefonbok), await box(sick)];
     release();
     const hr = section.getByRole('button', { name: 'HR-assistenten', exact: true });
     await expect(hr).toBeVisible();
-    // In its place, between the two, and the figure has not moved.
+    // In its place, between the two, and neither of them has moved.
     expect(await box(sick)).toEqual(before);
+    expect(await box(telefonbok)).toEqual(first);
     expect((await box(hr)).x).toBeLessThan(before.x);
+    expect((await box(hr)).x).toBeGreaterThan(first.x);
     await expect(section).not.toHaveAttribute('aria-busy', 'true');
     expect(await named(section)).toEqual([
+      'Lägg till Telefonbok i Mina verktyg',
       'Ta bort HR-assistenten från Mina verktyg',
       'Ta bort Sjukfrånvaro från Mina verktyg',
     ]);

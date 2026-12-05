@@ -63,7 +63,7 @@ test.describe('Verktyg in the menu', () => {
     await button.focus();
     await page.keyboard.press('Enter');
     const menu = page.getByRole('menu');
-    await expect(menu.getByRole('menuitem')).toHaveText(['Mitt team', 'Telefonbok', 'Alla verktyg']);
+    await expect(menu.getByRole('menuitem')).toHaveText(['Mitt team', 'Telefonbok', 'Alla ingångar', 'Alla verktyg']);
     await expect(menu.getByRole('menuitem', { name: 'Mitt team' })).toHaveAttribute('href', '/tools/phonebook.team');
     await expect(menu.getByRole('menuitem', { name: 'Telefonbok' })).toHaveAttribute(
       'href',
@@ -76,10 +76,16 @@ test.describe('Verktyg in the menu', () => {
     await expect(button).toBeFocused();
   });
 
-  test('the row holds the built-in pages and shows Verktyg only when there are tools', async ({ page, api: _ }) => {
+  test('the row holds the built-in pages, and Verktyg, with Alla ingångar alone where there is no tool or entrance', async ({
+    page,
+    api: _,
+  }) => {
     await open(page, '/');
     const nav = pagesNav(page);
-    await expect(nav.getByRole('button', { name: 'Verktyg', exact: true })).toHaveCount(0);
+    // Everyone has the overview of the entrances (2026-12-05), so Verktyg is always there.
+    const menu = await openTools(page);
+    await expect(menu.getByRole('menuitem')).toHaveText(['Alla ingångar']);
+    await page.keyboard.press('Escape');
     await expect(nav.getByRole('link')).toHaveText([
       /^Start$/,
       /^Att göra/,
@@ -149,7 +155,7 @@ test.describe('Verktyg in the menu', () => {
     );
     // The menu keeps the tools that were not moved.
     const menu = await openTools(page);
-    await expect(menu.getByRole('menuitem')).toHaveText(['Mitt team', 'Alla verktyg']);
+    await expect(menu.getByRole('menuitem')).toHaveText(['Mitt team', 'Alla ingångar', 'Alla verktyg']);
     await page.keyboard.press('Escape');
     await link.focus();
     await page.keyboard.press('Enter');
@@ -219,10 +225,13 @@ test.describe('Verktyg in the menu', () => {
       'Telefonbok',
       'Chef',
       'Kommunikation',
+      'Alla ingångar',
       'Alla verktyg',
     ]);
+    // The person's own, then every published entrance (2026-12-05), as Alla verktyg stands after the tools.
     const group = menu.getByRole('group', { name: 'Ingångar' });
-    await expect(group.getByRole('menuitem')).toHaveText(['Chef', 'Kommunikation']);
+    await expect(group.getByRole('menuitem')).toHaveText(['Chef', 'Kommunikation', 'Alla ingångar']);
+    await expect(group.getByRole('menuitem', { name: 'Alla ingångar' })).toHaveAttribute('href', '/entrances');
     await expect(group.getByRole('menuitem', { name: 'Chef' })).toHaveAttribute('href', MANAGERS_PATH);
     await expect(menu.getByRole('separator')).toHaveCount(2);
     await expectNoAxeViolations(page);
@@ -240,17 +249,17 @@ test.describe('Verktyg in the menu', () => {
     await expectNoAxeViolations(page);
   });
 
-  test('a person with no entrance has the menu as it was: no group, no heading and no divider of their own', async ({
+  test('a person who reads no entrance has the group Ingångar with Alla ingångar alone, since everyone has the overview', async ({
     page,
     api,
   }) => {
     api.menu = menuRows;
     await open(page, '/');
     const menu = await openTools(page);
-    await expect(menu.getByRole('menuitem')).toHaveText(['Mitt team', 'Telefonbok', 'Alla verktyg']);
-    await expect(menu.getByRole('group')).toHaveCount(0);
-    await expect(menu.getByText('Ingångar')).toHaveCount(0);
-    await expect(menu.getByRole('separator')).toHaveCount(1);
+    await expect(menu.getByRole('menuitem')).toHaveText(['Mitt team', 'Telefonbok', 'Alla ingångar', 'Alla verktyg']);
+    await expect(menu.getByRole('group', { name: 'Ingångar' }).getByRole('menuitem')).toHaveText(['Alla ingångar']);
+    await expect(menu.getByRole('separator')).toHaveCount(2);
+    await expectNoAxeViolations(page);
   });
 
   test('a person with entrances and no tool has Verktyg with the entrances alone, and no Alla verktyg', async ({
@@ -260,8 +269,11 @@ test.describe('Verktyg in the menu', () => {
     api.entrances = new EntranceMock();
     await open(page, '/');
     const menu = await openTools(page);
-    await expect(menu.getByRole('group', { name: 'Ingångar' }).getByRole('menuitem')).toHaveText(['Chef']);
-    await expect(menu.getByRole('menuitem')).toHaveText(['Chef']);
+    await expect(menu.getByRole('group', { name: 'Ingångar' }).getByRole('menuitem')).toHaveText([
+      'Chef',
+      'Alla ingångar',
+    ]);
+    await expect(menu.getByRole('menuitem')).toHaveText(['Chef', 'Alla ingångar']);
     await expect(menu.getByRole('separator')).toHaveCount(0);
     await expectNoAxeViolations(page);
   });
@@ -276,7 +288,14 @@ test.describe('Verktyg in the menu', () => {
     await open(page, '/');
     const nav = pagesNav(page);
     const menu = await openTools(page);
-    await expect(menu.getByRole('menuitem')).toHaveText(['Avtal', 'Blanketter', 'Diarium', 'Fordon', 'Alla verktyg']);
+    await expect(menu.getByRole('menuitem')).toHaveText([
+      'Avtal',
+      'Blanketter',
+      'Diarium',
+      'Fordon',
+      'Alla ingångar',
+      'Alla verktyg',
+    ]);
     const all = menu.getByRole('menuitem', { name: 'Alla verktyg' });
     await expect(all).toHaveAttribute('href', '/tools');
     await all.focus();
@@ -518,6 +537,7 @@ test.describe('Verktyg on a phone', () => {
       'Organisation',
       'Samtal',
       'Telefonbok',
+      'Alla ingångar',
       'Alla verktyg',
     ]);
     await expectNoAxeViolations(page);
@@ -550,6 +570,7 @@ test.describe('Verktyg on a phone', () => {
       'Samtal',
       'Telefonbok',
       'Chef',
+      'Alla ingångar',
       'Alla verktyg',
     ]);
     await expect(drawer.getByRole('link', { name: 'Chef', exact: true })).toHaveAttribute('href', MANAGERS_PATH);

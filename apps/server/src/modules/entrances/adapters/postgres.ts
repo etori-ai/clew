@@ -98,13 +98,15 @@ export function postgresEntranceStore(): EntranceStore {
         .select({ id: table.id, slug: table.slug, editors: table.editors })
         .from(table)
         .orderBy(asc(table.slug)),
-    // The three fields of the published document a reader's list needs, read in the database, not the document whole.
+    // The three fields of the published document a reader's list and the overview need, and who keeps it, read in the
+    // database, not the document whole.
     listing: async () =>
       (
         await database()
           .select({
             id: table.id,
             slug: table.slug,
+            editors: table.editors,
             name: sql<string | null>`${table.published}->>'name'`,
             line: sql<string | null>`${table.published}->>'line'`,
             audience: sql<ConnectorAudience | null>`${table.published}->'audience'`,
@@ -115,6 +117,7 @@ export function postgresEntranceStore(): EntranceStore {
       ).map(row => ({
         id: row.id,
         slug: row.slug,
+        editors: row.editors,
         published:
           row.name !== null && row.audience !== null && row.revision !== null
             ? {

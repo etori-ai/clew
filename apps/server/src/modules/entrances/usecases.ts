@@ -24,6 +24,9 @@ import {
   type EntranceItemCheck,
   type EntranceItemKind,
   type EntranceListing,
+  type EntranceOverview,
+  type EntranceOverviewAccess,
+  type EntranceOverviewRow,
   type EntranceNames,
   type EntranceOffer,
   type EntranceOffers,
@@ -181,6 +184,9 @@ export const FAVOURITES_FULL = `Du kan ha högst ${FAVOURITES_MAX} saker i Mina 
 export const unpublishable = (problem: string | undefined) =>
   `${problem ? problem + ' ' : ''}Utkastet kan inte publiceras som det är sparat. Spara det igen och publicera sedan.`;
 const subjectOf = (record: Pick<EntranceRecord, 'id'>) => 'entrance:' + record.id;
+/** The order every list of entrances has: by name in Swedish order, then by address name. */
+const inListOrder = (a: { name: string; slug: string }, b: { name: string; slug: string }) =>
+  a.name.localeCompare(b.name, 'sv') || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0);
 const actorOf = (persona: AuthenticatedContext) => persona.principal.id;
 const isSlug = (slug: string) => checkContract(EntranceSlugSchema, slug);
 const has = (document: EntranceDocument, kind: EntranceItemKind) =>
@@ -220,6 +226,15 @@ export function entranceUsecases(deps: EntranceDeps) {
    */
   const listedFor = (persona: AuthenticatedContext, entrance: { audience: ConnectorAudience }) =>
     catalogue.inAudience(entrance.audience, persona);
+  /**
+   * What the person has of a published entrance, as the overview says it (the product owner, 2026-12-05): `reads` in its
+   * audience (`listedFor`), `keeps` outside it and keeping it (`keepsIt`), `none` otherwise. Made of the two rules above,
+   * so it opens exactly what `mayRead` lets the person read: everything but `none`.
+   */
+  const accessOf = (
+    persona: AuthenticatedContext,
+    entrance: { audience: ConnectorAudience; editors: ConnectorAudience },
+  ): EntranceOverviewAccess => (listedFor(persona, entrance) ? 'reads' : keepsIt(persona, entrance) ? 'keeps' : 'none');
   const publishes = (persona: AuthenticatedContext, record: EntranceRecord) =>
     holds(persona) || (!record.publishKept && catalogue.inAudience(record.editors, persona));
   const parse = (markdown: string) => deps.checks.parse(markdown);
@@ -267,6 +282,14 @@ export function entranceUsecases(deps: EntranceDeps) {
     )
       return undefined;
     return { record: { id: found.id, slug: found.slug, editors: found.editors }, published: found.document };
+  }
+  /**
+   * Whether a published entrance in the store's listing fits the contract at its revision, so a list may name it: what
+   * is remembered, or its document read whole once for that revision.
+   */
+  async function listedFits(id: string, slug: string, revision: number): Promise<boolean> {
+    const known = checked.get(keyOf(id, PUBLISHED, revision));
+    return known ?? (await store.published(slug).then(found => !!found && publishedFits(found)));
   }
   /** Every star the person holds, at most `FAVOURITES_KEPT_MAX`, in the order starred. */
   const starsOf = (persona: AuthenticatedContext) => store.stars(persona.id, FAVOURITES_KEPT_MAX);
@@ -621,17 +644,40 @@ export function entranceUsecases(deps: EntranceDeps) {
     async entrances(persona: AuthenticatedContext): Promise<EntranceListing> {
       // Each published document's name, line and audience, read without the documents themselves. One is listed for its
       // audience alone (`listedFor`, not its keepers), and only while its page can be read, so a document that no longer
-      // fits its contract is left out here too: the check is remembered by revision, so a document is read whole for it
-      // at most once.
-      const listed = await store.listing();
+      // fits its contract is left out here too.
       const entrances: EntranceListing['entrances'] = [];
-      for (const { id, slug, published } of listed) {
-        if (!published || !listedFor(persona, published)) continue;
-        const known = checked.get(keyOf(id, PUBLISHED, published.revision));
-        const fit = known ?? (await store.published(slug).then(found => !!found && publishedFits(found)));
-        if (fit) entrances.push({ slug, name: published.name, ...(published.line ? { line: published.line } : {}) });
+      for (const { id, slug, published } of await store.listing())
+        if (published && listedFor(persona, published) && (await listedFits(id, slug, published.revision)))
+          entrances.push({ slug, name: published.name, ...(published.line ? { line: published.line } : {}) });
+      return { entrances: entrances.sort(inListOrder) };
+    },
+    /**
+     * The overview of every published entrance, for everyone signed in (`GET /api/entrances/overview`; the product owner,
+     * 2026-12-05): each with what the person has of it (`accessOf`), and its address only when they may open it, so one
+     * they may not read is named by its published name and line and nothing else. In the order of the reader's list.
+     * One read of every entrance's name, line, audience and who keeps it, never a document whole after its revision is
+     * first met; an entrance with nothing published is in no one's overview, and neither is one whose published document
+     * no longer fits the contract, which no page draws. A read: nothing is written.
+     */
+    async overview(persona: AuthenticatedContext): Promise<EntranceOverview> {
+      const rows: Array<EntranceOverviewRow & { order: string }> = [];
+      for (const { id, slug, editors, published } of await store.listing()) {
+        if (!published || !(await listedFits(id, slug, published.revision))) continue;
+        const access = accessOf(persona, { audience: published.audience, editors });
+        rows.push({
+          name: published.name,
+          ...(published.line ? { line: published.line } : {}),
+          access,
+          ...(access === 'none' ? {} : { slug }),
+          order: slug,
+        });
       }
-      return { entrances: entrances.sort((a, b) => a.name.localeCompare(b.name, 'sv') || (a.slug < b.slug ? -1 : 1)) };
+      return {
+        entrances: rows
+          .sort((a, b) => inListOrder({ name: a.name, slug: a.order }, { name: b.name, slug: b.order }))
+          .map(({ order: _order, ...row }) => row),
+        makes: holds(persona),
+      };
     },
     /** A reader's page: the published entrance resolved for them, or undefined, as for a name nobody made. */
     read,

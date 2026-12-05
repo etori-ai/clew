@@ -6,7 +6,9 @@ import {
   starKey,
   starRefusal,
   starSender,
+  NO_VISIT,
   startEntries,
+  visitWith,
   withFavourite,
   withoutFavourite,
   withStar,
@@ -163,5 +165,49 @@ describe('Start drawn once from the first answer, its pending tools from the sou
   test('a read that failed takes the pending tiles away and keeps every card', () => {
     expect(shape(startEntries(items, 'failed'))).toEqual(['card:a', 'card:c']);
     expect(shape(startEntries([card('chef', 'a')], null))).toEqual(['card:a']);
+  });
+});
+
+describe('a card whose star is taken away stays until the person leaves Start (the product owner, 2026-12-05)', () => {
+  const tile = (ref: string) => ({
+    loading: {
+      pending: true as const,
+      entrance: 'chef',
+      entranceName: 'Chef',
+      position: 9,
+      ref,
+      kind: 'assistant' as const,
+    },
+  });
+  const drawn = (visit: ReturnType<typeof visitWith>) =>
+    visit.order.map(key => {
+      const entry = visit.drawn.get(key)!;
+      return 'card' in entry ? `card:${entry.card.ref}` : `loading:${entry.loading.ref}`;
+    });
+  test('a card the stars no longer list keeps its place; a new one comes last; the next visit starts afresh', () => {
+    let visit = visitWith(NO_VISIT, [
+      { card: card('chef', 'a') },
+      { card: card('chef', 'b') },
+      { card: card('chef', 'c') },
+    ]);
+    // `b`'s star taken away: the read no longer lists it, and it stays where it was.
+    visit = visitWith(visit, [{ card: card('chef', 'a') }, { card: card('chef', 'c') }]);
+    expect(drawn(visit)).toEqual(['card:a', 'card:b', 'card:c']);
+    // Starred again, it is last in the read, and still in its place here; a thing starred elsewhere comes last.
+    visit = visitWith(visit, [
+      { card: card('chef', 'a') },
+      { card: card('chef', 'c') },
+      { card: card('chef', 'b') },
+      { card: card('hr', 'd') },
+    ]);
+    expect(drawn(visit)).toEqual(['card:a', 'card:b', 'card:c', 'card:d']);
+    expect(drawn(visitWith(NO_VISIT, [{ card: card('chef', 'a') }]))).toEqual(['card:a']);
+  });
+  test('a loading tile becomes its card in place, or leaves when the sources had none for it; a card never goes back to loading', () => {
+    let visit = visitWith(NO_VISIT, [{ card: card('chef', 'a') }, tile('hr'), tile('guide')]);
+    visit = visitWith(visit, [{ card: card('chef', 'a') }, { card: card('chef', 'hr') }]);
+    expect(drawn(visit)).toEqual(['card:a', 'card:hr']);
+    visit = visitWith(visit, [{ card: card('chef', 'a') }, tile('hr')]);
+    expect(drawn(visit)).toEqual(['card:a', 'card:hr']);
   });
 });

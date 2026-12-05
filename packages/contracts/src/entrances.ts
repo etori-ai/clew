@@ -817,6 +817,44 @@ export const EntranceListingSchema = object({
 });
 export type EntranceListing = Static<typeof EntranceListingSchema>;
 /**
+ * What one person has of a published entrance in the overview: `reads`, they are in its audience; `keeps`, they keep it
+ * (among its editors, or `admin.entrances`) and are outside its audience, so they read it as its keeper; `none`,
+ * neither, so it is named and cannot be opened.
+ */
+export const EntranceOverviewAccessSchema = Type.Union([
+  Type.Literal('reads'),
+  Type.Literal('keeps'),
+  Type.Literal('none'),
+]);
+export type EntranceOverviewAccess = Static<typeof EntranceOverviewAccessSchema>;
+/**
+ * One published entrance in the overview, for everyone signed in (the product owner, 2026-12-05). Its published name and
+ * line, what the person has of it, and its address name only when they may open it (`reads` or `keeps`). A row with
+ * `none` carries the name, the line and `access`, and nothing else: no address, audience, editors or counts.
+ */
+export const EntranceOverviewRowSchema = object({
+  name: Type.String({ description: "Swedish. The published entrance's name." }),
+  line: Type.Optional(Type.String({ description: "Swedish. The published entrance's line under its name." })),
+  access: EntranceOverviewAccessSchema,
+  slug: Type.Optional({
+    ...EntranceSlugSchema,
+    description:
+      'The address name, `/entrances/<slug>`: present when `access` is `reads` or `keeps`, absent when `none`.',
+  }),
+});
+export type EntranceOverviewRow = Static<typeof EntranceOverviewRowSchema>;
+/**
+ * `GET /api/entrances/overview`: every published entrance, for everyone signed in, those the person may not read named
+ * and not to be opened, in the order of the reader's list (`GET /api/entrances`: by name, Swedish order). An entrance
+ * with no published document is in no overview, its keepers' included (they find it under Administration › Ingångar).
+ * `makes`: the person holds `admin.entrances`, so the page may offer to make a new one.
+ */
+export const EntranceOverviewSchema = object({
+  entrances: Type.Array(EntranceOverviewRowSchema),
+  makes: Type.Boolean({ description: 'The person holds `admin.entrances` and may make a new entrance.' }),
+});
+export type EntranceOverview = Static<typeof EntranceOverviewSchema>;
+/**
  * `GET /api/entrances/<slug>/figures/<key>`: one placed figure's value for the reader, as Hem draws an area's (D54):
  * the connector's answer with `opens` resolved when the reader may open it, and the time Clew read it. A connector that
  * did not answer is the one warning figure (`unavailable`); null when it answered none.
@@ -1200,9 +1238,10 @@ export type EntranceOffers = Static<typeof EntranceOffersSchema>;
 // --- What an editor sends -----------------------------------------------------------------------------------------
 
 /**
- * Addresses no entrance may have, since Clew's own pages stand there: `/admin/entrances/new` is where one is made.
+ * Addresses no entrance may have, since Clew's own pages and routes stand there: `/admin/entrances/new` is where one is
+ * made, and `/api/entrances/overview` is the overview of them all.
  */
-export const ENTRANCE_SLUGS_RESERVED: readonly string[] = ['new'];
+export const ENTRANCE_SLUGS_RESERVED: readonly string[] = ['new', 'overview'];
 /**
  * `POST /api/admin/entrances`: a new entrance, as a draft. Without a document it is made with one view, named as the
  * entrance and opened first for everyone, so it never stands without one; with one it is that document taken in, as

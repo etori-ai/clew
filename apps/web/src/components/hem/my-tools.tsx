@@ -1,4 +1,4 @@
-import { Fragment, useContext, useEffect, useRef } from 'react';
+import { Fragment, useContext, useRef } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import type { EntranceReadAssistant, FavouriteCard } from '@clew/contracts/entrances';
 import {
@@ -12,7 +12,6 @@ import {
   Text,
   VisuallyHidden,
   VStack,
-  useAnnounce,
 } from '@clew/ui';
 import { ApiError } from '../../api';
 import {
@@ -22,10 +21,16 @@ import {
   favouritesQuery,
   standaloneActionsQuery,
 } from '../../queries';
-import { figureOpensHref, figureState, holdsFigures, type FigureState } from '../../entrance-address';
+import {
+  ENTRANCES_OVERVIEW_PATH,
+  figureOpensHref,
+  figureState,
+  holdsFigures,
+  type FigureState,
+} from '../../entrance-address';
 import { ASSISTANT_PARAM } from '../../conversation-about';
 import { useStandaloneAction } from '../../standalone-actions';
-import { UNSTARRED, startEntries, starKey, useStars } from '../../favourites';
+import { NO_VISIT, startEntries, starKey, useStars, visitWith, type StartVisit } from '../../favourites';
 import { SiteName } from '../shell/shell';
 import { TOOLS_HREF } from '../shell/nav';
 import { FigureCard, ItemCard, type CardStar } from '../entrances/item-card';
@@ -33,7 +38,7 @@ import { useAskAbout } from '../conversation/thing-panel';
 
 /** Start's address, the way back from whatever a card here opens (D116). */
 const HEM = '/';
-/** The heading's id: where the focus goes when the last card leaves with its star. */
+/** The heading's id, which names the section. */
 const HEADING_ID = 'my-tools';
 /** How many cards' shape the section keeps while the stars are read. */
 const SHAPES = 4;
@@ -60,21 +65,6 @@ const failureOf = (q: { isError: boolean; error: unknown }): 'missing' | 'failed
   !q.isError ? null : q.error instanceof ApiError && q.error.status === 404 ? 'missing' : 'failed';
 
 /**
- * Where the focus goes once a card has left with its star (the review of 2026-12-04): the star of the card that took its
- * place, else of the card before it, and the heading, as a part of the page takes it (`go-to-part.ts`), when none is
- * left.
- */
-function focusAfterRemoval(at: number) {
-  const heading = document.getElementById(HEADING_ID);
-  const stars = [...(heading?.closest('section')?.querySelectorAll<HTMLElement>('button[aria-pressed]') ?? [])];
-  const next = stars[at] ?? stars[at - 1];
-  if (next) return next.focus();
-  if (!heading) return;
-  if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
-  heading.focus();
-}
-
-/**
  * "Mina verktyg" on Start (the canvas's Favoriter, boards 11 and 12): first in Start's column, the things the person has
  * starred in the entrances, in the order starred, each drawn with the card its entrance draws it with and its star
  * pressed; a figure reads its value through its entrance as the entrance's page does, one request each. Every card leads
@@ -89,10 +79,13 @@ function focusAfterRemoval(at: number) {
  * be read, with "Försök igen"; the cards drawn stay. While the first answer is read the section keeps the tiles' loading
  * shape; a first read that fails says so here, with "Försök igen", and nothing else on Start is touched.
  *
- * A star pressed here takes the card away at once; the focus goes to the next card's star (the one before when it was
- * the last, the heading when none is left) and then it is said, so the words are not cut off by the move; a refusal puts
- * the card back where it stood and says why in it. One thing starred in two entrances stands twice, each named with the
- * entrance it is from ("Telefonbok (Chef)"), its star too. A starred figure with nothing to show is drawn with its star.
+ * A star taken away here is told to the server at once, and the card stays where it is with its star unpressed for as
+ * long as the person stays on Start (the product owner, 2026-12-05: "Ja det får stå kvar tills man lämnar"), so a press
+ * by mistake is undone by pressing again; nothing moves and the focus stays on the star. What this visit has drawn is
+ * the page's own (`visitWith`), never the query cache's, so no read of the stars meanwhile takes a card away; the next
+ * visit, after another page or a reload, draws the stars as they are. One thing starred in two entrances stands twice,
+ * each named with the entrance it is from ("Telefonbok (Chef)"), its star too, counted over what is drawn. A starred
+ * figure with nothing to show is drawn with its star.
  */
 export function MyTools() {
   const favourites = useQuery(favouritesQuery);
@@ -106,19 +99,14 @@ export function MyTools() {
       : sources.isError
         ? ('failed' as const)
         : ('reading' as const);
-  const entries = items ? startEntries(items, sourcesState) : null;
+  // What this visit has drawn, in its places: a card whose star is taken away stays until the person leaves Start.
+  const visit = useRef<StartVisit>(NO_VISIT);
+  if (items) visit.current = visitWith(visit.current, startEntries(items, sourcesState));
+  const entries = items ? visit.current.order.map(key => visit.current.drawn.get(key)!) : null;
   const cards = (entries ?? []).flatMap(entry => ('card' in entry ? [entry.card] : []));
+  // Starred now, as the stars' read says (a star changed here is in it at once): every other card drawn is unstarred.
+  const starredNow = new Set((items ?? []).map(item => keyOf(item)));
   const stars = useStars();
-  const announce = useAnnounce();
-  // A card that left with its star: where it stood among the cards, until the list without it is drawn.
-  const leaving = useRef<{ key: string; at: number } | null>(null);
-  useEffect(() => {
-    const left = leaving.current;
-    if (!left || items?.some(item => keyOf(item) === left.key)) return;
-    leaving.current = null;
-    focusAfterRemoval(left.at);
-    announce(UNSTARRED);
-  }, [items]);
   const actions = useStandaloneAction();
   const askAbout = useAskAbout();
   const catalogue = useQuery(areasQuery).data;
@@ -134,19 +122,9 @@ export function MyTools() {
   );
   const site = { origin: window.location.origin, site: useContext(SiteName) };
   const starOf = (card: FavouriteCard): CardStar => ({
-    starred: true,
-    onChange: on => {
-      if (on) return;
-      // The card goes with its star; once the list without it is drawn the focus moves and the change is said.
-      leaving.current = {
-        key: keyOf(card),
-        at: Math.max(
-          0,
-          cards.findIndex(c => keyOf(c) === keyOf(card)),
-        ),
-      };
-      void stars.set({ entrance: card.entrance, ref: card.ref }, false, { quiet: true });
-    },
+    starred: starredNow.has(keyOf(card)),
+    // Told to the server at once, both ways; the card stays where it is, and pressed again it is starred again.
+    onChange: on => void stars.set({ entrance: card.entrance, ref: card.ref, card }, on),
     refusal: stars.refusals[starKey(card.entrance, card.ref)],
   });
   // Another system's assistant (D128): a new conversation with it beside the transcript, closing back to Start.
@@ -167,7 +145,11 @@ export function MyTools() {
       <FigureCard
         item={item}
         qualifier={qualifier ?? undefined}
-        state={states.get(keyOf(item)) ?? { kind: 'loading' }}
+        // Drawn whatever it answers, starred or not: a figure with nothing to show is one that did not answer.
+        state={(() => {
+          const state = states.get(keyOf(item)) ?? { kind: 'loading' };
+          return state.kind === 'gone' ? { kind: 'silent' } : state;
+        })()}
         href={(() => {
           const state = states.get(keyOf(item));
           return state?.kind === 'shown' ? figureOpensHref(state.figure, catalogue, HEM) : null;
@@ -222,8 +204,9 @@ export function MyTools() {
         </CardGrid>
       ) : entries!.length === 0 ? (
         sourcesState === 'failed' ? null : (
+          // One line, with the way to every entrance (2026-12-05): where a star is set.
           <Text as="p" color="secondary">
-            {NOTHING_STARRED}
+            {NOTHING_STARRED} Alla finns under <Link href={ENTRANCES_OVERVIEW_PATH}>Ingångar</Link>.
           </Text>
         )
       ) : (

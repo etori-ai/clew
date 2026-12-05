@@ -3,6 +3,7 @@ import type { AuthenticatedContext } from '@clew/contracts';
 import { checkContract } from '@clew/contracts';
 import {
   EntranceAdminViewSchema,
+  EntranceOverviewSchema,
   EntranceReadingSchema,
   FAVOURITES_KEPT_MAX,
   FAVOURITES_MAX,
@@ -1119,5 +1120,96 @@ describe('whoever keeps an entrance reads its published page, whatever its audie
     expect(await s.usecases.read(karin, 'chef')).toBeUndefined();
     expect(await s.usecases.favourites(karin)).toEqual({ items: [] });
     expect(await s.memory.stars('karin', FAVOURITES_KEPT_MAX)).toHaveLength(FAVOURITES_MAX);
+  });
+});
+
+describe('the overview of every published entrance (2026-12-05)', () => {
+  /**
+   * The managers' entrance read by the school and kept by communications, one read by everyone without a line, and a
+   * draft that nothing is published of.
+   */
+  async function three(s: Stack) {
+    await published(s, chef({ audience: { mode: 'selected', units: ['unit-skola'] } }));
+    const { line: _line, ...everyone } = chef({ name: 'Alla', audience: { mode: 'all' } });
+    await published(s, everyone, 'alla');
+    await s.usecases.create(s.people.mikael, {
+      slug: 'utkast',
+      name: 'Utkast',
+      editors: { mode: 'selected', units: ['unit-kommunikation'] },
+    });
+  }
+  const alla = { name: 'Alla', access: 'reads' as const, slug: 'alla' };
+
+  test('a reader reads what they are in the audience of, in the order of their list, and may make nothing', async () => {
+    const s = stack();
+    await three(s);
+    const audited = s.memory.audit.length;
+    const overview = await s.usecases.overview(s.people.hillevi);
+    expect(checkContract(EntranceOverviewSchema, overview)).toBe(true);
+    expect(overview).toEqual({
+      entrances: [alla, { name: 'Chef', line: 'Läget på din enhet.', access: 'reads', slug: 'chef' }],
+      makes: false,
+    });
+    // The same order as the list the menu draws.
+    expect((await s.usecases.entrances(s.people.hillevi)).entrances.map(e => e.slug)).toEqual(['alla', 'chef']);
+    // A read: no audit row.
+    expect(since(s, audited)).toEqual([]);
+  });
+
+  test("a keeper outside the audience has it as kept, with its address; a draft is in nobody's overview", async () => {
+    const s = stack();
+    await three(s);
+    expect(await s.usecases.overview(s.people.karin)).toEqual({
+      entrances: [alla, { name: 'Chef', line: 'Läget på din enhet.', access: 'keeps', slug: 'chef' }],
+      makes: false,
+    });
+    // Not listed in her menu, all the same.
+    expect((await s.usecases.entrances(s.people.karin)).entrances.map(e => e.slug)).toEqual(['alla']);
+  });
+
+  test('a person outside everything sees the name and the line of what they may not open, and nothing else of it', async () => {
+    const s = stack();
+    await three(s);
+    const overview = await s.usecases.overview(s.people.hassan);
+    expect(overview).toEqual({
+      entrances: [alla, { name: 'Chef', line: 'Läget på din enhet.', access: 'none' }],
+      makes: false,
+    });
+    expect(Object.keys(overview.entrances[1]!).sort()).toEqual(['access', 'line', 'name']);
+    // Its address still answers as one nobody made.
+    expect(await s.usecases.read(s.people.hassan, 'chef')).toBeUndefined();
+  });
+
+  test('an administrator keeps every entrance and may make one; what he is in the audience of he reads', async () => {
+    const s = stack();
+    await three(s);
+    expect(await s.usecases.overview(s.people.mikael)).toEqual({
+      entrances: [alla, { name: 'Chef', line: 'Läget på din enhet.', access: 'keeps', slug: 'chef' }],
+      makes: true,
+    });
+  });
+
+  test('a published document that no longer fits the contract is in no overview; with nothing published, the list is empty', async () => {
+    const s = stack();
+    expect(await s.usecases.overview(s.people.hillevi)).toEqual({ entrances: [], makes: false });
+    await three(s);
+    const stored = (await s.memory.read('chef'))!;
+    await s.memory.transaction(tx =>
+      tx.write({
+        ...stored,
+        published: { ...stored.published!, bad: true } as never,
+        draftRevision: stored.draftRevision + 1,
+        publishedRevision: stored.draftRevision + 1,
+      }),
+    );
+    expect((await s.usecases.overview(s.people.hillevi)).entrances).toEqual([alla]);
+  });
+
+  test("the overview's address is no entrance's: refused in Swedish when one is made", async () => {
+    const s = stack();
+    await expect(s.usecases.create(s.people.mikael, { slug: 'overview', name: 'Översikt' })).rejects.toThrow(
+      RESERVED_ADDRESS,
+    );
+    expect(s.memory.audit).toEqual([]);
   });
 });

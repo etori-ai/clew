@@ -44,7 +44,7 @@ const WAITING_FOR_FILE = 'Filen läses in. Skapa ingången när den är läst.';
 /** Board 7's words for who reads the entrance and who keeps it; the fields are the app's audience fields. */
 const READERS_WORDS = {
   all: 'Alla kan öppna ingången när den är publicerad.',
-  selected: 'Välj roller, enheter eller grupper. Andra ser inte att ingången finns.',
+  selected: 'Välj roller, enheter eller grupper. Andra ser ingångens namn under Ingångar men kan inte öppna den.',
 };
 const EDITORS_WORDS = {
   label: 'Redaktörer',

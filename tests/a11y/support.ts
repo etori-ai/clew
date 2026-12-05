@@ -2169,6 +2169,8 @@ export class MockApi {
       const answered = await this.entrances.handle(route, path, this);
       if (answered !== null) return answered;
     } else if (path === '/entrances' && !post) return json({ entrances: [] });
+    // Ingångar with nothing published.
+    else if (path === '/entrances/overview' && !post) return json({ entrances: [], makes: false });
     // Start reads the person's stars on every visit ("Mina verktyg"): with no entrance, none.
     else if (path === '/favourites' && request.method() === 'GET') return json({ items: [] });
     // Tools of connected systems (D166, `source-tools.ts`), when a spec gives the person some.

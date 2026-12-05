@@ -61,6 +61,8 @@ export const keys = {
   entrances: {
     all: ['entrances'] as const,
     list: ['entrances', 'list'] as const,
+    /** Every published entrance for the person, Ingångar's page (2026-12-05). */
+    overview: ['entrances', 'overview'] as const,
     one: (slug: string) => ['entrances', 'one', slug] as const,
     figure: (slug: string, key: string) => ['entrances', 'one', slug, 'figure', key] as const,
     assistants: (slug: string) => ['entrances', 'one', slug, 'assistants'] as const,

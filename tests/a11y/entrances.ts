@@ -4,6 +4,8 @@ import type {
   EntranceAssistants,
   EntranceFigureValue,
   EntranceListing,
+  EntranceOverview,
+  EntranceOverviewRow,
   EntranceReadAssistant,
   EntranceReading,
   EntranceReadTool,
@@ -105,6 +107,19 @@ export const GUIDE_ASSISTANT: EntranceReadAssistant = {
   connector: 'kunskap',
   source: 'Kunskapsbanken',
 };
+
+/** An entrance the person reads, as Ingångar lists it. */
+export const readsRow = (r: Pick<EntranceReading, 'slug' | 'name' | 'line'>): EntranceOverviewRow => ({
+  name: r.name,
+  ...(r.line ? { line: r.line } : {}),
+  access: 'reads',
+  slug: r.slug,
+});
+/** Published entrances the test person does not read: named in Ingångar, without an address. */
+export const NOT_READ_ROWS: EntranceOverviewRow[] = [
+  { name: 'Kommunikation', line: 'För alla som kommunicerar i tjänsten.', access: 'none' },
+  { name: 'Skolsköterskor', access: 'none' },
+];
 
 /** The managers' entrance as the server resolves it for the test person, a manager (boards 18 and 19). */
 export const managersEntrance = (): EntranceReading => ({
@@ -362,6 +377,22 @@ export class EntranceMock {
   started: Array<{ capability: string; values?: Record<string, string> }> = [];
   decided: Array<{ capability: string; values?: Record<string, string> }> = [];
   effects: Array<{ capability: string; values?: Record<string, string> }> = [];
+  /**
+   * Ingångar's answer (`/api/entrances/overview`): every published entrance with what the person has of it. Unset, the
+   * entrances they read (`readings`), each `reads`; a spec gives the others, `keeps` and `none`, itself.
+   */
+  overview: EntranceOverviewRow[] | null = null;
+  /** The person may make an entrance (`admin.entrances`). */
+  makes = false;
+  /** The overview's read answers 503, as the route does when the database does not answer. */
+  overviewFails = false;
+  /** The overview's read waits until the test lets it go (`holdOverview`). */
+  private overviewHeld?: Promise<void>;
+  holdOverview(): () => void {
+    let release = () => {};
+    this.overviewHeld = new Promise(resolve => (release = resolve));
+    return () => release();
+  }
   /** The next start or decision is refused with this sentence; it resets itself after that one. */
   refusal: string | null = null;
   /**
@@ -374,6 +405,8 @@ export class EntranceMock {
   starWrites: FavouriteInputType[] = [];
   /** The stars' read answers 503, as the route does when the database does not answer. */
   favouritesFail = false;
+  /** How often the stars were read (`GET /api/favourites`). */
+  favouritesReads = 0;
   /** The stars' read waits until the test lets it go (`holdFavourites`). */
   private favouritesHeld?: Promise<void>;
   holdFavourites(): () => void {
@@ -474,6 +507,15 @@ export class EntranceMock {
             ...(r.line ? { line: r.line } : {}),
           })),
         } satisfies EntranceListing);
+      // Ingångar (2026-12-05): every published entrance, the person's own as `reads`, the others as the spec gives them.
+      if (path === '/entrances/overview') {
+        await this.overviewHeld;
+        if (this.overviewFails) return json({ error: 'Något gick fel. Försök igen.' }, 503);
+        return json({
+          entrances: this.overview ?? Object.values(this.readings).map(readsRow),
+          makes: this.makes,
+        } satisfies EntranceOverview);
+      }
       const [, , slug = '', part, key] = path.split('/');
       const reading = this.readings[decodeURIComponent(slug)];
       if (!reading) return unknown();
@@ -514,6 +556,7 @@ export class EntranceMock {
     }
     if (path === '/favourites') {
       if (method === 'GET') {
+        this.favouritesReads++;
         await this.favouritesHeld;
         if (this.favouritesFail) return json({ error: 'Något gick fel. Försök igen.' }, 503);
         // At once, asking no source: a starred assistant or tool is pending where the server keeps no answer for it.

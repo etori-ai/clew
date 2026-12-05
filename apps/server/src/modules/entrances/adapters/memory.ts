@@ -69,6 +69,7 @@ export function memoryEntranceStore(): MemoryEntranceStore {
         .map(r => ({
           id: r.id,
           slug: r.slug,
+          editors: structuredClone(r.editors),
           published:
             r.published && r.publishedRevision !== null
               ? {

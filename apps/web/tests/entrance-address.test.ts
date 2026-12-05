@@ -14,6 +14,7 @@ import {
   entranceWorkspaceHref,
   favouriteOf,
   isStarred,
+  overviewOrder,
   drawnSections,
   entranceOrigin,
   keptFigureStates,
@@ -590,5 +591,18 @@ describe('a starred figure is drawn whatever it answers, so its star stays in re
     expect(drawnSections(view, [], gone).sections).toEqual([]);
     const kept = drawnSections(view, [], gone, item => item.ref === 'figure:qlik/b');
     expect(kept.sections.map(s => s.items.map(i => i.key))).toEqual([['b']]);
+  });
+});
+
+describe('Ingångar: every published entrance, for everyone (the product owner, 2026-12-05)', () => {
+  test('those the person may open first, then those they may not, each group in the order the server gave', () => {
+    const rows = [
+      { name: 'A', access: 'none' as const },
+      { name: 'B', access: 'reads' as const, slug: 'b' },
+      { name: 'C', access: 'none' as const },
+      { name: 'D', access: 'keeps' as const, slug: 'd' },
+    ];
+    expect(overviewOrder(rows).map(r => r.name)).toEqual(['B', 'D', 'A', 'C']);
+    expect(overviewOrder([])).toEqual([]);
   });
 });

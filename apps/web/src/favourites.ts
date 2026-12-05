@@ -68,6 +68,49 @@ export function startEntries(
     return found ? [{ card: found }] : [];
   });
 }
+/** One of Start's entries by its entrance and reference: what a visit keeps it by. */
+export const entryKey = (entry: StartEntry) => {
+  const thing = 'card' in entry ? entry.card : entry.loading;
+  return `${thing.entrance}:${thing.ref}`;
+};
+/**
+ * What Start has drawn during one visit, in the order first drawn (the product owner, 2026-12-05: a card whose star is
+ * taken away "får stå kvar tills man lämnar"). Kept by the page for as long as it is open, never in the query cache, so
+ * no read of the stars while the person stays (a change notice, the read after a star, the sources' answer) takes a card
+ * away or moves one; the next visit starts afresh.
+ */
+export interface StartVisit {
+  order: readonly string[];
+  drawn: ReadonlyMap<string, StartEntry>;
+}
+export const NO_VISIT: StartVisit = { order: [], drawn: new Map() };
+/**
+ * The visit with what the stars read now: a thing seen for the first time is drawn last; a card keeps its place, with
+ * what the newest read says of it; a card that the read no longer lists (its star taken away) stays where it is; and a
+ * loading tile becomes its card, or, when the sources did not answer for it or could not be read, leaves its place, the
+ * one move there is.
+ */
+export function visitWith(visit: StartVisit, entries: readonly StartEntry[]): StartVisit {
+  const live = new Map(entries.map(entry => [entryKey(entry), entry]));
+  const drawn = new Map(visit.drawn);
+  const order: string[] = [];
+  for (const key of visit.order) {
+    const was = drawn.get(key)!;
+    const now = live.get(key);
+    if (now && ('card' in now || 'loading' in was)) drawn.set(key, now);
+    if (!now && 'loading' in was) {
+      drawn.delete(key);
+      continue;
+    }
+    order.push(key);
+  }
+  for (const [key, entry] of live)
+    if (!drawn.has(key)) {
+      drawn.set(key, entry);
+      order.push(key);
+    }
+  return { order, drawn };
+}
 /** Why a star could not be changed, in words for the card: the thing gone is no "Okänd adress". */
 export function starRefusal(error: unknown): string {
   if (error instanceof ApiError && error.status === 404) return NOT_STARRABLE;
@@ -142,10 +185,10 @@ const STAR = ['entrances', 'star'] as const;
  * the entrance's read once nothing more is wanted for the star, with every other star still on its way kept as wanted.
  * A refusal takes back this star alone, never another changed meanwhile, and its reason is said where the card is
  * (`refusals`, by `starKey`) until the star is pressed again. Once the last change has answered, Start's list is read
- * again. With `quiet`, the page says the change itself (Start, once the focus has moved). Never rejects.
+ * again. Never rejects.
  */
 export function useStars(): {
-  set: (target: StarTarget, on: boolean, options?: { quiet?: boolean }) => Promise<void>;
+  set: (target: StarTarget, on: boolean) => Promise<void>;
   refusals: Readonly<Record<string, string>>;
 } {
   const client = useQueryClient();
@@ -199,7 +242,7 @@ export function useStars(): {
       },
     );
   const set = useCallback(
-    async ({ entrance, ref, card }: StarTarget, on: boolean, options: { quiet?: boolean } = {}): Promise<void> => {
+    async ({ entrance, ref, card }: StarTarget, on: boolean): Promise<void> => {
       const key = starKey(entrance, ref);
       const reading = keys.entrances.one(entrance);
       const favourites = keys.entrances.favourites;
@@ -219,7 +262,7 @@ export function useStars(): {
       });
       const known = targets.current.get(key);
       targets.current.set(key, { entrance, ref, removed: removed ?? known?.removed ?? null });
-      if (!options.quiet) announce(on ? STARRED : UNSTARRED);
+      announce(on ? STARRED : UNSTARRED);
       await sender.current!.want(key, on);
       // The last change to answer reads Start's stars again, once.
       if (client.isMutating({ mutationKey: STAR }) === 0)

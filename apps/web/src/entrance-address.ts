@@ -2,6 +2,7 @@ import type { AreaFigure, ViewEntry } from '@clew/contracts';
 import type {
   EntranceFigureValue,
   EntranceListing,
+  EntranceOverviewRow,
   EntranceReadAssistant,
   EntranceReadItem,
   EntranceReading,
@@ -22,6 +23,21 @@ import { DOT } from './dot';
  */
 export const ENTRANCE_VIEW_PARAM = 'view';
 const ENTRANCES = '/entrances/';
+
+/**
+ * Ingångar, every published entrance for everyone signed in (the product owner, 2026-12-05): those the person reads or
+ * keeps lead to their page, the others are named and cannot be opened.
+ */
+export const ENTRANCES_OVERVIEW_PATH = '/entrances';
+/** Ingångar among Clew's pages in the header (`ShellNav.pages`), under Verktyg as "Alla ingångar". */
+export const ENTRANCES_OVERVIEW_ID = 'entrances';
+/**
+ * The overview's entrances as its page draws them: those the person may open first (they read it, or keep it), then
+ * those they may not, each group in the order the server gives.
+ */
+export function overviewOrder<T extends Pick<EntranceOverviewRow, 'access'>>(rows: readonly T[]): T[] {
+  return [...rows.filter(r => r.access !== 'none'), ...rows.filter(r => r.access === 'none')];
+}
 
 /** The entrance's page at a view; without one, at the view that opens first for the reader. */
 export function entranceHref(slug: string, view?: string | null): string {

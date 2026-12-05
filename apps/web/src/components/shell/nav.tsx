@@ -20,7 +20,14 @@ import type { SiteHeaderPage } from '@clew/site-header';
 import { today } from '@clew/calendar/dates';
 import type { EntranceListing } from '@clew/contracts/entrances';
 import { adminQueries, areasQuery, entityListQuery, entrancesQuery, threadsQuery } from '../../queries';
-import { entranceHref, entranceOf, entrancePageId, entrancePages } from '../../entrance-address';
+import {
+  ENTRANCES_OVERVIEW_ID,
+  ENTRANCES_OVERVIEW_PATH,
+  entranceHref,
+  entranceOf,
+  entrancePageId,
+  entrancePages,
+} from '../../entrance-address';
 import { groupThreads } from '../../stream';
 import { cardOverPage } from '../../panel-address';
 import { viewPageHref } from '../../view-address';
@@ -107,6 +114,8 @@ export interface NavCurrent {
     | 'verktyg'
     /** Alla verktyg, the catalogue of every tool (D126 rule 7). */
     | 'tools'
+    /** Ingångar, every published entrance (the product owner, 2026-12-05), "Alla ingångar" under Verktyg. */
+    | 'entrances'
     | 'staff'
     | 'units'
     | 'organisation'
@@ -176,8 +185,9 @@ type Found = ({ href: string } | { card: string }) & { detail: string; group: st
  * Personal and Läget (D94, D117: the one unit, or the list of them), Samtal, the register of the person's
  * conversations, and Administration for a person who holds any of its sections (`ADMIN_ROWS`). At the row's end
  * "Verktyg", a menu with the views an administrator placed as tools (D40, each a page of its own, D42) and Clew's own
- * lists the person has (`toolsOf`), the first few, then the audience entrances the person may read under the heading
- * "Ingångar" (D165 item 8, none for a person without one), and "Alla verktyg", the page that lists every tool. A view the
+ * lists the person has (`toolsOf`), the first few, then under the heading "Ingångar" the audience entrances the person
+ * may read (D165 item 8) and "Alla ingångar", every published entrance, for everyone (the product owner, 2026-12-05),
+ * and "Alla verktyg", the page that lists every tool. A view the
  * administrator moved to the row (D152) is a page of the row instead, after Samtal, and is marked there. Hem is the
  * header's own Start and the logo. On a phone the header's "Meny" lists every page, the tools among them. Sök stands on
  * the band beside the reminders (`search`) and opens Astryx's `CommandPalette` over the page, which finds
@@ -307,6 +317,8 @@ export function useNav({
     // The other tools are a menu at the row's end on a wide window and rows of the phone's menu.
     ...menuTools.map(e => ({ id: toolId(e.capability), label: e.label, href: toolHref(e.capability), more: true })),
     ...entrancePages(entrances),
+    // Every published entrance, for everyone signed in (the product owner, 2026-12-05), after the person's own.
+    { id: ENTRANCES_OVERVIEW_ID, label: 'Alla ingångar', href: ENTRANCES_OVERVIEW_PATH, more: true },
     ...(menu.length > 0 ? [{ id: 'tools', label: 'Alla verktyg', href: TOOLS_HREF, more: true }] : []),
   ];
   const currentId =
@@ -327,34 +339,40 @@ export function useNav({
   return {
     pages,
     current: currentId,
-    end:
-      menu.length > 0 || entrances.length > 0 ? (
-        <DropdownMenu
-          button={{
-            // The open tool's or entrance's own name, so the row still says where the person is; a tool that is a page
-            // of the row is marked there.
-            label:
-              openMenuTool?.label ?? openEntranceName ?? (current.surface === 'tools' ? 'Alla verktyg' : 'Verktyg'),
-            size: 'sm',
-            variant: 'ghost',
-          }}
-        >
-          {shownTools.map(e => (
-            <DropdownMenuItem key={e.capability} label={e.label} href={toolHref(e.capability)} />
+    // Everyone has "Alla ingångar", so the menu is always there.
+    end: (
+      <DropdownMenu
+        button={{
+          // The open tool's or entrance's own name, so the row still says where the person is; a tool that is a page
+          // of the row is marked there.
+          label:
+            openMenuTool?.label ??
+            openEntranceName ??
+            (current.surface === 'tools'
+              ? 'Alla verktyg'
+              : current.surface === 'entrances'
+                ? 'Alla ingångar'
+                : 'Verktyg'),
+          size: 'sm',
+          variant: 'ghost',
+        }}
+      >
+        {shownTools.map(e => (
+          <DropdownMenuItem key={e.capability} label={e.label} href={toolHref(e.capability)} />
+        ))}
+        {/* The entrances, a named group after the tools: the person's own, then "Alla ingångar", the page that lists
+            every published entrance, as "Alla verktyg" stands after the tools. */}
+        {shownTools.length > 0 && <DropdownMenuDivider />}
+        <DropdownMenuGroup title="Ingångar">
+          {entrances.map(e => (
+            <DropdownMenuItem key={e.slug} label={e.name} href={entranceHref(e.slug)} />
           ))}
-          {/* The entrances, a named group after the tools; a person with none has the menu as it was. */}
-          {shownTools.length > 0 && entrances.length > 0 && <DropdownMenuDivider />}
-          {entrances.length > 0 && (
-            <DropdownMenuGroup title="Ingångar">
-              {entrances.map(e => (
-                <DropdownMenuItem key={e.slug} label={e.name} href={entranceHref(e.slug)} />
-              ))}
-            </DropdownMenuGroup>
-          )}
-          {menu.length > 0 && (shownTools.length > 0 || entrances.length > 0) && <DropdownMenuDivider />}
-          {menu.length > 0 && <DropdownMenuItem label="Alla verktyg" href={TOOLS_HREF} />}
-        </DropdownMenu>
-      ) : undefined,
+          <DropdownMenuItem label="Alla ingångar" href={ENTRANCES_OVERVIEW_PATH} />
+        </DropdownMenuGroup>
+        {menu.length > 0 && <DropdownMenuDivider />}
+        {menu.length > 0 && <DropdownMenuItem label="Alla verktyg" href={TOOLS_HREF} />}
+      </DropdownMenu>
+    ),
     search: (
       <Button
         label="Sök"

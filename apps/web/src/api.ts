@@ -164,6 +164,7 @@ import type {
   EntranceAssistants,
   EntranceFigureValue,
   EntranceListing,
+  EntranceOverview,
   EntrancePageReading,
   EntranceReading,
   EntranceTools,
@@ -455,6 +456,8 @@ export const api = {
    */
   entrances: {
     list: () => call<EntranceListing>('/api/entrances'),
+    /** Every published entrance, for everyone signed in: what the person has of each, and whether they make new ones. */
+    overview: () => call<EntranceOverview>('/api/entrances/overview'),
     read: (slug: string) => call<EntranceReading>(`/api/entrances/${encodeURIComponent(slug)}`),
     figure: (slug: string, key: string, signal?: AbortSignal) =>
       call<EntranceFigureValue>(

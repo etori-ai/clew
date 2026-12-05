@@ -264,14 +264,22 @@ export function entranceStoreContract(name: string, make: () => Promise<Entrance
         );
       });
       const mine = (await store.listing()).filter(r => [own('l1'), own('l2'), own('l3')].includes(r.id));
+      // Who keeps each comes with it, for what the overview says the person has of it.
+      const editors = { mode: 'selected' as const, units: ['unit-kommunikation'] };
       expect(mine).toEqual([
         {
           id: own('l2'),
           slug: own('l-publicerad'),
+          editors,
           published: { name: full.name, line: full.line, audience: full.audience, revision: 3 },
         },
-        { id: own('l3'), slug: own('l-utan-rad'), published: { name: 'Chef', audience: full.audience, revision: 1 } },
-        { id: own('l1'), slug: own('l-utkast'), published: null },
+        {
+          id: own('l3'),
+          slug: own('l-utan-rad'),
+          editors,
+          published: { name: 'Chef', audience: full.audience, revision: 1 },
+        },
+        { id: own('l1'), slug: own('l-utkast'), editors, published: null },
       ]);
     });
 

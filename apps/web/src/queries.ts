@@ -134,6 +134,11 @@ export const standaloneActionsQuery = queryOptions({
  * "finns inte", the same for one outside its audience, one not published and one nobody made.
  */
 export const entrancesQuery = queryOptions({ queryKey: keys.entrances.list, queryFn: () => api.entrances.list() });
+/** Every published entrance, for everyone signed in (Ingångar, the product owner 2026-12-05), and what the person has. */
+export const entrancesOverviewQuery = queryOptions({
+  queryKey: keys.entrances.overview,
+  queryFn: () => api.entrances.overview(),
+});
 export const entranceQuery = (slug: string) =>
   queryOptions({ queryKey: keys.entrances.one(slug), queryFn: () => api.entrances.read(slug) });
 /**

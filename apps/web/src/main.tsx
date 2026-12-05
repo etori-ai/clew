@@ -45,6 +45,7 @@ import { ToolPage } from './pages/tool';
 import { ToolsPage } from './pages/tools';
 import { SourceToolPage } from './pages/source-tool';
 import { EntrancePage } from './pages/entrance';
+import { EntrancesPage } from './pages/entrances';
 import { EntrancePagePage } from './pages/entrance-page';
 import { NewsPage } from './pages/news';
 import { LoginPage } from './pages/login';
@@ -439,6 +440,11 @@ function App() {
       <Route
         path="/tools/:connector/:tool"
         element={<Protected>{shell => <SourceToolPage user={shell.user} admin={shell.admin} />}</Protected>}
+      />
+      {/* Ingångar: every published entrance, for everyone signed in (2026-12-05), those not theirs named only. */}
+      <Route
+        path="/entrances"
+        element={<Protected>{shell => <EntrancesPage user={shell.user} admin={shell.admin} />}</Protected>}
       />
       {/* An audience entrance (D165 item 8): a board as Start is, at its address name; `view` is the view shown. */}
       <Route

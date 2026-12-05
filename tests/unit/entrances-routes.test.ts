@@ -269,6 +269,37 @@ describe('`/api/entrances`', () => {
   });
 });
 
+describe('`/api/entrances/overview`', () => {
+  test('every published entrance for everyone signed in, with what each person has of it; never taken for an address', async () => {
+    const { get, publish, send, store } = stack();
+    await publish();
+    // A draft, which is in nobody's overview.
+    expect((await send('POST', '/', { slug: 'utkast', name: 'Utkast' })).status).toBe(201);
+    const audited = store.audit.length;
+    const chef = { name: 'Chef', line: 'Läget på din enhet.' };
+    for (const [as, row, makes] of [
+      ['reader', { ...chef, access: 'reads', slug: 'chef' }, false],
+      ['editor', { ...chef, access: 'keeps', slug: 'chef' }, false],
+      ['admin', { ...chef, access: 'keeps', slug: 'chef' }, true],
+      ['outside', { ...chef, access: 'none' }, false],
+    ] as const) {
+      const answer = await get('/overview', as);
+      expect(answer.status).toBe(200);
+      expect(answer.headers.get('cache-control')).toBe('no-store, private');
+      expect(await answer.json()).toEqual({ entrances: [row], makes });
+    }
+    // The entrance's own address still answers as one nobody made to whoever may not read it.
+    await refused(await get('/chef', 'outside'), 404, UNKNOWN);
+    expect((await get('/overview', 'nobody')).status).toBe(401);
+    expect(store.audit).toHaveLength(audited);
+  });
+  test("the overview's address is refused as an entrance's, in Swedish", async () => {
+    const { send, store } = stack();
+    await refused(await send('POST', '/', { slug: 'overview', name: 'Översikt' }), 400, { error: RESERVED_ADDRESS });
+    expect(store.audit).toEqual([]);
+  });
+});
+
 describe('`/api/favourites`', () => {
   test('a reader stars a thing, reads Mina verktyg and the entrance with it starred, and takes the star away', async () => {
     const { get, favourites, publish, store } = stack();
