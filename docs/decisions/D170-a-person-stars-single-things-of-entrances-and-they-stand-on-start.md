@@ -21,6 +21,10 @@ from `.claude/canvas-apps/app/boards/Favoriter.tsx`.
    page, a link) carries a star, a button of its own inside the card. A person stars at most 24 things.
 3. **Mina verktyg on Start** holds what the person starred, first in Start's column, each drawn by the card it has on
    its entrance. Nothing starred is one line that says how.
+   *Amended (product owner, 2026-12-05, asked whether a card whose star is taken away on Start may stay: "Ja det får
+   stå kvar tills man lämnar").* A star taken away on Start is taken away at once, and its card stays where it is,
+   its star unpressed, for as long as the person stays on Start, so a press by mistake is undone by pressing again. It
+   is gone the next time Start is drawn.
 4. **A star gives no access.** It is kept as the person, the entrance and the thing's reference, and is resolved for
    the person when Start is read, by the checks the entrance's own read makes. A thing that left the entrance, an
    entrance no longer published or readable, and a thing the person may no longer use are not drawn.
@@ -79,8 +83,15 @@ from `.claude/canvas-apps/app/boards/Favoriter.tsx`.
   (`SectionGrid`, [D169](D169-an-entrance-is-edited-where-it-is-read-in-the-workspace-its-guidance-pages-have.md)
   item 2 as amended): in the figures' columns, each card one cell among them, when a figure is starred, and in the
   card grid's columns otherwise. One thing starred in two entrances stands twice, its name followed by its entrance's
-  ("Telefonbok (Chef)"). A star taken away on Start takes its card away at once, and the focus goes to the next card's
-  star. Nothing starred is "Stjärnmärk ett verktyg i en ingång, så står det här."
+  ("Telefonbok (Chef)"), the names kept while one of them is unstarred. A star taken away on Start is told to the
+  server at once and said ("Borttagen från Mina verktyg"), and its card stays in its place with its star unpressed, the
+  focus on the star, until the person leaves Start (item 3 as amended); pressed again, it is starred again ("Tillagd i
+  Mina verktyg"). What one visit has drawn is the page's own (`visitWith` in `apps/web/src/favourites.ts`), never the
+  query cache's, so no read of the stars meanwhile takes a card away or moves one; the next visit, after another page
+  or a reload, draws the stars as they are. A starred figure with nothing to show is drawn as one whose system did not
+  answer, starred or not. Nothing starred is "Stjärnmärk ett verktyg i en ingång, så står det här. Alla finns under
+  Ingångar.", the last word a link to the overview of entrances
+  ([D171](D171-every-published-entrance-is-named-to-everyone-on-an-overview-and-opened-only-by-those-it-is-for.md)).
 - Item 4. The entrance's read says which of its things the reader has starred (`starred`, by `ref`), and every card it
   gives carries its `ref` (`entranceItemRef`), so the page never builds one. A star is a row of `entrance_star`
   (migration 0007): the person, the entrance, the reference and its SHA-256, by which it is unique, and when it was
