@@ -301,6 +301,14 @@ dig.
   content security policy already allows inline styles (`style-src 'self' 'unsafe-inline'`). The buttons that move a
   section or a card a place stay beside each handle, so dragging is never the only way (2.5.7). It goes the day
   Astryx ships sorting for groups of cards in a grid.
+- Astryx's `ChatLayout` gives the dock of an external scroller no width of its own (recorded 2026-12-07, Astryx
+  0.7.17). Given a `scrollRef`, which is how the conversation scrolls as one page where nothing stands beside its
+  transcript (item 8), the box is docked against the window, as wide as the window less the dock's own inset of
+  12 px a side, and no prop says otherwise. `apps/web/src/pages/conversation.tsx` alone therefore gives the box the
+  shell's column with Astryx's stacks: the column's width less that inset (`DOCK_INSET`), then the column's and the
+  card's insets, so that it stands where it stands under a pinned transcript. No style is written and nothing is
+  positioned by hand. The product owner asked for the conversation to scroll as one on 2026-12-03 and again on
+  2026-12-04. It goes the day the dock takes a width, or follows the element it is told scrolls.
 
 **Why.** Oliver Borgström asked on 2026-11-18 for the same look and layout as the startsidan prototype, and whether
 to build Clew's own components for it. Composing Clew's components from Astryx's keeps the rule that makes Clew one
