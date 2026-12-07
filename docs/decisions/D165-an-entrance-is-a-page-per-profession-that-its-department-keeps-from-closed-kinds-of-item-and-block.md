@@ -2,7 +2,7 @@
 
 **Status:** provisional (product owner, 2026-12-02; nothing is built; accepted when two entrances are published in an installation by their own departments: one for managers, made of things of connected systems, and the communication department's guide moved in with its pages) · **Date:** 2026-12-02 · **Area:** product, ui
 
-Written on 2026-12-02 under the working number D165, since branches not yet on `main` use D159 to D164; the number
+Written on 2026-12-02 under the working number D165, since branches not yet on `main` used the numbers before it; the number
 is taken from the index on the day the record lands on `main`, by
 [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)'s rule.
 
@@ -21,7 +21,7 @@ sections 1 to 12, and the canvas it names.
    Everything else in the vision's "What Clew is not" stands, and the shared header's places and pages still come
    from a connector ([D88](D88-the-web-app-draws-the-shared-header-and-an-administrator-owns-its-content.md)).
 2. **The kinds of item:** a view, a figure, an assistant, an action, a tool
-   ([D164](D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md)), a guidance page
+   ([D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md)), a guidance page
    and a link. An item stores what it points at and nothing of it: the name is the source's, the line under it is
    the editor's, and an item that resolves to nothing for a reader is not drawn. Placing a thing gives no access.
 3. **The kinds of block:** text, notice, cards, comparison, checklist in groups, chooser, questions with an outcome,
@@ -56,7 +56,7 @@ sections 1 to 12, and the canvas it names.
    directory when the entrance is read. A checklist's ticks stay in the reader's browser.
 10. **Built in three steps.** First the entrance with items of connected systems, assistants and links, with
     actions through a way of their own to start. Then guidance pages and their editor. Then tools, when Eneo
-    serves them (D164). Each step is shown before the next. The slices of each step, and what each is done
+    serves them (D175). Each step is shown before the next. The slices of each step, and what each is done
     against, are in [the build plan](../architecture/entrances-build-plan.md).
 
 **The answers [D95](D95-clew-may-own-a-domain-by-choice-decided-with-the-core-or-connector-checklist.md) asks for.**

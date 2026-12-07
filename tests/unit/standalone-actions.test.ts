@@ -208,8 +208,15 @@ describe('the rule: an action that stands by itself', () => {
     expect(problem('finance.approve')).toBe('it reviews the rows of a work item');
     expect(problem('hr.bookTalk')).toBe('it requires "refs", which it does not ask');
     expect(problem('hr.reportAbsence')).toBe('it requires "person", which it does not ask');
-    // Of everything these four systems declare, the report is the one.
-    expect([...declared.values()].filter(standsAlone).map(c => c.name)).toEqual(['incidents.report']);
+    // Of everything these four systems declare, three stand by themselves: the deviation report, and since the service
+    // desk took fault reports (D162) both halves of one: the write, whose asks fill what it requires, and the propose
+    // the assistant calls, which requires nothing. Whether the propose belongs on an entrance beside the write is an
+    // open question (docs/maintainers/open-questions.md).
+    expect([...declared.values()].filter(standsAlone).map(c => c.name)).toEqual([
+      'incidents.report',
+      'servicedesk.reportFault',
+      'servicedesk.createCase',
+    ]);
   });
 });
 

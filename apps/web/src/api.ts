@@ -1,4 +1,4 @@
-import { cardDecisionVersion } from '@clew/contracts';
+import { cardDecisionVersion, ENTITY_ROWS_KEYS_MAX } from '@clew/contracts';
 import type {
   CommitmentAddBody,
   DialogueActivityAddBody,
@@ -32,6 +32,7 @@ import type {
   ReviewPreview,
   SiteHeaderView,
   AskValues,
+  AskSearchOutput,
   EffectPreview,
   MeetingTimes,
   ConversationPage,
@@ -138,9 +139,12 @@ import type {
   EntityDetail,
   EntityKind,
   EntityList,
+  EntityMatch,
   EntityNames,
   EntityRows,
   EntitySection,
+  EntitySelect,
+  EntitySummary,
   RecordActions,
   RecordDraftRef,
   StandaloneActionInput,
@@ -325,15 +329,45 @@ export const api = {
   /** Personal (D94): the people on the units the signed-in manager manages; 403 for anyone else. */
   staff: () => call<StaffOverview>('/api/staff'),
   /**
-   * Entities (D97): what sources say about a person or a unit, placed by Clew. `list` is the page's people or units with
-   * the administrator's columns, lenses and the actions; `rows` is one source over all of them (a lens, a column, the
-   * marks); `detail` is one opened entity; `section` is one source's answer for it. A key the reader may not ask about
-   * answers 404.
+   * Entities (D97): what sources say about a person or a unit, placed by Clew. `list` is a page of the reader's people
+   * or units with the administrator's columns, lenses and the actions; `rows` is one source about the entities a page
+   * draws (a column, the marks); `summary` is a lens over everybody as numbers and `match` the entity a lens's row is
+   * about (D161); `detail` is one opened entity; `section` is one source's answer for it. A key the reader may not ask
+   * about answers 404.
    */
   entities: {
-    list: (kind: EntityKind) => call<EntityList>(`/api/entities/${kind}`),
-    rows: (kind: EntityKind, capability: string) =>
-      call<EntityRows>(`/api/entities/${kind}/rows?capability=${encodeURIComponent(capability)}`),
+    /**
+     * The list, a page of each group (D161). Without a selection, or with one that narrows nothing, the first page of
+     * every group, by address; with one that narrows, posted, so the words of a search stand in no address.
+     */
+    list: (kind: EntityKind, select?: EntitySelect) =>
+      select && Object.keys(select).length
+        ? post<EntityList>(`/api/entities/${kind}/list`, select)
+        : call<EntityList>(`/api/entities/${kind}`),
+    /**
+     * One source about the entities a page draws, by Clew's key, posted so no key stands in an address. More keys than
+     * one request takes are asked in several, and a source that did not answer one of them did not answer.
+     */
+    rows: async (kind: EntityKind, capability: string, entityKeys: readonly string[]): Promise<EntityRows> => {
+      if (!entityKeys.length) return { capability, status: 'ok', rows: [] };
+      const asked: Promise<EntityRows>[] = [];
+      for (let i = 0; i < entityKeys.length; i += ENTITY_ROWS_KEYS_MAX)
+        asked.push(
+          post<EntityRows>(`/api/entities/${kind}/rows`, {
+            capability,
+            keys: entityKeys.slice(i, i + ENTITY_ROWS_KEYS_MAX),
+          }),
+        );
+      const answers = await Promise.all(asked);
+      const silent = answers.find(a => a.status !== 'ok');
+      return silent ?? { ...answers[0]!, rows: answers.flatMap(a => a.rows) };
+    },
+    /** A lens over everybody of the list, or of one group of it, as numbers (D161). */
+    summary: (kind: EntityKind, capability: string, group?: string) =>
+      post<EntitySummary>(`/api/entities/${kind}/summary`, { capability, ...(group ? { group } : {}) }),
+    /** The entity of the reader's list whose row in a lens holds these values (D161); no key when none does. */
+    match: (kind: EntityKind, capability: string, fields: Record<string, string>) =>
+      post<EntityMatch>(`/api/entities/${kind}/match`, { capability, fields }),
     detail: (kind: EntityKind, key: string) => call<EntityDetail>(`/api/entities/${kind}/${encodeURIComponent(key)}`),
     section: (kind: EntityKind, key: string, capability: string) =>
       call<EntitySection>(
@@ -707,6 +741,9 @@ export const api = {
         ...(options.before ? { before: options.before } : {}),
       })}`,
     ),
+  /** The answers the source knows for a text an action asks for (D163). */
+  askSearch: (capability: string, property: string, query: string) =>
+    post<AskSearchOutput>('/api/asks/search', { capability, property, query }),
   undoReceipt: (id: string) => post<Thread>(`/api/threads/${id}/undo-receipt`),
   retryRejected: (id: string) => post<Thread>(`/api/threads/${id}/retry`),
   /** One item's document for the review flow (D70). */

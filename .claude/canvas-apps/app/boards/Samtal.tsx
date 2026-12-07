@@ -1,4 +1,4 @@
-// PROPOSED, after the direction of 2026-12-02 (D164): Eneo makes and runs everything a model
+// PROPOSED, after the direction of 2026-12-02 (D175): Eneo makes and runs everything a model
 // or a template touches, and Clew is where it is found and used. In Clew's conversation a file is not read by Clew's
 // own assistant: the question and the file go to an assistant of Eneo's, which answers beside the conversation, under
 // Eneo's rules. Turning what was just done into a tool is Eneo's to offer; the tool is kept in the person's own space

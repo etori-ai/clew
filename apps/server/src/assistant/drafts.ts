@@ -1,4 +1,13 @@
-import type { Ask, AskValues, AuthenticatedContext, RecordAction, Thread } from '@clew/contracts';
+import {
+  suggestedAnswers,
+  type Ask,
+  type AskSuggestion,
+  type AskValues,
+  type Draft,
+  type AuthenticatedContext,
+  type RecordAction,
+  type Thread,
+} from '@clew/contracts';
 import { audiencedActorOf, answersOf, asksFor, givenBy } from '@clew/connectors';
 import { recordActionOf } from '../modules/records/domain';
 import { localInstant } from '@clew/calendar/dates';
@@ -28,6 +37,10 @@ export interface DraftableAction {
   asks: Ask[];
   /** The capability's input schema, whose property limits the values are held to. */
   input: unknown;
+  /** What the item's source suggests for the asks (D162): the one answer, or the answers the person may mean. */
+  suggested?: Record<string, AskSuggestion>;
+  /** The asks whose answer in this turn the source was searched for, and answered (D163): `options` are the matches. */
+  searched?: Record<string, { options: NonNullable<AskSuggestion['options']>; more?: true }>;
   /** About a record (D137): the action as the person may take it now, for the answer's draft. */
   record?: RecordAction;
 }
@@ -74,9 +87,98 @@ export function draftableActions(
     if (found.capability.kind === 'read' || found.capability.review) return [];
     const asks = asksFor(found.capability, givenBy(found.capability, action));
     return asks.length
-      ? [{ id: action.id, label: action.label, capability: action.capability, asks, input: found.capability.input }]
+      ? [
+          {
+            id: action.id,
+            label: action.label,
+            capability: action.capability,
+            asks,
+            input: found.capability.input,
+            ...(action.suggested ? { suggested: action.suggested } : {}),
+          },
+        ]
       : [];
   });
+}
+
+/** What stands in the asks of a started item's action, and what the person still has to say. */
+export interface StandingDraft {
+  /** The checked values, by asked property. */
+  values: AskValues;
+  /** Whether a value is one an earlier answer's draft held and this turn did not say again. */
+  kept: boolean;
+  /** The asks the source's own suggestion filled in (D162). */
+  suggested: Ask[];
+  /** The asks still without a value that the action requires or the source has answers to choose between for. */
+  missing: Array<{ ask: Ask; options?: NonNullable<AskSuggestion['options']>; more?: true }>;
+  /**
+   * The asks answered in this turn with something that is none of the source's answers: it stands, and may be a slip.
+   * `searched` when the source was searched for it (D163), and then there may be no options: nothing matched.
+   */
+  unlisted: Array<{
+    ask: Ask;
+    said: string;
+    options: NonNullable<AskSuggestion['options']>;
+    more?: true;
+    searched?: true;
+  }>;
+}
+const sameText = (a: string, b: string) => a.trim().toLocaleLowerCase('sv-SE') === b.trim().toLocaleLowerCase('sv-SE');
+/** What an earlier draft held that somebody said: its values without those its item's source had suggested (D162). */
+export function saidIn(draft: Pick<Draft, 'values' | 'fromSource'> | undefined): AskValues | undefined {
+  if (!draft?.values) return undefined;
+  const suggested = new Set(draft.fromSource ?? []);
+  return Object.fromEntries(Object.entries(draft.values).filter(([property]) => !suggested.has(property)));
+}
+/**
+ * The draft a started work item's action stands with (D112 item 8, D162). For each ask: what this turn said, else what
+ * an earlier draft of the same action held, each checked as the decision checks it (`answersOf`) and left out when it
+ * does not pass; where neither gives a value, the one answer the source suggests, checked the same way. What the
+ * person or the assistant said is never replaced by a suggestion. An ask the action requires, or one the source has
+ * several answers for, that is still empty is `missing`: the form asks for it, and the assistant is told to. An answer
+ * said as one of the source's is written, whole, by its value or by its label, is that answer's value. Any other answer
+ * stands as it was said, since a text is the person's to write.
+ */
+export function standingDraft(
+  action: DraftableAction,
+  said: Record<string, unknown>,
+  earlier: Record<string, unknown> | undefined,
+  now: string,
+): StandingDraft {
+  const fromSource = suggestedAnswers(action);
+  const standing: StandingDraft = { values: {}, kept: false, suggested: [], missing: [], unlisted: [] };
+  const checked = (ask: Ask, value: unknown): string | undefined => {
+    if (typeof value !== 'string' || !value.trim()) return undefined;
+    const one = answersOf([ask], { [ask.property]: value }, now, action.input);
+    return 'problem' in one ? undefined : one.answers[ask.property];
+  };
+  for (const ask of action.asks) {
+    const again = ask.property in said;
+    const { options, more } = action.suggested?.[ask.property] ?? {};
+    const looked = action.searched?.[ask.property];
+    const known = looked ? [...(options ?? []), ...looked.options] : options;
+    const given = checked(ask, again ? said[ask.property] : earlier?.[ask.property]);
+    const named = given && known?.find(o => [o.value, o.label].some(text => sameText(text, given)));
+    const told = named ? named.value : given;
+    const value = told ?? checked(ask, fromSource[ask.property]);
+    if (value === undefined) {
+      if (ask.required || options)
+        standing.missing.push({ ask, ...(options ? { options } : {}), ...(more ? { more } : {}) });
+      continue;
+    }
+    standing.values[ask.property] = value;
+    if (again && given && known && !named)
+      standing.unlisted.push({
+        ask,
+        said: given,
+        options: known.filter((o, i) => known.findIndex(k => k.value === o.value) === i),
+        ...(looked ? { searched: true as const, ...(looked.more ? { more: true as const } : {}) } : {}),
+      });
+    if (told === undefined) standing.suggested.push(ask);
+    // Said before and not said again in this turn: the value is the earlier draft's.
+    else if (!again) standing.kept = true;
+  }
+  return standing;
 }
 
 /**

@@ -348,3 +348,20 @@ export function rhythmFor(now: string, interruptions: Array<{ at: string; title:
     return { ...p, state, ...(title ? { title } : {}), ...(count ? { count } : {}) };
   });
 }
+
+/**
+ * A value in one order whatever wrote it: object keys sorted and absent properties left out. The stored card comes back
+ * from a JSON column, which keeps neither the connector's key order nor an `undefined`, so comparing it with a fresh
+ * draft as written would call every unchanged card changed and rewrite it on every scan.
+ */
+export const inOneOrder = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(inOneOrder)
+    : value && typeof value === 'object'
+      ? Object.fromEntries(
+          Object.entries(value)
+            .filter(([, v]) => v !== undefined)
+            .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+            .map(([k, v]) => [k, inOneOrder(v)]),
+        )
+      : value;

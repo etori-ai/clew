@@ -1,9 +1,9 @@
 import { Value } from 'typebox/value';
-import type { AuthenticatedContext, ThreadAction, ThreadItem } from '@clew/contracts';
+import type { AuthenticatedContext, Thread, ThreadAction, ThreadItem } from '@clew/contracts';
 import { audiencedActorOf, CapabilityError, pendingAsks, type Registry, type ThreadDraft } from '@clew/connectors';
 import { ThreadDraftSchema } from '@clew/connectors/protocol';
 import { InputError } from '../../context';
-import { STARTED_ACTION, startedTopic, takesStarted } from '../domain';
+import { inOneOrder, STARTED_ACTION, startedTopic, takesStarted } from '../domain';
 import type { PersonKeys, RecordDraftSent, ThreadStore } from '../model';
 import { keyedDrafts } from './keys';
 
@@ -71,7 +71,61 @@ export interface StartContext {
   by?: { assistant: true; model?: string };
 }
 
+/** How many cards of one topic, each sent and waiting for the source, a new request looks past. */
+const SENT_CARDS_MAX = 20;
+/** A card whose decision is on its way or in doubt (D45, D47): it takes no new draft. */
+const inDoubt = (thread: Thread) =>
+  !!thread.execution && ['pending', 'running', 'unknown'].includes(thread.execution.state);
+
 export function startedCards({ store, registry, run, digest, clock, ids, people }: StartedDeps) {
+  /**
+   * A propose that is one card whatever it was given (`same`) was asked again while its card is open: what it answers
+   * now is the card (D162). The source's answer may follow what it was told, as the answers it suggests do, so the card
+   * of the first request would otherwise keep saying what no longer holds. Rows keep the person's own selection. A card
+   * whose decision is under way is left as it was decided, and a propose that answers the same writes nothing.
+   */
+  async function broughtUpToDate(
+    persona: AuthenticatedContext,
+    open: Thread,
+    draft: Omit<ThreadDraft, 'topic' | 'reason' | 'occurrences'>,
+    capability: string,
+    context: StartContext,
+  ): Promise<void> {
+    if (open.execution) return;
+    const items = (draft.items ?? []).map(item => ({
+      ...item,
+      selected: open.items.find(kept => kept.ref === item.ref)?.selected ?? item.selected,
+    }));
+    const deadline = draft.deadline ?? null;
+    if (
+      digest(inOneOrder([open.title, open.summary, open.items, open.actions, open.deadline ?? null])) ===
+      digest(inOneOrder([draft.title, draft.summary, items, draft.actions, deadline]))
+    )
+      return;
+    const at = clock().toISOString();
+    await store.transaction(async tx => {
+      await tx.updateThread(open.id, {
+        title: draft.title,
+        summary: draft.summary,
+        items,
+        actions: draft.actions,
+        deadline,
+        updatedAt: at,
+      });
+      await tx.writeAudit({
+        actor: persona.principal.id,
+        action: 'thread.refreshed',
+        subject: 'thread:' + open.id,
+        at,
+        details: {
+          connector: open.connector,
+          capability,
+          materialChange: false,
+          ...(context.by ? { by: 'assistant', ...(context.by.model ? { model: context.by.model } : {}) } : {}),
+        },
+      });
+    });
+  }
   /** The card for an action the person chose, with its input: `{ threadId }` of a new card, or of the one still open. */
   async function startCard(
     persona: AuthenticatedContext,
@@ -141,17 +195,29 @@ export function startedCards({ store, registry, run, digest, clock, ids, people 
     // order sent twice is the one card (a digest: the answers themselves are not kept on it).
     // A propose whose topic alone is its identity (`same`) is one card whatever it was given.
     const authority = persona.authorizationVersion;
-    const topic = startedTopic(
+    const sameTopic = chosen.kind === 'propose' && context.same === 'topic';
+    let topic = startedTopic(
       capability,
       digest(
-        chosen.kind === 'propose' && context.same === 'topic'
+        sameTopic
           ? { identity, authority }
           : { input, identity, authority, ...(Object.keys(answers).length ? { answers } : {}) },
       ),
       chosen.kind === 'execute' ? person?.param : undefined,
     );
-    const open = await store.openThread(persona.id, topic);
-    if (open) return { threadId: open.id };
+    let open = await store.openThread(persona.id, topic);
+    // A propose that is one card whatever it was given (`same`) is a new piece of work once its card has been sent and
+    // the source has not yet said how it went (D45): that card is left as it was decided, and a new request is a card
+    // of its own, which follows it on the topic. Otherwise every later request would land on the card in doubt, where
+    // nothing can be drafted any more.
+    for (let hop = 0; hop < SENT_CARDS_MAX && open && sameTopic && inDoubt(open); hop++) {
+      topic = startedTopic(capability, digest({ identity, authority, after: open.id }));
+      open = await store.openThread(persona.id, topic);
+    }
+    if (open) {
+      if (sameTopic) await broughtUpToDate(persona, open, draft, capability, context);
+      return { threadId: open.id };
+    }
     const id = ids(),
       at = clock().toISOString();
     const inserted = await store.transaction(async tx => {

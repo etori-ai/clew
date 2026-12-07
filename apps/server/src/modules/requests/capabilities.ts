@@ -25,7 +25,7 @@ export function requestCapabilities(
     title: 'Beställningar och felanmälningar',
     model: true,
     description:
-      'Det personen har beställt eller felanmält och väntar på, i alla anslutna system för beställningar och felanmälningar, till exempel IT-servicedesken: nummer, typ, status, när det beräknas klart och system. Det som väntar på personen först. Aldrig rubrik, beskrivning eller namn.',
+      'Det personen har beställt eller felanmält, öppet och stängt, i alla anslutna system för beställningar och felanmälningar, till exempel IT-servicedesken: nummer, typ, status, när det beräknas klart och system. Det som väntar på personen först, det stängda sist. Antalet rader räknar även det stängda. Aldrig rubrik, beskrivning eller namn.',
     input: RequestsInputSchema,
     output: RequestsResultSchema,
     scope: offered,

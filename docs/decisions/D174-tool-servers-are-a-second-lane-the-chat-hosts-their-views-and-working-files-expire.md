@@ -1,9 +1,10 @@
-# D163 · Tool servers are a second lane: the chat hosts their views, and a person's files are working files that expire
+# D174 · Tool servers are a second lane: the chat hosts their views, and a person's files are working files that expire
 
-**Status:** withdrawn 2026-12-02 (product owner: tools are built and run in Eneo, [D164](D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md); nothing was built, see [the closing note](../reviews/2026-12-02-entrances-against-eneo-do-they-fill-different-purposes.md), section 9); was proposed: (the product owner said on 2026-11-13: "Clew chat should have support for mcp apps so it can utilize the interactive views from tool runtime", and that the tool runtime is AGPL and Clew may run it as Eneo does, a shared instance being possible but perhaps not recommended for security reasons; they approved the outline below in conversation the same day; every numbered item is this draft's choice; nothing is built; not started since 2026-12-02, when the product owner chose that tools are built and run in Eneo, see "Not started since 2026-12-02" at the end) · **Date:** 2026-11-13 · **Area:** integrations, assistant
+**Status:** withdrawn 2026-12-02 (product owner: tools are built and run in Eneo, [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md); nothing was built, see [the closing note](../reviews/2026-12-02-entrances-against-eneo-do-they-fill-different-purposes.md), section 9); was proposed: (the product owner said on 2026-11-13: "Clew chat should have support for mcp apps so it can utilize the interactive views from tool runtime", and that the tool runtime is AGPL and Clew may run it as Eneo does, a shared instance being possible but perhaps not recommended for security reasons; they approved the outline below in conversation the same day; every numbered item is this draft's choice; nothing is built; not started since 2026-12-02, when the product owner chose that tools are built and run in Eneo, see "Not started since 2026-12-02" at the end) · **Date:** 2026-11-13 · **Area:** integrations, assistant
 
 Written on 2026-11-13 as a draft in the worktree `tool-servers` and never committed. Brought into the branch
-`audience-entrances` on 2026-12-02 at the product owner's word, under the working number D163; the number is taken
+`audience-entrances` on 2026-12-02 at the product owner's word, under the working number D163, renumbered D174 on
+2026-12-07 when `main` had come to hold another D163; the number is taken
 from the index on the day the record lands on `main`, by
 [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)'s rule. The decision
 and its nine items are as they were drafted. What has been said and found since is under "Since the draft".
@@ -94,14 +95,14 @@ generation. Each of (b) to (d) is shown live before the next.
 **Since the draft.** Added on 2026-12-02; nothing above is changed by it.
 
 - **The rule this lane rests on is a record of its own.**
-  [D162](D162-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector.md) says
+  [D173](D173-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector.md) says
   that a source system still comes through a connector and that for an AI capability Clew may speak MCP itself to a
-  tool server. [D161](D161-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md) says that
+  tool server. [D172](D172-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md) says that
   the runtime in Clew's stack is a dependency on a component and not on an installation of Eneo, which is what
   item 3 means by "Clew works without Eneo's backend".
 - **A function without a model.** The product owner decided on 2026-12-02 that Clew's first two built-in functions,
   a PDF from a template and a filled Word template, are built on the runtime. An app calls them through a module of
-  Clew's own, with no model in between (D162 item 3). Item 4 is about the tools the model gets and does not cover
+  Clew's own, with no model in between (D173 item 3). Item 4 is about the tools the model gets and does not cover
   that use.
 - **The order of building stands.** Document generation is last in the order above, (d), and the two document
   functions were named on 2026-12-02 as Clew's first built-in ones. Asked which holds, the product owner answered the
@@ -113,7 +114,7 @@ generation. Each of (b) to (d) is shown live before the next.
   changed in the runtime.
 - **A template that is kept is not a working file.** Item 8's files expire after 24 hours. An app's template has to
   stay, and has no store yet.
-- **Skills** (D162 item 2.2) are not in this record.
+- **Skills** (D173 item 2.2) are not in this record.
 
 The reasoning for the last five is in
 [a system design for entrances](../reviews/2026-12-02-a-system-design-for-entrances-of-connected-systems.md),
@@ -124,4 +125,4 @@ template touches ([the review of the entrances against Eneo](../reviews/2026-12-
 Clew then runs no instance of the tool runtime, hosts none of its views and keeps no working files: a file is handed
 to an assistant of Eneo's, which answers beside the conversation. The lane is taken up again if an installation
 without Eneo asks for it. The product owner withdrew the record the same day, with
-[D164](D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md).
+[D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md).

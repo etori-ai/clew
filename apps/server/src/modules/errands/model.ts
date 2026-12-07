@@ -29,4 +29,9 @@ export interface ErrandDeps {
   sources: ErrandSources;
   budget?: Partial<ErrandBudget>;
 }
-export const DEFAULT_BUDGET: ErrandBudget = { perSourceMs: 4_000, totalMs: 5_000 };
+/**
+ * The list has a page of its own and no other page waits for it, so a slow case system is waited for: one that has
+ * hundreds of a person's cases to read can take more than four seconds and be well. A system that hangs holds the list
+ * for `perSourceMs`, and is then named under it.
+ */
+export const DEFAULT_BUDGET: ErrandBudget = { perSourceMs: 10_000, totalMs: 12_000 };

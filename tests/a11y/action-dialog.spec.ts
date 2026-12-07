@@ -56,6 +56,65 @@ const bookAbout: EntityAction = {
 };
 const offerExecute = (api: MockApi) => api.entityList.actions.push(bookAbout);
 
+/**
+ * Axe with the dialog scrolled to its start: it reads a radio whose label is scrolled out of the dialog as one without a
+ * visible label (`label-title-only`), whatever the fields under it are.
+ */
+const expectNoAxeFromTheTop = async (page: Page, dialog: Locator) => {
+  await when(dialog)
+    .getByRole('radio')
+    .first()
+    .evaluate(el => el.closest('fieldset, [role=radiogroup]')?.scrollIntoView({ block: 'start' }));
+  await expectNoAxeViolations(page);
+};
+/** "Boka samtalet" with a place the source is searched for (D163). */
+const searchPlaces = (api: MockApi) => {
+  const item = api.threads.find(thread => thread.id === 'omtanke')!;
+  item.actions = item.actions.map(action =>
+    action.id === 'book'
+      ? {
+          ...action,
+          path: {
+            ...BOOK_TALK_PATH,
+            asks: BOOK_TALK_PATH.asks.map(ask =>
+              ask.property === 'place' && ask.kind === 'text' ? { ...ask, search: 'hr.places' } : ask,
+            ),
+          },
+        }
+      : action,
+  );
+  api.askAnswers = [
+    { value: 'Bergsåkers skola', label: 'Bergsåkers skola · Skolvägen 12, 852 00 Exempelstad' },
+    { value: 'Bergsåkers förskola', label: 'Bergsåkers förskola · Skolvägen 14, 852 00 Exempelstad' },
+    { value: 'Stadshuset', label: 'Stadshuset · Storgatan 1, 851 00 Exempelstad' },
+  ];
+};
+/** "Boka samtalet" with a required place the source has several answers for (D162). */
+const suggestPlaces = (api: MockApi) => {
+  const item = api.threads.find(thread => thread.id === 'omtanke')!;
+  item.actions = item.actions.map(action =>
+    action.id === 'book'
+      ? {
+          ...action,
+          path: {
+            ...BOOK_TALK_PATH,
+            asks: BOOK_TALK_PATH.asks.map(ask => (ask.property === 'place' ? { ...ask, required: true } : ask)),
+          },
+          suggested: {
+            place: {
+              options: [
+                { value: 'Sal 12', label: 'Sal 12 · Hus A' },
+                { value: 'Sal 14', label: 'Sal 14 · Hus B' },
+                { value: 'Grupprummet', label: 'Grupprummet' },
+              ],
+              more: true as const,
+            },
+          },
+        }
+      : action,
+  );
+};
+
 test.describe('the action dialog on a work item', () => {
   test.use({ viewport: desktop });
 
@@ -233,6 +292,112 @@ test.describe('the action dialog on a work item', () => {
     await page.keyboard.press('Enter');
     await expect(dialog).toBeHidden();
     await expect(button).toBeFocused();
+    expect(sent).toEqual([]);
+  });
+
+  test('a text that is searched finds the source’s answers while it is written, and takes whatever else is typed (D163)', async ({
+    page,
+    api,
+  }) => {
+    searchPlaces(api);
+    const sent = sentTo(page, 'omtanke');
+    await open(page, '/todo?item=omtanke');
+    await pane(page).getByRole('button', { name: 'Boka samtalet' }).click();
+    const dialog = dialogOf(page, 'Boka samtalet');
+    const place = dialog.getByRole('combobox', { name: 'Plats' });
+    await expect(place).toHaveAccessibleDescription(/Skriv för att söka, eller skriv ditt eget svar\./);
+    const options = page.getByRole('option');
+    // One letter is no search; two are, with what the source is asked and nothing else.
+    await place.focus();
+    await page.keyboard.type('s');
+    await expect(options).toHaveCount(0);
+    expect(api.askSearches).toEqual([]);
+    await page.keyboard.type('kolvägen');
+    await expect(options).toHaveText([/Bergsåkers skola.*Skolvägen 12/, /Bergsåkers förskola.*Skolvägen 14/]);
+    expect(api.askSearches.at(-1)).toEqual({ capability: 'hr.bookTalk', property: 'place', query: 'skolvägen' });
+    await expectNoAxeFromTheTop(page, dialog);
+    // Chosen with the keyboard alone.
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(options).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Nästa' }).click();
+    await expect(dialog.getByRole('definition').last()).toHaveText(/^Bergsåkers (för)?skola$/);
+    // Something the source does not have is the answer as it is written, and the field says so.
+    await dialog.getByRole('button', { name: 'Ändra' }).click();
+    const chosen = dialog.locator('[data-ask="place"]');
+    await chosen
+      .getByRole('button', { name: /Bergsåkers/ })
+      .first()
+      .click();
+    await place.fill('Hemma hos farmor');
+    await expect(page.getByText('Ingen träff. Det du har skrivit används.').first()).toBeVisible();
+    // A source that does not answer stops nobody.
+    api.askAnswers = null;
+    await place.fill('Rum 12');
+    await expect(
+      page.getByText(/svarar inte på sökningen just nu\. Det du har skrivit används\./).first(),
+    ).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(place).toHaveValue('Rum 12');
+    await dialog.getByRole('button', { name: 'Nästa' }).click();
+    await expect(dialog.getByRole('definition').last()).toHaveText('Rum 12');
+    expect(sent).toEqual([]);
+  });
+
+  test('a text the source has several answers for shows them on focus, takes one that is picked, and takes whatever else is typed (D162)', async ({
+    page,
+    api,
+  }) => {
+    suggestPlaces(api);
+    const sent = sentTo(page, 'omtanke');
+    await open(page, '/todo?item=omtanke');
+    await pane(page).getByRole('button', { name: 'Boka samtalet' }).click();
+    const dialog = dialogOf(page, 'Boka samtalet');
+    const place = dialog.getByRole('combobox', { name: 'Plats' });
+    await expect(place).toHaveAccessibleDescription(/Välj ett förslag eller skriv själv\. Det finns fler/);
+    // A required answer left empty is said on the field, which takes the focus and shows its answers.
+    await dialog.getByRole('button', { name: 'Nästa' }).click();
+    await expect(place).toBeFocused();
+    await expect(dialog.getByText('Plats behöver fyllas i.').first()).toBeVisible();
+    const options = page.getByRole('option');
+    await expect(options).toHaveText([/Sal 12.*Hus A/, /Sal 14.*Hus B/, /Grupprummet/]);
+    await expectNoAxeFromTheTop(page, dialog);
+    // Esc closes the list and leaves the dialog; what is typed narrows it, by the words after the value too.
+    await page.keyboard.press('Escape');
+    await expect(options).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    await page.keyboard.type('hus b');
+    await expect(options).toHaveText([/Sal 14/]);
+    await page.keyboard.press('Enter');
+    await expect(options).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Nästa' }).click();
+    await expect(dialog.getByRole('definition')).toHaveText(['Torsdag 5 november 13:15', 'Sal 14']);
+    // Back: the picked answer stands in the field. It is cleared, and something else is typed and left with Tab.
+    await dialog.getByRole('button', { name: 'Ändra' }).click();
+    const chosen = dialog.locator('[data-ask="place"]');
+    await expect(chosen).toContainText('Sal 14');
+    await expectNoAxeFromTheTop(page, dialog);
+    await chosen
+      .getByRole('button', { name: /Sal 14/ })
+      .first()
+      .click();
+    await place.fill('Biblioteket, plan 2');
+    await expect(page.getByText('Inget förslag matchar. Det du har skrivit används.').first()).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(place).toHaveValue('Biblioteket, plan 2');
+    await dialog.getByRole('button', { name: 'Nästa' }).click();
+    await expect(dialog.getByRole('definition')).toHaveText(['Torsdag 5 november 13:15', 'Biblioteket, plan 2']);
+    expect(api.effectReads.at(-1)?.body).toMatchObject({ values: { place: 'Biblioteket, plan 2' } });
+    // Emptied, it is asked for again: nothing that was picked or typed before stands.
+    await dialog.getByRole('button', { name: 'Ändra' }).click();
+    await chosen
+      .getByRole('button', { name: /Biblioteket, plan 2/ })
+      .first()
+      .click();
+    await place.fill('');
+    await page.keyboard.press('Escape');
+    await dialog.getByRole('button', { name: 'Nästa' }).click();
+    await expect(dialog.getByText('Plats behöver fyllas i.').first()).toBeVisible();
     expect(sent).toEqual([]);
   });
 
@@ -535,6 +700,44 @@ test.describe('the action dialog on a phone', () => {
     await expectNoAxeViolations(page);
     await page.keyboard.press('Escape');
     await expect(button).toBeFocused();
+  });
+
+  test('a text with the source’s answers reflows at 320 px with its list open and with one chosen (D162)', async ({
+    page,
+    api,
+  }) => {
+    suggestPlaces(api);
+    await page.setViewportSize(narrow);
+    await open(page, '/items/omtanke');
+    await page.getByRole('button', { name: 'Boka samtalet' }).click();
+    const dialog = dialogOf(page);
+    await dialog.getByRole('combobox', { name: 'Plats' }).click();
+    await expect(page.getByRole('option')).toHaveCount(3);
+    expect(await reflowProblems(page)).toEqual([]);
+    await page.getByRole('option', { name: /Sal 12/ }).click();
+    await expect(dialog.locator('[data-ask="place"]')).toContainText('Sal 12');
+    expect(await reflowProblems(page, dialog)).toEqual([]);
+    await expectNoAxeFromTheTop(page, dialog);
+  });
+
+  test('a text that is searched reflows at 320 px with what was found and with one chosen (D163)', async ({
+    page,
+    api,
+  }) => {
+    searchPlaces(api);
+    api.askMore = true;
+    await page.setViewportSize(narrow);
+    await open(page, '/items/omtanke');
+    await page.getByRole('button', { name: 'Boka samtalet' }).click();
+    const dialog = dialogOf(page);
+    await dialog.getByRole('combobox', { name: 'Plats' }).fill('bergs');
+    await expect(page.getByRole('option')).toHaveCount(2);
+    await expect(page.getByText('Det finns fler träffar än de som visas.').first()).toBeVisible();
+    expect(await reflowProblems(page)).toEqual([]);
+    await page.getByRole('option', { name: /Bergsåkers skola/ }).click();
+    await expect(dialog.locator('[data-ask="place"]')).toContainText('Bergsåkers skola');
+    expect(await reflowProblems(page, dialog)).toEqual([]);
+    await expectNoAxeFromTheTop(page, dialog);
   });
 
   test('reflows at 320 px on both steps', async ({ page, api: _ }) => {

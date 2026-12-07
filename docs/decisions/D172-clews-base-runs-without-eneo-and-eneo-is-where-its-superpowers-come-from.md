@@ -1,9 +1,10 @@
-# D161 · Clew's base runs without Eneo, and Eneo is where its superpowers come from
+# D172 · Clew's base runs without Eneo, and Eneo is where its superpowers come from
 
-**Status:** provisional (product owner, 2026-12-02; the reading is chosen and nothing is built on it; narrowed the same day by [D164](D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md): the functions built into Clew of item 1 and the tool runtime as Clew's component of item 5 are set aside, see "Since" below; accepted when an installation without Eneo has run the base, and one feature that needs Eneo has said so there instead of failing) · **Date:** 2026-12-02 · **Area:** product, integrations
+**Status:** provisional (product owner, 2026-12-02; the reading is chosen and nothing is built on it; narrowed the same day by [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md): the functions built into Clew of item 1 and the tool runtime as Clew's component of item 5 are set aside, see "Since" below; accepted when an installation without Eneo has run the base, and one feature that needs Eneo has said so there instead of failing) · **Date:** 2026-12-02 · **Area:** product, integrations
 
-Written on 2026-12-02 under the working number D161, since two branches not yet on `main` use D159 and D160; the
-number is taken from the index on the day the record lands on `main`, by [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)'s rule.
+Written on 2026-12-02 under the working number D161. Renumbered D172 on 2026-12-07, when `main` had come to hold
+another D161 and the numbers up to D171 were taken on the branches stacked on this one; the number is taken from the
+index on the day the record lands on `main`, by [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)'s rule.
 
 **Decision.** [D14](D14-clew-stands-alone-eneo-enhances.md) is read as a rule about what an installation needs, not
 about every feature.

@@ -4,7 +4,7 @@
 
 Which decisions bind work today, one line each. This page is drawn from the first word of every record's status; the [full index](README.md) lists every record with its complete status, and each record holds the reasoning.
 
-**165 in force**: 99 accepted and 66 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 8 no longer in force.
+**169 in force**: 99 accepted and 70 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 8 no longer in force.
 
 In force does not mean built: [implementation status](../reference/status.md) says what works. "Read with" names the later decisions that a record's status says refine, amend or replace part of it.
 
@@ -13,7 +13,7 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | Decision | Date | Standing | Read with |
 |---|---|---|---|
 | [D8 · Every action works without the model](D08-every-action-works-without-the-model.md) | 2026-11-03 | accepted | [D71](D71-three-type-levels-and-an-area-mark-whose-colour-is-the-system.md), [D104](D104-the-model-does-the-work-a-floor-holds-without-it-and-the-assistant-may-act-alone-within-limits.md), [D116](README.md) |
-| [D14 · Clew stands alone; Eneo enhances it through an optional module](D14-clew-stands-alone-eneo-enhances.md) | 2026-11-04 | accepted | [D161](D161-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md), [D164](D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md) |
+| [D14 · Clew stands alone; Eneo enhances it through an optional module](D14-clew-stands-alone-eneo-enhances.md) | 2026-11-04 | accepted | [D172](D172-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md), [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md) |
 | [D24 · Model providers and models are administered in the product, and the chat can choose between them](D24-model-endpoints-are-administered-in-the-product.md) | 2026-11-04 | accepted |  |
 | [D29 · "Inte nu" is a timed snooze with a visible landing time that breaks on activity](D29-inte-nu-is-a-timed-snooze-that-breaks-on-activity.md) | 2026-11-04 | accepted |  |
 | [D30 · A proposal thread is an obligation with four steps, replies read back and follow-ups as cards](D30-a-proposal-thread-is-an-obligation-with-four-steps.md) | 2026-11-04 | accepted |  |
@@ -35,9 +35,9 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D132 · When a talk is booked is the talk's own record, and the calendar holds a copy of the invitation](D132-when-a-talk-is-booked-is-the-talks-own-record-and-the-calendar-holds-a-copy-of-the-invitation.md) | 2026-11-19 | provisional | [D133](D133-a-talk-follows-its-meeting-by-the-events-id-and-only-the-manager-changes-it.md) |
 | [D133 · A talk follows its meeting by the event's id, and only the manager changes it](D133-a-talk-follows-its-meeting-by-the-events-id-and-only-the-manager-changes-it.md) | 2026-11-20 | provisional |  |
 | [D134 · A booked talk reminds its manager to prepare, and asks afterwards whether it was held](D134-a-booked-talk-reminds-its-manager-to-prepare-and-asks-afterwards-whether-it-was-held.md) | 2026-11-20 | provisional |  |
-| [D161 · Clew's base runs without Eneo, and Eneo is where its superpowers come from](D161-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md) | 2026-12-02 | provisional | [D164](D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md) |
-| [D164 · A tool is built and run in Eneo; Clew places it on an entrance and draws it](D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md) | 2026-12-02 | provisional |  |
 | [D165 · An entrance is a page per profession that its department keeps, made of closed kinds of item and of block](D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md) | 2026-12-02 | provisional |  |
+| [D172 · Clew's base runs without Eneo, and Eneo is where its superpowers come from](D172-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md) | 2026-12-02 | provisional | [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md) |
+| [D175 · A tool is built and run in Eneo; Clew places it on an entrance and draws it](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md) | 2026-12-02 | provisional |  |
 
 ## Integrations
 
@@ -46,7 +46,7 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D1 · Clew owns every integration contract](D01-clew-owns-every-integration-contract.md) | 2026-11-03 | accepted |  |
 | [D2 · No OpenAPI-to-MCP conversion in the running system](D02-no-openapi-to-mcp-conversion.md) | 2026-11-03 | accepted |  |
 | [D3 · Three module kinds: core, pass-through, derived](D03-three-module-kinds.md) | 2026-11-03 | accepted | [D95](D95-clew-may-own-a-domain-by-choice-decided-with-the-core-or-connector-checklist.md) |
-| [D4 · Foreign MCP servers are wrapped, not passed through](D04-foreign-mcp-servers-are-wrapped.md) | 2026-11-03 | accepted | [D162](D162-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector.md), [D164](D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md) |
+| [D4 · Foreign MCP servers are wrapped, not passed through](D04-foreign-mcp-servers-are-wrapped.md) | 2026-11-03 | accepted | [D173](D173-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector.md), [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md) |
 | [D10 · Integrations fulfil Clew's API; adapters are the fallback](D10-integrations-fulfil-clews-api-first.md) | 2026-11-03 | accepted | [D100](README.md) |
 | [D11 · One calendar contract, CalDAV and Microsoft 365 as adapters](D11-one-calendar-contract-two-adapters.md) | 2026-11-03 | accepted | [D69](D69-a-local-fake-of-microsoft-graph-tests-the-microsoft-365-adapter.md) |
 | [D21 · Every integration is a module service behind the Clew module protocol](D21-integrations-are-module-services.md) | 2026-11-04 | accepted |  |
@@ -62,7 +62,7 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D79 · Semantic views and versioned document review](D79-semantic-views-and-versioned-document-review.md) | 2026-11-08 | accepted |  |
 | [D80 · Recover rejected rows without replaying confirmed writes](D80-recover-rejected-rows-without-replaying-confirmed-writes.md) | 2026-11-08 | accepted |  |
 | [D89 · An errand connector acts as the person, and the case system decides access](D89-an-errand-connector-acts-as-the-person-and-the-case-system-decides-access.md) | 2026-11-09 | accepted | [D151](D151-the-it-service-desk-is-one-connector-and-pob-is-its-first-adapter.md) |
-| [D97 · A source says what its rows are about, and Clew places them](D97-a-source-says-what-its-rows-are-about-and-clew-places-them.md) | 2026-11-10 | accepted | [D99](README.md), [D110](D110-a-persons-title-is-pushed-as-scims-title-and-kept-apart-from-the-role.md), [D111](D111-where-something-opens-is-decided-by-what-it-is.md), [D112](D112-the-interface-is-rebuilt-on-astryx-templates-a-queue-one-detail-shape-one-panel.md), [D114](D114-person-profiles-show-employments-and-categorised-phone-numbers.md), [D115](D115-the-assistant-resolves-a-person-the-asker-names-and-hands-the-model-the-work-about-them-not-health-rows.md), [D117](README.md), [D122](README.md), [D135](D135-a-person-with-several-assignments-sees-the-work-of-all-of-them.md) |
+| [D97 · A source says what its rows are about, and Clew places them](D97-a-source-says-what-its-rows-are-about-and-clew-places-them.md) | 2026-11-10 | accepted | [D99](README.md), [D110](D110-a-persons-title-is-pushed-as-scims-title-and-kept-apart-from-the-role.md), [D111](D111-where-something-opens-is-decided-by-what-it-is.md), [D112](D112-the-interface-is-rebuilt-on-astryx-templates-a-queue-one-detail-shape-one-panel.md), [D114](D114-person-profiles-show-employments-and-categorised-phone-numbers.md), [D115](D115-the-assistant-resolves-a-person-the-asker-names-and-hands-the-model-the-work-about-them-not-health-rows.md), [D117](README.md), [D122](README.md), [D135](D135-a-person-with-several-assignments-sees-the-work-of-all-of-them.md), [D161](D161-the-server-cuts-the-pages-of-a-list-of-people-and-searches-everybody.md) |
 | [D117 · The core decides who a source may be asked about, on every call, and signs the relation](D117-the-core-decides-who-a-source-may-be-asked-about-on-every-call-and-signs-the-relation.md) | 2026-11-12 | provisional | [D129](D129-the-connector-protocol-is-1-and-changes-in-place-until-the-first-release.md) |
 | [D119 · The installation reads as itself, through a read no person can reach](D119-the-installation-reads-as-itself-through-a-read-no-person-can-reach.md) | 2026-11-12 | provisional | [D129](D129-the-connector-protocol-is-1-and-changes-in-place-until-the-first-release.md) |
 | [D123 · What a person ordered or reported is a profile of its own, `<id>.requests`, listed apart from the errands they handle](D123-requests-are-a-profile-of-their-own-apart-from-the-errands-a-person-handles.md) | 2026-11-13 | provisional |  |
@@ -71,6 +71,8 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D137 · An action says which record it is about, and the assistant fills in the actions of what stands open](D137-an-action-says-which-record-it-is-about-and-the-assistant-fills-in-the-actions-of-what-stands-open.md) | 2026-11-19 | provisional | [D138](D138-the-corners-fraga-ai-opens-the-assistants-pane-a-card-in-the-shells-column.md) |
 | [D144 · A connector's manifest goes live only when an administrator approves it](D144-a-connectors-manifest-goes-live-only-when-an-administrator-approves-it.md) | 2026-11-23 | provisional |  |
 | [D151 · The IT service desk is one connector and POB is its first adapter; the connector checks the person itself when its source takes one account](D151-the-it-service-desk-is-one-connector-and-pob-is-its-first-adapter.md) | 2026-11-25 | provisional |  |
+| [D162 · A source may suggest the answers to what its action asks, and the assistant is told what a draft lacks](D162-a-source-may-suggest-the-answers-to-what-its-action-asks-and-the-assistant-is-told-what-a-draft-lacks.md) | 2026-12-03 | provisional |  |
+| [D163 · A text the person writes may be searched for at its source](D163-a-text-the-person-writes-may-be-searched-for-at-its-source.md) | 2026-12-03 | provisional |  |
 | [D166 · The tools profile: a connector lists, declares and runs tools as the person, and Clew keeps nothing of a run](D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md) | 2026-12-03 | provisional |  |
 
 ## Identity
@@ -194,6 +196,8 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D152 · An administrator may move a view of the menu to the row under the header](D152-an-administrator-may-move-a-view-of-the-menu-to-the-row-under-the-header.md) | 2026-11-30 | provisional |  |
 | [D156 · A view's choice may take its options from the answer, and a record may have one](D156-a-views-choice-may-take-its-options-from-the-answer-and-a-record-may-have-one.md) | 2026-11-30 | provisional |  |
 | [D157 · A source's key figure may lead to the read that lists what it counts](D157-a-sources-key-figure-may-lead-to-the-read-that-lists-what-it-counts.md) | 2026-11-30 | provisional |  |
+| [D161 · The server cuts the pages of a list of people, and searches everybody](D161-the-server-cuts-the-pages-of-a-list-of-people-and-searches-everybody.md) | 2026-12-02 | provisional |  |
+| [D164 · Free text in a record is read in the page's column](D164-free-text-in-a-record-is-read-in-the-pages-column.md) | 2026-12-04 | provisional |  |
 
 ## Assistant
 
@@ -230,5 +234,5 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D66 · The panel keeps everything opened beside the page as tabs](D66-the-panel-keeps-everything-opened-beside-the-page-as-tabs.md) | 2026-11-06 | superseded | [D111](D111-where-something-opens-is-decided-by-what-it-is.md), [D112](D112-the-interface-is-rebuilt-on-astryx-templates-a-queue-one-detail-shape-one-panel.md) |
 | [D67 · The portal is a second web app over the same server, drawn as the product owner's proof of concept draws it](D67-the-portal-is-a-second-web-app-over-the-same-server.md) | 2026-11-06 | superseded | [D87](D87-one-header-shared-by-the-portal-and-the-intranet.md), [D88](D88-the-web-app-draws-the-shared-header-and-an-administrator-owns-its-content.md) |
 | [D81 · MCP Apps extend AI chat with provider-owned interactions](D81-mcp-apps-extend-ai-chat-with-provider-owned-interactions.md) | 2026-11-08 | withdrawn |  |
-| [D162 · For AI capabilities Clew is an MCP host; a source system still comes through a connector](D162-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector.md) | 2026-12-02 | withdrawn | [D164](D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md) |
-| [D163 · Tool servers are a second lane: the chat hosts their views, and a person's files are working files that expire](D163-tool-servers-are-a-second-lane-the-chat-hosts-their-views-and-working-files-expire.md) | 2026-11-13 | withdrawn | [D164](D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md) |
+| [D173 · For AI capabilities Clew is an MCP host; a source system still comes through a connector](D173-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector.md) | 2026-12-02 | withdrawn | [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md) |
+| [D174 · Tool servers are a second lane: the chat hosts their views, and a person's files are working files that expire](D174-tool-servers-are-a-second-lane-the-chat-hosts-their-views-and-working-files-expire.md) | 2026-11-13 | withdrawn | [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md) |

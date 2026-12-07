@@ -25,8 +25,11 @@ import type {
   ViewRef,
   WrittenTurn,
 } from '@clew/contracts';
+import { Value } from 'typebox/value';
 import {
   ABOUT_SUBJECTS_MAX,
+  ASK_QUERY_MAX,
+  AskSearchOutputSchema,
   matchesWrittenTurn,
   OPEN_THING_INPUT_MAX,
   PROTOCOL_PERSON_RELATIONS,
@@ -79,6 +82,8 @@ import {
   draftableActions,
   draftableRecordActions,
   draftTool,
+  saidIn,
+  standingDraft,
   type ActionDraft,
   type DraftableAction,
 } from './drafts';
@@ -245,6 +250,8 @@ interface Turn {
   heard?: { about: AboutSubject[]; more: boolean };
   /** The work item a propose called in this turn became, and what the propose was given (`begin`). */
   started?: { threadId: string; capability: string; input: Record<string, unknown> };
+  /** The conversation before this turn, set when it is read: an earlier draft's values stand in a draft made now. */
+  history?: Thread['messages'];
   /**
    * The model the turn called and what the call cost (D91), set when the call ends, whether it answered, failed or was
    * stopped: the turn's record says which model was sent what, also when the router answered or nothing was saved.
@@ -259,6 +266,17 @@ const rowCount = (view: View | undefined, output: unknown): number | undefined =
 /** What the model is told when its propose became a work item: that nothing was sent, so it does not say otherwise. */
 const STARTED_NOTE =
   'Ett utkast visas för personen som ett ärende. Inget är skickat till något system: personen granskar utkastet och skickar det själv.';
+/** What the model is told when the draft still lacks an answer the action requires (D162). */
+const MISSING_NOTE =
+  'Utkastet saknar svar som åtgärden kräver (missing). Fråga personen efter dem i ditt svar. Där det finns chooseBetween frågar du vilket av alternativen det gäller och skriver dem som en punktlista, vart och ett med hela sin text (label). Där det finns chooseAmong är alternativen för många att räkna upp: fråga efter namn eller modell och para ihop svaret med ett av dem. Där det finns searched slås svaret upp hos källan: fråga efter namnet eller adressen. Anropa sedan verktyget igen med svaren. Gissa aldrig ett svar.';
+/** What the model is told when an answer it passed on is none of the source's (D162). */
+const UNLISTED_NOTE =
+  'Svaret i notAmongSuggestions finns inte bland källans alternativ. Om personen tydligt menade ett av dem: anropa verktyget igen med det alternativets value. Annars står svaret kvar som det är.';
+/** What the model is told when the source was searched for an answer and has none that is exactly it (D163). */
+const SEARCHED_NOTE =
+  'Svaret med searched finns inte hos källan som det är skrivet. Fråga personen: med options, vilket av alternativen det gäller, i en punktlista med hela texten (label); utan options, säg att det inte hittades och be om ett annat namn eller adressen. Menade personen tydligt ett av dem, eller svarar personen med ett av dem: anropa verktyget igen med det alternativets value. Vill personen behålla sitt eget svar står det kvar som det är: fråga inte igen.';
+/** The most answers the model is told to list in a question; with more, it asks and matches instead. */
+const LISTED_MAX = 8;
 const isSearchResult = (v: unknown): v is SearchResult =>
   !!v && typeof v === 'object' && Array.isArray((v as SearchResult).rows) && Array.isArray((v as SearchResult).sources);
 /** The most lines about earlier reads the prompt carries. */
@@ -661,7 +679,65 @@ export function assistantUsecases(deps: AssistantDeps) {
       });
       const before = turn.started?.threadId === threadId ? turn.started.input : {};
       turn.started = { threadId, capability: name, input: { ...before, ...given } };
-      return { started: true, note: STARTED_NOTE };
+      return { started: true, note: STARTED_NOTE, ...(await remaining(turn.started)) };
+    };
+    /**
+     * What the model is told about the draft it started (D162): what the source filled in by itself, and what the
+     * action still requires, with the answers the source knows the person may mean. Without it the model hears only
+     * that an item was started, and cannot know to ask for a place or which of two computers. The labels are the
+     * action's own, and the values are the person's own records at the item's source, which answered the propose.
+     */
+    const remaining = async (started: NonNullable<Turn['started']>) => {
+      const thread = await access.read(persona, started.threadId);
+      const action = thread ? draftableActions(registry, persona, thread)[0] : undefined;
+      if (!thread || !action) return {};
+      const earlier = (turn.history ?? [])
+        .filter(m => {
+          const d = m.meta?.draft;
+          return d?.kind === 'action' && d.threadId === thread.id && d.actionId === action.id;
+        })
+        .at(-1)?.meta?.draft;
+      const known = await withSearched(persona, action, started.input);
+      const standing = standingDraft(known, started.input, saidIn(earlier), clock().toISOString());
+      return {
+        ...(standing.suggested.length
+          ? {
+              filledBySource: standing.suggested.map(ask => ({
+                property: ask.property,
+                label: ask.label,
+                value: standing.values[ask.property],
+              })),
+            }
+          : {}),
+        ...(standing.missing.length
+          ? {
+              missing: standing.missing.map(({ ask, options, more }) => ({
+                property: ask.property,
+                label: ask.label,
+                ...(options ? { [options.length > LISTED_MAX ? 'chooseAmong' : 'chooseBetween']: options } : {}),
+                ...(more ? { moreExist: true } : {}),
+                ...(ask.kind === 'text' && ask.search ? { searched: true } : {}),
+              })),
+              next: MISSING_NOTE,
+            }
+          : {}),
+        ...(standing.unlisted.length
+          ? {
+              notAmongSuggestions: standing.unlisted.map(({ ask, said, options, more, searched }) => ({
+                property: ask.property,
+                label: ask.label,
+                said,
+                ...(options.length ? { options } : {}),
+                ...(more ? { moreExist: true } : {}),
+                ...(searched ? { searched: true } : {}),
+              })),
+              ifMeant: [
+                ...(standing.unlisted.some(u => !u.searched) ? [UNLISTED_NOTE] : []),
+                ...(standing.unlisted.some(u => u.searched) ? [SEARCHED_NOTE] : []),
+              ].join(' '),
+            }
+          : {}),
+      };
     };
     const turn: Turn = { emit, signal: observer.signal, run, reads, about, items: [], titled };
     return turn;
@@ -847,12 +923,42 @@ export function assistantUsecases(deps: AssistantDeps) {
     };
   }
   /**
+   * The action with the answers its source knows for what was said in this turn (D163): each text ask that declares a
+   * search, and was answered, is searched once for that answer, as the person and for the model. An answer said as one
+   * of the matches becomes its value, and any other, one that matched nothing included, is told to the model, which
+   * asks the person. A source that does not answer, or a search closed to the assistant, adds nothing: the answer stands.
+   */
+  async function withSearched(
+    persona: AuthenticatedContext,
+    action: DraftableAction,
+    said: Record<string, unknown>,
+  ): Promise<DraftableAction> {
+    const searched: NonNullable<DraftableAction['searched']> = {};
+    for (const ask of action.asks) {
+      const query = said[ask.property];
+      if (ask.kind !== 'text' || !ask.search || typeof query !== 'string') continue;
+      const words = query.trim().slice(0, ASK_QUERY_MAX);
+      if (!words) continue;
+      let found: unknown;
+      try {
+        found = await deps.run(persona, ask.search, { query: words }, { caller: 'assistant', forModel: true });
+      } catch (e) {
+        deps.log('assistant: a search for an answer was not made', e);
+        continue;
+      }
+      if (!Value.Check(AskSearchOutputSchema, found)) continue;
+      searched[ask.property] = { options: found.options, ...(found.more ? { more: true } : {}) };
+    }
+    return { ...action, searched };
+  }
+
+  /**
    * The draft a started work item is shown with. What the assistant gave the propose is the person's to review: where
    * the item's action asks for a property of the same name, the value is the draft of that ask, checked as the decision
    * checks it and opened in the action's own dialog, where the person can change it (D112 item 8). A value that does
    * not pass is left out, and what is still missing is asked there. A draft of the same action on the same item earlier
-   * in the conversation is what was said before: its values stand where this turn says nothing else. Nothing is sent
-   * from here.
+   * in the conversation is what was said before: its values stand where this turn says nothing else. Where neither says
+   * anything, the one answer the item's source suggests for the ask stands (D162). Nothing is sent from here.
    */
   async function startedDraft(
     persona: AuthenticatedContext,
@@ -869,20 +975,17 @@ export function assistantUsecases(deps: AssistantDeps) {
         return d?.kind === 'action' && d.threadId === thread.id && d.actionId === action?.id;
       })
       .at(-1);
-    const earlier = before?.meta?.draft?.values;
-    const told: Record<string, unknown> = { ...earlier, ...started.input };
-    const values: AskValues = {};
-    let stands = false;
-    if (action)
-      for (const ask of action.asks) {
-        const value = told[ask.property];
-        if (typeof value !== 'string' || !value.trim()) continue;
-        const one = answersOf([ask], { [ask.property]: value }, now, action.input);
-        if ('problem' in one) continue;
-        Object.assign(values, one.answers);
-        // Said before and not said again in this turn: the value is the earlier draft's.
-        if (!(ask.property in started.input)) stands = true;
-      }
+    // What was said before stands; what the source had suggested then is read from the item as it is now.
+    const earlier = saidIn(before?.meta?.draft);
+    // Where neither this turn nor an earlier draft says anything, the source's own suggestion stands (D162).
+    const {
+      values,
+      kept: stands,
+      suggested,
+    } = action
+      ? standingDraft(await withSearched(persona, action, started.input), started.input, earlier, now)
+      : { values: {} as AskValues, kept: false, suggested: [] };
+    const fromSource = suggested.map(ask => ask.property);
     // D150: a draft that stands on a value of an earlier answer's draft is about whom that answer was about. One whose
     // every value was said anew stands on none of it.
     const kept = stands ? before?.meta?.access : undefined;
@@ -891,7 +994,17 @@ export function assistantUsecases(deps: AssistantDeps) {
       ...(kept?.aboutMore ? { aboutMore: true as const } : {}),
     };
     return action && Object.keys(values).length
-      ? { draft: { kind: 'action', threadId: thread.id, actionId: action.id, values, thread }, ...inherit }
+      ? {
+          draft: {
+            kind: 'action',
+            threadId: thread.id,
+            actionId: action.id,
+            values,
+            ...(fromSource.length ? { fromSource } : {}),
+            thread,
+          },
+          ...inherit,
+        }
       : { forslag: { threadId: thread.id } };
   }
 
@@ -1705,6 +1818,7 @@ export function assistantUsecases(deps: AssistantDeps) {
     if (input.conversationId && (!existing || existing.kind !== 'question'))
       throw new InputError('Samtalet finns inte.');
     const history = existing?.messages ?? [];
+    turn.history = history;
     // The thing that stands open (D136 item 1): what the page says now, else what the conversation kept from the page it
     // was asked beside, so every later turn is about it wherever it is continued. Resolved again below, as the asker.
     const asked = pageThing(input.thing);
@@ -1879,6 +1993,7 @@ export function assistantUsecases(deps: AssistantDeps) {
               ...(produced.draft.week ? { week: produced.draft.week } : {}),
               ...(produced.draft.actionId ? { actionId: produced.draft.actionId } : {}),
               ...(produced.draft.values ? { values: produced.draft.values } : {}),
+              ...(produced.draft.fromSource ? { fromSource: produced.draft.fromSource } : {}),
             },
           }
         : {}),

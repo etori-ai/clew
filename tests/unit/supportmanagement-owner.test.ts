@@ -174,6 +174,31 @@ describe('the errands a person owns', () => {
       expect(JSON.stringify(rows)).not.toContain(leaked);
   });
 
+  test('hold what was closed long ago, the hundred that changed last, and no card is made of one', async () => {
+    const wrap = (source: FixtureErrands): FixtureErrands => ({
+      ...source,
+      owned: async account =>
+        (await source.owned(account)).flatMap(record =>
+          record.errand.errandNumber === 'IK-26100019'
+            ? Array.from({ length: 120 }, (_, i) => ({
+                ...record,
+                errand: {
+                  ...record.errand,
+                  id: `a1f0c3d2-0005-4000-8000-${String(i).padStart(12, '0')}`,
+                  since: new Date(at - (800 + i) * day).toISOString(),
+                },
+              }))
+            : [record],
+        ),
+    });
+    const { registry } = stack(wrap);
+    const closed = (await requests(registry, hillevi)).filter(r => r.state === 'closed');
+    expect(closed.map(r => String(r.ref).slice(-12))).toEqual(
+      Array.from({ length: 100 }, (_, i) => String(i).padStart(12, '0')),
+    );
+    expect((await scan(registry, hillevi)).drafts.length).toBe((await scan(stack().registry, hillevi)).drafts.length);
+  });
+
   test('are the person’s own: the reporter, the handler and everyone else see none of them', async () => {
     const { registry } = stack();
     expect((await requests(registry, hassan)).map(r => [r.label, r.state])).toEqual([

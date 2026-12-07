@@ -24,7 +24,7 @@ what they may use. Tools, anything a model or a template touches, are built and 
 2. [The system design](../reviews/2026-12-02-a-system-design-for-entrances-of-connected-systems.md), sections 1 to
    12: the kinds of item, a reference and what happens when it breaks, the module and its data, reading an entrance,
    who may do what. Sections 13 to 18 are history; section 19 says what of them still holds.
-3. [D164](../decisions/D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md): the
+3. [D175](../decisions/D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md): the
    line to Eneo. Needed for step 3, and for knowing what step 1 must not build.
 4. The canvas "Clew · audience entrances and their tools", https://claude.ai/artifact/L8mwr114EDGhYVsR7Tnask. It is
    drawn from Clew's own components and is the reference for what a page looks like: build each board as drawn.
@@ -41,7 +41,7 @@ change.
 
 Settled. The pull request [etori-ai/clew#177](https://github.com/etori-ai/clew/pull/177) is on `main`, so an audience
 that names a unit reaches everyone who belongs to it or leads it (D160), the rule D165 item 5 builds on. Step 1 is
-built on `entrances-step-1`, a branch cut from `audience-entrances`; D161, D164 and D165 take their numbers from the
+built on `entrances-step-1`, a branch cut from `audience-entrances`; D172, D175 and D165 take their numbers from the
 index when that branch lands on `main`. Step 1 needs nothing from Eneo.
 
 ## The three steps
@@ -90,17 +90,17 @@ Boards 1 to 5 (a tool that is a form and a document), 20 to 23 (a tool that take
 2026-12-02. Two things that review found are not drawn and are the builder's to settle with the product owner: the
 step where a person chooses the assistant a file goes to, and the pane where nothing fits beside the transcript.
 
-It begins when Eneo has what D164 lists, which is work in Eneo's repository:
+It begins when Eneo has what D175 lists, which is work in Eneo's repository:
 
 | In Eneo | State on 2026-12-03, as the session building Eneo's side reports it; not read in Eneo's code from here |
 |---|---|
 | Flows on `develop` | Still on `feat/flows-core-integration`; `develop` has no Flows package |
 | Eneo served as a connector | The draft [eneo-ai/eneo#1438](https://github.com/eneo-ai/eneo/pull/1438) is to be closed and its code carried to a branch off the Flows branch (`feat/connector-on-flows`, not pushed). It names protocol 1, verifies the assertion's path and operation, accepts each assertion once, and has no hand-back. Clew's conformance check and Eneo's full backend suite are not run. Assistants only |
 | The tools profile on the connector routes, a file in and a document out through the connector | Not built; Eneo builds it to D166 |
-| A run that is not kept (D164 item 9) | Proposed: an ordinary run, erased when its result has been read and at the latest 15 minutes after it ended. Set by the Flow's author on the Flow, never by the caller. Eneo's audit keeps who, which Flow, when and the outcome, without content |
+| A run that is not kept (D175 item 9) | Proposed: an ordinary run, erased when its result has been read and at the latest 15 minutes after it ended. Set by the Flow's author on the Flow, never by the caller. Eneo's audit keeps who, which Flow, when and the outcome, without content |
 
 Eneo's proposal for the profile was handed over on 2026-12-03, and the product owner answered the same day that a
-run erased after its result is read keeps D164 item 9. The profile is drafted from both as
+run erased after its result is read keeps D175 item 9. The profile is drafted from both as
 [D166](../decisions/D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md),
 which Eneo's builder accepted as drafted and the product owner took as provisional the same day.
 
@@ -112,7 +112,7 @@ The mailing is the first tool, since it has no model in it.
 
 ## What no step builds
 
-Set aside by D164 and D165. A session that finds itself building one of these has left the plan.
+Set aside by D175 and D165. A session that finds itself building one of these has left the plan.
 
 - An editor of a tool in Clew, instructions written in Clew, or a file given to Clew's own assistant.
 - A module for documents or a tool runtime in Clew's stack.

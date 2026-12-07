@@ -10,6 +10,7 @@ import type {
   SearchResult,
 } from '@clew/contracts';
 import type { MockApi } from './support';
+import { entityPages, type EntityRoster } from './entity-pages';
 import { ENTITY_UNIT, TALKS_SOURCE, TALK_LENS } from './data';
 
 /**
@@ -226,33 +227,34 @@ export class Units {
     // The units the reader follows up (D117), for the trail's menu: the school, and with `withBelow` two units below it.
     await page.route(
       url => url.pathname === '/api/entities/unit',
-      route =>
-        route.fulfill({
-          json: {
-            kind: 'unit',
-            groups: [
-              {
-                id: 'units',
-                label: 'Mina enheter',
-                entities: [unitEntity(ENTITY_UNIT.id, ENTITY_UNIT.label)],
-              },
-              ...(this.withBelow
-                ? [
-                    {
-                      id: 'below',
-                      label: 'Enheter under dig',
-                      // Hagaskolan first, as the list gives them: Dialogstöd puts the fritidshem, which needs action, first.
-                      entities: [unitEntity(HAGA, 'Hagaskolan'), unitEntity(BELOW_UNIT.id, BELOW_UNIT.label)],
-                    },
-                  ]
-                : []),
-            ],
-            lenses: [],
-            columns: [],
-            actions: [],
-            attention: [],
-          },
-        }),
+      route => {
+        const units: EntityRoster = {
+          kind: 'unit',
+          groups: [
+            {
+              id: 'units',
+              label: 'Mina enheter',
+              entities: [unitEntity(ENTITY_UNIT.id, ENTITY_UNIT.label)],
+            },
+            ...(this.withBelow
+              ? [
+                  {
+                    id: 'below',
+                    label: 'Enheter under dig',
+                    // Hagaskolan first, as the list gives them: Dialogstöd puts the fritidshem, which needs action, first.
+                    entities: [unitEntity(HAGA, 'Hagaskolan'), unitEntity(BELOW_UNIT.id, BELOW_UNIT.label)],
+                  },
+                ]
+              : []),
+          ],
+          lenses: [],
+          columns: [],
+          actions: [],
+          attention: [],
+        };
+        // Answered as the entities module answers the list: every unit, whole (D161).
+        return route.fulfill({ json: entityPages(units, {}, capability => ({ capability, status: 'ok', rows: [] })) });
+      },
     );
     await page.route(
       url => /^\/api\/entities\/unit\/[^/]+(\/section)?$/.test(url.pathname),

@@ -1,12 +1,13 @@
-import { useLayoutEffect, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { EntityDetail, SessionUser } from '@clew/contracts';
 import {
   PersonAvatar,
   Badge,
+  BuildingOfficeIcon,
   Button,
-  Collapsible,
+  Card,
   Divider,
   EmptyState,
   HStack,
@@ -18,10 +19,13 @@ import {
   MetadataList,
   MetadataListItem,
   ProgressBar,
+  StackItem,
   Text,
   Timestamp,
+  UsersIcon,
   VStack,
   VisuallyHidden,
+  useCollapsible,
   useMediaQuery,
 } from '@clew/ui';
 import { ApiError } from '../api';
@@ -34,6 +38,7 @@ import {
   OWN_COMPETENCE,
   OWN_PLAN,
   insideClew,
+  organisationUnitHref,
   originOf,
   overlayRedirect,
   personPageHref,
@@ -79,7 +84,9 @@ import {
   employmentTitles,
   gapText,
   higherText,
-  reportsText,
+  initialsOf,
+  leadsText,
+  reportsFigure,
   type ChainRow,
   type EmploymentChain,
 } from './person-model';
@@ -135,12 +142,13 @@ export function nameLine(detail: EntityDetail): string | undefined {
 /**
  * The facts of a person's page (board Person: Anställning, Kontakt), the end panel beside the read and above it where
  * the window is narrow. Anställning: each employment's title where there are several, its unit, form, start and share
- * of full time with its bar, and under them whom the employment reports to (`EmploymentManager`, D155), so that
+ * of full time with its bar, and under them whom the employment reports to (`EmploymentLine`, D155), so that
  * somebody with two employments under two managers has each manager with the employment it belongs to; a reader who
  * is the person's manager finds themself there. Someone who reports to nobody has the reason after the employments, in
  * the words Administration › Organisation uses. Kontakt: how the person is reached and the user name the directory
  * knows them by (D124 item 7: in code type). Enhet: their unit, a link to its page where the server says the reader
- * may open it (D117). Leder: the units the person leads and how many report to them (`Leads`). Nothing the directory
+ * may open it (D117) and else to its place in Organisation, which every reader may open (D158), drawn as a unit
+ * under Leder is (`UnitRow`). Leder: how many report to the person and the units they lead (`Leads`). Nothing the directory
  * has not given is drawn.
  */
 function PersonFacts({ detail, from, readerId }: { detail: EntityDetail; from: string | null; readerId: string }) {
@@ -210,7 +218,7 @@ function PersonFacts({ detail, from, readerId }: { detail: EntityDetail; from: s
                       )}
                     </MetadataList>
                   )}
-                  {chain && <EmploymentManager chain={chain} here={here} />}
+                  {chain && <EmploymentLine chain={chain} here={here} detail={detail} />}
                 </VStack>
               );
             })}
@@ -237,13 +245,10 @@ function PersonFacts({ detail, from, readerId }: { detail: EntityDetail; from: s
       </RailSection>
       {unit && (
         <RailSection title="Enhet">
-          {unit.opens ? (
-            <Link href={unitPageHref(unit.id, { from: here })} weight="semibold" isStandalone>
-              {unit.label}
-            </Link>
-          ) : (
-            <Text weight="semibold">{unit.label}</Text>
-          )}
+          {/* A row as a unit under Leder is, so that a unit looks the same and is seen to lead somewhere. */}
+          <List aria-label={`Enhet som ${entity.name} tillhör`} edge="flush">
+            <UnitRow unit={unit} here={here} />
+          </List>
         </RailSection>
       )}
       <Leads detail={detail} here={here} />
@@ -275,57 +280,113 @@ const chainAvatar = ({ person }: ChainRow) => (
 );
 
 /**
- * Whom one employment reports to (D155), under the employment's own facts: "Chef", the person the employment names,
- * with the avatar, the name and under it the title. Everyone above that manager is folded under them, closed until
- * asked for ("Ledet uppåt · 3 chefer", Astryx's Collapsible: a button that says whether it is open): the manager is
- * what a reader most often came for, and the top of the organisation is the same on nearly every page. Opened, it is
- * a list nearest first, a row per person, so the rows read as the words do: reports to, who reports to. Under the
- * avatar of a row an arrow points down at the row it reports to; it is for the eye only, the order and the list's name
- * say the same to a screen reader. Two people of one step stand under each other with no arrow between them.
+ * A row of a reporting line: its mark, under the mark the line that runs down to the row that reports to it, and
+ * beside them the name and what stands under it. The line is Astryx's vertical `Divider` in the mark's own column; the
+ * rows are stacks and not a `List`'s, whose own padding would break the line between two marks (D155).
  */
-function EmploymentManager({ chain, here }: { chain: EmploymentChain; here: string }) {
+function ChainStep({ mark, joins, children }: { mark: ReactNode; joins: boolean; children: ReactNode }) {
+  return (
+    <HStack as="li" gap={3}>
+      <VStack gap={1} hAlign="center" width={CHAIN_AVATAR} paddingBlockEnd={joins ? 1 : 0}>
+        {mark}
+        {joins && (
+          // For the eye only: the order and the lists' names say who reports to whom.
+          <StackItem size="fill" aria-hidden>
+            <Divider orientation="vertical" variant="strong" />
+          </StackItem>
+        )}
+      </VStack>
+      <StackItem size="fill">
+        <VStack gap={0} paddingBlockEnd={joins ? 4 : 0}>
+          {children}
+        </VStack>
+      </StackItem>
+    </HStack>
+  );
+}
+/** A manager of a line as a row: the avatar on the line, the name, the badge of the nearest one, and the title. */
+function ChainPerson({ row, here, nearest = false }: { row: ChainRow; here: string; nearest?: boolean }) {
+  return (
+    <ChainStep mark={chainAvatar(row)} joins={row.joins}>
+      {nearest ? (
+        <HStack gap={2} vAlign="center" wrap="wrap">
+          <ChainName row={row} here={here} />
+          <Badge variant="blue" label="Närmaste chef" />
+        </HStack>
+      ) : (
+        <ChainName row={row} here={here} />
+      )}
+      {row.line && <Text type="supporting">{row.line}</Text>}
+    </ChainStep>
+  );
+}
+
+/**
+ * Whom one employment reports to (D155), under the employment's own facts, drawn as an organisation is: whoever is
+ * reported to stands above whoever reports, with a line from each avatar down to the row that reports to it. Last the
+ * person of the page, their initials in a ring of dashes where the others have a filled avatar, so that the direction
+ * has an end to be read from; over them the manager the employment names, marked "Närmaste chef" where anybody stands above; and over the
+ * manager everyone above them, the highest first, shown by the button that stands first ("Visa 2 chefer ovanför",
+ * Astryx's `useCollapsible` behind a `Button` that says whether it is open): the manager is what a reader most often
+ * came for, and the top of the organisation is the same on nearly every page. The line is for the eye only, the order
+ * and the lists' names say the same to a screen reader. Two people of one step stand under each other with no line
+ * between.
+ */
+function EmploymentLine({ chain, here, detail }: { chain: EmploymentChain; here: string; detail: EntityDetail }) {
   const { managers, higher } = chain;
+  const { entity } = detail;
+  const fold = useCollapsible({ isCollapsible: { defaultIsOpen: false } });
   const names = managers.map(row => row.person.name).join(', ');
+  const own = detail.relation === 'self';
   return (
     <MetadataList label={LABELS_ABOVE}>
-      <MetadataListItem label="Chef">
-        <VStack gap={1}>
-          {/* A list as the rows above are, so that the manager's avatar stands on their line. */}
-          <List edge="flush">
-            {managers.map(row => (
-              <ListItem
-                key={row.person.key}
-                align="start"
-                startContent={chainAvatar(row)}
-                label={<ChainName row={row} here={here} />}
-                {...(row.line ? { description: <Text type="supporting">{row.line}</Text> } : {})}
-              />
-            ))}
-          </List>
+      <MetadataListItem label="Rapporterar till">
+        <VStack gap={3}>
           {higher.length > 0 && (
-            <Collapsible
-              defaultIsOpen={false}
-              chevronPosition="start"
-              trigger={<Text type="supporting">{higherText(higher.length)}</Text>}
-            >
-              <List aria-label={`Chefer ovanför ${names}, närmaste först`} edge="flush">
-                {higher.map(row => (
-                  <ListItem
-                    key={row.person.key}
-                    align="start"
-                    startContent={
-                      <VStack gap={1} hAlign="center">
-                        {chainAvatar(row)}
-                        {row.joins && <Icon icon="arrowDown" size="md" color="secondary" aria-hidden />}
-                      </VStack>
-                    }
-                    label={<ChainName row={row} here={here} />}
-                    {...(row.line ? { description: <Text type="supporting">{row.line}</Text> } : {})}
-                  />
-                ))}
-              </List>
-            </Collapsible>
+            <HStack>
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<Icon icon={fold.isOpen ? 'chevronDown' : 'chevronRight'} />}
+                label={higherText(higher.length, fold.isOpen)}
+                aria-expanded={fold.isOpen}
+                onClick={fold.toggle}
+              />
+            </HStack>
           )}
+          <VStack gap={0}>
+            {higher.length > 0 && fold.isOpen && (
+              <VStack as="ul" gap={0} aria-label={`Chefer ovanför ${names}, högsta först`}>
+                {higher.map(row => (
+                  <ChainPerson key={row.person.key} row={row} here={here} />
+                ))}
+              </VStack>
+            )}
+            <VStack as="ul" gap={0} aria-label={`Närmaste chef, och under ${own ? 'dig' : entity.name}`}>
+              {managers.map(row => (
+                <ChainPerson key={row.person.key} row={row} here={here} nearest={higher.length > 0} />
+              ))}
+              <ChainStep
+                mark={
+                  // The ring of dashes is the theme's (`line-end`); for the eye, as an avatar beside a name is.
+                  <Card variant="line-end" padding={0} width={CHAIN_AVATAR} height={CHAIN_AVATAR} aria-hidden>
+                    <VStack height="100%" hAlign="center" vAlign="center">
+                      <Text type="supporting" weight="bold" color="secondary">
+                        {initialsOf(entity.name)}
+                      </Text>
+                    </VStack>
+                  </Card>
+                }
+                joins={false}
+              >
+                <Text color="secondary">
+                  {entity.name}
+                  {own && ' (du)'}
+                </Text>
+                <Text type="supporting">Den här sidan</Text>
+              </ChainStep>
+            </VStack>
+          </VStack>
         </VStack>
       </MetadataListItem>
     </MetadataList>
@@ -333,38 +394,74 @@ function EmploymentManager({ chain, here }: { chain: EmploymentChain; here: stri
 }
 
 /**
- * "Leder" among a person's facts (D155): the units the person leads, a list of their names, each a link where the
- * server says the reader may open its page (D117), as their own unit is under Enhet; and under them how many report
- * to the person, where anybody does. Somebody people report to who leads no unit (D149) has the count alone.
+ * A unit among a person's facts, the one they belong to and each one they lead: a row with the unit's mark, its name
+ * and the arrow that says it leads somewhere. The name is the link: to the unit's own page where the server says the
+ * reader may open it (D117), else to the unit's place in Organisation, which every reader may open (D158). The row
+ * around it is Astryx's enlarged target for that link (`ListItem`'s `interactiveRef`), so a press on the mark, the
+ * arrow or the row's own inset follows it too. A row given `href` does not: with a mouse only its label is the link,
+ * while the whole row shows the hand.
+ */
+function UnitRow({ unit, here }: { unit: { id: string; label: string; opens?: true }; here: string }) {
+  const link = useRef<HTMLAnchorElement>(null);
+  return (
+    <ListItem
+      interactiveRef={link}
+      startContent={<Icon icon={BuildingOfficeIcon} color="secondary" />}
+      label={
+        <Link
+          ref={link}
+          href={unit.opens ? unitPageHref(unit.id, { from: here }) : organisationUnitHref(unit.id)}
+          color="primary"
+          weight="semibold"
+        >
+          {unit.label}
+        </Link>
+      }
+      endContent={<Icon icon="chevronRight" size="sm" color="secondary" />}
+    />
+  );
+}
+
+/**
+ * "Leder" among a person's facts (D155), with how many units at the end of its heading: first how many report to the
+ * person, the number large beside its mark and the rest of the sentence under it, so that it is not missed under a
+ * long list; then the units the person leads, each a row that leads to the unit (`UnitRow`). Somebody people report
+ * to who leads no unit (D149) has the figure alone.
  */
 function Leads({ detail, here }: { detail: EntityDetail; here: string }) {
   const { entity, line } = detail;
   if (!line) return null;
-  const reports = reportsText(line.reports, entity.name, detail.relation === 'self');
-  if (!line.leads.length && !reports) return null;
+  const figure = reportsFigure(line.reports, entity.name, detail.relation === 'self');
+  if (!line.leads.length && !figure) return null;
   return (
-    <RailSection title="Leder">
+    <RailSection title="Leder" caption={leadsText(line.leads.length)}>
       <VStack gap={3}>
+        {figure && (
+          <Card variant="muted" padding={3}>
+            <HStack gap={3} vAlign="center">
+              <Card variant="mark" padding={2}>
+                <Icon icon={UsersIcon} size="md" color="accent" />
+              </Card>
+              <StackItem size="fill">
+                {/* One paragraph, so that the number and its words are read as the sentence they are. */}
+                <VStack as="p" gap={0}>
+                  <Text type="large" weight="bold" hasTabularNumbers>
+                    {figure.value}
+                  </Text>
+                  <Text>{figure.line}</Text>
+                </VStack>
+              </StackItem>
+            </HStack>
+          </Card>
+        )}
         {line.leads.length > 0 && (
           // A list and not a row of tokens: a unit's name is as long as the directory made it, and wraps (1.4.10).
-          <List aria-label={`Enheter som ${entity.name} leder`} edge="flush" density="compact">
+          <List aria-label={`Enheter som ${entity.name} leder`} edge="flush" hasDividers>
             {line.leads.map(unit => (
-              <ListItem
-                key={unit.id}
-                label={
-                  unit.opens ? (
-                    <Link href={unitPageHref(unit.id, { from: here })} weight="semibold" hasUnderline>
-                      {unit.label}
-                    </Link>
-                  ) : (
-                    <Text weight="semibold">{unit.label}</Text>
-                  )
-                }
-              />
+              <UnitRow key={unit.id} unit={unit} here={here} />
             ))}
           </List>
         )}
-        {reports && <Text type="supporting">{reports}</Text>}
       </VStack>
     </RailSection>
   );

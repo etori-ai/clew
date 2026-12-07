@@ -4,6 +4,8 @@
 // directory's user names (scripts/provisioner/directory.ts): Hillevi manages the school, Anna, Erik, Maria, Johan and
 // Karin report to her, Hassan works in home care and Mikael in IT. Generated from the day the fixture is seeded, so the
 // dates never go stale: every state of D123 is there, one request closed two days ago and one with an expected day.
+// Mikael also handles cases: two are assigned to him, and what waits unassigned in the groups he belongs to is in his
+// queue (D89).
 
 export const dateIn = date => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm' }).format(date);
 export const addDays = (day, n) => new Date(Date.parse(day + 'T12:00:00Z') + n * 86400000).toISOString().slice(0, 10);
@@ -31,6 +33,24 @@ export const CATALOGUE = {
     LeadDays: 2,
   },
 };
+
+/**
+ * The desk's own staff, by the group they handle cases in: the handler's view of the errand profile (D89). Mikael works
+ * in IT in the development directory. A case with a `Handler` is that person's; one without waits in its group's queue.
+ */
+export const GROUPS = { Klientsupport: ['mikael'], Mobilsupport: ['mikael'] };
+/** What a fault a person reports through Clew becomes: the category it is filed under and the group that takes it. */
+export const FAULT = { Category: 'IT', ResponsibleGroup: 'Klientsupport' };
+
+/** The desk's places, made up: what the place of a fault report is searched among. Two of them share a name. */
+export const PLACES = [
+  { name: 'Stadshuset', street: 'Storgatan 1', town: '851 00 Exempelstad' },
+  { name: 'Bergsåkers skola', street: 'Skolvägen 12', town: '852 00 Exempelstad', description: 'Grundskola' },
+  { name: 'Norra biblioteket', street: 'Biblioteksgatan 4', town: '851 00 Exempelstad' },
+  { name: 'Förskolan Linden', street: 'Lindvägen 3', town: '852 00 Exempelstad' },
+  { name: 'Förskolan Linden', street: 'Byvägen 8', town: '864 00 Exempelby' },
+  { name: 'Parkgatan 7 lgh 1102', street: 'Parkgatan 7', town: '851 00 Exempelstad' },
+];
 
 /** One case: what the desk has about an order or a fault report. `Contact` is who it is for, `Requester` who made it. */
 const serviceCase = (type, data, memo) => ({ Type: type, Data: { Notes: [], ...data }, Memo: memo });
@@ -80,6 +100,7 @@ export function seed(today) {
         Category: 'Skrivare',
         Subject: 'Skrivaren på expeditionen skriver inte ut',
         ResponsibleGroup: 'Klientsupport',
+        Handler: 'mikael',
         Contact: 'hillevi',
         Requester: 'hillevi',
         OpenedAt: opened(-3, '07:52'),
@@ -135,6 +156,7 @@ export function seed(today) {
         Category: 'Dator',
         Subject: 'Datorn startar om sig själv',
         ResponsibleGroup: 'Klientsupport',
+        Handler: 'mikael',
         Contact: 'anna',
         Requester: 'anna',
         OpenedAt: opened(-2, '08:31'),

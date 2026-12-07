@@ -1,3 +1,4 @@
+import { entityNameHolds, foldSourceKey, isAskablePerson } from '@clew/contracts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   byCode,
@@ -15,7 +16,16 @@ import {
   type Placement,
   type UserRecord,
 } from '../domain';
-import type { ErasureTx, LeaverChange, LeaversTx, Provisioner, ProvisionStore, ProvisionTx } from '../ports';
+import type {
+  ErasureTx,
+  LeaverChange,
+  LeaversTx,
+  Provisioner,
+  ProvisionStore,
+  ProvisionTx,
+  ReportScope,
+  ReportCount,
+} from '../ports';
 
 /**
  * The provisioning store in memory: the unit tests' adapter (D25), held to Postgres by
@@ -241,6 +251,22 @@ function transactionOver(state: MemoryProvisionState, options: MemoryProvisionOp
     };
     return { deactivated: tell('deactivated'), reactivated: tell('reactivated') };
   };
+  // PostgreSQL's C collation compares UTF-8 bytes when names tie.
+  const byPageId = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.from(b));
+  const reportMembers = (scope: ReportScope) =>
+    [...state.users.values()].flatMap(person => {
+      if (
+        person.organisationId !== scope.organisationId ||
+        person.id === scope.managerId ||
+        scope.above.includes(person.id)
+      )
+        return [];
+      const units = new Set(person.employments.filter(job => job.managerId === scope.managerId).map(job => job.unitId));
+      return [...units].map(unit => ({ unit, person }));
+    });
+  // Who stands on a page and which names a search finds are the contracts' rules, the ones the entities module asks.
+  const eligible = isAskablePerson<UserRecord>;
+  const matches = entityNameHolds;
   const tx: Omit<ProvisionTx, 'leavers'> = {
     erasure: {
       invitee: input =>
@@ -583,10 +609,71 @@ function transactionOver(state: MemoryProvisionState, options: MemoryProvisionOp
         )
         .sort((a, b) => byCodeUnit(a.personId, b.personId) || byCodeUnit(a.managerId, b.managerId));
     },
-    async reportsTo(organisationId, managerId) {
+    async reportCounts(scope, terms, fingerprint) {
+      const members = reportMembers(scope);
+      const count = (unitId: string | null): ReportCount => {
+        const rows = members.filter(m => unitId === null || m.unit === unitId).filter(m => eligible(m.person));
+        return {
+          unitId,
+          count: new Set(rows.map(m => m.person.id)).size,
+          total: new Set(rows.filter(m => matches(m.person.name, terms)).map(m => m.person.id)).size,
+          membership: fingerprint ? JSON.stringify(rows.map(m => [m.unit, m.person.id, m.person.userName]).sort()) : '',
+        };
+      };
+      return [count(null), ...[...new Set(members.map(m => m.unit))].map(count)];
+    },
+    async reportLensMembers(scope, units) {
+      const positions = new Map(units.map((unit, i) => [unit, i]));
+      const members = new Map<string, { key: string; sourceKey: string }>();
+      const sorted = reportMembers(scope)
+        .filter(m => positions.has(m.unit))
+        .sort(
+          (a, b) =>
+            positions.get(a.unit)! - positions.get(b.unit)! ||
+            bySwedish(a.person.name, b.person.name) ||
+            byPageId(a.person.id, b.person.id),
+        );
+      for (const { person } of sorted)
+        if (eligible(person) && !members.has(person.id))
+          members.set(person.id, { key: person.id, sourceKey: person.userName });
+      return [...members.values()];
+    },
+    async reportPageRows(scope, terms, windows, size, ranks) {
+      const members = reportMembers(scope).flatMap(({ person, unit }) =>
+        eligible(person) && matches(person.name, terms)
+          ? [
+              {
+                unit,
+                id: person.id,
+                name: person.name,
+                userName: person.userName,
+                hasPhoto: !!photoPresence(person).hasPhoto,
+              },
+            ]
+          : [],
+      );
+      return windows.flatMap(w =>
+        members
+          .filter(m => m.unit === w.unit)
+          .sort(
+            (a, b) =>
+              (ranks.get(a.id) ?? 4) - (ranks.get(b.id) ?? 4) || bySwedish(a.name, b.name) || byPageId(a.id, b.id),
+          )
+          .slice(w.offset, w.offset + size),
+      );
+    },
+    async reportsTo(organisationId, managerId, filter) {
       const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
       return [...state.users.values()]
-        .filter(u => u.organisationId === organisationId && u.employments.some(job => job.managerId === managerId))
+        .filter(
+          u =>
+            u.organisationId === organisationId &&
+            u.employments.some(job => job.managerId === managerId) &&
+            (!filter?.leadersOnly || !!state.leads.get(u.id)?.length) &&
+            (!(filter?.ids || filter?.names) ||
+              filter.ids?.includes(u.id) ||
+              (!!u.userName && filter.names?.includes(foldSourceKey('person', u.userName)))),
+        )
         .sort((a, b) => byCodeUnit(a.id, b.id))
         .map(u => ({
           id: u.id,

@@ -6,6 +6,7 @@ import {
   parseSwedishTime,
   snoozeWhen,
   streamGroup,
+  suggestedAnswers,
   unresolvedExecution,
   type AskValues,
   type CardAction,
@@ -398,7 +399,12 @@ export function useCardAction({
     refs: string[] | undefined,
     options: { startAt?: ActionStep; values?: AskValues; refocus?: boolean } = {},
   ) => {
-    if (options.values) setDrafts(d => ({ ...d, [action.id]: { ...d[action.id], ...options.values } }));
+    // What the item's source suggests for an ask (D162) stands until the person or a draft says something else: the
+    // field opens filled in, and the person can change it.
+    const asked = new Set((action.path?.asks ?? []).map(ask => ask.property));
+    const suggested = Object.fromEntries(Object.entries(suggestedAnswers(action)).filter(([key]) => asked.has(key)));
+    if (options.values || Object.keys(suggested).length)
+      setDrafts(d => ({ ...d, [action.id]: { ...suggested, ...d[action.id], ...options.values } }));
     setDialog({
       action,
       ...(refs ? { refs } : {}),

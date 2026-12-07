@@ -30,7 +30,7 @@
       "name": "servicedesk.requests",
       "kind": "read",
       "title": "Mina beställningar i IT-servicedesken",
-      "description": "Det personen har beställt eller felanmält i IT-servicedesken: nummer, typ, status och när det beräknas klart. Aldrig rubrik, beskrivning eller namn.",
+      "description": "Det personen har beställt eller felanmält i IT-servicedesken: nummer, typ, status och när det beräknas klart. Även det som är stängt, sist. Aldrig rubrik, beskrivning eller namn.",
       "model": true,
       "scope": {},
       "input": {
@@ -52,7 +52,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 200,
-                  "pattern": "^request:servicedesk:SD-[0-9]{4,12}$"
+                  "pattern": "^request:servicedesk:[A-Za-z0-9-]{1,80}$"
                 },
                 "label": {
                   "type": "string",
@@ -165,7 +165,7 @@
         "properties": {
           "ref": {
             "type": "string",
-            "pattern": "^request:servicedesk:SD-[0-9]{4,12}$",
+            "pattern": "^request:servicedesk:[A-Za-z0-9-]{1,80}$",
             "maxLength": 200
           }
         },
@@ -181,7 +181,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200,
-            "pattern": "^request:servicedesk:SD-[0-9]{4,12}$"
+            "pattern": "^request:servicedesk:[A-Za-z0-9-]{1,80}$"
           },
           "label": {
             "type": "string",
@@ -239,14 +239,9 @@
           "description": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 4000
+            "maxLength": 12000
           },
           "latest": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1000
-          },
-          "text": {
             "type": "string",
             "minLength": 1,
             "maxLength": 1000
@@ -258,7 +253,6 @@
           "state",
           "status",
           "since",
-          "group",
           "title"
         ],
         "additionalProperties": false
@@ -287,19 +281,18 @@
           },
           {
             "key": "title",
-            "label": "Rubrik"
+            "label": "Rubrik",
+            "format": "long-text"
           },
           {
             "key": "description",
-            "label": "Beskrivning"
+            "label": "Beskrivning och kommentarer",
+            "format": "long-text"
           },
           {
             "key": "latest",
-            "label": "Senast från servicedesken"
-          },
-          {
-            "key": "text",
-            "label": "Din senaste kommentar"
+            "label": "Senast från servicedesken",
+            "format": "long-text"
           },
           {
             "key": "link",
@@ -332,7 +325,7 @@
         "properties": {
           "ref": {
             "type": "string",
-            "pattern": "^request:servicedesk:SD-[0-9]{4,12}$",
+            "pattern": "^request:servicedesk:[A-Za-z0-9-]{1,80}$",
             "maxLength": 200,
             "description": "Beställningen eller felanmälan."
           },
@@ -423,7 +416,7 @@
         "properties": {
           "ref": {
             "type": "string",
-            "pattern": "^request:servicedesk:SD-[0-9]{4,12}$",
+            "pattern": "^request:servicedesk:[A-Za-z0-9-]{1,80}$",
             "maxLength": 200,
             "description": "Beställningen eller felanmälan."
           },
@@ -1035,6 +1028,563 @@
             "format": "date"
           }
         ]
+      }
+    },
+    {
+      "name": "servicedesk.errands",
+      "kind": "read",
+      "title": "Ärenden i IT-servicedesken",
+      "description": "Öppna ärenden i IT-servicedesken som personen handlägger: tilldelade personen eller väntande i personens grupp. Ärendenummer, typ, status och grupp; aldrig rubrik, beskrivning eller parter.",
+      "model": true,
+      "scope": {},
+      "input": {
+        "type": "object",
+        "properties": {
+          "view": {
+            "type": "string",
+            "enum": [
+              "assigned",
+              "reported"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ref": {
+                  "type": "string",
+                  "pattern": "^errand:servicedesk:[A-Za-z0-9-]{1,80}$",
+                  "maxLength": 200
+                },
+                "label": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "new",
+                    "active",
+                    "waiting-on-me",
+                    "waiting-on-others",
+                    "closed"
+                  ]
+                },
+                "status": {
+                  "type": "string"
+                },
+                "waitingOn": {
+                  "type": "string"
+                },
+                "since": {
+                  "type": "string"
+                },
+                "area": {
+                  "type": "string"
+                },
+                "link": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "ref",
+                "label",
+                "state",
+                "status",
+                "since",
+                "area"
+              ]
+            }
+          }
+        },
+        "required": [
+          "rows"
+        ]
+      },
+      "view": {
+        "kind": "list",
+        "title": "label",
+        "ref": "ref",
+        "open": {
+          "capability": "servicedesk.errand",
+          "title": "Ärende",
+          "params": {
+            "ref": "ref"
+          }
+        },
+        "modelReads": "summary",
+        "noun": {
+          "one": "ärende",
+          "other": "ärenden"
+        },
+        "empty": "Du har inga öppna ärenden här.",
+        "fields": [
+          {
+            "key": "label",
+            "label": "Ärende"
+          },
+          {
+            "key": "status",
+            "label": "Status"
+          },
+          {
+            "key": "waitingOn",
+            "label": "Väntar på",
+            "format": "status",
+            "tones": {
+              "Dig": "warn"
+            }
+          },
+          {
+            "key": "area",
+            "label": "Område"
+          },
+          {
+            "key": "since",
+            "label": "Senast ändrat",
+            "format": "date"
+          }
+        ]
+      }
+    },
+    {
+      "name": "servicedesk.errand",
+      "kind": "read",
+      "title": "Ärende",
+      "description": "Ett ärende som personen handlägger, med rubrik och beskrivning, läst direkt från IT-servicedesken för personen som öppnar det.",
+      "model": false,
+      "scope": {},
+      "input": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "pattern": "^errand:servicedesk:[A-Za-z0-9-]{1,80}$",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "ref"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "pattern": "^errand:servicedesk:[A-Za-z0-9-]{1,80}$",
+            "maxLength": 200
+          },
+          "label": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "new",
+              "active",
+              "waiting-on-me",
+              "waiting-on-others",
+              "closed"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "waitingOn": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string"
+          },
+          "area": {
+            "type": "string"
+          },
+          "link": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "label",
+          "state",
+          "status",
+          "since",
+          "area"
+        ]
+      },
+      "view": {
+        "kind": "detail",
+        "title": "label",
+        "fields": [
+          {
+            "key": "status",
+            "label": "Status"
+          },
+          {
+            "key": "waitingOn",
+            "label": "Väntar på",
+            "format": "status",
+            "tones": {
+              "Dig": "warn"
+            }
+          },
+          {
+            "key": "area",
+            "label": "Område"
+          },
+          {
+            "key": "since",
+            "label": "Senast ändrat",
+            "format": "date"
+          },
+          {
+            "key": "title",
+            "label": "Rubrik",
+            "format": "long-text"
+          },
+          {
+            "key": "description",
+            "label": "Beskrivning",
+            "format": "long-text"
+          },
+          {
+            "key": "link",
+            "label": "Öppna i IT-servicedesken",
+            "format": "link"
+          }
+        ]
+      }
+    },
+    {
+      "name": "servicedesk.reportFault",
+      "kind": "propose",
+      "title": "Felanmäl IT",
+      "description": "Förbereder en felanmälan till IT som utkast. Gäller felet en annan dator än personens egen: fråga efter datornamnet. Aldrig för fel i lokaler (lampa, lås, värme): säg att det anmäls på annat håll.",
+      "model": true,
+      "scope": {},
+      "input": {
+        "type": "object",
+        "properties": {
+          "about": {
+            "type": "string",
+            "enum": [
+              "own-computer",
+              "other-computer",
+              "not-computer"
+            ],
+            "description": "Om felet gäller personens egen dator (\"min dator\", \"datorn\"), en annan dator (en kollegas, en lånedator) eller inte en dator (program, inloggning, skrivare, telefon, nätverk). Ange det varje gång du anropar verktyget."
+          },
+          "problem": {
+            "type": "string",
+            "maxLength": 4000,
+            "description": "Vad som inte fungerar, med personens egna ord, och det personen har sagt om vilken sak det gäller, vems den är, rum eller våning. Utelämna om personen bara har sagt vilken sak det gäller, var den finns eller att den ska felanmälas: det säger inte vad som är fel, så fråga."
+          },
+          "computer": {
+            "type": "string",
+            "maxLength": 80,
+            "description": "Datornamnet, som står på en etikett på datorn. Bara när felet gäller en dator. Utelämna om personen inte har sagt det, och gissa aldrig. IT-servicedesken fyller i personens egen dator, eller säger vilka personen har att välja mellan. Gäller det en annan dator, eller fyllde servicedesken inte i något: fråga en gång efter datornamnet. Personen får hoppa över det."
+          },
+          "place": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Platsen, om personen själv har sagt den: namnet på huset, skolan eller arbetsplatsen, eller gatuadressen, och inget mer. Aldrig enheten eller avdelningen personen är anställd på. Fråga aldrig efter platsen."
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "topic": {
+            "type": "string"
+          },
+          "area": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "topic",
+          "area",
+          "title",
+          "summary",
+          "reason",
+          "items",
+          "actions"
+        ]
+      }
+    },
+    {
+      "name": "servicedesk.createCase",
+      "kind": "execute",
+      "title": "Skicka felanmälan",
+      "description": "Skapar ett ärende i IT-servicedesken med personen som anmälare.",
+      "model": false,
+      "scope": {},
+      "execution": {
+        "strategy": "manual"
+      },
+      "effect": "servicedesk.createEffect",
+      "asks": [
+        {
+          "kind": "long-text",
+          "property": "problem",
+          "label": "Vad är fel?",
+          "required": true
+        },
+        {
+          "kind": "text",
+          "property": "computer",
+          "label": "Datornamn, om det gäller en dator",
+          "required": false
+        },
+        {
+          "kind": "text",
+          "property": "place",
+          "label": "Plats",
+          "required": false,
+          "search": "servicedesk.places"
+        }
+      ],
+      "input": {
+        "type": "object",
+        "properties": {
+          "problem": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "place": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "problem"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "headline": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ref": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "outcome": {
+                  "enum": [
+                    "done",
+                    "failed",
+                    "unknown",
+                    "skipped"
+                  ]
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "ref",
+                "label",
+                "outcome",
+                "detail"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "undoCapability": {
+            "type": "string"
+          },
+          "undoMinutes": {
+            "type": "integer"
+          },
+          "undoInput": {}
+        },
+        "required": [
+          "headline",
+          "rows"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "servicedesk.createEffect",
+      "kind": "read",
+      "title": "Vad felanmälan gör",
+      "description": "Vad som skapas i IT-servicedesken när felanmälan skickas.",
+      "model": false,
+      "scope": {},
+      "input": {
+        "type": "object",
+        "properties": {
+          "problem": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "place": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "problem"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 10,
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "detail": {
+                  "type": "string",
+                  "maxLength": 400
+                },
+                "source": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                }
+              },
+              "required": [
+                "label"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "undoMinutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440
+          }
+        },
+        "required": [
+          "rows"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "servicedesk.places",
+      "kind": "read",
+      "title": "Sök plats",
+      "description": "Platser i IT-servicedesken vars namn, beskrivning eller adress stämmer med det som skrivs.",
+      "model": false,
+      "scope": {},
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "options": {
+            "type": "array",
+            "maxItems": 25,
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "label": {
+                  "type": "string",
+                  "maxLength": 120
+                }
+              },
+              "required": [
+                "value",
+                "label"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "more": {
+            "const": true
+          }
+        },
+        "required": [
+          "options"
+        ],
+        "additionalProperties": false
       }
     }
   ]

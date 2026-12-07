@@ -29,7 +29,8 @@ its own, combined across systems as the errand list is, but into a list of its o
 4. **`clew.requests`** is a read of Clew's core connector in its own module, `apps/server/src/modules/requests/`
    (`domain.ts`, `usecases.ts`, `model.ts`, `capabilities.ts`), shaped as the errand module is. It asks every
    `<id>.requests` in the person's scope at the same time through the registry handle, so each system's scope and the
-   person's delegated token apply, with a budget per system (4 s) inside one for the whole (5 s). An answer that fails
+   person's delegated token apply, with a budget per system (10 s) inside one for the whole (12 s; 4 s and 5 s until 2026-12-03, when POB took over four
+   seconds for a person with 92 cases and the list had left Hem for a page of its own). An answer that fails
    `checkContract(RequestsOutputSchema)` counts as no answer, so a connector cannot put free text in the list. The
    rows are ordered `waiting-on-me` first, then `new` and `active` together from the one ordered longest ago, then
    `closed` from the one ordered most recently, and the list stops at 200 rows, so what the cap cuts is the oldest of
@@ -130,7 +131,9 @@ D112): a connector author meets one rule, "name the read this", and a Clew from 
 connector. `new` and `active` share a rank because the person who waits asks for the oldest first, and a fresh order
 should not jump ahead of one that has waited a month. `closed` is in the profile so that a desk can show what was
 recently delivered, so the closed ones run the other way, newest first, and the cap cuts the oldest of them; how long
-a desk lists closed requests is its choice. The section leads to the list's page rather than showing the rest in
+a desk lists closed requests is its choice. The two connectors here listed thirty days of them until 2026-12-03, when
+the person whose seven cases at the desk were all closed long ago met an empty list and asked to see closed ones too:
+they now list the hundred closed last, whatever their age, and no scan makes a card of one. The section leads to the list's page rather than showing the rest in
 place, as Mina ärenden still does (D90 item 2), because D116 made a list a page after D90 was written; it uses the
 view's own "Visa allt" rather than a link of its own, so it reads and behaves as a cut list under an answer does.
 

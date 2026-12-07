@@ -14,6 +14,20 @@ It is in phases, each useful alone:
 
 ## Outcome
 
+**2026-12-03: `connectors/pob` is gone; this plan is closed.** Its code is in `connectors/servicedesk`
+([D151](../decisions/D151-the-it-service-desk-is-one-connector-and-pob-is-its-first-adapter.md) item 2): the rule
+(`cases.mjs`), the identity check, the access log, the listener and the configuration. `pob.errands` and `pob.errand`
+are `servicedesk.errands` and `servicedesk.errand`, `pob.requests` and `pob.request` are the connector's own
+`servicedesk.requests` and `servicedesk.request`, and the fault report is `servicedesk.reportFault` and
+`servicedesk.createCase`. What changed on the way: the case adapter is rebuilt on the calls that have met a POB test
+environment and on the field names of POB's own description of a case, and has still read no case from a POB; a
+request that waits is a card whoever it waits on, as for every source of the service desk; the fault report is filed
+on the fixture and is not sent to POB (`POB_WRITES` is refused); and the cost read about a unit, `pob.unitCosts`
+([D148](../decisions/D148-a-unit-carries-the-identifiers-other-systems-know-it-by.md)), was not carried over. Phases 0
+and 4 were never done here: what is left of them is in the
+[servicedesk README](../../connectors/servicedesk/README.md#cases-from-pob). The sections below name files that no
+longer exist and are kept as they were written.
+
 **2026-11-25: `connectors/pob` is to be folded into `connectors/servicedesk`, with POB as its first adapter**
 ([D151](../decisions/D151-the-it-service-desk-is-one-connector-and-pob-is-its-first-adapter.md), provisional; the
 [plan](2026-11-25-it-services-from-pob-through-the-servicedesk-connector.md)). Phase 0's questions, the trust boundary
@@ -42,7 +56,7 @@ move.
 
 - `connectors/pob` with phase 1's identity check, relation rule, second check, access log, person lookup and configuration, on a made-up POB, running in the development stack beside `sm`. Seen in the browser as one person: both systems in one list, an errand opened, another person's errand not found.
 - Phase 2's first view: `clew.errands` asks every system for what the person reported (D90, amended), and the two connectors are tested together, each with the token for its own audience.
-- A draft of the API adapter, `pob.mjs`, from the public code's field names, with a table of names an installation can change (`POB_FIELDS`) and a check of them against POB's own description at start. It was written before phase 0 on purpose and has met no POB; its assumptions are listed in [the connector's README](../../connectors/pob/README.md#the-api-adapters-assumptions). This also settles "what is code and what is configuration" differently from below: the standard names are defaults that can be replaced, not constants.
+- A draft of the API adapter, `pob.mjs`, from the public code's field names, with a table of names an installation can change (`POB_FIELDS`) and a check of them against POB's own description at start. It was written before phase 0 on purpose and has met no POB; its assumptions are listed in the connector's README (removed with the folder on 2026-12-03; what the case reads assume now is in [servicedesk's](../../connectors/servicedesk/README.md#cases-from-pob)). This also settles "what is code and what is configuration" differently from below: the standard names are defaults that can be replaced, not constants.
 - The guide's own assistant was asked about fields and filters. It answered that its source is an endpoint catalogue without them, and added two facts: when `view` is given every other filter parameter is ignored, and a memo can be fetched as `text/plain`.
 
 - **Cards and the fault report**, asked for by Oliver Borgström the same day with the freeze set aside by him ("it is important that the assistant can help to create a fault report"). The scan gives a card for each reported errand that waits for the person's answer. `pob.reportFault` (a propose the model may call), `pob.createCase` (the execute, with asks and an effect read) and the made-up POB's `create` follow the prototype's flow in `startsidan-prototype`: whether the fault is the person's own or someone else's, the problem, the place, the computer's name. It needed one change in Clew itself, which had no way for the assistant to start a work item: a propose the model calls now becomes a work item through `startCard`, and what the model gave it is the draft of the item's asks (D112 item 8's draft, on an item the turn started). Seen signed in with a real model: the draft, "Det här händer", the receipt with the new errand's number, and the card for the waiting errand.

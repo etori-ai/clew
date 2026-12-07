@@ -88,12 +88,6 @@ describe('a real-system connector does not start without its adapter, or with fi
       'BILLING_FIXTURE_FAULT',
     ]);
   });
-  test('pob: POB_ADAPTER', async () => {
-    await Promise.all([
-      refuses('pob', base, ['POB_ADAPTER']),
-      refuses('pob', { ...base, POB_ADAPTER: 'fixture', POB_URL: 'https://pob.example' }, ['POB_ADAPTER', 'POB_URL']),
-    ]);
-  });
 });
 
 test('a connector run outside the development stack does not start without a CLEW_URL its keys can be fetched from', async () => {
@@ -104,7 +98,6 @@ test('a connector run outside the development stack does not start without a CLE
     moodle: { MOODLE_ADAPTER: 'fixture' },
     'nextcloud-approval': { NEXTCLOUD_ADAPTER: 'fixture' },
     phonebook: { PHONEBOOK_ADAPTER: 'fixture' },
-    pob: { POB_ADAPTER: 'fixture' },
     qlik: { QLIK_ADAPTER: 'fixture' },
     supportmanagement: { SM_ADAPTER: 'fixture' },
   };
@@ -116,3 +109,24 @@ test('a connector run outside the development stack does not start without a CLE
     ]),
   );
 });
+
+/**
+ * POB is reached through the service desk connector (D151), whose made-up desk is its default source and belongs to the
+ * development stack. With POB as its source it runs outside that stack, as the POB connector it took over from did,
+ * and that connector was in the list above.
+ */
+test('servicedesk over POB does not start without a CLEW_URL its keys can be fetched from', async () => {
+  const pob = {
+    CLEW_CONNECTOR_SECRET,
+    SERVICEDESK_SOURCE: 'pob',
+    POB_URL: 'https://pob.invalid/api',
+    POB_API_KEY: 'start-test-key',
+    SERVICEDESK_IDP_ISSUER: 'https://idp.invalid/realms/clew',
+    SERVICEDESK_IDP_JWKS_URL: 'https://idp.invalid/certs',
+  };
+  await Promise.all([
+    refuses('servicedesk', pob, ['CLEW_URL']),
+    refuses('servicedesk', { ...pob, CLEW_URL: 'http://host.docker.internal:3000' }, ['CLEW_URL']),
+  ]);
+  // A connector that starts by mistake is stopped after five seconds: the time is for the assertion to say so.
+}, 15_000);

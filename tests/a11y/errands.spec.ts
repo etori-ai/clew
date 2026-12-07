@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import type { Area, ErrandsResult } from '@clew/contracts';
 import {
   desktop,
@@ -38,6 +38,8 @@ const errandArea: Area = {
 /** The row's name under Verktyg: the one the capability declares for the menu, so the suite cannot drift from it. */
 const LABEL = errandCapabilities({ list: async () => errandsOutput }, () => true).capabilities[0]!.menu!.label;
 const PAGE = '/tools/clew.errands';
+/** The page's rows: every list item in the main area except the trail over the title ("Startsidan › …"), a list in a navigation. */
+const rowItems = (main: Locator) => main.getByRole('listitem').and(main.locator(':not(nav *)'));
 const permit = (n: number): ErrandsResult['rows'][number] => ({
   ref: `errand:permits:2026-00040${n}`,
   label: `BYGG 2026-00040${n} · Bygglov, Ansökan`,
@@ -80,7 +82,7 @@ test.describe('Mina ärenden as a tool', () => {
     await expect(page).toHaveURL(PAGE);
     await expect(heading(page, 1, 'Mina ärenden')).toBeVisible();
     const main = page.getByRole('main');
-    const items = main.getByRole('listitem');
+    const items = rowItems(main);
     await expect(items).toHaveCount(7);
     // What waits on the person is the first row, and each row says which system it is in.
     await expect(items.first()).toContainText('IK-26110007 · Behörighet, Beställning');
@@ -120,11 +122,11 @@ test.describe('Mina ärenden as a tool', () => {
     await open(page, PAGE);
     const main = page.getByRole('main');
     await expect(main.getByText('Inget av ärendesystemen svarar just nu.')).toBeVisible();
-    await expect(main.getByRole('listitem')).toHaveCount(0);
+    await expect(rowItems(main)).toHaveCount(0);
     await expectNoAxeViolations(page);
     down = false;
     await main.getByRole('button', { name: 'Försök igen' }).click();
-    await expect(main.getByRole('listitem')).toHaveCount(3);
+    await expect(rowItems(main)).toHaveCount(3);
   });
 });
 

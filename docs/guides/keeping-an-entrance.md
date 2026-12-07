@@ -165,7 +165,7 @@ The file's format is published as JSON Schema; see the [reference](../reference/
 
 - Files and pictures on a page, and an assistant on a page, wait for their questions.
 - An entrance has no assistant of its own, and there is no choice of where an entrance shows: it is always under "Verktyg" › "Ingångar", never on Hem.
-- Tools of Eneo's are not placed yet ([D164](../decisions/D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md), step 3).
+- Tools of Eneo's are not placed yet ([D175](../decisions/D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md), step 3).
 - The assistant does not change an entrance or a page. "Fråga AI" on an entrance is told the entrance, the view open and the cards on it the reader may use, by their names, never the lines you wrote under them; on a guidance page it is told the page's title and not its text.
 - Search does not find an entrance or a guidance page.
 - Nothing is undone, and there is no history beyond the audit trail.

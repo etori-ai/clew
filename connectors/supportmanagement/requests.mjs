@@ -4,7 +4,7 @@
 // them.
 //
 // SupportManagement trusts whatever `X-Sent-By` names and, with access control off, answers anything in a namespace.
-// So this side is the trust boundary, as the POB connector is for POB: it validates the person's own token itself,
+// So this side is the trust boundary, as the servicedesk connector is for POB: it validates the person's own token itself,
 // checks that it is the person Clew signed for, and applies the rule in owner.mjs to every errand and every message
 // before any of it leaves. Without a valid token no call is made to the source at all.
 import { createHash } from 'node:crypto';
@@ -27,8 +27,8 @@ export const REQUEST_AREA = 'requests';
 const requestPattern = new RegExp(
   `^request:${CONNECTOR}:(${errandRefParts.municipalityId}):(${errandRefParts.namespace}):(${errandRefParts.id})$`,
 );
-/** How long a closed errand stays in the owner's list. */
-const CLOSED_SHOWN_MS = 30 * 86_400_000;
+/** The most closed errands in the owner's list: those that changed last. */
+const CLOSED_MAX = 100;
 const ANSWER_LIMIT = 4000;
 const NOT_FOUND = 'Ärendet finns inte, eller så har du inte tillgång till det.';
 const shortDate = new Intl.DateTimeFormat('sv-SE', { day: 'numeric', month: 'short', timeZone: 'Europe/Stockholm' });
@@ -154,19 +154,17 @@ export function createOwnerSide({
   }
 
   /**
-   * The errands the person owns, open and closed in the last thirty days, each with where it stands. The newest open
+   * The errands the person owns, open and the closed ones that changed last, each with where it stands. The newest open
    * errands are read for their messages, at most `readLimit`; a read that fails, and any errand beyond the limit, takes
    * its state from its status. What waits on the person first, then what is open from the oldest, then what is closed
    * from the newest (D123 item 4).
    */
   async function requestsFor(account) {
-    const owned = (await source.owned(account)).filter(
-      record =>
-        owns(record, account) && (!closed(record.errand) || now() - Date.parse(record.errand.since) <= CLOSED_SHOWN_MS),
-    );
-    const open = owned
-      .filter(record => !closed(record.errand))
+    const mine = (await source.owned(account))
+      .filter(record => owns(record, account))
       .sort((a, b) => Date.parse(b.errand.since) - Date.parse(a.errand.since));
+    const open = mine.filter(record => !closed(record.errand));
+    const owned = [...open, ...mine.filter(record => closed(record.errand)).slice(0, CLOSED_MAX)];
     const read = new Set(open.slice(0, readLimit));
     const seen = await inTurn(owned, parallel, async record => {
       const fallback = { state: requestState({ kind: kindOf(record.errand.status), read: false }), channel: null };
