@@ -4,6 +4,7 @@ import { Type } from 'typebox';
 import {
   ENTRANCE_BODY_MAX,
   EntranceCreateInput,
+  EntranceChangeInput,
   EntranceEditorsInput,
   EntrancePublishInput,
   type EntranceChangeInputType,
@@ -43,7 +44,7 @@ const validators = {
     ),
   ),
   change: ajv.compile<EntranceChangeInputType>(
-    Type.Object({ revision: Type.Integer({ minimum: 1 }), document }, { additionalProperties: false }),
+    Type.Object({ ...EntranceChangeInput.properties, document }, { additionalProperties: false }),
   ),
   publish: ajv.compile<EntrancePublishInputType>(EntrancePublishInput),
   editors: ajv.compile<EntranceEditorsInputType>(EntranceEditorsInput),
@@ -114,8 +115,8 @@ export function entranceAdminRoutes(
       await entrances.setEditors(
         c.get('session').context,
         c.req.param('slug'),
-        // Two audiences of at most two hundred units and groups each, with room for escaped characters.
-        await body(c.req.raw, validators.editors, 64_000),
+        // Both the previous and the requested settings may hold a full audience, including escaped identifiers.
+        await body(c.req.raw, validators.editors, ENTRANCE_BODY_MAX),
       ),
     ),
   );

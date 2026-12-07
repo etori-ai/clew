@@ -16,6 +16,7 @@ import {
   type EntranceAdminRow,
   type EntranceAdminView,
   type EntranceAssistants,
+  entranceEditorSettings,
   type EntranceChangeInputType,
   type EntranceCreateInputType,
   type EntranceDocument,
@@ -147,10 +148,10 @@ export const ASSISTANTS_KEPT_MS = 120_000;
 const ASSISTANTS_KEPT_MAX = 2000;
 /** How long an entrance keeps whether a reader may run a placed tool: as long as their assistants (D166 item 2). */
 export const TOOLS_KEPT_MS = ASSISTANTS_KEPT_MS;
-/** A change or a publish made against a draft that has been saved since. The route answers 409. */
+/** The entrance, draft revision or editor settings no longer match what the caller opened. The route answers 409. */
 export class EntranceConflictError extends InputError {
-  constructor() {
-    super('Ingången har ändrats sedan du öppnade den. Läs in den igen och gör om ändringen.');
+  constructor(message = 'Ingången har ändrats sedan du öppnade den. Läs in den igen och gör om ändringen.') {
+    super(message);
     this.name = 'EntranceConflictError';
   }
 }
@@ -1123,7 +1124,7 @@ export function entranceUsecases(deps: EntranceDeps) {
     ): Promise<EntranceAdminView> {
       const record = await editable(persona, slug);
       const document = keepable(input.document);
-      if (record.draftRevision !== input.revision) throw new EntranceConflictError();
+      if (record.id !== input.id || record.draftRevision !== input.revision) throw new EntranceConflictError();
       // What the editor places must be something they may use themselves, placement by placement; a link points at
       // nothing of Clew's to check, and a page is the entrance's own. An assistant is asked of its source afresh, not
       // from what was kept, and so is a tool, by its declaration as the editor.
@@ -1158,7 +1159,7 @@ export function entranceUsecases(deps: EntranceDeps) {
     ): Promise<EntranceAdminView> {
       const record = await editable(persona, slug);
       if (!publishes(persona, record)) throw new ForbiddenError(PUBLISH_KEPT);
-      if (record.draftRevision !== input.revision) throw new EntranceConflictError();
+      if (record.id !== input.id || record.draftRevision !== input.revision) throw new EntranceConflictError();
       // The draft as it is stored, which a later contract or rule may no longer take, is never published unread: it is
       // checked here, before the row is held, once per revision. The revision is asked again under the lock, and a draft
       // does not change at a revision, so what was checked is what is published.
@@ -1213,8 +1214,12 @@ export function entranceUsecases(deps: EntranceDeps) {
         persona,
         slug,
         'entrance.editors',
-        () => {
+        current => {
           if (!holds(persona)) throw new ForbiddenError();
+          if (canonical(entranceEditorSettings(current)) !== canonical(input.expected))
+            throw new EntranceConflictError(
+              'Inställningarna har ändrats. Stäng dialogen och öppna den igen för att läsa de aktuella inställningarna.',
+            );
         },
         (current, at) =>
           canonical(current.editors) === canonical(input.editors) && current.publishKept === input.publishKept

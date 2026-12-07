@@ -1,3 +1,4 @@
+import { entranceEditorSettings } from '@clew/contracts/entrances';
 import { describe, expect, test } from 'bun:test';
 import type { AuthenticatedContext, ConnectorAudience } from '@clew/contracts';
 import {
@@ -118,8 +119,9 @@ const document = (items: EntranceItem[]): EntranceDocument => ({
 });
 /** Made by Mikael, kept by the HR unit, so Karin edits it. */
 async function made(s: ReturnType<typeof stack>) {
-  await s.usecases.create(mikael, { slug: 'chef', name: 'Chef' });
+  const created = await s.usecases.create(mikael, { slug: 'chef', name: 'Chef' });
   await s.usecases.setEditors(mikael, 'chef', {
+    expected: entranceEditorSettings(created),
     editors: { mode: 'selected', units: ['unit-hr'] },
     publishKept: false,
   });
@@ -129,7 +131,7 @@ describe('"Erbjuds": how many of the audience Clew would offer a thing', () => {
   test('every view, figure and action is counted of the draft’s audience; an assistant’s source decides', async () => {
     const s = stack();
     await made(s);
-    await s.usecases.change(karin, 'chef', { revision: 1, document: document([]) });
+    await s.usecases.change(karin, 'chef', { id: 'e1', revision: 1, document: document([]) });
     const { offers } = await s.usecases.offers(karin, 'chef');
     expect(checkContract(EntranceOffersSchema, { offers })).toBe(true);
     expect(offers.map(o => [o.ref, o.offered])).toEqual([
@@ -198,6 +200,7 @@ describe('"Erbjuds": how many of the audience Clew would offer a thing', () => {
     const s = stack();
     await made(s);
     await s.usecases.change(karin, 'chef', {
+      id: 'e1',
       revision: 1,
       document: document([{ kind: 'view', key: 'ledighet', capability: 'hr.leaveRequests' }]),
     });
@@ -218,6 +221,7 @@ describe('"Erbjuds": how many of the audience Clew would offer a thing', () => {
       const s = stack(({ targets }) => targets.map(() => 0), people);
       await made(s);
       const view = await s.usecases.change(karin, 'chef', {
+        id: 'e1',
         revision: 1,
         document: document([{ kind: 'view', key: 'ledighet', capability: 'hr.leaveRequests' }]),
       });
@@ -233,7 +237,7 @@ describe('"Erbjuds": how many of the audience Clew would offer a thing', () => {
   test('a change of an audience, the entrance’s or a view’s, puts it in the audit row: ids, never names', async () => {
     const s = stack();
     await made(s);
-    const first = await s.usecases.change(karin, 'chef', { revision: 1, document: document([]) });
+    const first = await s.usecases.change(karin, 'chef', { id: 'e1', revision: 1, document: document([]) });
     expect(s.store.audit.at(-1)!.details).toMatchObject({
       parts: ['audience', 'views', 'sections'],
       audience: managers,
@@ -241,7 +245,7 @@ describe('"Erbjuds": how many of the audience Clew would offer a thing', () => {
     });
     const probe = document([]);
     probe.audience = { mode: 'selected', groups: ['ad:en-person'], units: ['unit-x'] };
-    const second = await s.usecases.change(karin, 'chef', { revision: first.revision, document: probe });
+    const second = await s.usecases.change(karin, 'chef', { id: first.id, revision: first.revision, document: probe });
     expect(s.store.audit.at(-1)!.details).toEqual({
       revision: 3,
       kinds: [],
@@ -252,14 +256,14 @@ describe('"Erbjuds": how many of the audience Clew would offer a thing', () => {
       audience: { mode: 'selected', groups: ['ad:en-person'], units: ['unit-x'] },
     });
     // Published as it stands: the publish row says the audiences it puts before readers.
-    await s.usecases.publish(karin, 'chef', { revision: second.revision });
+    await s.usecases.publish(karin, 'chef', { id: second.id, revision: second.revision });
     expect(s.store.audit.at(-1)).toMatchObject({
       action: 'entrance.publish',
       details: { audience: probe.audience, opensFirstFor: { chef: managers } },
     });
     // A change that leaves every audience as it was names none.
     const renamed = { ...probe, name: 'Chefer' };
-    await s.usecases.change(karin, 'chef', { revision: second.revision, document: renamed });
+    await s.usecases.change(karin, 'chef', { id: second.id, revision: second.revision, document: renamed });
     expect(s.store.audit.at(-1)!.details).not.toHaveProperty('audience');
     expect(s.store.audit.at(-1)!.details).not.toHaveProperty('opensFirstFor');
   });
@@ -282,7 +286,7 @@ describe('an item that resolves for nobody says so', () => {
       { kind: 'assistant', key: 'hr', id: 'eneo:hr' },
       { kind: 'link', key: 'lank', address: 'https://example.org/chef', name: 'Ny som chef' },
     ];
-    const view = await s.usecases.change(karin, 'chef', { revision: 1, document: document(items) });
+    const view = await s.usecases.change(karin, 'chef', { id: 'e1', revision: 1, document: document(items) });
     expect(checkContract(EntranceAdminViewSchema, view)).toBe(true);
     expect(view.items).toEqual({
       ledighet: { resolves: true, name: 'Ledighetsansökningar', source: 'Personalsystemet', nobody: true },
@@ -308,6 +312,7 @@ describe('an item that resolves for nobody says so', () => {
     const s = stack(({ targets }) => targets.map(() => 0));
     await made(s);
     await s.usecases.change(karin, 'chef', {
+      id: 'e1',
       revision: 1,
       document: document([
         { kind: 'view', key: 'ledighet', capability: 'hr.leaveRequests' },

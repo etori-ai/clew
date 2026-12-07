@@ -1,8 +1,11 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { Route } from '@playwright/test';
 import type { ConnectorAudience } from '@clew/contracts';
 import {
   ENTRANCE_SLUGS_RESERVED,
   entranceItemRef,
+  entranceEditorSettings,
+  type EntranceEditorsInputType,
   type EntranceCreateInputType,
   type EntranceAdminList,
   type EntranceAdminRow,
@@ -422,7 +425,7 @@ export class EntrancesAdminMock {
       });
     if (part === '/draft' && method === 'PUT') {
       if (this.changeDelay) await new Promise(resolve => setTimeout(resolve, this.changeDelay));
-      const { revision, document } = body() as { revision: number; document: EntranceDocument };
+      const { id, revision, document } = body() as { id: string; revision: number; document: EntranceDocument };
       this.puts++;
       if (this.refuseOn?.put === this.puts) return refuse(400, this.refuseOn.message);
       if (this.savedElsewhere) {
@@ -438,7 +441,7 @@ export class EntrancesAdminMock {
       }
       const problem = pagesProblem(document);
       if (problem) return refuse(400, problem);
-      if (revision !== r.revision) return refuse(409, CONFLICT);
+      if (id !== r.id || revision !== r.revision) return refuse(409, CONFLICT);
       const before = new Set([...itemsOf(r.draft), ...cardItemsOf(r.draft)].map(i => entranceItemRef(i)));
       const added = [...itemsOf(document), ...cardItemsOf(document)].filter(
         i => i.kind !== 'link' && i.kind !== 'page' && !before.has(entranceItemRef(i)),
@@ -451,8 +454,8 @@ export class EntrancesAdminMock {
     }
     if (part === '/publish' && method === 'POST') {
       if (!(holds || !r.publishKept)) return refuse(403, PUBLISH_KEPT);
-      const { revision } = body() as { revision: number };
-      if (revision !== r.revision) return refuse(409, CONFLICT);
+      const { id, revision } = body() as { id: string; revision: number };
+      if (id !== r.id || revision !== r.revision) return refuse(409, CONFLICT);
       if (!r.draft.views.length) return refuse(400, 'Ingången behöver minst en vy för att kunna publiceras.');
       r.published = trimmed(r.draft);
       r.publishedRevision = r.revision;
@@ -461,7 +464,8 @@ export class EntrancesAdminMock {
     }
     if (part === '/editors' && method === 'PUT') {
       if (!holds) return refuse(403, DENIED);
-      const { editors, publishKept } = body() as { editors: ConnectorAudience; publishKept: boolean };
+      const { expected, editors, publishKept } = body() as EntranceEditorsInputType;
+      if (!isDeepStrictEqual(expected, entranceEditorSettings(r))) return refuse(409, 'Inställningarna har ändrats.');
       // As the server refuses it: editors are always chosen, never everyone.
       if (editors.mode === 'all')
         return refuse(400, 'Välj vilka som får ändra ingången bland roller, enheter och grupper.');

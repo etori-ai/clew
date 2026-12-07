@@ -1,3 +1,4 @@
+import { entranceEditorSettings } from '@clew/contracts/entrances';
 import { describe, expect, test } from 'bun:test';
 import Ajv2020 from 'ajv/dist/2020';
 import { checkContract, type AuthenticatedContext } from '@clew/contracts';
@@ -192,16 +193,17 @@ function guide(): EntranceDocument {
 }
 /** Made by the administrator, kept by the communication unit, changed to `doc` by the administrator. */
 async function drafted(s: Stack, doc: EntranceDocument = guide(), slug = 'kommunikation') {
-  await s.usecases.create(s.people.mikael, { slug, name: doc.name });
+  const created = await s.usecases.create(s.people.mikael, { slug, name: doc.name });
   await s.usecases.setEditors(s.people.mikael, slug, {
+    expected: entranceEditorSettings(created),
     editors: { mode: 'selected', units: ['unit-kommunikation'] },
     publishKept: false,
   });
-  return s.usecases.change(s.people.mikael, slug, { revision: 1, document: doc });
+  return s.usecases.change(s.people.mikael, slug, { id: 'e1', revision: 1, document: doc });
 }
 async function published(s: Stack, doc: EntranceDocument = guide(), slug = 'kommunikation') {
   const view = await drafted(s, doc, slug);
-  return s.usecases.publish(s.people.mikael, slug, { revision: view.revision });
+  return s.usecases.publish(s.people.mikael, slug, { id: view.id, revision: view.revision });
 }
 const TEXTS = [
   'Kommunicera evenemang',
@@ -259,7 +261,7 @@ describe('a guidance page in the draft', () => {
     const doc = structuredClone(first.draft);
     const notice = doc.pages![0]!.blocks.find(b => b.id === 'varning')!;
     if (notice.kind === 'notice') notice.text = 'Skicka ett nytt besked och säg vad som är nytt.';
-    await s.usecases.change(s.people.karin, 'kommunikation', { revision: first.revision, document: doc });
+    await s.usecases.change(s.people.karin, 'kommunikation', { id: first.id, revision: first.revision, document: doc });
     const row = s.store.audit.at(-1)!;
     expect(row.details).toEqual({
       revision: first.revision + 1,
@@ -276,7 +278,7 @@ describe('a guidance page in the draft', () => {
     const s = stack();
     const view = await drafted(s);
     expect(await s.usecases.page(s.people.hillevi, 'kommunikation', 'kommunicera-evenemang')).toBeUndefined();
-    await s.usecases.publish(s.people.karin, 'kommunikation', { revision: view.revision });
+    await s.usecases.publish(s.people.karin, 'kommunikation', { id: view.id, revision: view.revision });
     const row = s.store.audit.at(-1)!;
     expect(row).toMatchObject({
       action: 'entrance.publish',
@@ -286,7 +288,7 @@ describe('a guidance page in the draft', () => {
     // Renamed in the draft, not yet published: the reader still reads the published title.
     const doc = structuredClone(view.draft);
     doc.pages![1]!.title = 'Media';
-    await s.usecases.change(s.people.karin, 'kommunikation', { revision: view.revision, document: doc });
+    await s.usecases.change(s.people.karin, 'kommunikation', { id: view.id, revision: view.revision, document: doc });
     expect((await s.usecases.page(s.people.hillevi, 'kommunikation', 'hantera-fragor-fran-media'))?.title).toBe(
       'Hantera frågor från media',
     );
@@ -307,7 +309,7 @@ describe('a guidance page in the draft', () => {
         item: { kind: 'view', key: 'kort-sjuk', capability: 'qlik.sickleaveByUnit' },
       });
     await expect(
-      s.usecases.change(s.people.karin, 'kommunikation', { revision: first.revision, document: more }),
+      s.usecases.change(s.people.karin, 'kommunikation', { id: first.id, revision: first.revision, document: more }),
     ).rejects.toThrow(NOT_OFFERED);
     expect(s.store.audit).toHaveLength(audited);
     // Another card to a page of the entrance is hers to place.
@@ -316,6 +318,7 @@ describe('a guidance page in the draft', () => {
     if (again.kind === 'cards')
       again.cards.push({ id: 'igen', item: { kind: 'page', key: 'kort-igen', page: 'evenemang' } });
     const saved = await s.usecases.change(s.people.karin, 'kommunikation', {
+      id: first.id,
       revision: first.revision,
       document: page,
     });
@@ -331,7 +334,7 @@ describe('what a draft may not hold', () => {
     const doc = structuredClone(first.draft);
     change(doc);
     await expect(
-      s.usecases.change(s.people.mikael, 'kommunikation', { revision: first.revision, document: doc }),
+      s.usecases.change(s.people.mikael, 'kommunikation', { id: first.id, revision: first.revision, document: doc }),
     ).rejects.toThrow(message);
     expect(s.store.audit).toHaveLength(audited);
     expect((await s.store.read('kommunikation'))!.draftRevision).toBe(first.revision);
@@ -508,7 +511,11 @@ describe('questions with an outcome', () => {
     const first = await drafted(s);
     const doc = structuredClone(first.draft);
     doc.pages![0]!.blocks.push(entry);
-    return s.usecases.change(s.people.mikael, 'kommunikation', { revision: first.revision, document: doc });
+    return s.usecases.change(s.people.mikael, 'kommunikation', {
+      id: first.id,
+      revision: first.revision,
+      document: doc,
+    });
   }
   const refusedWith = (entry: Questions, message: string) => expect(saved(entry)).rejects.toThrow(message);
   test('a test: one right answer, no points and no outcome of an answer, ranges in order that a number right reaches', async () => {
@@ -655,10 +662,11 @@ describe('what a document costs', () => {
     const doc = structuredClone(view.draft);
     doc.name = 'Kommunikation och media';
     const changed = await s.usecases.change(s.people.karin, 'kommunikation', {
+      id: view.id,
       revision: view.revision,
       document: doc,
     });
-    await s.usecases.publish(s.people.karin, 'kommunikation', { revision: changed.revision });
+    await s.usecases.publish(s.people.karin, 'kommunikation', { id: changed.id, revision: changed.revision });
     const after = s.counted.fits;
     await s.usecases.read(s.people.hillevi, 'kommunikation');
     await s.usecases.read(s.people.hillevi, 'kommunikation');
@@ -671,13 +679,14 @@ describe('what a document costs', () => {
     const doc = structuredClone(first.draft);
     doc.line = 'En ny rad.';
     const changed = await s.usecases.change(s.people.karin, 'kommunikation', {
+      id: first.id,
       revision: first.revision,
       document: doc,
     });
     expect(s.counted.fits - before.fits).toBe(1);
     const parsed = s.counted.parse - before.parse;
     expect(parsed).toBeGreaterThan(0);
-    await s.usecases.publish(s.people.karin, 'kommunikation', { revision: changed.revision });
+    await s.usecases.publish(s.people.karin, 'kommunikation', { id: changed.id, revision: changed.revision });
     expect(s.counted.fits - before.fits).toBe(1);
     expect(s.counted.parse - before.parse).toBe(parsed);
   });
@@ -729,7 +738,11 @@ describe('a contact block', () => {
       id: 'ny-kontakt',
       role: { kind: 'position', code: ' kommunikator ' },
     });
-    const view = await s.usecases.change(s.people.mikael, 'kommunikation', { revision: first.revision, document: doc });
+    const view = await s.usecases.change(s.people.mikael, 'kommunikation', {
+      id: first.id,
+      revision: first.revision,
+      document: doc,
+    });
     expect(view.draft.pages![0]!.blocks.find(b => b.id === 'ny-kontakt')).toEqual({
       kind: 'contact',
       id: 'ny-kontakt',
@@ -739,7 +752,7 @@ describe('a contact block', () => {
     const block = blank.pages![0]!.blocks.find(b => b.id === 'ny-kontakt')!;
     if (block.kind === 'contact') block.role = { kind: 'position', code: '   ' };
     await expect(
-      s.usecases.change(s.people.mikael, 'kommunikation', { revision: view.revision, document: blank }),
+      s.usecases.change(s.people.mikael, 'kommunikation', { id: view.id, revision: view.revision, document: blank }),
     ).rejects.toThrow('Välj en befattning.');
   });
 });
@@ -883,7 +896,7 @@ describe('a reader', () => {
     await drafted(s);
     expect(await s.usecases.page(s.people.hillevi, 'kommunikation', 'kommunicera-evenemang')).toBeUndefined();
     const view = await s.usecases.draft(s.people.mikael, 'kommunikation');
-    await s.usecases.publish(s.people.mikael, 'kommunikation', { revision: view.revision });
+    await s.usecases.publish(s.people.mikael, 'kommunikation', { id: view.id, revision: view.revision });
     for (const [who, slug, page] of [
       [s.people.ulla, 'kommunikation', 'kommunicera-evenemang'],
       [s.people.hillevi, 'kommunikation', 'ingen-sida'],

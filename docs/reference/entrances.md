@@ -44,12 +44,12 @@ Mounted at `/api/admin/entrances` behind the administration's session guard, whi
 |---|---|---|---|
 | `GET /api/admin/entrances` | | `EntranceAdminList`: a row per entrance the person keeps, without the documents (each with its draft's name, line, `audience` and views' names, its `editors`, `publishKept`, its state and what it holds), whether they may make one (`mayCreate`), and the names of the units and groups the rows name | Anyone signed in; empty for a person who keeps none |
 | `POST /api/admin/entrances` | `EntranceCreateInput`: `slug`, never one of `ENTRANCE_SLUGS_RESERVED` (`new`, `overview`); `name`; optionally `audience`, who reads it (everyone signed in when left out and no document is given; with a document, given, it replaces the document's); optionally `editors`, who keeps it (roles, units or groups; left out or empty, nobody but `admin.entrances`); and optionally `document`, an exported entrance to take in. Without a document the entrance is made with one view, named as the entrance (cut to 40 characters), opened first for everyone and with no section. At most 3 000 000 characters | 201, `EntranceAdminView` | `admin.entrances`; anyone else is refused before the body is read |
-| `GET /api/admin/entrances/<name>` | | `EntranceAdminView`: the draft, its revision, the published revision, whether the person may publish (`mayPublish`) and manage (`mayManage`), each item's check for them (`items`) and the audiences' names | Keepers |
+| `GET /api/admin/entrances/<name>` | | `EntranceAdminView`: the entrance’s immutable `id`, the draft, its revision, the published revision, whether the person may publish (`mayPublish`) and manage (`mayManage`), each item's check for them (`items`) and the audiences' names | Keepers |
 | `GET /api/admin/entrances/<name>/offers` | | `EntranceOffers`: every view, figure, action, assistant and tool the person may use and so place, each with `offered`, the count under "Erbjuds"; a tool also with `tool`, `model`, `kept` and `personal`, from the sources' listing for the person | Keepers |
 | `GET /api/admin/entrances/<name>/export` | | The draft document as a download, `<name>.entrance.json` | Keepers |
-| `PUT /api/admin/entrances/<name>/draft` | `EntranceChangeInput`: `revision`, the draft revision the change was made against, and the whole `document`; at most 3 000 000 characters. The browser sends it once for all the changes held on the entrance's pages (its workspace, its guidance pages' editors, the page that chooses cards for a page) when "Spara ändringar" is pressed on any of them | `EntranceAdminView` | Keepers |
-| `POST /api/admin/entrances/<name>/publish` | `EntrancePublishInput`: `revision`, which must still be the draft's | `EntranceAdminView` | `admin.entrances`, and the editors unless publishing is kept |
-| `PUT /api/admin/entrances/<name>/editors` | `EntranceEditorsInput`: `editors`, an audience that names roles, units or groups, and `publishKept`; at most 64 000 characters | `EntranceAdminView` | `admin.entrances` |
+| `PUT /api/admin/entrances/<name>/draft` | `EntranceChangeInput`: the entrance’s `id`, `revision`, the draft revision the change was made against, and the whole `document`; at most 3 000 000 characters. The browser sends it once for all the changes held on the entrance's pages (its workspace, its guidance pages' editors, the page that chooses cards for a page) when "Spara ändringar" is pressed on any of them | `EntranceAdminView` | Keepers |
+| `POST /api/admin/entrances/<name>/publish` | `EntrancePublishInput`: the entrance’s `id` and its saved draft’s `revision` | `EntranceAdminView` | `admin.entrances`, and the editors unless publishing is kept |
+| `PUT /api/admin/entrances/<name>/editors` | `EntranceEditorsInput`: `expected` holds the `id`, `editors` and `publishKept` read when the dialog opened. The top-level `editors` and `publishKept` are the new values. At most 3 000 000 characters | `EntranceAdminView` | `admin.entrances` |
 | `DELETE /api/admin/entrances/<name>` | | 204 | `admin.entrances` |
 
 Two routes of the administration serve keepers as well: `GET /api/admin/units` and `GET /api/admin/groups` list the directory's units and provisioned groups for choosing audiences and editors, for `admin.connectors`, `admin.entrances` and an editor of at least one entrance. `GET /api/auth/session` says `keepsEntrance: true` of whoever holds `admin.entrances` or keeps at least one entrance; it decides only what the browser draws, and every route checks again.
@@ -63,7 +63,8 @@ An error's body is `{ "error": "<Swedish message>" }`, a 403 also with `"code": 
 | Code | Message | When |
 |---|---|---|
 | 404 | Okänd adress. | Reader: unknown, unpublished, not the person's to read (outside the audience and not keeping it), or a key or page the entrance does not have. Administration: an entrance the person does not keep, or nobody made. A star: a thing the published entrance's views do not place or that does not resolve for the person, or an entrance they may not read |
-| 409 | Ingången har ändrats sedan du öppnade den. Läs in den igen och gör om ändringen. | A change or a publish made against a draft revision that has been saved since |
+| 409 | Ingången har ändrats sedan du öppnade den. Läs in den igen och gör om ändringen. | The draft revision changed or a new entrance now occupies the address |
+| 409 | Inställningarna har ändrats. Stäng dialogen och öppna den igen för att läsa de aktuella inställningarna. | The entrance or its editor settings changed after the administrator opened the dialog |
 | 403 | Du saknar behörighet för åtgärden. | Making, removing or setting the editors of an entrance without `admin.entrances` |
 | 403 | Den här ingången publiceras av en administratör. | An editor publishing an entrance whose publishing is kept |
 | 400 | Ogiltig förfrågan. | A body that is not JSON, not the route's envelope, or a document that does not fit `EntranceDocumentSchema` |
@@ -262,7 +263,7 @@ A link to a part, `#<id>`, leads to the part with that `id` on the same page; th
 | `ENTRANCE_ANSWER_POINTS_MAX` | 100 | Points one answer gives or takes, so an outcome's `min` and `max` lie within 3000 either way |
 | `ENTRANCE_FILES_MAX` | 40 | Files in a files block, which no draft may hold yet |
 | `ENTRANCE_DOCUMENT_MAX` | 2000000 | The whole document, in characters of its JSON as kept |
-| `ENTRANCE_BODY_MAX` | 3000000 | The body of a change of the draft or of an entrance taken in, in characters |
+| `ENTRANCE_BODY_MAX` | 3000000 | The request body for creation, draft changes or editor settings, in characters |
 | `ENTRANCE_MARKDOWN_DEPTH_MAX` | 32 | Levels of a text's tree |
 | `ENTRANCE_MARKDOWN_BRACKETS_MAX` | 200 | Each of `[` and `]` in one text |
 | `ENTRANCE_MARKDOWN_EMPHASES_MAX` | 400 | Runs of `*`, `_` and `~` in one text that touch a character other than white space |

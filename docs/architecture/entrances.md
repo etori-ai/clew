@@ -33,9 +33,9 @@ The document's contract is `EntranceDocumentSchema` in [`packages/contracts/src/
 
 | Field | In the record | What changes it |
 |---|---|---|
-| `draft`, `draft_revision` | The document its editors work on, and a number that rises with every save | `PUT /api/admin/entrances/<name>/draft`, made against the revision the editor had: once for all the changes held on any of the entrance's pages, on "Spara ändringar" |
-| `published`, `published_revision` | The document its readers get, and the draft revision it was | `POST …/publish`, made against the draft revision the editor saw |
-| `editors`, `publish_kept` | Who keeps it, and whether only `admin.entrances` publishes | `PUT …/editors`, by `admin.entrances` alone |
+| `draft`, `draft_revision` | The document its editors work on, and a number that rises with every save | `PUT /api/admin/entrances/<name>/draft`, made against the permanent entrance id and draft revision the editor opened: once for all the changes held on any of the entrance's pages, on "Spara ändringar" |
+| `published`, `published_revision` | The document its readers get, and the draft revision it was | `POST …/publish`, made against the permanent entrance id and draft revision the editor saw |
+| `editors`, `publish_kept` | Who keeps it, and whether only `admin.entrances` publishes | `PUT …/editors`, by `admin.entrances` against the entrance id, editors and publishing rule shown when the dialog opened |
 
 One document and not a table per item, so publishing is one write, order is the array's, and a reader never sees half of a change. What that costs is asking the database which entrances place a thing: with tens of entrances it is answered by reading them, as the manifest warning below does. A change made against a revision that has been saved since is refused (409), and two changes at once on PostgreSQL write one; the store reads and holds the row for the rest of the transaction (`EntranceTx.read`).
 

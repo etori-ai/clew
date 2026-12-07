@@ -130,7 +130,7 @@ describe('`GET /api/entrances/<slug>/pages/<page>`', () => {
     ).json()) as EntranceAdminView;
     // A draft is not read: the page is unknown until it is published.
     expect((await get('/kommunikation/pages/kommunicera-evenemang')).status).toBe(404);
-    expect((await send('POST', '/kommunikation/publish', { revision: made.revision })).status).toBe(200);
+    expect((await send('POST', '/kommunikation/publish', { id: made.id, revision: made.revision })).status).toBe(200);
     const page = await get('/kommunikation/pages/kommunicera-evenemang');
     expect(page.status).toBe(200);
     expect(page.headers.get('cache-control')).toBe('no-store, private');
