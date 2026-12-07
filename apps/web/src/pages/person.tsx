@@ -29,7 +29,8 @@ import {
   useMediaQuery,
 } from '@clew/ui';
 import { ApiError } from '../api';
-import { areasQuery, boardingPlansQuery, entityDetailQuery } from '../queries';
+import { areasQuery, boardingPlansQuery, entityDetailQuery, entrancePageQuery } from '../queries';
+import { entrancePageOf, guidanceOrigin } from '../entrance-address';
 import { errorMessage } from '../query-policy';
 import { usePageTitle } from '../page-title';
 import {
@@ -575,7 +576,13 @@ export function PersonPage({ user, admin }: { user: SessionUser; admin: boolean 
   const areas = useQuery(areasQuery).data;
   // The person's own plans, for their own page's tab (D124): a plan the server lists as theirs.
   const plans = useQuery({ ...boardingPlansQuery, enabled: own }).data;
-  const origin = originOf(from, areas?.menu);
+  // A guidance page's contact person (D165 item 9) has the page as the way back, named by its title from its own read.
+  const guided = entrancePageOf(from);
+  const guidance = useQuery({
+    ...entrancePageQuery(guided?.entrance ?? '', guided?.page ?? ''),
+    enabled: !!guided,
+  }).data;
+  const origin = originOf(from, areas?.menu) ?? guidanceOrigin(from, guidance);
   const tool = toolOf(from);
 
   // `?talk=<personId>` laid the talk over the page before D126: the talk's tab is its place now.

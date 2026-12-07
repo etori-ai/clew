@@ -3041,6 +3041,35 @@ export const RecordActionInputSchema = object({
 });
 export type RecordActionInput = Static<typeof RecordActionInputSchema>;
 /**
+ * A propose or an execute that stands by itself (the system design for entrances, section 3): about nobody, its required
+ * input filled entirely by its asks (`standsAlone` in `@clew/connectors`), listed for a person who may use it now
+ * (`Registry.standaloneActions`, `GET /api/actions`). An entrance places it as a card with its title and description;
+ * the action dialog draws it from `path`, whose asks are the capability's own, since nothing else fills them.
+ */
+export const StandaloneActionSchema = object({
+  capability: Type.String(),
+  connector: Type.String(),
+  source: Type.String(),
+  title: Type.String(),
+  description: Type.String(),
+  kind: Type.Union([Type.Literal('propose'), Type.Literal('execute')]),
+  /** The way to the decision (D112 item 10): every ask the capability declares, its effect, its description. */
+  path: ActionPathSchema,
+  own,
+});
+export type StandaloneAction = Static<typeof StandaloneActionSchema>;
+/** `GET /api/actions`: the actions that stand by themselves which the person may start now, by connector and name. */
+export const StandaloneActionsSchema = object({ actions: Type.Array(StandaloneActionSchema) });
+export type StandaloneActions = Static<typeof StandaloneActionsSchema>;
+/**
+ * `POST /api/actions`, `/api/actions/decide` and `/api/actions/effect`: start, decide or read "Det här händer" of an
+ * action that stands by itself, named as `StandaloneAction.capability`, with the person's answers to its asks. As for an
+ * action about an entity (`EntityActionInput`), `values` answers a propose's asks when it starts and an execute's when
+ * it is decided; nothing else, and nothing that names a person, a unit or a record.
+ */
+export const StandaloneActionInputSchema = EntityActionInputSchema;
+export type StandaloneActionInput = EntityActionInput;
+/**
  * What a competence type is (D108 item 2, D120 item 1). A closed list: a certificate, a competence and a skill are one
  * record, a holding, and the kind says which the type is.
  */
@@ -4451,11 +4480,14 @@ export const ExecutionSummarySchema = object({
 export type ExecutionSummary = Static<typeof ExecutionSummarySchema>;
 /** The longest a record's input may be as JSON for it to be sent as the open thing (D136 item 1). */
 export const OPEN_THING_INPUT_MAX = 2000;
+/** The longest key a page that holds several things may be named by as the open thing (`OpenThing` of kind `page`). */
+export const OPEN_PAGE_KEY_MAX = 200;
 /**
  * The thing that stands open on the page a question is asked beside (D136 item 1): a person or a unit by Clew's id, a
- * record by its read and the input that draws it. It says only which thing: the server resolves it again on every turn,
- * as the asker, and a thing it cannot resolve for them is told to the model as nothing. A work item and a calendar entry
- * are not sent this way: they go as the chip that stands open (`ConversationInput.beside`).
+ * record by its read and the input that draws it, or a page that holds several things by its subject's key and the
+ * part of it shown. It says only which thing: the server resolves it again on every turn, as the asker, and a thing it
+ * cannot resolve for them is told to the model as nothing. A work item and a calendar entry are not sent this way: they
+ * go as the chip that stands open (`ConversationInput.beside`).
  */
 export const OpenThingSchema = Type.Union([
   object({ kind: Type.Literal('person'), id: Type.String({ minLength: 1, maxLength: ENTITY_KEY_MAX }) }),
@@ -4465,6 +4497,18 @@ export const OpenThingSchema = Type.Union([
     capability: Type.String({ minLength: 1, maxLength: 120 }),
     /** The read's input as the page's address holds it; refused when its JSON is longer than `OPEN_THING_INPUT_MAX`. */
     input: Type.Record(Type.String(), Type.Unknown()),
+  }),
+  object({
+    kind: Type.Literal('page'),
+    /**
+     * The page, by the key its subject has (`AskedBeside.subject`): the kind of page before the colon and the page's
+     * own key after it (`entrance:chef`, `entrance-page:chef/rehabilitering`). The server tells the model what is on a
+     * page of a kind it has a resolver for, read for the asker by the page's own module; any other key, and a page the
+     * asker may not read, is told as nothing. What the page shows is never sent.
+     */
+    page: Type.String({ minLength: 3, maxLength: OPEN_PAGE_KEY_MAX, pattern: '^[a-z][a-z-]*:\\S+$' }),
+    /** The part of the page shown, by the page's own key for it (an entrance's view, `?view=`). */
+    part: Type.Optional(Type.String({ minLength: 1, maxLength: 40, pattern: '^[a-z0-9][a-z0-9-]*$' })),
   }),
 ]);
 export type OpenThing = Static<typeof OpenThingSchema>;
@@ -5487,8 +5531,12 @@ export interface ConnectorDetail extends ConnectorSummary {
   uses: string[];
   /** The audience whose token the connector is handed (`delegation`), or null when it is handed none. */
   delegation: string | null;
-  /** The manifest the service offers when it differs from the approved one: since when, and what it would change. Never live until approved. */
-  offered: { at: string; revision: string; diff: ManifestDiff } | null;
+  /**
+   * The manifest the service offers when it differs from the approved one: since when, and what it would change. Never
+   * live until approved. `breaks` names the items of audience entrances it would break (D165), and is absent when it
+   * would break none.
+   */
+  offered: { at: string; revision: string; diff: ManifestDiff; breaks?: ManifestBreak[] } | null;
   /** The read the manifest names as the header's source (D88), or null when the connector cannot give one. */
   headerCapability: string | null;
   createdBy: string;
@@ -5524,6 +5572,35 @@ export interface ManifestDiff {
   /** Every other top-level field of the manifest that changed, by its name in the protocol. */
   fields: string[];
   same: boolean;
+}
+/**
+ * Why a thing an audience entrance places (D165) would stop resolving once an offered manifest is accepted (the system
+ * design for entrances, section 4): what it points at goes (`removed`), a view would no longer open without input
+ * (`not-a-view`), an action would no longer stand by itself (`not-standalone`), or an area would lose its figure
+ * (`no-figure`).
+ */
+export type ManifestBreakReason = 'removed' | 'not-a-view' | 'not-standalone' | 'no-figure';
+/**
+ * What of a connector an offered manifest takes away that something placed elsewhere may point at: a view or an action by
+ * its capability, an area's figure by the area, and every assistant of the connector when its assistants' list goes.
+ * Only what qualifies under the approved manifest and would not under the offered one.
+ */
+export type ManifestLoss =
+  | { kind: 'view' | 'action'; capability: string; reason: ManifestBreakReason }
+  | { kind: 'figure'; area: string; reason: ManifestBreakReason }
+  | { kind: 'assistant'; reason: ManifestBreakReason };
+/**
+ * An item of an audience entrance (D165) that an offered manifest would break: the entrance by its address name and its
+ * draft's name, the documents it is placed in, what it points at (`entranceItemRef`: `view:<capability>`,
+ * `figure:<connector>/<area>`, `action:<capability>`, `assistant:<connector>:<ref>`) and why. Names no person. Accepting
+ * the offer is still allowed and nothing repairs the item: the administrator tells the entrance's editors.
+ */
+export interface ManifestBreak {
+  entrance: { slug: string; name: string };
+  placed: Array<'draft' | 'published'>;
+  kind: 'view' | 'figure' | 'action' | 'assistant';
+  ref: string;
+  reason: ManifestBreakReason;
 }
 
 /**

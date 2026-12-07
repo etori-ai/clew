@@ -527,7 +527,14 @@ const personas: DirectoryPerson[] = [
     department: 'unit-it',
     manager: false,
     groups: ['ad:intranat-redaktorer'],
-    capabilities: ['admin.connectors', 'admin.users', 'admin.appearance', 'admin.competence', 'admin.boarding'],
+    capabilities: [
+      'admin.connectors',
+      'admin.users',
+      'admin.appearance',
+      'admin.competence',
+      'admin.boarding',
+      'admin.entrances',
+    ],
     login: true,
   },
   {
@@ -810,6 +817,7 @@ export const developmentScope = {
     'capability:admin.appearance',
     'capability:admin.competence',
     'capability:admin.boarding',
+    'capability:admin.entrances',
   ],
 };
 /**

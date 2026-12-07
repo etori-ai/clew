@@ -155,6 +155,8 @@ import { errandsOutput, errandsSpec, smErrandOutput, smErrandSpec } from './erra
 import { deskRequestOutput, deskRequestSpec, requestsOutput, requestsSpec } from './requests';
 import { BoardingMock, boardingOff, equipmentAnswer, orderReceipt } from './boarding';
 import { entityMatchFor, entityPages, entityRowsFor, entitySummaryFor, type EntityRoster } from './entity-pages';
+import { EntrancesAdminMock } from './entrances-admin';
+import type { EntranceMock } from './entrances';
 import { manifestReference } from '../../packages/connectors/src/reference';
 import { previewManifest } from '../../packages/connectors/src/preview';
 import { parseManifest } from '../../packages/connectors/src/remote';
@@ -318,7 +320,14 @@ export class MockApi {
     /** The page the question was asked beside (`ConversationInput.page`, D141): its subject and its words. */
     page?: { subject: string; label: string };
     /** The thing that stands open where the question was asked (`ConversationInput.thing`, D136 item 1). */
-    thing?: { kind: string; id?: string; capability?: string; input?: Record<string, unknown> };
+    thing?: {
+      kind: string;
+      id?: string;
+      capability?: string;
+      input?: Record<string, unknown>;
+      page?: string;
+      part?: string;
+    };
   }[] = [];
   /** The conversations the conversation's page marked as opened (`POST /conversations/:id/opened`, D141 rule 6). */
   opened: string[] = [];
@@ -643,6 +652,13 @@ export class MockApi {
    * every route is refused as the server's guard refuses it, and the system is not among the person's.
    */
   boarding: BoardingMock | null = null;
+  /**
+   * Administration › Ingångar (D165): the entrances and what the person keeps of them (`entrances-admin.ts`). None by
+   * default, so the list every page asks for an editor without a capability answers empty.
+   */
+  entrancesAdmin = new EntrancesAdminMock({ empty: true });
+  /** Audience entrances (D165) and the actions that stand by themselves (`entrances.ts`). Null: a spec has none. */
+  entrances: EntranceMock | null = null;
   /** Utvecklingssamtal (D96). False: the person has no talks system, so both reads are refused as the registry refuses them. */
   talksOffered = true;
   /** False: another system answers the profile; the reads are read-only (no `id`, a `link` on every row) and the writes refused. */
@@ -868,9 +884,23 @@ export class MockApi {
     this.revision++;
     await this.notify();
   }
+  /**
+   * The audience entrances changed (D165): one was made, published, given other editors or removed. The stream's shared
+   * counter for them moves, the sixth part of the revision as the server folds the counters in (`SHARED_CONTENT`).
+   */
+  async entrancesChanged() {
+    this.entrancesRevision++;
+    await this.notify();
+  }
+  /** The entrances' shared counter, in the revision the stream says. */
+  private entrancesRevision = 0;
+  /** The revision as the server's stream says it: the person's own counter, then the shared ones in their order. */
+  private get streamRevision() {
+    return [this.revision, 0, 0, 0, 0, this.entrancesRevision].join(':');
+  }
   /** A notice on the open change stream (D46), as the server sends one when something of the person's is committed. */
   private async notify() {
-    const data = JSON.stringify({ revision: String(this.revision), policy: CHANGE_POLICY });
+    const data = JSON.stringify({ revision: this.streamRevision, policy: CHANGE_POLICY });
     try {
       await this.page?.evaluate(data => {
         const open = (window as unknown as { changeStreams?: Set<EventSource> }).changeStreams;
@@ -912,7 +942,7 @@ export class MockApi {
       return route.fulfill({
         status: 200,
         contentType: 'text/event-stream',
-        body: `retry: 60000\n\ndata: ${JSON.stringify({ revision: String(this.revision), policy: CHANGE_POLICY })}\n\n`,
+        body: `retry: 60000\n\ndata: ${JSON.stringify({ revision: this.streamRevision, policy: CHANGE_POLICY })}\n\n`,
       });
     if (path === `/threads/${id}/execution/check`) return json(this.threads.find(t => t.id === id));
     // A decision in doubt the person lets go (DE-M2), refused as the server refuses it: one being read back now (the mock
@@ -1005,6 +1035,8 @@ export class MockApi {
             },
             admin: this.admin && this.capabilities.length > 0,
             capabilities: this.admin ? this.capabilities : [],
+            // D165 item 6: whether the person keeps an audience entrance, with the capability or as an editor.
+            keepsEntrance: this.entrancesAdmin.keepsAny(this.admin && this.capabilities.includes('admin.entrances')),
             // D121: a relation to people by grant is never an admin flag; it only draws Kompetenssökning.
             relations: this.relations,
           })
@@ -1041,6 +1073,9 @@ export class MockApi {
             json: { error: 'Sidan Personal är för den som är chef.', code: 'denied' },
           })
         : json(this.staff);
+    // Ingångar (D165) answers an entrance's editor too, who holds no capability: the routes decide who may do what.
+    if (path === '/admin/entrances' || path.startsWith('/admin/entrances/'))
+      return this.entrancesAdmin.handle(route, path, this.admin && this.capabilities.includes('admin.entrances'));
     if (path.startsWith('/admin/')) {
       if (!this.admin)
         return route.fulfill({ status: 403, json: { error: 'Du saknar behörighet för åtgärden.', code: 'denied' } });
@@ -2148,6 +2183,13 @@ export class MockApi {
       return this.competenceTypes
         ? json({ output: this.competenceHoldings, source: 'Kompetens', view: holdingsSpec })
         : route.fulfill({ status: 404, json: { error: 'Okänd förmåga.' } });
+    // Audience entrances (D165) and the actions that stand by themselves (`entrances.ts`), when a spec gives the reader
+    // them. With none, the list the header's Verktyg reads on every page is empty, and any other such read fails the
+    // test as unmocked.
+    if (this.entrances) {
+      const answered = await this.entrances.handle(route, path, this);
+      if (answered !== null) return answered;
+    } else if (path === '/entrances' && !post) return json({ entrances: [] });
     // Introduktion och avslut (D124): the module's own routes, refused while it is off; the layers are an
     // administrator's with `admin.boarding` alone.
     if (path.startsWith('/boarding/')) {
@@ -2295,15 +2337,19 @@ export class MockApi {
             this.threads,
             body.text,
             // Asked in place, a new conversation is one per thing, as the server makes a new one per question asked: by
-            // the thing that stands open where there is one (D136: a person, a unit, one record of a read), else by
-            // what stands open beside it.
+            // the thing that stands open where there is one (D136: a person, a unit, one record of a read, a page that
+            // holds several things), else by what stands open beside it.
             body.conversationId ??
               (body.own && (body.thing || body.beside)
                 ? 'om-' +
                   (body.thing
                     ? [
                         body.thing.kind,
-                        body.thing.kind === 'record' ? body.thing.capability : body.thing.id,
+                        body.thing.kind === 'record'
+                          ? body.thing.capability
+                          : body.thing.kind === 'page'
+                            ? body.thing.page
+                            : body.thing.id,
                         JSON.stringify(body.thing.kind === 'record' ? body.thing.input : ''),
                       ]
                         .join('-')

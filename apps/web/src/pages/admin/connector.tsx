@@ -6,6 +6,7 @@ import type {
   ConnectorAudience,
   ConnectorDetail,
   ConnectorPatchInput,
+  ManifestBreak,
   ManifestDiff,
   SessionUser,
 } from '@clew/contracts';
@@ -97,6 +98,54 @@ const NO_COLUMN = '-';
 const PLACE_TOOLS = 'tools';
 const PLACE_ROW = 'row';
 
+/**
+ * What an item of an audience entrance that an offered manifest breaks is (D165), as its row names it: a view and an
+ * action are tools on the entrance's page, and an area's figure is its key figure, the word this page uses for it.
+ */
+const breakKindWord: Record<ManifestBreak['kind'], string> = {
+  view: 'verktyget',
+  figure: 'nyckeltalet',
+  action: 'verktyget',
+  assistant: 'assistenten',
+};
+/**
+ * The card a break names, as an editor knows it: the capability's title or the area's on this system as approved,
+ * which is what the card's name is read from, and what it points at where the system no longer names it.
+ */
+function breakThing(b: ManifestBreak, c: Pick<ConnectorDetail, 'capabilities' | 'areas'>): string {
+  const target = b.ref.slice(b.ref.indexOf(':') + 1);
+  if (b.kind === 'view' || b.kind === 'action') {
+    const capability = c.capabilities.find(x => x.name === target);
+    return capability?.menu?.label ?? capability?.title ?? target;
+  }
+  if (b.kind === 'figure') return c.areas.find(a => a.id === target.slice(target.indexOf('/') + 1))?.title ?? target;
+  // An assistant is listed by its source per person, so the answer names it only by its reference there.
+  return target.slice(target.indexOf(':') + 1);
+}
+/** Why the item would stop being drawn, in the row's words. */
+function breakReason(b: Pick<ManifestBreak, 'kind' | 'reason'>): string {
+  switch (b.reason) {
+    case 'not-a-view':
+      return 'Verktyget kan inte längre öppnas utan att något fylls i.';
+    case 'not-standalone':
+      return 'Åtgärden kan inte längre startas för sig.';
+    case 'no-figure':
+      return 'Området har inte längre något nyckeltal.';
+    case 'removed':
+      return b.kind === 'figure'
+        ? 'Området tas bort.'
+        : b.kind === 'assistant'
+          ? 'Systemet listar inte längre sina assistenter.'
+          : 'Funktionen tas bort.';
+  }
+}
+/** Where in the entrance it is placed: its draft, what readers have, or both. */
+const breakPlace = (placed: ManifestBreak['placed']): string =>
+  placed.length > 1
+    ? 'I utkastet och i det publicerade.'
+    : placed[0] === 'draft'
+      ? 'I utkastet.'
+      : 'I det publicerade.';
 type CapabilityView = ConnectorDetail['capabilities'][number];
 /** The "Assistent" switch of one capability, disabled with its reason when the manifest, the kind or the connector says no. */
 function ToolSwitch({
@@ -156,8 +205,9 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
       : null;
   const [tab, setTab] = useState<TabId>('oversikt');
   const [report, setReport] = useState<CheckReport | null>(null);
-  // The change under review and its revision, which approving names so nothing else goes live (D144).
-  const [review, setReview] = useState<{ diff: ManifestDiff; offered: string } | null>(null);
+  // The change under review and its revision, which approving names so nothing else goes live (D144), and the items of
+  // audience entrances it would break (D165).
+  const [review, setReview] = useState<{ diff: ManifestDiff; offered: string; breaks: ManifestBreak[] } | null>(null);
   const [secretOpen, setSecretOpen] = useState(false);
   const [secret, setSecret] = useState('');
   const [removeOpen, setRemoveOpen] = useState(false);
@@ -335,7 +385,7 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
                 // The review is the stored offer, its diff and its revision from one read, so approving names what was shown.
                 const offer = (await api.admin.refresh(id, { apply: false })).connector.offered;
                 if (!offer) return 'Inget har ändrats i systemet.';
-                setReview({ diff: offer.diff, offered: offer.revision });
+                setReview({ diff: offer.diff, offered: offer.revision, breaks: offer.breaks ?? [] });
               })
             }
           />
@@ -408,7 +458,9 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
               variant="secondary"
               size="sm"
               label="Granska ändringen"
-              onClick={() => setReview({ diff: c.offered!.diff, offered: c.offered!.revision })}
+              onClick={() =>
+                setReview({ diff: c.offered!.diff, offered: c.offered!.revision, breaks: c.offered!.breaks ?? [] })
+              }
             />
           }
         />
@@ -971,99 +1023,134 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
           }
         >
           {review && (
-            // Each row begins with its dot's word ("Ny funktion: …"), so the dot is decoration and is heard once.
-            <List density="compact" aria-label="Ändringar">
-              {review.diff.added.map(n => (
-                <ListItem
-                  key={'a' + n}
-                  startContent={<StatusDot variant="success" label="Ny" aria-hidden />}
-                  label={<Text>Ny funktion: {n}</Text>}
-                />
-              ))}
-              {review.diff.removed.map(n => (
-                <ListItem
-                  key={'r' + n}
-                  startContent={<StatusDot variant="error" label="Borttagen" aria-hidden />}
-                  label={<Text>Borttagen funktion: {n}</Text>}
-                  description={<Text type="supporting">Ärenden som pekar på den slutar fungera.</Text>}
-                />
-              ))}
-              {review.diff.changed.map(c => (
-                <ListItem
-                  key={'c' + c.name}
-                  startContent={<StatusDot variant="warning" label="Ändrad" aria-hidden />}
-                  label={<Text>Ändrad funktion: {c.name}</Text>}
-                  description={<Text type="supporting">Ändrat: {fieldList(c.fields, capabilityFieldLabel)}.</Text>}
-                />
-              ))}
-              {review.diff.areasAdded.map(n => (
-                <ListItem
-                  key={'aa' + n}
-                  startContent={<StatusDot variant="success" label="Nytt" aria-hidden />}
-                  label={<Text>Nytt område: {n}</Text>}
-                />
-              ))}
-              {review.diff.areasRemoved.map(n => (
-                <ListItem
-                  key={'ar' + n}
-                  startContent={<StatusDot variant="error" label="Borttaget" aria-hidden />}
-                  label={<Text>Borttaget område: {n}</Text>}
-                />
-              ))}
-              {review.diff.areasChanged.map(a => (
-                <ListItem
-                  key={'ac' + a.id}
-                  startContent={<StatusDot variant="warning" label="Ändrat" aria-hidden />}
-                  label={<Text>Ändrat område: {a.id}</Text>}
-                  description={<Text type="supporting">Ändrat: {fieldList(a.fields, areaFieldLabel)}.</Text>}
-                />
-              ))}
-              {/* What the connector reads through Clew as the person, and whose token it gets (D144): what an administrator weighs. */}
-              {review.diff.usesAdded.map(n => (
-                <ListItem
-                  key={'ua' + n}
-                  startContent={<StatusDot variant="warning" label="Läser" aria-hidden />}
-                  label={<Text>Läser som personen: {n}</Text>}
-                  description={
-                    <Text type="supporting">
-                      Anslutningen får läsa detta i ett annat system som den person den svarar.
-                    </Text>
+            <VStack gap={4}>
+              {review.breaks.length > 0 && (
+                // What the change would break of what audience entrances place (D165): said before it is used, and nothing
+                // more. Nothing repairs an item, and the new may still be used; the administrator tells the entrances' editors.
+                <Banner
+                  status="warning"
+                  collapsible={false}
+                  title={
+                    review.breaks.length === 1
+                      ? 'Ett kort i en ingång slutar visas'
+                      : `${review.breaks.length} kort i ingångar slutar visas`
                   }
-                />
-              ))}
-              {review.diff.usesRemoved.map(n => (
-                <ListItem
-                  key={'ur' + n}
-                  startContent={<StatusDot variant="success" label="Läser inte" aria-hidden />}
-                  label={<Text>Läser inte längre: {n}</Text>}
-                />
-              ))}
-              {review.diff.delegation && (
-                <ListItem
-                  key="delegation"
-                  startContent={<StatusDot variant="warning" label="Inloggning" aria-hidden />}
-                  label={
-                    <Text>
-                      {review.diff.delegation.to
-                        ? `Får personens inloggning för ${review.diff.delegation.to}`
-                        : 'Får inte längre personens inloggning'}
-                    </Text>
-                  }
-                  description={
-                    review.diff.delegation.from && review.diff.delegation.to ? (
-                      <Text type="supporting">I dag: {review.diff.delegation.from}.</Text>
-                    ) : undefined
-                  }
-                />
+                  description="Det nya tar bort det som korten pekar på, så korten slutar visas och kommer inte tillbaka av sig själva. Säg till ingångarnas redaktörer, så kan de ändra sina ingångar. Du kan använda det nya ändå."
+                >
+                  <List density="compact" aria-label="Kort som slutar visas">
+                    {review.breaks.map(b => (
+                      <ListItem
+                        key={b.entrance.slug + ' ' + b.ref}
+                        startContent={<StatusDot variant="error" label="Slutar visas" aria-hidden />}
+                        label={
+                          <Text>
+                            {b.entrance.name}: {breakKindWord[b.kind]} {breakThing(b, c)}
+                          </Text>
+                        }
+                        description={
+                          <Text type="supporting">
+                            {breakReason(b)} {breakPlace(b.placed)}
+                          </Text>
+                        }
+                      />
+                    ))}
+                  </List>
+                </Banner>
               )}
-              {review.diff.fields.map(f => (
-                <ListItem
-                  key={'f' + f}
-                  startContent={<StatusDot variant="warning" label="Ändrat" aria-hidden />}
-                  label={<Text>Ändrat: {manifestFieldLabel[f] ?? f}</Text>}
-                />
-              ))}
-            </List>
+              {/* Each row begins with its dot's word ("Ny funktion: …"), so the dot is decoration and is heard once. */}
+              <List density="compact" aria-label="Ändringar">
+                {review.diff.added.map(n => (
+                  <ListItem
+                    key={'a' + n}
+                    startContent={<StatusDot variant="success" label="Ny" aria-hidden />}
+                    label={<Text>Ny funktion: {n}</Text>}
+                  />
+                ))}
+                {review.diff.removed.map(n => (
+                  <ListItem
+                    key={'r' + n}
+                    startContent={<StatusDot variant="error" label="Borttagen" aria-hidden />}
+                    label={<Text>Borttagen funktion: {n}</Text>}
+                    description={<Text type="supporting">Ärenden som pekar på den slutar fungera.</Text>}
+                  />
+                ))}
+                {review.diff.changed.map(c => (
+                  <ListItem
+                    key={'c' + c.name}
+                    startContent={<StatusDot variant="warning" label="Ändrad" aria-hidden />}
+                    label={<Text>Ändrad funktion: {c.name}</Text>}
+                    description={<Text type="supporting">Ändrat: {fieldList(c.fields, capabilityFieldLabel)}.</Text>}
+                  />
+                ))}
+                {review.diff.areasAdded.map(n => (
+                  <ListItem
+                    key={'aa' + n}
+                    startContent={<StatusDot variant="success" label="Nytt" aria-hidden />}
+                    label={<Text>Nytt område: {n}</Text>}
+                  />
+                ))}
+                {review.diff.areasRemoved.map(n => (
+                  <ListItem
+                    key={'ar' + n}
+                    startContent={<StatusDot variant="error" label="Borttaget" aria-hidden />}
+                    label={<Text>Borttaget område: {n}</Text>}
+                  />
+                ))}
+                {review.diff.areasChanged.map(a => (
+                  <ListItem
+                    key={'ac' + a.id}
+                    startContent={<StatusDot variant="warning" label="Ändrat" aria-hidden />}
+                    label={<Text>Ändrat område: {a.id}</Text>}
+                    description={<Text type="supporting">Ändrat: {fieldList(a.fields, areaFieldLabel)}.</Text>}
+                  />
+                ))}
+                {/* What the connector reads through Clew as the person, and whose token it gets (D144): what an administrator weighs. */}
+                {review.diff.usesAdded.map(n => (
+                  <ListItem
+                    key={'ua' + n}
+                    startContent={<StatusDot variant="warning" label="Läser" aria-hidden />}
+                    label={<Text>Läser som personen: {n}</Text>}
+                    description={
+                      <Text type="supporting">
+                        Anslutningen får läsa detta i ett annat system som den person den svarar.
+                      </Text>
+                    }
+                  />
+                ))}
+                {review.diff.usesRemoved.map(n => (
+                  <ListItem
+                    key={'ur' + n}
+                    startContent={<StatusDot variant="success" label="Läser inte" aria-hidden />}
+                    label={<Text>Läser inte längre: {n}</Text>}
+                  />
+                ))}
+                {review.diff.delegation && (
+                  <ListItem
+                    key="delegation"
+                    startContent={<StatusDot variant="warning" label="Inloggning" aria-hidden />}
+                    label={
+                      <Text>
+                        {review.diff.delegation.to
+                          ? `Får personens inloggning för ${review.diff.delegation.to}`
+                          : 'Får inte längre personens inloggning'}
+                      </Text>
+                    }
+                    description={
+                      review.diff.delegation.from && review.diff.delegation.to ? (
+                        <Text type="supporting">I dag: {review.diff.delegation.from}.</Text>
+                      ) : undefined
+                    }
+                  />
+                )}
+                {review.diff.fields.map(f => (
+                  <ListItem
+                    key={'f' + f}
+                    startContent={<StatusDot variant="warning" label="Ändrat" aria-hidden />}
+                    label={<Text>Ändrat: {manifestFieldLabel[f] ?? f}</Text>}
+                  />
+                ))}
+              </List>
+            </VStack>
           )}
         </DialogFrame>
       </Dialog>

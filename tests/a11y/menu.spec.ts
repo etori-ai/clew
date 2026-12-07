@@ -16,11 +16,13 @@ import {
   test,
 } from './support';
 import { menuRow, menuRows } from './phonebook';
+import { EntranceMock, MANAGERS_PATH, managersEntrance } from './entrances';
 
 /**
  * Clew's pages and its tools (D130, D126 rule 7): under the shared header's band the row "Mina sidor" holds Start,
  * Att göra, Kalender, for a manager Personal and Läget, and Samtal; at the row's end "Verktyg" is a menu with the views
- * an administrator chose as tools (D40, D112 item 1), the first four, then "Alla verktyg", the page of every tool. A
+ * an administrator chose as tools (D40, D112 item 1), the first four, then the audience entrances the person may read
+ * under the heading "Ingångar" (D165 item 8), then "Alla verktyg", the page of every tool. A
  * tool leads to its own page (D42), as Kalender does; the page itself and Alla verktyg are tested in `tools.spec.ts`,
  * the row's order and its keyboard in `shell.spec.ts`. The test person is a manager; `staff.spec.ts` owns Personal.
  * While a tool's page is open the menu's button is named by that tool, so the row still says where the person is. On a
@@ -197,6 +199,71 @@ test.describe('Verktyg in the menu', () => {
     await page.getByRole('option', { name: /Telefonbok/ }).click();
     await expect(page).toHaveURL(/\/tools\/phonebook\.directory$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Telefonbok' })).toBeVisible();
+  });
+
+  test('the entrances the person may read are a named group under Verktyg, after the tools and before Alla verktyg; one opens by keyboard and names the menu’s button while it is open (D165 item 8)', async ({
+    page,
+    api,
+  }) => {
+    api.menu = menuRows;
+    api.entrances = new EntranceMock();
+    api.entrances.readings.kommunikation = { ...managersEntrance(), slug: 'kommunikation', name: 'Kommunikation' };
+    await open(page, '/');
+    const nav = pagesNav(page);
+    const button = nav.getByRole('button', { name: 'Verktyg', exact: true });
+    await button.focus();
+    await page.keyboard.press('Enter');
+    const menu = page.getByRole('menu');
+    await expect(menu.getByRole('menuitem')).toHaveText([
+      'Mitt team',
+      'Telefonbok',
+      'Chef',
+      'Kommunikation',
+      'Alla verktyg',
+    ]);
+    const group = menu.getByRole('group', { name: 'Ingångar' });
+    await expect(group.getByRole('menuitem')).toHaveText(['Chef', 'Kommunikation']);
+    await expect(group.getByRole('menuitem', { name: 'Chef' })).toHaveAttribute('href', MANAGERS_PATH);
+    await expect(menu.getByRole('separator')).toHaveCount(2);
+    await expectNoAxeViolations(page);
+    // The arrows reach the entrance in the menu's own order, and Enter opens its page.
+    const chef = group.getByRole('menuitem', { name: 'Chef' });
+    for (let i = 0; i < 6 && !(await chef.evaluate(el => el === document.activeElement)); i++)
+      await page.keyboard.press('ArrowDown');
+    await expect(chef).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(MANAGERS_PATH);
+    await expect(page.getByRole('heading', { level: 1, name: 'Chef', exact: true })).toBeVisible();
+    // No page of the row is the open one; the menu's button says which entrance is, as it says which tool is.
+    await expect(nav.locator('a[aria-current="page"]')).toHaveCount(0);
+    await expect(nav.getByRole('button', { name: 'Chef', exact: true })).toBeVisible();
+    await expectNoAxeViolations(page);
+  });
+
+  test('a person with no entrance has the menu as it was: no group, no heading and no divider of their own', async ({
+    page,
+    api,
+  }) => {
+    api.menu = menuRows;
+    await open(page, '/');
+    const menu = await openTools(page);
+    await expect(menu.getByRole('menuitem')).toHaveText(['Mitt team', 'Telefonbok', 'Alla verktyg']);
+    await expect(menu.getByRole('group')).toHaveCount(0);
+    await expect(menu.getByText('Ingångar')).toHaveCount(0);
+    await expect(menu.getByRole('separator')).toHaveCount(1);
+  });
+
+  test('a person with entrances and no tool has Verktyg with the entrances alone, and no Alla verktyg', async ({
+    page,
+    api,
+  }) => {
+    api.entrances = new EntranceMock();
+    await open(page, '/');
+    const menu = await openTools(page);
+    await expect(menu.getByRole('group', { name: 'Ingångar' }).getByRole('menuitem')).toHaveText(['Chef']);
+    await expect(menu.getByRole('menuitem')).toHaveText(['Chef']);
+    await expect(menu.getByRole('separator')).toHaveCount(0);
+    await expectNoAxeViolations(page);
   });
 
   test('more than four tools: four show, and Alla verktyg leads to the page of every tool, named by the menu’s button while it is open, as the tool opened from it is', async ({
@@ -463,6 +530,52 @@ test.describe('Verktyg on a phone', () => {
       'aria-current',
       'page',
     );
+  });
+  test('the entrances the person may read are rows of the drawer after the tools, and the one open is marked (D165 item 8)', async ({
+    page,
+    api,
+  }) => {
+    await page.setViewportSize(phone);
+    api.menu = [menuRow];
+    api.entrances = new EntranceMock();
+    await open(page, '/');
+    const drawer = await openNav(page);
+    await expect(drawer.getByRole('group', { name: 'Mina sidor' }).getByRole('link')).toHaveText([
+      /^Start$/,
+      /^Att göra/,
+      'Kalender',
+      'Personal',
+      'Läget',
+      'Organisation',
+      'Samtal',
+      'Telefonbok',
+      'Chef',
+      'Alla verktyg',
+    ]);
+    await expect(drawer.getByRole('link', { name: 'Chef', exact: true })).toHaveAttribute('href', MANAGERS_PATH);
+    await expectNoAxeViolations(page);
+    await drawer.getByRole('link', { name: 'Chef', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Chef', exact: true })).toBeVisible();
+    await expect((await openNav(page)).getByRole('link', { name: 'Chef', exact: true })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+  test('at 320 px an entrance shows its whole name in the drawer and the page does not scroll sideways', async ({
+    page,
+    api,
+  }) => {
+    await page.setViewportSize(narrow);
+    api.entrances = new EntranceMock();
+    await open(page, MANAGERS_PATH);
+    const row = (await openNav(page)).getByRole('link', { name: 'Chef', exact: true });
+    await expect(row).toHaveAttribute('aria-current', 'page');
+    // Measured once the drawer has slid in.
+    await page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished.catch(() => undefined))));
+    const right = await row.evaluate(el => el.getBoundingClientRect().right);
+    expect(right).toBeLessThanOrEqual(320);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await expectNoAxeViolations(page);
   });
   test('at 320 px the tool shows its whole name in the drawer and the page does not scroll sideways', async ({
     page,

@@ -67,6 +67,33 @@ export async function readGroups(personId: string): Promise<string[]> {
   return rows.map(r => r.externalId!);
 }
 /**
+ * Every enabled person with an access grant, with the external ids of their provisioned groups in order: what each one's
+ * session would be built from (`readAccess`, `readGroups`), in two reads whatever the number of people. For a sum over
+ * the directory that names nobody (an audience entrance's "Erbjuds", D165 item 7). By person id.
+ */
+export async function readEveryAccess(): Promise<Array<{ access: Access; groups: string[] }>> {
+  const granted = await database()
+    .select({ person: people, grant: accessGrants })
+    .from(people)
+    .innerJoin(accessGrants, eq(accessGrants.personId, people.id))
+    .where(eq(people.enabled, true))
+    .orderBy(people.id);
+  const memberships = await database()
+    .select({ personId: groupMembers.personId, externalId: groups.externalId })
+    .from(groupMembers)
+    .innerJoin(groups, eq(groups.id, groupMembers.groupId))
+    .innerJoin(people, eq(people.id, groupMembers.personId))
+    .where(and(eq(people.enabled, true), isNotNull(groups.externalId)))
+    .orderBy(groups.externalId);
+  const of = new Map<string, string[]>();
+  for (const m of memberships) {
+    const held = of.get(m.personId);
+    if (held) held.push(m.externalId!);
+    else of.set(m.personId, [m.externalId!]);
+  }
+  return granted.map(access => ({ access, groups: of.get(access.person.id) ?? [] }));
+}
+/**
  * What a connector's audience is decided on (D23, `inAudience` in `@clew/connectors`) for a batch of people: each active
  * person with an access grant, with the grant's role, the unit they act as, every unit they belong to or lead where
  * that is more than the one (`assignments`, D160) and the external ids of their provisioned groups. A person who is

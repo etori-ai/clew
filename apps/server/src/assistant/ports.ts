@@ -13,6 +13,7 @@ import type {
 import type { Registry } from '@clew/connectors';
 import type { CalendarUsecases } from '../modules/calendar/usecases/samtal';
 import type { ThreadStore } from '../threads/model';
+import type { PageKind, PageResolver } from './context';
 import type { ModelGenerate } from './model';
 
 /**
@@ -193,6 +194,7 @@ export interface FollowedUnit {
   id: string;
   name: string;
 }
+export type { PageKind, PageResolver, PageThing, PageThings } from './context';
 export interface AssistantDeps {
   store: ThreadStore;
   registry: Pick<
@@ -245,6 +247,13 @@ export interface AssistantDeps {
    * item 5): only such a unit is told to the model, by its name and id. Absent, and no unit is told.
    */
   units?: (persona: AuthenticatedContext) => Promise<FollowedUnit[]>;
+  /**
+   * What a page that holds several things shows the asker, by the kind of page (D136 item 1): read when such a page
+   * stands open beside the question, by the resolver of its kind, as the asker. A kind with none, and a page its
+   * resolver answers nothing for, is told as nothing; a resolver that fails is logged by the kind and its error's name,
+   * and told as nothing.
+   */
+  pages?: Partial<Record<PageKind, PageResolver>>;
   /**
    * The assistants of other systems (the assistants profile), reached through the registry as the person: `list` the
    * ones they may ask now, and `ask` one of them, which yields its answer as it is written and ends with one `done`, or

@@ -18,6 +18,12 @@ export const CARD_GAP = 5;
  */
 export const CARD_INSET = 6;
 /**
+ * The column a guidance page's entries stand in, in pixels: 860 at most (canvas board 12), so a line of text stays
+ * readable beside the page's menu. The reader's page draws its entries at it, and the page's editor draws each block at
+ * it on its canvas, so a block is written at the width it is read at.
+ */
+export const READING_COLUMN = 860;
+/**
  * A list's rows from the card's edges: 12 px, as `BoardCard` insets a `list`. A row insets its own words, so they
  * still stand on the line a heading would.
  */

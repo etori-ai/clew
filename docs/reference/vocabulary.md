@@ -76,6 +76,7 @@ Within a job, steps are currently independent and prepared from the same fact. T
 | Context chip | A visible reference attached to a conversation, identifying the work item, record, proposal or other supported object being discussed. |
 | Tool | A standing entry point in the product to a capability or view, such as the phone book. Qualify an assistant-callable operation as a **model tool**. |
 | Area | A grouping of related capabilities and work available to eligible people. It is not the source record itself. |
+| Entrance (*ingång*) | A page per profession or task that its department keeps: views for its groups, sections of items that point at what connected systems declare, links, and guidance pages that exist only inside it ([D165](../decisions/D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md)). An item stores what it points at; a reader sees only what they may use. See [Audience entrances](../architecture/entrances.md). |
 | Object | A generic term for something referenceable in the interface, such as a work item, row, event or proposal. Use its specific name when known. |
 
 Opening a source record directly from a table shows that record's detail view. It need not create a work item. Likewise, the word *view* describes a presentation, while *page* and *pane* describe where the presentation is held.

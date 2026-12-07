@@ -44,6 +44,20 @@ export const keys = {
   records: {
     actions: (read: string, input: string) => ['records', read, input, 'actions'] as const,
   },
+  /** The actions that stand by themselves, about nobody, which the reader may start (`GET /api/actions`). */
+  standaloneActions: ['actions', 'standalone'] as const,
+  /**
+   * Audience entrances as a reader has them (D165): the published ones the reader may read, and one entrance with what is
+   * read after its first answer under it, one figure's value at a time and the assistants the reader may ask.
+   */
+  entrances: {
+    all: ['entrances'] as const,
+    list: ['entrances', 'list'] as const,
+    one: (slug: string) => ['entrances', 'one', slug] as const,
+    figure: (slug: string, key: string) => ['entrances', 'one', slug, 'figure', key] as const,
+    assistants: (slug: string) => ['entrances', 'one', slug, 'assistants'] as const,
+    page: (slug: string, page: string) => ['entrances', 'one', slug, 'pages', page] as const,
+  },
   /**
    * The action dialog's reads (D112 item 10): what an action would write for exactly these rows and answers, and the
    * free times and the day for a meeting ask. Reads, never cached across an item's change (`version` is its `updatedAt`).
@@ -157,6 +171,14 @@ export const keys = {
     organisationReporting: ['admin', 'organisation', 'reporting'] as const,
     organisationUnit: (unitId: string) => ['admin', 'organisation', 'unit', unitId] as const,
     appearance: ['admin', 'appearance'] as const,
+    /**
+     * Ingångar (D165): the list of the entrances the person keeps (which the rail's row is drawn from for an editor who
+     * holds no capability), one entrance's draft by its address name, and what the editor may place in it.
+     */
+    entrances: ['admin', 'entrances'] as const,
+    entranceList: ['admin', 'entrances', 'list'] as const,
+    entrance: (slug: string) => ['admin', 'entrances', 'one', slug] as const,
+    entranceOffers: (slug: string) => ['admin', 'entrances', 'offers', slug] as const,
     preview: (id: string, role: string) => ['admin', 'preview', id, role] as const,
     models: ['admin', 'models'] as const,
     model: (id: string) => ['admin', 'model', id] as const,

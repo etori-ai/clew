@@ -11,6 +11,7 @@
 - [Observability](docs/architecture/observability.md): the structured log, OpenTelemetry export, what a model turn records, and the audit trail's place beside them.
 - [Development talks](docs/architecture/talks.md): the talk (what holds), the invitation (what Clew sent) and the meeting (the calendar's copy); how a booking comes to be, the port between the calendar and talks modules, what happens when the meeting changes, and the cards derived by the scan (D132, D133, D134).
 - [Entities](docs/architecture/entities.md): how a source says what its rows are about (a person or a unit), who may be asked about, the batch rules, the administrator's lenses and columns, subjects on cards and what is not built (D97).
+- [Audience entrances](docs/architecture/entrances.md): a page per profession that its department keeps (D165); one document per entrance as draft and published, the closed kinds of item and of block, references resolved per reader, views and audiences (D160), who may do what (`admin.entrances`, editors), the catalogue and reach ports, guidance pages, validation, audit rows, export and import.
 - [Implementation status](docs/reference/status.md): implemented behavior versus proposals and fixtures.
 - [Interface spaces](docs/reference/interface-spaces.md): the shared header with Clew's pages under it, the eight page types, one page per thing, the two panes (beside Att göra's queue and beside a conversation) and the action dialog (D126), with their addresses, close targets and focus.
 - [Layout measures](docs/reference/layout-measures.md): the measures a page is held to (the shell's column, a card's inset, a row, a key figure), which layout component owns each, and how a page is checked against the startsidan prototype (D130).
@@ -34,6 +35,14 @@
 - [Validation and deployment](docs/guides/testing-and-deployment.md): checks, registration and operating notes.
 - [Writing a provisioner](docs/guides/writing-a-provisioner.md): how people, units and groups enter an installation through the SCIM 2.0 server at `/scim/v2` (D68, D85); a provisioner is not a connector.
 - [SCIM objects and delivery order](docs/guides/provisioning-for-operations.md): what a source's facts become and in which order they are sent: units, people with their employments, who leads a unit and whom a person reports to, with request bodies and links to the test walkthrough and operational procedures.
+
+## Audience entrances
+
+- [Keeping an audience entrance](docs/guides/keeping-an-entrance.md): for the administrator and the editors of an entrance; making one, its readers and views, placing things of connected systems and reading "Erbjuds", guidance pages and their blocks, publishing, a save conflict, export and import.
+- [Routes, document and limits](docs/reference/entrances.md): the reader's and the administration's routes with who may call them, status codes and messages, the document with a validated example, every limit and the audit rows.
+- [Entrance document JSON Schema](docs/protocol/entrance-document.schema.json): generated from `@clew/contracts/entrances`; what an export is and an import must be.
+- [Implementation status](docs/reference/status/entrances.md): what works in this checkout, limits and evidence.
+- [The build plan](docs/architecture/entrances-build-plan.md): the order of work, what is left of each step and what no step builds.
 
 ## Working rules for this documentation
 

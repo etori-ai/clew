@@ -86,3 +86,7 @@ Dated evidence, design explorations and recommendations. They are historical con
 - [The phone view, reviewed and refreshed](2026-11-23-the-mobile-view.md)
 - [Implementation plan: IT services and their costs from POB, through the servicedesk connector · 2026-11-25](2026-11-25-it-services-from-pob-through-the-servicedesk-connector.md)
 - [Review of directory-published employee portraits](2026-11-30-employee-portraits.md)
+- [Audience entrances and their apps: the communication guide against Clew · 2026-12-01](2026-12-01-audience-entrances-and-their-apps.md)
+- [The communication guide, page by page, against the sketch · 2026-12-01](2026-12-01-the-communication-guide-page-by-page-against-the-sketch.md)
+- [A system design for entrances: how an editor places what connected systems declare · 2026-12-02](2026-12-02-a-system-design-for-entrances-of-connected-systems.md)
+- [Entrances against Eneo: do they fill different purposes? · 2026-12-02](2026-12-02-entrances-against-eneo-do-they-fill-different-purposes.md)

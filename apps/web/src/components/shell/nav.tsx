@@ -8,6 +8,7 @@ import {
   CommandPaletteInput,
   DropdownMenu,
   DropdownMenuDivider,
+  DropdownMenuGroup,
   DropdownMenuItem,
   Icon,
   Text,
@@ -17,7 +18,9 @@ import {
 } from '@clew/ui';
 import type { SiteHeaderPage } from '@clew/site-header';
 import { today } from '@clew/calendar/dates';
-import { areasQuery, entityListQuery, threadsQuery } from '../../queries';
+import type { EntranceListing } from '@clew/contracts/entrances';
+import { adminQueries, areasQuery, entityListQuery, entrancesQuery, threadsQuery } from '../../queries';
+import { entranceHref, entranceOf, entrancePageId, entrancePages } from '../../entrance-address';
 import { groupThreads } from '../../stream';
 import { cardOverPage } from '../../panel-address';
 import { viewPageHref } from '../../view-address';
@@ -25,7 +28,7 @@ import { pageLocation } from '../../page-location';
 import { toolOf, unitPageHref } from '../../person-address';
 import { toolsOf } from '../../tool-catalogue';
 import { needsYouOf, todoHref } from '../../work-items';
-import { useHeldCapabilities } from '../../capabilities';
+import { useHeldCapabilities, useKeepsEntrance } from '../../capabilities';
 
 /**
  * What a page hands the shell for the shared header (D130): Clew's own pages for the row under the band, the current
@@ -45,13 +48,14 @@ export const START_PAGE_ID = 'start';
 
 /** The administration's sections (D45). The rail has one row for all of them; the administration lists them itself. */
 export type AdminSection =
-  'anslutningar' | 'modeller' | 'anvandare' | 'organisation' | 'utseende' | 'kompetens' | 'introduktion';
+  'anslutningar' | 'modeller' | 'anvandare' | 'organisation' | 'utseende' | 'ingangar' | 'kompetens' | 'introduktion';
 /**
  * Each section of the administration with the capability its page is behind on the server (D85), so a section is
  * offered only to a person who holds it and none leads to a refusal. Kompetens and Introduktion och avslut also need
  * their module switched on and visible to the person (D108 item 13, D124 item 9), which `/api/areas` says by listing the
- * system. The rail's one Administration row is drawn when the person holds any of them (D126); the administration's own
- * panel lists the sections from here.
+ * system. Ingångar is also offered to whoever keeps an entrance (`keepers`, D165 item 6): an entrance's editors are an
+ * audience and hold no capability (`useEntranceKeeper`). The rail's one Administration row is drawn when the person
+ * may open any of them (D126); the administration's own panel lists the sections from here.
  */
 export const ADMIN_ROWS: ReadonlyArray<{
   section: AdminSection;
@@ -59,12 +63,20 @@ export const ADMIN_ROWS: ReadonlyArray<{
   href: string;
   capability: Capability;
   system?: string;
+  keepers?: true;
 }> = [
   { section: 'anslutningar', label: 'Anslutna system', href: '/admin/connectors', capability: 'admin.connectors' },
   { section: 'modeller', label: 'Modeller', href: '/admin/models', capability: 'admin.connectors' },
   { section: 'anvandare', label: 'Användare', href: '/admin/users', capability: 'admin.users' },
   { section: 'organisation', label: 'Organisation', href: '/admin/organisation', capability: 'admin.users' },
   { section: 'utseende', label: 'Utseende', href: '/admin/appearance', capability: 'admin.appearance' },
+  {
+    section: 'ingangar',
+    label: 'Ingångar',
+    href: '/admin/entrances',
+    capability: 'admin.entrances',
+    keepers: true,
+  },
   {
     section: 'kompetens',
     label: 'Kompetens',
@@ -80,6 +92,12 @@ export const ADMIN_ROWS: ReadonlyArray<{
     system: 'boarding',
   },
 ];
+/**
+ * Whether the person keeps an entrance (D165 item 6), so Ingångar is theirs under Administration: they hold
+ * `admin.entrances`, or they are among an entrance's editors, which the session says (`keepsEntrance`) since it is an
+ * audience and no capability. Known with the session, so the row is there from the first frame.
+ */
+export const useEntranceKeeper = (): boolean => useKeepsEntrance();
 /** What the header marks as current among Clew's pages: the place, and within the start page the conversation. */
 export interface NavCurrent {
   surface:
@@ -109,6 +127,11 @@ export interface NavCurrent {
    * know it is a tool, where the rail marks the tool whose page the address is.
    */
   view?: string | null;
+  /**
+   * The audience entrance whose page is open, or that a view's page or a work item was opened from (D165 item 8), so
+   * its row under Verktyg is marked as a tool's is; on an entrance's own page the address says it too.
+   */
+  entrance?: string | null;
   /** The administration's section that is open (D45), for the administration's own panel. */
   section?: AdminSection;
 }
@@ -129,6 +152,7 @@ export function placeOfRead(capability: string): NavCurrent | null {
 const EMPTY_THREADS: Thread[] = [];
 const EMPTY_AREAS: Area[] = [];
 const EMPTY_MENU: MenuEntry[] = [];
+const EMPTY_ENTRANCES: EntranceListing['entrances'] = [];
 /** How many tools the menu shows; every tool is under "Alla verktyg", so the menu keeps its length however many there are. */
 const TOOLS_SHOWN = 4;
 /**
@@ -152,7 +176,8 @@ type Found = ({ href: string } | { card: string }) & { detail: string; group: st
  * Personal and Läget (D94, D117: the one unit, or the list of them), Samtal, the register of the person's
  * conversations, and Administration for a person who holds any of its sections (`ADMIN_ROWS`). At the row's end
  * "Verktyg", a menu with the views an administrator placed as tools (D40, each a page of its own, D42) and Clew's own
- * lists the person has (`toolsOf`), the first few, and "Alla verktyg", the page that lists every one. A view the
+ * lists the person has (`toolsOf`), the first few, then the audience entrances the person may read under the heading
+ * "Ingångar" (D165 item 8, none for a person without one), and "Alla verktyg", the page that lists every tool. A view the
  * administrator moved to the row (D152) is a page of the row instead, after Samtal, and is marked there. Hem is the
  * header's own Start and the logo. On a phone the header's "Meny" lists every page, the tools among them. Sök stands on
  * the band beside the reminders (`search`) and opens Astryx's `CommandPalette` over the page, which finds
@@ -186,9 +211,11 @@ export function useNav({
   const systems = areasData?.systems;
   const sees = (connector: string) => !systems || systems.some(s => s.connector === connector);
   const held = useHeldCapabilities();
-  const adminRows = admin
-    ? ADMIN_ROWS.filter(r => held.includes(r.capability) && (!r.system || (!!systems && sees(r.system))))
-    : [];
+  const keeps = useEntranceKeeper();
+  const adminRows = ADMIN_ROWS.filter(
+    r =>
+      (admin && held.includes(r.capability) && (!r.system || (!!systems && sees(r.system)))) || (!!r.keepers && keeps),
+  );
   // Läget (D117): the one unit a manager follows up is its page; with several, the list of them. Until the list has
   // answered, and if it fails, the list's address, which holds one unit as well as many.
   const units = useQuery({ ...entityListQuery('unit'), enabled: manager }).data;
@@ -231,10 +258,18 @@ export function useNav({
     };
   }, [threads, areas, menu]);
   // The tool whose page is open: the one the page names, else, on a tool's page that does not know it is a tool (one
-  // of Clew's own lists opened from the menu or from Alla verktyg), the one whose page the address is.
-  const openCapability = current.surface === 'verktyg' ? (current.view ?? toolOf(pathname)) : null;
+  // of Clew's own lists opened from the menu or from Alla verktyg), the one whose page the address is; not on a view's
+  // page that names the entrance it was opened from, which is the place then.
+  const openCapability =
+    current.surface === 'verktyg' ? (current.view ?? (current.entrance ? null : toolOf(pathname))) : null;
   const openMenuTool = menuTools.find(e => e.capability === openCapability);
   const shownTools = menuTools.slice(0, TOOLS_SHOWN);
+  // The audience entrances the person may read (D165 item 8 as amended 2026-12-02), under Verktyg after the tools; the
+  // one open, or the one a page was opened from, is marked as a tool is.
+  const entrances = useQuery(entrancesQuery).data?.entrances ?? EMPTY_ENTRANCES;
+  const openEntrance =
+    current.surface === 'verktyg' && !openCapability ? (current.entrance ?? entranceOf(pathname)) : null;
+  const openEntranceName = entrances.find(e => e.slug === openEntrance)?.name;
   // The search (D126's "Sök"): Astryx's command palette over the page, opened from the band. A pick opens what it
   // found: a work item where a work item opens from the page the person is on, anything else at its address.
   const [searching, setSearching] = useState(false);
@@ -271,6 +306,7 @@ export function useNav({
     ...(adminRows.length > 0 ? [{ id: 'admin', label: 'Administration', href: '/admin' }] : []),
     // The other tools are a menu at the row's end on a wide window and rows of the phone's menu.
     ...menuTools.map(e => ({ id: toolId(e.capability), label: e.label, href: toolHref(e.capability), more: true })),
+    ...entrancePages(entrances),
     ...(menu.length > 0 ? [{ id: 'tools', label: 'Alla verktyg', href: TOOLS_HREF, more: true }] : []),
   ];
   const currentId =
@@ -282,7 +318,9 @@ export function useNav({
       : current.surface === 'verktyg'
         ? openCapability
           ? toolId(openCapability)
-          : null
+          : openEntrance
+            ? entrancePageId(openEntrance)
+            : null
         : current.surface === 'competence' || current.surface === 'boarding'
           ? 'staff'
           : current.surface;
@@ -290,12 +328,13 @@ export function useNav({
     pages,
     current: currentId,
     end:
-      menu.length > 0 ? (
+      menu.length > 0 || entrances.length > 0 ? (
         <DropdownMenu
           button={{
-            // The open tool's own name, so the row still says where the person is; a tool that is a page of the row is
-            // marked there.
-            label: openMenuTool?.label ?? (current.surface === 'tools' ? 'Alla verktyg' : 'Verktyg'),
+            // The open tool's or entrance's own name, so the row still says where the person is; a tool that is a page
+            // of the row is marked there.
+            label:
+              openMenuTool?.label ?? openEntranceName ?? (current.surface === 'tools' ? 'Alla verktyg' : 'Verktyg'),
             size: 'sm',
             variant: 'ghost',
           }}
@@ -303,8 +342,17 @@ export function useNav({
           {shownTools.map(e => (
             <DropdownMenuItem key={e.capability} label={e.label} href={toolHref(e.capability)} />
           ))}
-          {shownTools.length > 0 && <DropdownMenuDivider />}
-          <DropdownMenuItem label="Alla verktyg" href={TOOLS_HREF} />
+          {/* The entrances, a named group after the tools; a person with none has the menu as it was. */}
+          {shownTools.length > 0 && entrances.length > 0 && <DropdownMenuDivider />}
+          {entrances.length > 0 && (
+            <DropdownMenuGroup title="Ingångar">
+              {entrances.map(e => (
+                <DropdownMenuItem key={e.slug} label={e.name} href={entranceHref(e.slug)} />
+              ))}
+            </DropdownMenuGroup>
+          )}
+          {menu.length > 0 && (shownTools.length > 0 || entrances.length > 0) && <DropdownMenuDivider />}
+          {menu.length > 0 && <DropdownMenuItem label="Alla verktyg" href={TOOLS_HREF} />}
         </DropdownMenu>
       ) : undefined,
     search: (

@@ -660,6 +660,128 @@ test.describe('administration', () => {
         .poll(() => announcements(page))
         .toContainEqual(expect.stringContaining('Systemet erbjuder en ändring som väntar på ditt godkännande'));
     });
+    /** A connector whose offered change would break two cards of the managers' entrance (D165), routed; what was applied. */
+    async function breaking(
+      page: import('@playwright/test').Page,
+      api: { connectors: Array<Parameters<typeof connectorDetail>[0]> },
+    ) {
+      const diff = {
+        added: [],
+        removed: ['hello.openItems'],
+        changed: [],
+        areasAdded: [],
+        areasRemoved: [],
+        areasChanged: [{ id: 'hello', fields: ['figure'] }],
+        usesAdded: [],
+        usesRemoved: [],
+        fields: [],
+        same: false,
+      };
+      const breaks = [
+        {
+          entrance: { slug: 'chef', name: 'Chef' },
+          placed: ['draft', 'published'],
+          kind: 'view',
+          ref: 'view:hello.openItems',
+          reason: 'removed',
+        },
+        {
+          entrance: { slug: 'chef', name: 'Chef' },
+          placed: ['draft'],
+          kind: 'figure',
+          ref: 'figure:hello/hello',
+          reason: 'no-figure',
+        },
+      ];
+      const offered = { at: '2026-11-04T07:00:00.000Z', revision: 'b'.repeat(64), diff, breaks };
+      const detail = {
+        ...connectorDetail(api.connectors.find(c => c.id === 'hello')!),
+        offered,
+      };
+      await page.route('**/api/admin/connectors/hello', route =>
+        route.request().method() === 'GET' ? route.fulfill({ json: detail }) : route.fallback(),
+      );
+      const applied: unknown[] = [];
+      await page.route('**/api/admin/connectors/hello/refresh', route => {
+        applied.push(route.request().postDataJSON());
+        return route.fulfill({ json: { diff, connector: { ...detail, offered: null } } });
+      });
+      await open(page, '/admin/connectors/hello');
+      await page.getByRole('button', { name: 'Granska ändringen' }).click();
+      return {
+        dialog: page.getByRole('dialog', { name: 'Systemet har ändrats' }),
+        applied,
+        revision: offered.revision,
+      };
+    }
+    test('an offered change that would break cards of audience entrances says which, in words, before it is used (D165)', async ({
+      page,
+      api,
+    }) => {
+      api.admin = true;
+      const { dialog } = await breaking(page, api);
+      // The warning comes first, in words: the icon is decoration (1.4.1), and each card says what, where and why.
+      await expect(dialog.getByText('2 kort i ingångar slutar visas')).toBeVisible();
+      await expect(
+        dialog.getByText(
+          /Säg till ingångarnas redaktörer, så kan de ändra sina ingångar\. Du kan använda det nya ändå\./,
+        ),
+      ).toBeVisible();
+      const broken = dialog.getByRole('list', { name: 'Kort som slutar visas' });
+      await expect(broken.getByRole('listitem')).toHaveCount(2);
+      // Each card by the name an editor knows it by: the tool's name in the menu, the area's title.
+      await expect(broken.getByText('Chef: verktyget Saker att göra')).toBeVisible();
+      await expect(broken.getByText('Funktionen tas bort. I utkastet och i det publicerade.')).toBeVisible();
+      await expect(broken.getByText('Chef: nyckeltalet Hello')).toBeVisible();
+      await expect(broken.getByText('Området har inte längre något nyckeltal. I utkastet.')).toBeVisible();
+      // What changed is listed as before, apart from what it breaks.
+      await expect(dialog.getByRole('list', { name: 'Ändringar' }).getByRole('listitem')).toHaveCount(2);
+      await expectNoAxeViolations(page);
+    });
+    test('the warning reflows at 320 px, both choices stay on screen, and the new may still be used (D165)', async ({
+      page,
+      api,
+    }) => {
+      api.admin = true;
+      const { dialog, applied, revision } = await breaking(page, api);
+      await page.setViewportSize(narrow);
+      await expect(dialog.getByText('Chef: verktyget Saker att göra')).toBeVisible();
+      expect(await reflowProblems(page, dialog)).toEqual([]);
+      await expect(dialog.getByRole('button', { name: 'Använd det nya' })).toBeInViewport();
+      await expect(dialog.getByRole('button', { name: 'Behåll det gamla' })).toBeInViewport();
+      // The administrator may still use the new: the offer shown is the one applied, and nothing is repaired.
+      await dialog.getByRole('button', { name: 'Använd det nya' }).click();
+      await expect(dialog).toHaveCount(0);
+      expect(applied).toEqual([{ apply: true, offered: revision }]);
+    });
+    test('an offered change that breaks nothing placed says nothing of entrances', async ({ page, api }) => {
+      api.admin = true;
+      const diff = {
+        added: ['hello.new'],
+        removed: [],
+        changed: [],
+        areasAdded: [],
+        areasRemoved: [],
+        areasChanged: [],
+        usesAdded: [],
+        usesRemoved: [],
+        fields: [],
+        same: false,
+      };
+      const detail = {
+        ...connectorDetail(api.connectors.find(c => c.id === 'hello')!),
+        offered: { at: '2026-11-04T07:00:00.000Z', revision: 'c'.repeat(64), diff },
+      };
+      await page.route('**/api/admin/connectors/hello', route =>
+        route.request().method() === 'GET' ? route.fulfill({ json: detail }) : route.fallback(),
+      );
+      await open(page, '/admin/connectors/hello');
+      await page.getByRole('button', { name: 'Granska ändringen' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Systemet har ändrats' });
+      await expect(dialog.getByText('Ny funktion: hello.new')).toBeVisible();
+      await expect(dialog.getByRole('list', { name: 'Kort som slutar visas' })).toHaveCount(0);
+      await expect(dialog.getByText(/ingång/)).toHaveCount(0);
+    });
     test('a connector page is titled, the health is a sentence, and the tabs follow the tabs pattern', async ({
       page,
       api,

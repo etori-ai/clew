@@ -20,3 +20,10 @@ export const useHeldRelations = () => useContext(HeldRelations);
 /** The session's `relations`, keeping only names Clew knows. */
 export const relationsOf = (value: unknown): RelationGrant[] =>
   Array.isArray(value) ? relationGrantsOf(value.filter((r): r is string => typeof r === 'string')) : [];
+/**
+ * Whether the person keeps an audience entrance (D165 item 6): holds `admin.entrances`, or is among an entrance's
+ * editors, which is an audience and no capability. The session says it (`keepsEntrance`), so the shell asks nothing
+ * more to draw Administration's Ingångar for an editor; every call is checked again on the server.
+ */
+export const KeepsEntrance = createContext(false);
+export const useKeepsEntrance = () => useContext(KeepsEntrance);

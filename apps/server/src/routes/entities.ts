@@ -50,8 +50,11 @@ function capabilityOf(value: string | undefined) {
   if (!value || !CAPABILITY.test(value)) throw new InputError('Ogiltig förfrågan.');
   return value;
 }
-/** The body of a start, a decision or an effect: `{ capability }`, with the person's answers to its asks in `values` (D112), and nothing else. */
-async function actionInput(request: Request): Promise<EntityActionInput> {
+/**
+ * The body of a start, a decision or an effect: `{ capability }`, with the person's answers to its asks in `values`
+ * (D112), and nothing else. The same for an action that stands by itself (`routes/actions.ts`).
+ */
+export async function actionInput(request: Request): Promise<EntityActionInput> {
   const text = await textOfAtMost(request, 32_000);
   let value: unknown;
   try {

@@ -8,7 +8,9 @@ import type {
   ConnectorPreview,
   ConnectorSummary,
   EntityKind,
+  ManifestBreak,
   ManifestDiff,
+  ManifestLoss,
   PreviewQuery,
   RefreshManifestInput,
   Role,
@@ -27,7 +29,7 @@ import {
 import type { ConnectorManifest } from '@clew/connectors/protocol';
 import { parseManifest } from '@clew/connectors/remote';
 import { ForbiddenError, InputError } from '../../context';
-import { diffDetails, isManifest, manifestDiff, pendingOffer, sameManifest } from '../manifests';
+import { diffDetails, isManifest, manifestDiff, manifestLosses, pendingOffer, sameManifest } from '../manifests';
 import { describeBundled } from '../describe';
 import type {
   ConnectorPatch,
@@ -73,6 +75,17 @@ export interface AdminDeps {
   units: Units;
   groups: Groups;
   clock: () => Date;
+  /**
+   * The items of audience entrances (D165) that what an offered manifest takes away would break, for the warning beside
+   * the offered change (the system design for entrances, section 4). Bound in composition to the entrances, which this
+   * administration does not import; without it the offer names no item.
+   */
+  placements?: (connector: string, losses: readonly ManifestLoss[]) => Promise<ManifestBreak[]>;
+  /**
+   * Whether someone without `admin.connectors` may read the units and groups an audience names: whoever keeps an audience
+   * entrance (D165 item 6), to choose its audience and editors. Without it only `admin.connectors` reads them.
+   */
+  readsAudiences?: (persona: AuthenticatedContext) => Promise<boolean>;
 }
 export const governanceOf = (
   r: Pick<ConnectorRecord, 'state' | 'audience' | 'scanEnabled' | 'toolsEnabled' | 'capabilities'> &
@@ -249,9 +262,16 @@ export function connectorUsecases(deps: AdminDeps) {
       version: row.version,
     };
   }
+  /** The items of audience entrances an offered manifest would break; none when no port is bound or nothing is lost. */
+  async function breaksOf(id: string, approved: ConnectorManifest | undefined, offered: ConnectorManifest) {
+    if (!deps.placements) return [];
+    const losses = manifestLosses(approved, offered);
+    return losses.length ? deps.placements(id, losses) : [];
+  }
   async function detail(row: ConnectorRecord): Promise<ConnectorDetail> {
     const m = manifestOf(row);
     const offer = pendingOffer(row);
+    const breaks = offer ? await breaksOf(row.id, m, offer.manifest) : [];
     return {
       ...summary(row),
       registrationId: row.registrationId,
@@ -259,7 +279,14 @@ export function connectorUsecases(deps: AdminDeps) {
       scan: m?.scan ?? false,
       uses: [...(m?.uses ?? [])],
       delegation: m?.delegation?.audience ?? null,
-      offered: offer ? { at: offer.at, revision: offer.revision, diff: manifestDiff(m, offer.manifest) } : null,
+      offered: offer
+        ? {
+            at: offer.at,
+            revision: offer.revision,
+            diff: manifestDiff(m, offer.manifest),
+            ...(breaks.length ? { breaks } : {}),
+          }
+        : null,
       headerCapability: m?.header?.capability ?? registry.connector(row.id)?.header ?? null,
       createdBy: row.createdBy,
       updatedBy: row.updatedBy,
@@ -821,14 +848,22 @@ export function connectorUsecases(deps: AdminDeps) {
         .map(e => e.label),
     };
   }
+  /**
+   * The audience editor's lists may be read by `admin.connectors`, and by whoever keeps an audience entrance (D165 item
+   * 6), who chooses its audience and its editors from them; nothing else of this administration is opened to them.
+   */
+  const requireAudienceReader = async (persona: AuthenticatedContext) => {
+    if (persona.capabilities.includes(ADMIN_CAPABILITY)) return;
+    if (!(await deps.readsAudiences?.(persona))) throw new ForbiddenError();
+  };
   /** For the audience editor: the units a grant can name. */
   async function listUnits(persona: AuthenticatedContext) {
-    requireAdmin(persona);
+    await requireAudienceReader(persona);
     return units.list();
   }
   /** For the audience editor: the provisioned groups an audience can name (D23, D68). */
   async function listGroups(persona: AuthenticatedContext) {
-    requireAdmin(persona);
+    await requireAudienceReader(persona);
     return groups.list();
   }
   return { list, read, add, update, rotateSecret, test, refreshManifest, remove, preview, listUnits, listGroups };

@@ -638,3 +638,43 @@ test("a requirement of one person reaches that person alone, and a model's admin
     await database().execute(sql`delete from person_change where person_id like ${base + '%'}`);
   }
 });
+
+test("an entrance made, published, given editors or removed moves everyone's revision; a change of its draft moves nothing (D165)", async () => {
+  const id = 'changes-entrance-' + randomUUID(),
+    person = { id: id + '-person', capabilities: [] as string[] };
+  const where = eq(schema.entrances.id, id);
+  const draft = { name: 'Chef', audience: { mode: 'all' as const }, views: [] };
+  const at = new Date('2026-12-02T08:00:00.000Z');
+  const moved = async (change: () => Promise<unknown>) => {
+    const before = { entrances: await counter('entrances'), person: (await changesFor(person)).revision };
+    await change();
+    const after = { entrances: await counter('entrances'), person: (await changesFor(person)).revision };
+    return after.entrances !== before.entrances && after.person !== before.person;
+  };
+  try {
+    expect(
+      await moved(() =>
+        database()
+          .insert(schema.entrances)
+          .values({
+            id,
+            slug: id,
+            draft,
+            draftRevision: 1,
+            editors: { mode: 'selected' },
+            createdAt: at,
+            updatedAt: at,
+          }),
+      ),
+    ).toBe(true);
+    const edit = { draft: { ...draft, name: 'Chefer' }, draftRevision: 2, updatedAt: new Date() };
+    expect(await moved(() => database().update(schema.entrances).set(edit).where(where))).toBe(false);
+    const publish = { published: edit.draft, publishedRevision: 2, publishedAt: at, updatedAt: new Date() };
+    expect(await moved(() => database().update(schema.entrances).set(publish).where(where))).toBe(true);
+    const editors = { editors: { mode: 'all' as const }, publishKept: true };
+    expect(await moved(() => database().update(schema.entrances).set(editors).where(where))).toBe(true);
+    expect(await moved(() => database().delete(schema.entrances).where(where))).toBe(true);
+  } finally {
+    await database().delete(schema.entrances).where(where);
+  }
+});

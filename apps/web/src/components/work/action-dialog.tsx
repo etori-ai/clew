@@ -11,6 +11,7 @@ import type {
   EntityAction,
   EntityKind,
   RecordAction,
+  StandaloneAction,
   Thread,
 } from '@clew/contracts';
 import {
@@ -90,15 +91,17 @@ export type ActionTarget =
   /** An action on a work item: its effect is read and its decision sent on the item, with the rows chosen there. */
   | { kind: 'item'; thread: Thread; action: CardAction; refs?: string[] }
   /**
-   * An action about a person or a unit before any work item exists (D126 item 7), or about a record (D137): a propose,
-   * which drafts the item with the values, or an execute, which becomes its item with the decision made. Nothing exists
-   * before the last button; `readEffect` reads an execute's "Det här händer" for the values on the step, before anything
-   * is created. A record stands where an entity's key does: `kind` `record` and its read and input as one key.
+   * An action about a person or a unit before any work item exists (D126 item 7), about a record (D137), or about nobody,
+   * standing by itself (the system design for entrances, section 3): a propose, which drafts the item with the values,
+   * or an execute, which becomes its item with the decision made. Nothing exists before the last button; `readEffect`
+   * reads an execute's "Det här händer" for the values on the step, before anything is created. A record stands where
+   * an entity's key does: `kind` `record` and its read and input as one key. Without `entity` the action is about
+   * nobody, and the dialog names only its system under its title.
    */
   | {
       kind: 'entity';
-      entity: { kind: EntityKind | 'record'; key: string; name: string };
-      action: EntityAction | RecordAction;
+      entity?: { kind: EntityKind | 'record'; key: string; name: string };
+      action: EntityAction | RecordAction | StandaloneAction;
       readEffect?: (values: AskValues) => Promise<EffectPreview>;
     };
 export interface ActionDialogProps {
@@ -126,7 +129,7 @@ export interface ActionDialogProps {
 
 /** What one step needs beside the other for its marker and its longest label, "Det här händer", to be drawn whole. */
 const STEP_WIDTH = 160;
-type Labels = { label: string; source: string; about: string; capability: string; before: string | null };
+type Labels = { label: string; source: string; about: string | null; capability: string; before: string | null };
 const labelsOf = (target: ActionTarget): Labels =>
   target.kind === 'item'
     ? {
@@ -139,7 +142,7 @@ const labelsOf = (target: ActionTarget): Labels =>
     : {
         label: target.action.title,
         source: target.action.source,
-        about: target.entity.name,
+        about: target.entity?.name ?? null,
         capability: target.action.capability,
         before: null,
       };
@@ -232,7 +235,7 @@ export function ActionDialog({
     enabled: reading && !!item,
   });
   const entityEffect = useQuery({
-    queryKey: ['entity-action-effect', about?.entity.kind, about?.entity.key, about?.action.capability, sent],
+    queryKey: ['entity-action-effect', about?.entity?.kind, about?.entity?.key, about?.action.capability, sent],
     queryFn: () => about!.readEffect!(sent),
     enabled: reading && !!about?.readEffect,
     retry: false,
@@ -336,7 +339,7 @@ export function ActionDialog({
     <>
       <DialogHeader
         title={labels.label}
-        subtitle={`${labels.source}\u00a0· ${labels.about}`}
+        subtitle={labels.about === null ? labels.source : `${labels.source}\u00a0· ${labels.about}`}
         onOpenChange={open => {
           if (!open) close();
         }}

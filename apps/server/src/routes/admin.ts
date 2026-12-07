@@ -35,6 +35,9 @@ import { operations } from '../composition/operations';
 import { appearance } from '../composition/appearance';
 import { provisionerKeyRoutes } from './provisioner-keys';
 import { appearanceAdminRoutes } from './appearance-admin';
+import { entrances } from '../composition/entrances';
+import { entranceAdminRoutes } from './entrances-admin';
+import { audienceListRoutes } from './admin-audiences';
 import { textOfAtMost } from '../bounded-body';
 
 /**
@@ -75,8 +78,8 @@ async function body<T>(request: Request, validate: (value: unknown) => boolean, 
 export const adminRoutes = new Hono<Env>();
 adminRoutes.use('*', protectedRoute());
 adminRoutes.get('/reliability', async c => c.json(await operations.reliability(c.get('session').context)));
-adminRoutes.get('/units', async c => c.json({ units: await connectorAdmin.listUnits(c.get('session').context) }));
-adminRoutes.get('/groups', async c => c.json({ groups: await connectorAdmin.listGroups(c.get('session').context) }));
+// The units and groups an audience names, for `admin.connectors` and whoever keeps an entrance: `routes/admin-audiences.ts`.
+adminRoutes.route('/', audienceListRoutes(connectorAdmin));
 // Användare (D62, D85): the group-capability rows and the catalogue's state, behind `admin.users`. The people are read
 // a page at a time (D100), asked for in a body so that a searched name is in no address and no access log.
 adminRoutes.get('/users', async c => c.json(await usersAdmin.overview(c.get('session').context)));
@@ -141,6 +144,8 @@ adminRoutes.get('/organisation/units/:id', async c =>
 // Utseende (D98): the installation's name, theme file and logo, behind `admin.appearance` and the guard above:
 // `routes/appearance-admin.ts`.
 adminRoutes.route('/appearance', appearanceAdminRoutes(appearance));
+// Ingångar (D165): the entrances, behind `admin.entrances` or each entrance's editors: `routes/entrances-admin.ts`.
+adminRoutes.route('/entrances', entranceAdminRoutes(entrances));
 adminRoutes.get('/connectors', async c => c.json({ connectors: await connectorAdmin.list(c.get('session').context) }));
 adminRoutes.post('/connectors', async c =>
   c.json(await connectorAdmin.add(c.get('session').context, await body<Add>(c.req.raw, validators.add)), 201),

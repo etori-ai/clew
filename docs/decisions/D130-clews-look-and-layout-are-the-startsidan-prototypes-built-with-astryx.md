@@ -207,6 +207,28 @@ dig.
   keyboard reaches is never hidden under the row (2.4.11). No stylesheet, no observer and no media query come
   with it; the facts' panel and the assistant's pane are not made to stick. It goes the day Astryx ships a sticky
   for a row in a scrolling `Layout`.
+- Astryx's page template `editor` is the workspace a guidance page is edited in
+  ([D165](D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md),
+  step 2). The template writes inline styles of its own for what it says "Astryx has no prop for": a ring on the
+  selected block, the canvas's width, the side panel's width, the workspace's height and a circle behind an icon.
+  The product owner allowed them on 2026-12-02 ("record the gap in D130 and build the editor"), and when the
+  workspace was built that day none was needed (Astryx 0.7.17): the selected block is `SelectableCard`, the
+  canvas's width is `VStack maxWidth`, the panel's is `LayoutPanel width`, the height is the page frame's pinned
+  layout, and no block is drawn with the circle. So no exception is taken and none stands:
+  `packages/ui/src/components/editor-workspace.tsx` has no inline style, and one written there later needs a gap
+  recorded here first, as everywhere.
+- Astryx has no card that is one choice of several (recorded 2026-12-03, Astryx 0.7.17). In the page editor a
+  block on the canvas is chosen with `SelectableCard`, whose own guidance says not to use it for a single-select
+  group: it is a checkbox, and here at most one is ever checked. Looked for and found unfit: `RadioList` (meant
+  for two to seven options; its arrow keys would choose every block they pass; a radio cannot be let go, which is
+  how the page's own fields are reached), `ToggleButtonGroup` (holds buttons, not content), `List` (marks a row
+  current and has no selection or roving focus), the `editor` template's own `Card` with `onClick` (not reached by
+  the keyboard), and `SelectableCardGroup`, which makes the card a radio and is the fitting pattern, but stands
+  in Astryx's Lab package, published only as a placeholder version. The product owner allowed the exception on
+  2026-12-03 ("record the SelectableCard gap in D130"), for the canvas of the page editor and nothing else
+  (`packages/ui/src/components/editor-workspace.tsx`): each block is one stop for the keyboard, named by its
+  kind, its place and its first words, and says whether it is chosen. It goes the day Astryx ships a
+  single-select group of cards outside Lab.
 
 **Why.** Oliver Borgström asked on 2026-11-18 for the same look and layout as the startsidan prototype, and whether
 to build Clew's own components for it. Composing Clew's components from Astryx's keeps the rule that makes Clew one

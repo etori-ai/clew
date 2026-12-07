@@ -53,7 +53,7 @@ import { dayLabel, displayDate, timeLabel, weekNumber } from '@clew/calendar/dat
 import { InputError } from '../context';
 import { cardRows, namedItems, type CardRows } from './card';
 import { resolveChips, type ResolvedChips, type ResolvedObject } from './chips';
-import { openThingLine, serialiseContext, sourceLine, type OpenThingLine } from './context';
+import { openThingLines, PAGE_KINDS, serialiseContext, sourceLine, type OpenThingLine, type PageKind } from './context';
 import { routeFixed } from './fixed';
 import {
   headingFollowUps,
@@ -337,10 +337,13 @@ function pageThing(thing: OpenThing | undefined): OpenThing | undefined {
   if (!thing) return undefined;
   if (thing.kind === 'person') return { kind: 'person', id: thing.id };
   if (thing.kind === 'unit') return { kind: 'unit', id: thing.id };
+  if (thing.kind === 'page') return { kind: 'page', page: thing.page, ...(thing.part ? { part: thing.part } : {}) };
   if ((JSON.stringify(thing.input ?? {}) ?? '').length > OPEN_THING_INPUT_MAX)
     throw new InputError('Det som står öppet på sidan är för stort för att skickas med frågan.');
   return { kind: 'record', capability: thing.capability, input: thing.input ?? {} };
 }
+/** Whether a page's key names a kind of page Clew can tell the model about (`PAGE_KINDS`), never a key of an object's own. */
+const isPageKind = (kind: string): kind is PageKind => (PAGE_KINDS as readonly string[]).includes(kind);
 /**
  * The chips a page can say stand open beside a question, by their ref's prefix (`thread:`, `event:`, `proposal:`): a
  * work item, a calendar entry and a calendar proposal. A read's chip (`capability:`) is a list, with nothing to fill in.
@@ -759,6 +762,7 @@ export function assistantUsecases(deps: AssistantDeps) {
       const unit = (await deps.units?.(persona))?.find(u => u.id === id);
       return unit ? { line: { kind: 'unit', id: unit.id, name: unit.name } } : {};
     }
+    if (thing.kind === 'page') return standingPage(persona, thing);
     const actor = audiencedActorOf(persona);
     // Only a read: a propose or an execute that stands open is never run from a conversation.
     const offered = registry.tools(actor).find(t => t.name === thing.capability && t.kind === 'read');
@@ -787,6 +791,34 @@ export function assistantUsecases(deps: AssistantDeps) {
       };
     } catch {
       return { line: { kind: 'unread', read }, refused: true };
+    }
+  }
+  /**
+   * What stands open on a page that holds several things (D136 item 1): the page's kind is what its key names before its
+   * colon, and the resolver its module gives for that kind reads what the page shows the asker, by the rest of the key
+   * and the part shown, as the asker and on every turn. Nothing the browser said about the page is used but its key.
+   * A kind with no resolver, and a page the asker may not read or that does not exist, is told as nothing, the same for
+   * both; a resolver that fails is logged by the kind and its error's name, never the page's key, and told as nothing,
+   * so the turn goes on.
+   */
+  async function standingPage(
+    persona: AuthenticatedContext,
+    thing: Extract<OpenThing, { kind: 'page' }>,
+  ): Promise<StandingOpen> {
+    const at = thing.page.indexOf(':');
+    const kind = thing.page.slice(0, at);
+    if (at < 1 || !isPageKind(kind)) return {};
+    const resolve = deps.pages?.[kind];
+    if (!resolve) return {};
+    try {
+      const shown = await resolve(persona, thing.page.slice(at + 1), thing.part);
+      return shown ? { line: { kind: 'page', page: kind, shown } } : {};
+    } catch (e) {
+      deps.log('assistant: what stands open on a page could not be read and is told as nothing:', {
+        page: kind,
+        error: e instanceof Error ? e.name : typeof e,
+      });
+      return {};
     }
   }
   /**
@@ -1246,7 +1278,7 @@ export function assistantUsecases(deps: AssistantDeps) {
     // read for the model. Told first among what stands open beside the conversation; nothing for what resolves to nobody.
     const standing = await standingOpen(persona, thing, turn);
     const openPerson = openPersonLine(told, now.toISOString());
-    const thingLines = [...(openPerson ? [openPerson] : []), ...(standing.line ? [openThingLine(standing.line)] : [])];
+    const thingLines = [...(openPerson ? [openPerson] : []), ...(standing.line ? openThingLines(standing.line) : [])];
     // The read that draws the open record is told once, as read: the chip that names the same read would tell the model
     // to read it itself, without the input the page drew it with.
     const sameRead = (o: ResolvedObject) =>

@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="sv">
+  <head>
+    <meta charset="utf-8" />
+    <title>Avtal om lokalvård</title>
+    <!-- A stand-in for a contract a person uploads to "Granska avtal": four A4 pages, with
+         invented parties. Printed to app/public/avtal.pdf by make-pdf.mjs and shown by Clew's own reader. -->
+    <style>
+      @page {
+        size: A4;
+        margin: 0;
+      }
+      html,
+      body {
+        margin: 0;
+        background: #fff;
+        color: #1a1a1a;
+        font-family: Georgia, 'Times New Roman', serif;
+        font-size: 11pt;
+        line-height: 1.5;
+      }
+      .page {
+        box-sizing: border-box;
+        width: 210mm;
+        height: 297mm;
+        padding: 24mm 26mm 20mm;
+        page-break-after: always;
+        position: relative;
+        overflow: hidden;
+      }
+      .page:last-child {
+        page-break-after: auto;
+      }
+      h1 {
+        font-size: 19pt;
+        line-height: 1.2;
+        margin: 0 0 4mm;
+      }
+      h2 {
+        font-size: 12pt;
+        margin: 7mm 0 2mm;
+      }
+      p {
+        margin: 0 0 3mm;
+      }
+      .ref {
+        font-family: Arial, Helvetica, sans-serif;
+        font-size: 9pt;
+        color: #555;
+        display: flex;
+        justify-content: space-between;
+        margin-bottom: 12mm;
+      }
+      .parties {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8mm;
+        margin: 6mm 0 2mm;
+      }
+      .parties p {
+        margin: 0;
+      }
+      .foot {
+        position: absolute;
+        left: 26mm;
+        right: 26mm;
+        bottom: 12mm;
+        font-family: Arial, Helvetica, sans-serif;
+        font-size: 9pt;
+        color: #555;
+        display: flex;
+        justify-content: space-between;
+      }
+      .sign {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12mm;
+        margin-top: 18mm;
+      }
+      .sign div {
+        border-top: 1px solid #1a1a1a;
+        padding-top: 2mm;
+      }
+    </style>
+  </head>
+  <body>
+    <section class="page">
+      <div class="ref"><span>Avtal om lokalvård</span><span>Dnr KS-2026-00418</span></div>
+      <h1>Avtal om lokalvård i kommunens förskolor</h1>
+      <div class="parties">
+        <p><strong>Beställare</strong><br />Exempelkommunen<br />Org.nr 212000-0000<br />nedan Kommunen</p>
+        <p><strong>Leverantör</strong><br />Exempelstäd AB<br />Org.nr 556000-0000<br />nedan Leverantören</p>
+      </div>
+      <h2>§ 1 Bakgrund</h2>
+      <p>
+        Kommunen har genomfört en upphandling av lokalvård i kommunens förskolor. Leverantören har lämnat det anbud
+        som Kommunen har antagit. Parterna träffar därför detta avtal.
+      </p>
+      <h2>§ 2 Omfattning</h2>
+      <p>
+        Avtalet omfattar daglig lokalvård i de fjorton förskolor som anges i bilaga 1, samt storstädning två gånger
+        per år och fönsterputs en gång per år. Tilläggstjänster beställs skriftligen av Kommunens kontaktperson.
+      </p>
+      <h2>§ 3 Avtalshandlingar</h2>
+      <p>
+        Avtalshandlingarna kompletterar varandra. Om de innehåller uppgifter som strider mot varandra gäller de i
+        följande ordning: skriftliga ändringar och tillägg till detta avtal, detta avtal med bilagor,
+        upphandlingsdokumenten med kompletteringar, Leverantörens anbud.
+      </p>
+      <div class="foot"><span>Exempelkommunen · Exempelstäd AB</span><span>1 (4)</span></div>
+    </section>
+    <section class="page">
+      <div class="ref"><span>Avtal om lokalvård</span><span>Dnr KS-2026-00418</span></div>
+      <h2>§ 4 Utförande</h2>
+      <p>
+        Leverantören utför tjänsten fackmässigt och enligt den städbeskrivning som anges i bilaga 2. Lokalvården
+        utförs efter förskolans stängning, om parterna inte kommer överens om annat för en enskild förskola.
+      </p>
+      <p>
+        Leverantören håller med de maskiner, redskap och medel som behövs. Medlen ska uppfylla kraven i bilaga 3 och
+        förvaras så att barn inte kommer åt dem.
+      </p>
+      <h2>§ 5 Personal</h2>
+      <p>
+        Den personal som utför tjänsten ska ha visat utdrag ur belastningsregistret innan arbetet påbörjas, och bära
+        synlig legitimation. Leverantören ansvarar för att personalen har den utbildning som arbetet kräver och
+        villkor som minst motsvarar gällande kollektivavtal för branschen.
+      </p>
+      <p>Leverantören utser en kontaktperson som Kommunen når under kontorstid.</p>
+      <h2>§ 6 Kvalitet och uppföljning</h2>
+      <p>
+        Kvaliteten kontrolleras enligt standarden för mätning av städkvalitet, i den nivå som anges i bilaga 2.
+        Parterna går igenom utfallet vid uppföljningsmöten fyra gånger per år. Brister som Kommunen anmäler ska vara
+        åtgärdade inom två arbetsdagar.
+      </p>
+      <p>
+        Om bristerna inte åtgärdas inom den tiden har Kommunen rätt till ett vite om 2 000 kronor per förskola och
+        påbörjad vecka.
+      </p>
+      <div class="foot"><span>Exempelkommunen · Exempelstäd AB</span><span>2 (4)</span></div>
+    </section>
+    <section class="page">
+      <div class="ref"><span>Avtal om lokalvård</span><span>Dnr KS-2026-00418</span></div>
+      <h2>§ 7 Avtalstid och förlängning</h2>
+      <p>
+        Avtalet gäller från och med den 1 januari 2027 till och med den 31 december 2028. Avtalet förlängs därefter
+        automatiskt med tolv månader i taget om det inte sägs upp senast nio månader före avtalstidens utgång.
+      </p>
+      <h2>§ 8 Pris och prisjustering</h2>
+      <p>
+        Kommunen betalar 4 180 000 kronor per år exklusive mervärdesskatt för den dagliga lokalvården. Storstädning
+        och fönsterputs ersätts enligt prislistan i bilaga 4.
+      </p>
+      <p>
+        Priserna är fasta det första avtalsåret. Därefter justeras de en gång per år efter förändringen i
+        arbetskostnadsindex för tjänstemän och arbetare i privat sektor.
+      </p>
+      <h2>§ 9 Betalning</h2>
+      <p>
+        Leverantören fakturerar månadsvis i efterskott med elektronisk faktura. Betalning sker trettio dagar efter
+        att fakturan har kommit in. Dröjsmålsränta utgår enligt räntelagen. Faktureringsavgift godtas inte.
+      </p>
+      <h2>§ 10 Ansvar</h2>
+      <p>
+        Leverantören ansvarar för skada som Leverantören eller dess personal vållar Kommunen genom fel eller
+        försummelse. Leverantörens sammanlagda ansvar är begränsat till ett prisbasbelopp per skadetillfälle.
+      </p>
+      <p>Leverantören ska under avtalstiden ha en ansvarsförsäkring och på begäran visa försäkringsbrevet.</p>
+      <div class="foot"><span>Exempelkommunen · Exempelstäd AB</span><span>3 (4)</span></div>
+    </section>
+    <section class="page">
+      <div class="ref"><span>Avtal om lokalvård</span><span>Dnr KS-2026-00418</span></div>
+      <h2>§ 11 Personuppgifter</h2>
+      <p>
+        Leverantörens personal kan i arbetet komma att se uppgifter om barn och vårdnadshavare, till exempel
+        närvarolistor och uppgifter om allergier. Leverantören ska se till att personalen omfattas av tystnadsplikt.
+      </p>
+      <h2>§ 12 Uppsägning</h2>
+      <p>
+        Vardera parten har rätt att säga upp avtalet med nio månaders uppsägningstid. Kommunen har rätt att säga upp
+        avtalet med omedelbar verkan om Leverantören väsentligt bryter mot avtalet och inte vidtar rättelse inom
+        trettio dagar efter skriftlig anmodan.
+      </p>
+      <h2>§ 13 Tillämplig lag och tvist</h2>
+      <p>
+        Svensk rätt gäller för avtalet. Tvist med anledning av avtalet avgörs av allmän domstol med tingsrätten på
+        Kommunens ort som första instans.
+      </p>
+      <p>Avtalet har upprättats i två likalydande exemplar, av vilka parterna har tagit var sitt.</p>
+      <div class="sign">
+        <div>För Kommunen<br />Ort och datum</div>
+        <div>För Leverantören<br />Ort och datum</div>
+      </div>
+      <div class="foot"><span>Exempelkommunen · Exempelstäd AB</span><span>4 (4)</span></div>
+    </section>
+  </body>
+</html>

@@ -25,8 +25,11 @@ Go through the four parts in order. Stop at the first part that gives an outcome
 
 If the feature is one of these, the outcome is **Not Clew**. The list is the vision's "What Clew is not".
 
-- [ ] Authoring or publishing editorial content (an intranet, a news site, a handbook)
-- [ ] Letting an operator compose pages or forms freely (a page builder, a general form builder)
+- [ ] Authoring or publishing editorial content (an intranet, a news site, a handbook). The one exception is the
+      guidance pages of an audience entrance, which exist only inside an entrance and are made of a closed list of
+      blocks ([D165](../decisions/D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md))
+- [ ] Letting an operator compose pages or forms freely (a page builder, a general form builder). An entrance is
+      not that: its editors place a closed list of kinds of item under headings, with no layout of their own (D165)
 - [ ] Indexing other systems' content, or running queries across sources
 - [ ] Building assistants, knowledge bases or model administration (Eneo's product)
 - [ ] Designing the organisation's processes, or holding its record of a case

@@ -28,6 +28,7 @@ import type {
   AboutSubject,
   SystemMark,
   PanelViewSpec,
+  StandaloneAction,
   ThreadAction,
   ThreadItem,
   View,
@@ -71,16 +72,19 @@ import { Value } from 'typebox/value';
 import { connectorProblems } from './validation';
 export { schemaCompiler, type SchemaValidator } from './validation';
 import { namedInputs, type NamedInputs } from './named';
-import { asksFor, givenBy, pathOf, unfilledInput } from './asks';
+import { asksFor, givenBy, pathOf, standsAlone, unfilledInput } from './asks';
 export {
   answersOf,
   asksFor,
   givenBy,
   pathOf,
   pendingAsks,
+  standaloneProblem,
+  standsAlone,
   unfilledInput,
   type AskingCapability,
   type GivingAction,
+  type StandingCapability,
 } from './asks';
 export {
   MENU_DEFAULT_ICON,
@@ -796,6 +800,13 @@ export const inAudience = (audience: ConnectorAudience, actor: AudiencedActor) =
   !!audience.roles?.includes(actor.role) ||
   (!!audience.units?.length && unitsOf(actor).some(unit => audience.units!.includes(unit))) ||
   !!audience.groups?.some(g => actor.groups?.includes(g));
+/**
+ * Whether a capability of a connector is one a person may start by themselves, about nobody, as far as its declaration
+ * goes (the system design for entrances, section 3): its declaration passes `standsAlone`, and it is not of Clew's own
+ * search connector. Whether the person may call it is the registry's (`standaloneActions`, `standaloneAction`).
+ */
+const startsAlone = (connector: Pick<Connector, 'id'>, capability: Capability) =>
+  connector.id !== SEARCH_CONNECTOR && standsAlone(capability);
 /** Everything the person may not reach reads like "unknown", so a hidden connector cannot be probed (D23). */
 export const UNKNOWN = 'Okänd förmåga.';
 /** The refusal of a capability the person may not know of, the same as of one nobody registered: `not-found`. */
@@ -1322,15 +1333,18 @@ export class Registry implements HoldingsReader {
   /**
    * Areas for one actor: one entry per area definition of a visible connector whose roles include the actor's role.
    * Counts are filled in by the caller. `figures: false` skips the figure calls (the administrator's structural preview).
+   * `connector` keeps to one connector's areas and `area` to one area of it, so one tile is one read of its source.
    */
   async areas(
     actor: Actor,
-    options: { figures?: boolean; connector?: string; authorize?: () => Promise<unknown> } = {},
+    options: { figures?: boolean; connector?: string; area?: string; authorize?: () => Promise<unknown> } = {},
   ): Promise<Omit<Area, 'needsYou' | 'waiting' | 'urgency'>[]> {
     await this.refresh();
     const entries = [...this.connectors.values()].flatMap(connector =>
       (!options.connector || connector.id === options.connector) && this.visible(actor, connector.id)
-        ? connector.areas.filter(area => area.roles.includes(actor.role)).map(area => ({ connector, area }))
+        ? connector.areas
+            .filter(area => area.roles.includes(actor.role) && (!options.area || area.id === options.area))
+            .map(area => ({ connector, area }))
         : [],
     );
     const wantsFigure = ({ connector, area }: (typeof entries)[number]) =>
@@ -1371,13 +1385,7 @@ export class Registry implements HoldingsReader {
     await options.authorize?.();
     await this.refresh();
     return entries.flatMap(({ connector, area }, i) => {
-      if (
-        this.connectors.get(connector.id) !== connector ||
-        !this.visible(actor, connector.id) ||
-        !area.roles.includes(actor.role) ||
-        (area.offered && !area.offered(actor))
-      )
-        return [];
+      if (this.connectors.get(connector.id) !== connector || !this.areaOffered(actor, connector.id, area)) return [];
       const figure = wantsFigure({ connector, area }) ? figures[i]! : null;
       return [
         {
@@ -1396,6 +1404,20 @@ export class Registry implements HoldingsReader {
         },
       ];
     });
+  }
+  /** Whether an area exists for this person, the rule `areas` answers by: its connector visible to them, their role among the area's, and, for Clew's own, the area offered to them. */
+  private areaOffered(actor: Actor, connectorId: string, area: AreaDefinition) {
+    return (
+      this.visible(actor, connectorId) && area.roles.includes(actor.role) && (!area.offered || area.offered(actor))
+    );
+  }
+  /**
+   * One area of a connector when it exists for this person, by the rule `areas` lists them by, without reading a figure
+   * or the governance again: for a count over many people (an audience entrance's "Erbjuds", D165 item 7).
+   */
+  areaFor(actor: Actor, connectorId: string, areaId: string): AreaDefinition | undefined {
+    const area = this.connectors.get(connectorId)?.areas.find(a => a.id === areaId);
+    return area && this.areaOffered(actor, connectorId, area) ? area : undefined;
   }
   private unavailableFigure(connector: Connector): AreaFigure {
     return { label: `${connector.source} svarar inte.`, tone: 'warn', unavailable: true };
@@ -1954,7 +1976,19 @@ export class Registry implements HoldingsReader {
    * check is the caller's and is thrown. `id` is `<connector id>:<the source's ref>`.
    */
   async assistantsFor(actor: AudiencedActor, context: RunContext = {}, budgetMs = 4000): Promise<HandoverAssistant[]> {
+    return (await this.assistantsListed(actor, context, budgetMs)).assistants;
+  }
+  /**
+   * `assistantsFor`, and whether every source answered: `complete` is false when a source failed, answered out of
+   * shape or ran out of the budget and so listed nothing, so a caller that keeps the answer for a while knows not to.
+   */
+  async assistantsListed(
+    actor: AudiencedActor,
+    context: RunContext = {},
+    budgetMs = 4000,
+  ): Promise<{ assistants: HandoverAssistant[]; complete: boolean }> {
     await this.refresh();
+    let complete = true;
     let authorityFailed = false;
     const authorize = context.authorize;
     const guarded: RunContext = {
@@ -1984,11 +2018,12 @@ export class Registry implements HoldingsReader {
           }));
         } catch (error) {
           if (authorityFailed) throw error;
+          complete = false;
           return [];
         }
       }),
     );
-    return lists.flat();
+    return { assistants: lists.flat(), complete };
   }
   /**
    * Send a person's question to one assistant of another system and yield its answer as it is written. Everything a
@@ -2169,6 +2204,37 @@ export class Registry implements HoldingsReader {
           : {}),
         ...(offered.has(capability.name) ? { assistant: true as const } : {}),
       }));
+  }
+  /**
+   * The actions a person may start by themselves, about nobody (the system design for entrances, section 3): every
+   * propose and execute whose declaration passes `standsAlone` and which they may call, narrowed as `views` narrows the
+   * reads (its connector switched on and the person in its audience, the capability not switched off, its scope).
+   * Clew's own search connector is skipped, as in `aboutCapabilities`. Each carries what an entrance's card and the
+   * action dialog draw: its title and description, whose it is, and its path, every ask of its own. By connector, then
+   * name. A start (`POST /api/actions`) asks this again, so nothing outside it is started.
+   */
+  standaloneActions(actor: Actor): StandaloneAction[] {
+    return this.capabilitiesFor(actor)
+      .filter(({ connector, capability }) => startsAlone(connector, capability))
+      .sort((a, b) => compare(a.connector.id, b.connector.id) || compare(a.capability.name, b.capability.name))
+      .map(({ connector, capability }) => ({
+        capability: capability.name,
+        connector: connector.id,
+        source: connector.source,
+        title: capability.title,
+        description: capability.description,
+        kind: capability.kind as StandaloneAction['kind'],
+        path: pathOf(capability, [])!,
+        ...(connector.kind === 'core' ? { own: true as const } : {}),
+      }));
+  }
+  /**
+   * Whether one capability is among `standaloneActions` for this person, by the same rule, without listing the rest: for
+   * a count over many people (an audience entrance's "Erbjuds", D165 item 7).
+   */
+  standaloneAction(actor: Actor, name: string): boolean {
+    const found = this.allowed(actor, name);
+    return !!found && startsAlone(found.connector, found.capability);
   }
   /**
    * Whether the administrator lets the model have what a connector holds (D122 item 4): its assistant switch on

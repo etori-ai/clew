@@ -41,6 +41,17 @@ The [guide index](guides/README.md) separates the minimum read integration from 
 
 Clew's integration contract is the connector protocol. A connector can use an MCP server as its source API; the [MCP-backed connector exploration](reviews/2026-11-09-mcp-backed-native-connectors.md) compares the options. Consuming a vendor's MCP server and MCP App directly in AI chat was prototyped and removed on 2026-11-11; the [closing note](reviews/2026-11-11-external-mcp-chat-services-exploration.md) says what it showed.
 
+## Audience entrances
+
+An audience entrance ("ingång") is a page per profession or task that gathers what that group needs from every connected system, with guidance pages written for it, kept by its department ([D165](decisions/D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md)). Read in this order:
+
+| Your next step | Read |
+|---|---|
+| Understand what an entrance is, what it stores and how a reader is given only what they may use | [Audience entrances](architecture/entrances.md) |
+| Make an entrance, choose its editors, place things from connected systems and write its guidance pages | [Keeping an audience entrance](guides/keeping-an-entrance.md) |
+| Call its routes, exchange an entrance as a file, or look up a limit or an audit row | [Routes, document and limits](reference/entrances.md) |
+| See what works in this checkout, and what is left | [Implementation status](reference/status/entrances.md), [the build plan](architecture/entrances-build-plan.md) |
+
 ## Develop and operate Clew
 
 | Task | Read |
@@ -69,6 +80,7 @@ Clew's integration contract is the connector protocol. A connector can use an MC
 - [Manifest field reference](generated/manifest-reference.md): fields, constraints, examples and cross-field rules; also shown at `/protocol/manifest` in the web app.
 - [Complete example manifests](generated/README.md): generated from runnable connectors.
 - [Reliability acceptance](reference/reliability-acceptance.md): tested mechanisms and outstanding real-source and operational gates.
+- [Entrance document](reference/entrances.md#the-document) and its generated [JSON Schema](protocol/entrance-document.schema.json): what an audience entrance is exported as and taken in from.
 
 ## Current documentation and history
 

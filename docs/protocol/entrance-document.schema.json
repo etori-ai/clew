@@ -1,0 +1,1437 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://clew.dev/entrances/1/entrance-document.schema.json",
+  "title": "Clew entrance document",
+  "description": "An audience entrance of Clew (D165): its name, who reads it, its views with sections of items, and its guidance pages made of blocks. Text is Swedish. An item stores what it points at and nothing of it: in another installation a reference that does not resolve is kept and not drawn. Beyond this schema, the server holds a document to these rules when it is saved or taken in:\n- The whole document is at most 2000000 characters as JSON.\n- Every key is unique in the document, across views, sections, items, pages and the items of cards that lead somewhere; every id is unique within its page, across its parts, blocks and everything inside them.\n- A page item, in a view or on a card, names a page the document holds, and no two pages have one address.\n- A view holds at most 4 figures; the views hold at most 200 items in all, and the pages at most 200 cards that lead somewhere.\n- Names, headings, titles, labels, questions and the texts of a text block, a column, a choice and a text to copy are not empty once trimmed; a contact by position names a position.\n- Blocks of the kinds files and assistant are not used yet: where a file is kept, and whether a page's text may be given to an assistant, are not settled.\n- Questions with an outcome, scored `correct`: a test: each question has exactly one right answer and no answer gives points or leads to an outcome; the result is the number right, 0 to the number of questions, and the outcome is the one whose range holds it, if any. An outcome of a test has a range that some number right falls in, and no two ranges share a number.\n- Questions with an outcome, scored `points`: each answer gives its points (0 if it gives none) and the result is their sum. The first answer chosen, in the questions' order, that leads to an outcome of its own decides the outcome; otherwise it is the one whose range holds the sum. Every outcome is reached: it has a range that some sum falls in, or an answer leads to it. No two ranges share a sum, and every sum the answers can give, when no answer chosen leads to an outcome of its own, falls in one of them.\n- Markdown is CommonMark with GitHub Flavored Markdown's tables, strikethrough, autolinks and task lists (not its footnotes, which the page does not draw), judged by the tree it parses to. Not kept: raw HTML of any kind; a picture, inline or by reference; a heading of the first or second level (a part of the page makes those); a task list (a checklist block does that); and a link, autolink or link reference definition whose address, as decoded, is anything but https: or http: with a host, mailto:, a path inside Clew that starts with a single slash and is not under /api/, or #part on the same page. An address with a backslash, white space or a control character is refused wherever it is. A text's tree is at most 32 levels deep, and a text holds at most 200 of [ and of ], at most 400 runs of *, _ and ~ that touch a character other than white space, and at most 20 lines of nothing but = or nothing but -.\n- A text is parsed only when it holds any of <, [, #, \\, *, _, ~, a control character other than a line break or a tab, or xmpp:, a line of nothing but list or quotation marks and spaces with = or - among them, or a line nested deeper than 13 quotations and list items; the texts of one document that are parsed hold at most 150000 characters and 5000 lines together, each | counting as one more line, and the others are not counted.",
+  "type": "object",
+  "required": [
+    "name",
+    "audience",
+    "views"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "maxLength": 80,
+      "description": "Swedish. The entrance's name, its page's title: \"Kommunikation\"."
+    },
+    "line": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "Swedish. The line under the entrance's name."
+    },
+    "audience": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "mode"
+          ],
+          "properties": {
+            "mode": {
+              "type": "string",
+              "const": "all"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "mode"
+          ],
+          "properties": {
+            "mode": {
+              "type": "string",
+              "const": "selected"
+            },
+            "roles": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "manager"
+                  },
+                  {
+                    "type": "string",
+                    "const": "employee"
+                  }
+                ]
+              },
+              "uniqueItems": true,
+              "maxItems": 2
+            },
+            "units": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "uniqueItems": true,
+              "maxItems": 200
+            },
+            "groups": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "uniqueItems": true,
+              "maxItems": 200
+            }
+          },
+          "additionalProperties": false
+        }
+      ],
+      "description": "Who may read the entrance, tested by the one rule for audiences (D160). Anyone outside it is answered as for an address nobody made."
+    },
+    "views": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "name",
+          "opensFirstFor",
+          "sections"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "pattern": "^[a-z0-9][a-z0-9-]*$",
+            "description": "Chosen by the page that writes the document, unique in it across views, sections and items: what a view is opened by (`?view=`), a figure read by, and what the page keeps focus by when something moves. Never shown."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "Swedish. The view's name in the page's \"Visa som\" control."
+          },
+          "opensFirstFor": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "const": "all"
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "const": "selected"
+                  },
+                  "roles": {
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "const": "manager"
+                        },
+                        {
+                          "type": "string",
+                          "const": "employee"
+                        }
+                      ]
+                    },
+                    "uniqueItems": true,
+                    "maxItems": 2
+                  },
+                  "units": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512
+                    },
+                    "uniqueItems": true,
+                    "maxItems": 200
+                  },
+                  "groups": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512
+                    },
+                    "uniqueItems": true,
+                    "maxItems": 200
+                  }
+                },
+                "additionalProperties": false
+              }
+            ],
+            "description": "Whom the view opens first for, tested by the one rule for audiences (D160). Of the views whose audience names people, the first in order the reader is in opens; otherwise the first view for everyone; otherwise the first view. Anyone who may read the entrance may look at every view."
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "key",
+                "heading",
+                "items"
+              ],
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40,
+                  "pattern": "^[a-z0-9][a-z0-9-]*$",
+                  "description": "Chosen by the page that writes the document, unique in it across views, sections and items: what a view is opened by (`?view=`), a figure read by, and what the page keeps focus by when something moves. Never shown."
+                },
+                "heading": {
+                  "type": "string",
+                  "maxLength": 120,
+                  "description": "Swedish. The heading the section is drawn under."
+                },
+                "line": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "description": "Swedish. The line under the heading."
+                },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "required": [
+                          "kind",
+                          "key",
+                          "capability"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "view"
+                          },
+                          "key": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 40,
+                            "pattern": "^[a-z0-9][a-z0-9-]*$",
+                            "description": "Chosen by the page that writes the document, unique in it across views, sections and items: what a view is opened by (`?view=`), a figure read by, and what the page keeps focus by when something moves. Never shown."
+                          },
+                          "capability": {
+                            "type": "string",
+                            "minLength": 3,
+                            "maxLength": 120,
+                            "pattern": "^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$"
+                          },
+                          "line": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "description": "Swedish. The editor's line under the name. Filled first with what the source declares about the thing; the editor's from then on."
+                          }
+                        },
+                        "additionalProperties": false,
+                        "description": "A read with a view that opens without input, by its capability name. Opens on its own page, with the entrance as the way back."
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "kind",
+                          "key",
+                          "connector",
+                          "area"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "figure"
+                          },
+                          "key": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 40,
+                            "pattern": "^[a-z0-9][a-z0-9-]*$",
+                            "description": "Chosen by the page that writes the document, unique in it across views, sections and items: what a view is opened by (`?view=`), a figure read by, and what the page keeps focus by when something moves. Never shown."
+                          },
+                          "connector": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 60,
+                            "pattern": "^[a-z][a-z0-9-]*$"
+                          },
+                          "area": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 80
+                          },
+                          "line": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "description": "Swedish. The editor's line under the name. Filled first with what the source declares about the thing; the editor's from then on."
+                          }
+                        },
+                        "additionalProperties": false,
+                        "description": "An area's figure (D54), by connector and area. Drawn as a tile with its value, read after the page's first answer."
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "kind",
+                          "key",
+                          "id"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "assistant"
+                          },
+                          "key": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 40,
+                            "pattern": "^[a-z0-9][a-z0-9-]*$",
+                            "description": "Chosen by the page that writes the document, unique in it across views, sections and items: what a view is opened by (`?view=`), a figure read by, and what the page keeps focus by when something moves. Never shown."
+                          },
+                          "id": {
+                            "type": "string",
+                            "minLength": 3,
+                            "maxLength": 170,
+                            "pattern": "^[a-z][a-z0-9-]*:[A-Za-z0-9][A-Za-z0-9._-]*$"
+                          },
+                          "line": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "description": "Swedish. The editor's line under the name. Filled first with what the source declares about the thing; the editor's from then on."
+                          }
+                        },
+                        "additionalProperties": false,
+                        "description": "Another system's assistant, `<connector>:<ref>` as the assistants profile names it. Its card appears when the source says the reader may ask it."
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "kind",
+                          "key",
+                          "capability"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "action"
+                          },
+                          "key": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 40,
+                            "pattern": "^[a-z0-9][a-z0-9-]*$",
+                            "description": "Chosen by the page that writes the document, unique in it across views, sections and items: what a view is opened by (`?view=`), a figure read by, and what the page keeps focus by when something moves. Never shown."
+                          },
+                          "capability": {
+                            "type": "string",
+                            "minLength": 3,
+                            "maxLength": 120,
+                            "pattern": "^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$"
+                          },
+                          "line": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "description": "Swedish. The editor's line under the name. Filled first with what the source declares about the thing; the editor's from then on."
+                          }
+                        },
+                        "additionalProperties": false,
+                        "description": "A propose or an execute that stands by itself, about nobody, by its capability name. Started through the action dialog."
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "kind",
+                          "key",
+                          "address",
+                          "name"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "link"
+                          },
+                          "key": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 40,
+                            "pattern": "^[a-z0-9][a-z0-9-]*$",
+                            "description": "Chosen by the page that writes the document, unique in it across views, sections and items: what a view is opened by (`?view=`), a figure read by, and what the page keeps focus by when something moves. Never shown."
+                          },
+                          "address": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2000,
+                            "pattern": "^https?://[^\\s]+$",
+                            "description": "An address outside Clew, opened in a new tab as every link out."
+                          },
+                          "name": {
+                            "type": "string",
+                            "maxLength": 120,
+                            "description": "Swedish. What the link is called: a link has no source to name it."
+                          },
+                          "line": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "description": "Swedish. The editor's line under the name. Filled first with what the source declares about the thing; the editor's from then on."
+                          }
+                        },
+                        "additionalProperties": false,
+                        "description": "An address outside Clew. The only item that stores its own name."
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "kind",
+                          "key",
+                          "page"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "page"
+                          },
+                          "key": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 40,
+                            "pattern": "^[a-z0-9][a-z0-9-]*$",
+                            "description": "Chosen by the page that writes the document, unique in it across views, sections and items: what a view is opened by (`?view=`), a figure read by, and what the page keeps focus by when something moves. Never shown."
+                          },
+                          "page": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 40,
+                            "pattern": "^[a-z0-9][a-z0-9-]*$",
+                            "description": "The `key` of a guidance page of the same document. Named by the page's title."
+                          },
+                          "line": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "description": "Swedish. The editor's line under the name. Filled first with what the source declares about the thing; the editor's from then on."
+                          }
+                        },
+                        "additionalProperties": false,
+                        "description": "A guidance page of the entrance's own (D165 item 8). Resolves for every reader of the entrance while the page is in the published document."
+                      }
+                    ]
+                  },
+                  "maxItems": 40
+                }
+              },
+              "additionalProperties": false
+            },
+            "maxItems": 20
+          }
+        },
+        "additionalProperties": false
+      },
+      "maxItems": 6
+    },
+    "pages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "slug",
+          "title",
+          "blocks"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "pattern": "^[a-z0-9][a-z0-9-]*$",
+            "description": "Unique in the document across views, sections, items and pages: what a `page` item names."
+          },
+          "slug": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "Swedish. The page's title: \"Kommunicera evenemang\"."
+          },
+          "line": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Swedish. The line under the title."
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "id",
+                    "heading",
+                    "short"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "part"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40,
+                      "pattern": "^[a-z0-9][a-z0-9-]*$",
+                      "description": "Chosen by the editor that writes the page, unique within the page across its parts, blocks and everything inside them: what a checklist keeps its ticks by in the browser, and what an edit names. Never shown."
+                    },
+                    "heading": {
+                      "type": "string",
+                      "maxLength": 120,
+                      "description": "Swedish. The part's heading, of the second level: \"Tre grupper behöver olika information\"."
+                    },
+                    "short": {
+                      "type": "string",
+                      "maxLength": 24,
+                      "description": "Swedish. Its name in the page's own menu, written by the editor: \"Vem du når\"."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "Starts a part of the page (\"Ny del\"). Everything after it until the next is the part's. The page's own menu lists the parts by their short names."
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "id",
+                    "text"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "text"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40,
+                      "pattern": "^[a-z0-9][a-z0-9-]*$",
+                      "description": "Chosen by the editor that writes the page, unique within the page across its parts, blocks and everything inside them: what a checklist keeps its ticks by in the browser, and what an edit names. Never shown."
+                    },
+                    "text": {
+                      "type": "string",
+                      "maxLength": 12000,
+                      "description": "Swedish, Markdown. Paragraphs, lists, sub-headings, quotations, tables. Markdown is CommonMark with GitHub Flavored Markdown's tables, strikethrough, autolinks and task lists (not its footnotes, which the page does not draw), judged by the tree it parses to. Not kept: raw HTML of any kind; a picture, inline or by reference; a heading of the first or second level (a part of the page makes those); a task list (a checklist block does that); and a link, autolink or link reference definition whose address, as decoded, is anything but https: or http: with a host, mailto:, a path inside Clew that starts with a single slash and is not under /api/, or #part on the same page. An address with a backslash, white space or a control character is refused wherever it is. A text's tree is at most 32 levels deep, and a text holds at most 200 of [ and of ], at most 400 runs of *, _ and ~ that touch a character other than white space, and at most 20 lines of nothing but = or nothing but -."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "Text."
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "id",
+                    "tone",
+                    "title"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "notice"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40,
+                      "pattern": "^[a-z0-9][a-z0-9-]*$",
+                      "description": "Chosen by the editor that writes the page, unique within the page across its parts, blocks and everything inside them: what a checklist keeps its ticks by in the browser, and what an edit names. Never shown."
+                    },
+                    "tone": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "const": "info"
+                        },
+                        {
+                          "type": "string",
+                          "const": "tip"
+                        },
+                        {
+                          "type": "string",
+                          "const": "warning"
+                        }
+                      ],
+                      "description": "\"Viktigt att veta\", \"Tips\" or \"Varning\"."
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "description": "Swedish. The notice's heading: \"Informera dem som påverkas\"."
+                    },
+                    "text": {
+                      "type": "string",
+                      "maxLength": 4000,
+                      "description": "Swedish, Markdown. What it says under its heading. Markdown is CommonMark with GitHub Flavored Markdown's tables, strikethrough, autolinks and task lists (not its footnotes, which the page does not draw), judged by the tree it parses to. Not kept: raw HTML of any kind; a picture, inline or by reference; a heading of the first or second level (a part of the page makes those); a task list (a checklist block does that); and a link, autolink or link reference definition whose address, as decoded, is anything but https: or http: with a host, mailto:, a path inside Clew that starts with a single slash and is not under /api/, or #part on the same page. An address with a backslash, white space or a control character is refused wherever it is. A text's tree is at most 32 levels deep, and a text holds at most 200 of [ and of ], at most 400 runs of *, _ and ~ that touch a character other than white space, and at most 20 lines of nothing but = or nothing but -."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "A notice: something important to know, a tip or a warning."
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "id",
+                    "cards"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "cards"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40,
+                      "pattern": "^[a-z0-9][a-z0-9-]*$",
+                      "description": "Chosen by the editor that writes the page, unique within the page across its parts, blocks and everything inside them: what a checklist keeps its ticks by in the browser, and what an edit names. Never shown."
+                    },
+                    "layout": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "const": "grid"
+                        },
+                        {
+                          "type": "string",
+                          "const": "steps"
+                        },
+                        {
+                          "type": "string",
+                          "const": "folds"
+                        }
+                      ],
+                      "description": "How the cards are drawn: side by side (the default), as numbered steps of a sequence, or as fold-outs whose title opens the text."
+                    },
+                    "cards": {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "title"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 40,
+                                "pattern": "^[a-z0-9][a-z0-9-]*$",
+                                "description": "Chosen by the editor that writes the page, unique within the page across its parts, blocks and everything inside them: what a checklist keeps its ticks by in the browser, and what an edit names. Never shown."
+                              },
+                              "title": {
+                                "type": "string",
+                                "maxLength": 200,
+                                "description": "Swedish. The card's title."
+                              },
+                              "text": {
+                                "type": "string",
+                                "maxLength": 4000,
+                                "description": "Swedish, Markdown. What it says: often a short list. Markdown is CommonMark with GitHub Flavored Markdown's tables, strikethrough, autolinks and task lists (not its footnotes, which the page does not draw), judged by the tree it parses to. Not kept: raw HTML of any kind; a picture, inline or by reference; a heading of the first or second level (a part of the page makes those); a task list (a checklist block does that); and a link, autolink or link reference definition whose address, as decoded, is anything but https: or http: with a host, mailto:, a path inside Clew that starts with a single slash and is not under /api/, or #part on the same page. An address with a backslash, white space or a control character is refused wherever it is. A text's tree is at most 32 levels deep, and a text holds at most 200 of [ and of ], at most 400 runs of *, _ and ~ that touch a character other than white space, and at most 20 lines of nothing but = or nothing but -."
+                              },
+                              "figure": {
+                                "type": "string",
+                                "maxLength": 24,
+                                "description": "Swedish. A figure drawn large above the text, which is its sentence: \"70 %\"."
+                              }
+                            },
+                            "additionalProperties": false,
+                            "description": "A card written on the page."
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "item"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 40,
+                                "pattern": "^[a-z0-9][a-z0-9-]*$",
+                                "description": "Chosen by the editor that writes the page, unique within the page across its parts, blocks and everything inside them: what a checklist keeps its ticks by in the browser, and what an edit names. Never shown."
+                              },
+                              "item": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "required": [
+                                      "kind",
+                                      "key",
+                                      "capability"
+                                    ],
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "view"
+                                      },
+                                      "key": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 40,
+                                        "pattern": "^[a-z0-9][a-z0-9-]*$",
+                                        "description": "Chosen by the page that writes the document, unique in it across views, sections and items: what a view is opened by (`?view=`), a figure read by, and what the page keeps focus by when something moves. Never shown."
+                                      },
+                                      "capability": {
+                                        "type": "string",
+                                        "minLength": 3,
+                                        "maxLength": 120,
+                                        "pattern": "^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$"
+                                      },
+                                      "line": {
+                                        "type": "string",
+                                        "maxLength": 200,
+                                        "description": "Swedish. The editor's line under the name. Filled first with what the source declares about the thing; the editor's from then on."
+                                      }
+                                    },
+                                    "additionalProperties": false,
+                                    "description": "A read with a view that opens without input, by its capability name. Opens on its own page, with the entrance as the way back."
+                                  },
+                                  {
+                                    "type": "object",
+                                    "required": [
+                                      "kind",
+                                      "key",
+                                      "capability"
+                                    ],
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "action"
+                                      },
+                                      "key": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 40,
+                                        "pattern": "^[a-z0-9][a-z0-9-]*$",
+                                        "description": "Chosen by the page that writes the document, unique in it across views, sections and items: what a view is opened by (`?view=`), a figure read by, and what the page keeps focus by when something moves. Never shown."
+                                      },
+                                      "capability": {
+                                        "type": "string",
+                                        "minLength": 3,
+                                        "maxLength": 120,
+                                        "pattern": "^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$"
+                                      },
+                                      "line": {
+                                        "type": "string",
+                                        "maxLength": 200,
+                                        "description": "Swedish. The editor's line under the name. Filled first with what the source declares about the thing; the editor's from then on."
+                                      }
+                                    },
+                                    "additionalProperties": false,
+                                    "description": "A propose or an execute that stands by itself, about nobody, by its capability name. Started through the action dialog."
+                                  },
+                                  {
+                                    "type": "object",
+                                    "required": [
+                                      "kind",
+                                      "key",
+                                      "address",
+                                      "name"
+                                    ],
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "link"
+                                      },
+                                      "key": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 40,
+                                        "pattern": "^[a-z0-9][a-z0-9-]*$",
+                                        "description": "Chosen by the page that writes the document, unique in it across views, sections and items: what a view is opened by (`?view=`), a figure read by, and what the page keeps focus by when something moves. Never shown."
+                                      },
+                                      "address": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 2000,
+                                        "pattern": "^https?://[^\\s]+$",
+                                        "description": "An address outside Clew, opened in a new tab as every link out."
+                                      },
+                                      "name": {
+                                        "type": "string",
+                                        "maxLength": 120,
+                                        "description": "Swedish. What the link is called: a link has no source to name it."
+                                      },
+                                      "line": {
+                                        "type": "string",
+                                        "maxLength": 200,
+                                        "description": "Swedish. The editor's line under the name. Filled first with what the source declares about the thing; the editor's from then on."
+                                      }
+                                    },
+                                    "additionalProperties": false,
+                                    "description": "An address outside Clew. The only item that stores its own name."
+                                  },
+                                  {
+                                    "type": "object",
+                                    "required": [
+                                      "kind",
+                                      "key",
+                                      "page"
+                                    ],
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "page"
+                                      },
+                                      "key": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 40,
+                                        "pattern": "^[a-z0-9][a-z0-9-]*$",
+                                        "description": "Chosen by the page that writes the document, unique in it across views, sections and items: what a view is opened by (`?view=`), a figure read by, and what the page keeps focus by when something moves. Never shown."
+                                      },
+                                      "page": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 40,
+                                        "pattern": "^[a-z0-9][a-z0-9-]*$",
+                                        "description": "The `key` of a guidance page of the same document. Named by the page's title."
+                                      },
+                                      "line": {
+                                        "type": "string",
+                                        "maxLength": 200,
+                                        "description": "Swedish. The editor's line under the name. Filled first with what the source declares about the thing; the editor's from then on."
+                                      }
+                                    },
+                                    "additionalProperties": false,
+                                    "description": "A guidance page of the entrance's own (D165 item 8). Resolves for every reader of the entrance while the page is in the published document."
+                                  }
+                                ],
+                                "description": "What the card leads to: a view, an action, a link or another page of the entrance, stored as an entrance's item is (its `key` unique in the whole document) and resolved for each reader as one, so a card that resolves to nothing is not drawn."
+                              }
+                            },
+                            "additionalProperties": false,
+                            "description": "A card that leads to something, drawn as an entrance's card is."
+                          }
+                        ]
+                      },
+                      "minItems": 1,
+                      "maxItems": 24
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "A group of cards, written or leading somewhere."
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "id",
+                    "columns"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "comparison"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40,
+                      "pattern": "^[a-z0-9][a-z0-9-]*$",
+                      "description": "Chosen by the editor that writes the page, unique within the page across its parts, blocks and everything inside them: what a checklist keeps its ticks by in the browser, and what an edit names. Never shown."
+                    },
+                    "columns": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "title",
+                          "text"
+                        ],
+                        "properties": {
+                          "title": {
+                            "type": "string",
+                            "maxLength": 80,
+                            "description": "Swedish. The column's title: \"Gör så här\", \"Undvik\", \"Före\", \"Efter\"."
+                          },
+                          "mark": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "const": "good"
+                              },
+                              {
+                                "type": "string",
+                                "const": "bad"
+                              }
+                            ],
+                            "description": "A mark beside the title, when it has one."
+                          },
+                          "text": {
+                            "type": "string",
+                            "maxLength": 4000,
+                            "description": "Swedish, Markdown. What the column says, often a list. Markdown is CommonMark with GitHub Flavored Markdown's tables, strikethrough, autolinks and task lists (not its footnotes, which the page does not draw), judged by the tree it parses to. Not kept: raw HTML of any kind; a picture, inline or by reference; a heading of the first or second level (a part of the page makes those); a task list (a checklist block does that); and a link, autolink or link reference definition whose address, as decoded, is anything but https: or http: with a host, mailto:, a path inside Clew that starts with a single slash and is not under /api/, or #part on the same page. An address with a backslash, white space or a control character is refused wherever it is. A text's tree is at most 32 levels deep, and a text holds at most 200 of [ and of ], at most 400 runs of *, _ and ~ that touch a character other than white space, and at most 20 lines of nothing but = or nothing but -."
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "Two titled columns side by side: do and avoid, allowed and not, before and after."
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "id",
+                    "groups"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "checklist"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40,
+                      "pattern": "^[a-z0-9][a-z0-9-]*$",
+                      "description": "Chosen by the editor that writes the page, unique within the page across its parts, blocks and everything inside them: what a checklist keeps its ticks by in the browser, and what an edit names. Never shown."
+                    },
+                    "groups": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "title",
+                          "items"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 40,
+                            "pattern": "^[a-z0-9][a-z0-9-]*$",
+                            "description": "Chosen by the editor that writes the page, unique within the page across its parts, blocks and everything inside them: what a checklist keeps its ticks by in the browser, and what an edit names. Never shown."
+                          },
+                          "title": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "description": "Swedish. The group's heading: \"Före evenemanget\"."
+                          },
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "id",
+                                "label"
+                              ],
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 40,
+                                  "pattern": "^[a-z0-9][a-z0-9-]*$",
+                                  "description": "Chosen by the editor that writes the page, unique within the page across its parts, blocks and everything inside them: what a checklist keeps its ticks by in the browser, and what an edit names. Never shown."
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "maxLength": 200,
+                                  "description": "Swedish. What is ticked: \"Vad, var och när står först\"."
+                                },
+                                "description": {
+                                  "type": "string",
+                                  "maxLength": 500,
+                                  "description": "Swedish. A line under it."
+                                }
+                              },
+                              "additionalProperties": false
+                            },
+                            "minItems": 1,
+                            "maxItems": 40
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      "minItems": 1,
+                      "maxItems": 12
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "A checklist in groups under headings, with a count and a reset. The ticks stay in the reader's browser (D165 item 9)."
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "id",
+                    "question",
+                    "options"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "chooser"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40,
+                      "pattern": "^[a-z0-9][a-z0-9-]*$",
+                      "description": "Chosen by the editor that writes the page, unique within the page across its parts, blocks and everything inside them: what a checklist keeps its ticks by in the browser, and what an edit names. Never shown."
+                    },
+                    "question": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "description": "Swedish. What the reader chooses: \"Hur stort är evenemanget?\"."
+                    },
+                    "as": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "const": "list"
+                        },
+                        {
+                          "type": "string",
+                          "const": "tabs"
+                        }
+                      ],
+                      "description": "Drawn as a list of choices (the default) or as tabs."
+                    },
+                    "options": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "label",
+                          "text"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 40,
+                            "pattern": "^[a-z0-9][a-z0-9-]*$",
+                            "description": "Chosen by the editor that writes the page, unique within the page across its parts, blocks and everything inside them: what a checklist keeps its ticks by in the browser, and what an edit names. Never shown."
+                          },
+                          "label": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "description": "Swedish. The choice."
+                          },
+                          "title": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "description": "Swedish. The heading of what holds for it."
+                          },
+                          "text": {
+                            "type": "string",
+                            "maxLength": 4000,
+                            "description": "Swedish, Markdown. What holds for this choice. Markdown is CommonMark with GitHub Flavored Markdown's tables, strikethrough, autolinks and task lists (not its footnotes, which the page does not draw), judged by the tree it parses to. Not kept: raw HTML of any kind; a picture, inline or by reference; a heading of the first or second level (a part of the page makes those); a task list (a checklist block does that); and a link, autolink or link reference definition whose address, as decoded, is anything but https: or http: with a host, mailto:, a path inside Clew that starts with a single slash and is not under /api/, or #part on the same page. An address with a backslash, white space or a control character is refused wherever it is. A text's tree is at most 32 levels deep, and a text holds at most 200 of [ and of ], at most 400 runs of *, _ and ~ that touch a character other than white space, and at most 20 lines of nothing but = or nothing but -."
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      "minItems": 2,
+                      "maxItems": 20
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "A chooser: the reader picks a situation and reads what holds for it."
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "id",
+                    "scoring",
+                    "questions",
+                    "outcomes"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "questions"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40,
+                      "pattern": "^[a-z0-9][a-z0-9-]*$",
+                      "description": "Chosen by the editor that writes the page, unique within the page across its parts, blocks and everything inside them: what a checklist keeps its ticks by in the browser, and what an edit names. Never shown."
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "description": "Swedish. The block's heading."
+                    },
+                    "scoring": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "const": "correct"
+                        },
+                        {
+                          "type": "string",
+                          "const": "points"
+                        }
+                      ],
+                      "description": "`correct`: a test: each question has exactly one right answer and no answer gives points or leads to an outcome; the result is the number right, 0 to the number of questions, and the outcome is the one whose range holds it, if any. An outcome of a test has a range that some number right falls in, and no two ranges share a number. `points`: each answer gives its points (0 if it gives none) and the result is their sum. The first answer chosen, in the questions' order, that leads to an outcome of its own decides the outcome; otherwise it is the one whose range holds the sum. Every outcome is reached: it has a range that some sum falls in, or an answer leads to it. No two ranges share a sum, and every sum the answers can give, when no answer chosen leads to an outcome of its own, falls in one of them."
+                    },
+                    "questions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "text",
+                          "answers"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 40,
+                            "pattern": "^[a-z0-9][a-z0-9-]*$",
+                            "description": "Chosen by the editor that writes the page, unique within the page across its parts, blocks and everything inside them: what a checklist keeps its ticks by in the browser, and what an edit names. Never shown."
+                          },
+                          "text": {
+                            "type": "string",
+                            "maxLength": 500,
+                            "description": "Swedish. The question."
+                          },
+                          "answers": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "id",
+                                "label"
+                              ],
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 40,
+                                  "pattern": "^[a-z0-9][a-z0-9-]*$",
+                                  "description": "Chosen by the editor that writes the page, unique within the page across its parts, blocks and everything inside them: what a checklist keeps its ticks by in the browser, and what an edit names. Never shown."
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "maxLength": 200,
+                                  "description": "Swedish. The answer."
+                                },
+                                "correct": {
+                                  "type": "boolean",
+                                  "description": "With `correct`: the right answer."
+                                },
+                                "points": {
+                                  "type": "integer",
+                                  "minimum": -100,
+                                  "maximum": 100,
+                                  "description": "With `points`: what it gives; 0 if absent."
+                                },
+                                "outcome": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 40,
+                                  "pattern": "^[a-z0-9][a-z0-9-]*$",
+                                  "description": "With `points`: the outcome this answer leads to, whatever the sum."
+                                },
+                                "explanation": {
+                                  "type": "string",
+                                  "maxLength": 4000,
+                                  "description": "Swedish, Markdown. Said once it is answered. Markdown is CommonMark with GitHub Flavored Markdown's tables, strikethrough, autolinks and task lists (not its footnotes, which the page does not draw), judged by the tree it parses to. Not kept: raw HTML of any kind; a picture, inline or by reference; a heading of the first or second level (a part of the page makes those); a task list (a checklist block does that); and a link, autolink or link reference definition whose address, as decoded, is anything but https: or http: with a host, mailto:, a path inside Clew that starts with a single slash and is not under /api/, or #part on the same page. An address with a backslash, white space or a control character is refused wherever it is. A text's tree is at most 32 levels deep, and a text holds at most 200 of [ and of ], at most 400 runs of *, _ and ~ that touch a character other than white space, and at most 20 lines of nothing but = or nothing but -."
+                                }
+                              },
+                              "additionalProperties": false
+                            },
+                            "minItems": 2,
+                            "maxItems": 8
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      "minItems": 1,
+                      "maxItems": 30
+                    },
+                    "outcomes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "title"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 40,
+                            "pattern": "^[a-z0-9][a-z0-9-]*$",
+                            "description": "Chosen by the editor that writes the page, unique within the page across its parts, blocks and everything inside them: what a checklist keeps its ticks by in the browser, and what an edit names. Never shown."
+                          },
+                          "title": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "description": "Swedish. The outcome."
+                          },
+                          "text": {
+                            "type": "string",
+                            "maxLength": 4000,
+                            "description": "Swedish, Markdown. What it means. Markdown is CommonMark with GitHub Flavored Markdown's tables, strikethrough, autolinks and task lists (not its footnotes, which the page does not draw), judged by the tree it parses to. Not kept: raw HTML of any kind; a picture, inline or by reference; a heading of the first or second level (a part of the page makes those); a task list (a checklist block does that); and a link, autolink or link reference definition whose address, as decoded, is anything but https: or http: with a host, mailto:, a path inside Clew that starts with a single slash and is not under /api/, or #part on the same page. An address with a backslash, white space or a control character is refused wherever it is. A text's tree is at most 32 levels deep, and a text holds at most 200 of [ and of ], at most 400 runs of *, _ and ~ that touch a character other than white space, and at most 20 lines of nothing but = or nothing but -."
+                          },
+                          "min": {
+                            "type": "integer",
+                            "minimum": -3000,
+                            "maximum": 3000,
+                            "description": "The least sum (or number right) it is for."
+                          },
+                          "max": {
+                            "type": "integer",
+                            "minimum": -3000,
+                            "maximum": 3000,
+                            "description": "The greatest sum (or number right) it is for."
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      "maxItems": 10
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "Questions with an outcome: a test with right answers, a level guide by points, or a decision path."
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "id",
+                    "text"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "copy"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40,
+                      "pattern": "^[a-z0-9][a-z0-9-]*$",
+                      "description": "Chosen by the editor that writes the page, unique within the page across its parts, blocks and everything inside them: what a checklist keeps its ticks by in the browser, and what an edit names. Never shown."
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "description": "Swedish. What the text is."
+                    },
+                    "text": {
+                      "type": "string",
+                      "maxLength": 4000,
+                      "description": "Swedish. Plain text, copied as it stands: a sentence or a prompt."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "A text to copy."
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "id",
+                    "files"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "files"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40,
+                      "pattern": "^[a-z0-9][a-z0-9-]*$",
+                      "description": "Chosen by the editor that writes the page, unique within the page across its parts, blocks and everything inside them: what a checklist keeps its ticks by in the browser, and what an edit names. Never shown."
+                    },
+                    "files": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "name",
+                          "file"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 40,
+                            "pattern": "^[a-z0-9][a-z0-9-]*$",
+                            "description": "Chosen by the editor that writes the page, unique within the page across its parts, blocks and everything inside them: what a checklist keeps its ticks by in the browser, and what an edit names. Never shown."
+                          },
+                          "name": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "description": "Swedish. The file's name as the reader sees it."
+                          },
+                          "description": {
+                            "type": "string",
+                            "maxLength": 500,
+                            "description": "Swedish. A line under it."
+                          },
+                          "file": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "description": "Where the file is kept. Not settled (D165, \"Not established\"), so no draft may hold this block yet."
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      "minItems": 1,
+                      "maxItems": 40
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "Files to take: templates and documents. Not usable yet."
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "id",
+                    "role"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "contact"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40,
+                      "pattern": "^[a-z0-9][a-z0-9-]*$",
+                      "description": "Chosen by the editor that writes the page, unique within the page across its parts, blocks and everything inside them: what a checklist keeps its ticks by in the browser, and what an edit names. Never shown."
+                    },
+                    "role": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "kind",
+                            "code"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "position"
+                            },
+                            "code": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "kind"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "manager"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "line": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "description": "Swedish. What the person is to the reader: \"Kommunikationsansvarig för din förvaltning\"."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "A contact person by role. Not drawn for a reader for whom nobody holds the role."
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "id",
+                    "assistant"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "assistant"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40,
+                      "pattern": "^[a-z0-9][a-z0-9-]*$",
+                      "description": "Chosen by the editor that writes the page, unique within the page across its parts, blocks and everything inside them: what a checklist keeps its ticks by in the browser, and what an edit names. Never shown."
+                    },
+                    "assistant": {
+                      "type": "string",
+                      "minLength": 3,
+                      "maxLength": 170,
+                      "pattern": "^[a-z][a-z0-9-]*:[A-Za-z0-9][A-Za-z0-9._-]*$"
+                    },
+                    "line": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "description": "Swedish. The editor's line under the name. Filled first with what the source declares about the thing; the editor's from then on."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "An assistant with the page's knowledge. Not usable yet."
+                }
+              ]
+            },
+            "maxItems": 80
+          }
+        },
+        "additionalProperties": false
+      },
+      "maxItems": 40,
+      "description": "The guidance pages, in no order of their own: the entrance places them with `page` items."
+    }
+  },
+  "additionalProperties": false
+}
