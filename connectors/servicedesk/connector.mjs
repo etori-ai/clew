@@ -75,6 +75,10 @@ const SUGGESTED_MAX = 25;
 const PLACE_MAX = 200;
 /** How long a fault report waits to learn what it links to before it is sent with the text alone. */
 const LINK_MS = 6_000;
+/** The longest phone number and address a fault report carries for whom to contact (D165). */
+const NAME_MAX = 120;
+const PHONE_MAX = 40;
+const EMAIL_MAX = 254;
 const SAME_ID = 'Beslutet gäller annat innehåll.';
 /** Why a person's own token did not let them through, in their words. */
 const REFUSALS = {
@@ -97,6 +101,7 @@ const MANAGERS_ONLY = 'IT-kostnaderna visas för enhetens chef.';
 const NOBODY = 'Utan registrerad person';
 const NOT_YOUR_UNIT = 'Enheten finns inte bland dem du är chef för.';
 const NO_TYPE = 'Utan typ';
+const NO_SERVICE = 'Tjänsten finns inte på kostnadsstället, eller så får du inte se den.';
 const STILL_READ = 'Hämtas fortfarande';
 /**
  * What the desk's pages say of a person it no longer has, and of one it has in another organisation than the unit's,
@@ -366,6 +371,12 @@ export function createConnector({
     return { ...found, services, yearly: money(yearly), note };
   }
   const countOf = n => `${n} ${n === 1 ? 'tjänst' : 'tjänster'}`;
+  /**
+   * How many services some agreements are: one agreement may be for several of a service (POB's `Quantity`, D166), and
+   * its price is already for all of them.
+   */
+  const howMany = data => data.Quantity ?? 1;
+  const countIn = items => items.reduce((n, i) => n + howMany(i.Data), 0);
   /** What the desk is asked to do, as the receipt and the effect say it. */
   const orderLine = (kind, n) =>
     kind === 'end' ? `${countOf(n)} sägs upp hos IT-servicedesken` : `Byte av kostnadsställe begärs för ${countOf(n)}`;
@@ -417,7 +428,7 @@ export function createConnector({
     const placed = await source.placeOrder({
       kind,
       reference,
-      summary: `${orderLine(kind, services.length)} (${unit.name})`,
+      summary: `${orderLine(kind, countIn(services))} (${unit.name})`,
       text,
       requester: await source.requesterOf(me(actor)),
     });
@@ -519,20 +530,44 @@ export function createConnector({
   /** A fault as the person reported it, or an Invalid that says what is missing. The reporter is never part of it. */
   function faultOf(input) {
     const said = key => (typeof input[key] === 'string' ? input[key].trim() : '');
-    const problem = said('problem'),
-      place = said('place'),
-      computer = said('computer');
+    const problem = said('problem');
     if (!problem) throw new Invalid('Beskriv vad som är fel.');
-    // The computer and the place are lines of their own in the text, only when they are said.
-    const named = [...(computer ? [`Datornamn: ${computer}`] : []), ...(place ? [`Plats: ${place}`] : [])];
     const firstLine = problem.split(/\r?\n|(?<=[.!?])\s/)[0] ?? problem;
     return {
       // The desk wants a title; the person is asked for one text, so its first sentence is the title.
       title: clip(firstLine, TITLE_MAX),
-      description: [problem, ...(named.length ? ['', ...named] : [])].join('\n'),
-      place,
-      computer,
+      problem,
+      place: said('place'),
+      computer: said('computer'),
+      contact: { name: said('contactName'), phone: said('contactPhone'), email: said('contactEmail') },
     };
+  }
+  /**
+   * A fault report's text, laid out as the desk's own form lays it out, so its handlers read it as they read the rest:
+   * what is wrong, the computer, where (the unit the person is employed on, the place and the place's address where
+   * the place is one of the desk's), and whom to contact (D165). A line is there only when it says something.
+   */
+  function faultText(fault, unit, address) {
+    const lines = pairs => pairs.filter(([, value]) => value).map(([label, value]) => `${label}: ${value}`);
+    return [
+      [fault.problem],
+      lines([['Datornamn', fault.computer]]),
+      lines([
+        ['Avdelning/Arbetsplats', unit],
+        ['Plats', fault.place],
+        ['Gatuadress', address?.street],
+        ['Postnummer', address?.postcode],
+        ['Postort', address?.town],
+      ]),
+      lines([
+        ['Kontaktperson', fault.contact.name],
+        ['Telefonnummer', fault.contact.phone],
+        ['E-postadress', fault.contact.email],
+      ]),
+    ]
+      .filter(block => block.length)
+      .map(block => block.join('\n'))
+      .join('\n\n');
   }
   /**
    * The reporter of a fault: the caller, and at a desk that keeps its own records of people, the one record of theirs.
@@ -596,6 +631,21 @@ export function createConnector({
    * name in the same town, is one answer, the one with a name of its own. Places that share only the name are told apart
    * by their address.
    */
+  /**
+   * A place's address in the desk's form's three lines. The desk writes the postcode and the town on one line ("852 30
+   * Sundsvall", seen 2026-12-04 on 868 of 966 places in use); a line written otherwise is the town as it stands.
+   */
+  const addressOf = place => {
+    const split = /^(\d{3})\s?(\d{2})[\s,]+(.+)$/.exec(place.town ?? '');
+    return {
+      ...(place.street ? { street: place.street } : {}),
+      ...(split
+        ? { postcode: `${split[1]} ${split[2]}`, town: split[3].trim() }
+        : place.town
+          ? { town: place.town }
+          : {}),
+    };
+  };
   const placeAnswers = places => {
     const distinct = new Map();
     const inTown = place => JSON.stringify([fold(place.name), fold(place.town ?? '')]);
@@ -615,6 +665,7 @@ export function createConnector({
       if (value.length <= PLACE_MAX && !answers.has(value))
         answers.set(value, {
           id: place.id,
+          address: addressOf(place),
           value,
           label: clip(detail ? `${value} · ${detail}` : value, 120),
           name: fold(place.name),
@@ -646,12 +697,13 @@ export function createConnector({
    */
   async function linksOf(reporter, { place, computer }) {
     const wanted = source.faultLinks ?? {};
+    // The place is looked up for its address as well (D165), whether or not the desk keeps a reference to it.
     let timer;
     const late = new Promise(resolve => (timer = setTimeout(resolve, LINK_MS)));
     const within = read => Promise.race([read().catch(() => undefined), late]);
     try {
       const [answers, computers] = await Promise.all([
-        wanted.place && place && source.listPlaces
+        place && source.listPlaces
           ? within(async () => {
               const { places, complete } = await source.listPlaces();
               return complete ? placeAnswers(places) : undefined;
@@ -659,11 +711,20 @@ export function createConnector({
           : undefined,
         wanted.computer && computer ? within(() => computersOf(reporter)) : undefined,
       ]);
-      const one = (found, said) => {
+      const only = (found, said) => {
         const same = (found ?? []).filter(answer => fold(answer.value) === fold(said));
-        return same.length === 1 && same[0].id ? { id: same[0].id, value: same[0].value } : undefined;
+        return same.length === 1 ? same[0] : undefined;
       };
-      return { place: one(answers, place), computer: one(computers, computer) };
+      const one = (found, said) => {
+        const answer = only(found, said);
+        return answer?.id ? { id: answer.id, value: answer.value } : undefined;
+      };
+      const where = only(answers, place);
+      return {
+        place: wanted.place ? one(answers, place) : undefined,
+        ...(where?.address && Object.keys(where.address).length ? { address: where.address } : {}),
+        computer: wanted.computer ? one(computers, computer) : undefined,
+      };
     } finally {
       clearTimeout(timer);
     }
@@ -676,6 +737,38 @@ export function createConnector({
     ].filter(Boolean);
     return linked.length ? ` Ärendet kopplas till ${linked.join(' och ')}.` : '';
   };
+  /** What the text says besides what is wrong, in words, so nobody is surprised by what the handlers read (D165). */
+  const textWords = (fault, actor, links) => {
+    const told = [
+      actor.unitLabel ? `din avdelning (${actor.unitLabel})` : undefined,
+      links.address ? 'platsens adress' : undefined,
+      fault.contact.name || fault.contact.phone || fault.contact.email ? 'kontaktuppgifterna' : undefined,
+    ].filter(Boolean);
+    return told.length
+      ? ` Beskrivningen får också ${told.length > 1 ? `${told.slice(0, -1).join(', ')} och ${told.at(-1)}` : told[0]}.`
+      : '';
+  };
+  /**
+   * The desk's places that have the name of a unit the person is employed on (D163 item 6 as amended, D165): their
+   * unit first, then the others they belong to. Seldom any: few units are places by name. Nothing when the desk does
+   * not answer within LINK_MS, so the form is never held up by it; the places are read on, for the first search.
+   */
+  async function workplacesOf(actor) {
+    if (!source.listPlaces) return [];
+    const units = [actor.unitLabel, ...(actor.assignments ?? []).map(a => a?.unitLabel)].filter(
+      (label, i, all) => typeof label === 'string' && label.trim() && all.indexOf(label) === i,
+    );
+    let timer;
+    const late = new Promise(resolve => (timer = setTimeout(() => resolve(undefined), LINK_MS)));
+    try {
+      const read = await Promise.race([source.listPlaces().catch(() => undefined), late]);
+      if (!read?.complete) return [];
+      const answers = placeAnswers(read.places);
+      return units.flatMap(unit => answers.filter(answer => answer.name === fold(unit.trim())));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   /**
    * One answer is what the ask is filled in with; several are what the person chooses between. Past what the protocol
    * takes (25) the first are suggested and the rest are said to exist, so nobody reads the list as all there is.
@@ -756,14 +849,21 @@ export function createConnector({
     // anything is sent.
     'servicedesk.reportFault': async (actor, input) => {
       const reporter = await reporterOf(actor);
-      // What the desk already knows is suggested, so the person is not asked for it (D162): their one computer, or the
-      // ones to choose between, when the fault is said to be their own computer's. Any other fault, and one nobody has
-      // said is theirs, says nothing about the reporter's own computer. The place is the
-      // person's to say, or to leave out: the unit they are employed on is no place the desk knows (D163 item 6).
+      // What is known already is filled in, so the person is not asked for it (D162, D165): their one computer, or the
+      // ones to choose between, when the fault is said to be their own computer's (a wrong computer on the case is worse
+      // than none, so nothing is filled in when nobody has said whose it is); the place, where a
+      // unit the person is employed on has the name of one of the desk's places (D163 item 6 as amended); and whom to
+      // contact, the person themselves, with the address and the phone number Clew's directory has for them. All of it
+      // stays an answer the person can change or remove.
       const own = input?.about === 'own-computer';
-      // The places are fetched while the person reads the form, so the first search does not wait for the desk.
-      source.listPlaces?.().catch(() => {});
-      const suggested = own ? suggestionFor('computer', await computersOf(reporter)) : {};
+      const [computers, workplace] = await Promise.all([own ? computersOf(reporter) : [], workplacesOf(actor)]);
+      const suggested = {
+        ...suggestionFor('computer', computers),
+        ...suggestionFor('place', workplace),
+        ...(actor.name ? suggestionFor('contactName', [{ value: clip(actor.name, NAME_MAX) }]) : {}),
+        ...(actor.phone ? suggestionFor('contactPhone', [{ value: clip(actor.phone, PHONE_MAX) }]) : {}),
+        ...(actor.email ? suggestionFor('contactEmail', [{ value: clip(actor.email, EMAIL_MAX) }]) : {}),
+      };
       return {
         topic: 'servicedesk:fault',
         area: 'it-service',
@@ -799,14 +899,15 @@ export function createConnector({
     // What servicedesk.createCase will do with the same input (D112), checked as it checks and written nowhere.
     'servicedesk.createEffect': async (actor, input) => {
       const reporter = await reporterOf(actor);
-      const { title, ...said } = faultOf(input);
-      const links = await linksOf(reporter, said);
+      const fault = faultOf(input);
+      const { title } = fault;
+      const links = await linksOf(reporter, fault);
       return {
         rows: [
           {
             label: 'Ett ärende skapas i IT-servicedesken',
             detail: clip(
-              `${/[.!?]$/.test(title) ? title : `${title}.`} Du står som anmälare.${source.faultKind ? ` Typ: ${source.faultKind}.` : ''}${linkWords(links)}`,
+              `${/[.!?]$/.test(title) ? title : `${title}.`} Du står som anmälare.${source.faultKind ? ` Typ: ${source.faultKind}.` : ''}${linkWords(links)}${textWords(fault, actor, links)}`,
               400,
             ),
           },
@@ -852,7 +953,7 @@ export function createConnector({
       const { services, yearly } = await servicesToOrder('end', actor, input);
       return {
         rows: [
-          { label: orderLine('end', services.length), detail: orderDetail('end', yearly) },
+          { label: orderLine('end', countIn(services)), detail: orderDetail('end', yearly) },
           ...(source.orders === 'dry' ? [{ label: DRY_RUN }] : []),
         ],
       };
@@ -866,7 +967,7 @@ export function createConnector({
       return {
         rows: [
           {
-            label: orderLine('move', services.length),
+            label: orderLine('move', countIn(services)),
             detail: orderDetail('move', yearly) + (note ? ', med ditt meddelande' : ''),
           },
           // Where the desk has the person, said before the manager decides: the desk may be behind, or the manager.
@@ -905,6 +1006,7 @@ export function createConnector({
               ]
                 .filter(Boolean)
                 .join('. '),
+              ...(howMany(data) > 1 ? { quantity: howMany(data) } : {}),
               ...(data.PricePeriod === 'år' ? { cost: money(data.Price) } : {}),
               account: data.Account,
               ...(total > 1 ? { unitName: unit.name } : {}),
@@ -951,17 +1053,19 @@ export function createConnector({
       const found = await holderOf(actor, input);
       const { unit, items } = found;
       const perYear = items.filter(i => i.Data.PricePeriod === 'år');
-      const other = items.length - perYear.length;
+      const other = countIn(items) - countIn(perYear);
       const orders = items.map(i => orderedFor(i.Data.Id)).filter(Boolean);
       return {
-        title: `${countOf(items.length).replace(/^(\d+) /, '$1 IT-')} på ${unit.name}`,
+        title: `${countOf(countIn(items)).replace(/^(\d+) /, '$1 IT-')} på ${unit.name}`,
         person: found.name,
         // Said only of someone a manager has reason to act on; the actions on the page are what can be done about it.
         ...(found.inactive ? { status: HAS_LEFT } : found.elsewhere ? { status: belongsTo(found.organisation) } : {}),
         ...(orders.length
           ? {
               ordered:
-                (orders.length < items.length ? `${orders.length} av ${items.length}: ` : '') + orderWords(orders[0]),
+                (orders.length < items.length
+                  ? `${countIn(items.filter(i => orderedFor(i.Data.Id)))} av ${countIn(items)}: `
+                  : '') + orderWords(orders[0]),
             }
           : {}),
         ...(other ? { excluded: notPerYear(other) } : {}),
@@ -976,11 +1080,119 @@ export function createConnector({
               model: data.Model,
               ...(data.Kind ? { kind: data.Kind } : {}),
               since: data.AssignedOn,
+              ...(howMany(data) > 1 ? { quantity: howMany(data) } : {}),
               ...(data.PricePeriod === 'år' ? { cost: money(data.Price) } : {}),
               account: data.Account,
               ...(order ? { ordered: ORDER_KIND[order.kind] } : {}),
             };
           }),
+      };
+    },
+    // One row of "IT-kostnader" opened (D166): one service on one cost centre of a unit the caller is manager of. The
+    // key figures are over all of them; the rows are those the page shows, registered to a person or to nobody. Each
+    // registered row opens that person's services on the unit by the word "per person" carries.
+    'servicedesk.service': async (actor, input) => {
+      if (typeof input.unit !== 'string' || typeof input.account !== 'string' || typeof input.service !== 'string')
+        throw new NotFound(NO_SERVICE);
+      const { read } = await unitDetail(actor, { unit: input.unit, account: input.account }, 'listUnitHolders');
+      const { unit, held } = read[0];
+      const all = held.items.filter(i => i.Data.Model === input.service);
+      if (!all.length) throw new NotFound(NO_SERVICE);
+      const shown =
+        input.who === 'person'
+          ? all.filter(i => i.Data.Customer)
+          : input.who === 'nobody'
+            ? all.filter(i => !i.Data.Customer)
+            : all;
+      const perYear = all.filter(i => i.Data.PricePeriod === 'år');
+      const other = countIn(all) - countIn(perYear);
+      const registered = all.filter(i => i.Data.Customer);
+      const people = new Set(registered.map(i => i.Data.Customer)).size;
+      const nobody = countIn(all) - countIn(registered);
+      const gone = countIn(registered.filter(i => i.Data.HolderInactive || i.Data.HolderElsewhere));
+      const tells = !!held.tellsElsewhere;
+      // Those who have left first, then those in another unit, by name; those registered to nobody last.
+      const rank = data => (!data.Customer ? 3 : data.HolderInactive ? 0 : data.HolderElsewhere ? 1 : 2);
+      const nameOf = data => (data.Customer ? (data.Holder ?? NO_NAME) : NOBODY);
+      // What each item is, as a person's list of services has it: what it is called (a computer's name), its model and,
+      // for a thing one can hold, its serial number. The desk's own id for the item says nothing to a manager. A desk
+      // that keeps them on the record has them already; the item is read where any of them is missing.
+      const known = data => data.Designation && data.Article && (data.SerialNumber || !data.Hardware);
+      const ids = shown.filter(i => !known(i.Data) && i.Data.InventoryNumber).map(i => i.Data.InventoryNumber);
+      const what = source.describeItems && ids.length ? await source.describeItems(ids) : new Map();
+      const itemOf = data => {
+        const item = what.get(data.InventoryNumber) ?? {};
+        const hardware = data.Hardware ?? item.kind;
+        const serial = data.SerialNumber ?? item.serial;
+        return {
+          designation: data.Designation ?? item.designation,
+          article: data.Article ?? item.article,
+          // A serial number only where the item is a thing, as on a person's list: a licence's says nothing.
+          serial: hardware ? serial : undefined,
+        };
+      };
+      const rows = [...shown]
+        .sort(
+          (a, b) =>
+            rank(a.Data) - rank(b.Data) ||
+            nameOf(a.Data).localeCompare(nameOf(b.Data), 'sv') ||
+            String(a.Data.AssignedOn ?? '').localeCompare(String(b.Data.AssignedOn ?? '')) ||
+            String(a.Data.Id).localeCompare(String(b.Data.Id)),
+        )
+        .map(({ Data: data }) => {
+          const order = orderedFor(data.Id);
+          const item = itemOf(data);
+          const status = [
+            data.HolderInactive ? HAS_LEFT : data.HolderElsewhere ? belongsTo(data.HolderOrganisation) : '',
+            order ? orderWords(order) : '',
+          ]
+            .filter(Boolean)
+            .join('. ');
+          return {
+            ref: `service:${CONNECTOR}:${hash([unit.unitId, data.Id]).slice(0, 16)}`,
+            name: nameOf(data),
+            ...(data.HolderAccount ? { person: data.HolderAccount } : {}),
+            ...(data.Customer ? { unit: unit.unitId, holder: holderWord(unit.unitId, data.Customer) } : {}),
+            ...(item.designation ? { designation: String(item.designation).slice(0, 80) } : {}),
+            ...(item.article ? { article: String(item.article).slice(0, 120) } : {}),
+            ...(item.serial ? { serial: String(item.serial).slice(0, 80) } : {}),
+            ...(data.AssignedOn ? { since: data.AssignedOn } : {}),
+            ...(howMany(data) > 1 ? { quantity: howMany(data) } : {}),
+            ...(data.PricePeriod === 'år' ? { cost: money(data.Price) } : {}),
+            ...(status ? { status: status.slice(0, 200) } : {}),
+          };
+        });
+      const kind = all.find(i => i.Data.Kind)?.Data.Kind;
+      const narrowed = { unit: unit.unitId, account: input.account, service: input.service };
+      return {
+        title: input.service,
+        ...(kind ? { kind } : {}),
+        unitName: unit.name,
+        account: input.account,
+        ...(other ? { excluded: notPerYear(other) } : {}),
+        metrics: [
+          ...priceFigures(perYear.reduce((n, i) => n + i.Data.Price, 0)),
+          {
+            ...figure('count', 'Tjänster', countIn(all), 'st'),
+            comparison: `För ${people} ${people === 1 ? 'person' : 'personer'}`,
+          },
+          {
+            ...figure('nobody', NOBODY, nobody, 'st'),
+            // The figure leads to the services it counts (D157), on this same page.
+            ...(nobody && input.who !== 'nobody'
+              ? { opens: { capability: 'servicedesk.service', title: NOBODY, input: { ...narrowed, who: 'nobody' } } }
+              : {}),
+          },
+          ...(gone
+            ? [
+                {
+                  ...figure('gone', tells ? 'Slutat eller bytt enhet' : 'Har slutat men kostar', gone, 'st'),
+                  tone: 'warn',
+                },
+              ]
+            : []),
+        ],
+        rows,
       };
     },
     // The read-back (D45): the operation log, and when the answer was lost before it was logged, the desk itself, which
@@ -1046,7 +1258,7 @@ export function createConnector({
         if (!held.complete) throw new SourceUnavailable('A list that may have been cut.');
         rows.push({
           key,
-          devices: held.items.length,
+          devices: countIn(held.items),
           ...(ordered ? { ordered } : {}),
           ...(cost !== undefined ? { cost } : {}),
         });
@@ -1059,13 +1271,13 @@ export function createConnector({
       const { items, complete } = await source.listEquipment(me(actor));
       if (!complete) throw new Invalid(TOO_MANY);
       const perYear = items.filter(i => i.Data.PricePeriod === 'år');
-      const other = items.length - perYear.length;
+      const other = countIn(items) - countIn(perYear);
       return {
         title: 'Det här står på dig hos IT-servicedesken',
         note: PRICES + (other ? ' ' + sentence(otherPriced(other)) : ''),
         metrics: [
           ...priceFigures(perYear.reduce((n, i) => n + i.Data.Price, 0)),
-          figure('count', 'Tjänster', items.length, 'st'),
+          figure('count', 'Tjänster', countIn(items), 'st'),
           figure('kinds', 'Typer av tjänster', new Set(items.map(i => i.Data.Kind)).size, 'st'),
         ],
         rows: items.map(equipmentRow).sort((a, b) => a.since.localeCompare(b.since) || a.ref.localeCompare(b.ref)),
@@ -1091,12 +1303,12 @@ export function createConnector({
           if (!held.complete) return { ...row, account, status: 'Fler tjänster än som kan visas' };
           // The price for a year is summed over the services that have one; the rest are counted and said to be left out.
           const perYear = held.items.filter(i => i.Data.PricePeriod === 'år');
-          const other = held.items.length - perYear.length;
+          const other = countIn(held.items) - countIn(perYear);
           return {
             ...row,
             account,
-            count: held.items.length,
-            unassigned: held.items.filter(i => !i.Data.Registered).length,
+            count: countIn(held.items),
+            unassigned: countIn(held.items.filter(i => !i.Data.Registered)),
             cost: money(perYear.reduce((n, i) => n + i.Data.Price, 0)),
             // What the price leaves out stands with the price, as on the list by person.
             ...(other ? { excluded: notPerYear(other), other } : {}),
@@ -1130,7 +1342,26 @@ export function createConnector({
     // figure and the sum say how many of the units they are over.
     'servicedesk.costs': async (actor, input) => {
       const asked = unitsOf(actor, input.unit);
-      const { read, pending } = await unitDetail(actor, input, 'listUnitHolders');
+      const { read: whole, pending } = await unitDetail(actor, input, 'listUnitHolders');
+      // The types of service the page can be narrowed to (D166), each with how many there are, from everything read;
+      // a type asked for that is not among them is still a choice, so the page says what it is narrowed to.
+      const kindOf = data => data.Kind ?? NO_TYPE;
+      const counted = new Map();
+      for (const { held } of whole)
+        for (const { Data: data } of held.items)
+          counted.set(kindOf(data), (counted.get(kindOf(data)) ?? 0) + howMany(data));
+      if (input.kind !== undefined && typeof input.kind !== 'string') throw new Invalid('Ogiltig förfrågan.');
+      if (input.kind !== undefined && !counted.has(input.kind)) counted.set(input.kind, 0);
+      const kinds = [...counted]
+        .sort((a, b) => a[0].localeCompare(b[0], 'sv'))
+        .map(([kind, n]) => ({ value: kind, label: `${kind} (${n})`.slice(0, 120) }));
+      const read =
+        input.kind === undefined
+          ? whole
+          : whole.map(({ unit, held }) => ({
+              unit,
+              held: { ...held, items: held.items.filter(i => kindOf(i.Data) === input.kind) },
+            }));
       const total = read.length + pending.length;
       const part = pending.length ? `${read.length} av ${total} enheter` : '';
       const period = part ? `${PERIOD}, ${part}` : PERIOD;
@@ -1147,12 +1378,14 @@ export function createConnector({
             cost: 0,
             account: data.Account,
             ...(total > 1 ? { unitName: unit.name } : {}),
+            // The row opens the service on its cost centre (D166).
+            unit: unit.unitId,
             yearly: true,
           };
           // Some agreements of a service carry no type: the row takes the type of one that does.
           group.kind ??= data.Kind;
-          group.count += 1;
-          group.unassigned += data.Registered ? 0 : 1;
+          group.count += howMany(data);
+          group.unassigned += data.Registered ? 0 : howMany(data);
           group.cost += data.Price;
           group.yearly &&= data.PricePeriod === 'år';
           groups.set(key, group);
@@ -1168,7 +1401,7 @@ export function createConnector({
       const priced = rows.filter(row => row.cost !== undefined);
       const items = read.flatMap(({ held }) => held.items);
       const perYear = items.filter(i => i.Data.PricePeriod === 'år');
-      const other = items.length - perYear.length;
+      const other = countIn(items) - countIn(perYear);
       // Units without a cost centre are named, unless the page is narrowed to one cost centre: the others are then
       // left out by the choice, not for want of one.
       const without =
@@ -1182,7 +1415,7 @@ export function createConnector({
       const byType = new Map();
       for (const { Data: data } of perYear) {
         const type = byType.get(data.Kind ?? NO_TYPE) ?? [0, 0];
-        byType.set(data.Kind ?? NO_TYPE, [type[0] + data.Price, type[1] + 1]);
+        byType.set(data.Kind ?? NO_TYPE, [type[0] + data.Price, type[1] + howMany(data)]);
       }
       const types = [...byType]
         .map(([type, [cost, count]]) => [type, cost, count])
@@ -1196,7 +1429,7 @@ export function createConnector({
           : types
       ).map(([type, cost, count]) => [`${type} (${count})`, cost]);
       const people = new Set(items.map(i => i.Data.Customer).filter(Boolean)).size;
-      const unassigned = items.filter(i => !i.Data.Registered).length;
+      const unassigned = countIn(items.filter(i => !i.Data.Registered));
       // What is still paid for people the desk no longer has: the prototype's "Slutat men kostar".
       const left = perYear.filter(i => i.Data.HolderInactive);
       const leavers = new Set(items.filter(i => i.Data.HolderInactive).map(i => i.Data.Customer)).size;
@@ -1214,6 +1447,7 @@ export function createConnector({
       return {
         title: part || (one ? one + (account !== undefined ? `\u00a0· ${account}` : '') : `${read.length} enheter`),
         choices: accountChoices(actor, input.unit).slice(0, 50),
+        kinds: kinds.slice(0, 50),
         ...(read.length > 1 || pending.length ? { units: names(read.map(r => r.unit)).slice(0, 400) } : {}),
         // What the page is not over, each under its own name: units still being read, units without a cost centre, and
         // services whose price is for something other than a year.
@@ -1228,7 +1462,7 @@ export function createConnector({
             period,
           ),
           {
-            ...figure('count', 'Tjänster', items.length, 'st', period),
+            ...figure('count', 'Tjänster', countIn(items), 'st', period),
             comparison:
               `För ${people} ${people === 1 ? 'person' : 'personer'}` +
               (unassigned ? `, ${unassigned} utan registrerad person` : ''),
@@ -1325,10 +1559,10 @@ export function createConnector({
             ...(data.Customer ? { unit: unit.unitId, holder: holderWord(unit.unitId, data.Customer) } : {}),
             registered: !!data.Customer,
           };
-          group.count += 1;
-          if (orderedFor(data.Id)) group.ordered += 1;
+          group.count += howMany(data);
+          if (orderedFor(data.Id)) group.ordered += howMany(data);
           if (data.PricePeriod === 'år') group.cost += data.Price;
-          else group.other += 1;
+          else group.other += howMany(data);
           groups.set(key, group);
         }
       const left = [...groups.values()].reduce((n, group) => n + group.other, 0);
@@ -1404,12 +1638,12 @@ export function createConnector({
     // someone else. What was reported is the person's request from now on: the receipt names it as their list will.
     'servicedesk.createCase': async (actor, input, _relations, operationId) => {
       const reporter = await reporterOf(actor);
-      const { title, description, ...said } = faultOf(input);
-      const links = await linksOf(reporter, said);
+      const fault = faultOf(input);
+      const links = await linksOf(reporter, fault);
       const made = await source.reportFault({
         reporter,
-        title,
-        description,
+        title: fault.title,
+        description: faultText(fault, actor.unitLabel, links.address),
         ...(links.place ? { placeId: links.place.id } : {}),
         ...(links.computer ? { computerId: links.computer.id } : {}),
         ...(operationId ? { reference: operationId } : {}),

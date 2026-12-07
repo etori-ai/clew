@@ -773,6 +773,75 @@
                             },
                             "additionalProperties": false,
                             "description": "A choice above the rows, or under a record's title, bound to one property of the capability's input."
+                          },
+                          "filters": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "key",
+                                "label"
+                              ],
+                              "properties": {
+                                "key": {
+                                  "type": "string",
+                                  "pattern": "^[A-Za-z][A-Za-z0-9]*$",
+                                  "maxLength": 40,
+                                  "description": "The input property the chosen value is sent as."
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 60,
+                                  "description": "Swedish. Shown to the person."
+                                },
+                                "options": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "required": [
+                                      "value",
+                                      "label"
+                                    ],
+                                    "properties": {
+                                      "value": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 40,
+                                        "description": "What is sent."
+                                      },
+                                      "label": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 60,
+                                        "description": "Swedish. What the person reads."
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  },
+                                  "minItems": 2,
+                                  "maxItems": 6,
+                                  "description": "Two to six choices that are the same for everyone. Either this or `optionsFrom`."
+                                },
+                                "optionsFrom": {
+                                  "type": "string",
+                                  "pattern": "^[A-Za-z][A-Za-z0-9]*$",
+                                  "maxLength": 40,
+                                  "description": "The output property holding the choices, for choices only the answer knows, such as the reader's own units (D156): an array of at most 50 `{ value, label }`, each value a string of at most 200 characters. Fewer than two choices draw no control. Either this or `options`."
+                                },
+                                "all": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 60,
+                                  "description": "Swedish. A first choice that sends nothing: the input property is left out, and the read answers everything (\"Alla enheter\"). It is the choice when the input names none (D156)."
+                                }
+                              },
+                              "additionalProperties": false,
+                              "description": "A choice above the rows, or under a record's title, bound to one property of the capability's input."
+                            },
+                            "minItems": 2,
+                            "maxItems": 3,
+                            "description": "Two or three choices side by side, in this order, each bound to its own input property (D166): a cost centre and a type of service, say. Either this or `filter`. Each is drawn only when it has two or more choices, and a change to one keeps the others."
                           }
                         },
                         "additionalProperties": false,
@@ -925,6 +994,71 @@
                             "minItems": 1,
                             "maxItems": 12,
                             "description": "The item fields in display order."
+                          },
+                          "open": {
+                            "type": "object",
+                            "required": [
+                              "capability",
+                              "title",
+                              "params"
+                            ],
+                            "properties": {
+                              "capability": {
+                                "type": "string",
+                                "maxLength": 80,
+                                "description": "A read of the same connector, by full name."
+                              },
+                              "title": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 60,
+                                "description": "Swedish. The heading of what opens."
+                              },
+                              "params": {
+                                "type": "object",
+                                "patternProperties": {
+                                  "^.*$": {
+                                    "type": "string",
+                                    "pattern": "^[A-Za-z][A-Za-z0-9]*$",
+                                    "maxLength": 40,
+                                    "description": "The row property the value is taken from."
+                                  }
+                                },
+                                "description": "The read's input property, mapped to the row property it is taken from. A row lacking a value does not open."
+                              }
+                            },
+                            "additionalProperties": false,
+                            "description": "An item opens another read of the same connector (D166), as a table's row does: `params` maps that read's input to the item's properties, and an item lacking one does not open."
+                          },
+                          "subject": {
+                            "type": "object",
+                            "required": [
+                              "entity",
+                              "key"
+                            ],
+                            "properties": {
+                              "entity": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "const": "person"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "const": "unit"
+                                  }
+                                ],
+                                "description": "`person`: a person in the directory, keyed on their provisioned `userName`. `unit`: a unit, keyed on its id."
+                              },
+                              "key": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z][A-Za-z0-9]*$",
+                                "maxLength": 40,
+                                "description": "The record property holding the entity's key, a string: a person's provisioned `userName`, a unit's id."
+                              }
+                            },
+                            "additionalProperties": false,
+                            "description": "The entity an item names (D166), as a table's `subject` does (D97 item 6): the item's title leads to it, and the item's own read (`open`) is then a link of its own."
                           }
                         },
                         "additionalProperties": false,
@@ -1291,10 +1425,79 @@
                             },
                             "additionalProperties": false,
                             "description": "A choice above the rows, or under a record's title, bound to one property of the capability's input."
+                          },
+                          "filters": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "key",
+                                "label"
+                              ],
+                              "properties": {
+                                "key": {
+                                  "type": "string",
+                                  "pattern": "^[A-Za-z][A-Za-z0-9]*$",
+                                  "maxLength": 40,
+                                  "description": "The input property the chosen value is sent as."
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 60,
+                                  "description": "Swedish. Shown to the person."
+                                },
+                                "options": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "required": [
+                                      "value",
+                                      "label"
+                                    ],
+                                    "properties": {
+                                      "value": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 40,
+                                        "description": "What is sent."
+                                      },
+                                      "label": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 60,
+                                        "description": "Swedish. What the person reads."
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  },
+                                  "minItems": 2,
+                                  "maxItems": 6,
+                                  "description": "Two to six choices that are the same for everyone. Either this or `optionsFrom`."
+                                },
+                                "optionsFrom": {
+                                  "type": "string",
+                                  "pattern": "^[A-Za-z][A-Za-z0-9]*$",
+                                  "maxLength": 40,
+                                  "description": "The output property holding the choices, for choices only the answer knows, such as the reader's own units (D156): an array of at most 50 `{ value, label }`, each value a string of at most 200 characters. Fewer than two choices draw no control. Either this or `options`."
+                                },
+                                "all": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 60,
+                                  "description": "Swedish. A first choice that sends nothing: the input property is left out, and the read answers everything (\"Alla enheter\"). It is the choice when the input names none (D156)."
+                                }
+                              },
+                              "additionalProperties": false,
+                              "description": "A choice above the rows, or under a record's title, bound to one property of the capability's input."
+                            },
+                            "minItems": 2,
+                            "maxItems": 3,
+                            "description": "Two or three choices side by side, in this order, each bound to its own input property (D166): a cost centre and a type of service, say. Either this or `filter`. Each is drawn only when it has two or more choices, and a change to one keeps the others."
                           }
                         },
                         "additionalProperties": false,
-                        "description": "What the person may type or choose above the rows. Each control binds to one property of the capability's input, and a change reads the capability again. A record may declare a choice, never a text box (D156)."
+                        "description": "What the person may type or choose above the rows. Each control binds to one property of the capability's input, and a change reads the capability again. A record may declare choices, never a text box (D156)."
                       },
                       "empty": {
                         "type": "string",
@@ -1663,10 +1866,79 @@
                             },
                             "additionalProperties": false,
                             "description": "A choice above the rows, or under a record's title, bound to one property of the capability's input."
+                          },
+                          "filters": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "key",
+                                "label"
+                              ],
+                              "properties": {
+                                "key": {
+                                  "type": "string",
+                                  "pattern": "^[A-Za-z][A-Za-z0-9]*$",
+                                  "maxLength": 40,
+                                  "description": "The input property the chosen value is sent as."
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 60,
+                                  "description": "Swedish. Shown to the person."
+                                },
+                                "options": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "required": [
+                                      "value",
+                                      "label"
+                                    ],
+                                    "properties": {
+                                      "value": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 40,
+                                        "description": "What is sent."
+                                      },
+                                      "label": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 60,
+                                        "description": "Swedish. What the person reads."
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  },
+                                  "minItems": 2,
+                                  "maxItems": 6,
+                                  "description": "Two to six choices that are the same for everyone. Either this or `optionsFrom`."
+                                },
+                                "optionsFrom": {
+                                  "type": "string",
+                                  "pattern": "^[A-Za-z][A-Za-z0-9]*$",
+                                  "maxLength": 40,
+                                  "description": "The output property holding the choices, for choices only the answer knows, such as the reader's own units (D156): an array of at most 50 `{ value, label }`, each value a string of at most 200 characters. Fewer than two choices draw no control. Either this or `options`."
+                                },
+                                "all": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 60,
+                                  "description": "Swedish. A first choice that sends nothing: the input property is left out, and the read answers everything (\"Alla enheter\"). It is the choice when the input names none (D156)."
+                                }
+                              },
+                              "additionalProperties": false,
+                              "description": "A choice above the rows, or under a record's title, bound to one property of the capability's input."
+                            },
+                            "minItems": 2,
+                            "maxItems": 3,
+                            "description": "Two or three choices side by side, in this order, each bound to its own input property (D166): a cost centre and a type of service, say. Either this or `filter`. Each is drawn only when it has two or more choices, and a change to one keeps the others."
                           }
                         },
                         "additionalProperties": false,
-                        "description": "What the person may type or choose above the rows. Each control binds to one property of the capability's input, and a change reads the capability again. A record may declare a choice, never a text box (D156)."
+                        "description": "What the person may type or choose above the rows. Each control binds to one property of the capability's input, and a change reads the capability again. A record may declare choices, never a text box (D156)."
                       },
                       "empty": {
                         "type": "string",
@@ -2482,6 +2754,10 @@
           "type": "boolean",
           "description": "Whether the connector takes the actor's `assignments` (D135, D149): the person's units, each with the role they have there, sent when they say more than `unitId` and `role` do. Without it the actor never carries them. Which units a manager leads is the actor's `leads` either way, sent to every connector: a connector answers a manager for those units, and never for `unitId` because `role` is `manager`."
         },
+        "contact": {
+          "type": "boolean",
+          "description": "Whether the connector takes the actor's `email` and `phone` (D165): the person's work address and phone number as Clew's directory holds them, for a form the connector fills in for them. Without it the actor never carries them."
+        },
         "delegation": {
           "type": "object",
           "required": [
@@ -2691,6 +2967,18 @@
           "minItems": 1,
           "maxItems": 50,
           "description": "The person's units with the role on each (D135, D149): every unit they belong to or lead, `manager` where they lead it and `employee` where they belong to it without leading it. `unitId` above is among them. Sent only to a connector whose manifest sets `assignments: true`, on every call for a person whose units say more than `unitId` and `role` do; answer for each with its own role. Not `units`, which is whom a manager follows up. Absent says nothing of what the person leads: a connector that did not ask for the list never gets it, however many units the person has, and one that asked gets none for a person with one unit. Either way the units a person leads are `leads`."
+        },
+        "email": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 320,
+          "description": "The person's work address as Clew's directory holds it (D165). Sent only to a connector whose manifest sets `contact: true`, for a form it fills in for the person, who can change what is filled in. Absent where the directory has none."
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "The person's phone number as Clew's directory holds it (D165): the work number, else the mobile one, else the first. Sent only to a connector whose manifest sets `contact: true`, as `email` is."
         }
       },
       "additionalProperties": false,
@@ -2928,6 +3216,18 @@
               "minItems": 1,
               "maxItems": 50,
               "description": "The person's units with the role on each (D135, D149): every unit they belong to or lead, `manager` where they lead it and `employee` where they belong to it without leading it. `unitId` above is among them. Sent only to a connector whose manifest sets `assignments: true`, on every call for a person whose units say more than `unitId` and `role` do; answer for each with its own role. Not `units`, which is whom a manager follows up. Absent says nothing of what the person leads: a connector that did not ask for the list never gets it, however many units the person has, and one that asked gets none for a person with one unit. Either way the units a person leads are `leads`."
+            },
+            "email": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 320,
+              "description": "The person's work address as Clew's directory holds it (D165). Sent only to a connector whose manifest sets `contact: true`, for a form it fills in for the person, who can change what is filled in. Absent where the directory has none."
+            },
+            "phone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "The person's phone number as Clew's directory holds it (D165): the work number, else the mobile one, else the first. Sent only to a connector whose manifest sets `contact: true`, as `email` is."
             }
           },
           "additionalProperties": false,
@@ -3757,6 +4057,18 @@
               "minItems": 1,
               "maxItems": 50,
               "description": "The person's units with the role on each (D135, D149): every unit they belong to or lead, `manager` where they lead it and `employee` where they belong to it without leading it. `unitId` above is among them. Sent only to a connector whose manifest sets `assignments: true`, on every call for a person whose units say more than `unitId` and `role` do; answer for each with its own role. Not `units`, which is whom a manager follows up. Absent says nothing of what the person leads: a connector that did not ask for the list never gets it, however many units the person has, and one that asked gets none for a person with one unit. Either way the units a person leads are `leads`."
+            },
+            "email": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 320,
+              "description": "The person's work address as Clew's directory holds it (D165). Sent only to a connector whose manifest sets `contact: true`, for a form it fills in for the person, who can change what is filled in. Absent where the directory has none."
+            },
+            "phone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "The person's phone number as Clew's directory holds it (D165): the work number, else the mobile one, else the first. Sent only to a connector whose manifest sets `contact: true`, as `email` is."
             }
           },
           "additionalProperties": false,
@@ -4042,6 +4354,18 @@
               "minItems": 1,
               "maxItems": 50,
               "description": "The person's units with the role on each (D135, D149): every unit they belong to or lead, `manager` where they lead it and `employee` where they belong to it without leading it. `unitId` above is among them. Sent only to a connector whose manifest sets `assignments: true`, on every call for a person whose units say more than `unitId` and `role` do; answer for each with its own role. Not `units`, which is whom a manager follows up. Absent says nothing of what the person leads: a connector that did not ask for the list never gets it, however many units the person has, and one that asked gets none for a person with one unit. Either way the units a person leads are `leads`."
+            },
+            "email": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 320,
+              "description": "The person's work address as Clew's directory holds it (D165). Sent only to a connector whose manifest sets `contact: true`, for a form it fills in for the person, who can change what is filled in. Absent where the directory has none."
+            },
+            "phone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "The person's phone number as Clew's directory holds it (D165): the work number, else the mobile one, else the first. Sent only to a connector whose manifest sets `contact: true`, as `email` is."
             }
           },
           "additionalProperties": false,
@@ -4864,6 +5188,18 @@
               "minItems": 1,
               "maxItems": 50,
               "description": "The person's units with the role on each (D135, D149): every unit they belong to or lead, `manager` where they lead it and `employee` where they belong to it without leading it. `unitId` above is among them. Sent only to a connector whose manifest sets `assignments: true`, on every call for a person whose units say more than `unitId` and `role` do; answer for each with its own role. Not `units`, which is whom a manager follows up. Absent says nothing of what the person leads: a connector that did not ask for the list never gets it, however many units the person has, and one that asked gets none for a person with one unit. Either way the units a person leads are `leads`."
+            },
+            "email": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 320,
+              "description": "The person's work address as Clew's directory holds it (D165). Sent only to a connector whose manifest sets `contact: true`, for a form it fills in for the person, who can change what is filled in. Absent where the directory has none."
+            },
+            "phone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "The person's phone number as Clew's directory holds it (D165): the work number, else the mobile one, else the first. Sent only to a connector whose manifest sets `contact: true`, as `email` is."
             }
           },
           "additionalProperties": false,
@@ -5812,6 +6148,18 @@
               "minItems": 1,
               "maxItems": 50,
               "description": "The person's units with the role on each (D135, D149): every unit they belong to or lead, `manager` where they lead it and `employee` where they belong to it without leading it. `unitId` above is among them. Sent only to a connector whose manifest sets `assignments: true`, on every call for a person whose units say more than `unitId` and `role` do; answer for each with its own role. Not `units`, which is whom a manager follows up. Absent says nothing of what the person leads: a connector that did not ask for the list never gets it, however many units the person has, and one that asked gets none for a person with one unit. Either way the units a person leads are `leads`."
+            },
+            "email": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 320,
+              "description": "The person's work address as Clew's directory holds it (D165). Sent only to a connector whose manifest sets `contact: true`, for a form it fills in for the person, who can change what is filled in. Absent where the directory has none."
+            },
+            "phone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "The person's phone number as Clew's directory holds it (D165): the work number, else the mobile one, else the first. Sent only to a connector whose manifest sets `contact: true`, as `email` is."
             }
           },
           "additionalProperties": false,
@@ -7965,6 +8313,75 @@
                   },
                   "additionalProperties": false,
                   "description": "A choice above the rows, or under a record's title, bound to one property of the capability's input."
+                },
+                "filters": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "key",
+                      "label"
+                    ],
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z][A-Za-z0-9]*$",
+                        "maxLength": 40,
+                        "description": "The input property the chosen value is sent as."
+                      },
+                      "label": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60,
+                        "description": "Swedish. Shown to the person."
+                      },
+                      "options": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "value",
+                            "label"
+                          ],
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 40,
+                              "description": "What is sent."
+                            },
+                            "label": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 60,
+                              "description": "Swedish. What the person reads."
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "minItems": 2,
+                        "maxItems": 6,
+                        "description": "Two to six choices that are the same for everyone. Either this or `optionsFrom`."
+                      },
+                      "optionsFrom": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z][A-Za-z0-9]*$",
+                        "maxLength": 40,
+                        "description": "The output property holding the choices, for choices only the answer knows, such as the reader's own units (D156): an array of at most 50 `{ value, label }`, each value a string of at most 200 characters. Fewer than two choices draw no control. Either this or `options`."
+                      },
+                      "all": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60,
+                        "description": "Swedish. A first choice that sends nothing: the input property is left out, and the read answers everything (\"Alla enheter\"). It is the choice when the input names none (D156)."
+                      }
+                    },
+                    "additionalProperties": false,
+                    "description": "A choice above the rows, or under a record's title, bound to one property of the capability's input."
+                  },
+                  "minItems": 2,
+                  "maxItems": 3,
+                  "description": "Two or three choices side by side, in this order, each bound to its own input property (D166): a cost centre and a type of service, say. Either this or `filter`. Each is drawn only when it has two or more choices, and a change to one keeps the others."
                 }
               },
               "additionalProperties": false,
@@ -8117,6 +8534,71 @@
                   "minItems": 1,
                   "maxItems": 12,
                   "description": "The item fields in display order."
+                },
+                "open": {
+                  "type": "object",
+                  "required": [
+                    "capability",
+                    "title",
+                    "params"
+                  ],
+                  "properties": {
+                    "capability": {
+                      "type": "string",
+                      "maxLength": 80,
+                      "description": "A read of the same connector, by full name."
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60,
+                      "description": "Swedish. The heading of what opens."
+                    },
+                    "params": {
+                      "type": "object",
+                      "patternProperties": {
+                        "^.*$": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z][A-Za-z0-9]*$",
+                          "maxLength": 40,
+                          "description": "The row property the value is taken from."
+                        }
+                      },
+                      "description": "The read's input property, mapped to the row property it is taken from. A row lacking a value does not open."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "An item opens another read of the same connector (D166), as a table's row does: `params` maps that read's input to the item's properties, and an item lacking one does not open."
+                },
+                "subject": {
+                  "type": "object",
+                  "required": [
+                    "entity",
+                    "key"
+                  ],
+                  "properties": {
+                    "entity": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "const": "person"
+                        },
+                        {
+                          "type": "string",
+                          "const": "unit"
+                        }
+                      ],
+                      "description": "`person`: a person in the directory, keyed on their provisioned `userName`. `unit`: a unit, keyed on its id."
+                    },
+                    "key": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9]*$",
+                      "maxLength": 40,
+                      "description": "The record property holding the entity's key, a string: a person's provisioned `userName`, a unit's id."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "The entity an item names (D166), as a table's `subject` does (D97 item 6): the item's title leads to it, and the item's own read (`open`) is then a link of its own."
                 }
               },
               "additionalProperties": false,
@@ -8483,10 +8965,79 @@
                   },
                   "additionalProperties": false,
                   "description": "A choice above the rows, or under a record's title, bound to one property of the capability's input."
+                },
+                "filters": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "key",
+                      "label"
+                    ],
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z][A-Za-z0-9]*$",
+                        "maxLength": 40,
+                        "description": "The input property the chosen value is sent as."
+                      },
+                      "label": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60,
+                        "description": "Swedish. Shown to the person."
+                      },
+                      "options": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "value",
+                            "label"
+                          ],
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 40,
+                              "description": "What is sent."
+                            },
+                            "label": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 60,
+                              "description": "Swedish. What the person reads."
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "minItems": 2,
+                        "maxItems": 6,
+                        "description": "Two to six choices that are the same for everyone. Either this or `optionsFrom`."
+                      },
+                      "optionsFrom": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z][A-Za-z0-9]*$",
+                        "maxLength": 40,
+                        "description": "The output property holding the choices, for choices only the answer knows, such as the reader's own units (D156): an array of at most 50 `{ value, label }`, each value a string of at most 200 characters. Fewer than two choices draw no control. Either this or `options`."
+                      },
+                      "all": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60,
+                        "description": "Swedish. A first choice that sends nothing: the input property is left out, and the read answers everything (\"Alla enheter\"). It is the choice when the input names none (D156)."
+                      }
+                    },
+                    "additionalProperties": false,
+                    "description": "A choice above the rows, or under a record's title, bound to one property of the capability's input."
+                  },
+                  "minItems": 2,
+                  "maxItems": 3,
+                  "description": "Two or three choices side by side, in this order, each bound to its own input property (D166): a cost centre and a type of service, say. Either this or `filter`. Each is drawn only when it has two or more choices, and a change to one keeps the others."
                 }
               },
               "additionalProperties": false,
-              "description": "What the person may type or choose above the rows. Each control binds to one property of the capability's input, and a change reads the capability again. A record may declare a choice, never a text box (D156)."
+              "description": "What the person may type or choose above the rows. Each control binds to one property of the capability's input, and a change reads the capability again. A record may declare choices, never a text box (D156)."
             },
             "empty": {
               "type": "string",
@@ -8855,10 +9406,79 @@
                   },
                   "additionalProperties": false,
                   "description": "A choice above the rows, or under a record's title, bound to one property of the capability's input."
+                },
+                "filters": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "key",
+                      "label"
+                    ],
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z][A-Za-z0-9]*$",
+                        "maxLength": 40,
+                        "description": "The input property the chosen value is sent as."
+                      },
+                      "label": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60,
+                        "description": "Swedish. Shown to the person."
+                      },
+                      "options": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "value",
+                            "label"
+                          ],
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 40,
+                              "description": "What is sent."
+                            },
+                            "label": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 60,
+                              "description": "Swedish. What the person reads."
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "minItems": 2,
+                        "maxItems": 6,
+                        "description": "Two to six choices that are the same for everyone. Either this or `optionsFrom`."
+                      },
+                      "optionsFrom": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z][A-Za-z0-9]*$",
+                        "maxLength": 40,
+                        "description": "The output property holding the choices, for choices only the answer knows, such as the reader's own units (D156): an array of at most 50 `{ value, label }`, each value a string of at most 200 characters. Fewer than two choices draw no control. Either this or `options`."
+                      },
+                      "all": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60,
+                        "description": "Swedish. A first choice that sends nothing: the input property is left out, and the read answers everything (\"Alla enheter\"). It is the choice when the input names none (D156)."
+                      }
+                    },
+                    "additionalProperties": false,
+                    "description": "A choice above the rows, or under a record's title, bound to one property of the capability's input."
+                  },
+                  "minItems": 2,
+                  "maxItems": 3,
+                  "description": "Two or three choices side by side, in this order, each bound to its own input property (D166): a cost centre and a type of service, say. Either this or `filter`. Each is drawn only when it has two or more choices, and a change to one keeps the others."
                 }
               },
               "additionalProperties": false,
-              "description": "What the person may type or choose above the rows. Each control binds to one property of the capability's input, and a change reads the capability again. A record may declare a choice, never a text box (D156)."
+              "description": "What the person may type or choose above the rows. Each control binds to one property of the capability's input, and a change reads the capability again. A record may declare choices, never a text box (D156)."
             },
             "empty": {
               "type": "string",

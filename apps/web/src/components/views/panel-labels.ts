@@ -109,6 +109,7 @@ export const fieldLabels: Record<string, string> = {
   inventoryNumber: 'Inventarienummer',
   cost: 'Kostnad',
   price: 'Pris',
+  quantity: 'Antal',
   period: 'Priset gäller',
   hardware: 'Utrustning',
   article: 'Modell',

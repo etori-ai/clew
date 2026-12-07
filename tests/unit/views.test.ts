@@ -4,6 +4,7 @@ import {
   VIEW_CHOICES_MAX,
   subjectKeys,
   viewChoices,
+  viewFilters,
   type SearchResult,
   type View,
 } from '../../packages/contracts/src/index';
@@ -152,6 +153,95 @@ describe('the rules of a declared view', () => {
       viewProblem(record({ filter: { key: 'place', label: 'Enhet', optionsFrom: 'choices' } }) as never, []),
     ).toMatch(/input "place" is not in the input schema/);
     expect(viewProblem(record({ query: { key: 'query', label: 'Sök' } }) as never, [])).toMatch(/never a text box/);
+  });
+  test('a view may declare two or three choices side by side, each bound to an input of its own (D166)', () => {
+    const scoped = { type: 'object', properties: { query: {}, unit: {}, kind: {} } };
+    const out = { type: 'object', properties: { ...rowsOut.properties, choices: {}, kinds: {}, title: {} } };
+    const unit = { key: 'unit', label: 'Enhet', optionsFrom: 'choices' };
+    const kind = { key: 'kind', label: 'Typ', optionsFrom: 'kinds' };
+    const record = (input: object) =>
+      ({
+        name: 'x.record',
+        kind: 'read',
+        input: scoped,
+        output: out,
+        view: { kind: 'record', title: 'title', fields: [{ key: 'title', label: 'Namn' }], input },
+      }) as never;
+    expect(viewProblem(record({ filters: [unit, kind] }), [])).toBeUndefined();
+    expect(
+      viewProblem(read({ input: scoped, output: out, view: { ...table, input: { filters: [unit, kind] } } }), []),
+    ).toBeUndefined();
+    expect(viewProblem(record({ filter: unit, filters: [unit, kind] }), [])).toMatch(/never both/);
+    expect(viewProblem(record({ filters: [unit, { ...kind, key: 'unit' }] }), [])).toMatch(/bind the same input/);
+    expect(viewProblem(record({ filters: [unit, { ...kind, key: 'place' }] }), [])).toMatch(
+      /input "place" is not in the input schema/,
+    );
+    expect(viewProblem(record({ filters: [unit, { ...kind, optionsFrom: 'types' }] }), [])).toMatch(
+      /choices "types" are not in the output schema/,
+    );
+    expect(viewProblem(record({ filters: [unit, { key: 'kind', label: 'Typ' }] }), [])).toMatch(
+      /either options or optionsFrom/,
+    );
+    // The browser draws the one choice or the several, in the order declared.
+    expect(viewFilters({ filter: unit })).toEqual([unit]);
+    expect(viewFilters({ filters: [unit, kind] })).toEqual([unit, kind]);
+    expect(viewFilters({ query: { key: 'query', label: 'Sök' } })).toEqual([]);
+    expect(viewFilters(undefined)).toEqual([]);
+  });
+  test('a record’s items open a read of the same connector and name an entity, as a table’s rows do (D166)', () => {
+    const items = {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { name: {}, userName: { type: 'string' }, ref: {}, count: { type: 'number' } },
+      },
+    };
+    const record = (extra: object) =>
+      ({
+        name: 'x.record',
+        kind: 'read',
+        input: { type: 'object', properties: {} },
+        output: { type: 'object', properties: { title: {}, rows: items } },
+        view: {
+          kind: 'record',
+          title: 'title',
+          fields: [{ key: 'title', label: 'Namn' }],
+          items: { rows: 'rows', title: 'name', fields: [{ key: 'name', label: 'Namn' }], ...extra },
+        },
+      }) as never;
+    const card = { name: 'x.card', kind: 'read', input: { type: 'object', properties: { ref: {} } }, output: {} };
+    const opens = { capability: 'x.card', title: 'Kort', params: { ref: 'ref' } };
+    expect(
+      viewProblem(record({ open: opens, subject: { entity: 'person', key: 'userName' } }), [card]),
+    ).toBeUndefined();
+    expect(viewProblem(record({ open: opens }), [])).toMatch(/not a read of the same connector/);
+    expect(viewProblem(record({ open: { ...opens, params: { id: 'ref' } } }), [card])).toMatch(/takes no input "id"/);
+    expect(viewProblem(record({ open: { ...opens, params: { ref: 'key' } } }), [card])).toMatch(/has no "key" to open/);
+    expect(viewProblem(record({ subject: { entity: 'person', key: 'account' } }), [])).toMatch(
+      /item subject "account" is not in the output schema/,
+    );
+    expect(viewProblem(record({ subject: { entity: 'person', key: 'count' } }), [])).toMatch(
+      /item subject "count" is not a string/,
+    );
+    // The people a record's items name are resolved as a table's are; the record itself names nobody.
+    const named: View = {
+      kind: 'record',
+      title: 'title',
+      fields: [{ key: 'title', label: 'Namn' }],
+      items: {
+        rows: 'rows',
+        title: 'name',
+        fields: [{ key: 'name', label: 'Namn' }],
+        subject: { entity: 'person', key: 'userName' },
+      },
+    };
+    expect(
+      subjectKeys(named, { title: 'T', userName: 'nej', rows: [{ userName: 'anna.l' }, { userName: 'anna.l' }, {}] }),
+    ).toEqual(['anna.l']);
+    expect(subjectKeys(named, { title: 'T' })).toEqual([]);
+    expect(
+      subjectKeys({ ...named, items: { ...named.items!, subject: undefined } } as View, { rows: [{ userName: 'a' }] }),
+    ).toEqual([]);
   });
   test('the choices an answer carries are read as what they must be: text, once each, and no more than there may be', () => {
     const filter = { key: 'unit', label: 'Enhet', optionsFrom: 'choices' };

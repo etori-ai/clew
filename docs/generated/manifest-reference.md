@@ -1090,6 +1090,19 @@ Example:
 true
 ```
 
+#### `contact`
+
+Whether the connector takes the actor's `email` and `phone` (D165): the person's work address and phone number as Clew's directory holds them, for a form the connector fills in for them. Without it the actor never carries them.
+
+- Type: boolean
+- optional
+
+Example:
+
+```json
+true
+```
+
 #### `documents`
 
 Implements POST /clew/documents for authorised, versioned binary document reads (D79).
@@ -2543,6 +2556,70 @@ Example:
 "Alla enheter"
 ```
 
+#### `capabilities[].view.input.filters`
+
+Two or three choices side by side, in this order, each bound to its own input property (D166): a cost centre and a type of service, say. Either this or `filter`. Each is drawn only when it has two or more choices, and a change to one keeps the others.
+
+- Type: array of object
+- optional
+- Constraints: 2 to 3 items
+
+#### `capabilities[].view.input.filters[].key`
+
+The input property the chosen value is sent as.
+
+- Type: string
+- required
+- Constraints: matches `^[A-Za-z][A-Za-z0-9]*$`; at most 40 characters
+
+#### `capabilities[].view.input.filters[].label`
+
+Swedish. Shown to the person.
+
+- Type: string
+- required
+- Constraints: 1 to 60 characters
+
+#### `capabilities[].view.input.filters[].options`
+
+Two to six choices that are the same for everyone. Either this or `optionsFrom`.
+
+- Type: array of object
+- optional
+- Constraints: 2 to 6 items
+
+#### `capabilities[].view.input.filters[].options[].value`
+
+What is sent.
+
+- Type: string
+- required
+- Constraints: 1 to 40 characters
+
+#### `capabilities[].view.input.filters[].options[].label`
+
+Swedish. What the person reads.
+
+- Type: string
+- required
+- Constraints: 1 to 60 characters
+
+#### `capabilities[].view.input.filters[].optionsFrom`
+
+The output property holding the choices, for choices only the answer knows, such as the reader's own units (D156): an array of at most 50 `{ value, label }`, each value a string of at most 200 characters. Fewer than two choices draw no control. Either this or `options`.
+
+- Type: string
+- optional
+- Constraints: matches `^[A-Za-z][A-Za-z0-9]*$`; at most 40 characters
+
+#### `capabilities[].view.input.filters[].all`
+
+Swedish. A first choice that sends nothing: the input property is left out, and the read answers everything ("Alla enheter"). It is the choice when the input names none (D156).
+
+- Type: string
+- optional
+- Constraints: 1 to 60 characters
+
 #### `capabilities[].view.items`
 
 One flat item table, with at most 500 rows.
@@ -2735,6 +2812,58 @@ The row in one value ("tors 12 nov", "Inte bokat"): drawn where there is room fo
 
 - Type: true
 - optional
+
+#### `capabilities[].view.items.open`
+
+An item opens another read of the same connector (D166), as a table's row does: `params` maps that read's input to the item's properties, and an item lacking one does not open.
+
+- Type: object
+- optional
+
+#### `capabilities[].view.items.open.capability`
+
+A read of the same connector, by full name.
+
+- Type: string
+- required
+- Constraints: at most 80 characters
+
+#### `capabilities[].view.items.open.title`
+
+Swedish. The heading of what opens.
+
+- Type: string
+- required
+- Constraints: 1 to 60 characters
+
+#### `capabilities[].view.items.open.params`
+
+The read's input property, mapped to the row property it is taken from. A row lacking a value does not open.
+
+- Type: map of string to string
+- required
+
+#### `capabilities[].view.items.subject`
+
+The entity an item names (D166), as a table's `subject` does (D97 item 6): the item's title leads to it, and the item's own read (`open`) is then a link of its own.
+
+- Type: object
+- optional
+
+#### `capabilities[].view.items.subject.entity`
+
+`person`: a person in the directory, keyed on their provisioned `userName`. `unit`: a unit, keyed on its id.
+
+- Type: "person" / "unit"
+- required
+
+#### `capabilities[].view.items.subject.key`
+
+The record property holding the entity's key, a string: a person's provisioned `userName`, a unit's id.
+
+- Type: string
+- required
+- Constraints: matches `^[A-Za-z][A-Za-z0-9]*$`; at most 40 characters
 
 #### `capabilities[].view.rows`
 

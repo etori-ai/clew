@@ -1806,7 +1806,7 @@
       "number": 156,
       "path": "docs/decisions/D156-a-views-choice-may-take-its-options-from-the-answer-and-a-record-may-have-one.md",
       "title": "D156 · A view's choice may take its options from the answer, and a record may have one",
-      "status": "provisional (Oliver Borgström, 2026-11-30; built with unit tests and one source, the service desk's cost pages; one source was written for it and no second has asked, which D100 wants before the catalogue grows; accepted when a second source uses it or the choice has been used by people on a real installation)",
+      "status": "provisional (Oliver Borgström, 2026-11-30; built with unit tests and one source, the service desk's cost pages; one source was written for it and no second has asked, which D100 wants before the catalogue grows; accepted when a second source uses it or the choice has been used by people on a real installation; item 3 extended 2026-12-04 by D166: a view may declare two or three choices, `filters`)",
       "date": "2026-11-30",
       "area": "ui, integrations"
     },
@@ -1869,7 +1869,7 @@
       "number": 163,
       "path": "docs/decisions/D163-a-text-the-person-writes-may-be-searched-for-at-its-source.md",
       "title": "D163 · A text the person writes may be searched for at its source",
-      "status": "provisional (Oliver Borgström, 2026-12-03, asked for the place of a fault report to be searched among POB's places; built with unit tests on the loader, the use case, the assistant and the `servicedesk` connector, and the dialog's accessibility tests; accepted when a person has sent a fault report with a place found this way and the desk has received it)",
+      "status": "provisional (Oliver Borgström, 2026-12-03, asked for the place of a fault report to be searched among POB's places; built with unit tests on the loader, the use case, the assistant and the `servicedesk` connector, and the dialog's accessibility tests; accepted when a person has sent a fault report with a place found this way and the desk has received it; item 6 amended 2026-12-04 by D165)",
       "date": "2026-12-03",
       "area": "integrations, ui"
     },
@@ -1879,6 +1879,24 @@
       "path": "docs/decisions/D164-free-text-in-a-record-is-read-in-the-pages-column.md",
       "title": "D164 · Free text in a record is read in the page's column",
       "status": "provisional (Oliver Borgström, 2026-12-04, asked for a case's page to be laid out better and chose the text in the column with the facts beside it; built with the `servicedesk` and `supportmanagement` case pages and checked in the browser against POB's test environment; amended the same day, on the same request, with a divider between the entries of a text and with the case's comments in its history; accepted once a person has used a case page with a screen reader)",
+      "date": "2026-12-04",
+      "area": "ui, integrations"
+    },
+    {
+      "key": "D165-a-connector-may-take-the-persons-address-and-phone-number-to-fill-a-form-in",
+      "number": 165,
+      "path": "docs/decisions/D165-a-connector-may-take-the-persons-address-and-phone-number-to-fill-a-form-in.md",
+      "title": "D165 · A connector may take the person's address and phone number to fill a form in",
+      "status": "provisional (Oliver Borgström, 2026-12-04, after comparing a fault report written in POB's own portal with one sent from Clew: the unit is set automatically, the street address is filled in where the unit matches one of POB's places or the person names a place, and is never required, the computer and whom to contact are filled in, the address and phone number come from the person in Clew, and no category is set because the desk's handlers categorise from a clear description; built with unit tests on the actor, the assertion and the `servicedesk` connector; accepted when a fault report filled in this way has reached the desk from a person signed in to a real directory)",
+      "date": "2026-12-04",
+      "area": "integrations, identity"
+    },
+    {
+      "key": "D166-a-view-may-have-several-choices-and-a-records-items-open-as-rows-do",
+      "number": 166,
+      "path": "docs/decisions/D166-a-view-may-have-several-choices-and-a-records-items-open-as-rows-do.md",
+      "title": "D166 · A view may have several choices, and a record's items open as rows do",
+      "status": "provisional (Oliver Borgström, 2026-12-04; built with unit tests and one source, the service desk's page of IT costs and the page of one service on it; accepted when a second source uses either, or a manager has used them on a real installation)",
       "date": "2026-12-04",
       "area": "ui, integrations"
     }
@@ -2934,6 +2952,18 @@
     {
       "path": "docs/decisions/D164-free-text-in-a-record-is-read-in-the-pages-column.md",
       "title": "D164 · Free text in a record is read in the page's column",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D165-a-connector-may-take-the-persons-address-and-phone-number-to-fill-a-form-in.md",
+      "title": "D165 · A connector may take the person's address and phone number to fill a form in",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D166-a-view-may-have-several-choices-and-a-records-items-open-as-rows-do.md",
+      "title": "D166 · A view may have several choices, and a record's items open as rows do",
       "category": "decision-history",
       "headings": []
     },

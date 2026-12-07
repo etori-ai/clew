@@ -5,6 +5,7 @@
   "source": "IT-servicedesken",
   "uses": [],
   "scan": true,
+  "contact": true,
   "areas": [
     {
       "id": "it-service",
@@ -950,6 +951,10 @@
                   "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
                   "maxLength": 10
                 },
+                "quantity": {
+                  "type": "integer",
+                  "minimum": 2
+                },
                 "price": {
                   "type": "number",
                   "minimum": 0
@@ -1378,6 +1383,24 @@
           "label": "Plats",
           "required": false,
           "search": "servicedesk.places"
+        },
+        {
+          "kind": "text",
+          "property": "contactName",
+          "label": "Kontaktperson",
+          "required": false
+        },
+        {
+          "kind": "text",
+          "property": "contactPhone",
+          "label": "Telefonnummer",
+          "required": false
+        },
+        {
+          "kind": "text",
+          "property": "contactEmail",
+          "label": "E-postadress",
+          "required": false
         }
       ],
       "input": {
@@ -1397,6 +1420,21 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200
+          },
+          "contactName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "contactPhone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "contactEmail": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 254
           }
         },
         "required": [
@@ -1481,6 +1519,21 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200
+          },
+          "contactName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "contactPhone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "contactEmail": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 254
           }
         },
         "required": [

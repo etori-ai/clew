@@ -127,6 +127,9 @@ export type Actor = Pick<SessionUser, 'id' | 'name' | 'unitId' | 'unitLabel' | '
   leads?: Array<{ unitId: string; unitLabel: string }>;
   /** The person's units with the role on each (D135), when they say more than `unitId` and `role` (`SessionUser`). */
   assignments?: UserAssignment[];
+  /** The person's work address and phone number from the directory (D165), for a connector that takes them. */
+  email?: string;
+  phone?: string;
 };
 /**
  * The units an actor leads (D149): what the published actor says, or, for an authenticated context that has not
@@ -157,6 +160,9 @@ export const actorOf = (persona: Actor): Actor => ({
   ...(persona.assignments?.length
     ? { assignments: persona.assignments.map(a => ({ unitId: a.unitId, unitLabel: a.unitLabel, role: a.role })) }
     : {}),
+  // D165: cut here with the rest, and left out again for a remote connector whose manifest does not take them.
+  ...(persona.email ? { email: persona.email } : {}),
+  ...(persona.phone ? { phone: persona.phone } : {}),
 });
 /**
  * The actor inside Clew's process: the published actor and the person's provisioned groups, which an audience's

@@ -8,6 +8,8 @@ import {
   type MenuIcon,
   type View,
   type ViewField,
+  type ViewOpen,
+  viewFilters,
 } from '@clew/contracts';
 import {
   ActivitySchema,
@@ -53,6 +55,27 @@ function placementProblem(name: string, fields: readonly ViewField[]): string | 
 }
 
 /**
+ * Why a row, or a record's item (D166), may not open the read it names: only a read of the same connector (as a card's
+ * actions are one system's, D35), every parameter one that read takes, and each taken from a property the row has.
+ */
+function openProblem(
+  name: string,
+  open: ViewOpen,
+  row: Record<string, Schema> | undefined,
+  siblings: ViewSubject[],
+): string | undefined {
+  const target = siblings.find(c => c.name === open.capability);
+  if (!target || target.kind !== 'read')
+    return `${name}: a row opens ${open.capability}, which is not a read of the same connector`;
+  const targetInput = props(target.input);
+  for (const [param, from] of Object.entries(open.params)) {
+    if (targetInput && !targetInput[param]) return `${name}: ${open.capability} takes no input "${param}"`;
+    if (row && !row[from]) return `${name}: a row has no "${from}" to open ${open.capability} with`;
+  }
+  return undefined;
+}
+
+/**
  * Why a capability's view may not be used, or undefined when it may. A view belongs to a read; its input controls bind
  * to properties the capability's input declares; a row opens only a read of the same connector (as a card's actions
  * are one system's, D35); and where the output schema declares its properties, every field is one of them.
@@ -82,16 +105,23 @@ export function viewProblem(subject: ViewSubject, siblings: ViewSubject[]): stri
   const controls = view.kind === 'table' || view.kind === 'list' || view.kind === 'record' ? view.input : undefined;
   if (controls) {
     const input = props(subject.input);
-    for (const control of [controls.query, controls.filter])
+    if (controls.filter && controls.filters)
+      return `${subject.name}: the view declares its choice as filter or its choices as filters, never both (D166)`;
+    const filters = viewFilters(controls);
+    for (const control of [controls.query, ...filters])
       if (control && input && !input[control.key])
         return `${subject.name}: view input "${control.key}" is not in the input schema`;
-    if (controls.query && controls.filter && controls.query.key === controls.filter.key)
-      return `${subject.name}: the view's query and filter bind the same input`;
-    const filter = controls.filter;
-    if (filter && !filter.options === !filter.optionsFrom)
-      return `${subject.name}: the view's filter declares its choices with either options or optionsFrom`;
-    if (filter?.optionsFrom && record && !record[filter.optionsFrom])
-      return `${subject.name}: the filter's choices "${filter.optionsFrom}" are not in the output schema`;
+    const bound = [controls.query, ...filters].filter(Boolean).map(c => c!.key);
+    if (new Set(bound).size !== bound.length)
+      return controls.query && filters.some(f => f.key === controls.query!.key)
+        ? `${subject.name}: the view's query and filter bind the same input`
+        : `${subject.name}: two of the view's choices bind the same input`;
+    for (const filter of filters) {
+      if (!filter.options === !filter.optionsFrom)
+        return `${subject.name}: the view's filter declares its choices with either options or optionsFrom`;
+      if (filter.optionsFrom && record && !record[filter.optionsFrom])
+        return `${subject.name}: the filter's choices "${filter.optionsFrom}" are not in the output schema`;
+    }
     if (view.kind === 'record' && controls.query)
       return `${subject.name}: a record's view declares a choice, never a text box (D156)`;
   }
@@ -100,18 +130,8 @@ export function viewProblem(subject: ViewSubject, siblings: ViewSubject[]): stri
     const rows = rowsKey(view)!;
     if (record && !record[rows]) return `${subject.name}: view rows "${rows}" is not in the output schema`;
     record = record?.[rows]?.items?.properties;
-    if (view.open) {
-      const target = siblings.find(c => c.name === view.open!.capability);
-      if (!target || target.kind !== 'read')
-        return `${subject.name}: a row opens ${view.open.capability}, which is not a read of the same connector`;
-      const targetInput = props(target.input);
-      for (const [param, from] of Object.entries(view.open.params)) {
-        if (targetInput && !targetInput[param])
-          return `${subject.name}: ${view.open.capability} takes no input "${param}"`;
-        if (record && !record[from])
-          return `${subject.name}: a row has no "${from}" to open ${view.open.capability} with`;
-      }
-    }
+    const opens = view.open ? openProblem(subject.name, view.open, record, siblings) : undefined;
+    if (opens) return opens;
     if (view.ref && record && !record[view.ref])
       return `${subject.name}: view ref "${view.ref}" is not in the output schema`;
   }
@@ -141,6 +161,14 @@ export function viewProblem(subject: ViewSubject, siblings: ViewSubject[]): stri
       for (const field of items.fields) {
         if (item && !item[field.key]) return `${subject.name}: unknown item field "${field.key}"`;
         if (field.unit && field.format !== 'number') return `${subject.name}: item units belong to number fields`;
+      }
+      // An item opens a read and names an entity as a table's row does (D166).
+      const opens = items.open ? openProblem(subject.name, items.open, item, siblings) : undefined;
+      if (opens) return opens;
+      if (items.subject && item) {
+        const property = item[items.subject.key];
+        if (!property) return `${subject.name}: item subject "${items.subject.key}" is not in the output schema`;
+        if (property.type !== 'string') return `${subject.name}: item subject "${items.subject.key}" is not a string`;
       }
     }
   }

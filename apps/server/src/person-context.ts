@@ -2,6 +2,15 @@ import { assignmentsOf, relationGrantsOf, type AuthenticatedContext } from '@cle
 import { photoPresence } from './modules/people/domain';
 import type { Access } from '@clew/db/auth';
 
+/** The one number a form is filled in with: the work number, else the mobile one, else the first the directory has. */
+export function phoneOf(
+  phones: ReadonlyArray<{ type?: string; value: string }> | null | undefined,
+): string | undefined {
+  const usable = (phones ?? []).filter(phone => phone.value?.trim());
+  const typed = (type: string) => usable.find(phone => phone.type?.toLowerCase() === type);
+  return (typed('work') ?? typed('mobile') ?? usable[0])?.value.trim();
+}
+
 /**
  * The part of an authenticated context that is the person and their authority, read from one access record: the same
  * for a request's session (`authenticate`) and for work with no session behind it (`systemContext`), so the two never
@@ -22,6 +31,9 @@ export function personFields(
     unitLabel: access.grant.unitLabel,
     role: access.grant.role,
     ...(access.person.userName ? { userName: access.person.userName } : {}),
+    // D165: what a connector that takes it may fill a form in with; signed only into such a connector's actor.
+    ...(access.person.email ? { email: access.person.email } : {}),
+    ...(phoneOf(access.person.phoneNumbers) ? { phone: phoneOf(access.person.phoneNumbers) } : {}),
     organisationId: access.person.organisationId,
     principal: { id: 'person:' + access.person.id, kind: 'person' },
     capabilities: access.grant.capabilities,

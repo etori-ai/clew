@@ -1,7 +1,7 @@
 import { Registry } from '../registry';
 import { describe, expect, test } from 'bun:test';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
-import type { Relation } from '../../packages/contracts/src/index';
+import { openRef, type Relation, type View } from '../../packages/contracts/src/index';
 import { UNKNOWN, type Actor, type RelationResolver } from '../../packages/connectors/src/index';
 import { parseManifest, remoteConnector, type FetchLike } from '../../packages/connectors/src/remote';
 import { readConfig } from '../../connectors/servicedesk/config.mjs';
@@ -214,7 +214,17 @@ function madeUpPob({
           ? values.some(v => !!of('Account')?.startsWith(v.replace(/%$/, '')))
           : values.includes(of('Customer') ?? '');
       });
-    return Response.json(rows.slice(0, limit));
+    // POB answers the fields asked for and nothing else: a field the adapter does not ask for is not there.
+    const asked = url.searchParams.get('fields')?.split(',');
+    const answered = asked
+      ? rows.map(row => ({
+          ...row,
+          Data: Object.fromEntries(
+            Object.entries(row.Data).filter(([key]) => asked.some(f => f === key || f.startsWith(key + '.'))),
+          ),
+        }))
+      : rows;
+    return Response.json(answered.slice(0, limit));
   };
   return { fetch, calls, cases };
 }
@@ -341,6 +351,7 @@ describe('the service desk over POB', () => {
       'servicedesk.costsByPerson',
       'servicedesk.attention',
       'servicedesk.holder',
+      'servicedesk.service',
     ]);
     // A manager of several units is answered for each of them (D135).
     expect(manifest.assignments).toBe(true);
@@ -356,6 +367,7 @@ describe('the service desk over POB', () => {
       'IT-kostnader per person',
       'IT-tjänster där personen har slutat eller bytt enhet',
       'IT-tjänster på enheten',
+      'IT-tjänst',
     ]);
     // The five pages open without input, so an administrator can put them under Verktyg; one person's services on a
     // unit are opened from a row and are no tool.
@@ -365,6 +377,7 @@ describe('the service desk over POB', () => {
       'IT-kostnader per enhet',
       'IT-kostnader per person',
       'Slutat eller bytt enhet',
+      undefined,
       undefined,
     ]);
   });
@@ -674,12 +687,14 @@ describe('the service desk’s pages over POB', () => {
     ]);
     const rows = page.rows;
     expect(rows.map(({ ref: _ref, ...row }) => row)).toEqual([
+      // Each service names its unit, so the row opens it (D166).
       {
         model: 'Bärbar dator',
         kind: 'Datorarbetsplatser, medarbetare',
         count: 2,
         cost: 8760,
         account: COST_CENTRE,
+        unit: 'unit-skola',
       },
       {
         model: 'Mobilabonnemang Fast 5 GB',
@@ -687,6 +702,7 @@ describe('the service desk’s pages over POB', () => {
         count: 1,
         cost: 948.5,
         account: COST_CENTRE,
+        unit: 'unit-skola',
       },
       // Nobody is registered on the shared screen; the one that ended last month is not counted.
       {
@@ -696,8 +712,14 @@ describe('the service desk’s pages over POB', () => {
         unassigned: 1,
         cost: 600,
         account: COST_CENTRE,
+        unit: 'unit-skola',
       },
       { model: 'Summa', count: 4, unassigned: 1, cost: 10308.5 },
+    ]);
+    // The types the page can be narrowed to, each with how many services it is (D166).
+    expect((page as Page & { kinds?: unknown }).kinds).toEqual([
+      { value: 'Datorarbetsplatser, medarbetare', label: 'Datorarbetsplatser, medarbetare (3)' },
+      { value: 'Mobil som tjänst, fasta kostnader', label: 'Mobil som tjänst, fasta kostnader (1)' },
     ]);
     // The overview is the same cost centre as one row, read once for both pages.
     expect((await stack({ pob: school() }).overview(hillevi)).rows.map(({ ref: _ref, ...row }) => row)).toEqual([
@@ -1356,6 +1378,160 @@ describe('services of someone who has left or moved, ordered ended or moved by t
   });
 });
 
+describe('"IT-kostnader" narrowed to a type of service, and a service opened from its row (D166)', () => {
+  /** The school as on the page above: two laptops (Anna's and Hillevi's), Anna's phone, a screen with nobody on it. */
+  const school = () =>
+    madeUpPob({
+      agreements: [
+        ...AGREEMENTS.filter(a => ['700101', '700102', '700201'].includes(String(a.Data.Id))),
+        agreement('700401', '', 'Standardskärm', '600,00'),
+      ],
+    });
+  type ServicePage = Page & { kind?: string; unitName?: string; account?: string; kinds?: unknown };
+  const service = (world: ReturnType<typeof stack>, input: Record<string, unknown>) =>
+    world.registry.run<ServicePage>(hillevi, 'servicedesk.service', input, as('hillevi'));
+  /** What a row of "IT-kostnader" opens, as the page reads it from the declaration: the read and its input. */
+  const opened = (world: ReturnType<typeof stack>, row: Record<string, unknown>) => {
+    const view = parseManifest(world.service.manifest, ID).capabilities.find(c => c.name === 'servicedesk.costs')!
+      .view as Extract<View, { kind: 'record' }>;
+    return openRef(view.items!.open!, row, 'IT-servicedesken');
+  };
+
+  test('one type chosen: its services alone, in the figures, the bars and the rows, and the types stay to choose', async () => {
+    const world = stack({ pob: school() });
+    const page = await world.registry.run<Page & { kinds: unknown[] }>(
+      hillevi,
+      'servicedesk.costs',
+      { kind: 'Mobil som tjänst, fasta kostnader' },
+      as('hillevi'),
+    );
+    expect(figures(page)).toMatchObject({ cost: 948.5, count: 1 });
+    expect(page.rows.map(r => r.model)).toEqual(['Mobilabonnemang Fast 5 GB']);
+    expect(page.series?.categories).toEqual(['Mobil som tjänst, fasta kostnader (1)']);
+    expect(page.kinds).toHaveLength(2);
+    // A type the units have none of is still a choice, with none, so the page says what it is narrowed to.
+    const none = await world.registry.run<Page & { kinds: { value: string; label: string }[] }>(
+      hillevi,
+      'servicedesk.costs',
+      { kind: 'Skrivare' },
+      as('hillevi'),
+    );
+    expect([none.rows, figures(none).count]).toEqual([[], 0]);
+    expect(none.kinds.find(k => k.value === 'Skrivare')).toEqual({ value: 'Skrivare', label: 'Skrivare (0)' });
+  });
+
+  test('a row opens the service: how many, whom each is registered to, and those registered to nobody', async () => {
+    const world = stack({ pob: school() });
+    const rows = (await world.costs(hillevi)).rows;
+    const laptops = opened(
+      world,
+      rows.find(r => r.model === 'Bärbar dator')!,
+    )!;
+    expect(laptops).toEqual({
+      capability: 'servicedesk.service',
+      title: 'IT-tjänst',
+      input: { unit: 'unit-skola', account: COST_CENTRE, service: 'Bärbar dator' },
+      source: 'IT-servicedesken',
+    });
+    // The sum names no unit and opens nothing.
+    expect(
+      opened(
+        world,
+        rows.find(r => r.model === 'Summa')!,
+      ),
+    ).toBeUndefined();
+
+    const page = await service(world, laptops.input);
+    expect([page.title, page.kind, page.unitName, page.account]).toEqual([
+      'Bärbar dator',
+      'Datorarbetsplatser, medarbetare',
+      'Enheten',
+      COST_CENTRE,
+    ]);
+    expect(figures(page)).toEqual({ month: 730, cost: 8760, count: 2, nobody: 0 });
+    // A row each, by the name the desk has; the name leads to the person in Clew, and the row opens their services on
+    // the unit by the same word "per person" carries.
+    expect(page.rows.map(({ ref: _ref, holder, ...row }) => ({ ...row, holder: typeof holder })) as unknown).toEqual([
+      {
+        name: 'Anna Lindqvist',
+        person: 'anna',
+        unit: 'unit-skola',
+        // The computer's name, its model and its serial number, as POB has them on the item and a person's list of
+        // services shows them, never POB's own id for the item.
+        designation: 'PC412345',
+        article: 'Bärbar 14 tum',
+        serial: 'SN412345',
+        since: '2025-03-01',
+        cost: 4380,
+        holder: 'string',
+      },
+      {
+        name: 'Hillevi Berg',
+        person: 'hillevi',
+        unit: 'unit-skola',
+        since: '2025-03-01',
+        cost: 4380,
+        holder: 'string',
+      },
+    ]);
+    const anna = page.rows[0]!;
+    const theirs = await world.holder(hillevi, { unit: anna.unit, holder: anna.holder });
+    expect(theirs.person).toBe('Anna Lindqvist');
+  });
+
+  test('a service registered to nobody says so, and its figure leads to those alone', async () => {
+    const world = stack({ pob: school() });
+    const input = { unit: 'unit-skola', account: COST_CENTRE, service: 'Standardskärm' };
+    const page = await service(world, input);
+    expect(figures(page)).toMatchObject({ count: 1, nobody: 1 });
+    const nobody = page.metrics.find(m => m.id === 'nobody') as unknown as { opens?: { input: unknown } };
+    expect(nobody.opens?.input).toEqual({ ...input, who: 'nobody' });
+    // Registered to nobody: no person to lead to and no services of theirs to open.
+    expect(page.rows.map(({ ref: _ref, ...row }) => row)).toEqual([
+      { name: 'Utan registrerad person', since: '2025-03-01', cost: 600 },
+    ]);
+    expect((await service(world, { ...input, who: 'person' })).rows).toEqual([]);
+    expect((await service(world, { ...input, who: 'nobody' })).rows).toHaveLength(1);
+  });
+
+  test('an agreement for several is counted and priced for all of them, and its row says how many', async () => {
+    // POB writes the price of one and how many the agreement is for: sixteen screens at 600 a year are 9 600 a year.
+    const world = stack({
+      pob: madeUpPob({
+        agreements: [
+          ...AGREEMENTS.filter(a => ['700101', '700102', '700201'].includes(String(a.Data.Id))),
+          agreement('700401', '', 'Standardskärm', '600,00', { Quantity: '16,00' }),
+        ],
+      }),
+    });
+    const costs = await world.costs(hillevi);
+    expect(costs.rows.find(r => r.model === 'Standardskärm')).toMatchObject({ count: 16, unassigned: 16 });
+    expect(figures(costs)).toMatchObject({ count: 19, cost: 8760 + 948.5 + 9600 });
+    const page = await service(world, { unit: 'unit-skola', account: COST_CENTRE, service: 'Standardskärm' });
+    expect(figures(page)).toMatchObject({ cost: 9600, count: 16, nobody: 16 });
+    expect(page.rows.map(({ ref: _ref, ...row }) => row)).toEqual([
+      { name: 'Utan registrerad person', since: '2025-03-01', quantity: 16, cost: 9600 },
+    ]);
+
+    // How many that is not a whole number from one up cannot be read, and the page is an outage, never a guess.
+    for (const Quantity of ['1,5', '0,00', 'många']) {
+      const broken = stack({
+        pob: madeUpPob({ agreements: [agreement('700401', '', 'Standardskärm', '600,00', { Quantity })] }),
+      });
+      await expect(broken.costs(hillevi)).rejects.toThrow();
+    }
+  });
+
+  test('a service, a cost centre or a unit the manager does not have is not found', async () => {
+    const world = stack({ pob: school() });
+    const input = { unit: 'unit-skola', account: COST_CENTRE, service: 'Bärbar dator' };
+    await expect(service(world, { ...input, service: 'Stor skärm' })).rejects.toThrow();
+    await expect(service(world, { ...input, account: '90019999' })).rejects.toThrow();
+    await expect(service(world, { ...input, unit: 'unit-omsorg' })).rejects.toThrow();
+    await expect(world.registry.run(anna, 'servicedesk.service', input, as('anna'))).rejects.toThrow();
+  });
+});
+
 describe('a page of costs narrowed to one cost centre, chosen on the page (D156)', () => {
   const OTHER = '90010200';
   /** The school with two cost centres: the phone is on the second. */
@@ -1380,10 +1556,14 @@ describe('a page of costs narrowed to one cost centre, chosen on the page (D156)
   test('the answer carries the cost centres to choose between, and the manifest binds the choice to the input', async () => {
     const world = stack({ pob: twoCentres(), unitAccounts: both });
     const declared = parseManifest(world.service.manifest, ID).capabilities;
-    for (const name of ['servicedesk.costs', 'servicedesk.costsByPerson'])
-      expect((declared.find(c => c.name === name)!.view as { input?: unknown }).input).toEqual({
-        filter: { key: 'account', label: 'Kostnadsställe', all: 'Alla kostnadsställen', optionsFrom: 'choices' },
-      });
+    const account = { key: 'account', label: 'Kostnadsställe', all: 'Alla kostnadsställen', optionsFrom: 'choices' };
+    expect((declared.find(c => c.name === 'servicedesk.costsByPerson')!.view as { input?: unknown }).input).toEqual({
+      filter: account,
+    });
+    // "IT-kostnader" is narrowed to a type of service too, beside the cost centre (D166).
+    expect((declared.find(c => c.name === 'servicedesk.costs')!.view as { input?: unknown }).input).toEqual({
+      filters: [account, { key: 'kind', label: 'Typ av tjänst', all: 'Alla typer av tjänster', optionsFrom: 'kinds' }],
+    });
     const page = await narrowed(world, {});
     expect(page.choices).toEqual([
       { value: COST_CENTRE, label: COST_CENTRE },

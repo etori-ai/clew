@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { useLocation, useParams, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { SessionUser, ViewRef } from '@clew/contracts';
-import type { PanelViewSpec } from '@clew/contracts';
+import { viewFilters, type PanelViewSpec } from '@clew/contracts';
 import {
   Button,
   LIST_INSET,
@@ -255,8 +255,10 @@ export function ToolPage({ user, admin = false }: { user: SessionUser; admin?: b
       });
     // A record's key figures stand under the title across the page, where four fit on one line (D130 item 9).
     const figures = split && spec.kind === 'record' && !!spec.metrics && !main.isLoading && !!thing.output;
-    // A record's own choice (D156): which of the reader's units it is about. Only the choice, never a text box.
-    const choice = spec.kind === 'record' && spec.input?.filter ? { filter: spec.input.filter } : undefined;
+    // A record's own choices (D156, D166): which of the reader's units it is about, and what else it can be narrowed
+    // to. Only choices, never a text box.
+    const choice =
+      spec.kind === 'record' && viewFilters(spec.input).length ? { filters: viewFilters(spec.input) } : undefined;
     const part = (which: 'facts' | 'body' | 'figures') => (
       <DeclaredView
         view={spec}

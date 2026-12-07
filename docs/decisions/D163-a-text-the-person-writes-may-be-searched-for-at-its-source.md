@@ -1,6 +1,6 @@
 # D163 · A text the person writes may be searched for at its source
 
-**Status:** provisional (Oliver Borgström, 2026-12-03, asked for the place of a fault report to be searched among POB's places; built with unit tests on the loader, the use case, the assistant and the `servicedesk` connector, and the dialog's accessibility tests; accepted when a person has sent a fault report with a place found this way and the desk has received it) · **Date:** 2026-12-03 · **Area:** integrations, ui
+**Status:** provisional (Oliver Borgström, 2026-12-03, asked for the place of a fault report to be searched among POB's places; built with unit tests on the loader, the use case, the assistant and the `servicedesk` connector, and the dialog's accessibility tests; accepted when a person has sent a fault report with a place found this way and the desk has received it; item 6 amended 2026-12-04 by D165) · **Date:** 2026-12-03 · **Area:** integrations, ui
 
 **Decision.** Six things, in the connector protocol, the action's dialog, the assistant and the `servicedesk` connector.
 
@@ -33,6 +33,9 @@
    organisation have a place, 8 of its 52 computers). So the place is empty until the person says it, in the
    conversation or in the form. It was required, and the assistant asked for it, for a part of 2026-12-03; the product's
    user then decided that it is optional and not asked for.
+   **Amended 2026-12-04 by [D165](D165-a-connector-may-take-the-persons-address-and-phone-number-to-fill-a-form-in.md)**:
+   where a unit the person is employed on has the name of one of the desk's places, that place is filled in (several
+   are a choice). A unit is still never sent as the place in its own right, and the assistant still never asks.
 
 **Why.** D162 suggested the unit the person works on, which is a guess. POB has about 966 places in use in its test
 environment (seen 2026-12-03), too many for the 25 suggestions an item carries, and the people who write need not know

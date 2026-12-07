@@ -35,8 +35,8 @@ layers file; nothing of Clew imports the connector, and an order placed does not
 | `servicedesk.lookup` | read | The read-back of an order or a comment by operation id, for the person who made it. |
 | `servicedesk.errands` | read, the `errands` profile | What the asking person **handles**: the cases assigned to them, and those waiting in a group of theirs with no handler. Closed ones are not listed. What waits on the person first, then the oldest. The label is the same as a request's; a row has the shared `state`, the desk's own status, who it waits on ("Dig", "Din grupp", "Anmälaren", "Parkerat till 12 nov."), the group and when it last changed. The profile's `reported` view answers no rows: what a person reported is a request. |
 | `servicedesk.errand` | read, detail | One errand with its title, the reporter's own description and a link out where the desk has one, for its handler only; anyone else's is not found. `model: false`. |
-| `servicedesk.reportFault` | propose, `model: true` | "Felanmäl IT". A fault of any kind in IT; the tool tells the assistant that a fault in the premises is not one and that nothing is prepared for it. Writes nothing: answers a work item with one button, "Skicka felanmälan". The assistant calls it with what the person has said, and Clew shows that as a draft of the button's answers, which the person can change. The button carries what the desk suggests (D162): the person's own computer as `computer`, filled in when there is one, or several (at most 25) for the person to choose between; only when the assistant says that the fault is in the person's own computer (`about: 'own-computer'`, the assistant's alone, which the form does not ask). The place is neither suggested nor asked for by the assistant; one the person names is looked up (D163). |
-| `servicedesk.createCase` | execute, never a tool | "Skicka felanmälan": files the fault report. Asks what is wrong, which is all it requires, and takes a computer's name and a place from whoever wants to give them. What kind of fault it is and whose it is are not asked. The reporter is the person who sends it and never an input. `manual`: Clew does not send it again by itself, and the desk keeps the operation id, so one decision is one case. The receipt names the new request. |
+| `servicedesk.reportFault` | propose, `model: true` | "Felanmäl IT". A fault of any kind in IT; the tool tells the assistant that a fault in the premises is not one and that nothing is prepared for it. Writes nothing: answers a work item with one button, "Skicka felanmälan". The assistant calls it with what the person has said, and Clew shows that as a draft of the button's answers, which the person can change. The button carries what the desk suggests (D162): the person's own computer as `computer`, filled in when there is one, or several (at most 25) for the person to choose between; only when the assistant says that the fault is in the person's own computer (`about: 'own-computer'`, the assistant's alone, which the form does not ask). The place is filled in only where a unit the person is employed on has the name of one of the desk's places, and the assistant never asks for it; one the person names is looked up (D163). Whom to contact is filled in with the person, and the address and phone number Clew's directory has for them (D165). |
+| `servicedesk.createCase` | execute, never a tool | "Skicka felanmälan": files the fault report. Asks what is wrong, which is all it requires, and takes a computer's name, a place and whom to contact (name, phone number, address) from whoever wants to give them. The text names the unit the person is employed on, and the place's address when the place is one of the desk's (D165). What kind of fault it is and whose it is are not asked. The reporter is the person who sends it and never an input. `manual`: Clew does not send it again by itself, and the desk keeps the operation id, so one decision is one case. The receipt names the new request. |
 | `servicedesk.createEffect` | read | "Det här händer" for exactly that input: what is filed, in which category and with which group. Written nowhere. |
 | `servicedesk.person` | read, about a person | One row per key: how many devices are registered to the person, and how many orders for them are not delivered. Read about oneself, every such order counts; read by anyone else (a manager), only the orders someone else placed on the person's behalf, never what the person ordered for themself. A section on the opened person; its row opens the equipment. |
 | `servicedesk.equipment` | read, list | The devices registered to one person: type, model, inventory number, since when. |
@@ -99,7 +99,8 @@ order from the catalogue.
 | `servicedesk.person` | The section "IT-tjänster" on a person's page: how many services, and their price for a year. For the person themself and for their manager |
 | `servicedesk.equipment` | The list behind it: service, type, what the item is (its kind, article, designation and serial number), the item's number, whether POB says it is the person's own or shared, price, what the price is for, since when |
 | `servicedesk.mine` | `model: true`: the assistant may read it, to say what the person has. The page "Mina IT-tjänster" (`/tools/servicedesk.mine`), a record: the caller's own services with the key figures first (the price for a year, how many, how many types), then the same rows as the list. An administrator may put it under Verktyg |
-| `servicedesk.costs` | The page "IT-kostnader" (`/tools/servicedesk.costs`), for a manager, a record: the key figures (the price for a year, how many services, how many with nobody registered, how many people), the price by type of service as bars, and one row a service, the dearest first and a sum last. Every unit Clew signed the caller as manager of, or one of them (`unit`). No person is named |
+| `servicedesk.costs` | The page "IT-kostnader" (`/tools/servicedesk.costs`), for a manager, a record: the key figures (the price for a year, how many services, how many with nobody registered, how many people), the price by type of service as bars, and one row a service, the dearest first and a sum last. Every unit Clew signed the caller as manager of, or one of them (`unit`). Narrowed by two choices under the title, the cost centre (`account`, D156) and the type of service (`kind`, D166). A row opens the service (`servicedesk.service`). No person is named |
+| `servicedesk.service` | The page "IT-tjänst", opened from a row of "IT-kostnader" (D166): one service on one cost centre of the caller's unit. Key figures: the price, how many for how many people, how many with nobody registered (a link to those alone) and how many registered to someone who has left or moved. A row each: whom it is registered to (the name leads to the person in Clew where POB's record carries their account), whether they have left or belong elsewhere, what the item is called (its designation, a computer's name), its model and, for a thing, its serial number (read from POB's item as a person's list reads them), since when, the price; a registered row opens "IT-tjänster på enheten" for that person. Shows all, those registered to a person, or those registered to nobody (`who`) |
 | `servicedesk.costsByUnit` | The page "IT-kostnader per enhet": one row for each of those units, with its cost centres, how many services, how many with nobody registered and the price for a year, and a sum when every unit has its figures. A unit's name leads to the unit, and its row opens "IT-kostnader" for it. A unit whose cost centre is still being read, one without a cost centre and one whose list may have been cut say so and carry no figures |
 | `servicedesk.costsByPerson` | The page "IT-kostnader per person": the same cost centres by who each service is registered to, everyone POB has a service there for, the manager's people today or not. The name is POB's own; where POB's record carries an account, the name leads to that person in Clew for a reader who may open them. A record POB marks as no longer in use says so. Services with nobody registered are one row, and the sum is last |
 
@@ -221,8 +222,12 @@ Seen against a running POB 2.3 in a test environment (2026-11-27), by `GET` only
 - A list is a bare array of `{ Type, Data, … }`; every value is a string; a reference is `{ Data: { Id, … } }`; an
   amount has a decimal comma; a time has no zone. `filter=Field=value`, `%` for "anything", follows a join
   (`Customer.Id=…`); `fields` names what is answered.
-- An agreement carries `Price`, `ServiceMaster` (the service), `ServiceType`, `ConfigurationItem`, `Customer`,
-  `StartDate` and `ExpirationDate`. The enumeration of periods (`/enum/SLM.Periods/`, a constant of the product) is the
+- An agreement carries `Price`, `Quantity`, `ServiceMaster` (the service), `ServiceType`, `ConfigurationItem`,
+  `Customer`, `StartDate` and `ExpirationDate`. `Price` is for one, and `Quantity` says how many the agreement is for
+  (seen 2026-12-04: the same price for one service whatever the quantity, and 28 of 4 998 agreements in force for more
+  than one, every quantity a whole number). An agreement for several is counted as that many services and priced for
+  all of them, and its row says how many ("Antal"); a quantity that is not a whole number from one up is an outage, and
+  none written is one. The enumeration of periods (`/enum/SLM.Periods/`, a constant of the product) is the
   table in `pob.mjs`.
 - A cost centre's id is one accounting string of fixed width, and a unit's responsibility number of eight digits is
   its first group. One cost centre of 354 agreements, 180 of them not ended, answered in under five seconds.
@@ -406,7 +411,13 @@ is told so before anything is prepared.
 
 - **What is written.** `PUT /case` with `{ Type: 'Case', Data, Memo }`: the type, the category and the group from the
   settings, the reporter in `Contact.Customer`, the first sentence of what is wrong as the title, the installation's
-  further fields (`POB_FAULT_FIELDS`), and the person's whole text (what is wrong, and the computer's name and the place when they are given) as the memo `POB_PROBLEM_MEMO`, with the extension `.txt`: the memo the request's page reads it from again.
+  further fields (`POB_FAULT_FIELDS`), and the report's text as the memo `POB_PROBLEM_MEMO`, with the extension
+  `.txt`: the memo the request's page reads it from again. The text is laid out as POB's own portal form lays a fault
+  report out (D165), each line only when it says something: what is wrong; `Datornamn`; then where, with
+  `Avdelning/Arbetsplats` (the unit the person is employed on, always), `Plats`, and `Gatuadress`, `Postnummer` and
+  `Postort` when the place is one of POB's (its `Addr1`, and its `Addr2` split into postcode and town); then whom to
+  contact, `Kontaktperson`, `Telefonnummer` and `E-postadress`. Nothing of it is written into a field of its own: the
+  portal's `Virtual.Shop_*` fields are not.
 - **What is read back.** POB answers a create with a list of the one record it made; only its id is taken, and the
   case is read as any case is and compared with the reporter before it is a receipt.
 - **Once.** With `POB_FAULT_REFERENCE_FIELD` the operation id is looked for before anything is created and written
@@ -437,9 +448,15 @@ in with and tells the assistant about:
   or "datorarbetsplats" ("Bärbar datorarbetsplats"), and a screen or an accessory is none ("Datorskärm",
   "Datorarbetsplats Tillbehör"). Seen 2026-12-03: one account held five computers and twenty screens, and the first
   rule, any kind with "dator" in it, counted all 25 and so suggested nothing. A person with none, or whose services POB did not answer in full gets no suggestion and writes the name.
-- **The place** is not suggested (D163 item 6): the unit the person is employed on is no place POB knows, and POB links
-  too few units, people and computers to a place to derive one. It is not required and the assistant does not ask for it. One
-  the person names is looked up among POB's places; not exactly one of them, and the assistant asks which is meant.
+- **The place** is filled in where a unit the person is employed on has the name of one of POB's places, and is a
+  choice where several places have it (D163 item 6 as amended, D165). That is seldom: on 2026-12-03, 77 of 10 713
+  organisations shared a name with a place, and no unit of the trial persons'. POB is given six seconds to say; past
+  that nothing is filled in. Otherwise the place is the person's to say, in the conversation or in the form. It is not
+  required and the assistant does not ask for it. One the person names is looked up among POB's places; not exactly
+  one of them, and the assistant asks which is meant.
+- **Whom to contact** is the person: their name, and the address and phone number Clew's directory has for them, which
+  Clew signs into the actor because the manifest says `contact: true` (D165). Each is an answer the person can change or
+  remove, for a case where someone else is to be contacted. The fixture desk does the same.
 - **Whose fault it is** was asked in the form until 2026-12-03 and is not any more: it changed neither the reporter nor
   anything else POB reads. The assistant says it (`about`), and only `'own-computer'` brings the person's own computer, so a
   report for a colleague, and one where nobody has said, gets no suggestion. Clew brings the open work item up to date

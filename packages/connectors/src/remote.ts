@@ -469,9 +469,15 @@ export function remoteConnector(manifest: ConnectorManifest, given: RemoteTransp
   // is worked out while their assignments are at hand. D135: the assignments themselves reach only a connector that
   // says it takes them, so one built to refuse a property it does not know is never sent one. Left out of the body
   // and the assertion alike.
+  // D165: the person's address and phone number likewise reach only a connector that says it takes them (`contact`).
   const published = (actor: Actor): Actor => {
-    const { assignments, ...told } = actorOf(actor);
-    return manifest.assignments && assignments ? { ...told, assignments } : told;
+    const { assignments, email, phone, ...told } = actorOf(actor);
+    return {
+      ...told,
+      ...(manifest.assignments && assignments ? { assignments } : {}),
+      ...(manifest.contact && email ? { email } : {}),
+      ...(manifest.contact && phone ? { phone } : {}),
+    };
   };
   const transport: RemoteTransport = {
     ...given,
