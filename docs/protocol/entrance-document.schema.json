@@ -427,6 +427,41 @@
                         },
                         "additionalProperties": false,
                         "description": "A guidance page of the entrance's own (D165 item 8). Resolves for every reader of the entrance while the page is in the published document."
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "kind",
+                          "key",
+                          "id"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "tool"
+                          },
+                          "key": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 40,
+                            "pattern": "^[a-z0-9][a-z0-9-]*$",
+                            "description": "Chosen by the page that writes the document, unique in it across views, sections and items: what a view is opened by (`?view=`), a figure read by, and what the page keeps focus by when something moves. Never shown."
+                          },
+                          "id": {
+                            "type": "string",
+                            "minLength": 3,
+                            "maxLength": 181,
+                            "pattern": "^[a-z][a-z0-9-]*:[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                            "description": "`<connector>:<ref>`: the connector that has the tool and the tool's `ref` in its source."
+                          },
+                          "line": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "description": "Swedish. The editor's line under the name. Filled first with what the source declares about the thing; the editor's from then on."
+                          }
+                        },
+                        "additionalProperties": false,
+                        "description": "A tool of a connected system (D175, D166), `<connector>:<ref>`. Its card appears when the source answers its declaration for the reader, as one they may run; it opens on the tool's page."
                       }
                     ]
                   },

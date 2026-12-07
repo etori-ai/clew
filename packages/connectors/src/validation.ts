@@ -40,6 +40,8 @@ interface Descriptor {
   header?: string | { capability: string };
   /** The assistants profile: the manifest names the listing read in an object; a Connector carries it beside `ask`. */
   assistants?: { list: string };
+  /** The tools profile (D166): the manifest names three of its reads in an object; a Connector carries them beside the run's routes. */
+  tools?: { list: string; describe: string; result: string };
   /** The protocol a remote connector's manifest is written to (D60); absent for Clew's own, which follow the current one. */
   protocol?: number;
 }
@@ -122,7 +124,14 @@ function aboutProblem(
   const about = c.about!;
   if (c.follows)
     return `Capability ${c.name}: follows and about exclude each other; a follower answers for a fact (D97).`;
-  if (c.kinds || PROFILES.some(p => c.name === `${connector.id}.${p}`) || c.name === header || c.name === assistants)
+  const tools = connector.tools ? [connector.tools.list, connector.tools.describe, connector.tools.result] : [];
+  if (
+    c.kinds ||
+    PROFILES.some(p => c.name === `${connector.id}.${p}`) ||
+    c.name === header ||
+    c.name === assistants ||
+    tools.includes(c.name)
+  )
     return `Capability ${c.name}: a profile read or the header has a shape of its own and cannot declare about (D97).`;
   if (about.record !== undefined || about.params !== undefined) return recordAboutProblem(c, connector);
   if (about.page !== undefined && connector.kind !== 'core')
@@ -520,6 +529,50 @@ export function connectorProblems(
       if (menuProblem({ ...c, menu: { label: 'x', icon: 'link' }, view: c.view ?? { kind: 'text', body: 'x' } }))
         problems.push(`Assistants capability ${c.name} must take no input.`);
     }
+  }
+  problems.push(...toolsProblems(connector));
+  return problems;
+}
+
+/** The one input each of the tools profile's reads takes besides nothing (D166 item 2). */
+const TOOLS_INPUT = { describe: 'tool', result: 'run' } as const;
+/**
+ * Why a manifest's `tools` (D166) may not be used: it names three different reads of this manifest, none of them ever
+ * a tool of the model (Clew's model starts no run and reads no result, D166 item 6); `list` takes no input, and
+ * `describe` and `result` take `{ tool }` and `{ run }`, a plain string each and nothing else required, and declare no
+ * view, since their answers have shapes of their own that Clew checks against the profile.
+ */
+function toolsProblems(connector: Descriptor): string[] {
+  const tools = connector.tools;
+  if (!tools) return [];
+  const problems: string[] = [];
+  const named = new Map<string, string>();
+  for (const which of ['list', 'describe', 'result'] as const) {
+    const name = tools[which];
+    const c = connector.capabilities.find(x => x.name === name);
+    if (!c || c.kind !== 'read') {
+      problems.push(`Tools ${which} names ${name}, which is not a read of this manifest (D166).`);
+      continue;
+    }
+    if (named.has(name)) {
+      problems.push(`Tools ${which} names ${name}, which tools.${named.get(name)} names too; name three reads (D166).`);
+      continue;
+    }
+    named.set(name, which);
+    if (c.model)
+      problems.push(`Tools ${which} capability ${name} is never a tool of the model; declare model: false (D166).`);
+    if (which === 'list') {
+      if (menuProblem({ ...c, menu: { label: 'x', icon: 'link' }, view: c.view ?? { kind: 'text', body: 'x' } }))
+        problems.push(`Tools list capability ${name} must take no input (D166).`);
+      continue;
+    }
+    const property = TOOLS_INPUT[which];
+    const required = asSchema(c.input)?.required;
+    if (!plainStringProperty(c.input, property) || (Array.isArray(required) && required.some(r => r !== property)))
+      problems.push(
+        `Tools ${which} capability ${name} takes { ${property} }: a plain string property ${property} of an object input that requires nothing else (D166).`,
+      );
+    if (c.view) problems.push(`Tools ${which} capability ${name} has a shape of its own and declares no view (D166).`);
   }
   return problems;
 }

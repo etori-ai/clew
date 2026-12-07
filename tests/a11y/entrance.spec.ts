@@ -17,8 +17,10 @@ import {
   type MockApi,
 } from './support';
 import { hrAssistant } from './data';
+import { MAILING_ON_ENTRANCE, ToolMock } from './source-tools';
 import {
   EntranceMock,
+  FAVOURITES_FULL,
   GUIDE_ASSISTANT,
   HR_ASSISTANT,
   MANAGERS_PATH,
@@ -26,6 +28,7 @@ import {
   ORDER,
   REPORT,
   SIX_VIEWS,
+  UNKNOWN,
   sixViewsEntrance,
 } from './entrances';
 
@@ -43,6 +46,11 @@ const views = (page: Page) => page.getByRole('radiogroup', { name: 'Visa som' })
 const dialogOf = (page: Page, name: string) => page.getByRole('dialog', { name });
 /** A card's own target, by its name: the link or the button Astryx's clickable card holds. */
 const card = (page: Page, role: 'link' | 'button', name: string) => main(page).getByRole(role, { name, exact: true });
+/** Every card's own target, and none of the stars beside them (a star is a toggle, `aria-pressed`). */
+const TARGETS = 'a[aria-label], button[aria-label]:not([aria-pressed])';
+/** A thing's star (board 10), by the thing's name, whichever way it stands. */
+const star = (page: Page, name: string) =>
+  main(page).getByRole('button', { name: new RegExp(`^(Lägg till ${name} i|Ta bort ${name} från) Mina verktyg$`) });
 const sectionHeadings = (page: Page) => main(page).getByRole('heading', { level: 2 });
 /** The managers' entrance, given to the reader. */
 const given = (api: MockApi) => (api.entrances = new EntranceMock());
@@ -57,6 +65,14 @@ async function changeNotice(page: Page, api: MockApi) {
     JSON.stringify({ revision: String(api.revision), policy: '1:1' }),
   );
 }
+/** The cells of the first grid in `scope`, in their order: where each thing of a section stands. */
+const cellsOf = (scope: Locator) =>
+  scope.evaluate(el => {
+    // The section's grid: of the grids in it, the one that holds the most (a card may hold a grid of its own).
+    const grids = [...el.querySelectorAll('*')].filter(e => getComputedStyle(e).display === 'grid');
+    const grid = grids.sort((a, b) => b.children.length - a.children.length)[0]!;
+    return [...grid.children].map(c => c.getBoundingClientRect()).map(r => ({ x: r.x, y: r.y, width: r.width }));
+  });
 /** Opens a card's dialog as a keyboard does: its button takes the focus, and Enter presses it. */
 async function pressCard(button: Locator) {
   await button.focus();
@@ -133,7 +149,7 @@ test.describe('an audience entrance', () => {
     await expectNoAxeViolations(page);
   });
 
-  test('keyboard: one stop for the views, then Fråga AI, then the figures and the cards in their order; an arrow chooses the other view, which is said, kept in the address and on a reload', async ({
+  test('keyboard: one stop for the views, then Fråga AI, then the figures and the cards in their order, each followed by its star; an arrow chooses the other view, which is said, kept in the address and on a reload', async ({
     page,
     api,
   }) => {
@@ -142,19 +158,29 @@ test.describe('an audience entrance', () => {
     const chosen = views(page).getByRole('radio', { name: 'Chef', exact: true });
     await tabTo(page, chosen);
     const stops: string[] = [];
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 16; i++) {
       await page.keyboard.press('Tab');
       stops.push((await focused(page)).text);
     }
+    // A card's own target first, then its star (board 10); a figure without a page to open has its star alone. A
+    // figure's star is named by what its tile is named once its value is read.
     expect(stops).toEqual([
       'Fråga AI',
       'Sjukfrånvaro 6,2 %, Bevaka',
+      'Lägg till Sjukfrånvaro i Mina verktyg',
+      'Lägg till Utfall mot budget i Mina verktyg',
       'Öppna tillbud 2',
+      'Lägg till Öppna tillbud i Mina verktyg',
       'Telefonbok',
+      'Lägg till Telefonbok i Mina verktyg',
       ORDER.title,
+      `Lägg till ${ORDER.title} i Mina verktyg`,
       'HR-assistenten',
+      'Lägg till HR-assistenten i Mina verktyg',
       REPORT.title,
+      `Lägg till ${REPORT.title} i Mina verktyg`,
       'Ny som chef (öppnas i ny flik)',
+      'Lägg till Ny som chef i Mina verktyg',
     ]);
     // Back to the views; the arrow chooses the next one in place, and the focus stays on the control.
     await chosen.focus();
@@ -259,11 +285,9 @@ test.describe('an audience entrance', () => {
     await expect(loading).toHaveCount(0);
     await expect(chosen).toBeFocused();
     await expect(page).toHaveTitle(`Chef · ${SITE}`);
-    // Every assistant in its place by its order, among the section's items.
+    // Every assistant in its place by its order, among the section's items (each card's own target, not its star).
     const verktyg = main(page).getByRole('region', { name: 'Verktyg' });
-    const names = await verktyg
-      .locator('a[aria-label], button[aria-label]')
-      .evaluateAll(els => els.map(el => el.getAttribute('aria-label')));
+    const names = await verktyg.locator(TARGETS).evaluateAll(els => els.map(el => el.getAttribute('aria-label')));
     expect(names).toEqual(['Telefonbok', ORDER.title, 'HR-assistenten', REPORT.title]);
     await expectNoAxeViolations(page);
     // The card opens a new conversation with that assistant beside it, its own box with the focus; nothing is sent.
@@ -280,6 +304,61 @@ test.describe('an audience entrance', () => {
     await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Vägledning']);
     await expect(card(page, 'button', 'HR-assistenten')).toHaveCount(0);
     await expect(card(page, 'button', REPORT.title)).toBeVisible();
+    await expect(main(page).getByRole('status').filter({ hasText: 'Hämtar ingångens innehåll …' })).toHaveCount(0);
+  });
+
+  test('a tool of a connected system is a card in its place, its kind and system over its name, and opens its own page with the entrance as the way back', async ({
+    page,
+    api,
+  }) => {
+    const entrances = given(api);
+    entrances.tools = [MAILING_ON_ENTRANCE];
+    api.tools = new ToolMock();
+    await open(page, MANAGERS_PATH);
+    const utskick = card(page, 'link', 'Utskick');
+    const tools = main(page).getByRole('region', { name: 'Verktyg' });
+    // The card's own target is its name; what it is and the editor's line stand on it beside the target.
+    await expect(tools.getByText('Verktyg\u00a0· Kommunikation', { exact: true })).toBeVisible();
+    await expect(tools.getByText('Ett brev till hushållen i ett område.')).toBeVisible();
+    // In its order: the last card of Verktyg, after the near miss.
+    await expect(tools.locator(TARGETS).last()).toHaveAccessibleName('Utskick');
+    await expectNoAxeViolations(page);
+    await utskick.focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/^[^?]*\/tools\/communication\/mailing\?from=%2Fentrances%2Fchef/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Utskick' })).toBeVisible();
+    const back = main(page).getByRole('link', { name: 'Chef', exact: true });
+    await expect(back).toHaveAttribute('href', /^\/entrances\/chef/);
+    await back.click();
+    await expect(card(page, 'link', 'Utskick')).toBeFocused();
+  });
+
+  test('when the tools cannot be read, the sections come without them', async ({ page, api }) => {
+    const entrances = given(api);
+    entrances.tools = [MAILING_ON_ENTRANCE];
+    entrances.toolsFail = true;
+    await open(page, MANAGERS_PATH);
+    await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Vägledning']);
+    await expect(card(page, 'button', 'HR-assistenten')).toBeVisible();
+    await expect(card(page, 'link', 'Utskick')).toHaveCount(0);
+    await expect(card(page, 'button', REPORT.title)).toBeVisible();
+  });
+
+  test('when the tools’ read hangs, the sections come without them once its bound has passed', async ({
+    page,
+    api,
+  }) => {
+    const entrances = given(api);
+    entrances.tools = [MAILING_ON_ENTRANCE];
+    entrances.holdTools();
+    // Not `open`: the held answer keeps the network busy.
+    await page.goto(MANAGERS_PATH);
+    await expect(page.getByRole('heading', { level: 1, name: 'Chef', exact: true })).toBeVisible();
+    await expect(sectionHeadings(page)).toHaveCount(0);
+    // The read is bounded (six seconds, as the assistants' is): then the page is drawn, all at once, without the tool.
+    await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Vägledning'], { timeout: 10_000 });
+    await expect(card(page, 'button', 'HR-assistenten')).toBeVisible();
+    await expect(card(page, 'link', 'Utskick')).toHaveCount(0);
     await expect(main(page).getByRole('status').filter({ hasText: 'Hämtar ingångens innehåll …' })).toHaveCount(0);
   });
 
@@ -396,6 +475,7 @@ test.describe('an audience entrance', () => {
     guidance.items.push({
       kind: 'link',
       key: 'chefsstod',
+      ref: 'link:http://localhost:4173/intranat/chefsstod',
       order: 1,
       address: 'http://localhost:4173/intranat/chefsstod',
       name: 'Chefsstöd',
@@ -457,6 +537,187 @@ test.describe('an audience entrance', () => {
     // Nothing the page shows goes with the question: no card's name, no line, no address.
     for (const shown of ['Telefonbok', 'Din första tid', 'kompetens.example.se'])
       expect(JSON.stringify(asked)).not.toContain(shown);
+    await expectNoAxeViolations(page);
+  });
+});
+
+test.describe('a star on every card of an entrance (board 10), and "Redigera" for whoever keeps it (board 1)', () => {
+  test.use({ viewport: desktop });
+
+  test('a star is pressed from what the read says; Tab reaches a card and then its star, which acts on its own, is said and is kept', async ({
+    page,
+    api,
+  }) => {
+    const entrances = given(api);
+    entrances.star('chef', 'view:phonebook.directory');
+    await open(page, MANAGERS_PATH);
+    // Pressed where the read says it is starred, and named for what a press does.
+    const telefonbok = star(page, 'Telefonbok');
+    await expect(telefonbok).toHaveAccessibleName('Ta bort Telefonbok från Mina verktyg');
+    await expect(telefonbok).toHaveAttribute('aria-pressed', 'true');
+    for (const name of [
+      'Sjukfrånvaro',
+      'Utfall mot budget',
+      'Öppna tillbud',
+      ORDER.title,
+      'HR-assistenten',
+      'Ny som chef',
+    ])
+      await expect(star(page, name)).toHaveAttribute('aria-pressed', 'false');
+    // On a link out, the mark of a link out stands before the star.
+    const out = main(page).getByRole('region', { name: 'Vägledning' });
+    const [mark, outStar] = [
+      (await out.locator('svg').first().boundingBox())!,
+      (await star(page, 'Ny som chef').boundingBox())!,
+    ];
+    expect(mark.x).toBeLessThan(outStar.x);
+    await expectNoAxeViolations(page);
+
+    // The keyboard: the card's own target, then its star.
+    const order = card(page, 'button', ORDER.title);
+    await order.focus();
+    await page.keyboard.press('Tab');
+    const orderStar = star(page, ORDER.title);
+    await expect(orderStar).toBeFocused();
+    // Pressing the star stars the thing, says so, keeps the focus, and never follows the card (no dialog, no page).
+    await page.keyboard.press('Space');
+    await expect(orderStar).toHaveAttribute('aria-pressed', 'true');
+    await expect(orderStar).toHaveAccessibleName(`Ta bort ${ORDER.title} från Mina verktyg`);
+    await expect(orderStar).toBeFocused();
+    await expect.poll(() => announcements(page)).toContainEqual(expect.stringContaining('Tillagd i Mina verktyg'));
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page).toHaveURL(MANAGERS_PATH);
+    await expect
+      .poll(() => entrances.starWrites)
+      .toEqual([{ entrance: 'chef', ref: `action:${ORDER.capability}`, starred: true }]);
+    // A figure's star, by a click on the tile that leads to a page: the tile is not followed.
+    await star(page, 'Sjukfrånvaro').click();
+    await expect(star(page, 'Sjukfrånvaro')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page).toHaveURL(MANAGERS_PATH);
+    // Taken away with Enter: said, and the thing is no longer among the stars.
+    await telefonbok.focus();
+    await page.keyboard.press('Enter');
+    await expect(telefonbok).toHaveAttribute('aria-pressed', 'false');
+    await expect(telefonbok).toHaveAccessibleName('Lägg till Telefonbok i Mina verktyg');
+    await expect.poll(() => announcements(page)).toContainEqual(expect.stringContaining('Borttagen från Mina verktyg'));
+    await expect
+      .poll(() => entrances.stars.map(s => s.ref))
+      .toEqual([`action:${ORDER.capability}`, 'figure:qlik/sick-leave']);
+    await expectNoAxeViolations(page);
+    // The server keeps them: a reload draws them pressed.
+    await page.reload();
+    await expect(star(page, ORDER.title)).toHaveAttribute('aria-pressed', 'true');
+    await expect(star(page, 'Sjukfrånvaro')).toHaveAttribute('aria-pressed', 'true');
+    await expect(star(page, 'Telefonbok')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('a star the server refuses is put back and why is said in its card; a thing gone is said in words', async ({
+    page,
+    api,
+  }) => {
+    const entrances = given(api);
+    await open(page, MANAGERS_PATH);
+    const verktyg = main(page).getByRole('region', { name: 'Verktyg' });
+    // The 25th star.
+    entrances.starRefusal = { status: 400, error: FAVOURITES_FULL };
+    await star(page, 'Telefonbok').click();
+    const refusal = verktyg.getByRole('alert').filter({ hasText: FAVOURITES_FULL });
+    await expect(refusal).toBeVisible();
+    await expect(star(page, 'Telefonbok')).toHaveAttribute('aria-pressed', 'false');
+    await expect(star(page, 'Telefonbok')).toBeFocused();
+    await expectNoAxeViolations(page);
+    // Pressed again, the refusal goes; this time the thing is no longer the reader's to star.
+    entrances.starRefusal = { status: 404, error: UNKNOWN };
+    await star(page, 'Telefonbok').click();
+    await expect(refusal).toHaveCount(0);
+    await expect(verktyg.getByRole('alert').filter({ hasText: 'Det här finns inte längre i ingången.' })).toBeVisible();
+    await expect(verktyg.getByText(UNKNOWN)).toHaveCount(0);
+    await expect(star(page, 'Telefonbok')).toHaveAttribute('aria-pressed', 'false');
+    // A figure's refusal is said under its tile.
+    entrances.starRefusal = { status: 400, error: FAVOURITES_FULL };
+    await star(page, 'Utfall mot budget').click();
+    await expect(
+      main(page).getByRole('region', { name: 'Din enhet' }).getByRole('alert').filter({ hasText: FAVOURITES_FULL }),
+    ).toBeVisible();
+    await expect(star(page, 'Utfall mot budget')).toHaveAttribute('aria-pressed', 'false');
+    expect(entrances.stars).toEqual([]);
+  });
+
+  test('a starred figure whose system answers no figure is drawn with its star, in the words of a figure that did not answer, and stays when its star is taken away', async ({
+    page,
+    api,
+  }) => {
+    const entrances = given(api);
+    entrances.star('chef', 'figure:hr/staffing');
+    await open(page, MANAGERS_PATH);
+    const tile = main(page).getByRole('group', { name: 'Bemanning: Bemanningssystemet svarar inte' });
+    await expect(tile).toBeVisible();
+    await expect(tile.getByText('Värdet kan inte visas just nu.')).toBeVisible();
+    const kept = star(page, 'Bemanning');
+    await expect(kept).toHaveAttribute('aria-pressed', 'true');
+    await expectNoAxeViolations(page);
+    await kept.focus();
+    await page.keyboard.press('Enter');
+    await expect(kept).toHaveAttribute('aria-pressed', 'false');
+    // The page stays put: the tile and the focus on its star stay.
+    await expect(tile).toBeVisible();
+    await expect(kept).toBeFocused();
+    await expect.poll(() => entrances.stars).toEqual([]);
+  });
+
+  test('one request per star at a time: a second press waits for the first, and the server’s stars are drawn once it has answered', async ({
+    page,
+    api,
+  }) => {
+    const entrances = given(api);
+    await open(page, MANAGERS_PATH);
+    const release = entrances.holdStars();
+    const telefonbok = star(page, 'Telefonbok');
+    await telefonbok.focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    // Drawn as pressed and then not, at once; one request on its way.
+    await expect(telefonbok).toHaveAttribute('aria-pressed', 'false');
+    await expect.poll(() => entrances.starWrites.length).toBe(1);
+    await page.waitForTimeout(300);
+    expect(entrances.starWrites).toHaveLength(1);
+    release();
+    // Then the state last wanted.
+    await expect.poll(() => entrances.starWrites.map(w => w.starred)).toEqual([true, false]);
+    await expect.poll(() => entrances.stars).toEqual([]);
+    await expect(telefonbok).toHaveAttribute('aria-pressed', 'false');
+    // The answer's stars are the server's: one starred elsewhere since the page was read is drawn pressed too.
+    entrances.stars.push({ entrance: 'chef', ref: `action:${ORDER.capability}` });
+    await star(page, 'HR-assistenten').click();
+    await expect(star(page, 'HR-assistenten')).toHaveAttribute('aria-pressed', 'true');
+    await expect(star(page, ORDER.title)).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('"Redigera" stands for whoever keeps the entrance, between "Visa som" and "Fråga AI", and leads to its workspace; a reader who keeps nothing has none', async ({
+    page,
+    api,
+  }) => {
+    const entrances = given(api);
+    await open(page, MANAGERS_PATH);
+    await expect(main(page).getByRole('link', { name: 'Redigera' })).toHaveCount(0);
+    entrances.readings.chef!.keeps = true;
+    await open(page, MANAGERS_PATH);
+    const edit = main(page).getByRole('link', { name: 'Redigera' });
+    await expect(edit).toHaveAttribute('href', '/admin/entrances/chef');
+    const [control, button, ask] = [
+      (await views(page).boundingBox())!,
+      (await edit.boundingBox())!,
+      (await main(page).getByRole('button', { name: 'Fråga AI', exact: true }).boundingBox())!,
+    ];
+    expect(button.x).toBeGreaterThan(control.x + control.width);
+    expect(ask.x).toBeGreaterThan(button.x + button.width);
+    expect(Math.abs(button.y + button.height / 2 - (control.y + control.height / 2))).toBeLessThan(4);
+    // The keyboard: the views, then Redigera, then Fråga AI.
+    await views(page).getByRole('radio', { name: 'Chef', exact: true }).focus();
+    await page.keyboard.press('Tab');
+    await expect(edit).toBeFocused();
+    await page.keyboard.press('Tab');
+    expect((await focused(page)).text).toBe('Fråga AI');
     await expectNoAxeViolations(page);
   });
 });
@@ -705,6 +966,61 @@ test.describe('an audience entrance on a narrow screen', () => {
     expect(Math.abs(b.x - a.x)).toBeLessThan(2);
     expect(await reflowProblems(page)).toEqual([]);
     await expectNoAxeViolations(page);
+  });
+
+  test('at 320 px "Redigera" stands under the title with "Visa som", and the cards with their stars reflow with nothing cut', async ({
+    page,
+    api,
+  }) => {
+    const entrances = given(api);
+    entrances.readings.chef!.keeps = true;
+    entrances.star('chef', 'view:phonebook.directory', 'figure:qlik/sick-leave');
+    await page.setViewportSize(narrow);
+    await open(page, MANAGERS_PATH);
+    await expect(sectionHeadings(page)).toHaveText(['Din enhet', 'Verktyg', 'Vägledning']);
+    const title = (await page.getByRole('heading', { level: 1, name: 'Chef', exact: true }).boundingBox())!;
+    const edit = (await main(page).getByRole('link', { name: 'Redigera' }).boundingBox())!;
+    expect(edit.y).toBeGreaterThan(title.y + title.height);
+    await expect(star(page, 'Telefonbok')).toHaveAttribute('aria-pressed', 'true');
+    await expect(star(page, 'Sjukfrånvaro')).toHaveAttribute('aria-pressed', 'true');
+    expect(await reflowProblems(page)).toEqual([]);
+    await expectNoAxeViolations(page);
+    // A star pressed on a phone's width is said as on a wide one, and the reflow holds with the change.
+    await star(page, 'HR-assistenten').click();
+    await expect(star(page, 'HR-assistenten')).toHaveAttribute('aria-pressed', 'true');
+    expect(await reflowProblems(page)).toEqual([]);
+  });
+
+  test('a tool placed among the figures stands as one cell in their row, as the workspace draws it, and reflows at 320 px', async ({
+    page,
+    api,
+  }) => {
+    await page.setViewportSize(desktop);
+    const entrances = given(api);
+    const [unit, tools] = entrances.readings.chef!.views[0]!.sections;
+    const phonebook = tools!.items.shift()!;
+    unit!.items.splice(2, 0, { ...phonebook, order: 1.5 });
+    await open(page, MANAGERS_PATH);
+    const region = main(page).getByRole('region', { name: 'Din enhet', exact: true });
+    await expect(region.getByRole('link', { name: 'Telefonbok', exact: true })).toBeVisible();
+    await expect(region.getByRole('link', { name: 'Sjukfrånvaro 6,2 %, Bevaka' })).toBeVisible();
+    // The figures that answer and the tool, one row: the tool third among them at a figure's width (a figure that
+    // answered nothing is left out, as on every entrance).
+    const cells = await cellsOf(region);
+    expect(cells).toHaveLength(4);
+    for (const cell of cells) {
+      expect(Math.abs(cell.width - cells[0]!.width)).toBeLessThan(1);
+      expect(Math.abs(cell.y - cells[0]!.y)).toBeLessThan(1);
+    }
+    const phonebookCell = await region
+      .getByText('Kollegor, enheter och kontaktvägar.')
+      .evaluate(el => el.getBoundingClientRect().x);
+    expect(phonebookCell).toBeGreaterThan(cells[2]!.x);
+    expect(phonebookCell).toBeLessThan(cells[3]!.x);
+    expect(await reflowProblems(page)).toEqual([]);
+    await expectNoAxeViolations(page);
+    await page.setViewportSize(narrow);
+    expect(await reflowProblems(page)).toEqual([]);
   });
 
   test('reflows at 320 px with nothing cut, the figures one under the other', async ({ page, api }) => {

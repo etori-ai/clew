@@ -76,6 +76,23 @@ it, nothing opens over a page. The comparison this rests on is
    its reading pane, a conversation, the review with its footer, and every page while the assistant's pane stands
    beside it. A short screen pins nothing, as before (1.4.10). The sticking row is the exception recorded under
    "Astryx gaps" below.
+   **Amended 2026-12-04 (the product owner): every page scrolls as one but Kalender, and what must stay in reach
+   sticks.** Shown an entrance's workspace whose head stayed while its content scrolled inside the card, the owner
+   said: "Även här behöver vi göra så hela contentdelen scrollar, det blir för trångt att scrolla inuti den vita
+   containern, detta är generellt". Asked which of the surfaces the frame still pinned should scroll as one page, they
+   chose the pages of one card (a list, a form, an empty or missing page), Att göra with its reading pane, the review
+   and the conversation, and left Kalender as it was. Asked whether an editor's panel should stay in the window while
+   the page scrolls, they answered "Ja, panelen stannar". So every page scrolls as one under the shell's header, its
+   way back, title, buttons and tabs with it, and nothing scrolls inside the card; what must stay in reach sticks
+   instead: the tab row at the top of the window, as before; an editor's panel (an entrance's workspace, a guidance
+   page's editor) and a page's own pane at the column's end (Att göra's reading pane beside a long queue) beside the
+   column; and a page's foot (the review's decision) at the window's foot. Kalender keeps its header while its grid
+   scrolls in itself, in every state of its page. A content that is its own scroller keeps the header over it: the
+   conversation scrolls as one where nothing stands beside its transcript (it says so itself) and keeps its header
+   where the thing it is about stands beside it. A page beside the assistant's pane still keeps its header
+   ([D138](D138-the-corners-fraga-ai-opens-the-assistants-pane-a-card-in-the-shells-column.md) item 4), since the
+   pane is as high as the window and has its own scroll; the owner was not asked about it. A short screen pins
+   nothing and nothing sticks (1.4.10). What sticks is recorded under "Astryx gaps" below.
 9. **A key figure** is drawn as the prototype draws one, on Hem (`lage.tsx`) and on the unit's page (`FigureTile`):
    the label in small capitals with an arrow when the tile leads somewhere, the value large in its tone's colour, and
    a line with the tone's word and the comparison. No badge, outline or tint.
@@ -198,15 +215,38 @@ dig.
   work with parent containers", and `ScrollableArea` only `stickyContainment`: the sticking element is the
   caller's. Astryx's own `course-detail` page template says so ("no sticky prop on Astryx layout primitives —
   #2613") and writes `position: sticky` in an inline `style` on a `VStack`, as its
-  `ScrollableAreaStickyGroupHeaders` block does in StyleX. The product owner allowed the same by hand on
-  2026-11-21 ("yes do step 1, and allow the exception"), for item 8's tab row and nothing else: one inline `style`
-  on one Astryx `VStack` around the page's tabs, in `PageFrame` alone
-  (`apps/web/src/components/shell/page-frame.tsx`, `STUCK_TABS`), with Astryx's tokens only (`position: sticky`,
-  the top edge, a layer over the page's content and the ground's colour behind the row), and with it the
-  scroller's `scroll-padding-top` of the row's height in tokens, set from the same file, so that a control the
-  keyboard reaches is never hidden under the row (2.4.11). No stylesheet, no observer and no media query come
-  with it; the facts' panel and the assistant's pane are not made to stick. It goes the day Astryx ships a sticky
-  for a row in a scrolling `Layout`.
+  `ScrollableAreaStickyGroupHeaders` block does in StyleX. The product owner allowed the same by hand, first on
+  2026-11-21 ("yes do step 1, and allow the exception") for item 8's tab row, and again on 2026-12-04, when every
+  page came to scroll as one (item 8 as amended 2026-12-04; "Ja, panelen stannar"). Three things stick now, each an
+  inline `style` on one Astryx stack in `PageFrame` alone (`apps/web/src/components/shell/page-frame.tsx`), each
+  only on a page that scrolls as one and never on a short screen (1.4.10):
+  - *The tab row* (`STUCK_TABS`) at the top of the window: `position: sticky` at the top edge, a layer over the
+    page's content (`z-index: 1`) and the ground's colour behind it (`--color-background-body`) on the `VStack`
+    around the page's tabs, with the scroller's `scroll-padding-top` of the row's room in tokens (`STUCK_ROOM`,
+    `--spacing-10` plus `--spacing-6`), set from the same file, so that a control the keyboard reaches is never
+    hidden under the row (2.4.11).
+  - *A panel that stays* (`STUCK_PANEL`, the component `Stays`) beside the column: an editor's panel before it (an
+    entrance's workspace, a guidance page's editor, by `startStays`) and a page's own pane at its end (Att göra's
+    reading pane, a tool's result beside its form), not on a phone. `position: sticky` on the `HStack` around the
+    panel, at the top edge or under a sticking tab row (`STUCK_ROOM`), no higher than the room the window leaves
+    there less the page's end (`PAGE_END`, `--spacing-12` plus `--spacing-3`, the closing line and the column's
+    inset, so a panel as high as the room is not pushed up under the shell's header at the very end of the page),
+    and the panel scrolls in itself. That room is the page's scroller's own height, which no token holds (the
+    shell's header and any banner take the rest of the window), so each staying panel has one `ResizeObserver` on
+    the scroller, which writes its height into a custom property of the panel's own (`--clew-window-room`) and
+    writes it again when the scroller changes size; the panel's height is computed from it in CSS. The page's own
+    pane is that high from its first frame, since what it holds measures itself against it.
+  - *The page's foot* (`STUCK_FOOT`), the review's decision, at the window's foot: `position: sticky` at the
+    bottom edge, a layer over the content and the colour of the surface it stands on behind it
+    (`--color-background-card`, or `--color-background-body` on a phone, where the page is the window), on the
+    `VStack` around the page's `LayoutFooter`, on a phone too. A control that takes the focus under it is brought
+    up over it (2.4.11) by one `focusin` listener on the page's scroller, which scrolls it to the middle of the room
+    above the foot and never past its own top. The tab row's way, a `scroll-padding-bottom` of the foot's height,
+    was tried and not taken: it also lifted the foot's own buttons out of its room, and the review, which opens on
+    its decision's verb, opened scrolled by half a window with its title gone.
+
+  No stylesheet comes with them. The facts' panel does not stick. They go the day Astryx ships a
+  sticky for a row and a panel in a scrolling `Layout`.
 - Astryx's page template `editor` is the workspace a guidance page is edited in
   ([D165](D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md),
   step 2). The template writes inline styles of its own for what it says "Astryx has no prop for": a ring on the
@@ -216,7 +256,10 @@ dig.
   canvas's width is `VStack maxWidth`, the panel's is `LayoutPanel width`, the height is the page frame's pinned
   layout, and no block is drawn with the circle. So no exception is taken and none stands:
   `packages/ui/src/components/editor-workspace.tsx` has no inline style, and one written there later needs a gap
-  recorded here first, as everywhere.
+  recorded here first, as everywhere. Since 2026-12-04 neither the page editor nor an entrance's workspace pins the
+  frame (the product owner: the whole page scrolls, [D169](D169-an-entrance-is-edited-where-it-is-read-in-the-workspace-its-guidance-pages-have.md)
+  item 3), so the workspace has the page's height and still needs no style of its own; the panel stays in the
+  window beside the canvas by the page frame's staying panel, recorded with the other sticky things above.
 - Astryx has no card that is one choice of several (recorded 2026-12-03, Astryx 0.7.17). In the page editor a
   block on the canvas is chosen with `SelectableCard`, whose own guidance says not to use it for a single-select
   group: it is a checkbox, and here at most one is ever checked. Looked for and found unfit: `RadioList` (meant
@@ -229,6 +272,43 @@ dig.
   (`packages/ui/src/components/editor-workspace.tsx`): each block is one stop for the keyboard, named by its
   kind, its place and its first words, and says whether it is chosen. It goes the day Astryx ships a
   single-select group of cards outside Lab.
+- Astryx has no field that reads as the text it holds (recorded 2026-12-04, Astryx 0.7.17). An entrance's workspace
+  writes a section's heading and the line under it where they stand
+  ([D169](D169-an-entrance-is-edited-where-it-is-read-in-the-workspace-its-guidance-pages-have.md) item 2, as
+  amended): `TextInput` has no variant without its box, and `bun run astryx search` for in-place editing finds
+  nothing. The product owner allowed Clew's own on 2026-12-04 ("Om astryx inte har det så får vi bygga redigerbara
+  komponenter som ändå följer Astryx look n feel"). It is `InlineText`, in `packages/ui/src/components/inline-text.tsx`
+  alone: a native `<input>` named by its label, with Astryx's `VStack`, `Text` (the problem under it), `Tooltip` (why
+  it waits) and `VisuallyHidden` around it, drawn by its own stylesheet, `inline-text.css`, which only that file
+  imports and which writes no value that is not an Astryx token: the heading's or the line's type tokens, a dashed
+  rule in the emphasized border colour that says it can be written in, Astryx's hover overlay, focus ring and error
+  border. The section's heading stays in the page's outline, visually hidden. It goes the day Astryx ships a text
+  field that reads as its text.
+- Astryx sorts only the rows of a `List` (recorded 2026-12-04, Astryx 0.7.17): `createReorderable` serves `List` and
+  nothing else, so it cannot sort an entrance's sections and the cards in each section's grid, nor carry a card from
+  one section to another (D169 item 2, as amended). The product owner allowed a library for it on 2026-12-04 and
+  proposed dnd-kit. The sortable board is `SortableBoard`, `SortableGroup`, `SortableItem` and `SortableHandle` in
+  `packages/ui/src/components/sortable-board.tsx` alone, the one file that imports dnd-kit (`@dnd-kit/core`
+  6.3.1, `@dnd-kit/sortable` 10.0.0 and `@dnd-kit/utilities` 3.2.2, MIT; [licence record](../reference/licences.md)),
+  as FullCalendar is imported in `calendar.tsx` alone. dnd-kit manages the dragging, the keyboard's moves and what is
+  said, and draws nothing: the sections and cards are the page's Astryx components and each handle is Astryx's
+  `IconButton`. What is drawn by hand is one `div` around each group and each thing, which dnd-kit moves with an
+  inline `transform`; dnd-kit's overlay, holding the page's copy of what is carried, with the width and height of the
+  place it would land in written inline; and a stylesheet, `sortable-board.css`, which only that file imports, in
+  Astryx's tokens: the motion tokens for the slide, and, since Astryx has no opacity token, the place the carried
+  thing would land in drawn as an empty slot of its size with a dashed outline in the emphasized border colour and
+  the hover overlay, and a section's copy raised on the surface colour with Astryx's high shadow. The web app's
+  content security policy already allows inline styles (`style-src 'self' 'unsafe-inline'`). The buttons that move a
+  section or a card a place stay beside each handle, so dragging is never the only way (2.5.7). It goes the day
+  Astryx ships sorting for groups of cards in a grid.
+- Astryx's `ChatLayout` gives the dock of an external scroller no width of its own (recorded 2026-12-07, Astryx
+  0.7.17). Given a `scrollRef`, which is how the conversation scrolls as one page where nothing stands beside its
+  transcript (item 8), the box is docked against the window, as wide as the window less the dock's own inset of
+  12 px a side, and no prop says otherwise. `apps/web/src/pages/conversation.tsx` alone therefore gives the box the
+  shell's column with Astryx's stacks: the column's width less that inset (`DOCK_INSET`), then the column's and the
+  card's insets, so that it stands where it stands under a pinned transcript. No style is written and nothing is
+  positioned by hand. The product owner asked for the conversation to scroll as one on 2026-12-03 and again on
+  2026-12-04. It goes the day the dock takes a width, or follows the element it is told scrolls.
 
 **Why.** Oliver Borgström asked on 2026-11-18 for the same look and layout as the startsidan prototype, and whether
 to build Clew's own components for it. Composing Clew's components from Astryx's keeps the rule that makes Clew one

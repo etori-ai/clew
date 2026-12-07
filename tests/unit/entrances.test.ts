@@ -1,3 +1,4 @@
+import { entranceEditorSettings } from '@clew/contracts/entrances';
 import { describe, expect, test } from 'bun:test';
 import type { AreaFigure, AuthenticatedContext, UserAssignment } from '@clew/contracts';
 import {
@@ -33,6 +34,9 @@ import {
   entranceUsecases,
 } from '../../apps/server/src/modules/entrances/usecases';
 import { compiledChecks } from '../../apps/server/src/modules/entrances/adapters/checks';
+import { registryItemNames } from '../../apps/server/src/connectors/entrance-names';
+import { fixtureConnectors } from '../fixture-connectors';
+import { Registry } from '../registry';
 
 /**
  * Audience entrances (D165) on the memory store and a catalogue of the test's own: who may make, keep, publish and read
@@ -232,6 +236,7 @@ const document = (overrides: Partial<EntranceDocument> = {}): EntranceDocument =
 async function made(s: Stack, slug = 'kommunikation') {
   await s.usecases.create(s.people.mikael, { slug, name: 'Kommunikation' });
   return s.usecases.setEditors(s.people.mikael, slug, {
+    expected: entranceEditorSettings(await s.usecases.draft(s.people.mikael, slug)),
     editors: { mode: 'selected', units: ['unit-kommunikation'] },
     publishKept: false,
   });
@@ -239,8 +244,12 @@ async function made(s: Stack, slug = 'kommunikation') {
 /** Made, changed to `doc` by the administrator, who may place everything here, and published. */
 async function published(s: Stack, doc: EntranceDocument, slug = 'kommunikation') {
   const view = await made(s, slug);
-  const changed = await s.usecases.change(s.people.mikael, slug, { revision: view.revision, document: doc });
-  return s.usecases.publish(s.people.mikael, slug, { revision: changed.revision });
+  const changed = await s.usecases.change(s.people.mikael, slug, {
+    id: view.id,
+    revision: view.revision,
+    document: doc,
+  });
+  return s.usecases.publish(s.people.mikael, slug, { id: changed.id, revision: changed.revision });
 }
 const texts = [
   'Kommunikation',
@@ -258,7 +267,7 @@ const withoutText = (details: unknown) => {
 };
 
 describe('entrance.create', () => {
-  test('admin.entrances makes an entrance with no view, kept by nobody else yet, after the step-up, with one audit row', async () => {
+  test('admin.entrances makes an entrance with one view named as it, read by everyone and kept by nobody else yet, after the step-up, with one audit row', async () => {
     const s = stack();
     const view = await s.usecases.create(s.people.mikael, { slug: 'kommunikation', name: '  Kommunikation ' });
     expect(checkContract(EntranceAdminViewSchema, view)).toBe(true);
@@ -271,7 +280,11 @@ describe('entrance.create', () => {
       changed: true,
       updatedAt: T,
       publishedAt: null,
-      draft: { name: 'Kommunikation', audience: { mode: 'all' }, views: [] },
+      draft: {
+        name: 'Kommunikation',
+        audience: { mode: 'all' },
+        views: [{ key: 'view-1', name: 'Kommunikation', opensFirstFor: { mode: 'all' }, sections: [] }],
+      },
       revision: 1,
       publishedRevision: null,
       mayPublish: true,
@@ -285,7 +298,17 @@ describe('entrance.create', () => {
         actor: 'person:mikael',
         action: 'entrance.create',
         subject: 'entrance:e1',
-        details: { slug: 'kommunikation', revision: 1 },
+        details: {
+          slug: 'kommunikation',
+          revision: 1,
+          kinds: [],
+          added: [],
+          removed: [],
+          changed: [],
+          parts: ['name', 'audience', 'views'],
+          audience: { mode: 'all' },
+          opensFirstFor: { 'view-1': { mode: 'all' } },
+        },
       },
     ]);
     withoutText(s.store.audit);
@@ -321,6 +344,7 @@ describe('entrance.change', () => {
     const s = stack();
     const before = await made(s);
     const view = await s.usecases.change(s.people.karin, 'kommunikation', {
+      id: before.id,
       revision: before.revision,
       document: document(),
     });
@@ -359,7 +383,11 @@ describe('entrance.change', () => {
       { ...phonebook, line: '  ' },
       { ...media, name: ' När media hör av sig ' },
     ];
-    const view = await s.usecases.change(s.people.karin, 'kommunikation', { revision: before.revision, document: doc });
+    const view = await s.usecases.change(s.people.karin, 'kommunikation', {
+      id: before.id,
+      revision: before.revision,
+      document: doc,
+    });
     const { line: _line, ...unlined } = phonebook;
     expect(view.draft.name).toBe('Kommunikation');
     expect(view.draft.line).toBeUndefined();
@@ -368,10 +396,15 @@ describe('entrance.change', () => {
   test('a change made against a revision saved since is refused, and nothing is written', async () => {
     const s = stack();
     const before = await made(s);
-    await s.usecases.change(s.people.karin, 'kommunikation', { revision: before.revision, document: document() });
+    await s.usecases.change(s.people.karin, 'kommunikation', {
+      id: before.id,
+      revision: before.revision,
+      document: document(),
+    });
     const audited = s.store.audit.length;
     await expect(
       s.usecases.change(s.people.mikael, 'kommunikation', {
+        id: before.id,
         revision: before.revision,
         document: document({ name: 'Något annat' }),
       }),
@@ -384,11 +417,13 @@ describe('entrance.change', () => {
     const s = stack();
     const before = await made(s);
     const first = await s.usecases.change(s.people.karin, 'kommunikation', {
+      id: before.id,
       revision: before.revision,
       document: document(),
     });
     const audited = s.store.audit.length;
     const again = await s.usecases.change(s.people.karin, 'kommunikation', {
+      id: first.id,
       revision: first.revision,
       document: document(),
     });
@@ -399,12 +434,13 @@ describe('entrance.change', () => {
     const s = stack();
     const before = await made(s);
     const first = await s.usecases.change(s.people.karin, 'kommunikation', {
+      id: before.id,
       revision: before.revision,
       document: document(),
     });
     const doc = document();
     doc.views[0]!.sections[0]!.items = [{ ...media, line: 'En annan rad.' }];
-    await s.usecases.change(s.people.karin, 'kommunikation', { revision: first.revision, document: doc });
+    await s.usecases.change(s.people.karin, 'kommunikation', { id: first.id, revision: first.revision, document: doc });
     expect(s.store.audit.at(-1)!.details).toEqual({
       revision: 3,
       kinds: ['link', 'view'],
@@ -419,7 +455,7 @@ describe('entrance.change', () => {
     await made(s);
     for (const slug of ['kommunikation', 'ingen']) {
       const refusal = await s.usecases
-        .change(s.people.hassan, slug, { revision: 1, document: document() })
+        .change(s.people.hassan, slug, { id: 'e1', revision: 1, document: document() })
         .catch((e: Error) => e);
       expect(refusal).toBeInstanceOf(UnknownEntranceError);
       expect((refusal as Error).message).toBe('Okänd adress.');
@@ -429,9 +465,9 @@ describe('entrance.change', () => {
       expect(await s.usecases.offers(s.people.hassan, slug).catch((e: Error) => e.constructor)).toBe(
         UnknownEntranceError,
       );
-      expect(await s.usecases.publish(s.people.hassan, slug, { revision: 1 }).catch((e: Error) => e.constructor)).toBe(
-        UnknownEntranceError,
-      );
+      expect(
+        await s.usecases.publish(s.people.hassan, slug, { id: 'e1', revision: 1 }).catch((e: Error) => e.constructor),
+      ).toBe(UnknownEntranceError);
     }
     expect((await s.store.read('kommunikation'))!.draftRevision).toBe(1);
   });
@@ -442,6 +478,7 @@ describe('entrance.change', () => {
     const withSick = document();
     withSick.views[0]!.sections.push(section('lage', 'Läget', [sickView]));
     const placed = await s.usecases.change(s.people.mikael, 'kommunikation', {
+      id: before.id,
       revision: before.revision,
       document: withSick,
     });
@@ -451,6 +488,7 @@ describe('entrance.change', () => {
     const kept = structuredClone(withSick);
     kept.views[0]!.sections[0]!.items.push(report);
     const changed = await s.usecases.change(s.people.karin, 'kommunikation', {
+      id: placed.id,
       revision: placed.revision,
       document: kept,
     });
@@ -461,7 +499,11 @@ describe('entrance.change', () => {
       const more = structuredClone(kept);
       more.views[0]!.sections[0]!.items.push(item);
       await expect(
-        s.usecases.change(s.people.karin, 'kommunikation', { revision: changed.revision, document: more }),
+        s.usecases.change(s.people.karin, 'kommunikation', {
+          id: changed.id,
+          revision: changed.revision,
+          document: more,
+        }),
       ).rejects.toThrow(NOT_OFFERED);
     }
     expect(s.store.audit).toHaveLength(audited);
@@ -472,7 +514,11 @@ describe('entrance.change', () => {
     const before = await made(s);
     const refused = async (doc: EntranceDocument, message: string) =>
       expect(
-        s.usecases.change(s.people.mikael, 'kommunikation', { revision: before.revision, document: doc }),
+        s.usecases.change(s.people.mikael, 'kommunikation', {
+          id: before.id,
+          revision: before.revision,
+          document: doc,
+        }),
       ).rejects.toThrow(message);
     await refused(document({ name: '  ' }), 'Ge ingången ett namn.');
     const fiveFigures = document();
@@ -499,12 +545,16 @@ describe('entrance.publish', () => {
     const s = stack();
     const before = await made(s);
     const changed = await s.usecases.change(s.people.karin, 'kommunikation', {
+      id: before.id,
       revision: before.revision,
       document: document(),
     });
     expect(await s.usecases.read(s.people.hillevi, 'kommunikation')).toBeUndefined();
     expect((await s.usecases.entrances(s.people.hillevi)).entrances).toEqual([]);
-    const view = await s.usecases.publish(s.people.karin, 'kommunikation', { revision: changed.revision });
+    const view = await s.usecases.publish(s.people.karin, 'kommunikation', {
+      id: changed.id,
+      revision: changed.revision,
+    });
     expect(view).toMatchObject({ published: true, changed: false, publishedRevision: 2, revision: 2, publishedAt: T });
     const row = s.store.audit.at(-1)!;
     expect(row).toEqual({
@@ -528,7 +578,7 @@ describe('entrance.publish', () => {
     // A change of the draft after it is not read by a reader until it is published.
     const renamed = document();
     renamed.views[0]!.name = 'Alla';
-    const next = await s.usecases.change(s.people.karin, 'kommunikation', { revision: 2, document: renamed });
+    const next = await s.usecases.change(s.people.karin, 'kommunikation', { id: 'e1', revision: 2, document: renamed });
     expect(next).toMatchObject({ changed: true, revision: 3, publishedRevision: 2 });
     expect((await s.usecases.read(s.people.hillevi, 'kommunikation'))?.views[0]!.name).toBe('Medarbetare');
   });
@@ -536,38 +586,52 @@ describe('entrance.publish', () => {
     const s = stack();
     const before = await made(s);
     await s.usecases.setEditors(s.people.mikael, 'kommunikation', {
+      expected: entranceEditorSettings(before),
       editors: { mode: 'selected', units: ['unit-kommunikation'] },
       publishKept: true,
     });
     const changed = await s.usecases.change(s.people.karin, 'kommunikation', {
+      id: before.id,
       revision: before.revision,
       document: document(),
     });
     expect(changed.mayPublish).toBe(false);
-    await expect(s.usecases.publish(s.people.karin, 'kommunikation', { revision: changed.revision })).rejects.toThrow(
-      PUBLISH_KEPT,
-    );
+    await expect(
+      s.usecases.publish(s.people.karin, 'kommunikation', { id: changed.id, revision: changed.revision }),
+    ).rejects.toThrow(PUBLISH_KEPT);
     expect((await s.store.read('kommunikation'))!.published).toBeNull();
-    const view = await s.usecases.publish(s.people.mikael, 'kommunikation', { revision: changed.revision });
+    const view = await s.usecases.publish(s.people.mikael, 'kommunikation', {
+      id: changed.id,
+      revision: changed.revision,
+    });
     expect(view.published).toBe(true);
     expect(s.store.audit.at(-1)!.actor).toBe('person:mikael');
   });
   test('a draft with no view, or a revision saved since, is not published; what is published already writes nothing', async () => {
     const s = stack();
     const before = await made(s);
-    await expect(s.usecases.publish(s.people.karin, 'kommunikation', { revision: before.revision })).rejects.toThrow(
-      'Ingången behöver minst en vy för att kunna publiceras.',
-    );
-    const changed = await s.usecases.change(s.people.karin, 'kommunikation', {
+    const viewless = await s.usecases.change(s.people.karin, 'kommunikation', {
+      id: before.id,
       revision: before.revision,
+      document: document({ views: [] }),
+    });
+    await expect(
+      s.usecases.publish(s.people.karin, 'kommunikation', { id: viewless.id, revision: viewless.revision }),
+    ).rejects.toThrow('Ingången behöver minst en vy för att kunna publiceras.');
+    const changed = await s.usecases.change(s.people.karin, 'kommunikation', {
+      id: viewless.id,
+      revision: viewless.revision,
       document: document(),
     });
-    await expect(s.usecases.publish(s.people.karin, 'kommunikation', { revision: before.revision })).rejects.toThrow(
-      EntranceConflictError,
-    );
-    await s.usecases.publish(s.people.karin, 'kommunikation', { revision: changed.revision });
+    await expect(
+      s.usecases.publish(s.people.karin, 'kommunikation', { id: viewless.id, revision: viewless.revision }),
+    ).rejects.toThrow(EntranceConflictError);
+    await s.usecases.publish(s.people.karin, 'kommunikation', { id: changed.id, revision: changed.revision });
     const audited = s.store.audit.length;
-    const again = await s.usecases.publish(s.people.karin, 'kommunikation', { revision: changed.revision });
+    const again = await s.usecases.publish(s.people.karin, 'kommunikation', {
+      id: changed.id,
+      revision: changed.revision,
+    });
     expect(again.publishedRevision).toBe(changed.revision);
     expect(s.store.audit).toHaveLength(audited);
   });
@@ -579,6 +643,7 @@ describe('entrance.editors', () => {
     await s.usecases.create(s.people.mikael, { slug: 'kommunikation', name: 'Kommunikation' });
     expect((await s.usecases.list(s.people.karin)).entrances).toEqual([]);
     const view = await s.usecases.setEditors(s.people.mikael, 'kommunikation', {
+      expected: entranceEditorSettings(await s.usecases.draft(s.people.mikael, 'kommunikation')),
       editors: { mode: 'selected', units: ['unit-kommunikation'], groups: ['ad:webbredaktionen'] },
       publishKept: true,
     });
@@ -608,12 +673,17 @@ describe('entrance.editors', () => {
   test('an editor may not set the editors, and anyone else is answered as for an entrance nobody made', async () => {
     const s = stack();
     await made(s);
-    const input = { editors: { mode: 'all' as const }, publishKept: false };
+    const input = {
+      expected: entranceEditorSettings(await s.usecases.draft(s.people.mikael, 'kommunikation')),
+      editors: { mode: 'all' as const },
+      publishKept: false,
+    };
     await expect(s.usecases.setEditors(s.people.karin, 'kommunikation', input)).rejects.toThrow(ForbiddenError);
     await expect(s.usecases.setEditors(s.people.hassan, 'kommunikation', input)).rejects.toThrow(UnknownEntranceError);
     expect(s.store.audit.map(a => a.action)).toEqual(['entrance.create', 'entrance.editors']);
     // The same editors again change nothing and write nothing.
     await s.usecases.setEditors(s.people.mikael, 'kommunikation', {
+      expected: entranceEditorSettings(await s.usecases.draft(s.people.mikael, 'kommunikation')),
       editors: { mode: 'selected', units: ['unit-kommunikation'] },
       publishKept: false,
     });
@@ -701,6 +771,9 @@ describe('a reader', () => {
       slug: 'chef',
       name: 'Chef',
       line: 'Läget på din enhet.',
+      // Hillevi is a reader who keeps nothing and has starred nothing.
+      keeps: false,
+      starred: [],
       opensFirst: 'medarbetare',
       views: [
         {
@@ -714,6 +787,7 @@ describe('a reader', () => {
                 {
                   kind: 'figure',
                   key: 'sjuk',
+                  ref: 'figure:qlik/sickleave',
                   order: 0,
                   connector: 'qlik',
                   area: 'sickleave',
@@ -723,6 +797,7 @@ describe('a reader', () => {
                 {
                   kind: 'figure',
                   key: 'tillbud-siffra',
+                  ref: 'figure:incidents/open',
                   order: 1,
                   connector: 'incidents',
                   area: 'open',
@@ -739,6 +814,7 @@ describe('a reader', () => {
                 {
                   kind: 'view',
                   key: 'telefonbok',
+                  ref: 'view:phonebook.search',
                   order: 0,
                   capability: 'phonebook.search',
                   name: 'Telefonbok',
@@ -750,6 +826,7 @@ describe('a reader', () => {
                 {
                   kind: 'view',
                   key: 'sjuk-vy',
+                  ref: 'view:qlik.sickleaveByUnit',
                   order: 1,
                   capability: 'qlik.sickleaveByUnit',
                   name: 'Sjukfrånvaro per enhet',
@@ -760,6 +837,7 @@ describe('a reader', () => {
                 {
                   kind: 'view',
                   key: 'arenden',
+                  ref: 'view:clew.errands',
                   order: 2,
                   capability: 'clew.errands',
                   name: 'Ärenden',
@@ -770,6 +848,7 @@ describe('a reader', () => {
                 {
                   kind: 'action',
                   key: 'tillbud',
+                  ref: 'action:incidents.report',
                   order: 3,
                   capability: 'incidents.report',
                   name: 'Rapportera tillbud',
@@ -780,6 +859,7 @@ describe('a reader', () => {
                 {
                   kind: 'link',
                   key: 'media',
+                  ref: 'link:https://kompetens.example.se/kurs/media?vem=alla',
                   order: 4,
                   address: 'https://kompetens.example.se/kurs/media?vem=alla',
                   name: 'När media hör av sig',
@@ -794,6 +874,7 @@ describe('a reader', () => {
                 {
                   kind: 'view',
                   key: 'sjuk-vy-2',
+                  ref: 'view:qlik.sickleaveByUnit',
                   order: 0,
                   capability: 'qlik.sickleaveByUnit',
                   name: 'Sjukfrånvaro per enhet',
@@ -818,6 +899,7 @@ describe('a reader', () => {
                 {
                   kind: 'view',
                   key: 'telefonbok-2',
+                  ref: 'view:phonebook.search',
                   order: 1,
                   capability: 'phonebook.search',
                   name: 'Telefonbok',
@@ -880,6 +962,7 @@ describe('a reader', () => {
         {
           kind: 'assistant',
           key: 'hr',
+          ref: 'assistant:eneo:hr',
           view: 'medarbetare',
           section: 'assistenter',
           order: 0,
@@ -892,6 +975,7 @@ describe('a reader', () => {
         {
           kind: 'assistant',
           key: 'klarsprak',
+          ref: 'assistant:eneo:plain',
           view: 'kommunikator',
           section: 'kom',
           order: 0,
@@ -995,10 +1079,12 @@ describe('an editor', () => {
       'assistant:eneo:plain',
     ]);
   });
-  test('the list holds the entrances the person keeps, every one for admin.entrances, with the names of their audiences', async () => {
+  test('the list holds the entrances the person keeps, every one for admin.entrances, with who reads them and the names of their audiences', async () => {
     const s = stack();
     await published(s, document(), 'kommunikation');
-    await s.usecases.create(s.people.mikael, { slug: 'chef', name: 'Chef' });
+    // Read by managers, the HR unit and the HR group: each named in the list's names.
+    const managers = { mode: 'selected' as const, roles: ['manager' as const], units: ['unit-hr'], groups: ['ad:hr'] };
+    await s.usecases.create(s.people.mikael, { slug: 'chef', name: 'Chef', audience: managers });
     const all = await s.usecases.list(s.people.mikael);
     expect(checkContract(EntranceAdminListSchema, all)).toBe(true);
     expect(all.mayCreate).toBe(true);
@@ -1013,8 +1099,10 @@ describe('an editor', () => {
         updatedAt: T,
         publishedAt: null,
         name: 'Chef',
-        views: [],
-        counts: { view: 0, figure: 0, assistant: 0, action: 0, link: 0, page: 0 },
+        audience: managers,
+        // Made with one view, named as the entrance.
+        views: ['Chef'],
+        counts: { view: 0, figure: 0, assistant: 0, action: 0, link: 0, page: 0, tool: 0 },
       },
       {
         id: 'e1',
@@ -1027,11 +1115,16 @@ describe('an editor', () => {
         publishedAt: T,
         name: 'Kommunikation',
         line: 'Verktyg och vägledning när du ska kommunicera.',
+        // Everyone signed in.
+        audience: { mode: 'all' },
         views: ['Medarbetare'],
-        counts: { view: 1, figure: 0, assistant: 0, action: 0, link: 1, page: 0 },
+        counts: { view: 1, figure: 0, assistant: 0, action: 0, link: 1, page: 0, tool: 0 },
       },
     ]);
-    expect(all.names).toEqual({ units: { 'unit-kommunikation': 'Enheten unit-kommunikation' }, groups: {} });
+    expect(all.names).toEqual({
+      units: { 'unit-kommunikation': 'Enheten unit-kommunikation', 'unit-hr': 'Enheten unit-hr' },
+      groups: { 'ad:hr': 'Gruppen ad:hr' },
+    });
     const karin = await s.usecases.list(s.people.karin);
     expect(karin.mayCreate).toBe(false);
     expect(karin.entrances.map(e => e.slug)).toEqual(['kommunikation']);
@@ -1050,5 +1143,153 @@ describe('an editor', () => {
     );
     expect(await s.usecases.read(s.people.hillevi, 'kommunikation')).toBeUndefined();
     expect(s.logs).toEqual([['a published entrance does not fit the contract and is not drawn', { entrance: 'e1' }]]);
+  });
+});
+
+describe("an editor's check names what they may not use, where they may know of its connector (D23)", () => {
+  /**
+   * The HR and communication fixtures in a registry of the test's own, which names what an item points at
+   * (`registryItemNames`); a catalogue that lets only the administrator use anything, so every item is placed by them
+   * and none resolves for the editor reading the draft, an employee on the communication unit.
+   */
+  function named() {
+    const registry = new Registry();
+    for (const c of fixtureConnectors({ only: ['hr', 'communication'] }).connectors) registry.register(c);
+    const forMikael =
+      <T>(things: T[]) =>
+      (p: AuthenticatedContext) =>
+        p.id === 'mikael' ? things : [];
+    const catalogue: EntranceCatalogue = {
+      views: async p =>
+        forMikael(
+          ['hr.leaveRequests', 'hr.rehabRoutine', 'communication.notices', 'hr.gone'].map(capability => ({
+            capability,
+            name: capability,
+            connector: capability.split('.')[0]!,
+            source: 'Källan',
+          })),
+        )(p),
+      figures: async p =>
+        forMikael([
+          { connector: 'hr', area: 'employees', name: 'Medarbetare', source: 'Personalsystemet' },
+          { connector: 'hr', area: 'gone', name: 'Borta', source: 'Personalsystemet' },
+        ])(p),
+      figure: async () => null,
+      actions: async p =>
+        forMikael([{ capability: 'hr.bookTalk', name: 'Boka samtalet', connector: 'hr', source: 'Personalsystemet' }])(
+          p,
+        ),
+      assistants: async p => ({
+        assistants: forMikael([{ id: 'eneo:hr', name: 'HR-assistenten', connector: 'eneo', source: 'Eneo' }])(p),
+        complete: true,
+      }),
+      placedTools: async (p, ids) => ({
+        tools: forMikael([
+          {
+            id: 'communication:mailing',
+            connector: 'communication',
+            tool: 'mailing',
+            name: 'Utskick',
+            model: false,
+            kept: false,
+            source: 'Kommunikation',
+          },
+        ])(p).filter(t => ids.includes(t.id)),
+        complete: true,
+      }),
+      named: registryItemNames(registry),
+      inAudience: (audience, p) => inAudience(audience, audiencedActorOf(p)),
+    };
+    let n = 0;
+    const s = stack();
+    const usecases = entranceUsecases({
+      checks: compiledChecks(),
+      store: memoryEntranceStore(),
+      catalogue,
+      clock: () => new Date(T),
+      ids: () => `e${++n}`,
+    });
+    const items: EntranceItem[] = [
+      { kind: 'view', key: 'ledighet', capability: 'hr.leaveRequests' },
+      { kind: 'view', key: 'rehab', capability: 'hr.rehabRoutine' },
+      { kind: 'figure', key: 'medarbetare', connector: 'hr', area: 'employees' },
+      { kind: 'action', key: 'samtal', capability: 'hr.bookTalk' },
+      { kind: 'view', key: 'viktigt', capability: 'communication.notices' },
+      { kind: 'view', key: 'borta', capability: 'hr.gone' },
+      { kind: 'figure', key: 'borta-siffra', connector: 'hr', area: 'gone' },
+      { kind: 'assistant', key: 'hr-assistent', id: 'eneo:hr' },
+      { kind: 'tool', key: 'utskick', id: 'communication:mailing' },
+    ];
+    const checked = async () => {
+      const created = await usecases.create(s.people.mikael, { slug: 'chef', name: 'Chef' });
+      const made = await usecases.setEditors(s.people.mikael, 'chef', {
+        expected: entranceEditorSettings(created),
+        editors: { mode: 'selected', units: ['unit-kommunikation'] },
+        publishKept: false,
+      });
+      const saved = await usecases.change(s.people.mikael, 'chef', {
+        id: made.id,
+        revision: made.revision,
+        document: document({
+          views: [
+            {
+              key: 'chef',
+              name: 'Chef',
+              opensFirstFor: { mode: 'all' },
+              sections: [section('verktyg', 'Verktyg', items)],
+            },
+          ],
+        }),
+      });
+      expect(saved.items.ledighet).toEqual({ resolves: true, name: 'hr.leaveRequests', source: 'Källan' });
+      const view = await usecases.draft(s.people.karin, 'chef');
+      expect(checkContract(EntranceAdminViewSchema, view)).toBe(true);
+      return view.items;
+    };
+    return { registry, checked };
+  }
+  const nameless = { resolves: false };
+
+  test("a view, a figure or an action out of the editor's scope is named by its title and system, and still does not resolve", async () => {
+    const t = named();
+    const checks = await t.checked();
+    expect(checks.ledighet).toEqual({ resolves: false, name: 'Ledighetsansökningar', source: 'Personalsystemet' });
+    // A view is named by its menu row where it has one, as it is where it resolves.
+    expect(checks.rehab).toEqual({ resolves: false, name: 'Rehabrutinen', source: 'Personalsystemet' });
+    expect(checks.medarbetare).toEqual({ resolves: false, name: 'Medarbetare', source: 'Personalsystemet' });
+    expect(checks.samtal).toEqual({ resolves: false, name: 'Boka samtalet', source: 'Personalsystemet' });
+    expect(checks.viktigt).toEqual({ resolves: false, name: 'Viktigt nu', source: 'Kommunikation' });
+  });
+
+  test('a connector the editor is outside the audience of names nothing beyond the id the document holds', async () => {
+    const t = named();
+    t.registry.govern('communication', {
+      ...t.registry.governance('communication'),
+      audience: { mode: 'selected', units: ['unit-skola'] },
+    });
+    const checks = await t.checked();
+    expect(checks.viktigt).toEqual(nameless);
+    expect(checks.ledighet).toMatchObject({ name: 'Ledighetsansökningar' });
+  });
+
+  test('a connector switched off or removed, and a capability or an area its manifest no longer has, name nothing', async () => {
+    const t = named();
+    t.registry.govern('hr', { ...t.registry.governance('hr'), state: 'disabled' });
+    const checks = await t.checked();
+    for (const key of ['ledighet', 'rehab', 'medarbetare', 'samtal', 'borta', 'borta-siffra'])
+      expect(checks[key]).toEqual(nameless);
+    const u = named();
+    u.registry.unregister('communication');
+    const after = await u.checked();
+    expect(after.viktigt).toEqual(nameless);
+    expect(after.borta).toEqual(nameless);
+    expect(after['borta-siffra']).toEqual(nameless);
+  });
+
+  test('an assistant or a tool its source does not list for the editor names nothing', async () => {
+    const t = named();
+    const checks = await t.checked();
+    expect(checks['hr-assistent']).toEqual(nameless);
+    expect(checks.utskick).toEqual(nameless);
   });
 });

@@ -62,6 +62,7 @@ import { Lage } from '../components/hem/lage';
 import { NewsBlock } from '../components/hem/news';
 import { FocusNews, focusOf } from '../components/hem/focus-news';
 import { HemAnswer } from '../components/hem/answer';
+import { MyTools } from '../components/hem/my-tools';
 import { usePageTitle } from '../page-title';
 import { useMarks } from '../marks';
 import { PageFrame, type EntryStyle } from '../components/shell/page-frame';
@@ -95,11 +96,12 @@ const dayLine = (date: string, unit: string) => {
 /**
  * The start page (D34, D50, D112, D126). At `/` the column is Hem (D126, board Hem): the greeting and the day, one line
  * under them to ask Clew (`HemQuestion`, board HemFraga), whose answer stands under it as a card (`HemAnswer`, D138
- * item 9), and then the blocks, each a heading over its card that leads to its place: "Behöver dig", the most urgent
+ * item 9), and then the blocks, each a heading over its card that leads to its place: first "Mina verktyg", what the
+ * person has starred in the entrances (the product owner, 2026-12-04; `MyTools`); "Behöver dig", the most urgent
  * work items, beside "I dag", the day as the calendar family draws it (D32); for a manager "Läget på <enhet>", the
  * unit's figures as tiles; then "Nyheter". The item that asks for the person's read receipt stands above the blocks as
  * one callout (Fokusnyhet). Under them the person's own action points (D96 item 7), drawn as a block, until they are
- * rows in Att göra. No digest sentences, no suggestion chips and no tool tiles (D126 rule 8): the tools are in the rail
+ * rows in Att göra. No digest sentences, no suggestion chips and no tool tiles but the person's own stars (D126 rule 8): the tools are in the rail
  * and on Alla verktyg, and Mina ärenden (D90) and what the person ordered or reported (D123) are two of them. Every row
  * and tile leads to the page of what it names (D126 rule 1), with Hem as the way back; nothing opens over Hem, and an
  * address that opened something beside it before leads to that thing's page (the shell's `panelRedirect`, rule 3).
@@ -388,6 +390,8 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
     <VStack gap={CARD_GAP}>
       {/* The answer stands directly under the line, where the box is, and the board stays below it. */}
       <HemAnswer field={line} threads={threads} row={needRow} />
+      {/* Mina verktyg (boards 11 and 12): what the person has starred in the entrances, over everything Start had. */}
+      <MyTools />
       {error && (
         <Text as="p" role="alert" color="accent">
           {error}

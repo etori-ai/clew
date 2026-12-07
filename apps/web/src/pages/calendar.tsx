@@ -1208,6 +1208,9 @@ export function CalendarPage({ user, admin = false }: { user: SessionUser; admin
         actions={head.actions}
         below={head.below}
         bleed={fill && !pending && !unread}
+        // Kalender keeps its header while its grid scrolls in itself, in every state of the page, the week on its way
+        // included (the product owner, 2026-12-04, who had every other page scroll as one); not on a short screen.
+        pinned={!short}
         label="Kalender"
         end={pane}
         scrollTabStop

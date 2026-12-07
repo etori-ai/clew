@@ -1,8 +1,14 @@
 // Clew connector protocol verifier. No Clew packages or private signing material are needed.
 import { createHash, createPublicKey, verify, timingSafeEqual } from 'node:crypto';
 export const b64 = value => Buffer.from(value, 'base64url');
-/** SHA-256 of the exact request body, base64url: what Clew signs as the assertion's `body` claim (D117). */
-export const bodyDigest = text => createHash('sha256').update(text, 'utf8').digest('base64url');
+/**
+ * SHA-256 of the exact request body, base64url: what Clew signs as the assertion's `body` claim (D117). The bytes as
+ * they arrived, or a JSON text as its UTF-8 bytes: a file's body is not text at all (D166 item 11).
+ */
+export const bodyDigest = body =>
+  createHash('sha256')
+    .update(typeof body === 'string' ? Buffer.from(body, 'utf8') : body)
+    .digest('base64url');
 /**
  * The two routes an assertion names a capability on, exactly as Clew posts them: `/clew/capabilities/<name>` for a
  * person's call (D117) and `/clew/installation/<name>` for a read Clew makes as the installation itself (D119), at the
@@ -10,6 +16,16 @@ export const bodyDigest = text => createHash('sha256').update(text, 'utf8').dige
  * verifier a request whose URL has the prefix taken off.
  */
 const ROUTE = /^\/clew\/(capabilities|installation)\/([^/]+)$/;
+/**
+ * The route a file is handed in on for a tool's run (D166 item 11): the one route whose assertion carries a `file`
+ * claim, naming the tool, the slot, the file's name and its media type, and whose body is the file's bytes.
+ */
+const FILES_ROUTE = '/clew/tools/files';
+/** Whether a `file` claim names the four things it names, each a string. */
+const fileClaim = file =>
+  !!file &&
+  typeof file === 'object' &&
+  ['tool', 'slot', 'name', 'mediaType'].every(k => typeof file[k] === 'string' && file[k].length > 0);
 /** The subject and the `caller` claim of the installation's own assertion (D119): never a person's. */
 export const INSTALLATION_SUBJECT = 'clew:installation';
 export const INSTALLATION_CALLER = 'installation';
@@ -34,15 +50,18 @@ export function keysAddress(clewUrl) {
 /**
  * What a request binds an assertion to (D117): the path it was posted to, the digest of its exact body, the operation
  * id it carries in `X-Clew-Operation-Id` (an approved write's), and, on a capability's route or an installation read's
- * (D119), the name in the route and which of the two routes it is. Clew signs the path it posts to as the `path` claim,
- * so an assertion holds on that one route: a scan's is refused on `/clew/figure`, and a connector that routes on less
- * than the exact path (by suffix or prefix, or one handler for several routes) still runs nothing an assertion was not
- * issued for. Reads a clone, so the handler can still read the body after verifying.
+ * (D119), the name in the route and which of the two routes it is; on the route a file is handed in on (D166), `route`
+ * is `files`. Clew signs the path it posts to as the `path` claim, so an assertion holds on that one route: a scan's is
+ * refused on `/clew/figure`, and a connector that routes on less than the exact path (by suffix or prefix, or one
+ * handler for several routes) still runs nothing an assertion was not issued for. The digest is of the body's bytes as
+ * they arrived, never of the body read as text, which a body that is not UTF-8 would not survive. Reads a clone, so the
+ * handler can still read the body after verifying.
  */
 export async function bindingOf(request) {
   const path = new URL(request.url).pathname;
-  const body = bodyDigest(await request.clone().text());
+  const body = bodyDigest(new Uint8Array(await request.clone().arrayBuffer()));
   const operationId = request.headers.get('x-clew-operation-id') ?? undefined;
+  if (path === FILES_ROUTE) return { path, body, operationId, route: 'files' };
   const route = ROUTE.exec(path);
   if (route)
     try {
@@ -86,8 +105,9 @@ function verifiedClaims(token, jwks, audience, now) {
 }
 /**
  * Whether the assertion was issued for exactly this request: its `path` claim the path received, its `body` claim the
- * digest of the body received, its `capability` claim the capability of the route (absent on a route that names none)
- * and its `operationId` claim the request's `X-Clew-Operation-Id` (absent when it has none). Without a binding, false.
+ * digest of the body received, its `capability` claim the capability of the route (absent on a route that names none),
+ * its `operationId` claim the request's `X-Clew-Operation-Id` (absent when it has none), and a `file` claim on the
+ * route a file is handed in on and on no other (D166 item 11). Without a binding, false.
  */
 function boundTo(claims, binding) {
   return (
@@ -97,15 +117,18 @@ function boundTo(claims, binding) {
     claims.path === binding.path &&
     claims.body === binding.body &&
     (claims.capability ?? undefined) === binding.capability &&
-    (claims.operationId ?? undefined) === (binding.operationId ?? undefined)
+    (claims.operationId ?? undefined) === (binding.operationId ?? undefined) &&
+    (binding.route === 'files' ? fileClaim(claims.file) : claims.file === undefined)
   );
 }
 /**
  * The verified actor, or null. `binding` (`bindingOf(request)`) is required: the assertion must have been issued for
  * exactly that request, its path, its body, the capability of its route and its operation id, and without one nothing
  * verifies. The body's `input` and `about` are then Clew's, and an assertion cannot be replayed with another body, on
- * another route or capability, or as another operation. The installation's own assertion (D119) is never a person's:
- * it has no actor, and is refused here.
+ * another route or capability, or as another operation. On the route a file is handed in on (D166 item 11) the actor
+ * comes with `file`, the claim that names the tool, the slot, the file's name and its media type: take them from here
+ * and nowhere else, since the body is the bytes alone. The installation's own assertion (D119) is never a person's: it
+ * has no actor, and is refused here.
  */
 export function verifyAssertion(token, jwks, audience, now, binding) {
   try {
@@ -121,6 +144,10 @@ export function verifyAssertion(token, jwks, audience, now, binding) {
       return null;
     // A person's assertion is never valid on the installation's route, whatever it names (D119).
     if (!boundTo(claims, binding) || binding.route === 'installation') return null;
+    if (binding.route === 'files') {
+      const { tool, slot, name, mediaType } = claims.file;
+      return { ...actor, file: { tool, slot, name, mediaType } };
+    }
     return actor;
   } catch {
     return null;

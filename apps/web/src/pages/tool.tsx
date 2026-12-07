@@ -317,9 +317,6 @@ export function ToolPage({ user, admin = false }: { user: SessionUser; admin?: b
           }
           label={title || 'Vyn'}
           scrollTabStop
-          // A record with a body scrolls as one page with or without facts: the choice on the page must not change
-          // what scrolls.
-          read={split}
           // No panel for a record whose answer has no fact: it would say only that there is nothing to show.
           facts={
             split &&

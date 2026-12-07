@@ -6,6 +6,11 @@ entranceStoreContract('memory', async () => {
   return {
     store,
     own: name => name,
+    person: async name => {
+      store.person(name, true);
+      return name;
+    },
+    deactivate: async person => store.person(person, false),
     audit: async subject => store.audit.filter(a => a.subject === subject),
   };
 });

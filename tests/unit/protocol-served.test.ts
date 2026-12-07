@@ -1223,6 +1223,13 @@ describe('a capability about an entity (D97)', () => {
         }),
         { path: 'installation[0].output', anchor: 'rule-installation-holdings-output' },
       ],
+      [
+        'tools that name a read the manifest does not have (D166)',
+        edited(talks, m => {
+          m.tools = { list: 'appraisals.nothing', describe: 'appraisals.nothing', result: 'appraisals.nothing' };
+        }),
+        { path: 'tools.describe', anchor: 'rule-tools-reads' },
+      ],
     ];
     const placed = new Set<string>();
     for (const [what, document, expected, id] of cases) {

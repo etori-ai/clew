@@ -4,8 +4,18 @@ import type {
   EntranceAssistants,
   EntranceFigureValue,
   EntranceListing,
+  EntranceOverview,
+  EntranceOverviewRow,
   EntranceReadAssistant,
   EntranceReading,
+  EntranceReadTool,
+  EntranceTools,
+  FavouriteCard,
+  FavouriteInputType,
+  FavouritePending,
+  FavouritesAnswer,
+  FavouriteSourcesAnswer,
+  FavouriteStarred,
 } from '@clew/contracts/entrances';
 import { NOW, thread } from './data';
 
@@ -21,6 +31,9 @@ export const MANAGERS = 'chef';
 export const MANAGERS_PATH = '/entrances/chef';
 export const NEW_MANAGER_VIEW = 'ny-som-chef';
 export const UNKNOWN = 'Okänd adress.';
+/** The server's refusal of a 25th star (`FAVOURITES_FULL`, `modules/entrances/usecases.ts`). */
+export const FAVOURITES_FULL =
+  'Du kan ha högst 24 saker i Mina verktyg. Ta bort en stjärna innan du lägger till en ny.';
 
 /** An execute about nobody that asks, with a required text, a required choice and an optional message, and an effect. */
 export const ORDER: StandaloneAction = {
@@ -71,6 +84,7 @@ export const REPORT: StandaloneAction = {
 export const HR_ASSISTANT: EntranceReadAssistant = {
   kind: 'assistant',
   key: 'hr-assistenten',
+  ref: 'assistant:kunskap:hr',
   view: 'chef',
   section: 'verktyg',
   order: 2,
@@ -84,6 +98,7 @@ export const HR_ASSISTANT: EntranceReadAssistant = {
 export const GUIDE_ASSISTANT: EntranceReadAssistant = {
   kind: 'assistant',
   key: 'chefsguiden',
+  ref: 'assistant:kunskap:chefsguiden',
   view: 'chef',
   section: 'fraga',
   order: 0,
@@ -93,12 +108,28 @@ export const GUIDE_ASSISTANT: EntranceReadAssistant = {
   source: 'Kunskapsbanken',
 };
 
+/** An entrance the person reads, as Ingångar lists it. */
+export const readsRow = (r: Pick<EntranceReading, 'slug' | 'name' | 'line'>): EntranceOverviewRow => ({
+  name: r.name,
+  ...(r.line ? { line: r.line } : {}),
+  access: 'reads',
+  slug: r.slug,
+});
+/** Published entrances the test person does not read: named in Ingångar, without an address. */
+export const NOT_READ_ROWS: EntranceOverviewRow[] = [
+  { name: 'Kommunikation', line: 'För alla som kommunicerar i tjänsten.', access: 'none' },
+  { name: 'Skolsköterskor', access: 'none' },
+];
+
 /** The managers' entrance as the server resolves it for the test person, a manager (boards 18 and 19). */
 export const managersEntrance = (): EntranceReading => ({
   slug: MANAGERS,
   name: 'Chef',
   line: 'Läget på din enhet, verktyg och vägledning i ditt uppdrag som chef.',
   opensFirst: 'chef',
+  // The test person reads it and keeps nothing of it; a spec that makes them its editor sets `keeps`.
+  keeps: false,
+  starred: [],
   views: [
     {
       key: 'chef',
@@ -112,6 +143,7 @@ export const managersEntrance = (): EntranceReading => ({
             {
               kind: 'figure',
               key: 'sjukfranvaro',
+              ref: 'figure:qlik/sick-leave',
               order: 0,
               connector: 'qlik',
               area: 'sick-leave',
@@ -121,6 +153,7 @@ export const managersEntrance = (): EntranceReading => ({
             {
               kind: 'figure',
               key: 'budget',
+              ref: 'figure:finance/budget',
               order: 1,
               connector: 'finance',
               area: 'budget',
@@ -130,6 +163,7 @@ export const managersEntrance = (): EntranceReading => ({
             {
               kind: 'figure',
               key: 'vikarier',
+              ref: 'figure:hr/staffing',
               order: 2,
               connector: 'hr',
               area: 'staffing',
@@ -139,6 +173,7 @@ export const managersEntrance = (): EntranceReading => ({
             {
               kind: 'figure',
               key: 'tillbud',
+              ref: 'figure:incidents/incidents',
               order: 3,
               connector: 'incidents',
               area: 'incidents',
@@ -155,6 +190,7 @@ export const managersEntrance = (): EntranceReading => ({
             {
               kind: 'view',
               key: 'telefonbok',
+              ref: 'view:phonebook.directory',
               order: 0,
               capability: 'phonebook.directory',
               name: 'Telefonbok',
@@ -166,6 +202,7 @@ export const managersEntrance = (): EntranceReading => ({
             {
               kind: 'action',
               key: 'bestall',
+              ref: `action:${ORDER.capability}`,
               order: 1,
               capability: ORDER.capability,
               name: ORDER.title,
@@ -176,6 +213,7 @@ export const managersEntrance = (): EntranceReading => ({
             {
               kind: 'action',
               key: 'tillbud',
+              ref: `action:${REPORT.capability}`,
               order: 3,
               capability: REPORT.capability,
               name: REPORT.title,
@@ -195,6 +233,7 @@ export const managersEntrance = (): EntranceReading => ({
             {
               kind: 'link',
               key: 'ny-som-chef',
+              ref: 'link:https://kompetens.example.se/ny-som-chef',
               order: 0,
               address: 'https://kompetens.example.se/ny-som-chef',
               name: 'Ny som chef',
@@ -216,6 +255,7 @@ export const managersEntrance = (): EntranceReading => ({
             {
               kind: 'link',
               key: 'introduktion',
+              ref: 'link:https://kompetens.example.se/introduktion',
               order: 0,
               address: 'https://kompetens.example.se/introduktion',
               name: 'Introduktion för chefer',
@@ -224,6 +264,7 @@ export const managersEntrance = (): EntranceReading => ({
             {
               kind: 'view',
               key: 'telefonbok',
+              ref: 'view:phonebook.directory',
               order: 1,
               capability: 'phonebook.directory',
               name: 'Telefonbok',
@@ -255,6 +296,8 @@ export const sixViewsEntrance = (): EntranceReading => ({
   name: 'Chefer',
   line: 'Vägledning för chefer i alla förvaltningar.',
   opensFirst: 'v0',
+  keeps: false,
+  starred: [],
   views: SIX_VIEWS.map((name, i) => ({
     key: `v${i}`,
     name,
@@ -266,6 +309,7 @@ export const sixViewsEntrance = (): EntranceReading => ({
           {
             kind: 'link' as const,
             key: `l${i}`,
+            ref: `link:https://kompetens.example.se/${i}`,
             order: 0,
             address: `https://kompetens.example.se/${i}`,
             name: `Introduktion: ${name}`,
@@ -312,6 +356,17 @@ export class EntranceMock {
   private releaseActions?: () => void;
   /** The assistants' read answers 503, as the route does when its sources cannot be asked. */
   assistantsFail = false;
+  /** The tools of connected systems the reader may run (D166), each where it is drawn; none unless a spec places one. */
+  tools: EntranceReadTool[] = [];
+  /** The tools' read answers 503, as the route does when their sources cannot be asked. */
+  toolsFail = false;
+  /** The tools' read waits until the test lets it go (`holdTools`); one never let go never answers. */
+  private toolsHeld?: Promise<void>;
+  holdTools(): () => void {
+    let release = () => {};
+    this.toolsHeld = new Promise(resolve => (release = resolve));
+    return () => release();
+  }
   /** A figure's read waits until the test lets it go (`holdFigure`), by the figure's key; one never let go never ends. */
   private figuresHeld = new Map<string, Promise<void>>();
   /** The actions that stand by themselves which the reader may start (`GET /api/actions`). */
@@ -322,8 +377,96 @@ export class EntranceMock {
   started: Array<{ capability: string; values?: Record<string, string> }> = [];
   decided: Array<{ capability: string; values?: Record<string, string> }> = [];
   effects: Array<{ capability: string; values?: Record<string, string> }> = [];
+  /**
+   * Ingångar's answer (`/api/entrances/overview`): every published entrance with what the person has of it. Unset, the
+   * entrances they read (`readings`), each `reads`; a spec gives the others, `keeps` and `none`, itself.
+   */
+  overview: EntranceOverviewRow[] | null = null;
+  /** The person may make an entrance (`admin.entrances`). */
+  makes = false;
+  /** The overview's read answers 503, as the route does when the database does not answer. */
+  overviewFails = false;
+  /** The overview's read waits until the test lets it go (`holdOverview`). */
+  private overviewHeld?: Promise<void>;
+  holdOverview(): () => void {
+    let release = () => {};
+    this.overviewHeld = new Promise(resolve => (release = resolve));
+    return () => release();
+  }
   /** The next start or decision is refused with this sentence; it resets itself after that one. */
   refusal: string | null = null;
+  /**
+   * The person's stars (`/api/favourites`), in the order starred: the entrance and the thing's reference in it. A star
+   * whose thing the entrance no longer places, or no longer offers the reader, is kept and not answered, as the server
+   * does. The reader's read of an entrance says its own (`starred`).
+   */
+  stars: Array<{ entrance: string; ref: string }> = [];
+  /** Every star asked for, as the route's body. */
+  starWrites: FavouriteInputType[] = [];
+  /** The stars' read answers 503, as the route does when the database does not answer. */
+  favouritesFail = false;
+  /** How often the stars were read (`GET /api/favourites`). */
+  favouritesReads = 0;
+  /** The stars' read waits until the test lets it go (`holdFavourites`). */
+  private favouritesHeld?: Promise<void>;
+  holdFavourites(): () => void {
+    let release = () => {};
+    this.favouritesHeld = new Promise(resolve => (release = resolve));
+    return () => release();
+  }
+  /**
+   * The server keeps no answer of the sources for the person (`/api/favourites` answers a starred assistant or tool as
+   * pending), so Start asks `/api/favourites/sources`. Off, the first answer draws them as cards, as when it keeps one.
+   */
+  sourcesUnkept = false;
+  /** The sources' read answers 503, as the route does when no source can be asked. */
+  sourcesFail = false;
+  /** Starred assistants and tools, by reference, that their source does not answer for the person: left out. */
+  sourcesWithout = new Set<string>();
+  /** How often the sources were read. */
+  sourcesReads = 0;
+  /** The sources' read waits until the test lets it go (`holdSources`). */
+  private sourcesHeld?: Promise<void>;
+  holdSources(): () => void {
+    let release = () => {};
+    this.sourcesHeld = new Promise(resolve => (release = resolve));
+    return () => release();
+  }
+  /** Every star's answer waits until the test lets them go (`holdStars`), after it is recorded in `starWrites`. */
+  private starsHeld?: Promise<void>;
+  holdStars(): () => void {
+    let release = () => {};
+    this.starsHeld = new Promise(resolve => (release = resolve));
+    return () => release();
+  }
+  /** The next star is refused with this status and sentence; it resets itself after that one. */
+  starRefusal: { status: number; error: string } | null = null;
+
+  /** The cards one entrance draws for the reader now: its items, and the assistants and tools they may use. */
+  private cardsOf(slug: string) {
+    const reading = this.readings[slug];
+    if (!reading) return [];
+    return [
+      ...reading.views.flatMap(v => v.sections.flatMap(s => s.items)),
+      ...this.assistants.filter(a => reading.views.some(v => v.key === a.view)),
+      ...this.tools.filter(t => reading.views.some(v => v.key === t.view)),
+    ];
+  }
+  /** One star as Start draws it, or null when its thing no longer resolves for the reader. */
+  private cardOf(star: { entrance: string; ref: string }, position = 0): FavouriteCard | null {
+    const found = this.cardsOf(star.entrance).find(c => c.ref === star.ref);
+    const entranceName = this.readings[star.entrance]?.name ?? star.entrance;
+    return found ? ({ ...found, entrance: star.entrance, entranceName, position } as FavouriteCard) : null;
+  }
+  /** Star things as the person had starred them before the page opened, keeping each entrance's read in step. */
+  star(entrance: string, ...refs: string[]) {
+    for (const ref of refs) this.stars.push({ entrance, ref });
+    this.syncStarred();
+  }
+  private syncStarred() {
+    for (const [slug, reading] of Object.entries(this.readings))
+      reading.starred = this.stars.filter(s => s.entrance === slug).map(s => s.ref);
+  }
 
   /** The assistants' answer waits until `release()`. */
   /** The answer to one figure's read waits until `release()`; without it, never. */
@@ -364,6 +507,15 @@ export class EntranceMock {
             ...(r.line ? { line: r.line } : {}),
           })),
         } satisfies EntranceListing);
+      // Ingångar (2026-12-05): every published entrance, the person's own as `reads`, the others as the spec gives them.
+      if (path === '/entrances/overview') {
+        await this.overviewHeld;
+        if (this.overviewFails) return json({ error: 'Något gick fel. Försök igen.' }, 503);
+        return json({
+          entrances: this.overview ?? Object.values(this.readings).map(readsRow),
+          makes: this.makes,
+        } satisfies EntranceOverview);
+      }
       const [, , slug = '', part, key] = path.split('/');
       const reading = this.readings[decodeURIComponent(slug)];
       if (!reading) return unknown();
@@ -372,6 +524,12 @@ export class EntranceMock {
         await this.assistantsHeld;
         if (this.assistantsFail) return json({ error: 'Assistenterna kunde inte hämtas.' }, 503);
         return json({ assistants: this.assistants } satisfies EntranceAssistants);
+      }
+      if (part === 'tools' && key === undefined) {
+        await this.toolsHeld;
+        return this.toolsFail
+          ? json({ error: 'Verktygen kunde inte hämtas.' }, 503)
+          : json({ tools: this.tools } satisfies EntranceTools);
       }
       if (part === 'figures' && key !== undefined) {
         const placed = reading.views.some(v =>
@@ -384,6 +542,65 @@ export class EntranceMock {
         return json({ figure: value } satisfies EntranceFigureValue);
       }
       return unknown();
+    }
+    if (path === '/favourites/sources' && method === 'GET') {
+      this.sourcesReads++;
+      await this.sourcesHeld;
+      if (this.sourcesFail) return json({ error: 'Systemen kunde inte frågas.' }, 503);
+      // Each starred assistant and tool the source answers for the person, at its place in the order starred.
+      return json({
+        items: this.stars
+          .map((s, i) => (this.sourcesWithout.has(s.ref) ? null : this.cardOf(s, i)))
+          .filter((c): c is FavouriteCard => c !== null && (c.kind === 'assistant' || c.kind === 'tool')),
+      } satisfies FavouriteSourcesAnswer);
+    }
+    if (path === '/favourites') {
+      if (method === 'GET') {
+        this.favouritesReads++;
+        await this.favouritesHeld;
+        if (this.favouritesFail) return json({ error: 'Något gick fel. Försök igen.' }, 503);
+        // At once, asking no source: a starred assistant or tool is pending where the server keeps no answer for it.
+        const items = this.stars.flatMap((s, i): Array<FavouriteCard | FavouritePending> => {
+          const kind = s.ref.startsWith('assistant:') ? 'assistant' : s.ref.startsWith('tool:') ? 'tool' : null;
+          if (kind && this.sourcesUnkept && this.readings[s.entrance])
+            return [
+              {
+                pending: true,
+                entrance: s.entrance,
+                entranceName: this.readings[s.entrance]!.name,
+                position: i,
+                ref: s.ref,
+                kind,
+              },
+            ];
+          const card = this.cardOf(s, i);
+          return card ? [card] : [];
+        });
+        return json({ items } satisfies FavouritesAnswer);
+      }
+      if (method !== 'PUT') return null;
+      const body = request.postDataJSON() as FavouriteInputType;
+      this.starWrites.push(body);
+      await this.starsHeld;
+      if (this.starRefusal) {
+        const { status, error } = this.starRefusal;
+        this.starRefusal = null;
+        return json({ error }, status);
+      }
+      // A thing the entrance does not place, or does not offer the reader, is the route's 404, as an unknown address.
+      const at = this.stars.findIndex(s => s.entrance === body.entrance && s.ref === body.ref);
+      if (body.starred) {
+        // Starring a thing of an entrance the reader may not read, or one it does not place, is an unknown address.
+        if (!this.readings[body.entrance] || !this.cardOf(body)) return unknown();
+        if (at < 0) {
+          if (this.stars.length >= 24) return json({ error: FAVOURITES_FULL }, 400);
+          this.stars.push({ entrance: body.entrance, ref: body.ref });
+        }
+      } else if (at >= 0) this.stars.splice(at, 1);
+      // Taking a star away succeeds whatever the entrance is now, as the server answers it.
+      this.syncStarred();
+      const starred = this.stars.filter(s => s.entrance === body.entrance).map(s => s.ref);
+      return json({ starred } satisfies FavouriteStarred);
     }
     if (path === '/actions' && method === 'GET') {
       await this.actionsHeld;

@@ -72,6 +72,7 @@ import { authenticate, AuthError } from '../auth';
 import { readDocument, reviewDocuments } from '../composition/documents';
 import { logger } from '../logging';
 import { textOfAtMost } from '../bounded-body';
+import { attachment } from './download-name';
 
 const {
   act,
@@ -375,7 +376,7 @@ api.get('/documents/content', async c => {
   const result = await readDocument(c.get('session').context, request, c.req.raw.signal);
   const headers = {
     'Content-Type': result.mediaType,
-    'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(result.filename ?? 'dokument'),
+    'Content-Disposition': attachment(result.filename),
     'Cache-Control': 'private, no-store',
     'X-Content-Type-Options': 'nosniff',
     'Content-Security-Policy': "default-src 'none'; sandbox",

@@ -123,12 +123,55 @@ Eneo is its first.
     and a slot allows more. The assertion's `body` claim is the SHA-256 of the bytes, as for any body, and a `file`
     claim names the tool, the slot, the file's name and its media type, which the connector takes from the assertion
     and nowhere else. At most 25 MiB, and Clew waits 60 seconds for this route. Clew checks the size and the type
-    against the slot before it sends, passes the bytes on as they arrive and stores none of them. The reference that
+    against the slot before it sends and stores none of the bytes. It holds them in memory while they are sent
+    (amended 2026-12-03, when the profile was built: the assertion carries the digest of the body and is signed
+    before the body goes, so the bytes cannot be passed on as they arrive). The reference that
     comes back holds for the same person and tool, in one start, and the source erases a file no run took.
 12. **The profile is checked like the rest of the protocol.** Reading a manifest refuses a `tools` field that names
     anything but three of the manifest's own reads; `bun scripts/connector-check.ts` gets cases for the listing, a
     declaration over the bounds, a start that is repeated, a stale version, another person's run and a released run
     that answers `not-found`; and the published schema and the guide for a connector's author describe it.
+
+**Shapes fixed when the profile was built** (2026-12-03, `packages/contracts/src/tools.ts`, which is what binds):
+a slot's bounds are `maxFiles`, `maxBytes` and `mediaTypes`; `files` in a start is an object of file references by
+slot; a start's answer carries `result` when it is `done` and a `code` when it is `failed`; a refusal is the
+protocol's error with optional `fields`; a release answers any 2xx. All three reads are `model: false`, and none of
+the run's routes carries a `callback` grant. Bounds this record did not give: a name 120 characters, a description
+400, a label 200, an option's value 200, a file's name 255, a text answer 100 000, and a value at most 50 properties
+with ASCII names, 500 rows and 20 000 characters in a cell.
+
+**Amended after the step's review** (2026-12-03, an independent review of the first build; each is in the contract and
+the conformance check):
+
+- Item 5: a `value` answer's schema is a closed list of keywords, and Clew never compiles a source's schema. At the top
+  `type`, `properties`, `required`, `title`, `description`; for a table `type`, `items`, `maxItems` (at most 500),
+  `title`, `description`; in a property `type` (`string`, `number`, `integer` or `boolean`), `title`, `description`.
+  No nesting. A property that is not required may be absent or `null`. A declaration with any other keyword is
+  refused. The review showed that a pattern in such a schema could hold Clew's server for good.
+- Item 6: the three reads are reached only through Clew's tools entry points. To a person's own call, a view,
+  another connector's `uses`, a callback and the model they answer as a name nobody registered.
+- Item 7: the same operation id gives the same run only for the same person, the same tool and the same values. Any
+  other repeat is refused and never carries the run or its result.
+- Item 8: a run that is still going when the person leaves the page, or when Clew's 10 minutes have passed, is
+  released then, so that a run that is not kept is erased sooner.
+- Item 9: a start writes two audit rows, `tool.sent` before anything leaves Clew, without which nothing is sent, and
+  `tool.ended` with the run and how it ended. A started run whose answer Clew cannot pass on is released by the
+  server when it is not kept, since the person will never read it. A release writes no row: it changes nothing in
+  Clew, and the source audits what it erases.
+- Item 10: a document is held to PDF and Word and to the media types its declaration names, also when it is fetched.
+- Item 11: the example verifier that every connector carries digests a body's bytes, not text read from them, and
+  hands over the `file` claim, which is required on the file route and refused on every other.
+- A tool with a required file slot is drawn without its form until a file can be handed in: Clew says that it needs a
+  file. One with only optional slots runs without.
+
+**Amended 2026-12-03 (product owner, after the first run of a tool of Eneo's: "Ja bygg det"): a running run may say
+how far it has come.** A state answer, and a start's answer, may carry `progress` while the state is `running`:
+`{ done, of, label? }`, with `of` from 1 to 50, `done` from 0 to `of`, and `label` the author's own name of the step
+now running, plain text of at most 120 characters. It is never anything of the run's content: no value, no file's name
+and nothing a model wrote. A source that cannot say sends none, and `done: 0` without a label is a run waiting to
+start. Clew draws it as one line and a progress indicator, says a new step politely and not more often than every few
+seconds, and keeps none of it. A list of a tool's steps with a state each is not taken: one line is what a person who
+waits needs, and a list would draw the inside of the source's tool in Clew. Clew's 10 minutes are unchanged.
 
 **Built in this order.** The reads, the start, the state and the release, with a text and a document as answers: what
 the first tool, a mailing with no model in it, needs. Then the route for a file and a value as an answer, with the

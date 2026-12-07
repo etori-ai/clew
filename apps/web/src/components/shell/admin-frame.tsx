@@ -124,6 +124,12 @@ export interface AdminThing {
   note?: string;
   /** The thing's actions, directly under the title (the `work-item-detail` composition). */
   actions?: ReactNode;
+  /**
+   * The actions stand at the end of the title's line instead, as a page's own controls do, and under it on a phone: an
+   * editor's head, whose actions ("Förhandsvisa", "Publicera") are about the whole of what is edited under it (D169,
+   * board 2; the guidance page's editor and an entrance's workspace).
+   */
+  actionsOnLine?: boolean;
   /** The thing's tabs (`ThingTabs`), each a link with its own address, at the foot of the head (D126 rule 9). */
   tabs?: ReactNode;
 }
@@ -196,9 +202,19 @@ export function AdminFrame({
       status={thing?.status}
       meta={thing ? thing.meta : meta}
       note={thing?.note}
-      actions={thing ? undefined : action}
+      actions={
+        thing ? (
+          thing.actionsOnLine && thing.actions ? (
+            <HStack gap={2} vAlign="center" wrap="wrap">
+              {thing.actions}
+            </HStack>
+          ) : undefined
+        ) : (
+          action
+        )
+      }
       below={
-        thing?.actions ? (
+        thing?.actions && !thing.actionsOnLine ? (
           <HStack gap={2} vAlign="center" wrap="wrap">
             {thing.actions}
           </HStack>
@@ -211,7 +227,10 @@ export function AdminFrame({
       // (D130 item 8 as amended 2026-11-21), so that is only when the frame is told to pin.
       scrollTabStop
       start={workspace ? workspace.panel : mobile ? undefined : <SectionsPanel current={section} />}
-      {...(workspace?.pinned ? { pinned: !short } : {})}
+      // A workspace says itself whether its head stays; neither editor pins it, so the whole page scrolls under the
+      // shell's header (product owner, 2026-12-04).
+      // Its panel stays in the window while the page scrolls as one (the product owner, 2026-12-04).
+      {...(workspace ? { pinned: workspace.pinned && !short, startStays: true } : {})}
     >
       {children}
     </PageFrame>

@@ -5576,29 +5576,32 @@ export interface ManifestDiff {
 /**
  * Why a thing an audience entrance places (D165) would stop resolving once an offered manifest is accepted (the system
  * design for entrances, section 4): what it points at goes (`removed`), a view would no longer open without input
- * (`not-a-view`), an action would no longer stand by itself (`not-standalone`), or an area would lose its figure
- * (`no-figure`).
+ * (`not-a-view`), an action would no longer stand by itself (`not-standalone`), an area would lose its figure
+ * (`no-figure`), or a connector that keeps its tools would no longer serve documents (`no-documents`, D166 item 10), so a
+ * tool of it that answers a document stops working; which of its tools do, only the source knows, per person.
  */
-export type ManifestBreakReason = 'removed' | 'not-a-view' | 'not-standalone' | 'no-figure';
+export type ManifestBreakReason = 'removed' | 'not-a-view' | 'not-standalone' | 'no-figure' | 'no-documents';
 /**
  * What of a connector an offered manifest takes away that something placed elsewhere may point at: a view or an action by
- * its capability, an area's figure by the area, and every assistant of the connector when its assistants' list goes.
- * Only what qualifies under the approved manifest and would not under the offered one.
+ * its capability, an area's figure by the area, every assistant of the connector when its assistants' list goes, and
+ * every tool of it when its tools profile goes (D166). Only what qualifies under the approved manifest and would not
+ * under the offered one.
  */
 export type ManifestLoss =
   | { kind: 'view' | 'action'; capability: string; reason: ManifestBreakReason }
   | { kind: 'figure'; area: string; reason: ManifestBreakReason }
-  | { kind: 'assistant'; reason: ManifestBreakReason };
+  | { kind: 'assistant' | 'tool'; reason: ManifestBreakReason };
 /**
  * An item of an audience entrance (D165) that an offered manifest would break: the entrance by its address name and its
  * draft's name, the documents it is placed in, what it points at (`entranceItemRef`: `view:<capability>`,
- * `figure:<connector>/<area>`, `action:<capability>`, `assistant:<connector>:<ref>`) and why. Names no person. Accepting
- * the offer is still allowed and nothing repairs the item: the administrator tells the entrance's editors.
+ * `figure:<connector>/<area>`, `action:<capability>`, `assistant:<connector>:<ref>`, `tool:<connector>:<ref>`) and why.
+ * Names no person. Accepting the offer is still allowed and nothing repairs the item: the administrator tells the
+ * entrance's editors.
  */
 export interface ManifestBreak {
   entrance: { slug: string; name: string };
   placed: Array<'draft' | 'published'>;
-  kind: 'view' | 'figure' | 'action' | 'assistant';
+  kind: 'view' | 'figure' | 'action' | 'assistant' | 'tool';
   ref: string;
   reason: ManifestBreakReason;
 }

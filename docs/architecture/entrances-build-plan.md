@@ -110,6 +110,17 @@ then asked about); the page that draws a tool from its declaration; then Mina ve
 
 The mailing is the first tool, since it has no model in it.
 
+Built in Clew against the communication fixture, and seen once against a local Eneo on 2026-12-03 (a Flow placed on
+the managers' entrance, run by a manager, its PDF read in the page): the profile in
+the protocol and the registry, and the server's part
+([status](../reference/status/entrances.md#tools-on-the-server)): Clew's routes under `/api/tools` (what the person
+may run, a tool's form, a start by the person's press with its audit row and nothing else of the run kept, a run's
+state, its result, its documents and its release), and a tool as an entrance's item, offered to an editor from the
+sources' listing and drawn for a reader the source lets run it. "Mina verktyg" is built as
+[D170](../decisions/D170-a-person-stars-single-things-of-entrances-and-they-stand-on-start.md) has it, a person's
+starred things of entrances on their Start, tools among them. Not built: a file handed in
+and tools beside a conversation.
+
 ## What no step builds
 
 Set aside by D175 and D165. A session that finds itself building one of these has left the plan.

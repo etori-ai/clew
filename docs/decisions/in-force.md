@@ -4,7 +4,7 @@
 
 Which decisions bind work today, one line each. This page is drawn from the first word of every record's status; the [full index](README.md) lists every record with its complete status, and each record holds the reasoning.
 
-**169 in force**: 99 accepted and 70 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 8 no longer in force.
+**172 in force**: 99 accepted and 73 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 8 no longer in force.
 
 In force does not mean built: [implementation status](../reference/status.md) says what works. "Read with" names the later decisions that a record's status says refine, amend or replace part of it.
 
@@ -35,7 +35,9 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D132 · When a talk is booked is the talk's own record, and the calendar holds a copy of the invitation](D132-when-a-talk-is-booked-is-the-talks-own-record-and-the-calendar-holds-a-copy-of-the-invitation.md) | 2026-11-19 | provisional | [D133](D133-a-talk-follows-its-meeting-by-the-events-id-and-only-the-manager-changes-it.md) |
 | [D133 · A talk follows its meeting by the event's id, and only the manager changes it](D133-a-talk-follows-its-meeting-by-the-events-id-and-only-the-manager-changes-it.md) | 2026-11-20 | provisional |  |
 | [D134 · A booked talk reminds its manager to prepare, and asks afterwards whether it was held](D134-a-booked-talk-reminds-its-manager-to-prepare-and-asks-afterwards-whether-it-was-held.md) | 2026-11-20 | provisional |  |
-| [D165 · An entrance is a page per profession that its department keeps, made of closed kinds of item and of block](D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md) | 2026-12-02 | provisional |  |
+| [D165 · An entrance is a page per profession that its department keeps, made of closed kinds of item and of block](D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md) | 2026-12-02 | provisional | [D169](D169-an-entrance-is-edited-where-it-is-read-in-the-workspace-its-guidance-pages-have.md), [D170](D170-a-person-stars-single-things-of-entrances-and-they-stand-on-start.md), [D171](D171-every-published-entrance-is-named-to-everyone-on-an-overview-and-opened-only-by-those-it-is-for.md) |
+| [D170 · A person stars single things of entrances, and they stand on Start; nobody makes an entrance of their own](D170-a-person-stars-single-things-of-entrances-and-they-stand-on-start.md) | 2026-12-04 | provisional |  |
+| [D171 · Every published entrance is named to everyone on an overview, and opened only by those it is for](D171-every-published-entrance-is-named-to-everyone-on-an-overview-and-opened-only-by-those-it-is-for.md) | 2026-12-05 | provisional |  |
 | [D172 · Clew's base runs without Eneo, and Eneo is where its superpowers come from](D172-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md) | 2026-12-02 | provisional | [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md) |
 | [D175 · A tool is built and run in Eneo; Clew places it on an entrance and draws it](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md) | 2026-12-02 | provisional |  |
 
@@ -198,6 +200,7 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D157 · A source's key figure may lead to the read that lists what it counts](D157-a-sources-key-figure-may-lead-to-the-read-that-lists-what-it-counts.md) | 2026-11-30 | provisional |  |
 | [D161 · The server cuts the pages of a list of people, and searches everybody](D161-the-server-cuts-the-pages-of-a-list-of-people-and-searches-everybody.md) | 2026-12-02 | provisional |  |
 | [D164 · Free text in a record is read in the page's column](D164-free-text-in-a-record-is-read-in-the-pages-column.md) | 2026-12-04 | provisional |  |
+| [D169 · An entrance is edited where it is read, in the workspace its guidance pages have](D169-an-entrance-is-edited-where-it-is-read-in-the-workspace-its-guidance-pages-have.md) | 2026-12-04 | provisional |  |
 
 ## Assistant
 

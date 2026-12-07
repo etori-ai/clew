@@ -18,7 +18,7 @@ import type {
   Subject,
   UsersAdminQueryType,
 } from '@clew/contracts';
-import { api } from './api';
+import { api, type ToolDocumentRequest } from './api';
 import { LOGGED_READ, isLoggedView } from './logged-reads';
 import { keys } from './query-keys';
 import { unlessRefused } from './query-policy';
@@ -163,6 +163,11 @@ export const standaloneActionsQuery = queryOptions({
  * "finns inte", the same for one outside its audience, one not published and one nobody made.
  */
 export const entrancesQuery = queryOptions({ queryKey: keys.entrances.list, queryFn: () => api.entrances.list() });
+/** Every published entrance, for everyone signed in (Ingångar, the product owner 2026-12-05), and what the person has. */
+export const entrancesOverviewQuery = queryOptions({
+  queryKey: keys.entrances.overview,
+  queryFn: () => api.entrances.overview(),
+});
 export const entranceQuery = (slug: string) =>
   queryOptions({ queryKey: keys.entrances.one(slug), queryFn: () => api.entrances.read(slug) });
 /**
@@ -171,6 +176,22 @@ export const entranceQuery = (slug: string) =>
  */
 export const entrancePageQuery = (slug: string, page: string) =>
   queryOptions({ queryKey: keys.entrances.page(slug, page), queryFn: () => api.entrances.page(slug, page) });
+/**
+ * The person's stars, "Mina verktyg" on Start: each starred thing resolved for them now, in the order starred, as the
+ * card its entrance draws. A star changed on a page is drawn in this cache before the server answers (`favourites.ts`).
+ */
+export const favouritesQuery = queryOptions({
+  queryKey: keys.entrances.favourites,
+  queryFn: () => api.favourites.list(),
+});
+/**
+ * The person's starred assistants and tools resolved by asking their sources (`GET /api/favourites/sources`), read only
+ * where the first answer left one pending, so Start never waits on a slow source for the rest.
+ */
+export const favouriteSourcesQuery = queryOptions({
+  queryKey: keys.entrances.favouriteSources,
+  queryFn: () => api.favourites.sources(),
+});
 /**
  * The longest a placed figure's read is waited for (the system design for entrances, section 6). The server gives every
  * figure's system two seconds and answers a silent one as `unavailable`; this bounds a read that never comes back at
@@ -206,6 +227,44 @@ export const entranceAssistantsQuery = (slug: string) =>
     queryKey: keys.entrances.assistants(slug),
     queryFn: ({ signal }) => api.entrances.assistants(slug, bounded(signal, ENTRANCE_ASSISTANTS_BOUND_MS)),
     retry: false,
+  });
+/**
+ * The entrance's tools the reader may run (D166 item 2), each checked with its declaration as the reader after the first
+ * answer, as the assistants are and within the same bound: a tool that cannot be checked now is simply not drawn.
+ */
+export const entranceToolsQuery = (slug: string) =>
+  queryOptions({
+    queryKey: keys.entrances.tools(slug),
+    queryFn: ({ signal }) => api.entrances.tools(slug, bounded(signal, ENTRANCE_ASSISTANTS_BOUND_MS)),
+    retry: false,
+  });
+/**
+ * What a tool's page reads (D166, D175 item 9): kept for the page and no longer. Each is let go of the moment its page
+ * is (`gcTime: 0`), is never read again behind the person's back (no window focus, no reconnection, no change notice:
+ * `thread-cache` leaves the `tool` keys alone), and is not retried. The declaration is the form the person fills in, so
+ * it does not change under them: a tool published again since is said by the start's 409. A run's state and result are
+ * held by the page itself, never in this cache.
+ */
+const TOOL_READ = {
+  gcTime: 0,
+  staleTime: Infinity,
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
+  retry: false,
+} as const;
+/** A tool's declaration as the person may run it, and its system's name; 404 for one they may not run. */
+export const toolPageQuery = (connector: string, tool: string) =>
+  queryOptions({
+    queryKey: keys.tools.page(connector, tool),
+    queryFn: () => api.tools.page(connector, tool),
+    ...TOOL_READ,
+  });
+/** A document of a run's result, its bytes, held only while the result is on the page (D166 items 9 and 10). */
+export const toolDocumentQuery = (request: ToolDocumentRequest) =>
+  queryOptions({
+    queryKey: keys.tools.document(request),
+    queryFn: ({ signal }) => api.tools.document(request, signal),
+    ...TOOL_READ,
   });
 /**
  * Utvecklingssamtal (D96): the round, and action points. `null` means the person has no talks system (the capability is

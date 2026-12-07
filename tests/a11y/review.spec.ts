@@ -109,7 +109,7 @@ const expectReadOnly = async (page: Page) => {
 test.describe('the item’s page is the review of its rows, one address before and after it is sent (D70, D142)', () => {
   test.use({ viewport: desktop });
 
-  test('the item’s page keeps what it pins while it is reviewed, while a thing’s page scrolls as one: its title and its decision stay, and only its column scrolls (D130 item 8 as amended 2026-11-21)', async ({
+  test('the item’s page scrolls as one while it is reviewed, as a thing’s page does: its title scrolls away and its decision stays at the window’s foot (D130 item 8 as amended 2026-12-04)', async ({
     page,
     api,
   }) => {
@@ -117,9 +117,11 @@ test.describe('the item’s page is the review of its rows, one address before a
     await page.setViewportSize({ width: 1280, height: 560 });
     await open(page, FROM_TODO);
     await expect(title(page, INVOICES)).toBeVisible();
-    // The page has nothing to scroll under the shell: it is a fixed work surface.
-    expect((await scrollPage(page, 400)).room).toBeLessThanOrEqual(1);
-    await expect(title(page, INVOICES)).toBeInViewport();
+    // The page itself scrolls under the shell; nothing scrolls inside its card (`page-scroll.spec.ts` has the rest).
+    const at = await scrollPage(page, 400);
+    expect(at.room).toBeGreaterThan(100);
+    expect(at.scrolled).toBeGreaterThan(100);
+    await expect(title(page, INVOICES)).not.toBeInViewport();
     await expect(verb(page)).toBeInViewport();
   });
 

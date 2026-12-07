@@ -37,7 +37,8 @@ const wording = {
   entrance: {
     label: 'Vem får läsa ingången',
     all: 'Alla som är inloggade kan öppna ingången när den är publicerad.',
-    selected: 'Den som inte är med ser inte att ingången finns, inte ens med adressen.',
+    // Every published entrance is listed for everyone under Ingångar (the product owner, 2026-12-05).
+    selected: 'Den som inte är med ser ingångens namn under Ingångar men kan inte öppna den.',
   },
   view: {
     label: 'Visas först för',
@@ -66,6 +67,8 @@ export function AudienceEditor({
   units,
   groups,
   of = 'connector',
+  words: own,
+  waiting,
 }: {
   value: ConnectorAudience;
   onChange: (a: ConnectorAudience) => void;
@@ -74,7 +77,15 @@ export function AudienceEditor({
   /** The read of the provisioned groups with an external id: none until a provisioner has pushed any. */
   groups: GroupsRead;
   of?: keyof typeof wording;
+  /** A page's own words for the label and the choices, where its design says them otherwise (Ny ingång, board 7). */
+  words?: { label?: string; all?: string; selected?: string } | undefined;
+  /**
+   * Why nothing may be chosen now (an entrance's workspace stopped by a draft saved by someone else): every field is
+   * disabled the way Astryx disables, keeps its focus and says this on hover and focus.
+   */
+  waiting?: string | undefined;
 }) {
+  const stop = waiting ? { isDisabled: true, disabledMessage: waiting } : {};
   const selected = value.mode === 'selected' ? value : null;
   const unitList = units.data?.units ?? [];
   const unitsUnread = units.isError && units.data === undefined;
@@ -93,7 +104,12 @@ export function AudienceEditor({
   /** The roles, units and groups an audience names, each a field of its own. */
   const fields = (chosen: Extract<ConnectorAudience, { mode: 'selected' }>) => (
     <VStack gap={3}>
-      <CheckboxList label="Roller" value={chosen.roles ?? []} onChange={roles => update({ roles: roles as Role[] })}>
+      <CheckboxList
+        label="Roller"
+        value={chosen.roles ?? []}
+        onChange={roles => update({ roles: roles as Role[] })}
+        {...stop}
+      >
         {(['manager', 'employee'] as Role[]).map(r => (
           <CheckboxListItem key={r} value={r} label={roleLabel[r]} />
         ))}
@@ -111,6 +127,7 @@ export function AudienceEditor({
         emptyText={unitsUnread ? UNITS_UNREAD : 'Inga enheter'}
         emptySearchText="Inga träffar"
         searchPlaceholder="Sök enhet"
+        {...stop}
       />
       <MultiSelector
         label="Grupper"
@@ -125,12 +142,19 @@ export function AudienceEditor({
         emptyText={groupsUnread ? GROUPS_UNREAD : 'Inga grupper'}
         emptySearchText="Inga träffar"
         searchPlaceholder="Sök grupp"
-        isDisabled={noGroups}
-        disabledMessage={groupsUnread ? GROUPS_UNREAD : 'Grupper visas när katalogen har provisionerat dem genom SCIM.'}
+        isDisabled={noGroups || !!waiting}
+        disabledMessage={
+          waiting ?? (groupsUnread ? GROUPS_UNREAD : 'Grupper visas när katalogen har provisionerat dem genom SCIM.')
+        }
       />
     </VStack>
   );
-  const words: { label: string; all: string | null; selected: string } = wording[of];
+  const base: { label: string; all: string | null; selected: string } = wording[of];
+  const words = {
+    label: own?.label ?? base.label,
+    all: base.all === null ? null : (own?.all ?? base.all),
+    selected: own?.selected ?? base.selected,
+  };
   // An audience that is always a choice (an entrance's editors) offers no "everyone": its fields stand at once, under
   // the label and the words the choice would have had.
   if (words.all === null) {
@@ -157,6 +181,7 @@ export function AudienceEditor({
         onChange={mode =>
           onChange(mode === 'all' ? { mode: 'all' } : { mode: 'selected', roles: [], units: [], groups: [] })
         }
+        {...stop}
       >
         <RadioListItem value="all" label="Alla som är inloggade" description={words.all} />
         <RadioListItem value="selected" label="Endast valda" description={words.selected} />

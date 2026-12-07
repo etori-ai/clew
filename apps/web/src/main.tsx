@@ -43,7 +43,9 @@ import { forgetShown } from './conversation-shown';
 import { CalendarPage } from './pages/calendar';
 import { ToolPage } from './pages/tool';
 import { ToolsPage } from './pages/tools';
+import { SourceToolPage } from './pages/source-tool';
 import { EntrancePage } from './pages/entrance';
+import { EntrancesPage } from './pages/entrances';
 import { EntrancePagePage } from './pages/entrance-page';
 import { NewsPage } from './pages/news';
 import { LoginPage } from './pages/login';
@@ -66,8 +68,8 @@ import { AdminModelPage } from './pages/admin/model';
 import { AdminProviderPage } from './pages/admin/provider';
 import { AdminIndexPage, NotAdmin } from './pages/admin/shell';
 import { AdminEntrancesPage } from './pages/admin/entrances';
-import { AdminEntrancePage } from './pages/admin/entrance';
-import { AdminEntranceOffersPage } from './pages/admin/entrance-offers';
+import { AdminEntranceNewPage } from './pages/admin/entrance-new';
+import { AdminEntranceFormerPage, AdminEntrancePage } from './pages/admin/entrance';
 import { AdminEntrancePageEditor } from './pages/admin/entrance-page';
 import { AdminAppearancePage } from './pages/admin/appearance';
 import { AdminCompetencePage } from './pages/admin/competence';
@@ -378,7 +380,7 @@ const RouterLink = forwardRef<
  * `/?area=`) lead there. What the panel holds is in the query of whichever page it is beside (`panel-address.ts`).
  * `/items/:threadId` is a work item as a page (D112 item 4), with `from` as the way back; for an item reviewed one row
  * at a time it is the review too, with the step as `step` (D142, `review-address.ts`). `/calendar` and `/tools/:capability` are the tools, each a page of its own in the same shell
- * (D42). The review's addresses from before are cold links only: `?review=<threadId>&step=n` over any page and
+ * (D42), and `/tools/:connector/:tool` a tool of a connected system (D166). The review's addresses from before are cold links only: `?review=<threadId>&step=n` over any page and
  * `/cards/:threadId/review` and `/items/:threadId/review` lead to the item's page at the step they named; `/cards/:threadId` leads to the item's page.
  */
 function App() {
@@ -432,6 +434,17 @@ function App() {
             )}
           </Protected>
         }
+      />
+      {/* A tool of a connected system (D166): its own page, drawn from its declaration; `from` is the way back. A view's
+          page above has one segment, a capability's name with its dot, so the two never meet. */}
+      <Route
+        path="/tools/:connector/:tool"
+        element={<Protected>{shell => <SourceToolPage user={shell.user} admin={shell.admin} />}</Protected>}
+      />
+      {/* Ingångar: every published entrance, for everyone signed in (2026-12-05), those not theirs named only. */}
+      <Route
+        path="/entrances"
+        element={<Protected>{shell => <EntrancesPage user={shell.user} admin={shell.admin} />}</Protected>}
       />
       {/* An audience entrance (D165 item 8): a board as Start is, at its address name; `view` is the view shown. */}
       <Route
@@ -500,30 +513,37 @@ function App() {
           <AdminIndexPage user={shell.user} />
         ))}
       />
-      {/* Ingångar (D165): the entrances, one entrance's views and sections with its settings as its second tab, and
-          what an editor may place from connected systems, a page of its own since that list grows with every system. */}
+      {/* Ingångar (D165): the entrances, and the workspace one entrance is edited in (D169). */}
       <Route
         path="/admin/entrances"
         element={keeper(shell => (
           <AdminEntrancesPage user={shell.user} />
         ))}
       />
+      {/* Making an entrance (board 7), a page of its own; `new` is no entrance's address. */}
       <Route
-        path="/admin/entrances/:slug"
+        path="/admin/entrances/new"
         element={keeper(shell => (
-          <AdminEntrancePage user={shell.user} tab="content" />
+          <AdminEntranceNewPage user={shell.user} />
         ))}
       />
       <Route
+        path="/admin/entrances/:slug"
+        element={keeper(shell => (
+          <AdminEntrancePage user={shell.user} />
+        ))}
+      />
+      {/* Addresses from before the workspace (D169): they lead to it; `/add` with a page's cards is still a page. */}
+      <Route
         path="/admin/entrances/:slug/settings"
         element={keeper(shell => (
-          <AdminEntrancePage user={shell.user} tab="settings" />
+          <AdminEntranceFormerPage user={shell.user} kind="settings" />
         ))}
       />
       <Route
         path="/admin/entrances/:slug/add"
         element={keeper(shell => (
-          <AdminEntranceOffersPage user={shell.user} />
+          <AdminEntranceFormerPage user={shell.user} kind="add" />
         ))}
       />
       {/* A guidance page's editor (D165 step 2), on Astryx's `editor` template. */}

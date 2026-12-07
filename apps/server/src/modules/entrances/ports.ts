@@ -4,6 +4,8 @@ import type {
   EntranceContactRole,
   EntranceDocument,
   EntranceItemKind,
+  EntrancePage,
+  EntranceView,
 } from '@clew/contracts/entrances';
 
 /**
@@ -42,6 +44,24 @@ export interface EntranceAuditEntry {
   subject: string;
   details: Record<string, unknown>;
 }
+/**
+ * A star a person keeps on one thing of an entrance ("Mina verktyg"): the entrance, by id, and the thing's reference in
+ * it (`entranceItemRef`), and nothing of the thing, which is resolved for the person whenever their stars are read. It
+ * goes when an operator erases the person (`EntranceTx.eraseStars`), when the person's row is removed from the
+ * installation, and when the entrance is removed.
+ */
+export interface EntranceStar {
+  /** The person's id (`auth_person`). */
+  person: string;
+  /** The entrance's id. */
+  entrance: string;
+  ref: string;
+  starredAt: string;
+}
+/** A star as it is read: with the address name of its entrance. */
+export interface EntranceStarRead extends EntranceStar {
+  slug: string;
+}
 export interface EntranceTx {
   /** The entrance by its address name, held for the rest of the transaction, so two changes of it run one after the other. */
   read(slug: string): Promise<EntranceRecord | undefined>;
@@ -49,7 +69,31 @@ export interface EntranceTx {
   insert(record: EntranceRecord): Promise<boolean>;
   /** The entrance with this record's id, replaced. */
   write(record: EntranceRecord): Promise<void>;
+  /** The entrance gone, and every star on it. */
   remove(id: string): Promise<void>;
+  /**
+   * The person's stars, every entrance, in the order starred, held for the rest of the transaction: two changes of one
+   * person's stars run one after the other, so the most a person keeps is never passed.
+   */
+  stars(person: string): Promise<EntranceStarRead[]>;
+  /** The published outlines of those of these entrances that are published, by id: what a person's stars count by. */
+  outlines(ids: readonly string[]): Promise<PublishedOutline[]>;
+  /**
+   * The entrance by id, held against its removal for the rest of the transaction, so a star added to it cannot be left
+   * without its entrance; false when it is gone.
+   */
+  hold(entrance: string): Promise<boolean>;
+  /** A star added after the person's others; false, and nothing written, when it is there already. */
+  star(star: EntranceStar): Promise<boolean>;
+  /** A star taken away; false when it was not there. */
+  unstar(person: string, entrance: string, ref: string): Promise<boolean>;
+  /**
+   * Whether the person is active, held until the erasure commits (as every module's erasure holds it); undefined for an
+   * id the installation does not hold.
+   */
+  lockPersonForErasure(person: string): Promise<boolean | undefined>;
+  /** Every star of the person taken away, every entrance counted: how many there were. */
+  eraseStars(person: string): Promise<number>;
   audit(entry: EntranceAuditEntry): Promise<void>;
 }
 export interface EntranceStore {
@@ -61,11 +105,19 @@ export interface EntranceStore {
    */
   editors(): Promise<Array<Pick<EntranceRecord, 'id' | 'slug' | 'editors'>>>;
   /**
-   * Every entrance by address name with what a reader's list of entrances needs of its published document (its name,
-   * line and audience), and nothing else of it: a document with its guidance pages may weigh up to two megabytes, and
-   * the list is read wherever entrances are reached from. Null for one not published.
+   * Every entrance by address name with what a reader's list of entrances and the overview need of it: of its published
+   * document its name, line and audience, and who keeps it, and nothing else, in one read: a document with its guidance
+   * pages may weigh up to two megabytes, and the list is read wherever entrances are reached from. Null for one not
+   * published.
    */
-  listing(): Promise<Array<{ id: string; slug: string; published: (EntranceListed & { revision: number }) | null }>>;
+  listing(): Promise<
+    Array<{
+      id: string;
+      slug: string;
+      editors: ConnectorAudience;
+      published: (EntranceListed & { revision: number }) | null;
+    }>
+  >;
   /**
    * The entrance a reader reads, by address name: its id, the published document and its revision, and nothing of the
    * draft. Undefined when nobody made it or nothing of it is published.
@@ -78,7 +130,37 @@ export interface EntranceStore {
    */
   summaries(): Promise<EntranceSummary[]>;
   read(slug: string): Promise<EntranceRecord | undefined>;
+  /**
+   * The person's stars in the order starred, each with its entrance's address name, at most `limit` of them, the first
+   * starred: what Start and an entrance's page read, never more than a person may keep.
+   */
+  stars(person: string, limit: number): Promise<EntranceStarRead[]>;
+  /**
+   * The published outline of each of these entrances that is published, by id, in one read: what Start resolves stars
+   * against, without the documents' guidance pages.
+   */
+  outlines(ids: readonly string[]): Promise<PublishedOutline[]>;
+  /** One entrance's published outline, by address name: what a figure's value is read by. Undefined when unpublished. */
+  outline(slug: string): Promise<PublishedOutline | undefined>;
   transaction<T>(fn: (tx: EntranceTx) => Promise<T>): Promise<T>;
+}
+/**
+ * Of a published document, what resolves a placed thing and who may read it, read without the rest: its audience and
+ * who keeps the entrance, its views with their items, and its guidance pages by key, address name and title, without their blocks (a document's
+ * pages may weigh two megabytes). With the revision it was read at, which whether the document fits the contract is
+ * known by.
+ */
+export interface PublishedOutline {
+  id: string;
+  slug: string;
+  revision: number;
+  /** The published entrance's name. */
+  name: string;
+  audience: ConnectorAudience;
+  /** Who keeps it: they read its published page whatever its audience. */
+  editors: ConnectorAudience;
+  views: EntranceView[];
+  pages: Array<Pick<EntrancePage, 'key' | 'slug' | 'title'>>;
 }
 
 /** What a reader's list of entrances reads of a published document. */
@@ -90,6 +172,8 @@ export interface PublishedEntrance {
   /** The draft revision that was published: a published document at a revision never changes. */
   revision: number;
   document: EntranceDocument;
+  /** Who keeps it: what tells a reader's page whether they may change it ("Redigera"). */
+  editors: ConnectorAudience;
 }
 /** One entrance as its administration lists it, without its documents. */
 export interface EntranceSummary extends Pick<
@@ -170,9 +254,34 @@ export interface CatalogueAssistants {
   complete: boolean;
 }
 /**
+ * A tool the person may run, `<connector>:<ref>` (D166): what its source's listing or its declaration says of it now,
+ * read as the person. `personal` only where it came from the listing: a declaration does not say it.
+ */
+export interface CatalogueTool {
+  id: string;
+  connector: string;
+  /** The tool's `ref` in its source. */
+  tool: string;
+  name: string;
+  description?: string;
+  model: boolean;
+  kept: boolean;
+  personal?: boolean;
+  source: string;
+}
+/**
+ * Tools answered for one person, and whether every source answered: one that failed or ran out of time answers
+ * nothing, so an answer that is not `complete` may lack tools the person may run, and is not kept.
+ */
+export interface CatalogueTools {
+  tools: CatalogueTool[];
+  complete: boolean;
+}
+/**
  * What connected systems declare, answered for one person by the same checks as everywhere else, so an entrance never
  * widens access and cannot be used to learn what exists (the system design, sections 4 and 7). `views`, `figures` and
- * `actions` are in memory; `figure` reads one connected system and `assistants` asks every source, within a budget.
+ * `actions` are in memory; `figure` reads one connected system, and `assistants`, `tools` and `placedTools` ask the
+ * sources, within a budget.
  */
 export interface EntranceCatalogue {
   /**
@@ -189,6 +298,24 @@ export interface EntranceCatalogue {
   figure(persona: AuthenticatedContext, connector: string, area: string): Promise<AreaFigure | null | undefined>;
   actions(persona: AuthenticatedContext): Promise<CatalogueAction[]>;
   assistants(persona: AuthenticatedContext): Promise<CatalogueAssistants>;
+  /**
+   * The tools the sources list for the person to run now (D166 items 1 and 2): what an editor is offered. Without it no
+   * tool is offered.
+   */
+  tools?(persona: AuthenticatedContext): Promise<CatalogueTools>;
+  /**
+   * The tools of `ids` (`<connector>:<ref>`) the person may run, each checked with its declaration as the person, never
+   * looked for in a listing (D166 item 2): a tool a source answers `not-found` or `denied` for is left out, and one whose
+   * source failed or did not answer in time makes the answer not `complete`. Without it no placed tool resolves.
+   */
+  placedTools?(persona: AuthenticatedContext, ids: readonly string[]): Promise<CatalogueTools>;
+  /**
+   * The name and the system of a view, an action or a figure that the person may not use, when they may know its
+   * connector exists (D23: the connector switched on and the person in its audience) and its manifest still has the
+   * capability or the area: what an editor's check names an item by that does not resolve for them. Undefined
+   * otherwise, so nothing is said of a connector the person may not know of. Without it no such item is named.
+   */
+  named?(persona: AuthenticatedContext, target: ReachTarget): { name: string; source: string } | undefined;
   /** The one rule for audiences (D160): by role, by any unit the person belongs to or leads, or by group. */
   inAudience(audience: ConnectorAudience, persona: AuthenticatedContext): boolean;
 }

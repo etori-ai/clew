@@ -1,11 +1,13 @@
 import type { ConnectorAudience } from '@clew/contracts';
 import type {
   EntranceAdminRow,
+  EntranceDocument,
   EntranceItem,
   EntranceItemCheck,
   EntranceItemKind,
   EntranceNames,
   EntranceOffered,
+  EntranceSection,
   EntranceView,
 } from '@clew/contracts/entrances';
 import { roleLabel } from './labels';
@@ -17,8 +19,8 @@ import { roleLabel } from './labels';
 
 /**
  * A kind of item, as the reader's page and board 15 say it over an item's name and the offers' column "Sort" says it:
- * a view of a connected system and an action are both a tool there ("Verktyg"), so "Vy" is only ever the entrance's
- * own view.
+ * a view of a connected system, an action and a tool of the tools profile (D166) are all a tool there ("Verktyg"), so
+ * "Vy" is only ever the entrance's own view.
  */
 export const KIND_WORD: Record<EntranceItemKind, string> = {
   view: 'Verktyg',
@@ -27,17 +29,18 @@ export const KIND_WORD: Record<EntranceItemKind, string> = {
   action: 'Verktyg',
   link: 'Länk',
   page: 'Sida',
+  tool: 'Verktyg',
 };
-/** The kinds as the offers' filter "Sort" chooses among them: a tool is a view or an action. */
+/** The kinds as the offers' filter "Sort" chooses among them: a tool is a view, an action or a tool (D166). */
 export const SORTS = [
-  { value: 'tool', label: 'Verktyg', kinds: ['view', 'action'] },
+  { value: 'tool', label: 'Verktyg', kinds: ['view', 'action', 'tool'] },
   { value: 'figure', label: 'Siffra', kinds: ['figure'] },
   { value: 'assistant', label: 'Assistent', kinds: ['assistant'] },
 ] as const satisfies ReadonlyArray<{ value: string; label: string; kinds: readonly EntranceItemKind[] }>;
 const COUNTED: ReadonlyArray<{ kinds: readonly EntranceItemKind[]; words: readonly [one: string, many: string] }> = [
   // A guidance page's card first, as board 14 says what an entrance holds: "24 sidor, 4 verktyg".
   { kinds: ['page'], words: ['sida', 'sidor'] },
-  { kinds: ['view', 'action'], words: ['verktyg', 'verktyg'] },
+  { kinds: ['view', 'action', 'tool'], words: ['verktyg', 'verktyg'] },
   { kinds: ['figure'], words: ['siffra', 'siffror'] },
   { kinds: ['assistant'], words: ['assistent', 'assistenter'] },
   { kinds: ['link'], words: ['länk', 'länkar'] },
@@ -53,11 +56,6 @@ export function countsWords(counts: Record<EntranceItemKind, number>): string {
     .filter(([n]) => n > 0)
     .map(([n, words]) => counted(n, words));
   return parts.length ? parts.join(', ') : 'Inget ännu';
-}
-/** What a view holds: "3 avsnitt, 12 kort", as board 16 says it. */
-export function viewHoldsWords(view: EntranceView): string {
-  const items = view.sections.reduce((n, section) => n + section.items.length, 0);
-  return `${counted(view.sections.length, ['avsnitt', 'avsnitt'])}, ${counted(items, ['kort', 'kort'])}`;
 }
 
 /**
@@ -88,16 +86,6 @@ export function audienceParts(audience: ConnectorAudience, names: EntranceNames)
     ...(audience.groups ?? []).map(id => ({ kind: 'group' as const, id, name: groupName(names, id) })),
   ];
 }
-/** An audience with one named part taken out. */
-export function withoutPart(audience: ConnectorAudience, part: Pick<AudiencePart, 'kind' | 'id'>): ConnectorAudience {
-  if (audience.mode === 'all') return audience;
-  return {
-    mode: 'selected',
-    roles: (audience.roles ?? []).filter(r => !(part.kind === 'role' && r === part.id)),
-    units: (audience.units ?? []).filter(u => !(part.kind === 'unit' && u === part.id)),
-    groups: (audience.groups ?? []).filter(g => !(part.kind === 'group' && g === part.id)),
-  };
-}
 const list = new Intl.ListFormat('sv', { type: 'conjunction' });
 /** Whom an audience names, by name: "alla", "Chefer och Kommunikatörer", "ingen". */
 export function audienceWords(audience: ConnectorAudience, names: EntranceNames): string {
@@ -114,8 +102,15 @@ export function editorsWords(editors: ConnectorAudience, names: EntranceNames): 
   const parts = audienceParts(editors, names);
   return parts.length ? parts.map(p => p.name).join(', ') : 'Bara administratörer';
 }
-/** What a named part of the editors is, as its row in Redaktörer says it. */
-export const PART_WORD: Record<AudiencePart['kind'], string> = { role: 'Roll', unit: 'Enhet', group: 'Grupp' };
+/**
+ * Who reads an entrance, for the list's column "Läsare" (board 9): everyone signed in, the roles, units and groups by
+ * name, or, for a selection with none in it, that nobody is chosen yet, as the audience editor says it.
+ */
+export function readersWords(audience: ConnectorAudience, names: EntranceNames): string {
+  if (audience.mode === 'all') return 'Alla som är inloggade';
+  const parts = audienceParts(audience, names);
+  return parts.length ? parts.map(p => p.name).join(', ') : 'Ingen är vald';
+}
 
 /**
  * What the column says where the server leaves the count out: the entrance's audience is too small for a count to be
@@ -134,6 +129,121 @@ export function offeredWords(offered: EntranceOffered | undefined, source: strin
   return `${number(offered.count)} av ${number(offered.of)}`;
 }
 
+/**
+ * "Erbjuds …" on an offer's row in the workspace's panel (board 5), after its kind and system: "Erbjuds alla 212",
+ * "Erbjuds 198 av 212", what only its source can say ("Avgörs i Eneo"), or that the audience is too few to count.
+ */
+export function offerLine(offered: EntranceOffered | undefined, source: string): string {
+  if (offered === undefined || offered === 'source-decides') return offeredWords(offered, source);
+  return `Erbjuds ${offeredWords(offered, source).toLocaleLowerCase('sv')}`;
+}
+/**
+ * The thing a card leads to, as the words about whom it is offered to name it (board 3: "… får också använda
+ * verktyget"): what it is, and what a reader does with it. A view, an action and a tool of a connected system are all a
+ * tool, as the kind's line says.
+ */
+const TOOL = { the: 'Verktyget', gone: 'avstängt eller borttaget', verb: 'använda', does: 'använda verktyget' };
+const THING: Record<
+  'view' | 'action' | 'tool' | 'figure' | 'assistant',
+  { the: string; gone: string; verb: string; does: string }
+> = {
+  view: TOOL,
+  action: TOOL,
+  tool: TOOL,
+  figure: { the: 'Siffran', gone: 'avstängd eller borttagen', verb: 'se', does: 'se siffran' },
+  assistant: { the: 'Assistenten', gone: 'avstängd eller borttagen', verb: 'fråga', does: 'fråga assistenten' },
+};
+/**
+ * What the editor is told of a card in Egenskaper (board 3): to how many of the entrance's readers Clew would offer it
+ * and what that means, that only its source can say, that it is offered to nobody, or that it does not resolve for the
+ * editor, each said of the kind of thing it is. `offered` is the offers' answer for the card's reference, where the
+ * editor is offered the thing.
+ */
+export function reachWords(
+  item: EntranceItem,
+  check: EntranceItemCheck | undefined,
+  offered: EntranceOffered | undefined | null,
+  source: string,
+): { title: string; about: string; tone: 'neutral' | 'warning' } | null {
+  if (item.kind === 'link' || item.kind === 'page') return null;
+  const thing = THING[item.kind];
+  if (check?.resolves === false)
+    return {
+      title: 'Visas inte för dig',
+      about: `${thing.the} kan vara ${thing.gone} i sitt system, eller något du själv inte får ${thing.verb}. Den som får ${thing.does} ser kortet fortfarande, och den som inte får det ser det aldrig.`,
+      tone: 'warning',
+    };
+  if (check?.nobody)
+    return {
+      title: 'Erbjuds ingen läsare',
+      about: `Ingen som får läsa ingången får ${thing.does} just nu, så kortet visas inte för någon av dem.`,
+      tone: 'warning',
+    };
+  if (offered === 'source-decides')
+    return {
+      title: `Avgörs i ${source}`,
+      about: `${source} avgör för varje läsare om kortet visas.`,
+      tone: 'neutral',
+    };
+  if (offered === undefined) return { title: TOO_FEW, about: 'Antalet sägs inte för så få läsare.', tone: 'neutral' };
+  if (offered === null) return null;
+  const all = offered.count === offered.of;
+  return {
+    title: `Erbjuds ${number(offered.count)} av ${number(offered.of)} läsare`,
+    about: all
+      ? `Alla som får läsa ingången får också ${thing.does}.`
+      : `Bara de som får ${thing.does} i sitt system ser kortet.`,
+    tone: 'neutral',
+  };
+}
+/**
+ * What a card on the workspace's canvas is marked with, under it (board 2): that it does not resolve for the editor,
+ * that it is offered to nobody, or to how few of the entrance's readers; nothing where every reader is offered it or
+ * its source decides.
+ */
+export function cardMark(
+  item: EntranceItem,
+  check: EntranceItemCheck | undefined,
+  offered: EntranceOffered | undefined | null,
+): string | null {
+  if (item.kind === 'link' || item.kind === 'page') return null;
+  if (check?.resolves === false) return 'Visas inte för dig';
+  if (check?.nobody) return 'Erbjuds ingen läsare';
+  if (offered && offered !== 'source-decides' && offered.count < offered.of)
+    return `Erbjuds ${number(offered.count)} av ${number(offered.of)} läsare`;
+  return null;
+}
+/** Where a card stands, as Egenskaper says it: "Kort 1 av 6 i Verktyg". */
+export const cardPlaceWords = (index: number, total: number, heading: string) =>
+  `Kort ${number(index + 1)} av ${number(total)} i ${heading}`;
+/** What a section holds, as its row in the panel says it (board 2): "4 siffror", "6 kort", "2 siffror, 3 kort". */
+export function sectionHoldsWords(section: Pick<EntranceSection, 'items'>): string {
+  const figures = section.items.filter(i => i.kind === 'figure').length;
+  const cards = section.items.length - figures;
+  const parts = [
+    ...(figures ? [counted(figures, ['siffra', 'siffror'])] : []),
+    ...(cards ? [counted(cards, ['kort', 'kort'])] : []),
+  ];
+  return parts.length ? parts.join(', ') : 'Inget ännu';
+}
+const day = new Intl.DateTimeFormat('sv-SE', { day: 'numeric', month: 'short', year: 'numeric' });
+/**
+ * The line under the workspace's title (boards 2 and 8): that the entrance is being edited and when readers last got it,
+ * or that it is not published yet, and with one view, which.
+ */
+export function workspaceMeta(
+  row: Pick<EntranceAdminRow, 'publishedAt'>,
+  document: Pick<EntranceDocument, 'views'>,
+  names: EntranceNames,
+): string {
+  if (row.publishedAt)
+    return `Du redigerar ingången. Läsarna ser det som publicerades ${day.format(new Date(row.publishedAt))}.`;
+  const [only, ...more] = document.views;
+  if (!only) return 'Ingången är inte publicerad ännu.';
+  if (more.length) return `Ingången är inte publicerad ännu. Den har ${number(document.views.length)} vyer.`;
+  return `Ingången är inte publicerad ännu. Den har vyn ${only.name}, som visas först för ${audienceWords(only.opensFirstFor, names)}.`;
+}
+
 /** An entrance's state, as its row and its page say it: whether it is published, and whether its draft has changed since. */
 export function stateOf(row: Pick<EntranceAdminRow, 'published' | 'changed'>): {
   label: string;
@@ -145,40 +255,6 @@ export function stateOf(row: Pick<EntranceAdminRow, 'published' | 'changed'>): {
     : { label: 'Publicerad', tone: 'success' };
 }
 
-/** What an item points at, said where the source does not name it: the capability, the area, the assistant or the address. */
-export function referenceText(item: EntranceItem): string {
-  switch (item.kind) {
-    case 'view':
-    case 'action':
-      return item.capability;
-    case 'figure':
-      return `${item.connector}/${item.area}`;
-    case 'assistant':
-      return item.id;
-    case 'link':
-      return item.address;
-    case 'page':
-      return item.page;
-  }
-}
-/** An item's name: a link's own, else its source's, else what it points at. */
-export function itemName(item: EntranceItem, check: EntranceItemCheck | undefined): string {
-  if (item.kind === 'link') return item.name;
-  return check?.name ?? referenceText(item);
-}
-/** The host a link leads to, for the line over its name ("Länk · intranat.kommunen.se"); the address itself if it has none. */
-export function hostOf(address: string): string {
-  try {
-    return new URL(address).host || address;
-  } catch {
-    return address;
-  }
-}
-/** The line over an item's name: its kind and where it is from. */
-export function itemKindLine(item: EntranceItem, check: EntranceItemCheck | undefined): string {
-  const from = item.kind === 'link' ? hostOf(item.address) : check?.source;
-  return from ? `${KIND_WORD[item.kind]} · ${from}` : KIND_WORD[item.kind];
-}
 /** A list's facts line: "3 ingångar, 2 publicerade". */
 export function entrancesMeta(rows: readonly Pick<EntranceAdminRow, 'published'>[]): string {
   const published = rows.filter(r => r.published).length;

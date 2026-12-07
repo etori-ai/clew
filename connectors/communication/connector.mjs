@@ -1,10 +1,12 @@
 // The communication fixture's handlers and HTTP boundary. manifest.mjs owns the contract, fixture.mjs the generated
-// records, state.mjs the store. Independently runnable with Node; imports nothing from the rest of the repository (D21).
+// records, state.mjs the store, tools.mjs the tools and their runs (D166). Independently runnable with Node; imports
+// nothing from the rest of the repository (D21).
 import { createHash } from 'node:crypto';
 import { createVerifier } from './verification.mjs';
-import { manifest, CONNECTOR } from './manifest.mjs';
+import { manifest, CONNECTOR, TOOL_READS } from './manifest.mjs';
 import { dateIn, seed } from './fixture.mjs';
 import { memoryState } from './state.mjs';
+import { createTools, ToolError } from './tools.mjs';
 
 export { manifest };
 
@@ -28,9 +30,14 @@ export function createConnector({
   unitMap = {},
   personMap = {},
   fresh = false,
+  toolClock = () => Date.now(),
+  summaryMs = 8000,
 } = {}) {
   if (!FAULTS.includes(fault)) throw new Error(`FIXTURE_FAULT must be one of ${FAULTS.filter(Boolean).join(', ')}`);
   const verify = createVerifier({ secret, jwks, clewUrl, fetch: fetchImpl }, CONNECTOR);
+  // The runs are in memory and nowhere else, and are measured by a clock of their own: `clock` is the records' day,
+  // which the development stack may hold still, and a run must still be erased 15 minutes after it ended.
+  const tools = createTools({ now: toolClock, summaryMs });
   const today = () => dateIn(clock());
   const now = () => clock().toISOString();
   if (fresh) for (const key of state.keys('')) state.delete(key);
@@ -91,6 +98,9 @@ export function createConnector({
       const op = state.get('op:' + input.operationId);
       return op && op.person === personKey(actor) ? { found: true, result: op.result } : { found: false };
     },
+    [TOOL_READS.list]: () => tools.list(),
+    [TOOL_READS.describe]: (actor, input) => tools.describe(input),
+    [TOOL_READS.result]: (actor, input) => tools.result(personOf(actor), input),
   };
 
   const writes = {
@@ -216,6 +226,19 @@ export function createConnector({
     const token = (request.headers.get('authorization') ?? '').replace(/^Bearer /, '');
     const actor = await verify(token, request.headers.get('x-clew-connector-key'), request);
     if (!actor) return fail('denied', 'Ogiltigt behörighetsbevis.', 401);
+    // A file for a tool's run (D166 item 11): the body is its bytes, and what it is comes from the verified
+    // assertion's `file` claim alone, which the verifier hands back with the actor on this route.
+    if (url.pathname === '/clew/tools/files')
+      try {
+        return json(tools.file(personOf(actor), actor.file, new Uint8Array(await request.arrayBuffer())));
+      } catch (error) {
+        if (error instanceof ToolError)
+          return json(
+            { error: { code: error.code, message: error.message, ...(error.fields ? { fields: error.fields } : {}) } },
+            error.status,
+          );
+        throw error;
+      }
     let body;
     try {
       body = await request.json();
@@ -237,6 +260,26 @@ export function createConnector({
         });
       }
       if (url.pathname === '/clew/figure') return json({ figure: figure(actor, body.area) });
+      // A run of a tool (D166 items 6 to 10), as the verified person, never as the body's actor.
+      if (url.pathname === '/clew/tools/run')
+        return json(await tools.start(personOf(actor), body, request.headers.get('x-clew-operation-id') ?? undefined));
+      if (url.pathname === '/clew/tools/run/state') return json(tools.state(personOf(actor), body));
+      if (url.pathname === '/clew/tools/run/release') {
+        tools.release(personOf(actor), body);
+        return new Response(null, { status: 204 });
+      }
+      if (url.pathname === '/clew/documents') {
+        const { descriptor, bytes } = tools.document(personOf(actor), body?.request);
+        return new Response(bytes, {
+          headers: {
+            'content-type': descriptor.mediaType,
+            'content-length': String(bytes.length),
+            'x-clew-document-revision': descriptor.revision,
+            'cache-control': 'no-store',
+          },
+        });
+      }
+      if (!url.pathname.startsWith('/clew/capabilities/')) return fail('not-found', 'Okänd adress.', 404);
       const name = decodeURIComponent(url.pathname.slice('/clew/capabilities/'.length));
       const declared = manifest.capabilities.find(c => c.name === name);
       if (!declared) return fail('not-found', 'Okänd förmåga.', 404);
@@ -251,6 +294,11 @@ export function createConnector({
       }
       return json({ output });
     } catch (error) {
+      if (error instanceof ToolError)
+        return json(
+          { error: { code: error.code, message: error.message, ...(error.fields ? { fields: error.fields } : {}) } },
+          error.status,
+        );
       if (error instanceof Invalid) return fail('invalid', error.message, 400);
       if (error instanceof Conflict) return fail('invalid', error.message, 409);
       console.error(error);
@@ -258,5 +306,14 @@ export function createConnector({
     }
   }
 
-  return { manifest, handle, close: () => state.close() };
+  return {
+    manifest,
+    handle,
+    /** Erases the tool runs whose 15 minutes have run out; server.mjs calls it every minute, every tool route first. */
+    sweep: tools.sweep,
+    close: () => {
+      tools.close();
+      state.close();
+    },
+  };
 }

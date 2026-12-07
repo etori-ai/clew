@@ -139,9 +139,6 @@ function Guidance({ reading }: { reading: EntrancePageReading }) {
         title={reading.title}
         meta={reading.line}
         label="Vägledning"
-        // A read scrolls as one page under the shell's header, its title and its menu with it (D130 item 8 as amended
-        // 2026-11-21): the column keeps the window's height.
-        read
         below={mobile && parted ? <PageMenuButton entries={reading.blocks} /> : undefined}
         start={mobile || !parted ? undefined : <PageMenuPanel entries={reading.blocks} />}
       >

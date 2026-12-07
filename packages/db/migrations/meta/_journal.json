@@ -50,6 +50,13 @@
       "when": 1796218423474,
       "tag": "0006_audience_entrances",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796380540450,
+      "tag": "0007_entrance_stars",
+      "breakpoints": true
     }
   ]
 }

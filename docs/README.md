@@ -48,7 +48,7 @@ An audience entrance ("ingång") is a page per profession or task that gathers w
 | Your next step | Read |
 |---|---|
 | Understand what an entrance is, what it stores and how a reader is given only what they may use | [Audience entrances](architecture/entrances.md) |
-| Make an entrance, choose its editors, place things from connected systems and write its guidance pages | [Keeping an audience entrance](guides/keeping-an-entrance.md) |
+| Make an entrance, choose its editors, edit it where it is read, place things from connected systems, write its guidance pages, and star its things as a reader | [Keeping an audience entrance](guides/keeping-an-entrance.md) |
 | Call its routes, exchange an entrance as a file, or look up a limit or an audit row | [Routes, document and limits](reference/entrances.md) |
 | See what works in this checkout, and what is left | [Implementation status](reference/status/entrances.md), [the build plan](architecture/entrances-build-plan.md) |
 

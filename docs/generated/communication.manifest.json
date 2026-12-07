@@ -456,6 +456,110 @@
         ],
         "additionalProperties": false
       }
+    },
+    {
+      "name": "communication.tools",
+      "kind": "read",
+      "title": "Verktyg",
+      "description": "Verktygen i Kommunikation som den inloggade kan använda.",
+      "model": false,
+      "scope": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "tools"
+        ],
+        "description": "A SourceToolsOutput (D166)."
+      }
+    },
+    {
+      "name": "communication.tool",
+      "kind": "read",
+      "title": "Verktygets formulär",
+      "description": "Ett verktygs formulär och vad det svarar med.",
+      "model": false,
+      "scope": {},
+      "input": {
+        "type": "object",
+        "properties": {
+          "tool": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "tool"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "ref",
+          "version",
+          "name",
+          "model",
+          "kept",
+          "fields",
+          "files",
+          "answer"
+        ],
+        "description": "A ToolDeclaration (D166)."
+      }
+    },
+    {
+      "name": "communication.toolResult",
+      "kind": "read",
+      "title": "Resultat",
+      "description": "Resultatet av en körning av ett verktyg: en text eller ett dokument.",
+      "model": false,
+      "scope": {},
+      "input": {
+        "type": "object",
+        "properties": {
+          "run": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "run"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "anyOf": [
+          {
+            "required": [
+              "text"
+            ]
+          },
+          {
+            "required": [
+              "ref",
+              "revision",
+              "title",
+              "documents"
+            ]
+          }
+        ],
+        "description": "A ToolResult (D166): `{ text }` or a DocumentBundle."
+      }
     }
-  ]
+  ],
+  "documents": true,
+  "tools": {
+    "list": "communication.tools",
+    "describe": "communication.tool",
+    "result": "communication.toolResult"
+  }
 }

@@ -623,6 +623,13 @@ describe('the rules', () => {
       }),
       'hr',
     ],
+    // The tools profile (D166): its three names must be three reads of the manifest.
+    'tools-reads': [
+      broken(hello, m => {
+        m.tools = { list: 'hello.greeting', describe: 'hello.nothing', result: 'hello.greeting' };
+      }),
+      'hello',
+    ],
     'person-param': [
       broken(aboutManifest, m => {
         m.capabilities[2].person.param = 'nobody';
@@ -809,6 +816,7 @@ describe('the renderings', () => {
       'facts[]',
       'delegation',
       'assistants',
+      'tools',
       'header',
     ]);
     for (const f of reference.fields) expect(f.id).toBe(anchorOf(f.path));
@@ -829,7 +837,7 @@ describe('the renderings', () => {
     expect(data.headers.get('access-control-allow-origin')).toBe('*');
     const body = await data.json();
     expect(body.fields.map((f: { path: string }) => f.path)).toEqual(paths);
-    expect(body.sections.length).toBe(9);
+    expect(body.sections.length).toBe(10);
     const redirect = await routes.request('http://clew.local/manifest-reference', { redirect: 'manual' });
     expect(redirect.status).toBe(302);
     expect(redirect.headers.get('location')).toBe('/protocol/manifest');
