@@ -173,6 +173,22 @@ export const ActorSchema = object(
         },
       ),
     ),
+    email: Type.Optional(
+      Type.String({
+        minLength: 1,
+        maxLength: 320,
+        description:
+          "The person's work address as Clew's directory holds it (D165). Sent only to a connector whose manifest sets `contact: true`, for a form it fills in for the person, who can change what is filled in. Absent where the directory has none.",
+      }),
+    ),
+    phone: Type.Optional(
+      Type.String({
+        minLength: 1,
+        maxLength: 64,
+        description:
+          "The person's phone number as Clew's directory holds it (D165): the work number, else the mobile one, else the first. Sent only to a connector whose manifest sets `contact: true`, as `email` is.",
+      }),
+    ),
   },
   'The acting person as Clew knows them. Never a token.',
 );
@@ -526,6 +542,12 @@ export const ConnectorManifestSchema = Type.Object(
       Type.Boolean({
         description:
           "Whether the connector takes the actor's `assignments` (D135, D149): the person's units, each with the role they have there, sent when they say more than `unitId` and `role` do. Without it the actor never carries them. Which units a manager leads is the actor's `leads` either way, sent to every connector: a connector answers a manager for those units, and never for `unitId` because `role` is `manager`.",
+      }),
+    ),
+    contact: Type.Optional(
+      Type.Boolean({
+        description:
+          "Whether the connector takes the actor's `email` and `phone` (D165): the person's work address and phone number as Clew's directory holds them, for a form the connector fills in for them. Without it the actor never carries them.",
       }),
     ),
     delegation: Type.Optional(DelegationSchema),

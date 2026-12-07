@@ -78,6 +78,9 @@ export async function connectorAuthority(pem: string, kid: string, previous: JSO
         ...(assignments && actor.assignments?.length
           ? { assignments: actor.assignments.map(a => ({ unitId: a.unitId, unitLabel: a.unitLabel, role: a.role })) }
           : {}),
+        // D165: on a request's assertion, and only as the published actor has them: for a connector that takes them.
+        ...(assignments && actor.email ? { email: actor.email } : {}),
+        ...(assignments && actor.phone ? { phone: actor.phone } : {}),
       },
       ...claims,
     })

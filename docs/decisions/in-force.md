@@ -4,7 +4,7 @@
 
 Which decisions bind work today, one line each. This page is drawn from the first word of every record's status; the [full index](README.md) lists every record with its complete status, and each record holds the reasoning.
 
-**165 in force**: 99 accepted and 66 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 6 no longer in force.
+**167 in force**: 99 accepted and 68 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 6 no longer in force.
 
 In force does not mean built: [implementation status](../reference/status.md) says what works. "Read with" names the later decisions that a record's status says refine, amend or replace part of it.
 
@@ -69,7 +69,8 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D144 · A connector's manifest goes live only when an administrator approves it](D144-a-connectors-manifest-goes-live-only-when-an-administrator-approves-it.md) | 2026-11-23 | provisional |  |
 | [D151 · The IT service desk is one connector and POB is its first adapter; the connector checks the person itself when its source takes one account](D151-the-it-service-desk-is-one-connector-and-pob-is-its-first-adapter.md) | 2026-11-25 | provisional |  |
 | [D162 · A source may suggest the answers to what its action asks, and the assistant is told what a draft lacks](D162-a-source-may-suggest-the-answers-to-what-its-action-asks-and-the-assistant-is-told-what-a-draft-lacks.md) | 2026-12-03 | provisional |  |
-| [D163 · A text the person writes may be searched for at its source](D163-a-text-the-person-writes-may-be-searched-for-at-its-source.md) | 2026-12-03 | provisional |  |
+| [D163 · A text the person writes may be searched for at its source](D163-a-text-the-person-writes-may-be-searched-for-at-its-source.md) | 2026-12-03 | provisional | [D165](D165-a-connector-may-take-the-persons-address-and-phone-number-to-fill-a-form-in.md) |
+| [D165 · A connector may take the person's address and phone number to fill a form in](D165-a-connector-may-take-the-persons-address-and-phone-number-to-fill-a-form-in.md) | 2026-12-04 | provisional |  |
 
 ## Identity
 
@@ -190,10 +191,11 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D141 · The assistant is asked beside every page, through one button and one pane that the page frame provides](D141-the-assistant-is-asked-beside-every-page-through-one-button-and-one-pane-of-the-page-frame.md) | 2026-11-18 | provisional |  |
 | [D142 · An item reviewed row by row has one page, which is its review, and a row's button names the next press](D142-an-item-reviewed-row-by-row-has-one-page-and-a-rows-button-names-the-next-press.md) | 2026-11-21 | provisional |  |
 | [D152 · An administrator may move a view of the menu to the row under the header](D152-an-administrator-may-move-a-view-of-the-menu-to-the-row-under-the-header.md) | 2026-11-30 | provisional |  |
-| [D156 · A view's choice may take its options from the answer, and a record may have one](D156-a-views-choice-may-take-its-options-from-the-answer-and-a-record-may-have-one.md) | 2026-11-30 | provisional |  |
+| [D156 · A view's choice may take its options from the answer, and a record may have one](D156-a-views-choice-may-take-its-options-from-the-answer-and-a-record-may-have-one.md) | 2026-11-30 | provisional | [D166](D166-a-view-may-have-several-choices-and-a-records-items-open-as-rows-do.md) |
 | [D157 · A source's key figure may lead to the read that lists what it counts](D157-a-sources-key-figure-may-lead-to-the-read-that-lists-what-it-counts.md) | 2026-11-30 | provisional |  |
 | [D161 · The server cuts the pages of a list of people, and searches everybody](D161-the-server-cuts-the-pages-of-a-list-of-people-and-searches-everybody.md) | 2026-12-02 | provisional |  |
 | [D164 · Free text in a record is read in the page's column](D164-free-text-in-a-record-is-read-in-the-pages-column.md) | 2026-12-04 | provisional |  |
+| [D166 · A view may have several choices, and a record's items open as rows do](D166-a-view-may-have-several-choices-and-a-records-items-open-as-rows-do.md) | 2026-12-04 | provisional |  |
 
 ## Assistant
 

@@ -1,6 +1,6 @@
 # D156 · A view's choice may take its options from the answer, and a record may have one
 
-**Status:** provisional (Oliver Borgström, 2026-11-30; built with unit tests and one source, the service desk's cost pages; one source was written for it and no second has asked, which D100 wants before the catalogue grows; accepted when a second source uses it or the choice has been used by people on a real installation) · **Date:** 2026-11-30 · **Area:** ui, integrations
+**Status:** provisional (Oliver Borgström, 2026-11-30; built with unit tests and one source, the service desk's cost pages; one source was written for it and no second has asked, which D100 wants before the catalogue grows; accepted when a second source uses it or the choice has been used by people on a real installation; item 3 extended 2026-12-04 by D166: a view may declare two or three choices, `filters`) · **Date:** 2026-11-30 · **Area:** ui, integrations
 
 **Decision.** A declared view's `filter` (D38), the one choice a person makes above a view's rows, changes in three
 ways. The protocol stays version 1: every addition is optional.
@@ -12,7 +12,9 @@ ways. The protocol stays version 1: every addition is optional.
    reads the carried choices as what they must be (text, each value once) and draws no control for fewer than two.
 2. **A choice may send nothing.** `all` is the Swedish label of a first choice that leaves the input property out, so
    the read answers everything ("Alla kostnadsställen"). It is the choice when the input names none.
-3. **A record may have the choice.** A `record` view may declare `input` with a `filter`, never a `query`. On the
+3. **A record may have the choice.** (Since
+   [D166](D166-a-view-may-have-several-choices-and-a-records-items-open-as-rows-do.md), a view may declare two or three
+   choices side by side, `filters`.) A `record` view may declare `input` with a `filter`, never a `query`. On the
    record's page it stands under the title, over the key figures it changes (`Controls` in
    `apps/web/src/components/views/view.tsx`, drawn by `tool.tsx` in the page frame's `below`), with Astryx's
    `Selector` as a register's choice has. Choosing rewrites the address in place, as a register's choice does, so one
