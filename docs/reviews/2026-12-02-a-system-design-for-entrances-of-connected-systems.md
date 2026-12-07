@@ -249,7 +249,7 @@ catalogue, applied to a function:
 By that test a document from a template (PDF and Word) is core. Asked which functions are built in from the start,
 the product owner answered on 2026-12-02: a PDF and a Word template. So Clew's first two core functions are a PDF
 from a template and a filled Word template. They are not the first thing built on the runtime: the order of
-[D163](../decisions/D163-tool-servers-are-a-second-lane-the-chat-hosts-their-views-and-working-files-expire.md)
+[D174](../decisions/D174-tool-servers-are-a-second-lane-the-chat-hosts-their-views-and-working-files-expire.md)
 stands, by the product owner's answer the same day, and document generation is its last step. A picture from a description is not core: it needs a
 model. A print profile with crop marks, a picture the person crops and a QR code are a connector's until a second
 source asks for them.
@@ -320,17 +320,17 @@ connectors the receiving installation calls something else.
 
 Shown the two decisions this design leans against, the product owner answered on 2026-12-02, and asked for the
 revisions to be written. They are two provisional records:
-[D161](../decisions/D161-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md) and
-[D162](../decisions/D162-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector.md).
+[D172](../decisions/D172-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md) and
+[D173](../decisions/D173-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector.md).
 What follows is the reasoning behind them.
 
 **An earlier draft was found while they were written.** The worktree `tool-servers` holds one file that was never
 committed, dated 2026-11-13: a draft decision, "Tool servers are a second lane: the chat hosts their views, and a
 person's files are working files that expire". At the product owner's word it was brought in on 2026-12-02 as
-[D163](../decisions/D163-tool-servers-are-a-second-lane-the-chat-hosts-their-views-and-working-files-expire.md), as
+[D174](../decisions/D174-tool-servers-are-a-second-lane-the-chat-hosts-their-views-and-working-files-expire.md), as
 drafted, with what has been found since added under a heading of its own. It works out the tool runtime in Clew in nine items, among them an
 instance of Clew's own that is not shared with Eneo, read-only tools for the model, views in a sandboxed frame, and
-working files a person attaches that expire after 24 hours. Three things in this design are changed by it. D162 takes
+working files a person attaches that expire after 24 hours. Three things in this design are changed by it. D173 takes
 its rule that a tool which changes something is not offered in this lane. Its working files are a first answer to
 the file a person hands an app, which section 12 of the first review left without a store; a template that is kept
 is still without one. And section 13's finding stands beside it: the runtime accepts a file only on Eneo's two file
@@ -403,7 +403,7 @@ Put to the product owner on 2026-12-02, each with its alternatives.
 |---|---|---|
 | Where do the instructions of a tool such as "Granska avtal" run? | "Osäker i just detta fall. Det kanske hör hemma i eneo som en assistent som har kunskap etc kopplad till sig och clew kallar på den assistenten" | This tool's part is an assistant of Eneo's, which Clew calls. Whether Clew's own assistant should ever load a skill stays open. Not solved: an assistant answers with text and sources today, and findings beside a document need an answer in a fixed shape |
 | May an action that is about nobody be started from an entrance? | Yes, with a way of its own to start | Section 3's route and its rule for which actions qualify are to be built. The place such an action lost on 2026-11-13 is an entrance |
-| Where does the tool runtime live? | It stays in Eneo's repository, published as an image of its own | Clew pins a version of that image and runs an instance of its own ([D163](../decisions/D163-tool-servers-are-a-second-lane-the-chat-hosts-their-views-and-working-files-expire.md) item 3). What Clew needs changed is changed there |
+| Where does the tool runtime live? | It stays in Eneo's repository, published as an image of its own | Clew pins a version of that image and runs an instance of its own ([D174](../decisions/D174-tool-servers-are-a-second-lane-the-chat-hosts-their-views-and-working-files-expire.md) item 3). What Clew needs changed is changed there |
 | What is a thing set up in Clew called? | "Verktyg" | To a reader everything is a tool, and its card says where it is from. In Administration the section is "Egna verktyg". Eneo's Apps keep their word. These reviews go on saying "app" for a tool set up in Clew |
 | How do the menu under Verktyg and the entrances stand to each other? | The menu stays, and entrances are added | Nothing built changes. A view may stand in the menu and in an entrance and still has one page. [D40](../decisions/D40-views-can-be-tools-in-the-menu-and-an-administrator-chooses-which.md) and [D152](../decisions/D152-an-administrator-may-move-a-view-of-the-menu-to-the-row-under-the-header.md) stand for the menu |
 | What happens to boards 6 to 9 of the canvas? | They are removed | Boards 6, 7 and 9 are gone. Board 8, the table of a template's fields, is kept beside the general builder, where "Visa fälten" leads to it |
@@ -465,17 +465,17 @@ can ask, to turn it into a tool, and if the chat can use the tools.
 
 - The assistant knows a tool by its description, and only the tools the person may reach (section 13's rule from
   skills; board 26's switch).
-- A file attached to a conversation is a working file (D163 item 8), and a tool that takes a file takes that one.
+- A file attached to a conversation is a working file (D174 item 8), and a tool that takes a file takes that one.
 - The assistant does not run a tool behind the person's back. It opens the tool beside the conversation with what the
   conversation has filled in, and the person presses the tool's own button, as it fills a form today (board 4) and
   as a draft it prepares becomes a work item. One way to show a thing holds: the tool's page is the thing, beside
   the transcript.
 - A tool whose part is an assistant of Eneo's is a hand-over, which Clew already suggests and asks before
   ([D125](../decisions/D125-a-conversation-can-be-handed-to-another-systems-assistant-and-nothing-follows-the-question.md)).
-- The built-in functions reach the chat through the tool-server lane (D163 item 4), since making a file changes
+- The built-in functions reach the chat through the tool-server lane (D174 item 4), since making a file changes
   nothing outside the conversation.
 
-It waits for D163's first step: a conversation in Clew cannot take a file today.
+It waits for D174's first step: a conversation in Clew cannot take a file today.
 
 **A conversation becomes a tool: four things strain.**
 
@@ -578,7 +578,7 @@ first slice, as
 
 A conversation in Clew cannot take a file today, so
 the three boards wait for the first step of
-[D163](../decisions/D163-tool-servers-are-a-second-lane-the-chat-hosts-their-views-and-working-files-expire.md).
+[D174](../decisions/D174-tool-servers-are-a-second-lane-the-chat-hosts-their-views-and-working-files-expire.md).
 
 ## 19. What the direction of 2026-12-02 changes in this design
 
@@ -597,7 +597,7 @@ filled in and where the result is seen.
 | 18 | One section, "Ingångar"; one "Lägg till" in an entrance, now with three things: a page, something of a connected system, a link | A tool owned by an entrance and edited by its editors; a personal entrance edited in Clew. "Mina verktyg" lists what the person has in Eneo, and Clew stores nothing of it |
 
 The direction is recorded as
-[D164](../decisions/D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md): a tool
+[D175](../decisions/D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md): a tool
 is a published Flow of Eneo's, reached through a tools profile of the connector protocol. What Eneo has to build
 for it, and what Clew has to, is in that record. The canvas is redrawn
 to it: the boards of the tool editor are removed, and boards 0, 15, 30 and 32 to 35 are drawn anew.

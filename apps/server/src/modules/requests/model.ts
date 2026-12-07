@@ -30,5 +30,5 @@ export interface RequestDeps {
   sources: RequestSources;
   budget?: Partial<RequestBudget>;
 }
-/** The errand list's budget: both are sections of Hem read at the same time, and neither holds the other up. */
-export const DEFAULT_BUDGET: RequestBudget = { perSourceMs: 4_000, totalMs: 5_000 };
+/** The errand list's budget, for the same reason: a page of its own, where a slow service desk is waited for. */
+export const DEFAULT_BUDGET: RequestBudget = { perSourceMs: 10_000, totalMs: 12_000 };

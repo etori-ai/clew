@@ -50,6 +50,8 @@ const person = (userName: string, name: string, role: Actor['role'], unitId: str
 const hillevi = person('hillevi', 'Hillevi Berg', 'manager', 'unit-skola');
 const anna = person('anna', 'Anna Lindqvist', 'employee', 'unit-skola');
 const hassan = person('hassan', 'Hassan Ali', 'employee', 'unit-omsorg');
+/** One of the desk's own staff: the handler of what the others reported (D89). */
+const mikael = person('mikael', 'Mikael Lind', 'employee', 'unit-it');
 
 /**
  * How each reader stands to each person, as Clew's directory says it (D117, D99): their own, the school's people for the
@@ -554,14 +556,15 @@ describe('the service-desk fixture connector', () => {
     expect((await w.list(hillevi)).rows.find(r => r.ref.endsWith('SD-26110041'))?.state).toBe('Pågår');
   });
 
-  test('a closed request stays in the list for thirty days and is gone after', async () => {
+  test('a closed request stays in the list, last, however long ago it was closed', async () => {
     const w = stack();
     // Hassan's fault report was solved eight days before the fixture's day, Hillevi's phone delivered two days before.
-    w.later(26 * 86_400_000);
-    expect((await w.list(hassan)).rows.map(r => r.label)).toEqual(['SD-26110044 · Mobiltelefon, Beställning']);
-    expect((await w.list(hillevi)).rows.map(r => r.label)).toContain('SD-26110033 · Mobiltelefon, Beställning');
-    w.later(3 * 86_400_000);
-    expect((await w.list(hillevi)).rows.map(r => r.label)).not.toContain('SD-26110033 · Mobiltelefon, Beställning');
+    const before = [await w.list(hassan), await w.list(hillevi)].map(l => l.rows.map(r => r.label));
+    expect(before[1]).toContain('SD-26110033 · Mobiltelefon, Beställning');
+    w.later(400 * 86_400_000);
+    const after = [await w.list(hassan), await w.list(hillevi)];
+    expect(after.map(l => l.rows.map(r => r.label))).toEqual(before);
+    for (const list of after) expect(list.rows.at(-1)?.state).toBe('Stängd');
   });
 
   test('the summary and the equipment answer for the caller and a manager’s direct reports only', async () => {
@@ -634,5 +637,298 @@ describe('the service-desk fixture connector', () => {
         message: 'Personen finns inte i IT-servicedesken, eller så får du inte se uppgifterna.',
       },
     });
+  });
+
+  test('a handler’s errands are what is assigned to them and what waits in their groups’ queues, and nobody else’s', async () => {
+    const { registry } = stack();
+    const ref = (number: string) => 'errand:servicedesk:' + number;
+    const errands = async (actor: Actor, input: object = {}) =>
+      (await registry.run<Rows>(actor, 'servicedesk.errands', input)).rows;
+    const rows = await errands(mikael);
+    // What waits on him first, then what waits on someone else from the oldest: two are assigned to him (the fault
+    // report he works on, the one where the desk has asked the reporter), two wait unassigned in his groups' queues.
+    expect(rows.map(r => [r.label, r.state, r.status, r.waitingOn, r.area])).toEqual([
+      ['SD-26110049 · Dator, Felanmälan', 'waiting-on-me', 'Pågår', 'Dig', 'Klientsupport'],
+      ['SD-26110041 · Dator, Beställning', 'waiting-on-others', 'Under leverans', 'Din grupp', 'Klientsupport'],
+      [
+        'SD-26110044 · Mobiltelefon, Beställning',
+        'waiting-on-others',
+        'Väntar på avhämtning',
+        'Anmälaren',
+        'Mobilsupport',
+      ],
+      ['SD-26110047 · Skrivare, Felanmälan', 'waiting-on-others', 'Väntar på användaren', 'Anmälaren', 'Klientsupport'],
+    ]);
+    expect(rows[0]).toEqual({
+      ref: ref('SD-26110049'),
+      label: 'SD-26110049 · Dator, Felanmälan',
+      state: 'waiting-on-me',
+      status: 'Pågår',
+      since: '2026-11-11T07:31:00.000Z',
+      area: 'Klientsupport',
+      waitingOn: 'Dig',
+    });
+    // The same list when it is asked for by name; what a person reported is their requests, never an errand.
+    expect(await errands(mikael, { view: 'assigned' })).toEqual(rows);
+    expect(await errands(mikael, { view: 'reported' })).toEqual([]);
+    await expect(errands(mikael, { view: 'everything' })).rejects.toThrow();
+    // A row is the number and the kind: no title, no text and nobody's name.
+    for (const leaked of ['Datorn', 'Skrivaren', 'anna', 'hillevi', 'hassan', 'mikael'])
+      expect(JSON.stringify(rows)).not.toContain(leaked);
+    // Someone who handles nothing in the desk has no errands, their own reports included.
+    for (const reporter of [hillevi, anna, hassan]) expect(await errands(reporter)).toEqual([]);
+
+    // An errand opens with the reporter's own text for the one who handles it.
+    expect(await registry.run(mikael, 'servicedesk.errand', { ref: ref('SD-26110049') })).toEqual({
+      ...rows[0],
+      title: 'Datorn startar om sig själv',
+      description: 'Lånedatorn startar om flera gånger om dagen, oftast när jag kopplar in projektorn.',
+    });
+    // For anyone else it is not found, the one who reported it included: theirs is the request.
+    for (const other of [anna, hillevi, hassan])
+      await expect(registry.run(other, 'servicedesk.errand', { ref: ref('SD-26110049') })).rejects.toThrow(
+        'Ärendet finns inte, eller så har du inte tillgång till det.',
+      );
+    expect(await registry.run(anna, 'servicedesk.request', { ref: 'request:servicedesk:SD-26110049' })).toMatchObject({
+      title: 'Datorn startar om sig själv',
+    });
+    await expect(registry.run(mikael, 'servicedesk.errand', { ref: ref('SD-00000000') })).rejects.toThrow(
+      'Ärendet finns inte, eller så har du inte tillgång till det.',
+    );
+    // A request's ref does not open an errand.
+    await expect(
+      registry.run(mikael, 'servicedesk.errand', { ref: 'request:servicedesk:SD-26110049' }),
+    ).rejects.toThrow();
+  });
+
+  test('a fault report is prepared without being sent, says what it will create, and is filed once with the person as reporter', async () => {
+    const { registry, state } = stack();
+    const requests = async (actor: Actor) => (await registry.run<Rows>(actor, 'servicedesk.requests', {})).rows;
+    const fault = {
+      problem: 'Skärmen är svart sedan i morse. Laddaren lyser.',
+      place: 'Sal 12',
+      computer: 'SK-48213',
+    };
+    const before = await requests(anna);
+
+    // The propose is the assistant's to call and writes nothing: a work item whose one button is the send.
+    const draft = await registry.run<Record<string, unknown>>(anna, 'servicedesk.reportFault', {
+      ...fault,
+      about: 'own-computer',
+    });
+    expect(draft).toEqual({
+      topic: 'servicedesk:fault',
+      area: 'it-service',
+      title: 'Felanmäl IT',
+      summary:
+        'Ett utkast till en felanmälan i IT-servicedesken. Inget är skickat: fyll i det som saknas och skicka. Fel i lokaler anmäls inte här.',
+      reason: 'Du bad om att göra en felanmälan',
+      items: [],
+      actions: [
+        {
+          id: 'send',
+          label: 'Skicka felanmälan',
+          capability: 'servicedesk.createCase',
+          kind: 'execute',
+          role: 'primary',
+          // What the desk knows already (D162): her one computer. The place is hers to say (D163).
+          suggested: { computer: { value: 'INV-104388' } },
+        },
+      ],
+    });
+    expect(registry.draftProblem(ID, draft as never)).toBeUndefined();
+    // What the send will do, for exactly this input, before anything is sent.
+    expect(await registry.run(anna, 'servicedesk.createEffect', fault)).toEqual({
+      rows: [
+        {
+          label: 'Ett ärende skapas i IT-servicedesken',
+          detail: 'Skärmen är svart sedan i morse. Du står som anmälare. Typ: Felanmälan, IT.',
+        },
+      ],
+    });
+    expect(await requests(anna)).toEqual(before);
+    // The send is a person's decision: the model is offered the propose and never the execute.
+    const tools = registry.tools(anna).map(t => t.name);
+    expect(tools).toContain('servicedesk.reportFault');
+    expect(tools).not.toContain('servicedesk.createCase');
+
+    const sent = await registry.run<ExecuteResult>(anna, 'servicedesk.createCase', fault, { operationId: 'op-f1' });
+    expect(sent).toEqual({
+      headline: 'Felanmälan är skickad',
+      rows: [
+        {
+          ref: 'request:servicedesk:SD-26110101',
+          label: 'SD-26110101 · IT, Felanmälan',
+          outcome: 'done',
+          detail: 'Ärendet SD-26110101 är skapat i IT-servicedesken med dig som anmälare.',
+        },
+      ],
+    });
+    // The new request is among what she reported, as new, and opens with what she wrote.
+    expect(await requests(anna)).toEqual([
+      {
+        ref: 'request:servicedesk:SD-26110101',
+        label: 'SD-26110101 · IT, Felanmälan',
+        state: 'new',
+        status: 'Mottagen',
+        since: new Date(T0).toISOString(),
+      },
+      ...before,
+    ]);
+    expect(await registry.run(anna, 'servicedesk.request', { ref: 'request:servicedesk:SD-26110101' })).toMatchObject({
+      group: 'Klientsupport',
+      title: 'Skärmen är svart sedan i morse.',
+      description: 'Skärmen är svart sedan i morse. Laddaren lyser.\n\nDatornamn: SK-48213\nPlats: Sal 12',
+    });
+    // It is hers alone, and for the group that takes faults it waits in their queue.
+    await expect(
+      registry.run(hillevi, 'servicedesk.request', { ref: 'request:servicedesk:SD-26110101' }),
+    ).rejects.toThrow('Beställningen finns inte, eller så får du inte se den.');
+    expect(
+      (await registry.run<Rows>(mikael, 'servicedesk.errands', {})).rows.find(
+        r => r.ref === 'errand:servicedesk:SD-26110101',
+      ),
+    ).toMatchObject({ state: 'new', waitingOn: 'Din grupp', area: 'Klientsupport' });
+
+    // The same operation id files one case: the answer is the first, and nothing new is in her list.
+    expect(await registry.run(anna, 'servicedesk.createCase', fault, { operationId: 'op-f1' })).toEqual(sent);
+    expect((await requests(anna)).filter(r => String(r.label).startsWith('SD-261101'))).toHaveLength(1);
+    // Also when the connector's own record of the operation is lost: the desk filed it under the operation id.
+    state.delete('op:op-f1');
+    expect(await registry.run(anna, 'servicedesk.createCase', fault, { operationId: 'op-f1' })).toEqual(sent);
+    expect((await requests(anna)).filter(r => String(r.label).startsWith('SD-261101'))).toHaveLength(1);
+    // Another text, or another person, under the same operation id is refused and files nothing.
+    await expect(
+      registry.run(anna, 'servicedesk.createCase', { ...fault, place: 'Sal 13' }, { operationId: 'op-f1' }),
+    ).rejects.toThrow('Beslutet gäller annat innehåll.');
+    await expect(registry.run(hassan, 'servicedesk.createCase', fault, { operationId: 'op-f1' })).rejects.toThrow(
+      'Beslutet gäller annat innehåll.',
+    );
+    expect((await requests(hassan)).some(r => String(r.label).startsWith('SD-261101'))).toBe(false);
+    // What is missing is asked for, and nothing is filed.
+    await expect(
+      registry.run(anna, 'servicedesk.createCase', { ...fault, problem: ' ' }, { operationId: 'op-f2' }),
+    ).rejects.toThrow('Beskriv vad som är fel.');
+    expect((await requests(anna)).filter(r => String(r.label).startsWith('SD-261101'))).toHaveLength(1);
+  });
+  test('the place of a fault report is searched among every place the desk has (D163)', async () => {
+    const { registry } = stack();
+    const find = (query: string) =>
+      registry.run<{ options: Array<{ value: string; label: string }>; more?: true }>(anna, 'servicedesk.places', {
+        query,
+      });
+    expect(parseManifest(deskManifest, ID).capabilities.find(c => c.name === 'servicedesk.createCase')!.asks).toEqual(
+      expect.arrayContaining([expect.objectContaining({ property: 'place', search: 'servicedesk.places' })]),
+    );
+    // By the name, the description or the address, in any case; every word must match.
+    expect(await find('STADSH')).toEqual({
+      options: [{ value: 'Stadshuset', label: 'Stadshuset · Storgatan 1, 851 00 Exempelstad' }],
+    });
+    expect((await find('grundskola skolvägen')).options.map(o => o.value)).toEqual(['Bergsåkers skola']);
+    expect(await find('stadshuset skolvägen')).toEqual({ options: [] });
+    // Asked for by the whole label, which is what the person read: that place, and a sign between two words is no word.
+    for (const { value, label } of (await find('exempelstad')).options)
+      expect((await find(label)).options[0]).toEqual({ value, label });
+    expect((await find('grundskola · skolvägen')).options.map(o => o.value)).toEqual(['Bergsåkers skola']);
+    expect(await find('·')).toEqual({ options: [] });
+    // A flat is a place as any other.
+    expect((await find('lgh 1102')).options.map(o => o.value)).toEqual(['Parkgatan 7 lgh 1102']);
+    // Two places under one name are told apart by their address, in the answer itself.
+    expect((await find('linden')).options).toEqual([
+      {
+        value: 'Förskolan Linden, Byvägen 8, 864 00 Exempelby',
+        label: 'Förskolan Linden, Byvägen 8, 864 00 Exempelby',
+      },
+      {
+        value: 'Förskolan Linden, Lindvägen 3, 852 00 Exempelstad',
+        label: 'Förskolan Linden, Lindvägen 3, 852 00 Exempelstad',
+      },
+    ]);
+    // The name that begins with what is written comes before a place that only has it in its address.
+    expect((await find('st')).options[0]!.value).toBe('Stadshuset');
+    await expect(find(' ')).rejects.toThrow('Skriv vad du söker efter.');
+    expect(registry.tools(anna).map(t => t.name)).not.toContain('servicedesk.places');
+  });
+  test('a fault report is prepared with what the desk knows of the computer, with a choice when there are several, and never with a place (D162, D163)', async () => {
+    const { registry, state } = stack();
+    const suggested = async (actor: Actor, input: Record<string, unknown> = { about: 'own-computer' }) => {
+      const draft = await registry.run<{ actions: Array<{ suggested?: unknown }> }>(
+        actor,
+        'servicedesk.reportFault',
+        input,
+      );
+      expect(registry.draftProblem(ID, draft as never)).toBeUndefined();
+      return draft.actions[0]!.suggested;
+    };
+    // One computer is filled in. A headset is not a computer, and the unit she is employed on is not a place.
+    expect(await suggested(anna)).toEqual({ computer: { value: 'INV-104388' } });
+    // A telephone and a tablet are registered to him, and no computer: nothing is known.
+    expect(await suggested(hassan)).toBeUndefined();
+
+    // A second computer registered to her, with the name the desk wrote on it: she is asked which of the two.
+    const records = state.get('records') as { items: Array<{ Type: string; Data: Record<string, unknown> }> };
+    records.items.push({
+      Type: 'Configuration Item',
+      Data: {
+        InventoryNumber: 'INV-104999',
+        Designation: 'WB-20417',
+        Kind: 'Stationär dator',
+        Model: 'Stationär dator liten',
+        AssignedTo: 'anna',
+        Status: 'In Use',
+      },
+    });
+    state.set('records', records);
+    expect(await suggested(anna)).toEqual({
+      computer: {
+        options: [
+          { value: 'INV-104388', label: 'INV-104388 · Bärbar dator 13 tum' },
+          { value: 'WB-20417', label: 'WB-20417 · Stationär dator liten' },
+        ],
+      },
+    });
+
+    // Screens and accessories are no computers, though their kinds begin with the word, however many there are (as POB
+    // words them, 2026-12-03: nineteen screens hid five computers).
+    const asPob = (n: number, Kind: string, Hardware: string, Model: string) => ({
+      Type: 'Service Agreement',
+      Data: { InventoryNumber: `CI-${n}`, Designation: `IN3${n}`, Kind, Hardware, Model, AssignedTo: 'hillevi' },
+    });
+    for (let n = 100; n < 115; n++)
+      records.items.push(asPob(n, 'Datorarbetsplats Tillbehör', 'Datorskärm', 'Standardskärm'));
+    records.items.push(
+      asPob(120, 'Tjänst', 'Stor Datorskärm', 'Stor skärm'),
+      asPob(121, 'Datorarbetsplatser, medarbetare', 'Datorarbetsplats Tillbehör', 'Docka'),
+      asPob(122, 'Tjänst', 'Kraftfull Bärbar datorarbetsplats', 'Kraftfull bärbar dator'),
+      asPob(123, 'Datorarbetsplatser, medarbetare', 'Bärbar datorarbetsplats', 'Bärbar dator Stor'),
+    );
+    state.set('records', records);
+    expect(await suggested(hillevi)).toMatchObject({
+      computer: { options: [{ value: 'INV-104211' }, { value: 'IN3122' }, { value: 'IN3123' }] },
+    });
+    records.items = records.items.filter(item => !String(item.Data.InventoryNumber).startsWith('CI-'));
+    state.set('records', records);
+
+    // Someone else's computer: nothing of the reporter's own computer is suggested.
+    expect(await suggested(anna, { about: 'other-computer' })).toBeUndefined();
+    // Nor when nobody has said whose it is: a wrong computer on the case is worse than none.
+    expect(await suggested(anna, { problem: 'Trasig.' })).toBeUndefined();
+    // A fault that is not a computer's, or not yet said to be, says nothing about her computer.
+    expect(await suggested(anna, { about: 'not-computer' })).toBeUndefined();
+    expect(await suggested(anna, {})).toBeUndefined();
+    // Many computers (a pool of loans): as many as the protocol takes are suggested, and the rest are said to exist.
+    const loan = (n: number) => ({
+      Type: 'Configuration Item',
+      Data: { InventoryNumber: `INV-9${100 + n}`, Kind: 'Bärbar dator', Model: 'Lånedator', AssignedTo: 'anna' },
+    });
+    for (let n = 0; n < 23; n++) records.items.push(loan(n));
+    state.set('records', records);
+    type Choice = { computer: { options: unknown[]; more?: true } };
+    const all = (await suggested(anna)) as Choice;
+    expect([all.computer.options.length, all.computer.more]).toEqual([25, undefined]);
+    records.items.push(loan(23));
+    state.set('records', records);
+    const cut = (await suggested(anna)) as Choice;
+    expect([cut.computer.options.length, cut.computer.more]).toEqual([25, true]);
   });
 });

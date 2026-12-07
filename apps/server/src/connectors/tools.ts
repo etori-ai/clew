@@ -6,7 +6,7 @@ import type { ToolSources } from '../modules/tools/ports';
 /**
  * The tools module's sources over a connector registry (D166): each of the registry's tools entry points called as the
  * person, with their live authority read before and after (`authorize`) and their own token for a connector that
- * delegates (`delegate`, D164 item 3: the person's own token decides in the source what they may list and run). Never
+ * delegates (`delegate`, D175 item 3: the person's own token decides in the source what they may list and run). Never
  * `caller` or `forModel`: these are a person's own calls, and the registry refuses any other. A factory over the
  * registry it is handed, so the unit suites bind it to one of their own and `composition/tools.ts` to the server's.
  */
@@ -59,7 +59,7 @@ const splitTool = (id: string) => {
  * the reader (`Registry.toolDeclaration`), never looked for in a listing (D166 item 2). `not-found`, `denied` and
  * `invalid` say the person may not run a tool; a source that failed, answered out of shape or did not answer within
  * `TOOL_DESCRIBE_MS` makes the answer not complete, so it is not kept. A failed live authority check is the caller's and
- * is thrown. Each call carries the person's live authority and their own token (D164 item 3).
+ * is thrown. Each call carries the person's live authority and their own token (D175 item 3).
  */
 export function registryEntranceTools(
   registry: Pick<Registry, 'toolsListed' | 'toolDeclaration' | 'connector'>,

@@ -4,7 +4,7 @@ import { contractProblems, literals } from './index';
 import { DocumentBundleSchema, MAX_DOCUMENT_BYTES, type DocumentBundle } from './presentation';
 
 /**
- * The tools profile of the connector protocol (D166, D164 item 4): a connector lists the tools a person may run now,
+ * The tools profile of the connector protocol (D166, D175 item 4): a connector lists the tools a person may run now,
  * declares what one takes in and gives back, runs it as the person and answers its result, and Clew keeps nothing of a
  * run. A manifest declares it with the root field `tools: { list, describe, result }`, three of its own reads; a run
  * has routes of its own (`/clew/tools/run`, `/clew/tools/run/state`, `/clew/tools/run/release`, `/clew/tools/files`),
@@ -151,10 +151,10 @@ const toolDescription = Type.String({
   minLength: 1,
   maxLength: TOOL_DESCRIPTION_MAX,
   description:
-    "What the tool is for, as its author wrote it. Clew's assistant knows the tools a person may reach by their names and descriptions (D164 item 7).",
+    "What the tool is for, as its author wrote it. Clew's assistant knows the tools a person may reach by their names and descriptions (D175 item 7).",
 });
 const personal = Type.Boolean({
-  description: 'The tool is the person\'s own and not shared with them: what "Mina verktyg" lists (D164 item 6).',
+  description: 'The tool is the person\'s own and not shared with them: what "Mina verktyg" lists (D175 item 6).',
 });
 const model = Type.Boolean({ description: 'Some step of the tool calls a model.' });
 const kept = Type.Boolean({

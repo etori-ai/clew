@@ -19,7 +19,7 @@ import { InputError } from '../../context';
 import type { ToolEndedEntry, ToolDeps, ToolStartNames, ToolStartOutcome } from './ports';
 
 /**
- * Tools of connected systems (D166, D164), as the signed-in person reaches them: what they may run, a tool's form,
+ * Tools of connected systems (D166, D175), as the signed-in person reaches them: what they may run, a tool's form,
  * a start, a run's state, its result and its documents, and the release of a run. Every use case takes the person
  * first; what they may reach is the source's and the registry's to say, asked as them on every call, so nothing here
  * widens access. A tool, a run or a connector the person may not reach is `UnknownToolError`, which the route answers

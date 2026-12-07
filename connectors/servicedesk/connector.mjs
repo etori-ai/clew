@@ -1,6 +1,11 @@
-// The service-desk fixture's handlers and HTTP boundary. manifest.mjs owns the contract, desk.mjs the source port and
+// The service desk connector's handlers and HTTP boundary. manifest.mjs owns the contract, desk.mjs the source port and
 // the one mapping from the desk's records to Clew's rows, fixture.mjs the generated records, state.mjs the store.
 // Independently runnable with Node; imports nothing from the rest of the repository (D21).
+//
+// With a desk that takes one account (POB, D151 item 3) this connector is the trust boundary: it validates the
+// person's own token itself (identity.mjs), checks that it is the person Clew signed for, and only then asks the
+// desk, narrowed to that person. The desk's adapter compares every record with the person again (cases.mjs), and
+// without a valid token no call is made to the desk at all.
 //
 // The desk knows a person by their user name (`actor.userName`, the directory's, D68), the same key Clew asks about a
 // person with (D97). Who may be asked about is Clew's (D117): an order, its effect, the summary and the equipment answer
@@ -23,7 +28,19 @@ import {
   STATES,
 } from './manifest.mjs';
 import { shortDate } from './fixture.mjs';
-import { equipmentRow, fixtureDesk, isOpen, numberOf, requestDetail, requestRow, yearlyCost } from './desk.mjs';
+import {
+  equipmentRow,
+  errandDetail,
+  errandIdOf,
+  errandRow,
+  fixtureDesk,
+  isOpen,
+  kindOfCase,
+  numberOf,
+  requestDetail,
+  requestRow,
+  yearlyCost,
+} from './desk.mjs';
 import { ACCOUNT_PATTERN, createTokenVerifier } from './identity.mjs';
 import { Ambiguous, SourceUnavailable } from './pob.mjs';
 import { memoryState } from './state.mjs';
@@ -52,6 +69,12 @@ const NOTE_MAX = 1000;
 const NOT_THERE = 'Personen finns inte i IT-servicedesken, eller så får du inte se uppgifterna.';
 /** A caller the desk cannot know: no user name in the assertion. Refused, never answered as someone with nothing. */
 const UNKNOWN_CALLER = 'IT-servicedesken känner inte igen dig.';
+/** The most answers the protocol lets an action suggest for one ask (D162). */
+const SUGGESTED_MAX = 25;
+/** The longest place a fault report takes. */
+const PLACE_MAX = 200;
+/** How long a fault report waits to learn what it links to before it is sent with the text alone. */
+const LINK_MS = 6_000;
 const SAME_ID = 'Beslutet gäller annat innehåll.';
 /** Why a person's own token did not let them through, in their words. */
 const REFUSALS = {
@@ -61,6 +84,12 @@ const REFUSALS = {
   mismatch: 'Inloggningen mot IT-servicedesken hör till en annan person än den som använder Clew.',
 };
 const AMBIGUOUS = 'Personens uppgifter i IT-servicedesken är inte entydiga, så de kan inte visas här.';
+const NO_REPORTER = 'Du finns inte som anmälare i IT-servicedesken, så en felanmälan kan inte skickas härifrån.';
+const NO_ERRAND = 'Ärendet finns inte, eller så har du inte tillgång till det.';
+const CLOSED_CASE =
+  'Ärendet är avslutat och tar inte emot kommentarer. Gör en ny felanmälan eller beställning om något behöver göras.';
+const TITLE_MAX = 80;
+const clip = (text, limit) => (text.length <= limit ? text : text.slice(0, limit - 1).trimEnd() + '…');
 const TOO_MANY = 'Personen har fler IT-tjänster än som kan visas här.';
 const NO_COST_CENTRE = 'Enheten har inget kostnadsställe angivet för IT-servicedesken.';
 const UNIT_TOO_MANY = 'Kostnadsstället har fler IT-tjänster än som kan visas här.';
@@ -149,7 +178,7 @@ export function createConnector({
    * desk. Without `identity` Clew's assertion is the proof, as for every fixture.
    */
   async function identify(actor, token) {
-    if (!verifyToken) return;
+    if (!verifyToken) return undefined;
     if (!token) throw new Refusal('missing');
     const checked = await verifyToken(token);
     if (checked.status === 'unavailable') throw new SourceUnavailable('The keys could not be fetched.');
@@ -158,6 +187,7 @@ export function createConnector({
     if (typeof account !== 'string' || !ACCOUNT_PATTERN.test(account)) throw new Refusal('refused');
     if (!me(actor)) throw new Refusal('no-user-name');
     if (fold(account) !== fold(me(actor))) throw new Refusal('mismatch');
+    return account;
   }
 
   /**
@@ -469,8 +499,10 @@ export function createConnector({
     if (!me(actor)) throw new Invalid(UNKNOWN_CALLER);
     const number = numberOf(input.ref);
     if (!number) throw new Invalid('Ogiltig referens.');
-    const found = await source.getRequest(number);
+    const found = await source.getRequest(number, me(actor));
     if (!found || fold(found.Data.Requester) !== fold(me(actor))) throw new NotFound();
+    // A closed case is one nobody at the desk works on any more: a comment there would be read by no one.
+    if (!isOpen(found)) throw new Invalid(CLOSED_CASE);
     const text = typeof input.text === 'string' ? input.text.trim() : '';
     if (!text) throw new Invalid('Kommentar behöver fyllas i.');
     if (text.length > COMMENT_MAX) throw new Invalid(`Kommentar: högst ${COMMENT_MAX} tecken.`);
@@ -484,10 +516,189 @@ export function createConnector({
       rows: [{ ref: row.ref, label: row.label, outcome: 'done', detail: 'din kommentar' }],
     };
   };
+  /** A fault as the person reported it, or an Invalid that says what is missing. The reporter is never part of it. */
+  function faultOf(input) {
+    const said = key => (typeof input[key] === 'string' ? input[key].trim() : '');
+    const problem = said('problem'),
+      place = said('place'),
+      computer = said('computer');
+    if (!problem) throw new Invalid('Beskriv vad som är fel.');
+    // The computer and the place are lines of their own in the text, only when they are said.
+    const named = [...(computer ? [`Datornamn: ${computer}`] : []), ...(place ? [`Plats: ${place}`] : [])];
+    const firstLine = problem.split(/\r?\n|(?<=[.!?])\s/)[0] ?? problem;
+    return {
+      // The desk wants a title; the person is asked for one text, so its first sentence is the title.
+      title: clip(firstLine, TITLE_MAX),
+      description: [problem, ...(named.length ? ['', ...named] : [])].join('\n'),
+      place,
+      computer,
+    };
+  }
+  /**
+   * The reporter of a fault: the caller, and at a desk that keeps its own records of people, the one record of theirs.
+   * Without it nothing is prepared or sent, and the person is told why.
+   */
+  async function reporterOf(actor) {
+    if (!me(actor)) throw new Denied(UNKNOWN_CALLER);
+    const known = source.reporterOf ? await source.reporterOf(me(actor)) : 'one';
+    if (known === 'ambiguous') throw new Ambiguous();
+    if (known !== 'one') throw new Denied(NO_REPORTER);
+    return me(actor);
+  }
+
+  /**
+   * Whether an item is a computer, by what the desk says it is: its kind of hardware where the desk has one (POB), else
+   * its type and its name. ASSUMED: the word for it ends in "dator" or "datorarbetsplats" ("Bärbar dator", "Kraftfull
+   * Bärbar datorarbetsplats"). A word that only begins so is something else ("Datorskärm"), and so is an accessory
+   * ("Datorarbetsplats Tillbehör").
+   */
+  const isComputer = data => {
+    const what = nonEmptyText(data.Hardware) ?? [data.Kind, data.Model].filter(Boolean).join(' ');
+    return /dator(er|arbetsplats(er)?)?(?!\p{L})/iu.test(what) && !/skärm|tillbehör/iu.test(what);
+  };
+  /**
+   * The person's own computers as the desk has them registered, for the fault report's suggestions (D162): the name a
+   * fault report asks for, and what the person is asked with. The name is the item's designation where the desk has
+   * one (POB writes a computer's name there), else its inventory number. A desk that cannot say what the person holds
+   * suggests nothing: the suggestion is a help, and the fault report works without it. `id` is the desk's own id of the
+   * item, there when exactly one item has the name.
+   */
+  async function computersOf(account) {
+    let held;
+    try {
+      held = await source.listEquipment(account);
+    } catch {
+      return [];
+    }
+    if (!held || held.ambiguous || !held.complete) return [];
+    const found = new Map();
+    const items = new Map();
+    for (const { Data: data } of held.items) {
+      if (!isComputer(data)) continue;
+      const name = nonEmptyText(data.Designation) ?? nonEmptyText(data.InventoryNumber);
+      if (!name || name.length > 80) continue;
+      const id = nonEmptyText(data.InventoryNumber);
+      items.set(fold(name), (items.get(fold(name)) ?? new Set()).add(id));
+      if (found.has(name)) continue;
+      found.set(
+        name,
+        clip([name, nonEmptyText(data.Article) ?? nonEmptyText(data.Model)].filter(Boolean).join(' · '), 120),
+      );
+    }
+    return [...found].map(([value, label]) => {
+      const [id, ...others] = items.get(fold(value));
+      return { value, label, ...(id && !others.length ? { id } : {}) };
+    });
+  }
+  /**
+   * The desk's places as answers to "Plats" (D163): the name is what is sent, and the name with the address
+   * is what the person reads. A place the desk has twice, once under its name and once under a number, with the same
+   * name in the same town, is one answer, the one with a name of its own. Places that share only the name are told apart
+   * by their address.
+   */
+  const placeAnswers = places => {
+    const distinct = new Map();
+    const inTown = place => JSON.stringify([fold(place.name), fold(place.town ?? '')]);
+    const named = new Set(places.filter(place => !place.numbered).map(inTown));
+    for (const place of places) {
+      if (place.numbered && named.has(inTown(place))) continue;
+      const key = JSON.stringify([inTown(place), fold(place.street ?? '')]);
+      if (!distinct.has(key)) distinct.set(key, place);
+    }
+    const shared = new Map();
+    for (const place of distinct.values()) shared.set(fold(place.name), (shared.get(fold(place.name)) ?? 0) + 1);
+    const answers = new Map();
+    for (const place of distinct.values()) {
+      const where = [place.street, place.town].filter(Boolean).join(', ');
+      const value = shared.get(fold(place.name)) > 1 && where ? `${place.name}, ${where}` : place.name;
+      const detail = [place.description, value === place.name ? where : ''].filter(Boolean).join(', ');
+      if (value.length <= PLACE_MAX && !answers.has(value))
+        answers.set(value, {
+          id: place.id,
+          value,
+          label: clip(detail ? `${value} · ${detail}` : value, 120),
+          name: fold(place.name),
+          text: fold([place.name, place.description, where].filter(Boolean).join(' ')),
+        });
+    }
+    return [...answers.values()];
+  };
+  /**
+   * Those that hold every word of the query, the ones whose name begins with it first, then those with it in the name.
+   * A place asked for by its whole label is that place: it is what the person read, and may be what they answer with.
+   */
+  const matchingPlaces = (answers, query) => {
+    const said = fold(query).trim();
+    const words = said.split(/[\s,]+/).filter(word => /[\p{L}\p{N}]/u.test(word));
+    const whole = a => fold(a.label) === said;
+    const rank = a =>
+      a.name === said || whole(a) ? 0 : a.name.startsWith(said) ? 1 : words.every(w => a.name.includes(w)) ? 2 : 3;
+    return answers
+      .filter(a => whole(a) || (words.length && words.every(word => a.text.includes(word))))
+      .sort((a, b) => rank(a) - rank(b) || a.value.localeCompare(b.value, 'sv'))
+      .map(({ value, label }) => ({ value, label }));
+  };
+  /**
+   * What of a fault report the desk has a record of (D163 item 4): the place, when what is said is exactly one of the
+   * desk's places, and the computer, when it is exactly one of the reporter's own. Anything else is in the text alone,
+   * and so is everything when the desk does not answer within LINK_MS: a report is never held up by what it links to.
+   * Nobody else's computer is looked up, so the name of a colleague's links nothing.
+   */
+  async function linksOf(reporter, { place, computer }) {
+    const wanted = source.faultLinks ?? {};
+    let timer;
+    const late = new Promise(resolve => (timer = setTimeout(resolve, LINK_MS)));
+    const within = read => Promise.race([read().catch(() => undefined), late]);
+    try {
+      const [answers, computers] = await Promise.all([
+        wanted.place && place && source.listPlaces
+          ? within(async () => {
+              const { places, complete } = await source.listPlaces();
+              return complete ? placeAnswers(places) : undefined;
+            })
+          : undefined,
+        wanted.computer && computer ? within(() => computersOf(reporter)) : undefined,
+      ]);
+      const one = (found, said) => {
+        const same = (found ?? []).filter(answer => fold(answer.value) === fold(said));
+        return same.length === 1 && same[0].id ? { id: same[0].id, value: same[0].value } : undefined;
+      };
+      return { place: one(answers, place), computer: one(computers, computer) };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  /** The same in words, after what is said of the case; nothing for a desk that keeps no such references. */
+  const linkWords = links => {
+    const linked = [
+      links.place ? `platsen ${links.place.value}` : undefined,
+      links.computer ? `datorn ${links.computer.value}` : undefined,
+    ].filter(Boolean);
+    return linked.length ? ` Ärendet kopplas till ${linked.join(' och ')}.` : '';
+  };
+  /**
+   * One answer is what the ask is filled in with; several are what the person chooses between. Past what the protocol
+   * takes (25) the first are suggested and the rest are said to exist, so nobody reads the list as all there is.
+   */
+  const suggestionFor = (property, found) =>
+    found.length === 1
+      ? { [property]: { value: found[0].value } }
+      : found.length
+        ? {
+            [property]: {
+              options: found.slice(0, SUGGESTED_MAX).map(({ value, label }) => ({ value, label })),
+              ...(found.length > SUGGESTED_MAX ? { more: true } : {}),
+            },
+          }
+        : {};
+
   const stateOrder = row => STATES.indexOf(row.state);
+  /** An errand list's order: what waits on the handler first, then the oldest. */
+  const ERRAND_ORDER = ['waiting-on-me', 'new', 'active', 'waiting-on-others', 'closed'];
 
   const reads = {
-    // The requests profile (D123): the caller's own, what waits on them first, then the oldest.
+    // The requests profile (D123): the caller's own, what waits on them first, then the oldest; what is closed is last,
+    // the newest of it first.
     // A caller the desk cannot know is refused: an empty list would say that they ordered nothing (D123 item 4).
     'servicedesk.requests': async actor => {
       const person = me(actor);
@@ -495,7 +706,9 @@ export function createConnector({
       const rows = (await source.listRequests({ requester: person })).map(requestRow);
       rows.sort(
         (a, b) =>
-          stateOrder(a) - stateOrder(b) || Date.parse(a.since) - Date.parse(b.since) || a.ref.localeCompare(b.ref),
+          stateOrder(a) - stateOrder(b) ||
+          (a.state === 'closed' ? -1 : 1) * (Date.parse(a.since) - Date.parse(b.since)) ||
+          a.ref.localeCompare(b.ref),
       );
       return { rows };
     },
@@ -503,9 +716,102 @@ export function createConnector({
     'servicedesk.request': async (actor, input) => {
       const number = numberOf(input.ref);
       if (!number) throw new Invalid('Ogiltig referens.');
-      const found = await source.getRequest(number);
-      if (!found || !me(actor) || fold(found.Data.Requester) !== fold(me(actor))) throw new NotFound();
+      if (!me(actor)) throw new NotFound();
+      const found = await source.getRequest(number, me(actor));
+      if (!found || fold(found.Data.Requester) !== fold(me(actor))) throw new NotFound();
       return requestDetail(found);
+    },
+    // The errand profile (D89): the open cases the caller handles as one of the desk's staff, assigned to them or
+    // waiting in their group's queue. What a person reported is a request above, so the profile's `reported` view,
+    // which Clew's errand list says to every case system, is taken and answered with nothing.
+    'servicedesk.errands': async (actor, input) => {
+      const view = input.view ?? 'assigned';
+      if (view !== 'assigned' && view !== 'reported') throw new Invalid('Okänd vy.');
+      if (!me(actor)) throw new Denied(UNKNOWN_CALLER);
+      if (view === 'reported') return { rows: [] };
+      const at = clock().getTime();
+      const rows = (await source.listErrands(me(actor)))
+        // Whatever the desk answered, only what it says is this person's to handle, and still open, is a row.
+        .filter(({ serviceCase, relation }) => (relation === 'assigned' || relation === 'group') && isOpen(serviceCase))
+        .map(({ serviceCase, relation }) => errandRow(serviceCase, relation, at))
+        .sort(
+          (a, b) =>
+            ERRAND_ORDER.indexOf(a.state) - ERRAND_ORDER.indexOf(b.state) ||
+            Date.parse(a.since) - Date.parse(b.since) ||
+            a.ref.localeCompare(b.ref),
+        );
+      return { rows };
+    },
+    // One errand the caller handles, with the reporter's own text: anything else is not found, so nobody learns that
+    // it exists. As its reporter the person opens it as a request.
+    'servicedesk.errand': async (actor, input) => {
+      const id = errandIdOf(input.ref);
+      if (!id) throw new Invalid('Ogiltig ärendereferens.');
+      const found = me(actor) ? await source.getErrand(id, me(actor)) : null;
+      if (!found || (found.relation !== 'assigned' && found.relation !== 'group')) throw new NotFound(NO_ERRAND);
+      return errandDetail(found.serviceCase, found.relation, clock().getTime());
+    },
+    // Reporting a fault. Writes nothing: the work item it answers has one button, the execute below; what the
+    // assistant was told is shown by Clew as a draft of that button's asks, which the person can change before
+    // anything is sent.
+    'servicedesk.reportFault': async (actor, input) => {
+      const reporter = await reporterOf(actor);
+      // What the desk already knows is suggested, so the person is not asked for it (D162): their one computer, or the
+      // ones to choose between, when the fault is said to be their own computer's. Any other fault, and one nobody has
+      // said is theirs, says nothing about the reporter's own computer. The place is the
+      // person's to say, or to leave out: the unit they are employed on is no place the desk knows (D163 item 6).
+      const own = input?.about === 'own-computer';
+      // The places are fetched while the person reads the form, so the first search does not wait for the desk.
+      source.listPlaces?.().catch(() => {});
+      const suggested = own ? suggestionFor('computer', await computersOf(reporter)) : {};
+      return {
+        topic: 'servicedesk:fault',
+        area: 'it-service',
+        title: 'Felanmäl IT',
+        summary:
+          'Ett utkast till en felanmälan i IT-servicedesken. Inget är skickat: fyll i det som saknas och skicka. Fel i lokaler anmäls inte här.',
+        reason: 'Du bad om att göra en felanmälan',
+        items: [],
+        actions: [
+          {
+            id: 'send',
+            label: 'Skicka felanmälan',
+            capability: 'servicedesk.createCase',
+            kind: 'execute',
+            role: 'primary',
+            ...(Object.keys(suggested).length ? { suggested } : {}),
+          },
+        ],
+      };
+    },
+    // The desk's places that match what the person has written (D163). Nothing in it is about a person: a place has a
+    // name and an address, and the desk is asked for the same list whoever searches.
+    'servicedesk.places': async (actor, input) => {
+      if (!me(actor)) throw new Denied(UNKNOWN_CALLER);
+      if (typeof input.query !== 'string' || !input.query.trim()) throw new Invalid('Skriv vad du söker efter.');
+      const { places, complete } = await source.listPlaces();
+      const found = matchingPlaces(placeAnswers(places), input.query);
+      return {
+        options: found.slice(0, SUGGESTED_MAX),
+        ...(found.length > SUGGESTED_MAX || !complete ? { more: true } : {}),
+      };
+    },
+    // What servicedesk.createCase will do with the same input (D112), checked as it checks and written nowhere.
+    'servicedesk.createEffect': async (actor, input) => {
+      const reporter = await reporterOf(actor);
+      const { title, ...said } = faultOf(input);
+      const links = await linksOf(reporter, said);
+      return {
+        rows: [
+          {
+            label: 'Ett ärende skapas i IT-servicedesken',
+            detail: clip(
+              `${/[.!?]$/.test(title) ? title : `${title}.`} Du står som anmälare.${source.faultKind ? ` Typ: ${source.faultKind}.` : ''}${linkWords(links)}`,
+              400,
+            ),
+          },
+        ],
+      };
     },
     // What servicedesk.order will do with the same input (D112), checked as the order checks it and written nowhere.
     'servicedesk.orderEffect': async (actor, input, relations) => {
@@ -524,11 +830,18 @@ export function createConnector({
     'servicedesk.commentEffect': async (actor, input) => {
       const { found } = await commentOf(actor, input);
       const row = requestRow(found);
+      const group = found.Data.ResponsibleGroup;
       return {
         rows: [
           {
             label: `Din kommentar läggs till på ${row.label}`,
-            detail: `${found.Data.ResponsibleGroup} ser den i ärendet`,
+            detail: [
+              group ? `${group} ser den i ärendet` : 'Den syns i ärendet hos IT-servicedesken',
+              // A desk that does not record who wrote a comment gets the name and the time in the text itself.
+              source.signsComments ? 'med ditt namn och tiden först i texten' : '',
+            ]
+              .filter(Boolean)
+              .join(', '),
           },
         ],
       };
@@ -678,24 +991,23 @@ export function createConnector({
       // A desk that takes orders to end or move services files each under a reference made from the operation id.
       if (source.findOrder) {
         const placed = await source.findOrder('clew-' + hash(input.operationId).slice(0, 32));
-        return placed
-          ? {
-              found: true,
-              result: {
-                headline: `Beställt hos IT-servicedesken, ärende ${placed.number}.`,
-                rows: [
-                  { ref: `order:${CONNECTOR}:${placed.number}`, label: 'Beställning', outcome: 'done', detail: '' },
-                ],
-              },
-            }
-          : { found: false };
+        if (placed)
+          return {
+            found: true,
+            result: {
+              headline: `Beställt hos IT-servicedesken, ärende ${placed.number}.`,
+              rows: [{ ref: `order:${CONNECTOR}:${placed.number}`, label: 'Beställning', outcome: 'done', detail: '' }],
+            },
+          };
       }
-      const filed = await source.findByReference(input.operationId);
+      // A desk that files orders from the catalogue under the operation id (the fixture).
+      const filed = source.findByReference ? await source.findByReference(input.operationId) : null;
       if (filed)
         return me(actor) && fold(filed.Data.Requester) === fold(me(actor))
           ? { found: true, result: orderReceipt(filed) }
           : { found: false };
-      const commented = await source.findCommentByReference(input.operationId);
+      // A desk that takes comments finds one by the operation id it was added under.
+      const commented = source.findCommentByReference ? await source.findCommentByReference(input.operationId) : null;
       if (!commented || !me(actor) || fold(commented.comment.Author) !== fold(me(actor))) return { found: false };
       return { found: true, result: commentReceipt(commented.serviceCase) };
     },
@@ -708,7 +1020,8 @@ export function createConnector({
       if (!Array.isArray(keys) || keys.length > KEYS_MAX || keys.some(k => typeof k !== 'string' || !k))
         throw new Invalid('Ogiltig förfrågan.');
       const asked = [...new Map(keys.filter(k => vouched(actor, k, relations)).map(k => [fold(k), k])).values()];
-      const requests = filter => (source.listRequests ? source.listRequests(filter) : []);
+      // A desk that cannot say whom a case is for (`contacts: false`) is not asked: nothing is counted as ordered.
+      const requests = filter => (source.listRequests && source.contacts !== false ? source.listRequests(filter) : []);
       // A desk that can be asked about a group at once is, so a page about many people is a few calls to it.
       const group = source.listEquipmentFor ? await source.listEquipmentFor(asked) : undefined;
       const rows = [];
@@ -1087,6 +1400,34 @@ export function createConnector({
     'servicedesk.endServices': (actor, input, _relations, operationId) => placeOrder('end', actor, input, operationId),
     'servicedesk.moveServices': (actor, input, _relations, operationId) =>
       placeOrder('move', actor, input, operationId),
+    // A fault report: a case at the desk with the caller as its reporter. Nothing in the input can make the reporter
+    // someone else. What was reported is the person's request from now on: the receipt names it as their list will.
+    'servicedesk.createCase': async (actor, input, _relations, operationId) => {
+      const reporter = await reporterOf(actor);
+      const { title, description, ...said } = faultOf(input);
+      const links = await linksOf(reporter, said);
+      const made = await source.reportFault({
+        reporter,
+        title,
+        description,
+        ...(links.place ? { placeId: links.place.id } : {}),
+        ...(links.computer ? { computerId: links.computer.id } : {}),
+        ...(operationId ? { reference: operationId } : {}),
+      });
+      if (!made || fold(made.Data.Requester) !== fold(reporter)) throw new Conflict(SAME_ID);
+      const shown = requestRow(made);
+      return {
+        headline: 'Felanmälan är skickad',
+        rows: [
+          {
+            ref: shown.ref,
+            label: shown.label,
+            outcome: 'done',
+            detail: `Ärendet ${made.Data.Number} är skapat i IT-servicedesken med dig som anmälare.`,
+          },
+        ],
+      };
+    },
     // A comment on the caller's own request (D137), added once per operation id as an order is filed once.
     'servicedesk.comment': async (actor, input, _relations, operationId, digest) => {
       const { number, text } = await commentOf(actor, input);
@@ -1098,11 +1439,14 @@ export function createConnector({
       const filed = await source.addComment({
         number,
         author: me(actor),
+        // The name Clew vouched for, for a desk that writes who commented into the text itself (`signsComments`).
+        authorName: actor.name,
         text,
         ...(operationId ? { reference: operationId, digest } : {}),
       });
+      if (!filed) throw new NotFound();
       // A comment the desk added under this operation id before must be this caller's with this input.
-      const kept = operationId && filed.Data.Comments.find(c => c.Reference === operationId);
+      const kept = operationId && filed.Data.Comments?.find(c => c.Reference === operationId);
       if (kept && (fold(kept.Author) !== fold(me(actor)) || kept.ReferenceDigest !== digest))
         throw new Conflict(SAME_ID);
       return commentReceipt(filed);
@@ -1164,7 +1508,9 @@ export function createConnector({
       const row = requestRow(serviceCase);
       const mine = row.state === 'waiting-on-me';
       const forOther = fold(serviceCase.Data.Contact) !== fold(person);
-      const incident = serviceCase.Type === 'Incident';
+      // Whether it is an order or a fault report, where the desk's type says which.
+      const kind = kindOfCase(serviceCase);
+      const incident = kind === 'fault';
       const draft = {
         topic: `servicedesk:req:${serviceCase.Data.Number}`,
         area: 'it-service',
@@ -1176,7 +1522,7 @@ export function createConnector({
         ]
           .filter(Boolean)
           .join(' '),
-        reason: `${incident ? 'Du felanmälde' : forOther ? 'Du beställde åt en medarbetare' : 'Du beställde'} ${shortDate(row.since)}`,
+        reason: `${incident ? 'Du felanmälde' : forOther ? 'Du beställde åt en medarbetare' : kind ? 'Du beställde' : 'Du anmälde eller beställde'} ${shortDate(row.since)}`,
         items: [
           {
             ref: row.ref,
@@ -1190,7 +1536,7 @@ export function createConnector({
         actions: [
           {
             id: 'open',
-            label: incident ? 'Se felanmälan' : 'Se beställningen',
+            label: incident ? 'Se felanmälan' : kind ? 'Se beställningen' : 'Visa',
             capability: 'servicedesk.request',
             kind: 'read',
             role: mine ? 'primary' : 'secondary',
@@ -1254,18 +1600,22 @@ export function createConnector({
       return fail('invalid', 'Ogiltig förfrågan.', 400);
     }
     // One line per call for the operator: which capability, how many were asked about, how it went and how long it
-    // took. Never who, and never a value of a record.
+    // took. Never a value of a record. Where the person's own token is checked, the desk is asked with one account
+    // and its own log shows only that account, so the line also says who asked (the account the identity provider
+    // vouched for) and, for one case, which: never its title, its text or a name from the desk.
     const began = clock().getTime();
     let called = { capability: url.pathname.slice('/clew/'.length) };
     const said = (outcome, more = {}) =>
       log?.({ at: now(), ...called, outcome, ...more, ms: clock().getTime() - began });
     try {
-      await identify(actor, request.headers.get('x-clew-delegated-token'));
+      const account = await identify(actor, request.headers.get('x-clew-delegated-token'));
+      if (account) called = { ...called, account };
       if (url.pathname === '/clew/scan') {
         if (!declared.scan) return fail('not-found', 'Okänd adress.', 404);
         // Nobody to scan for is a failure, never a complete observation of nothing.
         if (!me(actor)) return fail('denied', UNKNOWN_CALLER, 403);
         const drafts = await scan(actor, me(actor));
+        said('answered', { rows: drafts.length });
         return json({
           drafts,
           observation: {
@@ -1288,7 +1638,13 @@ export function createConnector({
         return fail('denied', 'Du saknar behörighet för åtgärden.', 403);
       const input = body && typeof body.input === 'object' && body.input ? body.input : {};
       const relations = relationsOf(body?.about);
-      called = { capability: name, ...(Array.isArray(input.keys) ? { keys: input.keys.length } : {}) };
+      const opened = errandIdOf(input.ref) ?? numberOf(input.ref);
+      called = {
+        capability: name,
+        ...(account ? { account } : {}),
+        ...(opened ? { case: opened } : {}),
+        ...(Array.isArray(input.keys) ? { keys: input.keys.length } : {}),
+      };
       let output;
       if (reads[name]) output = await reads[name](actor, input, relations);
       else {
@@ -1296,12 +1652,26 @@ export function createConnector({
         // The order is filed; the answer is lost on the way back. Clew must read it back, never order again.
         if (fault === 'crash-after-commit') return fail('unavailable', 'IT-servicedesken svarar inte just nu.', 503);
       }
+      // A case that was filed is named in the line, as one that was opened is.
+      if (name === 'servicedesk.createCase' && output?.rows?.[0]?.outcome === 'done')
+        called = { ...called, case: numberOf(output.rows[0].ref) };
       said('answered', Array.isArray(output?.rows) ? { rows: output.rows.length } : {});
       return json({ output });
     } catch (error) {
-      said(error instanceof SourceUnavailable ? 'unavailable' : error instanceof Refusal ? 'refused' : 'failed', {
-        reason: error instanceof SourceUnavailable || error instanceof Refusal ? error.message : error?.name,
-      });
+      said(
+        error instanceof SourceUnavailable
+          ? 'unavailable'
+          : error instanceof Refusal
+            ? 'refused'
+            : error instanceof NotFound
+              ? 'not-found'
+              : error instanceof Ambiguous
+                ? 'ambiguous'
+                : 'failed',
+        error instanceof NotFound || error instanceof Ambiguous
+          ? {}
+          : { reason: error instanceof SourceUnavailable || error instanceof Refusal ? error.message : error?.name },
+      );
       if (error instanceof Invalid) return fail('invalid', error.message, 400);
       if (error instanceof Denied) return fail('denied', error.message, 403);
       if (error instanceof NotFound)

@@ -1,6 +1,6 @@
 # D4 · Foreign MCP servers are wrapped, not passed through
 
-**Status:** accepted (a refinement for AI capabilities, [D162](D162-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector.md), was written on 2026-12-02 and withdrawn the same day: tools are built and run in Eneo, [D164](D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md), so Clew speaks MCP to nothing and this rule stands as written) · **Date:** 2026-11-03 · **Area:** integrations
+**Status:** accepted (a refinement for AI capabilities, [D173](D173-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector.md), was written on 2026-12-02 and withdrawn the same day: tools are built and run in Eneo, [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md), so Clew speaks MCP to nothing and this rule stands as written) · **Date:** 2026-11-03 · **Area:** integrations
 
 **Scope update, 2026-11-08.** This remains the native connector rule. [D81](D81-mcp-apps-extend-ai-chat-with-provider-owned-interactions.md) adds a separate standard MCP service path for AI-enabled chat, without a Clew manifest; currently a prototype, not a production host.
 

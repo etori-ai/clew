@@ -1887,9 +1887,13 @@
                                   {
                                     "type": "string",
                                     "const": "status"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "const": "long-text"
                                   }
                                 ],
-                                "description": "How the value is drawn: `phone` and `email` become links that call and write, `link` an http(s) link out, `date` and `instant` are formatted in Swedish, `number` is aligned as one, `status` is a badge with a tone from `tones`. Default `text`."
+                                "description": "How the value is drawn: `phone` and `email` become links that call and write, `link` an http(s) link out, `date` and `instant` are formatted in Swedish, `number` is aligned as one, `status` is a badge with a tone from `tones`, `long-text` is free text of more than a line (a case's description, a reply): on a record's own page it is read in the page's column under its label, with its line breaks, and the record's other fields stand beside it; a line of only `---` there ends one entry of a text that holds several (the messages on a case), and a divider is drawn between them; anywhere else it is drawn as `text`. Default `text`."
                               },
                               "tones": {
                                 "type": "object",
@@ -2159,9 +2163,13 @@
                                       {
                                         "type": "string",
                                         "const": "status"
+                                      },
+                                      {
+                                        "type": "string",
+                                        "const": "long-text"
                                       }
                                     ],
-                                    "description": "How the value is drawn: `phone` and `email` become links that call and write, `link` an http(s) link out, `date` and `instant` are formatted in Swedish, `number` is aligned as one, `status` is a badge with a tone from `tones`. Default `text`."
+                                    "description": "How the value is drawn: `phone` and `email` become links that call and write, `link` an http(s) link out, `date` and `instant` are formatted in Swedish, `number` is aligned as one, `status` is a badge with a tone from `tones`, `long-text` is free text of more than a line (a case's description, a reply): on a record's own page it is read in the page's column under its label, with its line breaks, and the record's other fields stand beside it; a line of only `---` there ends one entry of a text that holds several (the messages on a case), and a divider is drawn between them; anywhere else it is drawn as `text`. Default `text`."
                                   },
                                   "tones": {
                                     "type": "object",
@@ -2328,9 +2336,13 @@
                                   {
                                     "type": "string",
                                     "const": "status"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "const": "long-text"
                                   }
                                 ],
-                                "description": "How the value is drawn: `phone` and `email` become links that call and write, `link` an http(s) link out, `date` and `instant` are formatted in Swedish, `number` is aligned as one, `status` is a badge with a tone from `tones`. Default `text`."
+                                "description": "How the value is drawn: `phone` and `email` become links that call and write, `link` an http(s) link out, `date` and `instant` are formatted in Swedish, `number` is aligned as one, `status` is a badge with a tone from `tones`, `long-text` is free text of more than a line (a case's description, a reply): on a record's own page it is read in the page's column under its label, with its line breaks, and the record's other fields stand beside it; a line of only `---` there ends one entry of a text that holds several (the messages on a case), and a divider is drawn between them; anywhere else it is drawn as `text`. Default `text`."
                               },
                               "tones": {
                                 "type": "object",
@@ -2696,9 +2708,13 @@
                                   {
                                     "type": "string",
                                     "const": "status"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "const": "long-text"
                                   }
                                 ],
-                                "description": "How the value is drawn: `phone` and `email` become links that call and write, `link` an http(s) link out, `date` and `instant` are formatted in Swedish, `number` is aligned as one, `status` is a badge with a tone from `tones`. Default `text`."
+                                "description": "How the value is drawn: `phone` and `email` become links that call and write, `link` an http(s) link out, `date` and `instant` are formatted in Swedish, `number` is aligned as one, `status` is a badge with a tone from `tones`, `long-text` is free text of more than a line (a case's description, a reply): on a record's own page it is read in the page's column under its label, with its line breaks, and the record's other fields stand beside it; a line of only `---` there ends one entry of a text that holds several (the messages on a case), and a divider is drawn between them; anywhere else it is drawn as `text`. Default `text`."
                               },
                               "tones": {
                                 "type": "object",
@@ -3058,9 +3074,13 @@
                                   {
                                     "type": "string",
                                     "const": "status"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "const": "long-text"
                                   }
                                 ],
-                                "description": "How the value is drawn: `phone` and `email` become links that call and write, `link` an http(s) link out, `date` and `instant` are formatted in Swedish, `number` is aligned as one, `status` is a badge with a tone from `tones`. Default `text`."
+                                "description": "How the value is drawn: `phone` and `email` become links that call and write, `link` an http(s) link out, `date` and `instant` are formatted in Swedish, `number` is aligned as one, `status` is a badge with a tone from `tones`, `long-text` is free text of more than a line (a case's description, a reply): on a record's own page it is read in the page's column under its label, with its line breaks, and the record's other fields stand beside it; a line of only `---` there ends one entry of a text that holds several (the messages on a case), and a divider is drawn between them; anywhere else it is drawn as `text`. Default `text`."
                               },
                               "tones": {
                                 "type": "object",
@@ -3511,6 +3531,12 @@
                           "required": {
                             "type": "boolean",
                             "description": "Whether the person must answer before the last step. `true` whenever the input schema requires the property; an optional answer left empty is not sent."
+                          },
+                          "search": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$",
+                            "maxLength": 80,
+                            "description": "For `text` (D163): a `read` of this connector that takes `{ query }` and answers an `AskSearchOutput`, the answers it knows that match. Clew calls it as the person while they write; picking one writes its value, and anything else they write is the answer as written."
                           }
                         },
                         "additionalProperties": false
@@ -4626,6 +4652,12 @@
               "required": {
                 "type": "boolean",
                 "description": "Whether the person must answer before the last step. `true` whenever the input schema requires the property; an optional answer left empty is not sent."
+              },
+              "search": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$",
+                "maxLength": 80,
+                "description": "For `text` (D163): a `read` of this connector that takes `{ query }` and answers an `AskSearchOutput`, the answers it knows that match. Clew calls it as the person while they write; picking one writes its value, and anything else they write is the answer as written."
               }
             },
             "additionalProperties": false
@@ -4808,6 +4840,48 @@
         },
         "additionalProperties": false,
         "description": "What an `effect` read answers (D112 item 10): for exactly the input the execute would get, what it will write where, without writing anything. Drawn as \"Det här händer\", the dialog's last step."
+      },
+      "AskSearchOutput": {
+        "type": "object",
+        "required": [
+          "options"
+        ],
+        "properties": {
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "value",
+                "label"
+              ],
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400,
+                  "description": "The answer, as the ask takes it."
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120,
+                  "description": "Swedish. What the person is asked with."
+                }
+              },
+              "additionalProperties": false
+            },
+            "maxItems": 25,
+            "description": "The answers that match, the best first, each value once; empty when none does."
+          },
+          "more": {
+            "type": "boolean",
+            "const": true,
+            "description": "More answers match than `options` holds: the person writes more to see them."
+          }
+        },
+        "additionalProperties": false,
+        "description": "What a text ask's `search` read answers for `{ query }`, what the person has written so far. It writes nothing."
       },
       "PreviewOutput": {
         "type": "object",
@@ -5567,11 +5641,11 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 400,
-            "description": "What the tool is for, as its author wrote it. Clew's assistant knows the tools a person may reach by their names and descriptions (D164 item 7)."
+            "description": "What the tool is for, as its author wrote it. Clew's assistant knows the tools a person may reach by their names and descriptions (D175 item 7)."
           },
           "personal": {
             "type": "boolean",
-            "description": "The tool is the person's own and not shared with them: what \"Mina verktyg\" lists (D164 item 6)."
+            "description": "The tool is the person's own and not shared with them: what \"Mina verktyg\" lists (D175 item 6)."
           },
           "model": {
             "type": "boolean",
@@ -5620,11 +5694,11 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 400,
-                  "description": "What the tool is for, as its author wrote it. Clew's assistant knows the tools a person may reach by their names and descriptions (D164 item 7)."
+                  "description": "What the tool is for, as its author wrote it. Clew's assistant knows the tools a person may reach by their names and descriptions (D175 item 7)."
                 },
                 "personal": {
                   "type": "boolean",
-                  "description": "The tool is the person's own and not shared with them: what \"Mina verktyg\" lists (D164 item 6)."
+                  "description": "The tool is the person's own and not shared with them: what \"Mina verktyg\" lists (D175 item 6)."
                 },
                 "model": {
                   "type": "boolean",
@@ -5698,7 +5772,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 400,
-            "description": "What the tool is for, as its author wrote it. Clew's assistant knows the tools a person may reach by their names and descriptions (D164 item 7)."
+            "description": "What the tool is for, as its author wrote it. Clew's assistant knows the tools a person may reach by their names and descriptions (D175 item 7)."
           },
           "model": {
             "type": "boolean",
@@ -8725,6 +8799,60 @@
                           "^.*$": {}
                         }
                       },
+                      "suggested": {
+                        "type": "object",
+                        "patternProperties": {
+                          "^[A-Za-z][A-Za-z0-9_]*$": {
+                            "type": "object",
+                            "properties": {
+                              "value": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 400,
+                                "description": "The one answer the source would give, as the ask takes it. Never with `options`."
+                              },
+                              "options": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "required": [
+                                    "value",
+                                    "label"
+                                  ],
+                                  "properties": {
+                                    "value": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 400,
+                                      "description": "The answer, as the ask takes it."
+                                    },
+                                    "label": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 120,
+                                      "description": "Swedish. What the person is asked with."
+                                    }
+                                  },
+                                  "additionalProperties": false
+                                },
+                                "minItems": 2,
+                                "maxItems": 25,
+                                "description": "The answers the person may mean, each value once. Never with `value`."
+                              },
+                              "more": {
+                                "type": "boolean",
+                                "const": true,
+                                "description": "The source knows more answers than `options` holds. Only with `options`."
+                              }
+                            },
+                            "additionalProperties": false,
+                            "description": "What the source suggests for one ask: the one answer (`value`) or the answers to choose between (`options`)."
+                          }
+                        },
+                        "maxProperties": 6,
+                        "additionalProperties": false,
+                        "description": "For a `propose` or `execute` with asks (D162): what the source already knows about the person's answers, by the asked input property. `value` is the one answer: Clew fills the ask in with it wherever the person meets the action, under whatever the person or the assistant has said, and the person can change it. `options` are the answers the source knows the person may mean, when there is more than one: nothing is filled in, and the assistant is told to ask which. A suggestion for a property the action does not ask for refuses the draft; one that does not fit its ask is left out."
+                      },
                       "usesItems": {
                         "type": "boolean"
                       },
@@ -9106,6 +9234,60 @@
                   "patternProperties": {
                     "^.*$": {}
                   }
+                },
+                "suggested": {
+                  "type": "object",
+                  "patternProperties": {
+                    "^[A-Za-z][A-Za-z0-9_]*$": {
+                      "type": "object",
+                      "properties": {
+                        "value": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 400,
+                          "description": "The one answer the source would give, as the ask takes it. Never with `options`."
+                        },
+                        "options": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "value",
+                              "label"
+                            ],
+                            "properties": {
+                              "value": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 400,
+                                "description": "The answer, as the ask takes it."
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 120,
+                                "description": "Swedish. What the person is asked with."
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          "minItems": 2,
+                          "maxItems": 25,
+                          "description": "The answers the person may mean, each value once. Never with `value`."
+                        },
+                        "more": {
+                          "type": "boolean",
+                          "const": true,
+                          "description": "The source knows more answers than `options` holds. Only with `options`."
+                        }
+                      },
+                      "additionalProperties": false,
+                      "description": "What the source suggests for one ask: the one answer (`value`) or the answers to choose between (`options`)."
+                    }
+                  },
+                  "maxProperties": 6,
+                  "additionalProperties": false,
+                  "description": "For a `propose` or `execute` with asks (D162): what the source already knows about the person's answers, by the asked input property. `value` is the one answer: Clew fills the ask in with it wherever the person meets the action, under whatever the person or the assistant has said, and the person can change it. `options` are the answers the source knows the person may mean, when there is more than one: nothing is filled in, and the assistant is told to ask which. A suggestion for a property the action does not ask for refuses the draft; one that does not fit its ask is left out."
                 },
                 "usesItems": {
                   "type": "boolean"
@@ -11275,9 +11457,13 @@
                         {
                           "type": "string",
                           "const": "status"
+                        },
+                        {
+                          "type": "string",
+                          "const": "long-text"
                         }
                       ],
-                      "description": "How the value is drawn: `phone` and `email` become links that call and write, `link` an http(s) link out, `date` and `instant` are formatted in Swedish, `number` is aligned as one, `status` is a badge with a tone from `tones`. Default `text`."
+                      "description": "How the value is drawn: `phone` and `email` become links that call and write, `link` an http(s) link out, `date` and `instant` are formatted in Swedish, `number` is aligned as one, `status` is a badge with a tone from `tones`, `long-text` is free text of more than a line (a case's description, a reply): on a record's own page it is read in the page's column under its label, with its line breaks, and the record's other fields stand beside it; a line of only `---` there ends one entry of a text that holds several (the messages on a case), and a divider is drawn between them; anywhere else it is drawn as `text`. Default `text`."
                     },
                     "tones": {
                       "type": "object",
@@ -11547,9 +11733,13 @@
                             {
                               "type": "string",
                               "const": "status"
+                            },
+                            {
+                              "type": "string",
+                              "const": "long-text"
                             }
                           ],
-                          "description": "How the value is drawn: `phone` and `email` become links that call and write, `link` an http(s) link out, `date` and `instant` are formatted in Swedish, `number` is aligned as one, `status` is a badge with a tone from `tones`. Default `text`."
+                          "description": "How the value is drawn: `phone` and `email` become links that call and write, `link` an http(s) link out, `date` and `instant` are formatted in Swedish, `number` is aligned as one, `status` is a badge with a tone from `tones`, `long-text` is free text of more than a line (a case's description, a reply): on a record's own page it is read in the page's column under its label, with its line breaks, and the record's other fields stand beside it; a line of only `---` there ends one entry of a text that holds several (the messages on a case), and a divider is drawn between them; anywhere else it is drawn as `text`. Default `text`."
                         },
                         "tones": {
                           "type": "object",
@@ -11716,9 +11906,13 @@
                         {
                           "type": "string",
                           "const": "status"
+                        },
+                        {
+                          "type": "string",
+                          "const": "long-text"
                         }
                       ],
-                      "description": "How the value is drawn: `phone` and `email` become links that call and write, `link` an http(s) link out, `date` and `instant` are formatted in Swedish, `number` is aligned as one, `status` is a badge with a tone from `tones`. Default `text`."
+                      "description": "How the value is drawn: `phone` and `email` become links that call and write, `link` an http(s) link out, `date` and `instant` are formatted in Swedish, `number` is aligned as one, `status` is a badge with a tone from `tones`, `long-text` is free text of more than a line (a case's description, a reply): on a record's own page it is read in the page's column under its label, with its line breaks, and the record's other fields stand beside it; a line of only `---` there ends one entry of a text that holds several (the messages on a case), and a divider is drawn between them; anywhere else it is drawn as `text`. Default `text`."
                     },
                     "tones": {
                       "type": "object",
@@ -12084,9 +12278,13 @@
                         {
                           "type": "string",
                           "const": "status"
+                        },
+                        {
+                          "type": "string",
+                          "const": "long-text"
                         }
                       ],
-                      "description": "How the value is drawn: `phone` and `email` become links that call and write, `link` an http(s) link out, `date` and `instant` are formatted in Swedish, `number` is aligned as one, `status` is a badge with a tone from `tones`. Default `text`."
+                      "description": "How the value is drawn: `phone` and `email` become links that call and write, `link` an http(s) link out, `date` and `instant` are formatted in Swedish, `number` is aligned as one, `status` is a badge with a tone from `tones`, `long-text` is free text of more than a line (a case's description, a reply): on a record's own page it is read in the page's column under its label, with its line breaks, and the record's other fields stand beside it; a line of only `---` there ends one entry of a text that holds several (the messages on a case), and a divider is drawn between them; anywhere else it is drawn as `text`. Default `text`."
                     },
                     "tones": {
                       "type": "object",
@@ -12446,9 +12644,13 @@
                         {
                           "type": "string",
                           "const": "status"
+                        },
+                        {
+                          "type": "string",
+                          "const": "long-text"
                         }
                       ],
-                      "description": "How the value is drawn: `phone` and `email` become links that call and write, `link` an http(s) link out, `date` and `instant` are formatted in Swedish, `number` is aligned as one, `status` is a badge with a tone from `tones`. Default `text`."
+                      "description": "How the value is drawn: `phone` and `email` become links that call and write, `link` an http(s) link out, `date` and `instant` are formatted in Swedish, `number` is aligned as one, `status` is a badge with a tone from `tones`, `long-text` is free text of more than a line (a case's description, a reply): on a record's own page it is read in the page's column under its label, with its line breaks, and the record's other fields stand beside it; a line of only `---` there ends one entry of a text that holds several (the messages on a case), and a divider is drawn between them; anywhere else it is drawn as `text`. Default `text`."
                     },
                     "tones": {
                       "type": "object",
@@ -13520,6 +13722,12 @@
                               "required": {
                                 "type": "boolean",
                                 "description": "Whether the person must answer before the last step. `true` whenever the input schema requires the property; an optional answer left empty is not sent."
+                              },
+                              "search": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$",
+                                "maxLength": 80,
+                                "description": "For `text` (D163): a `read` of this connector that takes `{ query }` and answers an `AskSearchOutput`, the answers it knows that match. Clew calls it as the person while they write; picking one writes its value, and anything else they write is the answer as written."
                               }
                             },
                             "additionalProperties": false
@@ -13927,6 +14135,12 @@
                                       "required": {
                                         "type": "boolean",
                                         "description": "Whether the person must answer before the last step. `true` whenever the input schema requires the property; an optional answer left empty is not sent."
+                                      },
+                                      "search": {
+                                        "type": "string",
+                                        "pattern": "^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$",
+                                        "maxLength": 80,
+                                        "description": "For `text` (D163): a `read` of this connector that takes `{ query }` and answers an `AskSearchOutput`, the answers it knows that match. Clew calls it as the person while they write; picking one writes its value, and anything else they write is the answer as written."
                                       }
                                     },
                                     "additionalProperties": false

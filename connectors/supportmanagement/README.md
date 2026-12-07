@@ -19,7 +19,7 @@ lists what is needed; until then the connector runs on a fixture that behaves as
 | `connector.mjs` | The reads, the shared state, the assertion check, the token requirement and HTTP error handling |
 | `errands.mjs` | The errand port, the mapping `toSourceErrand`, and a made-up SupportManagement with its own access rules |
 | `supportmanagement.mjs` | SupportManagement's API behind the port. The owner's side is not built against it yet |
-| `identity.mjs` | The person's own token checked against the identity provider, for the owner's side (a copy of the POB connector's) |
+| `identity.mjs` | The person's own token checked against the identity provider, for the owner's side (a copy of the servicedesk connector's) |
 | `owner.mjs` | The owner's rules, pure: whose errand it is, which messages the owner sees, the channel of an answer, the state, the mail link and the thread |
 | `requests.mjs` | The owner's side: `sm.requests`, `sm.request`, `sm.reply`, `sm.replyEffect` and the scan |
 | `http.mjs` | The HTTP listener: reads a request within a size limit and answers whatever it holds, so nothing sent to the port ends the process |
@@ -147,12 +147,12 @@ Switched on by `SM_IDP_ISSUER`, and built against the fixture only: the plan is
 [docs/reviews/2026-11-23-an-errand-owner-answers-supportmanagement-from-clew.md](../../docs/reviews/2026-11-23-an-errand-owner-answers-supportmanagement-from-clew.md).
 A person who sent something to a drake, a manager writing to Lön och pension say, owns the errand when they are its
 `PRIMARY` stakeholder (the parameter `username` is their account). SupportManagement does not decide access today
-(its access mapper does not run), so for this side the connector checks the person's token itself, as the POB connector
-does, and holds the rule.
+(its access mapper does not run), so for this side the connector checks the person's token itself, as the servicedesk
+connector does for POB, and holds the rule.
 
 | Capability | Shown as | Notes |
 |---|---|---|
-| `sm.requests` "Mina ärenden hos drakarna" | Rows in Clew's "Mina beställningar" ([D123](../../docs/decisions/D123-requests-are-a-profile-of-their-own-apart-from-the-errands-a-person-handles.md)) | The errands the person owns, open and closed in the last 30 days. `waiting-on-me` when the drake has written to them since their last answer |
+| `sm.requests` "Mina ärenden hos drakarna" | Rows in Clew's "Mina beställningar" ([D123](../../docs/decisions/D123-requests-are-a-profile-of-their-own-apart-from-the-errands-a-person-handles.md)) | The errands the person owns, open, then the 100 closed ones that changed last. `waiting-on-me` when the drake has written to them since their last answer |
 | `sm.request` "Ärende" | A `text` view: the errand, the messages between the drake and the owner, and how to answer | Never offered to the model. An internal mail, a mail to someone else, an internal conversation and one shared with another errand are never shown. E-service messages are shown only when the Open-E flow instance is the owner's too. Only the owner's own mail counts as their answer, and only a mail to them, not a copy, makes the errand wait on them |
 | `sm.reply` "Svara" | An execute with one ask, "Ditt svar" | Only where the drake last wrote in Open-E: posted to Open-E as the errand's owner, once. Where the drake mailed, the page has a `mailto:` link instead, with `SV: Ärende #<number>` as its subject, so the answer is sent from the person's own mailbox |
 | `sm.replyEffect` | "Det här händer" | Where the answer goes and which message it answers |

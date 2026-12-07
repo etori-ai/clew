@@ -3,7 +3,19 @@ import { useLocation, useParams, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { SessionUser, ViewRef } from '@clew/contracts';
 import type { PanelViewSpec } from '@clew/contracts';
-import { Button, EmptyState, Heading, HStack, Skeleton, StatusNotice, Text, VStack, useMediaQuery } from '@clew/ui';
+import {
+  Button,
+  Card,
+  EmptyState,
+  Heading,
+  HStack,
+  LIST_INSET,
+  Skeleton,
+  StatusNotice,
+  Text,
+  VStack,
+  useMediaQuery,
+} from '@clew/ui';
 import { areasQuery, entityDetailQuery, entrancePageQuery, entrancesQuery, recordActionsQuery } from '../queries';
 import { entranceOf, entranceOrigin, entrancePageOf, guidanceOrigin } from '../entrance-address';
 import { mobileQuery } from '../media';
@@ -16,12 +28,11 @@ import { calendarEntryHref } from '../panel-address';
 import { useShownForTheWayBack } from '../way-back';
 import { Shell, shortQuery } from '../components/shell/shell';
 import { placeOfRead, useNav, type NavCurrent } from '../components/shell/nav';
-import { Controls, DeclaredView, hasFacts } from '../components/views/view';
+import { Controls, DeclaredView, SourceChip, hasFacts, hasLongText, viewCount } from '../components/views/view';
 import { PanelBody, answersWithRowsOf } from '../components/views/panel';
 import { useView, useViewInput, viewSubject } from '../components/views/view-read';
-import { PageFrame, WayBack } from '../components/shell/page-frame';
+import { PageFrame } from '../components/shell/page-frame';
 import { pageSubject, recordSubject } from '../components/conversation/page-conversation';
-import { PageHeader } from '../components/shell/page-header';
 import { ContentArrival, ContentSkeleton } from '../components/shell/loading';
 
 /**
@@ -31,9 +42,13 @@ import { ContentArrival, ContentSkeleton } from '../components/shell/loading';
 const tableQuery = '(min-width: 1280px)';
 /** The kinds of read that are one thing (D126 rule 1): drawn as a thing's page, not as a register. */
 const ONE_THING: ReadonlySet<PanelViewSpec['kind']> = new Set(['record', 'detail', 'document', 'text']);
-/** A record whose read has more than its facts: the column holds the read and the end panel the facts. */
+/**
+ * A record whose read has more than its facts, or a record or a detail with free text (`long-text`, a case's
+ * description): the column holds the read and the end panel the facts.
+ */
 const hasBody = (spec: PanelViewSpec) =>
-  spec.kind === 'record' && !!(spec.document || spec.items || spec.metrics || spec.series || spec.activity);
+  hasLongText(spec) ||
+  (spec.kind === 'record' && !!(spec.document || spec.items || spec.metrics || spec.series || spec.activity));
 /** The heading the page sends the focus to when the person arrives from a link on another page. */
 const TITLE_ID = 'vy-rubrik';
 /** The page's heading when it fails before it is named: the areas that name it could not be read. */
@@ -95,14 +110,14 @@ function placeOf(from: string | null): NavCurrent {
  * name is the way back at the top of the page (a person's page names its way back the same way) and where the rail
  * stands when the view is no tool of its own. A read the person may not open, and one that does not exist, both say
  * "Verktyget finns inte" and nothing else, and are not asked for.
- * A list or a table is a register (D126 rule 8, board Personal, the `table-page` template): the name as the heading
- * with the system's badge on its line (the corner's "Fråga AI" opens the assistant's pane beside the list, D141),
- * the view's own search field and choice and the count under it, then the rows. The name in a row is the link to the
- * row's own read, its page (rule 4); a row never opens a panel.
+ * A list or a table is a register (D126 rule 8), drawn as Samtal is: the title with the system's badge beside it, the
+ * count under it and the view's search field and choice at the end of its line, on the ground; then the rows in their
+ * card. The page scrolls as one. The corner's "Fråga AI" opens the assistant's pane beside the list (D141). The name in
+ * a row is the link to the row's own read, its page (rule 4); a row never opens a panel.
  * One thing (a record, a contact card, a text, a document) is a thing's page (rule 1, the `work-item-detail`
  * template): the way back and the title (D136: the assistant's pane, opened by the corner's "Fråga AI", is about this
  * record, `recordSubject`), the actions about the record at the end of the title's line (D137, `RecordActions`), the
- * read in the column and a record's facts in the end panel, above the read
+ * read in the column (a record's free text first, D164) and the facts in the end panel, above the read
  * where the window is narrow and while the pane stands beside the page. The view is drawn by the one renderer (D38).
  */
 export function ToolPage({ user, admin = false }: { user: SessionUser; admin?: boolean }) {
@@ -210,12 +225,6 @@ export function ToolPage({ user, admin = false }: { user: SessionUser; admin?: b
   usePageTitle(heading, heading ?? false);
   /** Where a row's own read leads (D116, D126): its own page, with this one as the way back. */
   const hrefFor = (v: ViewRef) => viewOpenHref(views, location.pathname, location.search, v);
-  // The way back (a person's page names it the same way): the page the view was opened from, by its name.
-  const trail = back && (
-    <HStack>
-      <WayBack back={back} />
-    </HStack>
-  );
   // The status vocabulary's notice (D126 item 13): the read failed, and its one move, "Försök igen", stands in it,
   // never behind an "Expandera" (errands.spec, requests.spec).
   const banner = failed && (
@@ -310,7 +319,8 @@ export function ToolPage({ user, admin = false }: { user: SessionUser; admin?: b
           scrollTabStop
           // No panel for a record whose answer has no fact: it would say only that there is nothing to show.
           facts={
-            split && (main.isLoading || (spec.kind === 'record' && hasFacts(spec, thing.output))) ? (
+            split &&
+            (main.isLoading || ((spec.kind === 'record' || spec.kind === 'detail') && hasFacts(spec, thing.output))) ? (
               <VStack gap={4}>
                 <Heading level={3} accessibilityLevel={2}>
                   Uppgifter
@@ -325,12 +335,33 @@ export function ToolPage({ user, admin = false }: { user: SessionUser; admin?: b
       </Shell>
     );
   }
-  // A register (D126 rule 8): the view draws its own title line with its controls and its count (D74), so the way back
-  // and the title stand in the frame's column, on the lines every page's title stands on. Its list is what the
+  // A register (D126 rule 8), drawn as Samtal and Personal are: the way back, the title with the system's badge beside
+  // it, the count under it and the view's controls at the end of its line stand on the ground, and the rows in their
+  // card under them (`cards`), so the page scrolls as one under the shell's header (D130 item 8). Its list is what the
   // assistant beside it is about (D141 rule 4), opened by the corner's "Fråga AI".
+  const spec = tool?.spec;
+  const controls = spec && (spec.kind === 'table' || spec.kind === 'list') ? spec.input : undefined;
   return (
     <Shell key={capability} user={user} nav={nav} height={short ? 'auto' : 'fill'}>
       <PageFrame
+        cards
+        back={missing ? null : back}
+        title={missing ? undefined : heading || undefined}
+        titleId={TITLE_ID}
+        status={!missing && spec ? <SourceChip view={spec} /> : undefined}
+        meta={!missing && spec && tool ? (viewCount(spec, tool.output) ?? undefined) : undefined}
+        actions={
+          !missing && spec && tool && controls ? (
+            <Controls
+              controls={controls}
+              input={tool.input}
+              output={tool.output}
+              onInput={next => viewInput.onInput(next, spec)}
+              isLoading={main.isLoading}
+            />
+          ) : undefined
+        }
+        below={banner || undefined}
         ask={{
           // The list's own read: a chip when the assistant may make it for the person, and otherwise the pane says under
           // its heading that it cannot read what the system shows here (D141 rule 4, `ViewEntry.assistant`).
@@ -357,16 +388,8 @@ export function ToolPage({ user, admin = false }: { user: SessionUser; admin?: b
             />
           ) : (
             <>
-              {trail}
-              {/* The one page header (D74): with a declared view the view draws it, with its controls at the end of the title's line and its mark row under it; before the view has arrived the title stands alone in the same place. The skeleton is the heading's line, 32 px. */}
-              {title ? (
-                !tool?.spec && <PageHeader title={title} titleId={TITLE_ID} />
-              ) : failed ? (
-                <Heading level={1}>{FAILED_TITLE}</Heading>
-              ) : (
-                <Skeleton height={32} width={200} />
-              )}
-              {banner}
+              {/* Before the page is named its heading's line waits in the same place, 32 px. */}
+              {!heading && <Skeleton height={32} width={200} />}
               {tool ? (
                 <ContentArrival>
                   {tool.spec ? (
@@ -377,23 +400,27 @@ export function ToolPage({ user, admin = false }: { user: SessionUser; admin?: b
                       isLoading={main.isLoading}
                       headingLevel={2}
                       tableQuery={tableQuery}
-                      title={title}
-                      titleId={TITLE_ID}
-                      /* A choice rewrites the address in place, so one step back leaves the page; typed words stay off it (`useViewInput`). */
+                      framed
+                      /* A choice rewrites the address in place, so one step back leaves the page; typed words stay off it (`useViewInput`). The view says a new count once the read has answered. */
                       onInput={next => viewInput.onInput(next, tool.spec)}
                       hrefFor={hrefFor}
                     />
                   ) : (
-                    /* A read that declares no view (D38) is drawn as the panel draws one: its hits, its rows or its facts. A
-                       calendar read's entries lead to their own place in Kalender (D126 rule 1, WA-M2). */
-                    <PanelBody
-                      output={tool.output}
-                      source={tool.source}
-                      input={tool.input}
-                      hrefFor={hrefFor}
-                      dayHeadingLevel={2}
-                      {...(placeOfRead(capability)?.surface === 'calendar' ? { entryHref: calendarEntryHref } : {})}
-                    />
+                    /* A read that declares no view (D38) is drawn as the panel draws one, in the card a register's rows
+                       stand in: its hits, its rows or its facts. A calendar read's entries lead to their own place in
+                       Kalender (D126 rule 1, WA-M2). */
+                    // 12 px inside the card, as a list's rows have (`LIST_INSET`): a day's entries keep their
+                    // width at 320 px.
+                    <Card padding={LIST_INSET}>
+                      <PanelBody
+                        output={tool.output}
+                        source={tool.source}
+                        input={tool.input}
+                        hrefFor={hrefFor}
+                        dayHeadingLevel={2}
+                        {...(placeOfRead(capability)?.surface === 'calendar' ? { entryHref: calendarEntryHref } : {})}
+                      />
+                    </Card>
                   )}
                 </ContentArrival>
               ) : (

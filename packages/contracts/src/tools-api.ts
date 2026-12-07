@@ -13,7 +13,7 @@ import {
 } from './tools';
 
 /**
- * What the browser reads and sends about tools (D166, D164): Clew's own routes under `/api/tools`, as the signed-in
+ * What the browser reads and sends about tools (D166, D175): Clew's own routes under `/api/tools`, as the signed-in
  * person, over the registry's tools entry points. A tool, a run or a connector the person may not reach answers 404
  * exactly as an address nobody made. Only a person's press starts a run: none of these is a tool of Clew's model.
  * Nothing of a run is kept in Clew (D166 item 9): every answer that holds a declaration, values or a result carries

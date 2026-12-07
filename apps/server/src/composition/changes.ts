@@ -12,10 +12,13 @@ import { SHARED_CONTENT, counterSequence } from '../shared-content';
  * commit can be read, so a stream that reads it in that moment may have its browser read what was there before; the
  * browser reads the change at its next notice, or when the page is opened again or regains focus.
  */
-export async function changesFor(person: { id: string; capabilities: readonly string[] }) {
-  const shared = SHARED_CONTENT.filter(c => !('capability' in c) || person.capabilities.includes(c.capability)).map(
-    c => c.id,
-  );
+export async function changesFor(
+  person: { id: string; capabilities: readonly string[] },
+  internalDependencies: readonly (typeof SHARED_CONTENT)[number]['id'][] = [],
+) {
+  const shared = SHARED_CONTENT.filter(
+    c => internalDependencies.includes(c.id) || !('capability' in c) || person.capabilities.includes(c.capability),
+  ).map(c => c.id);
   const [[own], [policy], counters] = await Promise.all([
     database().select().from(schema.personChanges).where(eq(schema.personChanges.personId, person.id)),
     database().select().from(schema.policyChanges).where(eq(schema.policyChanges.id, 'installation')),

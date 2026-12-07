@@ -237,11 +237,32 @@ function fitProblem(ask: Ask, property: Schema & { format?: unknown; enum?: unkn
   }
 }
 /**
- * Why a capability's asks (D112) may not be used: an ask belongs to a propose or an execute that is not a follower; it
- * names a property of the input once, never the entity's key, of a type its kind takes; and a property the input
- * requires is a required ask.
+ * Why a text ask's `search` (D163) may not be used, as the end of a sentence: it names a read of the same connector that
+ * is about nobody, is never offered to the model and takes the query and nothing else.
  */
-function asksProblems(c: Descriptor['capabilities'][number]): string[] {
+function searchProblem(ask: Ask, connector: Descriptor): string | undefined {
+  if (ask.kind !== 'text' || ask.search === undefined) return undefined;
+  const read = connector.capabilities.find(r => r.name === ask.search);
+  if (!read || read.kind !== 'read') return `names ${ask.search}, which is not a read of this connector`;
+  if (read.model) return `${ask.search} is offered to the model; a search read declares model: false`;
+  const input = asSchema(read.input);
+  const properties = Object.keys(input?.properties ?? {});
+  if (
+    read.about ||
+    read.person ||
+    read.unit ||
+    properties.length !== 1 ||
+    asSchema(input?.properties?.query)?.type !== 'string'
+  )
+    return `${ask.search} takes something else than { query }, a string`;
+  return undefined;
+}
+/**
+ * Why a capability's asks (D112) may not be used: an ask belongs to a propose or an execute that is not a follower; it
+ * names a property of the input once, never the entity's key, of a type its kind takes; a property the input requires
+ * is a required ask; and a text ask's search is a read of the same connector.
+ */
+function asksProblems(c: Descriptor['capabilities'][number], connector: Descriptor): string[] {
   if (!c.asks) return [];
   if (c.kind !== 'propose' && c.kind !== 'execute')
     return [`Capability ${c.name}: asks belong to a propose or an execute (D112).`];
@@ -263,6 +284,8 @@ function asksProblems(c: Descriptor['capabilities'][number]): string[] {
       if (fit) problems.push(`Capability ${c.name}: ask "${name}" ${fit} (D112).`);
       if (requires(input, name) && !ask.required)
         problems.push(`Capability ${c.name}: ask "${name}" is optional, but the input requires ${name} (D112).`);
+      const search = searchProblem(ask, connector);
+      if (search) problems.push(`Capability ${c.name}: ask "${name}" search ${search} (D163).`);
     }
     seen.add(name);
   }
@@ -438,7 +461,7 @@ export function connectorProblems(
     }
     const access = accessProblem(c, connector);
     if (access) problems.push(access);
-    problems.push(...asksProblems(c));
+    problems.push(...asksProblems(c, connector));
     if (c.effect !== undefined) {
       const effect = effectProblem(c, connector);
       if (effect) problems.push(effect);

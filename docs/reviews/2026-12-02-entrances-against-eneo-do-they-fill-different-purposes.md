@@ -82,7 +82,7 @@ providers."
   Eneo." Reviewing a lease is that. And among what Clew is not: "Not an AI platform. Clew has no knowledge bases, no
   document ingestion, no assistant builder". A tool with instructions is a small assistant builder.
 - **The reason for the overlap is a real one.**
-  [D161](../decisions/D161-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md) says the base
+  [D172](../decisions/D172-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md) says the base
   of an installation runs without Eneo. A municipality without Eneo that wants a manager to review a contract gets
   it only if Clew can do it. If that is the purpose, the overlap is deliberate, and is to be said as such, not
   explained away.
@@ -164,7 +164,7 @@ an action is started from an entrance; the word "Verktyg".
   That agrees with what the product owner said of
   [D14](../decisions/D14-clew-stands-alone-eneo-enhances.md) earlier the same day, that the base runs without Eneo
   and Eneo is where the superpowers come from, and it is narrower than
-  [D161](../decisions/D161-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md) wrote it
+  [D172](../decisions/D172-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md) wrote it
   down: a PDF from a template is no longer in the base. It is taken up again when an installation without Eneo asks.
 - Every tool waits for Eneo: for Flows on its main branch, for the draft that serves Eneo as a connector, and for
   what is new on top of it.
@@ -187,7 +187,7 @@ in a fixed shape and a form over a document function were missing. That is true 
   identity provider. That is the mechanism a tool run as the person needs, so the draft is the place to continue.
   It is 37 commits behind `develop` and in conflict, and names protocol 3 where the protocol is 1 again.
 - **New.** Seven things, in the table of
-  [D164](../decisions/D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md): the
+  [D175](../decisions/D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md): the
   tools profile on the connector routes; a file handed over through the connector; a run's document given back
   through it; a run that answers at once and is not kept; a file with a question to an assistant; a Flow made from
   a conversation; Clew's pages as knowledge.
@@ -211,17 +211,17 @@ Eneo's, which needs nothing new from Eneo. Guidance pages next. Tools when Eneo 
 - [The system design](2026-12-02-a-system-design-for-entrances-of-connected-systems.md): the first two of its three
   levels of making become one written in Clew (entrances and pages) and one built in Eneo; the tool half of its
   editors, its stress test and the personal entrance of its last section are set aside. Its section 19 says where.
-- [D161](../decisions/D161-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md): the
+- [D172](../decisions/D172-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md): the
   functions built into Clew and the tool runtime as Clew's own component are set aside. The rest holds, and is what
   this direction rests on.
-- [D162](../decisions/D162-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector.md)
-  and [D163](../decisions/D163-tool-servers-are-a-second-lane-the-chat-hosts-their-views-and-working-files-expire.md)
+- [D173](../decisions/D173-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector.md)
+  and [D174](../decisions/D174-tool-servers-are-a-second-lane-the-chat-hosts-their-views-and-working-files-expire.md)
   are withdrawn, at the product owner's word the same day. Nothing of either was built; this section is their
   closing note.
 - The vision's "Not an AI platform" and its test, "Is it a capability a person would want without Clew existing?
   Then it belongs in Eneo", hold again as written.
 - The direction is
-  [D164](../decisions/D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md),
+  [D175](../decisions/D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md),
   provisional.
 
 **Not verified.** That Eneo can deliver each of the seven; how much work each is; what changes in Flows when they

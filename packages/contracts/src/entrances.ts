@@ -23,7 +23,7 @@ const object = <T extends Record<string, TSchema>>(properties: T, description?: 
 
 /**
  * The kinds of item an entrance holds (D165 items 2 and 10): those of connected systems, a link, since step 2 a guidance
- * page of the entrance's own, and since step 3 a tool (D164, D166).
+ * page of the entrance's own, and since step 3 a tool (D175, D166).
  */
 export const ENTRANCE_ITEM_KINDS = ['view', 'figure', 'assistant', 'action', 'link', 'page', 'tool'] as const;
 export type EntranceItemKind = (typeof ENTRANCE_ITEM_KINDS)[number];
@@ -141,7 +141,7 @@ export const EntranceActionItemSchema = object(
 );
 export const EntranceToolItemSchema = object(
   { kind: Type.Literal('tool'), key, id: toolId, line },
-  "A tool of a connected system (D164, D166), `<connector>:<ref>`. Its card appears when the source answers its declaration for the reader, as one they may run; it opens on the tool's page.",
+  "A tool of a connected system (D175, D166), `<connector>:<ref>`. Its card appears when the source answers its declaration for the reader, as one they may run; it opens on the tool's page.",
 );
 export const EntranceLinkItemSchema = object(
   {
@@ -915,7 +915,7 @@ export type EntranceReadTool = Static<typeof EntranceReadToolSchema>;
 /**
  * `GET /api/entrances/<slug>/tools`: the entrance's tools the reader may run, each where it is drawn. Each placed tool is
  * checked with its declaration as the reader (D166 item 2: never looked for in a listing), once per reader and kept for
- * a short time, as the assistants are; a tool the source does not answer for the reader is left out (D164 item 5).
+ * a short time, as the assistants are; a tool the source does not answer for the reader is left out (D175 item 5).
  */
 export const EntranceToolsSchema = object({ tools: Type.Array(EntranceReadToolSchema) });
 export type EntranceTools = Static<typeof EntranceToolsSchema>;
@@ -1222,7 +1222,7 @@ export const EntranceOfferSchema = Type.Union([
     ...offer,
     ...toolFacts,
     personal: Type.Boolean({
-      description: "The tool is the editor's own in its source and not shared with them (D164 item 6).",
+      description: "The tool is the editor's own in its source and not shared with them (D175 item 6).",
     }),
     offered: Type.Literal('source-decides'),
   }),

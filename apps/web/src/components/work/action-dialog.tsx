@@ -1,7 +1,10 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { api } from '../../api';
+import { ASK_OPTIONS_MAX } from '@clew/contracts';
 import type {
   Ask,
+  AskSuggestion,
   AskValues,
   CardAction,
   EffectPreview,
@@ -39,6 +42,8 @@ import {
   TextArea,
   TextInput,
   TimeInput,
+  Typeahead,
+  TypeaheadItem,
   VStack,
   agendaItems,
   useAnnounce,
@@ -54,11 +59,13 @@ import {
   filledIn,
   firstStep,
   isInstant,
+  matchingItems,
   meetingEnd,
   meetingParts,
   meetingStart,
   refusalProperty,
   sentValues,
+  suggestedItems,
   slotText,
   stepsOf,
   type ActionStep,
@@ -147,7 +154,7 @@ function focusField(root: HTMLElement | null, key: string) {
   const field = root?.querySelector<HTMLElement>(`[data-ask="${CSS.escape(key)}"]`);
   const target =
     field?.querySelector<HTMLElement>('input[type="radio"]:checked') ??
-    field?.querySelector<HTMLElement>('input:not([type="hidden"]), textarea') ??
+    field?.querySelector<HTMLElement>('input:not([type="hidden"]):not([tabindex="-1"]), textarea') ??
     field?.querySelector<HTMLElement>('button');
   target?.focus();
 }
@@ -393,6 +400,7 @@ export function ActionDialog({
                       if (refusal?.property === ask.property) setRefusal(null);
                     }}
                     problem={shown(ask.property)}
+                    suggestion={item?.action.suggested?.[ask.property]}
                     labels={labels}
                     isOpen={isOpen && step === 'fill-in'}
                     mobile={mobile}
@@ -510,6 +518,8 @@ type FieldProps = {
   value: string;
   onChange: (value: string) => void;
   problem: string | undefined;
+  /** What the item's source suggests for this ask (D162). */
+  suggestion: AskSuggestion | undefined;
   labels: Labels;
   isOpen: boolean;
   mobile: boolean;
@@ -526,6 +536,7 @@ function AskField(props: FieldProps) {
     case 'meeting':
       return <MeetingField {...props} ask={ask} />;
     case 'text':
+      if (props.suggestion?.options || ask.search) return field(<SuggestedField {...props} />);
       return field(
         <TextInput
           label={ask.label}
@@ -590,6 +601,108 @@ function AskField(props: FieldProps) {
         ),
       );
   }
+}
+
+/** The fewest characters a source is searched for (D163), and how long the writing must pause first. */
+const SEARCH_FROM = 2;
+const SEARCH_PAUSE = 250;
+/**
+ * A text the source has answers for, drawn by Astryx's Typeahead: the ones it suggests (D162), shown as the field gets
+ * the focus, and with a `search` (D163) the ones it finds for what is written. A text is the person's to write, so what
+ * they type is the answer as they type it, whether or not it is one of them; picking one writes its value.
+ */
+function SuggestedField({ ask, value, onChange, problem, mobile, suggestion, labels }: FieldProps) {
+  const options = suggestion?.options;
+  const searched = ask.kind === 'text' && !!ask.search;
+  const announce = useAnnounce();
+  // What was typed here last. While it is the answer the field is a line of text; any other answer (one that was picked,
+  // or that the dialog opened with) is drawn as Typeahead draws a chosen item.
+  const [typed, setTyped] = useState<string | null>(null);
+  // How the last search went: whether more match than are shown, and whether the source did not answer.
+  const [last, setLast] = useState<{ more?: boolean; failed?: boolean }>({});
+  // Typeahead empties its query after a pick, which is no one emptying the answer.
+  const picked = useRef(false);
+  const latest = useRef('');
+  const capability = labels.capability;
+  const property = ask.property;
+  const source = useMemo(() => {
+    const items = suggestedItems(options ?? []);
+    const local = (query: string) => matchingItems(items, query);
+    if (!searched) return { bootstrap: () => items, search: local };
+    return {
+      bootstrap: () => items,
+      search: async (query: string) => {
+        latest.current = query;
+        const own = local(query);
+        const said = query.trim();
+        if (said.length < SEARCH_FROM) return own;
+        try {
+          const found = await api.askSearch(capability, property, said);
+          if (latest.current === query) {
+            setLast({ more: !!found.more });
+            if (found.more) announce('Det finns fler träffar än de som visas. Skriv mer för att se dem.');
+          }
+          return [...own, ...suggestedItems(found.options).filter(item => !own.some(o => o.id === item.id))];
+        } catch {
+          if (latest.current === query) setLast({ failed: true });
+          return own;
+        }
+      },
+    };
+  }, [options, searched, capability, property, announce]);
+  const help = searched
+    ? 'Skriv för att söka, eller skriv ditt eget svar.'
+    : suggestion?.more
+      ? 'Välj ett förslag eller skriv själv. Det finns fler än de som visas.'
+      : 'Välj ett förslag eller skriv själv.';
+  return (
+    <Typeahead
+      label={ask.label}
+      description={help}
+      placeholder={searched ? 'Sök eller skriv' : 'Välj eller skriv'}
+      isRequired={ask.required}
+      searchSource={source}
+      debounceMs={searched ? SEARCH_PAUSE : 0}
+      minQueryLength={searched ? SEARCH_FROM : 1}
+      hasEntriesOnFocus={!!options}
+      maxMenuItems={Math.max(ASK_OPTIONS_MAX, options?.length ?? 0)}
+      value={!value || typed === value ? null : { id: value, label: value }}
+      onChange={item => {
+        picked.current = item !== null;
+        setTyped(null);
+        onChange(item?.label ?? '');
+      }}
+      onChangeQuery={query => {
+        const afterPick = picked.current && query === '';
+        picked.current = false;
+        if (afterPick) return;
+        setTyped(query);
+        onChange(query);
+      }}
+      renderItem={item => <TypeaheadItem item={item} description={item.auxiliaryData?.detail} />}
+      menu={{
+        role: 'listbox',
+        render: ({ listbox, isBusy }) => (
+          <VStack gap={2}>
+            {listbox}
+            {searched && last.more && !isBusy && (
+              <Text type="supporting">Det finns fler träffar än de som visas. Skriv mer för att se dem.</Text>
+            )}
+          </VStack>
+        ),
+      }}
+      emptySearchText={
+        last.failed
+          ? `${labels.source} svarar inte på sökningen just nu. Det du har skrivit används.`
+          : searched
+            ? 'Ingen träff. Det du har skrivit används.'
+            : 'Inget förslag matchar. Det du har skrivit används.'
+      }
+      size={mobile ? 'lg' : 'md'}
+      width="100%"
+      status={status(problem)}
+    />
+  );
 }
 
 const OTHER = 'other';

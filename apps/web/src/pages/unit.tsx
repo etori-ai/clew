@@ -74,11 +74,11 @@ const FAILED_TITLE = 'Enheten kunde inte läsas';
  */
 function useStaffCount(user: SessionUser, id: string) {
   const read = useQuery(entityListQuery('person'));
-  const group = read.data?.groups.find(g => g.id === id);
+  const group = read.data?.allGroups.find(g => g.id === id);
   const listed = group ? true : read.isError ? (user.role === 'manager' ? null : false) : read.isPending ? null : false;
   // `null`: not known yet, or not known at all (the list failed for a manager).
   const shown = listed === true || (listed === null && user.role === 'manager');
-  return { read, listed, shown, count: group?.entities.length };
+  return { read, listed, shown, count: group?.count };
 }
 type StaffCount = ReturnType<typeof useStaffCount>;
 

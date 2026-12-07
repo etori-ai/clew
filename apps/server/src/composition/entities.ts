@@ -8,6 +8,7 @@ import { staff, withFollowedUnits } from './people';
 import { subjectCards } from '../threads/usecases/subjects';
 import { STARTED_ACTION } from '../threads/domain';
 import { subjectStore } from './subjects';
+import { changesFor } from './changes';
 import { clock } from './ambient';
 
 /**
@@ -21,6 +22,10 @@ import { clock } from './ambient';
 const cardsAbout = subjectCards({ store: subjectStore, registry, clock });
 export const entities = entityUsecases({
   directory: staff,
+  lensRevision: async persona => {
+    const { policy, revision } = await changesFor(persona, ['organisation', 'connectors']);
+    return JSON.stringify([policy, revision]);
+  },
   sources: {
     reads: async (actor, kind) => {
       await registry.refreshGovernance();

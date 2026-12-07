@@ -175,7 +175,13 @@
         "servicedesk.orderEffect",
         "servicedesk.lookup",
         "servicedesk.person",
-        "servicedesk.equipment"
+        "servicedesk.equipment",
+        "servicedesk.errands",
+        "servicedesk.errand",
+        "servicedesk.reportFault",
+        "servicedesk.createCase",
+        "servicedesk.createEffect",
+        "servicedesk.places"
       ]
     },
     {
@@ -255,7 +261,7 @@
       "number": 4,
       "path": "docs/decisions/D04-foreign-mcp-servers-are-wrapped.md",
       "title": "D4 · Foreign MCP servers are wrapped, not passed through",
-      "status": "accepted (a refinement for AI capabilities, [D162](D162-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector.md), was written on 2026-12-02 and withdrawn the same day: tools are built and run in Eneo, [D164](D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md), so Clew speaks MCP to nothing and this rule stands as written)",
+      "status": "accepted (a refinement for AI capabilities, [D173](D173-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector.md), was written on 2026-12-02 and withdrawn the same day: tools are built and run in Eneo, [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md), so Clew speaks MCP to nothing and this rule stands as written)",
       "date": "2026-11-03",
       "area": "integrations"
     },
@@ -345,7 +351,7 @@
       "number": 14,
       "path": "docs/decisions/D14-clew-stands-alone-eneo-enhances.md",
       "title": "D14 · Clew stands alone; Eneo enhances it through an optional module",
-      "status": "accepted, refined by [D161](D161-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md) (2026-12-02, provisional: the base of an installation runs without Eneo, a feature that is one of Eneo's may need it and says so when it is absent, and a component Clew ships in its own stack is not an installation of Eneo; and by [D164](D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md), 2026-12-02, provisional: a tool is built and run in Eneo, so an installation without Eneo has no tools)",
+      "status": "accepted, refined by [D172](D172-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md) (2026-12-02, provisional: the base of an installation runs without Eneo, a feature that is one of Eneo's may need it and says so when it is absent, and a component Clew ships in its own stack is not an installation of Eneo; and by [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md), 2026-12-02, provisional: a tool is built and run in Eneo, so an installation without Eneo has no tools)",
       "date": "2026-11-04",
       "area": "product"
     },
@@ -1164,7 +1170,7 @@
       "number": 97,
       "path": "docs/decisions/D97-a-source-says-what-its-rows-are-about-and-clew-places-them.md",
       "title": "D97 · A source says what its rows are about, and Clew places them",
-      "status": "accepted as the direction (product owner, 2026-11-10), built 2026-11-10 (see \"As built\"); the items under \"Open\" were taken provisionally for the build and are not decided; the placement of a person's action in its source's section (amended 2026-11-11) replaced by [D112](D112-the-interface-is-rebuilt-on-astryx-templates-a-queue-one-detail-shape-one-panel.md) item 5 (2026-11-11: every action in the page's header); item 9 amended by [D110](D110-a-persons-title-is-pushed-as-scims-title-and-kept-apart-from-the-role.md) (2026-11-11, provisional: a person's title is one line Clew holds, pushed as SCIM's `title`; phone and employment facts are still read from their source); item 5 and its amendments of 2026-11-11 amended by [D111](D111-where-something-opens-is-decided-by-what-it-is.md) (2026-11-11, provisional): a card opens beside the page it is on, a person is a page only, and a card's review and a person's talk lie over the page they were opened on; item 9 and the build's choice that employment facts are not shown amended by [D114](D114-person-profiles-show-employments-and-categorised-phone-numbers.md) (2026-11-12, provisional): Clew holds a person's phone numbers and current employments, pushed over SCIM, and the person's page shows them; the two open items on keys settled by [D122](D122-clew-keys-its-own-records-about-a-person-by-the-persons-id.md) (2026-11-12, provisional): the key on the wire is the user name, and a person's key on card rows is Clew's person id; item 7 refined for the assistant by [D115](D115-the-assistant-resolves-a-person-the-asker-names-and-hands-the-model-the-work-about-them-not-health-rows.md) (2026-11-12, provisional: a question that names one of the asker's people tells the model who they are and the asker's open work about them by title, last day and buttons; a read about the person still never reaches the model); item 8's rule of who may be asked about amended by [D117](D117-the-core-decides-who-a-source-may-be-asked-about-on-every-call-and-signs-the-relation.md) (2026-11-12, provisional: the registry applies it to every call, `managed` is D99's direct reports only, a capability says which relations it admits, and the source is told each key's relation in a request the assertion binds); item 6 amended by [D135](D135-a-person-with-several-assignments-sees-the-work-of-all-of-them.md) (2026-11-20, provisional): a scan draft may name the units it is about, and a card's one unit is named on its line for a reader with several assignments",
+      "status": "accepted as the direction (product owner, 2026-11-10), built 2026-11-10 (see \"As built\"); the items under \"Open\" were taken provisionally for the build and are not decided; the placement of a person's action in its source's section (amended 2026-11-11) replaced by [D112](D112-the-interface-is-rebuilt-on-astryx-templates-a-queue-one-detail-shape-one-panel.md) item 5 (2026-11-11: every action in the page's header); item 9 amended by [D110](D110-a-persons-title-is-pushed-as-scims-title-and-kept-apart-from-the-role.md) (2026-11-11, provisional: a person's title is one line Clew holds, pushed as SCIM's `title`; phone and employment facts are still read from their source); item 5 and its amendments of 2026-11-11 amended by [D111](D111-where-something-opens-is-decided-by-what-it-is.md) (2026-11-11, provisional): a card opens beside the page it is on, a person is a page only, and a card's review and a person's talk lie over the page they were opened on; item 9 and the build's choice that employment facts are not shown amended by [D114](D114-person-profiles-show-employments-and-categorised-phone-numbers.md) (2026-11-12, provisional): Clew holds a person's phone numbers and current employments, pushed over SCIM, and the person's page shows them; the two open items on keys settled by [D122](D122-clew-keys-its-own-records-about-a-person-by-the-persons-id.md) (2026-11-12, provisional): the key on the wire is the user name, and a person's key on card rows is Clew's person id; item 7 refined for the assistant by [D115](D115-the-assistant-resolves-a-person-the-asker-names-and-hands-the-model-the-work-about-them-not-health-rows.md) (2026-11-12, provisional: a question that names one of the asker's people tells the model who they are and the asker's open work about them by title, last day and buttons; a read about the person still never reaches the model); item 8's rule of who may be asked about amended by [D117](D117-the-core-decides-who-a-source-may-be-asked-about-on-every-call-and-signs-the-relation.md) (2026-11-12, provisional: the registry applies it to every call, `managed` is D99's direct reports only, a capability says which relations it admits, and the source is told each key's relation in a request the assertion binds); item 6 amended by [D135](D135-a-person-with-several-assignments-sees-the-work-of-all-of-them.md) (2026-11-20, provisional): a scan draft may name the units it is about, and a card's one unit is named on its line for a reader with several assignments; the list and the read of one source over it amended by [D161](D161-the-server-cuts-the-pages-of-a-list-of-people-and-searches-everybody.md) (2026-12-02, provisional): the list is answered a page of each group at a time, searched and ordered by the server over everybody, and a source is asked about the entities a page draws",
       "date": "2026-11-10",
       "area": "integrations, ui"
     },
@@ -1758,7 +1764,7 @@
       "number": 151,
       "path": "docs/decisions/D151-the-it-service-desk-is-one-connector-and-pob-is-its-first-adapter.md",
       "title": "D151 · The IT service desk is one connector and POB is its first adapter; the connector checks the person itself when its source takes one account",
-      "status": "provisional (Oliver Borgström, 2026-11-25; the reads are built, 2026-11-30: a person's services, a manager's people and the cost centres of the units they manage, with tests against a made-up POB and tried by hand against a test environment; ending and moving a service are built as orders to the desk and tried against a made-up POB only, never sent to a real one; requests and errands over POB and the fold of `connectors/pob` are not built; item 6 rests on what POB is said to do and is tried first; accepted when the POB adapter has read, ended and moved a service in POB's test environment as a signed-in test manager)",
+      "status": "provisional (Oliver Borgström, 2026-11-25; the reads are built, 2026-11-30: a person's services, a manager's people and the cost centres of the units they manage, with tests against a made-up POB and tried by hand against a test environment; ending and moving a service are built as orders to the desk and tried against a made-up POB only, never sent to a real one; the fold of `connectors/pob` is built, 2026-12-03: its rule, identity check, access log and configuration are in `servicedesk`, requests and errands are read from POB's cases when the installation names the case types: what a person reported was read from POB's test environment as a signed-in person on 2026-12-03, with a case of someone else's refused, and what a handler has is tried against a made-up POB only and does not yet fit how POB lists a handler's groups; the fault report is written to POB as a case when the installation says what a reported fault becomes, built 2026-12-03 against a made-up POB and sent to no real one, and the former connector's cost read about a unit (`pob.unitCosts`, D148) went with it; item 6 rests on what POB is said to do and is tried first; accepted when the POB adapter has read, ended and moved a service in POB's test environment as a signed-in test manager)",
       "date": "2026-11-25",
       "area": "integrations, identity"
     },
@@ -1785,7 +1791,7 @@
       "number": 155,
       "path": "docs/decisions/D155-a-persons-page-shows-whom-they-report-to-all-the-way-up.md",
       "title": "D155 · A person's page shows whom they report to, all the way up",
-      "status": "provisional (Max Eriksson, product owner, 2026-11-30: the chain in the facts beside the page, chosen from two sketches; amended by the product owner on 2026-12-02 after reading it on a person with two employments: the manager under the employment that names them, and everyone above the manager folded under them; built with unit tests and the person page's browser scenarios; not read with a screen reader; accepted when the people of a real directory have used it to find who answers for somebody)",
+      "status": "provisional (Max Eriksson, product owner, 2026-11-30: the chain in the facts beside the page, chosen from two sketches; amended by the product owner on 2026-12-02 after reading it on a person with two employments: the manager under the employment that names them, and everyone above the manager folded under them; amended again by the product owner on 2026-12-04 after reading it on a manager of nine units: the line is drawn with the top of the organisation first and a line between its avatars, the count of reports is drawn large and every unit's row is a link with a mark; built with unit tests and the person page's browser scenarios; not read with a screen reader; accepted when the people of a real directory have used it to find who answers for somebody)",
       "date": "2026-11-30",
       "area": "identity, ui"
     },
@@ -1835,40 +1841,40 @@
       "area": "identity, integrations"
     },
     {
-      "key": "D161-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from",
+      "key": "D161-the-server-cuts-the-pages-of-a-list-of-people-and-searches-everybody",
       "number": 161,
-      "path": "docs/decisions/D161-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md",
-      "title": "D161 · Clew's base runs without Eneo, and Eneo is where its superpowers come from",
-      "status": "provisional (product owner, 2026-12-02; the reading is chosen and nothing is built on it; narrowed the same day by [D164](D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md): the functions built into Clew of item 1 and the tool runtime as Clew's component of item 5 are set aside, see \"Since\" below; accepted when an installation without Eneo has run the base, and one feature that needs Eneo has said so there instead of failing)",
+      "path": "docs/decisions/D161-the-server-cuts-the-pages-of-a-list-of-people-and-searches-everybody.md",
+      "title": "D161 · The server cuts the pages of a list of people, and searches everybody",
+      "status": "provisional (Max Eriksson, product owner, 2026-12-02, who read that Personal's pages were cut in the browser and asked for them in the backend through the API, with the free-text search over everybody and never inside the part a page holds; built with unit tests of the rules and the use cases, the routes, the page's model and the browser specs of Personal, and measured in the running application against a masked directory where one person has 1 701 reports; accepted once a manager with more reports than one page on a real installation has searched and stepped through them)",
       "date": "2026-12-02",
-      "area": "product, integrations"
+      "area": "ui, integrations"
     },
     {
-      "key": "D162-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector",
+      "key": "D162-a-source-may-suggest-the-answers-to-what-its-action-asks-and-the-assistant-is-told-what-a-draft-lacks",
       "number": 162,
-      "path": "docs/decisions/D162-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector.md",
-      "title": "D162 · For AI capabilities Clew is an MCP host; a source system still comes through a connector",
-      "status": "withdrawn 2026-12-02 (product owner: tools are built and run in Eneo, [D164](D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md); nothing was built, see [the closing note](../reviews/2026-12-02-entrances-against-eneo-do-they-fill-different-purposes.md), section 9); was provisional the same day",
-      "date": "2026-12-02",
-      "area": "integrations, platform"
+      "path": "docs/decisions/D162-a-source-may-suggest-the-answers-to-what-its-action-asks-and-the-assistant-is-told-what-a-draft-lacks.md",
+      "title": "D162 · A source may suggest the answers to what its action asks, and the assistant is told what a draft lacks",
+      "status": "provisional (Oliver Borgström, 2026-12-03, after trying the fault report to the IT service desk through the assistant with a model in the development stack: the form requires the computer's name and the place, the model did not always look up which computers the person has, and it never asked for the place; built with unit tests on the registry, the assistant and the `servicedesk` connector, and the dialog read in the development stack against POB's test environment; accepted when a person with several computers or several employments has reported a fault through the assistant with a real model and the desk has received it)",
+      "date": "2026-12-03",
+      "area": "integrations, ui"
     },
     {
-      "key": "D163-tool-servers-are-a-second-lane-the-chat-hosts-their-views-and-working-files-expire",
+      "key": "D163-a-text-the-person-writes-may-be-searched-for-at-its-source",
       "number": 163,
-      "path": "docs/decisions/D163-tool-servers-are-a-second-lane-the-chat-hosts-their-views-and-working-files-expire.md",
-      "title": "D163 · Tool servers are a second lane: the chat hosts their views, and a person's files are working files that expire",
-      "status": "withdrawn 2026-12-02 (product owner: tools are built and run in Eneo, [D164](D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md); nothing was built, see [the closing note](../reviews/2026-12-02-entrances-against-eneo-do-they-fill-different-purposes.md), section 9); was proposed: (the product owner said on 2026-11-13: \"Clew chat should have support for mcp apps so it can utilize the interactive views from tool runtime\", and that the tool runtime is AGPL and Clew may run it as Eneo does, a shared instance being possible but perhaps not recommended for security reasons; they approved the outline below in conversation the same day; every numbered item is this draft's choice; nothing is built; not started since 2026-12-02, when the product owner chose that tools are built and run in Eneo, see \"Not started since 2026-12-02\" at the end)",
-      "date": "2026-11-13",
-      "area": "integrations, assistant"
+      "path": "docs/decisions/D163-a-text-the-person-writes-may-be-searched-for-at-its-source.md",
+      "title": "D163 · A text the person writes may be searched for at its source",
+      "status": "provisional (Oliver Borgström, 2026-12-03, asked for the place of a fault report to be searched among POB's places; built with unit tests on the loader, the use case, the assistant and the `servicedesk` connector, and the dialog's accessibility tests; accepted when a person has sent a fault report with a place found this way and the desk has received it)",
+      "date": "2026-12-03",
+      "area": "integrations, ui"
     },
     {
-      "key": "D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it",
+      "key": "D164-free-text-in-a-record-is-read-in-the-pages-column",
       "number": 164,
-      "path": "docs/decisions/D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md",
-      "title": "D164 · A tool is built and run in Eneo; Clew places it on an entrance and draws it",
-      "status": "provisional (product owner, 2026-12-02; nothing is built; accepted when a person in an installation has opened a tool of Eneo's from an entrance, filled it in and had its result back, as themselves)",
-      "date": "2026-12-02",
-      "area": "product, integrations"
+      "path": "docs/decisions/D164-free-text-in-a-record-is-read-in-the-pages-column.md",
+      "title": "D164 · Free text in a record is read in the page's column",
+      "status": "provisional (Oliver Borgström, 2026-12-04, asked for a case's page to be laid out better and chose the text in the column with the facts beside it; built with the `servicedesk` and `supportmanagement` case pages and checked in the browser against POB's test environment; amended the same day, on the same request, with a divider between the entries of a text and with the case's comments in its history; accepted once a person has used a case page with a screen reader)",
+      "date": "2026-12-04",
+      "area": "ui, integrations"
     },
     {
       "key": "D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block",
@@ -1914,6 +1920,42 @@
       "status": "provisional (product owner, 2026-12-05: \"en huvudsida för alla ingångar … den saknar jag\", \"Bygg det direkt\", and on who sees what: \"jag tror att man ska se alla. Men vissa kanske inte går att använda pga roll osv\"; accepted when people in an installation have used the overview to find their entrances and the product owner has settled whether everyone should see all)",
       "date": "2026-12-05",
       "area": "product, ui"
+    },
+    {
+      "key": "D172-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from",
+      "number": 172,
+      "path": "docs/decisions/D172-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md",
+      "title": "D172 · Clew's base runs without Eneo, and Eneo is where its superpowers come from",
+      "status": "provisional (product owner, 2026-12-02; the reading is chosen and nothing is built on it; narrowed the same day by [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md): the functions built into Clew of item 1 and the tool runtime as Clew's component of item 5 are set aside, see \"Since\" below; accepted when an installation without Eneo has run the base, and one feature that needs Eneo has said so there instead of failing)",
+      "date": "2026-12-02",
+      "area": "product, integrations"
+    },
+    {
+      "key": "D173-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector",
+      "number": 173,
+      "path": "docs/decisions/D173-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector.md",
+      "title": "D173 · For AI capabilities Clew is an MCP host; a source system still comes through a connector",
+      "status": "withdrawn 2026-12-02 (product owner: tools are built and run in Eneo, [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md); nothing was built, see [the closing note](../reviews/2026-12-02-entrances-against-eneo-do-they-fill-different-purposes.md), section 9); was provisional the same day",
+      "date": "2026-12-02",
+      "area": "integrations, platform"
+    },
+    {
+      "key": "D174-tool-servers-are-a-second-lane-the-chat-hosts-their-views-and-working-files-expire",
+      "number": 174,
+      "path": "docs/decisions/D174-tool-servers-are-a-second-lane-the-chat-hosts-their-views-and-working-files-expire.md",
+      "title": "D174 · Tool servers are a second lane: the chat hosts their views, and a person's files are working files that expire",
+      "status": "withdrawn 2026-12-02 (product owner: tools are built and run in Eneo, [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md); nothing was built, see [the closing note](../reviews/2026-12-02-entrances-against-eneo-do-they-fill-different-purposes.md), section 9); was proposed: (the product owner said on 2026-11-13: \"Clew chat should have support for mcp apps so it can utilize the interactive views from tool runtime\", and that the tool runtime is AGPL and Clew may run it as Eneo does, a shared instance being possible but perhaps not recommended for security reasons; they approved the outline below in conversation the same day; every numbered item is this draft's choice; nothing is built; not started since 2026-12-02, when the product owner chose that tools are built and run in Eneo, see \"Not started since 2026-12-02\" at the end)",
+      "date": "2026-11-13",
+      "area": "integrations, assistant"
+    },
+    {
+      "key": "D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it",
+      "number": 175,
+      "path": "docs/decisions/D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md",
+      "title": "D175 · A tool is built and run in Eneo; Clew places it on an entrance and draws it",
+      "status": "provisional (product owner, 2026-12-02; nothing is built; accepted when a person in an installation has opened a tool of Eneo's from an entrance, filled it in and had its result back, as themselves)",
+      "date": "2026-12-02",
+      "area": "product, integrations"
     }
   ],
   "documents": [
@@ -2112,26 +2154,6 @@
       ]
     },
     {
-      "path": "connectors/pob/README.md",
-      "title": "pob: what a person handles and what they reported in POB, as a Clew connector",
-      "category": "integrator-guide",
-      "headings": [
-        "Why this connector holds a credential, and what stands in its place",
-        "What a person gets",
-        "A card when a request waits on the person",
-        "Reporting a fault (`POB_WRITES=create`)",
-        "What a unit's agreements cost (`POB_COST_IDENTIFIER`)",
-        "How a status becomes a state",
-        "The access log",
-        "Configuration",
-        "The API adapter's assumptions",
-        "The made-up POB",
-        "Run and check",
-        "What it never does",
-        "Unverified"
-      ]
-    },
-    {
       "path": "connectors/qlik/README.md",
       "title": "qlik: what Qlik knows, as a Clew connector",
       "category": "integrator-guide",
@@ -2151,7 +2173,7 @@
     },
     {
       "path": "connectors/servicedesk/README.md",
-      "title": "servicedesk: a generic IT service desk, as a fixture connector",
+      "title": "servicedesk: the IT service desk, on a fixture or on POB",
       "category": "integrator-guide",
       "headings": [
         "Capabilities",
@@ -2264,6 +2286,7 @@
       "headings": [
         "Kinds and keys",
         "Where a source shows",
+        "The list, a page at a time",
         "Who may be asked about",
         "How a source is asked",
         "The administrator's choice",
@@ -2989,26 +3012,26 @@
       "headings": []
     },
     {
-      "path": "docs/decisions/D161-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md",
-      "title": "D161 · Clew's base runs without Eneo, and Eneo is where its superpowers come from",
+      "path": "docs/decisions/D161-the-server-cuts-the-pages-of-a-list-of-people-and-searches-everybody.md",
+      "title": "D161 · The server cuts the pages of a list of people, and searches everybody",
       "category": "decision-history",
       "headings": []
     },
     {
-      "path": "docs/decisions/D162-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector.md",
-      "title": "D162 · For AI capabilities Clew is an MCP host; a source system still comes through a connector",
+      "path": "docs/decisions/D162-a-source-may-suggest-the-answers-to-what-its-action-asks-and-the-assistant-is-told-what-a-draft-lacks.md",
+      "title": "D162 · A source may suggest the answers to what its action asks, and the assistant is told what a draft lacks",
       "category": "decision-history",
       "headings": []
     },
     {
-      "path": "docs/decisions/D163-tool-servers-are-a-second-lane-the-chat-hosts-their-views-and-working-files-expire.md",
-      "title": "D163 · Tool servers are a second lane: the chat hosts their views, and a person's files are working files that expire",
+      "path": "docs/decisions/D163-a-text-the-person-writes-may-be-searched-for-at-its-source.md",
+      "title": "D163 · A text the person writes may be searched for at its source",
       "category": "decision-history",
       "headings": []
     },
     {
-      "path": "docs/decisions/D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md",
-      "title": "D164 · A tool is built and run in Eneo; Clew places it on an entrance and draws it",
+      "path": "docs/decisions/D164-free-text-in-a-record-is-read-in-the-pages-column.md",
+      "title": "D164 · Free text in a record is read in the page's column",
       "category": "decision-history",
       "headings": []
     },
@@ -3045,6 +3068,30 @@
     {
       "path": "docs/decisions/D171-every-published-entrance-is-named-to-everyone-on-an-overview-and-opened-only-by-those-it-is-for.md",
       "title": "D171 · Every published entrance is named to everyone on an overview, and opened only by those it is for",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D172-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md",
+      "title": "D172 · Clew's base runs without Eneo, and Eneo is where its superpowers come from",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D173-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector.md",
+      "title": "D173 · For AI capabilities Clew is an MCP host; a source system still comes through a connector",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D174-tool-servers-are-a-second-lane-the-chat-hosts-their-views-and-working-files-expire.md",
+      "title": "D174 · Tool servers are a second lane: the chat hosts their views, and a person's files are working files that expire",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md",
+      "title": "D175 · A tool is built and run in Eneo; Clew places it on an entrance and draws it",
       "category": "decision-history",
       "headings": []
     },

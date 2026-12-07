@@ -117,9 +117,9 @@ import type {
  *   request validates nothing after the first; one that no longer fits is said once in the log and is not drawn, in the
  *   list of entrances as on its page. A reader reads the published document alone, never the draft, and the list of
  *   Administration › Ingångar reads summaries, never the documents.
- * - A tool (D164, D166) is placed as an assistant is: offered to an editor from the sources' listing for them, with
+ * - A tool (D175, D166) is placed as an assistant is: offered to an editor from the sources' listing for them, with
  *   "Avgörs i Eneo" and no count, and resolved for a reader by its declaration, asked of its source as the reader (D166
- *   item 2), so it is drawn only for a reader the source lets run it (D164 item 5). Nothing of a run is read here.
+ *   item 2), so it is drawn only for a reader the source lets run it (D175 item 5). Nothing of a run is read here.
  * - The governance is read once per answer, before its reads. A reader's assistants, and whether they may run each
  *   placed tool, are kept a short time by the person, their authority's version and their groups, and never when a
  *   source failed.
@@ -725,7 +725,7 @@ export function entranceUsecases(deps: EntranceDeps) {
       return { assistants: resolveAssistants(found.published, await assistantsOf(persona)) };
     },
     /**
-     * The entrance's tools the reader may run, each where it is drawn (D166 item 2, D164 item 5): every placed tool
+     * The entrance's tools the reader may run, each where it is drawn (D166 item 2, D175 item 5): every placed tool
      * checked with its declaration as the reader, asked once and kept a while. Read after the page's first answer.
      */
     async tools(persona: AuthenticatedContext, slug: string): Promise<EntranceTools | undefined> {

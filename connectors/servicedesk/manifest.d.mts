@@ -3,6 +3,8 @@ export declare const SOURCE: string;
 export declare const KEYS_MAX: number;
 export declare const ADMITS: readonly string[];
 export declare const requestRefPattern: string;
+export declare const errandRefPattern: string;
+export declare const ERRAND_STATES: readonly string[];
 export declare const STATES: readonly string[];
 export declare const CATALOGUE: ReadonlyArray<{ value: string; label: string }>;
 export declare const REQUEST_TITLE: string;

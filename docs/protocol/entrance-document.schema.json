@@ -461,7 +461,7 @@
                           }
                         },
                         "additionalProperties": false,
-                        "description": "A tool of a connected system (D164, D166), `<connector>:<ref>`. Its card appears when the source answers its declaration for the reader, as one they may run; it opens on the tool's page."
+                        "description": "A tool of a connected system (D175, D166), `<connector>:<ref>`. Its card appears when the source answers its declaration for the reader, as one they may run; it opens on the tool's page."
                       }
                     ]
                   },

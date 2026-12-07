@@ -122,8 +122,9 @@ const errandCapability = {
       waitingOnField,
       { key: 'area', label: 'Område' },
       { key: 'since', label: 'Senast ändrat', format: 'date' },
-      { key: 'title', label: 'Rubrik' },
-      { key: 'description', label: 'Beskrivning' },
+      // The case's own words are read in the page's column, the facts beside them.
+      { key: 'title', label: 'Rubrik', format: 'long-text' },
+      { key: 'description', label: 'Beskrivning', format: 'long-text' },
       { key: 'link', label: 'Öppna i ärendesystemet', format: 'link' },
     ],
   },

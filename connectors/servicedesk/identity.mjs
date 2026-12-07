@@ -1,7 +1,7 @@
 // Who the person is, proven by the identity provider and not by Clew (D151 item 3). A desk that takes one credential
 // cannot take a person's token, so this connector is where the token is checked: the signature against the provider's
 // keys, the issuer, the audience and the expiry. Only after that does the connector use its own account at the desk,
-// narrowed to this person. Node's crypto only. The same check as connectors/pob/identity.mjs, which D151 folds in here.
+// narrowed to this person. Node's crypto only.
 import { createPublicKey, verify } from 'node:crypto';
 
 const b64 = value => Buffer.from(value, 'base64url');

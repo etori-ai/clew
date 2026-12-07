@@ -1,9 +1,9 @@
-# D164 · A tool is built and run in Eneo; Clew places it on an entrance and draws it
+# D175 · A tool is built and run in Eneo; Clew places it on an entrance and draws it
 
 **Status:** provisional (product owner, 2026-12-02; nothing is built; accepted when a person in an installation has opened a tool of Eneo's from an entrance, filled it in and had its result back, as themselves) · **Date:** 2026-12-02 · **Area:** product, integrations
 
-Written on 2026-12-02 under the working number D164, since branches not yet on `main` use D159 to D163; the number
-is taken from the index on the day the record lands on `main`, by
+Written on 2026-12-02 under the working number D164. Renumbered D175 on 2026-12-07, when `main` had come to hold
+another D164; the number is taken from the index on the day the record lands on `main`, by
 [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)'s rule.
 
 **Decision.** Eneo makes and runs everything a model or a template touches. Clew is where it is found, filled in and
@@ -46,7 +46,7 @@ where the result is seen, among the rest of a person's work.
    then says that nothing is saved after the answer has been given, not that nothing is ever saved; D166 item 9 says
    how.
 10. **An installation without Eneo has no tools**, and says so where one would stand
-    ([D161](D161-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md) item 3). A function
+    ([D172](D172-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md) item 3). A function
     built into Clew is taken up again when such an installation asks for one.
 
 **What this needs of Eneo.** Read on 2026-12-02 at `origin/develop` (`a0abefb42c`), Flows at
@@ -113,11 +113,11 @@ skriv beslutet". The reasoning is section 9 of
 - How much work each row of the table is; none was estimated.
 - Flows were read on their branch. What changes when they land on `develop` is not known here.
 
-**Replaces.** [D162](D162-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector.md)
-and [D163](D163-tool-servers-are-a-second-lane-the-chat-hosts-their-views-and-working-files-expire.md), both
+**Replaces.** [D173](D173-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector.md)
+and [D174](D174-tool-servers-are-a-second-lane-the-chat-hosts-their-views-and-working-files-expire.md), both
 withdrawn with this record: Clew is no host to a tool runtime, and
 [D4](D04-foreign-mcp-servers-are-wrapped.md) stands as it was written. Narrows
-[D161](D161-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md): the functions built into
+[D172](D172-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md): the functions built into
 Clew of its item 1 and the tool runtime as Clew's component of its item 5 are set aside; the rest of it is what this
 record rests on. Sets aside the middle level of making, the tool editor and the personal entrance edited in Clew of
 [the system design](../reviews/2026-12-02-a-system-design-for-entrances-of-connected-systems.md), whose section 19

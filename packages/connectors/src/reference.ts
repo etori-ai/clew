@@ -250,6 +250,7 @@ export const HANDWRITTEN_EXAMPLES: Record<string, unknown> = {
   ],
   'capabilities[].asks[].options[].value': 'approve',
   'capabilities[].asks[].options[].label': 'Godkänn',
+  'capabilities[].asks[].search': 'servicedesk.places',
   'capabilities[].effect': 'hr.bookTalkEffect',
   'installation[].name': 'lms.holdings',
   'installation[].title': 'Genomförda kurser och märken',
@@ -606,6 +607,14 @@ export const RULES: Rule[] = [
     text: 'A `meeting` takes a string property without `enum` (format `date-time` when it declares one), a `date` the same with format `date`, `text` and `long-text` a string property without `enum` or `format`, and a `choice` a property with an `enum` whose every value `options` names once. A property the input requires is a required ask.',
   },
   {
+    id: 'ask-search-is-a-read',
+    title: "A text ask's search is a read of this connector that takes a query",
+    fields: ['capabilities[].asks[].search', 'capabilities[].kind', 'capabilities[].model', 'capabilities[].input'],
+    enforced: 'loader',
+    decision: 'D163',
+    text: '`search` may be declared only on a `text` ask. It names a `read` of this manifest that declares `model: false`, is about nobody and takes one property, `query`, a string. It answers an `AskSearchOutput`.',
+  },
+  {
     id: 'effect-is-a-read',
     title: 'The effect is a read of this connector that takes the same input',
     fields: ['capabilities[].effect', 'capabilities[].kind', 'capabilities[].model'],
@@ -781,6 +790,14 @@ export const RULES: Rule[] = [
     enforced: 'call',
     decision: 'D112',
     text: "A propose or execute on a work item (an action of a `ThreadDraft`) leaves no property its capability's input requires to nobody: it comes from the action's own `input`, the selected rows (`refs`, with `usesItems`), the review's evidence (`reviews`, with `review`) or an ask. A draft that leaves one is refused and reported, as a draft that names another connector's capability is.",
+  },
+  {
+    id: 'ask-search-call',
+    title: 'Clew searches a text ask while the person writes',
+    fields: ['capabilities[].asks[].search'],
+    enforced: 'call',
+    decision: 'D163',
+    text: "While the person writes in a `text` ask with `search`, Clew calls the read as them with `{ query }`, what they have written, from two characters on. The answers are shown under the field; picking one writes its `value`, and anything else the person writes is the answer as written. When the assistant has passed on an answer, Clew searches once for it: an answer equal to one of the source's values or labels becomes that value, and any other stands with the matches told to the model. An answer that is not an `AskSearchOutput`, or a source that does not answer, shows no suggestions and stops nobody from sending. No audit row is kept.",
   },
   {
     id: 'asks-call',

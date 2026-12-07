@@ -6,7 +6,7 @@ Written under the working number D170; the number is taken from the index on the
 [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)'s rule.
 
 **Context.** Whether a person should have an entrance of their own was open since
-[D164](D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md) set the personal
+[D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md) set the personal
 entrance edited in Clew aside. Asked on 2026-12-04, the product owner said that a person should have something of
 their own, that it is a choice among what exists and not an entrance they make, and that what is chosen is single
 things and not whole entrances.
@@ -16,7 +16,7 @@ from `.claude/canvas-apps/app/boards/Favoriter.tsx`.
 
 1. **Nobody makes an entrance of their own.** An entrance is kept by a department for a group
    ([D165](D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md)).
-   The personal entrance D164 set aside is not taken up again.
+   The personal entrance D175 set aside is not taken up again.
 2. **A star on a thing.** Every card of an entrance (a view, a tool, a figure, an assistant, an action, a guidance
    page, a link) carries a star, a button of its own inside the card. A person stars at most 24 things.
 3. **Mina verktyg on Start** holds what the person starred, first in Start's column, each drawn by the card it has on
@@ -123,6 +123,6 @@ not allow.
 
 **Replaces.** Two lines of D165: item 8's "nothing on Start" (a starred thing of an entrance stands on the person's
 Start; the entrance itself still does not) and item 9's "It holds nothing about people" (it holds a person's stars,
-and nothing else). Settles the personal entrance of D164's set-aside list. The plan of 2026-12-03 for the design
+and nothing else). Settles the personal entrance of D175's set-aside list. The plan of 2026-12-03 for the design
 proposal puts "Mina verktyg" on Start with the places of the menu's row; where the stars and those places stand
 together is settled when that plan is built.

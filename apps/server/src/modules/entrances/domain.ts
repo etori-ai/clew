@@ -1063,7 +1063,7 @@ export function resolveAssistants(
 }
 /**
  * The document's tools the reader may run, each where it is drawn (D166 item 2): those whose declaration the source
- * answered for them (`answered`, by id), with what it says of the tool now; one it did not answer is left out (D164
+ * answered for them (`answered`, by id), with what it says of the tool now; one it did not answer is left out (D175
  * item 5).
  */
 export function resolveTools(document: EntranceDocument, answered: readonly CatalogueTool[]): EntranceReadTool[] {

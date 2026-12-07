@@ -139,7 +139,7 @@ export function withFollowedUnits(persona: AuthenticatedContext): Promise<Authen
   if (persona.role !== 'manager') return Promise.resolve(persona);
   let found = followed.get(persona);
   if (!found) {
-    found = staff.reach(persona).then(reach => ({ ...persona, units: followedUnits(reach) }));
+    found = staff.reach(persona, { leadersOnly: true }).then(reach => ({ ...persona, units: followedUnits(reach) }));
     followed.set(persona, found);
   }
   return found;

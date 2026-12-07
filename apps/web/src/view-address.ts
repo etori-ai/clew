@@ -191,19 +191,35 @@ export function readPageHref(
 /**
  * What Clew knows of the reader's people (D97), for `peopleReadHref`: the lenses an administrator offers over them (each
  * a read about a person, with its declared view and the reads that answer its rows without keys, `overviews`, D127),
- * the people the reader may ask about by Clew's key and the key a source names them by, and each lens's rows once read
- * (undefined while on their way).
+ * and `named`: the person a lens's row is about, by Clew's key, for the row the read was opened from (`openFields`).
+ * The server finds that person among everybody (D161); null when no row of the lens holds the values, undefined while
+ * the answer is on its way, or for a lens that was not asked.
  */
 export interface PeopleReads {
   lenses: ReadonlyArray<{ capability: string; view: View; overviews?: readonly string[] | undefined }>;
-  people: ReadonlyArray<{ key: string; sourceKey: string }>;
-  rows: (capability: string) => ReadonlyArray<Record<string, unknown>> | undefined;
+  named: (lens: string) => string | null | undefined;
 }
 /** A table's or a list's fuller read about one of its rows, as the view declares it (`open`). */
 const openOf = (view: View) => (view.kind === 'table' || view.kind === 'list' ? view.open : undefined);
 /** The lenses whose fuller read about one person (their view's `open`) is `capability`. */
 export const lensesOpening = (reads: Pick<PeopleReads, 'lenses'>, capability: string) =>
   reads.lenses.filter(l => openOf(l.view)?.capability === capability);
+/**
+ * The values a row holds when a view's fuller read was opened from it with this input: for each of the read's
+ * parameters, the row's field it was taken from and the value it was given, as text. Null when the view opens nothing
+ * with parameters, or the input lacks one of them: no row can be named then.
+ */
+export function openFields(view: View, input: Record<string, unknown> | undefined): Record<string, string> | null {
+  const params = Object.entries(openOf(view)?.params ?? {});
+  if (!params.length) return null;
+  const fields: Record<string, string> = {};
+  for (const [param, field] of params) {
+    const value = input?.[param];
+    if (value === undefined || value === null) return null;
+    fields[field] = String(value);
+  }
+  return fields;
+}
 /** The address of Personal at a lens's tab (D126 rule 8): a place in the rail, which names no way back. */
 export const lensTabHref = (capability: string) => `/staff?show=${encodeURIComponent(capability)}`;
 /**
@@ -212,29 +228,19 @@ export const lensTabHref = (capability: string) => `/staff?show=${encodeURICompo
  * the lens's rows without keys (its view's `byKey`, D127: Hem's "Frånvaro per person"), opened without input; a lens's
  * fuller read about one person (its view's `open`, asked with that person's row's fields as its `params` say) is that
  * person's page at the lens's tab, which draws that read, with `from` as the way back. Null for any other read, which
- * keeps its own page (`viewPageHref`); undefined while the lens's rows that name the person are on their way.
+ * keeps its own page (`viewPageHref`); undefined while the answer that names the person is on its way.
  */
 export function peopleReadHref(view: ViewTarget, reads: PeopleReads, from?: string | null): string | null | undefined {
   if (reads.lenses.some(l => l.capability === view.capability)) return lensTabHref(view.capability);
   const plain = !view.input || !Object.keys(view.input).length;
   const whole = plain ? reads.lenses.find(l => l.overviews?.includes(view.capability)) : undefined;
   if (whole) return lensTabHref(whole.capability);
-  const opening = lensesOpening(reads, view.capability);
   let waiting = false;
-  for (const lens of opening) {
-    const params = Object.entries(openOf(lens.view)?.params ?? {});
-    const rows = reads.rows(lens.capability);
-    if (!rows) {
-      waiting = true;
-      continue;
-    }
-    if (!params.length) continue;
-    const row = rows.find(r =>
-      params.every(([input, field]) => r[field] !== undefined && String(r[field]) === String(view.input?.[input])),
-    );
-    const key = typeof row?.key === 'string' ? row.key.toLowerCase() : null;
-    const person = key ? reads.people.find(p => p.sourceKey.toLowerCase() === key) : undefined;
-    if (person) return personPageHref(person.key, { section: lens.capability, from: from ?? null });
+  for (const lens of lensesOpening(reads, view.capability)) {
+    if (!openFields(lens.view, view.input)) continue;
+    const key = reads.named(lens.capability);
+    if (key === undefined) waiting = true;
+    else if (key) return personPageHref(key, { section: lens.capability, from: from ?? null });
   }
   return waiting ? undefined : null;
 }

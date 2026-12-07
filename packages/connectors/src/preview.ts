@@ -422,6 +422,7 @@ const CAPABILITY_PROBLEMS: Array<[RegExp, string | undefined, string | ((match: 
     'ask-names-input',
     'ask:property',
   ],
+  [/^: ask "([^"]*)" search /, 'ask-search-is-a-read', 'ask:search'],
   [/^: ask "([^"]*)" is optional, but the input requires/, 'ask-fits-input', 'ask:required'],
   [/^: ask "([^"]*)" is a choice, whose options/, 'ask-fits-input', 'ask:options'],
   [/^: ask "([^"]*)" is (a meeting|a date|text|long-text), which takes/, 'ask-fits-input', 'ask:kind'],

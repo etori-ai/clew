@@ -364,7 +364,8 @@ function worded(schema: TSchema, errors: ReturnType<typeof Value.Errors>, value:
   }
   return problems;
 }
-const id = Type.String({ minLength: 1, maxLength: 80 });
+export const ID_MAX_LENGTH = 80;
+const id = Type.String({ minLength: 1, maxLength: ID_MAX_LENGTH });
 
 /** A calendar occurrence as the browser sees it. Participant names stay inside the calendar surface. */
 export const CalendarEventSchema = object({
@@ -593,6 +594,23 @@ export type Subject = Static<typeof SubjectSchema>;
 export const foldSourceKey = (entity: EntityKind, key: string) =>
   entity === 'person' ? key.normalize('NFC').toLowerCase() : key;
 /**
+ * Whether a source can be asked about this person (D97), which is also whether they stand on a list of people (D161):
+ * active, with an id that can be Clew's key (never a NUL, no longer than an id) and a user name that fits a source's
+ * key on the wire, each counted as the schema counts it. The one rule in TypeScript: the entities module's `personKey`
+ * and the memory store's pages ask it, and the SQL that cuts the pages in PostgreSQL (`listedReport`) is held to it by
+ * the provisioning store's contract (`tests/scim-store-contract.ts`).
+ */
+export const isAskablePerson = <P extends { id: string; userName: string | null; enabled: boolean }>(
+  person: P,
+): person is P & { userName: string } =>
+  person.enabled &&
+  person.id.length >= 1 &&
+  !person.id.includes('\u0000') &&
+  [...person.id].length <= ID_MAX_LENGTH &&
+  person.userName !== null &&
+  person.userName.length >= 1 &&
+  [...person.userName].length <= ENTITY_KEY_MAX;
+/**
  * Whether two subjects of Clew's own records name the same entity (D122): a person by the person's id and a unit by its
  * id, both compared exactly. A source's key (a person's user name) is resolved to the id when it arrives.
  */
@@ -620,10 +638,11 @@ export const ViewFormat = Type.Union(
     Type.Literal('instant'),
     Type.Literal('number'),
     Type.Literal('status'),
+    Type.Literal('long-text'),
   ],
   {
     description:
-      'How the value is drawn: `phone` and `email` become links that call and write, `link` an http(s) link out, `date` and `instant` are formatted in Swedish, `number` is aligned as one, `status` is a badge with a tone from `tones`. Default `text`.',
+      "How the value is drawn: `phone` and `email` become links that call and write, `link` an http(s) link out, `date` and `instant` are formatted in Swedish, `number` is aligned as one, `status` is a badge with a tone from `tones`, `long-text` is free text of more than a line (a case's description, a reply): on a record's own page it is read in the page's column under its label, with its line breaks, and the record's other fields stand beside it; a line of only `---` there ends one entry of a text that holds several (the messages on a case), and a divider is drawn between them; anywhere else it is drawn as `text`. Default `text`.",
   },
 );
 export type ViewFormat = Static<typeof ViewFormat>;
@@ -2414,6 +2433,14 @@ export const AskSchema = Type.Union(
     object({
       kind: askKind('text', 'one line of text, in a `string` property without `enum` or `format`.'),
       ...askFields,
+      search: Type.Optional(
+        Type.String({
+          pattern: '^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$',
+          maxLength: 80,
+          description:
+            'For `text` (D163): a `read` of this connector that takes `{ query }` and answers an `AskSearchOutput`, the answers it knows that match. Clew calls it as the person while they write; picking one writes its value, and anything else they write is the answer as written.',
+        }),
+      ),
     }),
     object({
       kind: askKind('long-text', 'a paragraph such as a message, in a `string` property without `enum` or `format`.'),
@@ -2445,6 +2472,75 @@ export const AskSchema = Type.Union(
   { description: 'One thing a propose or an execute asks the person for, naming one property of its input.' },
 );
 export type Ask = Static<typeof AskSchema>;
+/** The most answers a source suggests for one ask (D162): a bound on what a source sends. One that has more says so (`more`). */
+export const ASK_OPTIONS_MAX = 25;
+const AskOptionSchema = object({
+  value: Type.String({ minLength: 1, maxLength: 400, description: 'The answer, as the ask takes it.' }),
+  label: Type.String({ minLength: 1, maxLength: 120, description: 'Swedish. What the person is asked with.' }),
+});
+/** The longest text a person searches a source's answers with (D163). */
+export const ASK_QUERY_MAX = 200;
+/** What a `text` ask's `search` read answers (D163): the answers that match the query, the best first. */
+export const AskSearchOutputSchema = object(
+  {
+    options: Type.Array(AskOptionSchema, {
+      maxItems: ASK_OPTIONS_MAX,
+      description: 'The answers that match, the best first, each value once; empty when none does.',
+    }),
+    more: Type.Optional(
+      Type.Literal(true, {
+        description: 'More answers match than `options` holds: the person writes more to see them.',
+      }),
+    ),
+  },
+  "What a text ask's `search` read answers for `{ query }`, what the person has written so far. It writes nothing.",
+);
+export type AskSearchOutput = Static<typeof AskSearchOutputSchema>;
+/** `POST /api/asks/search`: the answers the source of a text ask knows for what the person has written (D163). */
+export const AskSearchInput = object({
+  capability: Type.String({ minLength: 1, maxLength: 120 }),
+  property: Type.String({ minLength: 1, maxLength: 80 }),
+  query: Type.String({ minLength: 1, maxLength: ASK_QUERY_MAX }),
+});
+export type AskSearchInput = Static<typeof AskSearchInput>;
+/**
+ * What a source suggests for one ask of an action on a work item (D162): the answer it would give, or the answers it
+ * knows the person may mean. The source knows them from its own records of the person (the one computer registered to
+ * them, the two units they are employed on), so the person is not asked for what the system holds.
+ */
+export const AskSuggestionSchema = object(
+  {
+    value: Type.Optional(
+      Type.String({
+        minLength: 1,
+        maxLength: 400,
+        description: 'The one answer the source would give, as the ask takes it. Never with `options`.',
+      }),
+    ),
+    options: Type.Optional(
+      Type.Array(AskOptionSchema, {
+        minItems: 2,
+        maxItems: ASK_OPTIONS_MAX,
+        description: 'The answers the person may mean, each value once. Never with `value`.',
+      }),
+    ),
+    more: Type.Optional(
+      Type.Literal(true, {
+        description: 'The source knows more answers than `options` holds. Only with `options`.',
+      }),
+    ),
+  },
+  'What the source suggests for one ask: the one answer (`value`) or the answers to choose between (`options`).',
+);
+export type AskSuggestion = Static<typeof AskSuggestionSchema>;
+/** The answers a source suggests for an action's asks (D162), one value a property: what an ask is filled in with before the person or the assistant has said anything. */
+export function suggestedAnswers(action: { suggested?: Record<string, AskSuggestion> }): Record<string, string> {
+  const answers: Record<string, string> = {};
+  for (const [property, suggestion] of Object.entries(action.suggested ?? {}))
+    if (typeof suggestion?.value === 'string' && suggestion.value.trim() && !suggestion.options)
+      answers[property] = suggestion.value;
+  return answers;
+}
 /**
  * The values a person gave for an action's asks (D112 item 10), by input property: an instant for a meeting, a day for a
  * date, an `enum` value for a choice, the text for the rest. Only the asked properties; Clew refuses anything else.
@@ -2530,7 +2626,6 @@ export const EntityActionSchema = object({
   path: Type.Optional(ActionPathSchema),
 });
 export type EntityAction = Static<typeof EntityActionSchema>;
-/** `GET /api/entities/:kind`: the entities the reader may ask about, in groups (for a person, one per unit the reader manages), with the administrator's columns and lenses and the actions. */
 /**
  * "Just nu" on the list (D97 item 5): for one entity, how many of the reader's cards that name it wait for the reader's
  * decision (`act`) or are Clew's proposals (`proposals`), and the card when there is exactly one of those, so "1 att agera
@@ -2544,18 +2639,145 @@ export const EntityAttentionSchema = object({
   threadId: Type.Optional(id),
 });
 export type EntityAttention = Static<typeof EntityAttentionSchema>;
+/** How many entities of a group one page of a list holds: twenty unless the reader chooses another of these. */
+export const ENTITY_PAGE_SIZES = [20, 50, 100] as const;
+export type EntityPageSize = (typeof ENTITY_PAGE_SIZES)[number];
+/** The longest search a list takes: a name, or parts of one. */
+export const ENTITY_WORDS_MAX = 100;
+/** The most groups one selection names a page for; a group it does not name is at its first page. */
+export const ENTITY_PAGES_MAX = 200;
+export const ENTITY_PAGE_MAX = 1_000_000;
+export const ENTITY_CAPABILITY_MAX = 121;
+/** A capability's name as an address or a body names it: `<connector id>.<verb>`. */
+const capabilityName = Type.String({ minLength: 3, maxLength: ENTITY_CAPABILITY_MAX });
+/**
+ * What the reader narrowed a list to (`POST /api/entities/:kind/list`, D161): the words of a search, one group, how many
+ * a page holds, the page of each group that is past its first (`pages`, or `page` where one group is drawn alone), and
+ * the lens the groups are ordered by. The server
+ * applies all of it to everybody the reader may ask about and cuts the pages from what is left, so a search never looks
+ * in one page alone. It is posted, never in an address, because the words are a person's name (D100 item 5). Whatever
+ * names nothing of the reader's (a group, a lens, a page past the last, a `pageUnit` that is none of the groups drawn)
+ * narrows nothing: a selection never empties a list by being mistaken.
+ */
+export const EntitySelectSchema = object({
+  words: Type.Optional(Type.String({ maxLength: ENTITY_WORDS_MAX })),
+  group: Type.Optional(Type.String({ minLength: 1, maxLength: ENTITY_KEY_MAX })),
+  /**
+   * Answer the page of this group alone, with the counts and a lens's order still those of the whole selection: what a
+   * step to another page of one unit asks for. A group that is not one of those drawn narrows nothing.
+   */
+  pageUnit: Type.Optional(Type.String({ minLength: 1, maxLength: ENTITY_KEY_MAX })),
+  size: Type.Optional(Type.Union([Type.Literal(20), Type.Literal(50), Type.Literal(100)])),
+  /** The page of the group, where the answer draws one group alone: the reader's only one, or the one `group` names. */
+  page: Type.Optional(Type.Integer({ minimum: 1, maximum: ENTITY_PAGE_MAX })),
+  pages: Type.Optional(
+    Type.Array(
+      object({
+        group: Type.String({ minLength: 1, maxLength: ENTITY_KEY_MAX }),
+        page: Type.Integer({ minimum: 1, maximum: ENTITY_PAGE_MAX }),
+      }),
+      { maxItems: ENTITY_PAGES_MAX },
+    ),
+  ),
+  lens: Type.Optional(capabilityName),
+});
+export type EntitySelect = Static<typeof EntitySelectSchema>;
+/**
+ * A name, or the words of a search, as they are compared (D161): composed, so "å" typed as one letter is the "å" a
+ * directory sent as an "a" and a ring, and lower-cased as Swedish. The one fold in TypeScript; the SQL that searches in
+ * PostgreSQL (`matchesName`) is held to it by the provisioning store's contract.
+ */
+export const foldEntityName = (text: string) => text.normalize('NFC').toLocaleLowerCase('sv-SE');
+/** The words of a search as the terms a name must hold: folded (`foldEntityName`) and split at blanks. */
+export const entitySearchTerms = (words: string | undefined) =>
+  foldEntityName(words ?? '')
+    .split(/\s+/)
+    .filter(Boolean);
+/**
+ * Whether a name holds every term of a search (`entitySearchTerms`), wherever in it: "an lind" finds Anna Lindqvist,
+ * and the order typed is no matter.
+ */
+export const entityNameHolds = (name: string, terms: readonly string[]): boolean => {
+  const folded = foldEntityName(name);
+  return terms.every(term => folded.includes(term));
+};
+/** One value of a lens's title field and how many of the entities asked about have it ("Bokat", 3). */
+export const EntityValueCountSchema = object({ value: Type.String(), count: Type.Integer({ minimum: 0 }) });
+export type EntityValueCount = Static<typeof EntityValueCountSchema>;
+/** The most values a summary counts; a source with more distinct values than this is counted for the first of them. */
+export const ENTITY_VALUES_MAX = 50;
+/**
+ * A lens over everybody of a list or of one of its groups, as numbers (D161): how many entities were asked about (`of`),
+ * how many of them the source has a row for (`covered`), how many of those rows need the reader (`marked`, with the
+ * strongest `tone` among them), and the counts per value of the lens's title field where it is a status. The source is
+ * asked about every one of them; none of its rows reaches the browser.
+ */
+export const EntitySummarySchema = object({
+  capability: Type.String(),
+  status: entityAnswer,
+  of: Type.Integer({ minimum: 0 }),
+  covered: Type.Integer({ minimum: 0 }),
+  marked: Type.Integer({ minimum: 0 }),
+  tone: Type.Optional(Type.Union([Type.Literal('warn'), Type.Literal('alert')])),
+  values: Type.Array(EntityValueCountSchema, { maxItems: ENTITY_VALUES_MAX }),
+});
+export type EntitySummary = Static<typeof EntitySummarySchema>;
+/**
+ * `GET /api/entities/:kind` and `POST /api/entities/:kind/list` (D161): the entities the reader may ask about, a page of
+ * each group. `allGroups` is every group of the reader's with how many it holds, whatever the selection, `people` how
+ * many distinct entities the groups drawn hold before a search, and `found` how many of those the search leaves: someone
+ * in two groups is one in both numbers. A group in `groups` carries `count`, everybody in it, `total`, how many of them
+ * the selection leaves, `page`, the page drawn (brought inside what there is), and that page's `entities`. `attention` is about the entities drawn. `lens` is there when the selection named a lens the reader
+ * may use: the groups are then in its order of need, and it holds the source's rows for the entities drawn, with its
+ * summary over everybody of the groups drawn.
+ */
 export const EntityListSchema = object({
   kind: EntityKind,
-  groups: Type.Array(object({ id: Type.String(), label: Type.String(), entities: Type.Array(EntityRefSchema) })),
+  people: Type.Integer({ minimum: 0 }),
+  found: Type.Integer({ minimum: 0 }),
+  allGroups: Type.Array(object({ id: Type.String(), label: Type.String(), count: Type.Integer({ minimum: 0 }) })),
+  groups: Type.Array(
+    object({
+      id: Type.String(),
+      label: Type.String(),
+      count: Type.Integer({ minimum: 0 }),
+      total: Type.Integer({ minimum: 0 }),
+      page: Type.Integer({ minimum: 1 }),
+      entities: Type.Array(EntityRefSchema),
+    }),
+  ),
   columns: Type.Array(EntityColumnSchema, { maxItems: ENTITY_COLUMNS_MAX }),
   lenses: Type.Array(EntitySourceSchema),
   actions: Type.Array(EntityActionSchema),
   attention: Type.Array(EntityAttentionSchema),
+  lens: Type.Optional(
+    object({
+      capability: Type.String(),
+      status: entityAnswer,
+      rows: Type.Array(Type.Record(Type.String(), Type.Unknown())),
+      heading: Type.Optional(Type.String()),
+      note: Type.Optional(Type.String()),
+      summary: EntitySummarySchema,
+    }),
+  ),
 });
 export type EntityList = Static<typeof EntityListSchema>;
+export type EntityGroup = EntityList['groups'][number];
+/** The most keys one rows read takes: a page that draws more asks in several. */
+export const ENTITY_ROWS_KEYS_MAX = 1000;
 /**
- * `GET /api/entities/:kind/rows?capability=`: one source over every entity the reader may ask about. Each row carries
- * `key`, the source's key of its entity (`EntityRef.sourceKey`); an entity without a row is absent.
+ * `POST /api/entities/:kind/rows`: one source about the entities a page draws, named by Clew's key (D122). The keys go
+ * in the body, never in an address; one that is not on the reader's list is left out, and the source is asked about the
+ * rest alone (D161).
+ */
+export const EntityRowsInputSchema = object({
+  capability: capabilityName,
+  keys: Type.Array(Type.String({ minLength: 1, maxLength: ENTITY_KEY_MAX }), { maxItems: ENTITY_ROWS_KEYS_MAX }),
+});
+export type EntityRowsInput = Static<typeof EntityRowsInputSchema>;
+/**
+ * The answer: the source's rows for the entities asked about. Each row carries `key`, the source's key of its entity
+ * (`EntityRef.sourceKey`); an entity without a row is absent.
  */
 export const EntityRowsSchema = object({
   capability: Type.String(),
@@ -2565,6 +2787,32 @@ export const EntityRowsSchema = object({
   note: Type.Optional(Type.String()),
 });
 export type EntityRows = Static<typeof EntityRowsSchema>;
+/** `POST /api/entities/:kind/summary`: a lens over everybody of the list, or of one group of it, as `EntitySummary`. */
+export const EntitySummaryInputSchema = object({
+  capability: capabilityName,
+  group: Type.Optional(Type.String({ minLength: 1, maxLength: ENTITY_KEY_MAX })),
+});
+export type EntitySummaryInput = Static<typeof EntitySummaryInputSchema>;
+/** The most fields one match names: what a view's `open` takes from a row. */
+export const ENTITY_MATCH_FIELDS_MAX = 10;
+/**
+ * `POST /api/entities/:kind/match`: the entity of the reader's list whose row in a lens holds these values, each
+ * compared as text. It answers a read that was opened from such a row with which entity the row is about, without the
+ * browser holding every row (D161). The values go in the body: they may name a person.
+ */
+export const EntityMatchInputSchema = object({
+  capability: capabilityName,
+  fields: Type.Record(Type.String({ minLength: 1, maxLength: 80 }), Type.String({ maxLength: 400 }), {
+    minProperties: 1,
+    maxProperties: ENTITY_MATCH_FIELDS_MAX,
+  }),
+});
+export type EntityMatchInput = Static<typeof EntityMatchInputSchema>;
+/** The answer: Clew's key of the entity, absent when no row of the lens holds the values. */
+export const EntityMatchSchema = object({
+  key: Type.Optional(Type.String({ minLength: 1, maxLength: ENTITY_KEY_MAX })),
+});
+export type EntityMatch = Static<typeof EntityMatchSchema>;
 /** A card of the reader's whose rows name the entity: "Behöver dig" on the opened entity (D97 item 5). */
 export const EntityCardSchema = object({
   threadId: id,
@@ -3787,6 +4035,14 @@ export type ClewAction = Static<typeof ClewActionSchema>;
  * values for what it asks, checked against the asks when drafted and again when the person sends. It is kept in the
  * conversation only, and the person opens it in the action's own dialog; nothing is executed from it.
  */
+/**
+ * The properties of an `action` draft's `values` that nobody said (D162): the item's source suggested them. They are
+ * shown and sent as any value; a later draft reads the source's suggestion again instead of keeping them as said, so
+ * an answer the source no longer gives does not stand on.
+ */
+const DraftFromSourceSchema = Type.Array(Type.String({ pattern: ASK_PROPERTY, maxLength: 80 }), {
+  maxItems: ASKS_MAX,
+});
 export const DraftSchema = object({
   kind: Type.Union([Type.Literal('select'), Type.Literal('replan'), Type.Literal('action')]),
   threadId: id,
@@ -3794,6 +4050,7 @@ export const DraftSchema = object({
   week: Type.Optional(Type.String()),
   actionId: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
   values: Type.Optional(AskValuesSchema),
+  fromSource: Type.Optional(DraftFromSourceSchema),
 });
 export type Draft = Static<typeof DraftSchema>;
 /**
@@ -4091,6 +4348,19 @@ export const ThreadActionSchema = object({
   ),
   /** Fixed input merged with the selected item refs at execution time. */
   input: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+  /**
+   * What the source suggests for the action's asks (D162), by the asked input property: the one answer it would give
+   * (`value`), or the answers it knows the person may mean (`options`). Never both. Only on a propose or an execute,
+   * and only for a property the action asks for.
+   */
+  suggested: Type.Optional(
+    Type.Record(Type.String({ pattern: ASK_PROPERTY, maxLength: 80 }), AskSuggestionSchema, {
+      maxProperties: ASKS_MAX,
+      additionalProperties: false,
+      description:
+        "For a `propose` or `execute` with asks (D162): what the source already knows about the person's answers, by the asked input property. `value` is the one answer: Clew fills the ask in with it wherever the person meets the action, under whatever the person or the assistant has said, and the person can change it. `options` are the answers the source knows the person may mean, when there is more than one: nothing is filled in, and the assistant is told to ask which. A suggestion for a property the action does not ask for refuses the draft; one that does not fit its ask is left out.",
+    }),
+  ),
   /** Whether the action takes the selected items as `refs`. */
   usesItems: Type.Optional(Type.Boolean()),
   confirm: Type.Optional(
@@ -5791,6 +6061,7 @@ export const ConversationResponseSchema = object({
       week: Type.Optional(Type.String()),
       actionId: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
       values: Type.Optional(AskValuesSchema),
+      fromSource: Type.Optional(DraftFromSourceSchema),
       thread: ThreadSchema,
     }),
   ),

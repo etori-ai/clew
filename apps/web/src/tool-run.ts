@@ -144,7 +144,7 @@ export function fieldLine(field: ToolField): string | undefined {
 /** How many minutes a source keeps a run that is not kept, at the latest, from when it ended (D166 item 9). */
 export const ERASED_WITHIN_MINUTES = Math.round(TOOL_UNKEPT_ERASE_MS / 60_000);
 /**
- * What is saved of a run, as the tool's page says it (D164 item 9, D166 item 9): for a tool its source does not keep,
+ * What is saved of a run, as the tool's page says it (D175 item 9, D166 item 9): for a tool its source does not keep,
  * that what is filled in and the result are not saved after the answer has been given, and for a document that it is
  * erased when the person leaves the page and at the latest after 15 minutes; for a tool it keeps, that the run is saved
  * in the source, by its name. Never that nothing is ever saved: until the release the content is in the source.

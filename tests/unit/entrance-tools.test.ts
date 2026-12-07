@@ -29,7 +29,7 @@ import { FIXTURE_SECRET, fixtureConnectors } from '../fixture-connectors';
 import { Registry } from '../registry';
 
 /**
- * A tool as an item of an audience entrance (D165 item 2, D164 item 5, D166 item 2), on the memory store and a
+ * A tool as an item of an audience entrance (D165 item 2, D175 item 5, D166 item 2), on the memory store and a
  * catalogue of the test's own: offered to an editor from the sources' listing for them, with "Avgörs i Eneo" and no
  * count; placed only by an editor who may run it; resolved for a reader by its declaration, asked as the reader, and
  * not drawn for one who may not run it; kept a while per reader as the assistants are, and never from an answer in

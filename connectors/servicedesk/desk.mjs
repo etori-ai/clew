@@ -4,7 +4,7 @@
 // fixture below implements all of it; `pobDesk` at the end answers what a person holds from POB (D151).
 //
 //   listRequests({ requester } | { contact })  the cases a person made, or the cases made for them: every open one, and
-//                                               those closed in the last CLOSED_DAYS (how long is the desk's choice)
+//                                               closed ones too (how many is the desk's choice)
 //   getRequest(number)                          one case by the desk's number, or null
 //   createRequest({ requester, contact, item, note, reference, digest })
 //                                               files an order from the catalogue and answers the case; a `reference`
@@ -28,49 +28,112 @@
 //                                               registered on it; null for a unit the desk has no cost centre for.
 //                                               Only a desk that invoices answers it
 //
+//   listErrands(person)                        the open cases the person handles, each `{ serviceCase, relation }`:
+//                                               `assigned` to them, or waiting unassigned in a `group` they belong to
+//   getErrand(id, person)                       one case the person handles, closed or not, with the reporter's own
+//                                               text as its `Memo`; null for a case that is not theirs to handle
+//   reportFault({ reporter, title, description, placeId, computerId, reference })
+//                                               files a fault report with the person as its reporter and answers the
+//                                               case; a `reference` the desk has filed before answers that case
+//   faultLinks                                  `{ place, computer }`: whether the desk keeps a reference to the place
+//                                               (`placeId`, from `listPlaces`) and to the computer (`computerId`, an
+//                                               item's `InventoryNumber`) of a fault report, beside its text. A desk
+//                                               that does not say is sent neither
+//   listPlaces()                                every place the desk has, `{ places, complete }`, each `{ id, name, numbered?,
+//                                               description?, street?, town? }`: what the place of a fault report is
+//                                               searched among. Only a desk that says `servicedesk.places`
+//   reporterOf(person)                          'one' when the person can stand as a reporter, 'none' or 'ambiguous'
+//                                               when the desk does not have exactly one record of them. A desk that
+//                                               knows everyone by their user name need not answer it
+//
+// `getRequest` is asked with the person as its second argument: a desk that keeps its own records of people (POB)
+// answers the case only when it is that person's, with `Data.Requester` set to them; the fixture, which keeps the user
+// name on the case, answers any case and the connector compares.
+//
 // A desk need not answer all of it: `supports` names the capabilities a desk stands behind (every one, when it is
-// left out), and the connector declares no more than that. `pobDesk` below answers what a person holds and nothing
-// else yet (D151).
+// left out), and the connector declares no more than that. `pobDesk` below answers what a person holds and pays for,
+// and with the installation's case settings the errands a person handles and what they reported (D151, cases.mjs).
 //
 // Every function answers a promise, as a desk over HTTP would. Who may see what is not the port's: the connector checks
 // that a case is the caller's own and that Clew vouched for the person an order or a read names (D117).
-import { CATALOGUE, addDays, caseNumber, dateIn, seed } from './fixture.mjs';
+import { caseDesk } from './cases.mjs';
+import { CATALOGUE, FAULT, GROUPS, PLACES, addDays, caseNumber, dateIn, seed } from './fixture.mjs';
+import { SOURCE } from './manifest.mjs';
 import { Ambiguous } from './pob.mjs';
 
-/** How long a closed case stays in the person's list. */
-export const CLOSED_DAYS = 30;
 /** The connector's id, the first part of every ref. */
 const ID = 'servicedesk';
 
 /**
- * What each of the desk's statuses means for the person who waits (D123 item 3), and the desk's own word for it in
- * Swedish. A status the table does not know counts as being handled, under its own name.
+ * What each of the desk's statuses means: for the person who waits (D123 item 3) the shared `state` and the desk's own
+ * word for it in Swedish, and for the person who handles the case what kind of status it is (cases.mjs `STATUS_KINDS`).
+ * A status the table does not know counts as being handled, under its own name.
  */
 export const STATUSES = {
-  Registered: { state: 'new', word: 'Mottagen' },
-  'In Progress': { state: 'active', word: 'Pågår' },
-  Ordered: { state: 'active', word: 'Beställd från leverantör' },
-  'In Delivery': { state: 'active', word: 'Under leverans' },
-  'Awaiting Customer': { state: 'waiting-on-me', word: 'Väntar på ditt svar' },
-  'Ready for Pickup': { state: 'waiting-on-me', word: 'Klar att hämta' },
-  Delivered: { state: 'closed', word: 'Levererad' },
-  Resolved: { state: 'closed', word: 'Löst' },
-  Cancelled: { state: 'closed', word: 'Makulerad' },
+  Registered: { state: 'new', kind: 'new', word: 'Mottagen' },
+  'In Progress': { state: 'active', kind: 'open', word: 'Pågår' },
+  Ordered: { state: 'active', kind: 'waiting-other', word: 'Beställd från leverantör' },
+  'In Delivery': { state: 'active', kind: 'waiting-other', word: 'Under leverans' },
+  'Awaiting Customer': { state: 'waiting-on-me', kind: 'waiting-reporter', word: 'Väntar på ditt svar' },
+  'Ready for Pickup': { state: 'waiting-on-me', kind: 'waiting-reporter', word: 'Klar att hämta' },
+  Delivered: { state: 'closed', kind: 'closed', word: 'Levererad' },
+  Resolved: { state: 'closed', kind: 'closed', word: 'Löst' },
+  Cancelled: { state: 'closed', kind: 'closed', word: 'Makulerad' },
 };
 /** What a case is, in the person's words: an order or a fault report. */
 const KIND = { 'Service Request': 'Beställning', Incident: 'Felanmälan' };
+/** What the handler of a case reads for a status the person who waits reads as theirs to answer. */
+const HANDLER_WORDS = { 'Awaiting Customer': 'Väntar på användaren', 'Ready for Pickup': 'Väntar på avhämtning' };
 
 const fold = value => String(value).toLowerCase();
-const meaningOf = status => STATUSES[status] ?? { state: 'active', word: String(status) };
 const nonEmpty = value => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
 const clip = (value, limit) => (value.length <= limit ? value : value.slice(0, limit - 1).trimEnd() + '…');
+const shortDay = new Intl.DateTimeFormat('sv-SE', { day: 'numeric', month: 'short', timeZone: 'Europe/Stockholm' });
 
 // ---- The mapping: the desk's records as Clew's rows. The only code that reads `Data`. ----
 
-export const isOpen = serviceCase => meaningOf(serviceCase.Data.Status).state !== 'closed';
-export const requestRef = serviceCase => `request:${ID}:${serviceCase.Data.Number}`;
-/** The desk's number in a ref this connector made, or undefined. */
-export const numberOf = ref => /^request:servicedesk:(SD-[0-9]{4,12})$/.exec(String(ref))?.[1];
+/**
+ * What a case's status means. A desk whose statuses are an installation's own says the kind and its own word on the
+ * record (`StatusKind`, `StatusWord`, cases.mjs); the fixture's statuses are the table above. For the person who
+ * reported it, a case waits on them when the desk has asked them something, and otherwise on the desk, whatever the
+ * desk in turn waits for.
+ */
+function meaningOf(serviceCase) {
+  const data = serviceCase.Data;
+  if (!data.StatusKind) {
+    const known = STATUSES[data.Status];
+    return known ?? { state: 'active', kind: 'open', word: String(data.Status) };
+  }
+  const kind = data.StatusKind;
+  const state =
+    kind === 'closed'
+      ? 'closed'
+      : kind === 'waiting-reporter'
+        ? 'waiting-on-me'
+        : kind === 'new' && !data.SuspendedTo
+          ? 'new'
+          : 'active';
+  return { state, kind, word: nonEmpty(data.StatusWord) ?? String(data.Status) };
+}
+/** The one text of a case a list shows: its number, its category and what it is. Never the subject, never a name. */
+const labelOf = serviceCase => {
+  const data = serviceCase.Data;
+  const what = [data.Category, data.TypeName ?? KIND[serviceCase.Type] ?? 'Ärende'].filter(Boolean).join(', ');
+  return `${data.Number} · ${what}`;
+};
+/** What a ref of this connector names a case by: the desk's id where it has one besides its number. */
+const idOf = serviceCase => serviceCase.Data.Id ?? serviceCase.Data.Number;
+const CASE_ID = '[A-Za-z0-9-]{1,80}';
+
+export const isOpen = serviceCase => meaningOf(serviceCase).state !== 'closed';
+export const requestRef = serviceCase => `request:${ID}:${idOf(serviceCase)}`;
+/** The desk's number or id in a request ref this connector made, or undefined. */
+export const numberOf = ref => new RegExp(`^request:servicedesk:(${CASE_ID})$`).exec(String(ref))?.[1];
+/** The same in an errand ref. */
+export const errandIdOf = ref => new RegExp(`^errand:servicedesk:(${CASE_ID})$`).exec(String(ref))?.[1];
+/** Whether a case is an order or a fault report, where the desk's type says which; undefined where it does not. */
+export const kindOfCase = serviceCase =>
+  serviceCase.Type === 'Incident' ? 'fault' : serviceCase.Type === 'Service Request' ? 'order' : undefined;
 
 /**
  * One case as a row of the requests profile (D123): the number and the type, never the subject, the description or a
@@ -79,32 +142,126 @@ export const numberOf = ref => /^request:servicedesk:(SD-[0-9]{4,12})$/.exec(Str
  */
 export function requestRow(serviceCase) {
   const data = serviceCase.Data;
-  const meaning = meaningOf(data.Status);
+  const meaning = meaningOf(serviceCase);
   return {
     ref: requestRef(serviceCase),
-    label: `${data.Number} · ${data.Category}, ${KIND[serviceCase.Type] ?? 'Ärende'}`,
+    label: labelOf(serviceCase),
     state: meaning.state,
     status: meaning.word,
     since: new Date(data.OpenedAt).toISOString(),
     ...(data.ExpectedOn && meaning.state !== 'closed' ? { expectedAt: data.ExpectedOn } : {}),
+    ...(data.Link ? { link: data.Link } : {}),
   };
 }
+/** When a comment was added, as the history says it: "4 december 2026 kl. 10:00". */
+const commentDay = new Intl.DateTimeFormat('sv-SE', {
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'Europe/Stockholm',
+});
+const commentTime = new Intl.DateTimeFormat('sv-SE', {
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'Europe/Stockholm',
+});
+const commentWhen = at => {
+  const date = new Date(at);
+  return Number.isNaN(date.getTime()) ? undefined : `${commentDay.format(date)} kl. ${commentTime.format(date)}`;
+};
+/** How many characters of a case's history a read carries: the newest entries stay whole, the oldest is clipped. */
+export const HISTORY_MAX = 12000;
 /**
- * One case with its free text, for the person who made it: the row, the group handling it, the subject, what the person
- * wrote, what the desk wrote last and the person's own latest comment (D137).
+ * A case's history, oldest first, entries apart by a line of `---` (a `long-text` value, D164): its own text and, for
+ * a desk that keeps comments beside it, the person's comments, each under when it was written. A desk that keeps them
+ * in the text itself (`CommentsInMemo`, POB) has them there already. Too long a history loses the start of its
+ * oldest entries, never the newest.
+ */
+function historyOf(serviceCase) {
+  const data = serviceCase.Data;
+  const own = nonEmpty(serviceCase.Memo);
+  const comments = data.CommentsInMemo
+    ? []
+    : (data.Comments ?? []).flatMap(comment => {
+        const said = nonEmpty(comment.Text);
+        if (!said) return [];
+        const when = comment.At && commentWhen(comment.At);
+        return [`${when ? `Din kommentar, ${when}:` : 'Din kommentar:'}\n\n${said}`];
+      });
+  const history = [...(own ? [own] : []), ...comments].join('\n\n---\n\n');
+  if (!history) return undefined;
+  return history.length <= HISTORY_MAX ? history : '…' + history.slice(history.length - HISTORY_MAX + 1).trimStart();
+}
+/**
+ * One case with its free text, for the person who made it: the row, the group handling it, the subject, its history
+ * with the person's comments in it, and what the desk wrote last (D137).
  */
 export function requestDetail(serviceCase) {
   const data = serviceCase.Data;
   const latest = nonEmpty(data.Notes?.at(-1)?.Text);
-  const description = nonEmpty(serviceCase.Memo);
-  const comment = nonEmpty(data.Comments?.at(-1)?.Text);
+  const description = historyOf(serviceCase);
+  const group = nonEmpty(data.ResponsibleGroup);
   return {
     ...requestRow(serviceCase),
-    group: data.ResponsibleGroup,
-    title: clip(nonEmpty(data.Subject) ?? data.Category, 200),
-    ...(description ? { description: clip(description, 4000) } : {}),
+    ...(group ? { group: clip(group, 120) } : {}),
+    title: clip(nonEmpty(data.Subject) ?? nonEmpty(data.Category) ?? data.Number, 200),
+    ...(description ? { description } : {}),
     ...(latest ? { latest: clip(latest, 1000) } : {}),
-    ...(comment ? { text: clip(comment, 1000) } : {}),
+  };
+}
+/**
+ * One case as a row of the errand profile (D89), for the person who handles it: `relation` is how it is theirs,
+ * `assigned` to them or waiting in their `group`. The shared state says whose move it is: an errand assigned to the
+ * person waits on them unless it is parked or waits for someone else; one in their group's queue is new or active.
+ * `since` is when it last changed. `now` tells a parking that has passed from one that holds.
+ */
+export function errandRow(serviceCase, relation, now = Date.now()) {
+  const data = serviceCase.Data;
+  const meaning = meaningOf(serviceCase);
+  const kind = meaning.kind;
+  const parked = !!data.SuspendedTo && Date.parse(data.SuspendedTo) > now;
+  const state =
+    kind === 'closed'
+      ? 'closed'
+      : parked || kind === 'waiting-other' || kind === 'waiting-reporter'
+        ? 'waiting-on-others'
+        : relation === 'assigned'
+          ? 'waiting-on-me'
+          : kind === 'new'
+            ? 'new'
+            : 'active';
+  // Who the errand waits on, in the handler's words, where the errand says so.
+  const waitingOn =
+    state === 'closed'
+      ? undefined
+      : parked
+        ? `Parkerat till ${shortDay.format(new Date(data.SuspendedTo))}`
+        : state === 'waiting-on-me'
+          ? 'Dig'
+          : kind === 'waiting-reporter'
+            ? 'Anmälaren'
+            : relation === 'group'
+              ? 'Din grupp'
+              : undefined;
+  return {
+    ref: `errand:${ID}:${idOf(serviceCase)}`,
+    label: labelOf(serviceCase),
+    state,
+    status: HANDLER_WORDS[data.StatusKind ? '' : data.Status] ?? meaning.word,
+    since: new Date(data.ChangedAt ?? data.OpenedAt).toISOString(),
+    area: nonEmpty(data.ResponsibleGroup) ?? SOURCE,
+    ...(waitingOn ? { waitingOn } : {}),
+    ...(data.Link ? { link: data.Link } : {}),
+  };
+}
+/** One errand with the reporter's own text, for the person who handles it. */
+export function errandDetail(serviceCase, relation, now = Date.now()) {
+  const title = nonEmpty(serviceCase.Data.Subject);
+  const description = nonEmpty(serviceCase.Memo);
+  return {
+    ...errandRow(serviceCase, relation, now),
+    ...(title ? { title: clip(title, 200) } : {}),
+    ...(description ? { description: clip(description, 4000) } : {}),
   };
 }
 /**
@@ -146,11 +303,13 @@ export function fixtureDesk({ state, clock = () => new Date() }) {
   const now = () => clock().toISOString();
   if (!state.get('records')) state.set('records', seed(today()));
   const records = () => state.get('records');
-  const recent = serviceCase =>
-    isOpen(serviceCase) ||
-    (!!serviceCase.Data.ClosedAt &&
-      Date.parse(serviceCase.Data.ClosedAt) >= clock().getTime() - CLOSED_DAYS * 86400000);
   const byOpened = (a, b) => Date.parse(b.Data.OpenedAt) - Date.parse(a.Data.OpenedAt);
+  /** How a case is a person's to handle: `assigned` to them, in their `group` with no handler, or not at all. */
+  const handles = (serviceCase, person) => {
+    const data = serviceCase.Data;
+    if (data.Handler) return fold(data.Handler) === fold(person) ? 'assigned' : undefined;
+    return (GROUPS[data.ResponsibleGroup] ?? []).some(member => fold(member) === fold(person)) ? 'group' : undefined;
+  };
 
   return {
     async listRequests({ requester, contact }) {
@@ -158,7 +317,7 @@ export function fixtureDesk({ state, clock = () => new Date() }) {
       if (typeof who !== 'string') return [];
       const field = requester !== undefined ? 'Requester' : 'Contact';
       return records()
-        .cases.filter(c => fold(c.Data[field]) === fold(who) && recent(c))
+        .cases.filter(c => fold(c.Data[field]) === fold(who))
         .sort(byOpened);
     },
     async getRequest(number) {
@@ -237,6 +396,53 @@ export function fixtureDesk({ state, clock = () => new Date() }) {
       const entry = CATALOGUE[item];
       return entry ? { ...entry, ExpectedOn: addDays(today(), entry.LeadDays) } : null;
     },
+    // The handler's view (D89): the desk's staff are members of its groups (fixture.mjs `GROUPS`). A case is a
+    // person's to handle when it names them as its handler, or names nobody and waits in a group they belong to.
+    async listErrands(person) {
+      if (typeof person !== 'string') return [];
+      return records()
+        .cases.map(serviceCase => ({ serviceCase, relation: handles(serviceCase, person) }))
+        .filter(({ serviceCase, relation }) => relation && isOpen(serviceCase))
+        .sort((a, b) => byOpened(a.serviceCase, b.serviceCase));
+    },
+    async getErrand(id, person) {
+      const serviceCase = records().cases.find(c => c.Data.Number === id);
+      const relation = serviceCase && typeof person === 'string' ? handles(serviceCase, person) : undefined;
+      return relation ? { serviceCase, relation } : null;
+    },
+    async listPlaces() {
+      return { places: PLACES, complete: true };
+    },
+    /** What a reported fault becomes at the desk, in its own words. */
+    faultKind: `${KIND.Incident}, ${FAULT.Category}`,
+    async reportFault({ reporter, title, description, reference }) {
+      return state.transaction(() => {
+        const all = records();
+        const filed = reference && all.cases.find(c => c.Data.Reference === reference);
+        if (filed) return filed;
+        const day = today();
+        all.sequence += 1;
+        const created = {
+          Type: 'Incident',
+          Data: {
+            Number: caseNumber(day, all.sequence),
+            Status: 'Registered',
+            Category: FAULT.Category,
+            Subject: title,
+            ResponsibleGroup: FAULT.ResponsibleGroup,
+            Contact: reporter,
+            Requester: reporter,
+            OpenedAt: now(),
+            ...(reference ? { Reference: reference } : {}),
+            Notes: [],
+          },
+          Memo: description,
+        };
+        all.cases.push(created);
+        state.set('records', all);
+        return created;
+      });
+    },
     /**
      * The fixture's own: move a case to `active`, `waiting-on-me` or `closed`, as the desk's staff would, with the note
      * they would write. Answers the case, or null for a number the desk does not have.
@@ -282,16 +488,31 @@ const GROUP = 50;
 const HELD_TTL = 300_000;
 /** How long a cost centre's services are kept: what a unit pays for changes by the day, and the read is a slow one. */
 const UNIT_TTL = 300_000;
+/** How long the desk's places are kept: they change seldom, and a search asks for them at every pause in the writing. */
+const PLACES_TTL = 3_600_000;
 
 /**
  * The desk over POB's API (`createPobServices`, pob.mjs): a person is the one customer record that carries their
  * account, and what they hold is the service agreements on that record, each with the service, its type, the item it is
- * for, its price and what the price is for. It answers `listEquipment` and nothing else yet, and says so in `supports`.
- * Two records for one account throw pob.mjs's `Ambiguous`; a POB that does not answer throws its `SourceUnavailable`.
+ * for, its price and what the price is for. With `cases`, the installation's case settings, it also answers the
+ * errands a person handles, what they reported and, where switched on, the fault report (cases.mjs); what it stands
+ * behind it says in `supports`. Two records for one account throw pob.mjs's `Ambiguous`; a POB that does not answer
+ * throws its `SourceUnavailable`.
  */
-export function pobDesk({ api, unitAccounts = {}, unitOrganisations = {}, orders = 'off', now = () => Date.now() }) {
+export function pobDesk({
+  api,
+  unitAccounts = {},
+  unitOrganisations = {},
+  orders = 'off',
+  cases,
+  places: searchPlaces = false,
+  now = () => Date.now(),
+}) {
   if (orders === 'send' && !api.orders)
     throw new Error('Orders cannot be sent: the case fields are not configured (POB_ORDER_REFERENCE_FIELD).');
+  // The errands a person handles, what they reported and the fault report (cases.mjs), where the installation has
+  // said which case types Clew may read. `cases.source` is the case port: POB's API unless a test passes another.
+  const errands = cases ? caseDesk({ ...cases, cases: cases.source ?? api.cases, now }) : undefined;
   /** What is kept under a key until it is too old: a promise, so everyone who asks meanwhile shares the one read. */
   const kept = (map, key) => {
     const entry = map.get(key);
@@ -310,6 +531,7 @@ export function pobDesk({ api, unitAccounts = {}, unitOrganisations = {}, orders
   const units = new Map();
   const things = new Map();
   const owners = new Map();
+  const places = new Map();
   /** An account that can be asked for at all: anything else is nobody the desk knows. */
   const askable = account => /^[A-Za-z0-9._@-]{1,128}$/.test(account);
   const chunks = (list, size) =>
@@ -442,7 +664,24 @@ export function pobDesk({ api, unitAccounts = {}, unitOrganisations = {}, orders
             'servicedesk.moveServicesEffect',
             'servicedesk.lookup',
           ]),
+      ...(errands ? ['servicedesk.errands', 'servicedesk.errand', 'servicedesk.requests', 'servicedesk.request'] : []),
+      // A person comments on a case they reported where the installation has turned comments on.
+      ...(errands?.addComment
+        ? ['servicedesk.comment', 'servicedesk.commentEffect', ...(orders === 'off' ? ['servicedesk.lookup'] : [])]
+        : []),
+      ...(errands?.reportFault
+        ? [
+            'servicedesk.reportFault',
+            'servicedesk.createCase',
+            'servicedesk.createEffect',
+            // The place of a fault report is searched among POB's places where the installation has said so.
+            ...(searchPlaces ? ['servicedesk.places'] : []),
+          ]
+        : []),
     ],
+    ...(errands ?? {}),
+    /** Every place POB has, read once for everyone who searches within PLACES_TTL (D163). */
+    ...(searchPlaces ? { listPlaces: () => kept(places, 'all') ?? keep(places, 'all', api.places(), PLACES_TTL) } : {}),
     /** POB invoices what a person holds, so the reads word it as services with a price. */
     prices: true,
     /** Whether orders to the desk are off, walked without sending (`dry`), or sent. */

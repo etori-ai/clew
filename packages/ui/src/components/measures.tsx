@@ -23,6 +23,11 @@ export const CARD_INSET = 6;
  * it on its canvas, so a block is written at the width it is read at.
  */
 export const READING_COLUMN = 860;
+/**
+ * A list's rows from the card's edges: 12 px, as `BoardCard` insets a `list`. A row insets its own words, so they
+ * still stand on the line a heading would.
+ */
+export const LIST_INSET = 3;
 /** How many key figures stand in a row at most, as the reference's row holds four. */
 export const FIGURES_IN_A_ROW = 4;
 

@@ -40,7 +40,7 @@ export { List, ListItem } from '@astryxdesign/core/List';
 export { createReorderable } from '@astryxdesign/core';
 export { CheckboxList, CheckboxListItem } from '@astryxdesign/core/CheckboxList';
 export { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
-export { Collapsible, CollapsibleGroup } from '@astryxdesign/core/Collapsible';
+export { Collapsible, CollapsibleGroup, useCollapsible } from '@astryxdesign/core/Collapsible';
 export { Grid, GridSpan } from '@astryxdesign/core/Grid';
 export { Divider } from '@astryxdesign/core/Divider';
 export { Avatar } from '@astryxdesign/core/Avatar';
@@ -286,6 +286,7 @@ export {
   CARD_INSET,
   FIGURES_IN_A_ROW,
   FigureRow,
+  LIST_INSET,
   READING_COLUMN,
   SECTION_GAP,
   registerTable,

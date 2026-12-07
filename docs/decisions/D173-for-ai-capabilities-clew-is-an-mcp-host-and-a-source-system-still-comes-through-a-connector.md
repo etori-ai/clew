@@ -1,9 +1,9 @@
-# D162 · For AI capabilities Clew is an MCP host; a source system still comes through a connector
+# D173 · For AI capabilities Clew is an MCP host; a source system still comes through a connector
 
-**Status:** withdrawn 2026-12-02 (product owner: tools are built and run in Eneo, [D164](D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md); nothing was built, see [the closing note](../reviews/2026-12-02-entrances-against-eneo-do-they-fill-different-purposes.md), section 9); was provisional the same day · **Date:** 2026-12-02 · **Area:** integrations, platform
+**Status:** withdrawn 2026-12-02 (product owner: tools are built and run in Eneo, [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md); nothing was built, see [the closing note](../reviews/2026-12-02-entrances-against-eneo-do-they-fill-different-purposes.md), section 9); was provisional the same day · **Date:** 2026-12-02 · **Area:** integrations, platform
 
-Written on 2026-12-02 under the working number D162, since two branches not yet on `main` use D159 and D160; the
-number is taken from the index on the day the record lands on `main`, by [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)'s rule.
+Written on 2026-12-02 under the working number D162. Renumbered D173 on 2026-12-07, when `main` had come to hold
+another D162; the number is taken from the index on the day the record lands on `main`, by [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)'s rule.
 
 **Decision.** [D4](D04-foreign-mcp-servers-are-wrapped.md)'s rule is split by what is on the other side.
 
@@ -39,12 +39,12 @@ number is taken from the index on the day the record lands on `main`, by [D102](
 
 **An earlier draft of this lane.** It was worked out on 2026-11-13 in a record that was never committed, a file
 left in the worktree `tool-servers`, and was brought in on 2026-12-02 as
-[D163](D163-tool-servers-are-a-second-lane-the-chat-hosts-their-views-and-working-files-expire.md). Its status line says the product owner approved its outline that day. It has
+[D174](D174-tool-servers-are-a-second-lane-the-chat-hosts-their-views-and-working-files-expire.md). Its status line says the product owner approved its outline that day. It has
 what this record leaves out: how a tool server is registered, that Clew runs an instance of the runtime of its own
 and does not share Eneo's, which tools the model gets, how a view is framed and made to hold the accessibility
 requirement, and working files that a person attaches and that expire after 24 hours. This record states the rule
 that draft rests on, as the product owner put it on 2026-12-02, and adds two things the draft does not have: an app
-that calls a function without a model (item 3) and Skills (item 2.2). Where the two differ, D163's items
+that calls a function without a model (item 3) and Skills (item 2.2). Where the two differ, D174's items
 are the detail and this record is the rule.
 
 **Why.** The product owner, 2026-12-02: "Tanken var att en connector inte skulle använda MCP då det inte passade
@@ -74,4 +74,4 @@ section 14.
 Item 1 holds. Items 2 to 5 are not started: Clew runs no tool runtime of its own, a tool reaches Clew as something
 Eneo's connector declares, and a question about a file is handed to an assistant of Eneo's. They are taken up again
 if an installation without Eneo asks for tools. The product owner withdrew the record the same day, with
-[D164](D164-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md); item 1 is [D4](D04-foreign-mcp-servers-are-wrapped.md)'s rule and stands there.
+[D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md); item 1 is [D4](D04-foreign-mcp-servers-are-wrapped.md)'s rule and stands there.

@@ -128,7 +128,7 @@ type Press = { values: ToolValues; version: string; operationId: string };
 const busy = (run: RunState) => run.phase === 'starting' || run.phase === 'running' || run.phase === 'reading';
 
 /**
- * A tool of a connected system as its own page (D164, D166; canvas boards 1 to 5 and 20), at `/tools/<connector>/<ref>`
+ * A tool of a connected system as its own page (D175, D166; canvas boards 1 to 5 and 20), at `/tools/<connector>/<ref>`
  * (`toolPagePath`), with `from` the page it was opened from as its way back (an entrance, a guidance page), whose row
  * under Verktyg the rail marks. The page is drawn from the tool's declaration alone, with no code for any one tool.
  * A tool the person may not run and one that does not exist are the same page, "Verktyget finns inte", and are never

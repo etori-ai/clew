@@ -13,6 +13,7 @@ import {
   ConfirmInput,
   ConversationInput,
   CreateEventInput,
+  AskSearchInput,
   EffectInput,
   ModelChoiceInput,
   MoveProposalInput,
@@ -36,7 +37,11 @@ import type {
 } from '@clew/contracts';
 import { CalendarError } from '@clew/calendar/model';
 import { HandoverHeld, HandoverOffered, TurnStopped } from '../assistant';
-import type { ActInput as ActInputType, EffectInput as EffectInputType } from '@clew/contracts';
+import type {
+  ActInput as ActInputType,
+  AskSearchInput as AskSearchInputType,
+  EffectInput as EffectInputType,
+} from '@clew/contracts';
 import { InputError, protectedRoute, sessionCookie, type Env } from '../context';
 import { verbsFor } from '../assistant/verbs';
 import { registry, runCapability } from '../connectors/registry';
@@ -159,6 +164,7 @@ const validators = {
   confirm: ajv.compile(ConfirmInput),
   replan: ajv.compile(ReplanInput),
   act: ajv.compile(ActInput),
+  askSearch: ajv.compile(AskSearchInput),
   effect: ajv.compile(EffectInput),
   conversation: ajv.compile(ConversationInput),
   reach: ajv.compile(AssistantReachInput),
@@ -346,6 +352,15 @@ api.get('/asks/times', async c => {
       ...(before ? { before } : {}),
     }),
   );
+});
+/** The answers the source knows for a text an action asks for (D163). A POST so that what the person writes stays out of addresses and logs. */
+api.post('/asks/search', async c => {
+  const input = await body(
+    c.req.raw,
+    validators.askSearch as unknown as (value: unknown) => value is AskSearchInputType,
+    2_000,
+  );
+  return c.json(await asks.search(c.get('session').context, input.capability, input.property, input.query));
 });
 /** Binary content never traverses model tools or conversation storage. Every request reauthorizes metadata and bytes. */
 api.get('/documents/content', async c => {
