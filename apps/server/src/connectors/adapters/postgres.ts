@@ -34,6 +34,8 @@ export const toRecord = (row: typeof connectors.$inferSelect): ConnectorRecord =
   offered: row.offered ?? null,
   offeredAt: iso(row.offeredAt),
   health: row.health,
+  settings: row.settings,
+  settingsRevision: row.settingsRevision,
   createdBy: row.createdBy,
   updatedBy: row.updatedBy,
   createdAt: row.createdAt.toISOString(),

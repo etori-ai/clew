@@ -20,6 +20,7 @@ import {
   ProviderPatchInput,
   RefreshManifestInput,
   RotateSecretInput,
+  SaveConnectorSettingsInput,
 } from '@clew/contracts';
 import type {
   AddConnectorInput as Add,
@@ -27,6 +28,7 @@ import type {
   PreviewQuery as Preview,
   RefreshManifestInput as Refresh,
   RotateSecretInput as Rotate,
+  SaveConnectorSettingsInput as Settings,
 } from '@clew/contracts';
 import { InputError, protectedRoute, type Env } from '../context';
 import { connectorAdmin, models } from '../composition';
@@ -50,6 +52,7 @@ const validators = {
   add: ajv.compile(AddConnectorInput),
   patch: ajv.compile(ConnectorPatchInput),
   rotate: ajv.compile(RotateSecretInput),
+  settings: ajv.compile(SaveConnectorSettingsInput),
   refresh: ajv.compile(RefreshManifestInput),
   preview: ajv.compile(PreviewQuery),
   addProvider: ajv.compile(AddProviderInput),
@@ -173,6 +176,16 @@ adminRoutes.post('/connectors/:id/secret', async c =>
 );
 // Where a connector's people link their own account, as approved and as the system names it (D154 items 3 and 4).
 adminRoutes.route('/connectors', linkedAccountAdminRoutes(linkedAccounts));
+// The values for the settings the connector's manifest declares (D167): a secret goes in and never comes out.
+adminRoutes.put('/connectors/:id/settings', async c =>
+  c.json(
+    await connectorAdmin.saveSettings(
+      c.get('session').context,
+      c.req.param('id'),
+      await body<Settings>(c.req.raw, validators.settings),
+    ),
+  ),
+);
 adminRoutes.post('/connectors/:id/test', async c =>
   c.json(await connectorAdmin.test(c.get('session').context, c.req.param('id'))),
 );

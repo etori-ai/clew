@@ -192,6 +192,7 @@ The [testing and deployment guide](testing-and-deployment.md) covers this from a
 
 | Feature | Add when | Next guide |
 |---|---|---|
+| Settings an administrator fills in | The address of your source and its key should be given on Clew's page rather than in your deployment, so an installation is set up without a file per source | Declare `settings`, take them on `POST /clew/settings` and answer 428 until you hold them: [protocol](../reference/connector-protocol.md#settings-an-administrator-fills-in). What decides whom you trust (Clew's address, the transport secret, your identity provider) stays in the deployment |
 | Search | Records should join Clew's composite search | [Search and views](example-custom-directory.md) |
 | Documents and semantic views | Records need original PDF/DOCX/XLSX/images, composed facts, measurements, charts or history | [Document and semantic views](document-and-semantic-views.md) |
 | Model tools | The read/proposal is suitable for model use under the person's access | [Make your reads work in the chat](#10-make-your-reads-work-in-the-chat), [capability surfaces](../architecture/capability-surfaces.md) |

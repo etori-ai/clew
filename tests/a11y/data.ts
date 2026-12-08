@@ -1255,6 +1255,7 @@ export const connectorDetail = (
   delegation: null,
   linkedAccount: false,
   offered: null,
+  settings: [],
   createdBy: 'person:mikael',
   updatedBy: 'person:mikael',
   capabilities: [

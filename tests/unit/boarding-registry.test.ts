@@ -131,7 +131,12 @@ function world() {
     uses: ['*'],
   });
   const connectors = memoryConnectorStore();
-  const secrets = { seal: (v: string) => v, open: (v: string) => v };
+  const secrets = {
+    seal: (v: string) => v,
+    open: (v: string) => v,
+    sealSetting: (v: string) => v,
+    openSetting: (v: string) => v,
+  };
   const live = { register: () => undefined, unregister: () => undefined };
   const reconcile: ReconcileDeps = {
     registry,
@@ -158,6 +163,9 @@ function world() {
         throw new Error('not called');
       },
       check: async () => {
+        throw new Error('not called');
+      },
+      handOver: async () => {
         throw new Error('not called');
       },
     },

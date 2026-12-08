@@ -733,6 +733,13 @@ describe('the rules', () => {
       }),
       'lms',
     ],
+    // The settings an administrator fills in (D167).
+    'settings-keys': [
+      broken({ ...holdingsManifest, settings: structuredClone(HANDWRITTEN_EXAMPLES['settings']) }, m => {
+        m.settings[1].belongsTo = 'pob.elsewhere';
+      }),
+      'lms',
+    ],
     'installation-holdings-output': [
       broken(holdingsManifest, m => {
         m.installation[0].output.properties.rows.items.properties.name = { type: 'string' };
@@ -821,6 +828,7 @@ describe('the renderings', () => {
       'linkedAccount',
       'assistants',
       'header',
+      'settings[]',
     ]);
     for (const f of reference.fields) expect(f.id).toBe(anchorOf(f.path));
     expect(anchorOf('capabilities[].view.fields[].key')).toBe('field-capabilities-view-fields-key');
@@ -840,7 +848,7 @@ describe('the renderings', () => {
     expect(data.headers.get('access-control-allow-origin')).toBe('*');
     const body = await data.json();
     expect(body.fields.map((f: { path: string }) => f.path)).toEqual(paths);
-    expect(body.sections.length).toBe(10);
+    expect(body.sections.length).toBe(11);
     const redirect = await routes.request('http://clew.local/manifest-reference', { redirect: 'manual' });
     expect(redirect.status).toBe(302);
     expect(redirect.headers.get('location')).toBe('/protocol/manifest');

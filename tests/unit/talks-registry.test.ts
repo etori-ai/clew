@@ -206,6 +206,8 @@ function world() {
   const secrets = {
     seal: (v: string, id: string) => `sealed(${id}):${v}`,
     open: (s: string, id: string) => s.replace(`sealed(${id}):`, ''),
+    sealSetting: (v: string, id: string, key: string) => `sealed(${id}:${key}):${v}`,
+    openSetting: (s: string, id: string, key: string) => s.replace(`sealed(${id}:${key}):`, ''),
   };
   const deps: AdminDeps = {
     internal: [],
@@ -227,6 +229,7 @@ function world() {
           assertForeign: assertionFor(id, 'another-secret-another'),
           fetch: serviceFetch,
         }),
+      handOver: async () => ({ state: 'unreachable' }),
     },
   };
   const reconcile: ReconcileDeps = {

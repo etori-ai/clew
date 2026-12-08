@@ -1,4 +1,6 @@
 export declare class SourceUnavailable extends Error {}
+/** POB was reached and does not take the credential (401 or 403). */
+export declare class CredentialRefused extends SourceUnavailable {}
 export declare class Ambiguous extends Error {}
 export declare const DEFAULT_FIELDS: Record<string, string>;
 export declare const PERIODS: Record<number, string | undefined>;

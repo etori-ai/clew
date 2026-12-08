@@ -96,6 +96,24 @@ export const INSTALLATION_CALLER = 'installation';
  */
 export const INSTALLATION_PROFILES = ['holdings'] as const;
 /**
+ * The route Clew hands a connector's settings over on (D167): the values an administrator gave on Administration ›
+ * Anslutna system for the settings the manifest declares. Signed with the installation's assertion, never a person's.
+ */
+export const SETTINGS_ROUTE = '/clew/settings';
+/**
+ * The header every other call carries to a connector that declares settings (D167): the revision of the settings Clew
+ * holds for it. A connector that holds another revision, or none because it has just started, answers
+ * `SETTINGS_REQUIRED_STATUS`; Clew then hands the settings over and sends the call again, once.
+ */
+export const SETTINGS_REVISION_HEADER = 'x-clew-settings-revision';
+/** 428 Precondition Required: the connector does not hold the settings revision the call names (D167). */
+export const SETTINGS_REQUIRED_STATUS = 428;
+/** The kinds of setting a connector may declare (D167): a closed list, as view kinds are. */
+export const SETTING_KINDS = ['text', 'url', 'secret'] as const;
+/** The most settings one manifest declares, and the most characters of one value. */
+export const MAX_SETTINGS = 20;
+export const MAX_SETTING_VALUE = 4000;
+/**
  * The most bytes of a manifest Clew reads, when it loads one and in the public dry run alike: a larger one is refused
  * before it is parsed.
  */
@@ -513,6 +531,44 @@ export const ManifestInstallationReadSchema = object(
   },
   'A read Clew makes as the installation, with no person behind it (D119): posted to `/clew/installation/{name}` with an assertion whose subject is `clew:installation` and whose `caller` claim is `installation`, bound to the route, the body and the name. Answer it to that assertion only. Never a model tool and never on a page: no person, administrator included, can call it by name, and it reaches no `capabilities` path. `model: false` and a read are implied.',
 );
+const settingKey = (description: string) =>
+  Type.String({ pattern: '^[a-z][a-z0-9-]*(\\.[a-z][a-zA-Z0-9-]*)*$', maxLength: 60, description });
+/**
+ * A setting the connector leaves for an administrator to fill in on Administration › Anslutna system (D167): where its
+ * source system is, the credential it calls it with. The manifest says which settings exist, never what they are.
+ */
+export const ManifestSettingSchema = object(
+  {
+    key: settingKey(
+      "The name the value is handed over under, the connector's own: `pob.url`, `pob.key`. Unique in the manifest. A change of key is a new setting: the value given for the old one is not carried over.",
+    ),
+    kind: Type.Union(
+      // `SETTING_KINDS`, spelled out so the type is the three literals.
+      [Type.Literal('text'), Type.Literal('url'), Type.Literal('secret')],
+      {
+        description:
+          '`text`: one line of text. `url`: an absolute http or https address, which Clew checks the form of and nothing more. `secret`: a credential; Clew keeps it sealed, never shows it again and never writes it to a log or an audit row.',
+      },
+    ),
+    label: Type.String({ minLength: 1, maxLength: 60, description: 'Swedish. The field\'s label: "POB:s adress".' }),
+    description: Type.Optional(
+      swedish('Swedish. One or two sentences under the field: what to type and where it is found.'),
+    ),
+    required: Type.Optional(
+      Type.Boolean({
+        description:
+          'The connector cannot answer without it. Clew does not hand over a set that lacks a required value, and says on the page that it is missing.',
+      }),
+    ),
+    belongsTo: Type.Optional(
+      settingKey(
+        'On a `secret` only: the key of the `url` setting the credential is for. When that address is changed to another host, Clew forgets the secret and asks for it again, so a credential is never sent to a host it was not given for.',
+      ),
+    ),
+  },
+  'A setting an administrator fills in for the connector in Clew (D167). Only what locates and unlocks the source system: what the connector uses to decide whether to trust Clew or the person (its Clew address, its transport secret, its identity provider) stays in its deployment and is never declared here.',
+);
+export type ManifestSetting = Static<typeof ManifestSettingSchema>;
 export const ConnectorManifestSchema = Type.Object(
   {
     protocol: Type.Literal(PROTOCOL_VERSION, {
@@ -608,6 +664,14 @@ export const ConnectorManifestSchema = Type.Object(
         "The shared header (D88): this connector can give Clew the header it draws above every page, for the people in the connector's audience, as the content system (Sitevision, SharePoint, WordPress) lists its sections for them. Declaring it makes the connector a candidate, not the holder: only the one connector an administrator chose to give the header answers, whatever the order connectors were registered in. Clew keeps no header of its own beyond its default (the site's name and Start).",
       ),
     ),
+    settings: Type.Optional(
+      Type.Array(ManifestSettingSchema, {
+        minItems: 1,
+        maxItems: MAX_SETTINGS,
+        description:
+          "The settings an administrator fills in for this connector on Administration › Anslutna system (D167), at most 20. A connector that declares any serves `POST /clew/settings`, where Clew hands every value over at once, and answers 428 to a call that names a settings revision it does not hold. It keeps the values in memory and decides alone what they mean. Declare only what the connector's own environment does not already give: a deployment that states a value itself leaves the setting out. A manifest without it is untouched.",
+      }),
+    ),
   },
   {
     additionalProperties: false,
@@ -644,6 +708,49 @@ export const InstallationCallRequestSchema = object(
   "The body of a read Clew makes as the installation (D119): the input, validated against the read's declared input. There is no actor; the verified assertion's `caller` claim is `installation` and its subject `clew:installation`.",
 );
 export type InstallationCallRequest = Static<typeof InstallationCallRequestSchema>;
+/**
+ * What Clew posts to `/clew/settings` (D167): every value an administrator has given, at once, under the revision Clew
+ * names on every other call. A setting without a value is left out. No actor: the assertion is the installation's own.
+ */
+export const SettingsRequestSchema = object(
+  {
+    revision: Type.String({
+      minLength: 1,
+      maxLength: 64,
+      pattern: '^[A-Za-z0-9._-]+$',
+      description:
+        'The revision of this set of values, opaque to the connector: it keeps it with the values it applied and compares it with `X-Clew-Settings-Revision` on every other call.',
+    }),
+    values: Type.Record(Type.String({ maxLength: 60 }), Type.String({ maxLength: MAX_SETTING_VALUE }), {
+      maxProperties: MAX_SETTINGS,
+      description:
+        'The value of each declared setting that has one, by its key. A secret is here in the clear: keep it in memory, never in a log, an error message or an answer.',
+    }),
+  },
+  "The body of `POST /clew/settings` (D167): the settings' revision and values. Verified as the installation's own call (`caller: installation`, subject `clew:installation`), bound to the route and this body; a person's assertion is refused here.",
+);
+export type SettingsRequest = Static<typeof SettingsRequestSchema>;
+export const SettingsProblemSchema = object({
+  key: Type.Optional(
+    Type.String({
+      maxLength: 60,
+      description: 'The setting the problem is about; absent when it is about the set as a whole.',
+    }),
+  ),
+  message: swedish('Swedish. Shown to the administrator beside the setting. Never a value, never a part of a secret.'),
+});
+export const SettingsResponseSchema = object(
+  {
+    revision: Type.String({ maxLength: 64, description: 'The revision the answer is about: the one posted.' }),
+    state: Type.Union([Type.Literal('applied'), Type.Literal('refused')], {
+      description:
+        '`applied`: the connector now answers with these values and holds this revision; `problems` may then say what it could not check, such as a source that did not answer, as a warning. `refused`: it keeps what it had, holds no new revision, and says why in `problems`. A source that is down is not a reason to refuse: refuse what is wrong with the values.',
+    }),
+    problems: Type.Array(SettingsProblemSchema, { maxItems: MAX_SETTINGS + 1 }),
+  },
+  'The answer of `POST /clew/settings`, with status 200 whichever the state.',
+);
+export type SettingsResponse = Static<typeof SettingsResponseSchema>;
 export const ProtocolErrorSchema = object({
   code: Type.Union([
     Type.Literal('invalid'),
@@ -827,6 +934,9 @@ export function protocolSchema() {
       CallRequest: CallRequestSchema,
       InstallationCallRequest: InstallationCallRequestSchema,
       ManifestInstallationRead: ManifestInstallationReadSchema,
+      ManifestSetting: ManifestSettingSchema,
+      SettingsRequest: SettingsRequestSchema,
+      SettingsResponse: SettingsResponseSchema,
       CallResponse: CallResponseSchema,
       ProtocolError: ProtocolErrorSchema,
       ExecuteResult: ExecuteResultSchema,
@@ -1305,6 +1415,28 @@ export function openApiDocument(options: OpenApiOptions = {}) {
               'A name the connector does not declare for the installation: `error.code` is `not-found`.',
             ),
             '503': refused['503'],
+          },
+        },
+      },
+      '/clew/settings': {
+        servers: connector,
+        post: {
+          tags: ['Connector'],
+          operationId: 'applySettings',
+          summary: 'The settings an administrator gave for the connector in Clew',
+          description:
+            'Only when the manifest declares `settings` (D167). Clew hands every value over at once: after an administrator saves them, when the connector answers 428 to a call, and on "Testa anslutning". No actor: the assertion is the installation\'s own (`caller: installation`, subject `clew:installation`, no `actor`, no `callback`), bound to this route and the body; a person\'s assertion is refused with 401. Keep the values and the revision in memory only: after a restart the connector holds none, answers 428 to the next call and is handed them again. Decide here what the values mean, check what can be checked, and answer what is wrong per setting. On every other route, check the transport key, then compare `X-Clew-Settings-Revision` with the revision held, and answer 428 when they differ or none is held; the assertion need not be read for that, since Clew signs the call anew when it sends it again.',
+          security: [{ installationAssertion: [], connectorKey: [] }],
+          requestBody: body('SettingsRequest'),
+          responses: {
+            '200': json(
+              'SettingsResponse',
+              '`applied`, with what could not be checked as problems, or `refused` with the problems in Swedish. A refusal keeps what the connector held.',
+            ),
+            '401': {
+              description:
+                "The transport key or the assertion was rejected, and a person's assertion on this route. Required: the conformance check probes both.",
+            },
           },
         },
       },

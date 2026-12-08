@@ -429,7 +429,7 @@
       "number": 23,
       "path": "docs/decisions/D23-connectors-are-managed-in-the-database.md",
       "title": "D23 · Connectors are registered and governed in the database by an administrator, not by environment variables",
-      "status": "accepted, admin API and screens not built yet; a manifest change amended by [D144](D144-a-connectors-manifest-goes-live-only-when-an-administrator-approves-it.md) (2026-11-23: it goes live only when an administrator approves it)",
+      "status": "accepted, admin API and screens not built yet; a manifest change amended by [D144](D144-a-connectors-manifest-goes-live-only-when-an-administrator-approves-it.md) (2026-11-23: it goes live only when an administrator approves it); the row also holds the settings a connector declares, amended by [D167](D167-a-connector-declares-the-settings-an-administrator-fills-in-and-clew-hands-them-over.md) (2026-12-08)",
       "date": "2026-11-04",
       "area": "integrations"
     },
@@ -1761,7 +1761,7 @@
       "number": 151,
       "path": "docs/decisions/D151-the-it-service-desk-is-one-connector-and-pob-is-its-first-adapter.md",
       "title": "D151 · The IT service desk is one connector and POB is its first adapter; the connector checks the person itself when its source takes one account",
-      "status": "provisional (Oliver Borgström, 2026-11-25; the reads are built, 2026-11-30: a person's services, a manager's people and the cost centres of the units they manage, with tests against a made-up POB and tried by hand against a test environment; ending and moving a service are built as orders to the desk and tried against a made-up POB only, never sent to a real one; the fold of `connectors/pob` is built, 2026-12-03: its rule, identity check, access log and configuration are in `servicedesk`, requests and errands are read from POB's cases when the installation names the case types: what a person reported was read from POB's test environment as a signed-in person on 2026-12-03, with a case of someone else's refused, and what a handler has is tried against a made-up POB only and does not yet fit how POB lists a handler's groups; the fault report is written to POB as a case when the installation says what a reported fault becomes, built 2026-12-03 against a made-up POB and sent to no real one, and the former connector's cost read about a unit (`pob.unitCosts`, D148) went with it; item 6 rests on what POB is said to do and is tried first; accepted when the POB adapter has read, ended and moved a service in POB's test environment as a signed-in test manager)",
+      "status": "provisional (Oliver Borgström, 2026-11-25; the reads are built, 2026-11-30: a person's services, a manager's people and the cost centres of the units they manage, with tests against a made-up POB and tried by hand against a test environment; ending and moving a service are built as orders to the desk and tried against a made-up POB only, never sent to a real one; the fold of `connectors/pob` is built, 2026-12-03: its rule, identity check, access log and configuration are in `servicedesk`, requests and errands are read from POB's cases when the installation names the case types: what a person reported was read from POB's test environment as a signed-in person on 2026-12-03, with a case of someone else's refused, and what a handler has is tried against a made-up POB only and does not yet fit how POB lists a handler's groups; the fault report is written to POB as a case when the installation says what a reported fault becomes, built 2026-12-03 against a made-up POB and sent to no real one, and the former connector's cost read about a unit (`pob.unitCosts`, D148) went with it; item 6 rests on what POB is said to do and is tried first; accepted when the POB adapter has read, ended and moved a service in POB's test environment as a signed-in test manager; item 3 amended by [D167](D167-a-connector-declares-the-settings-an-administrator-fills-in-and-clew-hands-them-over.md) on 2026-12-08: POB's address and key may be given on Clew's page and handed to the connector)",
       "date": "2026-11-25",
       "area": "integrations, identity"
     },
@@ -1899,6 +1899,15 @@
       "status": "provisional (Oliver Borgström, 2026-12-04; built with unit tests and one source, the service desk's page of IT costs and the page of one service on it; accepted when a second source uses either, or a manager has used them on a real installation)",
       "date": "2026-12-04",
       "area": "ui, integrations"
+    },
+    {
+      "key": "D167-a-connector-declares-the-settings-an-administrator-fills-in-and-clew-hands-them-over",
+      "number": 167,
+      "path": "docs/decisions/D167-a-connector-declares-the-settings-an-administrator-fills-in-and-clew-hands-them-over.md",
+      "title": "D167 · A connector declares the settings an administrator fills in, and Clew hands them over",
+      "status": "provisional (Oliver Borgström, 2026-12-08; built with unit tests on both store adapters and tried by hand in the development stack with the service desk connector waiting for POB's address and key; accepted when a real source has been reached with settings given on the page in an installation outside a developer's machine, and a second connector declares settings)",
+      "date": "2026-12-08",
+      "area": "integrations, platform"
     }
   ],
   "documents": [
@@ -2968,6 +2977,12 @@
       "headings": []
     },
     {
+      "path": "docs/decisions/D167-a-connector-declares-the-settings-an-administrator-fills-in-and-clew-hands-them-over.md",
+      "title": "D167 · A connector declares the settings an administrator fills in, and Clew hands them over",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
       "path": "docs/decisions/D17-temporal-runs-the-durable-timers.md",
       "title": "D17 · Temporal runs the durable timers, starting with a person's own reminders",
       "category": "decision-history",
@@ -3933,6 +3948,7 @@
         "HTTP routes",
         "Manifest semantics",
         "Reads the installation makes",
+        "Settings an administrator fills in",
         "Reads and actions about an entity",
         "Actions about a record",
         "What a write asks, and what it says it will do",
@@ -4113,6 +4129,7 @@
         "Manifest preview",
         "What a write asks and what it says it will do",
         "Remote connectors",
+        "Settings an administrator fills in",
         "Served protocol",
         "Cross-connector dependencies",
         "Change notifications",
@@ -5289,6 +5306,19 @@
       "title": "Review of directory-published employee portraits",
       "category": "review-history",
       "headings": []
+    },
+    {
+      "path": "docs/reviews/2026-12-08-settings-a-connector-declares-and-an-administrator-fills-in.md",
+      "title": "Settings a connector declares and an administrator fills in",
+      "category": "review-history",
+      "headings": [
+        "How it is today",
+        "What is proposed",
+        "What it costs and what it changes",
+        "Order of work",
+        "Settled before step 1",
+        "As built"
+      ]
     },
     {
       "path": "docs/reviews/README.md",

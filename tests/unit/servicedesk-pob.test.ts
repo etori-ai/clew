@@ -4,7 +4,7 @@ import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import { openRef, type Relation, type View } from '../../packages/contracts/src/index';
 import { UNKNOWN, type Actor, type RelationResolver } from '../../packages/connectors/src/index';
 import { parseManifest, remoteConnector, type FetchLike } from '../../packages/connectors/src/remote';
-import { readConfig } from '../../connectors/servicedesk/config.mjs';
+import { pobAddress, readConfig } from '../../connectors/servicedesk/config.mjs';
 import { createConnector } from '../../connectors/servicedesk/connector.mjs';
 import { pobDesk } from '../../connectors/servicedesk/desk.mjs';
 import { amount, createPobServices } from '../../connectors/servicedesk/pob.mjs';
@@ -1732,7 +1732,26 @@ describe('the service desk’s configuration', () => {
   test('POB needs an address, a credential and the identity provider', () => {
     const pob = { SERVICEDESK_SOURCE: 'pob', POB_URL: 'https://pob.test/api/v23', POB_API_KEY: 'made-up-key' };
     expect(() => readConfig(pob)).toThrow('SERVICEDESK_IDP_ISSUER is required with the pob source.');
-    expect(() => readConfig({ ...pob, ...idpSettings, POB_API_KEY: '' })).toThrow('A credential for POB is required');
+    // Without the address or the credential the connector declares them as settings for Clew's page (D167), each only
+    // when the environment does not give it, and a key given without its address belongs to no setting.
+    expect(readConfig({ ...pob, ...idpSettings }).pob!.settings).toEqual([]);
+    expect(readConfig({ ...pob, ...idpSettings, POB_API_KEY: '' }).pob).toMatchObject({
+      url: 'https://pob.test/api/v23',
+      settings: [{ key: 'pob.key', kind: 'secret', label: 'POB:s API-nyckel', required: true }],
+    });
+    const neither = readConfig({ SERVICEDESK_SOURCE: 'pob', ...idpSettings }).pob!;
+    expect(neither.url).toBeUndefined();
+    expect(neither.authorization).toBeUndefined();
+    expect(neither.settings.map(s => [s.key, s.kind, s.required, s.belongsTo])).toEqual([
+      ['pob.url', 'url', true, undefined],
+      ['pob.key', 'secret', true, 'pob.url'],
+    ]);
+    // An address an administrator gives is held to what `POB_URL` is: https, or a host the deployment allows.
+    expect(pobAddress('https://pob.test/api/v23/', [])).toBe('https://pob.test/api/v23');
+    expect(pobAddress('http://pob.test/api', [])).toBeUndefined();
+    expect(pobAddress('http://pob.test/api', ['pob.test'])).toBe('http://pob.test/api');
+    expect(pobAddress('https://user:pw@pob.test/api', [])).toBeUndefined();
+    expect(pobAddress('pob.test/api', [])).toBeUndefined();
     expect(() => readConfig({ ...pob, ...idpSettings, POB_URL: 'http://pob.test/api' })).toThrow(
       'POB_URL must be https',
     );

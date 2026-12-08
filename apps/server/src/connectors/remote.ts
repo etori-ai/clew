@@ -8,6 +8,7 @@ import {
   type AssertionBinding,
   type FetchLike,
   type RemoteTransport,
+  type TransportSettings,
 } from '@clew/connectors/remote';
 import { enabledConnectors, recordCheck, type ConnectorHealth, type ConnectorRow } from '@clew/db/connectors';
 import { openSecret } from '../auth-crypto';
@@ -15,6 +16,7 @@ import { signingAuthority } from './signing';
 import type { ConnectorAuthority } from './authority';
 import { logPort } from '../logging';
 import { sameManifest } from './manifests';
+import { liveSettings } from './settings';
 export { AssertionError } from './authority';
 
 /**
@@ -24,6 +26,8 @@ export { AssertionError } from './authority';
  * call with its installation RSA key; the connector verifies public keys and uses a separate callback grant.
  */
 export const secretPurpose = (connectorId: string) => 'connector:secret:' + connectorId;
+/** A secret setting is sealed for one connector and one key (D167): an envelope moved to another opens nowhere. */
+export const settingPurpose = (connectorId: string, key: string) => `connector:setting:${connectorId}:${key}`;
 /**
  * The bearer token Clew sends to one connector for one call: who is acting, for that connector only, for two minutes,
  * bound to the request it is sent with (D117).
@@ -32,7 +36,7 @@ export const assertionFor =
   (connectorId: string, uses: string[] = []) =>
   async (actor: Actor, chain: string[] = [], binding?: AssertionBinding) =>
     (await signingAuthority()).assert(connectorId, actor, uses, chain, binding);
-/** The installation's own assertion for one connector's read it makes itself (D119), bound to the request. */
+/** The installation's own assertion for one connector's read it makes itself (D119) or its settings (D167), bound to the request. */
 export const installationAssertionFor = (connectorId: string) => async (binding: AssertionBinding) =>
   (await signingAuthority()).installation(connectorId, binding);
 export const verifyAssertion = async (token: string) => (await signingAuthority()).verify(token);
@@ -43,13 +47,21 @@ export interface ConnectorSource {
   url: string;
   secret: string;
   manifest: unknown;
+  /** What the connector is handed for the settings its manifest declares (D167); absent when it declares none. */
+  settings?: TransportSettings;
 }
-export const sourceOf = (row: ConnectorRow): ConnectorSource => ({
-  id: row.id,
-  url: row.url ?? '',
-  secret: row.secret ? openSecret(row.secret, secretPurpose(row.id)) : '',
-  manifest: row.manifest,
-});
+export const sourceOf = (row: ConnectorRow): ConnectorSource => {
+  const settings = liveSettings(row, {
+    openSetting: (sealed, id, key) => openSecret(sealed, settingPurpose(id, key)),
+  });
+  return {
+    id: row.id,
+    url: row.url ?? '',
+    secret: row.secret ? openSecret(row.secret, secretPurpose(row.id)) : '',
+    manifest: row.manifest,
+    ...(settings ? { settings } : {}),
+  };
+};
 export interface LoadOptions {
   rows?: () => Promise<ConnectorSource[]>;
   /**
@@ -94,8 +106,9 @@ export function registerConnector(
       assert: authority
         ? (actor, chain, binding) => authority.assert(source.id, actor, manifest.uses, chain, binding)
         : assertionFor(source.id, manifest.uses),
-      // Signed only for the reads the manifest declares under `installation` (D119); the registry calls nothing else so.
-      ...(manifest.installation?.length
+      // Signed only for the reads the manifest declares under `installation` (D119) and for handing over the settings
+      // it declares (D167); the registry calls nothing else so.
+      ...(manifest.installation?.length || manifest.settings?.length
         ? {
             installation: authority
               ? binding => authority.installation(source.id, binding)
@@ -114,6 +127,7 @@ export function registerConnector(
             },
           }
         : {}),
+      ...(manifest.settings?.length && source.settings ? { settings: source.settings } : {}),
       ...(fetchImpl ? { fetch: fetchImpl } : {}),
       ...(Object.hasOwn(callTimeouts, source.id) ? { timeoutMs: callTimeouts[source.id] } : {}),
     }),

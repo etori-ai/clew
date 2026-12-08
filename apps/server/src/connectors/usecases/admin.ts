@@ -13,6 +13,8 @@ import type {
   RefreshManifestInput,
   Role,
   RotateSecretInput,
+  SaveConnectorSettingsInput,
+  ConnectorSettingsOutcome,
   View,
 } from '@clew/contracts';
 import { ENTITY_COLUMNS_MAX, ROW_TOOLS_MAX, aboutEntity, type EntityAbout, type RecordAbout } from '@clew/contracts';
@@ -29,6 +31,16 @@ import { parseManifest } from '@clew/connectors/remote';
 import { ForbiddenError, InputError } from '../../context';
 import { diffDetails, isManifest, manifestDiff, pendingOffer, sameManifest } from '../manifests';
 import { describeBundled } from '../describe';
+import {
+  declaredSettings,
+  healthOfAnswer,
+  hostOf,
+  liveSettings,
+  outcomeOf,
+  recordAnswers,
+  revisionAt,
+  settingViews,
+} from '../settings';
 import type {
   ConnectorPatch,
   ConnectorRecord,
@@ -135,6 +147,8 @@ export function connectorUsecases(deps: AdminDeps) {
     // No manifest to check: the transport says whether the service did not answer or served one Clew does not load.
     if (!report.manifest)
       return { status: report.failure ?? 'unreachable', at, detail: report.findings[0]?.text ?? '' };
+    // A connector that waits for its settings, or refused them, was checked no further (D167).
+    if (report.settings) return { status: report.settings === 'missing' ? 'settings-missing' : 'settings-refused', at };
     const failed = report.findings.filter(f => f.level === 'fail');
     if (!failed.length) return { status: 'ok', at };
     // A service that refuses our assertion says so in the protocol's words ('Ogiltigt behörighetsbevis.'), or by not refusing a foreign one.
@@ -162,7 +176,19 @@ export function connectorUsecases(deps: AdminDeps) {
           return;
         }
       }
-      if (m) live.register({ id: row.id, url: row.url!, secret: secrets.open(row.secret!, row.id), manifest: m }, m);
+      if (m) {
+        const settings = liveSettings(row, secrets, recordAnswers(store, row, clock));
+        live.register(
+          {
+            id: row.id,
+            url: row.url!,
+            secret: secrets.open(row.secret!, row.id),
+            manifest: m,
+            ...(settings ? { settings } : {}),
+          },
+          m,
+        );
+      }
     }
     if (registry.connector(row.id)) registry.govern(row.id, governanceOf(row));
   };
@@ -313,6 +339,7 @@ export function connectorUsecases(deps: AdminDeps) {
         figureShown: !!a.figure && row.areas[a.id]?.figure !== false,
         ...(a.icon ? { icon: a.icon } : {}),
       })),
+      settings: row.bundled ? [] : settingViews(row),
       history: await store.history(row.id),
     };
   }
@@ -591,6 +618,15 @@ export function connectorUsecases(deps: AdminDeps) {
         next.offered = null;
         next.offeredAt = null;
         changes.push({ action: 'connector.url', details: { from: row.url, to: url } });
+        // The secrets an administrator gave for the connector's settings were given for the service at the old address
+        // (D167): at another host they are forgotten and asked for again, so a credential of the source system is never
+        // handed to a host it was not given for. The same rule a model provider's key follows (D24).
+        const sealed = Object.keys(row.settings).filter(key => row.settings[key]!.sealed);
+        if (sealed.length && hostOf(url) !== hostOf(row.url ?? undefined)) {
+          next.settings = Object.fromEntries(Object.entries(row.settings).filter(([, stored]) => !stored.sealed));
+          next.settingsRevision = revisionAt(row.registrationId, row.version + 1);
+          changes.push({ action: 'connector.settings', details: { forgotten: sealed, because: 'address' } });
+        }
       }
     }
     if (!changes.length) return detail(row);
@@ -677,7 +713,8 @@ export function connectorUsecases(deps: AdminDeps) {
         health: { status: 'ok', at },
         offered: false,
       };
-    const report = await transport.check({ ...remote(row), id });
+    const settings = liveSettings(row, secrets);
+    const report = await transport.check({ ...remote(row), id, ...(settings ? { settings } : {}) });
     const health = healthFrom(report, at);
     const recorded = await store.recordCheck(id, {
       url: row.url!,
@@ -806,6 +843,103 @@ export function connectorUsecases(deps: AdminDeps) {
     live.unregister(id);
     return { closedCards };
   }
+  /**
+   * The values an administrator gives for the settings the approved manifest declares (D167). A key left out is
+   * unchanged, an empty one is taken away, and a secret is sealed for this connector and this key. A secret that
+   * belongs to an address is forgotten when that address moves to another host, unless it is given anew in the same
+   * save. One audit row names the keys that changed and never a value. The set gets a new revision, the live registry
+   * takes it, and the connector is handed it at once: what it answers is returned and recorded as its health, and a
+   * save that changes nothing hands the values over again. Written only on the version the page showed.
+   */
+  async function saveSettings(
+    persona: AuthenticatedContext,
+    id: string,
+    input: SaveConnectorSettingsInput,
+  ): Promise<{ connector: ConnectorDetail; outcome: ConnectorSettingsOutcome }> {
+    const { by, at } = await mutating(persona);
+    const row = await must(id);
+    if (input.version !== row.version) throw new InputError(CHANGED_SINCE);
+    remote(row);
+    const declared = declaredSettings(row.manifest);
+    if (!declared.length) throw new InputError('Anslutningen har inga inställningar att fylla i.');
+    // What is kept is what the manifest still declares: a value for a setting it dropped goes with this save.
+    const next = Object.fromEntries(Object.entries(row.settings).filter(([key]) => declared.some(s => s.key === key)));
+    const changed = new Set<string>(Object.keys(row.settings).filter(key => !(key in next)));
+    const given = new Set<string>();
+    for (const [key, raw] of Object.entries(input.values)) {
+      const setting = declared.find(s => s.key === key);
+      if (!setting) throw new InputError('Okänd inställning: ' + key);
+      const value = (raw ?? '').trim();
+      if (!value) {
+        if (next[key]) {
+          delete next[key];
+          changed.add(key);
+        }
+        continue;
+      }
+      if (/[\r\n]/.test(value)) throw new InputError(`${setting.label}: värdet ska stå på en rad.`);
+      if (setting.kind === 'url') {
+        let protocol: string | undefined;
+        try {
+          protocol = new URL(value).protocol;
+        } catch {
+          protocol = undefined;
+        }
+        if (protocol !== 'https:' && protocol !== 'http:')
+          throw new InputError(`${setting.label}: ange en adress som börjar med https:// eller http://.`);
+      }
+      given.add(key);
+      if (setting.kind === 'secret') {
+        next[key] = { value: secrets.sealSetting(value, id, key), sealed: true, at };
+        changed.add(key);
+      } else if (next[key]?.value !== value || next[key]?.sealed) {
+        next[key] = { value, at };
+        changed.add(key);
+      }
+    }
+    const forgotten: string[] = [];
+    for (const setting of declared) {
+      if (setting.kind !== 'secret' || !setting.belongsTo || !next[setting.key] || given.has(setting.key)) continue;
+      const stored = (settings: ConnectorRecord['settings']) => {
+        const address = settings[setting.belongsTo!];
+        return hostOf(address && !address.sealed ? address.value : undefined);
+      };
+      if (stored(row.settings) !== stored(next)) {
+        delete next[setting.key];
+        forgotten.push(setting.key);
+        changed.add(setting.key);
+      }
+    }
+    if (changed.size)
+      await store.transaction(async tx => {
+        const revision = revisionAt(row.registrationId, row.version + 1);
+        if (
+          !(await tx.update(
+            id,
+            { settings: next, settingsRevision: revision },
+            by,
+            at,
+            row.version,
+            row.registrationId,
+          ))
+        )
+          throw new InputError(CHANGED_SINCE);
+        await tx.writeAudit({
+          actor: by,
+          action: 'connector.settings',
+          subject: 'connector:' + id,
+          at,
+          details: { changed: [...changed].sort(), ...(forgotten.length ? { forgotten, because: 'address' } : {}) },
+        });
+      });
+    const updated = (await store.read(id))!;
+    if (changed.size) applyLive(updated);
+    const answer = await transport.handOver({ ...remote(updated), id, settings: liveSettings(updated, secrets)! });
+    const health = healthOfAnswer(answer, at, updated.health.status);
+    // Only on the connector as it was handed them: one moved or rekeyed meanwhile keeps nothing of the answer.
+    if (health) await store.recordCheck(id, { url: updated.url!, secret: updated.secret!, health, at });
+    return { connector: await detail((await store.read(id))!), outcome: outcomeOf(answer) };
+  }
   /** What a person with this role and unit would get from the connector: structure only, no data, no call to the service. */
   async function preview(persona: AuthenticatedContext, id: string, query: PreviewQuery): Promise<ConnectorPreview> {
     requireAdmin(persona);
@@ -840,6 +974,19 @@ export function connectorUsecases(deps: AdminDeps) {
     requireAdmin(persona);
     return groups.list();
   }
-  return { list, read, add, update, rotateSecret, test, refreshManifest, remove, preview, listUnits, listGroups };
+  return {
+    list,
+    read,
+    add,
+    update,
+    rotateSecret,
+    saveSettings,
+    test,
+    refreshManifest,
+    remove,
+    preview,
+    listUnits,
+    listGroups,
+  };
 }
 export type ConnectorUsecases = ReturnType<typeof connectorUsecases>;

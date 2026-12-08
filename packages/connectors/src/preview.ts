@@ -343,6 +343,7 @@ type Manifestish = {
     asks?: Array<{ property?: string }>;
   }>;
   installation?: Array<{ name?: string }>;
+  settings?: Array<{ key?: string }>;
   facts?: Array<{ kind?: string }>;
   areas?: Array<{ id?: string; standing?: string[] }>;
 };
@@ -488,6 +489,13 @@ function locate(problem: string, document: Manifestish): Located {
     if (/^the holdings profile takes/.test(rest!))
       return { rule: 'installation-holdings-input', path: `${base}.input` };
     return { rule: 'installation-holdings-output', path: `${base}.output` };
+  }
+  // The settings an administrator fills in (D167): a key declared twice, at the later one; a `belongsTo` at itself.
+  const setting = /^Setting (\S+?):? (is declared twice|only a secret belongs|belongsTo names)/.exec(problem);
+  if (setting) {
+    const twice = setting[2] === 'is declared twice';
+    const i = indexOf(document.settings, x => x.key === setting[1], twice);
+    return { rule: 'settings-keys', path: `${at('settings', i)}.${twice ? 'key' : 'belongsTo'}` };
   }
   const fact = /^Fact (\S+) (must be prefixed|is declared twice|attributes:)/.exec(problem);
   if (fact) {

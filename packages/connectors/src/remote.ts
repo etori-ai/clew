@@ -28,9 +28,14 @@ import {
   MAX_ANSWER_BYTES,
   MAX_MANIFEST_BYTES,
   PROTOCOL_ACCEPTED,
+  SETTINGS_REQUIRED_STATUS,
+  SETTINGS_REVISION_HEADER,
+  SETTINGS_ROUTE,
   ScanResponseSchema,
+  SettingsResponseSchema,
   type ConnectorManifest,
   type ProtocolErrorCode,
+  type SettingsRequest,
 } from './protocol';
 
 /**
@@ -66,6 +71,11 @@ export interface RemoteTransport {
    * connector is called with no token and refuses the person.
    */
   linked?: { token(actor: Actor): Promise<string>; refused(actor: Actor, token: string): Promise<void> };
+  /**
+   * The settings an administrator gave for a connector whose manifest declares any (D167). Present, every call carries
+   * their revision, and a connector that answers 428 is handed them and called again, once.
+   */
+  settings?: TransportSettings;
   fetch?: FetchLike;
   /** Milliseconds before a call counts as unavailable. */
   timeoutMs?: number;
@@ -94,6 +104,25 @@ export interface AssertionBinding {
    */
   callback?: false;
 }
+/** The settings Clew holds for one connector (D167), as the transport hands them over. */
+export interface TransportSettings {
+  /** The revision every call names in `X-Clew-Settings-Revision`, and the one the values are handed over under. */
+  revision: string;
+  /** The value of each declared setting that has one, secrets opened: read when handed over, never kept by the transport. */
+  values: () => Record<string, string>;
+  /** False while a required setting has no value: nothing is handed over then, and the connector is not answering. */
+  complete: boolean;
+  /** Told what came of a hand-over the connector asked for with a 428, so the installation can record it. */
+  answered?: (answer: SettingsAnswer) => void;
+}
+/**
+ * What came of handing a connector its settings (D167): it `applied` them, with what it could not check as problems; it
+ * `refused` them, with why per setting, in the connector's Swedish; a required one is `missing`, so nothing was sent; it `rejected` Clew's key or assertion
+ * (401); or it did not answer in the protocol's shape (`unreachable`).
+ */
+export type SettingsAnswer =
+  | { state: 'missing' | 'rejected' | 'unreachable' }
+  | { state: 'applied' | 'refused'; problems: Array<{ key?: string; message: string }> };
 export class ManifestError extends Error {
   constructor(message: string) {
     super(message);
@@ -329,6 +358,91 @@ async function* askEvents(body: ReadableStream<Uint8Array>, source: string, idle
     await reader.cancel().catch(() => undefined);
   }
 }
+/**
+ * Hand a connector the settings Clew holds for it (D167): one `POST /clew/settings` with every value, signed as the
+ * installation and bound to the route and the body. Never throws: the answer says what came of it. Nothing is sent
+ * while a required setting has no value, or without the installation's signer.
+ */
+export async function handOverSettings(transport: RemoteTransport, signal?: AbortSignal): Promise<SettingsAnswer> {
+  const settings = transport.settings;
+  if (!settings || !transport.installation) return { state: 'unreachable' };
+  if (!settings.complete) return { state: 'missing' };
+  const request: SettingsRequest = { revision: settings.revision, values: settings.values() };
+  // The body is serialised once: the assertion is bound to exactly these bytes on this route (D117).
+  const text = JSON.stringify(request);
+  try {
+    const response = await (transport.fetch ?? fetch)(transport.url + SETTINGS_ROUTE, {
+      method: 'POST',
+      // The registered address only (CB-4): a redirect would carry the source's credential to a host nobody registered.
+      redirect: 'error',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json',
+        authorization: 'Bearer ' + (await transport.installation({ path: SETTINGS_ROUTE, body: text })),
+        ...(transport.key ? { 'x-clew-connector-key': transport.key } : {}),
+      },
+      body: text,
+      signal: AbortSignal.any([AbortSignal.timeout(transport.timeoutMs ?? 10_000), ...(signal ? [signal] : [])]),
+    });
+    if (response.status === 401) {
+      await response.body?.cancel().catch(() => undefined);
+      return { state: 'rejected' };
+    }
+    const json = await boundedJson(response, MAX_ANSWER_BYTES);
+    if (!response.ok || !Value.Check(SettingsResponseSchema, json) || json.revision !== settings.revision)
+      return { state: 'unreachable' };
+    return { state: json.state, problems: json.problems };
+  } catch {
+    return { state: 'unreachable' };
+  }
+}
+/** A call that could not be sent because the connector asked for its settings and did not apply them (D167). */
+class SettingsNotApplied extends Error {}
+/**
+ * How long a connector that refused its settings is not handed the same ones again because it asked (428). A refusal is
+ * the connector's word about the values, and often its source's about a key: every call to the connector would
+ * otherwise send the refused key to the source once more. An administrator's save or check hands over at once.
+ */
+export const REFUSAL_WAIT_MS = 60_000;
+/** The hand-overs connectors asked for, by the settings handed over: one at a time, and when one was last refused. */
+const asked = new WeakMap<TransportSettings, { running?: Promise<SettingsAnswer>; refusedAt?: number }>();
+/**
+ * One request to the connector at `path`. To a connector that declares settings (D167) it carries the revision Clew
+ * holds; when the connector answers 428, because it has just started or holds an earlier revision, the settings are
+ * handed over and the request is built and sent again, once: `init` is called anew, so the second request carries an
+ * assertion of its own. A connector that does not apply them is not answering: the call fails as a call that could not
+ * be sent does.
+ */
+async function send(transport: RemoteTransport, path: string, init: () => Promise<RequestInit>): Promise<Response> {
+  const fetchImpl = transport.fetch ?? fetch;
+  const settings = transport.settings;
+  const once = async () => {
+    const built = await init();
+    return fetchImpl(
+      transport.url + path,
+      settings
+        ? {
+            ...built,
+            headers: { ...(built.headers as Record<string, string>), [SETTINGS_REVISION_HEADER]: settings.revision },
+          }
+        : built,
+    );
+  };
+  const response = await once();
+  if (!settings || response.status !== SETTINGS_REQUIRED_STATUS) return response;
+  await response.body?.cancel().catch(() => undefined);
+  const state = asked.get(settings) ?? {};
+  asked.set(settings, state);
+  if (state.refusedAt !== undefined && Date.now() - state.refusedAt < REFUSAL_WAIT_MS) throw new SettingsNotApplied();
+  state.running ??= handOverSettings(transport).finally(() => {
+    state.running = undefined;
+  });
+  const answer = await state.running;
+  state.refusedAt = answer.state === 'refused' ? Date.now() : undefined;
+  settings.answered?.(answer);
+  if (answer.state !== 'applied') throw new SettingsNotApplied();
+  return once();
+}
 async function post(
   transport: RemoteTransport,
   source: string,
@@ -341,7 +455,6 @@ async function post(
   signal?: AbortSignal,
   callback?: false,
 ) {
-  const fetchImpl = transport.fetch ?? fetch;
   // The body is serialised once: the assertion is bound to exactly these bytes, on this route (D117).
   const text = JSON.stringify(body);
   const binding: AssertionBinding = {
@@ -352,7 +465,7 @@ async function post(
   };
   let response: Response;
   try {
-    response = await fetchImpl(transport.url + path, {
+    response = await send(transport, path, async () => ({
       method: 'POST',
       // The registered address only (CB-4): a redirect would carry the key, the person's token and the body to a host
       // nobody registered, and put that host's words in front of the person. It is the connector failing.
@@ -367,7 +480,7 @@ async function post(
       },
       body: text,
       signal: AbortSignal.any([AbortSignal.timeout(transport.timeoutMs ?? 10_000), ...(signal ? [signal] : [])]),
-    });
+    }));
   } catch {
     throw unavailable(source);
   }
@@ -422,18 +535,19 @@ function installationRead(
       const path = INSTALLATION_ROUTE + encodeURIComponent(declared.name);
       let response: Response;
       try {
-        response = await (transport.fetch ?? fetch)(transport.url + path, {
+        const sign = transport.installation;
+        response = await send(transport, path, async () => ({
           method: 'POST',
           redirect: 'error',
           headers: {
             'content-type': 'application/json',
             accept: 'application/json',
-            authorization: 'Bearer ' + (await transport.installation({ path, body: text })),
+            authorization: 'Bearer ' + (await sign({ path, body: text })),
             ...(transport.key ? { 'x-clew-connector-key': transport.key } : {}),
           },
           body: text,
           signal: AbortSignal.any([AbortSignal.timeout(transport.timeoutMs ?? 10_000), ...(signal ? [signal] : [])]),
-        });
+        }));
       } catch {
         throw down();
       }
@@ -540,7 +654,7 @@ export function remoteConnector(manifest: ConnectorManifest, given: RemoteTransp
             clew: Clew,
           ): Promise<DocumentContent> => {
             const text = JSON.stringify({ actor: published(actor), request, ...told(clew) });
-            const response = await (transport.fetch ?? fetch)(transport.url + DOCUMENTS_ROUTE, {
+            const response = await send(transport, DOCUMENTS_ROUTE, async () => ({
               redirect: 'error',
               method: 'POST',
               headers: {
@@ -558,6 +672,10 @@ export function remoteConnector(manifest: ConnectorManifest, given: RemoteTransp
                 AbortSignal.timeout(transport.timeoutMs ?? 10_000),
                 ...(clew.signal ? [clew.signal] : []),
               ]),
+            })).catch((error: unknown) => {
+              // Asked for its settings and did not apply them (D167): the source is not answering.
+              if (error instanceof SettingsNotApplied) throw unavailable(source);
+              throw error;
             });
             if (!response.ok || !response.body) {
               await response.body?.cancel();
@@ -616,7 +734,7 @@ export function remoteConnector(manifest: ConnectorManifest, given: RemoteTransp
               ]);
               let response: Response;
               try {
-                response = await (transport.fetch ?? fetch)(transport.url + ASK_ROUTE, {
+                response = await send(transport, ASK_ROUTE, async () => ({
                   redirect: 'error',
                   method: 'POST',
                   headers: {
@@ -632,7 +750,7 @@ export function remoteConnector(manifest: ConnectorManifest, given: RemoteTransp
                   },
                   body: text,
                   signal,
-                });
+                }));
               } catch (error) {
                 if (error instanceof CapabilityError) throw error;
                 throw unavailable(source);

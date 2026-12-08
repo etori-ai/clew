@@ -15,6 +15,67 @@ import {
 import { checkReport, connectorDetail } from './data';
 
 /**
+ * A connector that declares the settings an administrator fills in (D167): an address and a key that belongs to it. The
+ * mock keeps what was saved and answers a save as the connector would: the key `fel` is refused at its field, any other
+ * is applied; without a key nothing is handed over.
+ */
+async function withSettings(page: import('@playwright/test').Page, base: import('@clew/contracts').ConnectorSummary) {
+  const state = { version: base.version, url: null as string | null, key: false, at: '2026-11-04T07:00:00.000Z' };
+  const sent: unknown[] = [];
+  let health: import('@clew/contracts').ConnectorHealth = { status: 'settings-missing', at: state.at };
+  const detail = (): import('@clew/contracts').ConnectorDetail => ({
+    ...connectorDetail({ ...base, version: state.version, health }),
+    settings: [
+      {
+        key: 'source.url',
+        kind: 'url',
+        label: 'Källans adress',
+        description: 'Adressen till källans API.',
+        required: true,
+        value: state.url,
+        set: !!state.url,
+        changedAt: state.url ? state.at : null,
+      },
+      {
+        key: 'source.key',
+        kind: 'secret',
+        label: 'Källans nyckel',
+        required: true,
+        value: null,
+        set: state.key,
+        changedAt: state.key ? state.at : null,
+      },
+    ],
+  });
+  await page.route(`**/api/admin/connectors/${base.id}`, route =>
+    route.request().method() === 'GET' ? route.fulfill({ json: detail() }) : route.fallback(),
+  );
+  await page.route(`**/api/admin/connectors/${base.id}/settings`, route => {
+    const body = route.request().postDataJSON() as { version: number; values: Record<string, string | null> };
+    sent.push(body);
+    if ('source.url' in body.values) state.url = body.values['source.url'] ?? null;
+    const key = body.values['source.key'];
+    if (key) state.key = true;
+    if (Object.keys(body.values).length) state.version += 1;
+    const refused = key === 'fel';
+    const outcome =
+      !state.url || !state.key
+        ? { state: 'missing', problems: [] }
+        : refused
+          ? { state: 'refused', problems: [{ key: 'source.key', message: 'Källan godtar inte nyckeln.' }] }
+          : { state: 'applied', problems: [] };
+    health =
+      outcome.state === 'applied'
+        ? { status: 'ok', at: state.at }
+        : outcome.state === 'refused'
+          ? { status: 'settings-refused', at: state.at, detail: 'source.key' }
+          : { status: 'settings-missing', at: state.at };
+    return route.fulfill({ json: { connector: detail(), outcome } });
+  });
+  return { sent, detail };
+}
+
+/**
  * Administration (D23): the connectors list, the add dialog, one connector's tabs and the remove confirmation, as an
  * administrator sees them. Keyboard, structure, announcements, axe and reflow, at desktop, phone and 320 px.
  */
@@ -296,6 +357,143 @@ test.describe('administration', () => {
       await expect(toggle).toBeFocused();
       await toggle.click();
       await expect.poll(() => api.figuresOff).toEqual([]);
+    });
+    test('a connector that declares settings is filled in under Inställningar: a key never comes back, and the system’s answer stands at its field and is spoken (D167)', async ({
+      page,
+      api,
+    }) => {
+      api.admin = true;
+      const { sent } = await withSettings(
+        page,
+        api.connectors.find(c => c.id === 'hr')!,
+      );
+      await open(page, '/admin/connectors/hr');
+      // The page says what is missing, by the settings' own labels, and where to fill it in.
+      await expect(page.getByText('Fyll i Källans adress, Källans nyckel under Inställningar.')).toBeVisible();
+      const panel = await pickSection(page, 'Inställningar');
+      const address = panel.getByRole('textbox', { name: /^Källans adress/ });
+      const key = panel.getByLabel(/^Källans nyckel/);
+      await expect(address).toHaveAttribute('aria-required', 'true');
+      await expect(key).toHaveAttribute('type', 'password');
+      await expectNoAxeViolations(page);
+      // Keyboard alone: the address, the key, the button.
+      await address.focus();
+      await page.keyboard.type('https://kalla.example.se/api');
+      await page.keyboard.press('Tab');
+      await expect(key).toBeFocused();
+      await page.keyboard.type('fel');
+      await page.keyboard.press('Tab');
+      const save = panel.getByRole('button', { name: 'Spara inställningar' });
+      await expect(save).toBeFocused();
+      await page.keyboard.press('Enter');
+      // The refusal is the system's own words at the field it is about, and the save says so aloud.
+      await expect(
+        page
+          .getByRole('region', { name: 'Aviseringar' })
+          .getByText('Sparat, men Personalsystemet godtar inte inställningarna. Se vad som behöver rättas.'),
+      ).toBeVisible();
+      await expect(panel.getByText('Källan godtar inte nyckeln.')).toBeVisible();
+      await expect(key).toHaveAttribute('aria-invalid', 'true');
+      expect(sent).toEqual([
+        { version: 1, values: { 'source.url': 'https://kalla.example.se/api', 'source.key': 'fel' } },
+      ]);
+      // The key went in and did not come back: its field is empty, says one is saved, and is no longer required.
+      await expect(key).toHaveValue('');
+      await expect(panel.getByText(/Ett värde är sparat sedan .+ Lämna tomt för att behålla det\./)).toBeVisible();
+      await expect(address).toHaveValue('https://kalla.example.se/api');
+      await expect(page.getByText('Systemet godtar inte Källans nyckel. Rätta under Inställningar.')).toBeVisible();
+      await expectNoAxeViolations(page);
+      // A new key alone is sent, on the version the first save returned; the system takes it and the page says so.
+      await key.fill('en-riktig-nyckel');
+      await save.click();
+      await expect(
+        page
+          .getByRole('region', { name: 'Aviseringar' })
+          .getByText('Sparat. Personalsystemet tog emot inställningarna.'),
+      ).toBeVisible();
+      expect(sent.at(-1)).toEqual({ version: 2, values: { 'source.key': 'en-riktig-nyckel' } });
+      await expect(panel.getByText('Källan godtar inte nyckeln.')).toHaveCount(0);
+      await expect(page.getByText(/godtar inte Källans nyckel/)).toHaveCount(0);
+      await expect(panel).toBeVisible();
+      await expectNoAxeViolations(page);
+    });
+    test('"Anslut system" has a step Inställningar for a system that declares settings: saved on the draft, checked again, or left for later (D167)', async ({
+      page,
+      api,
+    }) => {
+      api.admin = true;
+      const base = {
+        ...api.connectors.find(c => c.id === 'hr')!,
+        id: 'kalla',
+        source: 'Källan',
+        state: 'draft' as const,
+      };
+      const { sent, detail } = await withSettings(page, base);
+      await page.route('**/api/admin/connectors', route =>
+        route.request().method() === 'POST'
+          ? route.fulfill({
+              status: 201,
+              json: {
+                connector: detail(),
+                report: {
+                  ok: true,
+                  items: [
+                    {
+                      level: 'warn',
+                      group: 'connection',
+                      label: 'Inställningar saknas',
+                      description:
+                        'Systemet behöver inställningar som inte är ifyllda: Källans adress, Källans nyckel. Fyll i dem under Inställningar; resten prövas när de finns.',
+                    },
+                  ],
+                },
+              },
+            })
+          : route.fallback(),
+      );
+      await page.route('**/api/admin/connectors/kalla/test', route =>
+        route.fulfill({
+          json: {
+            ok: true,
+            items: checkReport.items.filter(i => i.level === 'ok'),
+            health: { status: 'ok', at: '2026-11-04T07:00:00.000Z' },
+            offered: false,
+          },
+        }),
+      );
+      await open(page, '/admin/connectors');
+      await page.getByRole('button', { name: 'Anslut system' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Anslut system' });
+      await dialog.getByRole('textbox', { name: /^Id/ }).fill('kalla');
+      await dialog.getByRole('textbox', { name: /^Adress/ }).fill('http://kalla:4010');
+      await dialog.getByLabel(/Delad nyckel/).fill('en-tillräckligt-lång-nyckel');
+      await dialog.getByRole('button', { name: 'Kontrollera' }).click();
+      await expect(dialog.getByText('Inställningar saknas', { exact: true })).toBeVisible();
+      await dialog.getByRole('button', { name: 'Nästa' }).click();
+      // The step's heading takes focus, as every step's does (2.4.3).
+      const heading = dialog.getByRole('heading', { name: 'Inställningar', exact: true });
+      await expect(heading).toBeFocused();
+      // Nothing is sent while a required setting is empty; leaving the step for later is always there.
+      const save = dialog.getByRole('button', { name: 'Spara och kontrollera' });
+      await expect(save).toBeDisabled();
+      await expect(dialog.getByRole('button', { name: 'Fyll i senare' })).toBeEnabled();
+      await expectNoAxeViolations(page);
+      await dialog.getByRole('textbox', { name: /^Källans adress/ }).fill('https://kalla.example.se/api');
+      await dialog.getByLabel(/^Källans nyckel/).fill('en-riktig-nyckel');
+      await save.click();
+      await expect(
+        page
+          .getByRole('region', { name: 'Aviseringar' })
+          .getByText('Sparat. Källan tog emot inställningarna. Kontrollen gick bra.'),
+      ).toBeVisible();
+      expect(sent).toEqual([
+        { version: 1, values: { 'source.url': 'https://kalla.example.se/api', 'source.key': 'en-riktig-nyckel' } },
+      ]);
+      // The check made with the settings stands under the fields, and the step leads on.
+      await expect(dialog.getByText('Anslutningen fungerar.', { exact: true })).toBeVisible();
+      await expectNoAxeViolations(page);
+      await dialog.getByRole('button', { name: 'Nästa' }).click();
+      await expect(dialog.getByRole('heading', { name: 'Vem ser det', exact: true })).toBeFocused();
     });
     test('"På Personal och andra listor" offers a read about a person under Visa and one of its fields as a column, and shows the refusal (D97)', async ({
       page,
@@ -850,6 +1048,26 @@ test.describe('administration', () => {
       expect(await reflowProblems(page)).toEqual([]);
       await expect(await pickSection(page, 'Funktioner')).toBeVisible();
       expect(await reflowProblems(page)).toEqual([]);
+    });
+    test('at 320 px the settings of a connector reflow, with the system’s refusal at its field (D167)', async ({
+      page,
+      api,
+    }) => {
+      api.admin = true;
+      await page.setViewportSize(narrow);
+      await withSettings(
+        page,
+        api.connectors.find(c => c.id === 'hr')!,
+      );
+      await open(page, '/admin/connectors/hr');
+      const panel = await pickSection(page, 'Inställningar');
+      expect(await reflowProblems(page)).toEqual([]);
+      await panel.getByRole('textbox', { name: /^Källans adress/ }).fill('https://kalla.example.se/api');
+      await panel.getByLabel(/^Källans nyckel/).fill('fel');
+      await panel.getByRole('button', { name: 'Spara inställningar' }).click();
+      await expect(panel.getByText('Källan godtar inte nyckeln.')).toBeVisible();
+      expect(await reflowProblems(page)).toEqual([]);
+      await expectNoAxeViolations(page);
     });
     test('at 320 px a change refused because the connector was saved since is an alert that reflows, and focus stays on the switch (DE-M5)', async ({
       page,
