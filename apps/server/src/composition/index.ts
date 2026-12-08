@@ -15,6 +15,7 @@ import {
   installationAssertionFor,
   registerConnector,
   secretPurpose,
+  settingPurpose,
   unregisterConnector,
 } from '../connectors/remote';
 import { postgresConnectorStore, postgresUnits, postgresGroups } from '../connectors/adapters/postgres';
@@ -407,6 +408,8 @@ export const startAssistantProbe = (intervalMs = 60_000) => {
 const connectorSecrets: Secrets = {
   seal: (value, id) => sealSecret(value, secretPurpose(id)),
   open: (sealed, id) => openSecret(sealed, secretPurpose(id)),
+  sealSetting: (value, id, key) => sealSecret(value, settingPurpose(id, key)),
+  openSetting: (sealed, id, key) => openSecret(sealed, settingPurpose(id, key)),
 };
 const connectorLive: LiveRegistration = {
   register: (source, manifest) =>

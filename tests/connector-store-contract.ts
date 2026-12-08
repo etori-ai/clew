@@ -258,6 +258,34 @@ export function connectorStoreContract(name: string, make: () => Promise<Connect
       await store.transaction(tx => tx.update(id, { areas: {} }, 'person:mikael', T1));
       expect((await store.read(id))!.areas).toEqual({});
     });
+    test('a row starts with no settings and no revision, and keeps the values and the revision an update gives it (D167)', async () => {
+      const { store, fresh } = await make();
+      const id = fresh();
+      await store.transaction(tx => tx.insert(remoteRow(id)));
+      expect(await store.read(id)).toMatchObject({ settings: {}, settingsRevision: null, version: 1 });
+      const settings = {
+        'source.url': { value: 'https://source.test/api', at: T1 },
+        'source.key': { value: 'sealed:source-key', sealed: true as const, at: T1 },
+      };
+      expect(
+        await store.transaction(tx =>
+          tx.update(id, { settings, settingsRevision: 'abc12345.2' }, 'person:mikael', T1, 1),
+        ),
+      ).toBe(true);
+      expect(await store.read(id)).toMatchObject({ settings, settingsRevision: 'abc12345.2', version: 2 });
+      // Another change leaves them as they are, and a value taken away is gone.
+      await store.transaction(tx => tx.update(id, { scanEnabled: false }, 'person:mikael', T1));
+      expect(await store.read(id)).toMatchObject({ settings, settingsRevision: 'abc12345.2' });
+      await store.transaction(tx =>
+        tx.update(
+          id,
+          { settings: { 'source.url': settings['source.url'] }, settingsRevision: 'abc12345.4' },
+          'person:mikael',
+          T1,
+        ),
+      );
+      expect((await store.read(id))!.settings).toEqual({ 'source.url': settings['source.url'] });
+    });
     test('recordCheck records the health and what the service serves, never the approved manifest, without a version bump (D144)', async () => {
       const { store, fresh } = await make();
       const id = fresh();

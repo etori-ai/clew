@@ -16,6 +16,8 @@
 /** How long a POB that did not answer is left alone, at the least: fifteen seconds. */
 const STALL_PAUSE = 15_000;
 export class SourceUnavailable extends Error {}
+/** POB answered 401 or 403: it was reached and does not take the credential. Unavailable to a person, as any outage is. */
+export class CredentialRefused extends SourceUnavailable {}
 /** More than one of the desk's records carries the person's account: who they are cannot be told. */
 export class Ambiguous extends Error {}
 
@@ -342,7 +344,7 @@ export function createPobServices({
         const pause = Math.min(30_000 * 2 ** (refusals - 1), 600_000);
         blockedUntil = now() + pause;
         log(`POB refused the credential (${response.status}); it is not asked again for ${pause / 1000} s.`);
-        throw new SourceUnavailable('POB refused the credential.');
+        throw new CredentialRefused('POB refused the credential.');
       }
       refusals = 0;
       // One record asked for by its id: POB having none is an answer, not an outage.

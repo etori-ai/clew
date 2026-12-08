@@ -188,7 +188,12 @@ function world(options: { helloUp?: boolean; users?: boolean } = {}) {
     live,
     units: { list: async () => [{ id: 'unit-skola', label: 'Bergsåkers skola' }] },
     groups: { list: async () => [{ id: 'S-1-5-21-it-staff', label: 'IT staff' }] },
-    secrets: { seal: (v, id) => `sealed(${id}):${v}`, open: (s, id) => s.replace(`sealed(${id}):`, '') },
+    secrets: {
+      seal: (v, id) => `sealed(${id}):${v}`,
+      open: (s, id) => s.replace(`sealed(${id}):`, ''),
+      sealSetting: (v, id, key) => `sealed(${id}:${key}):${v}`,
+      openSetting: (s, id, key) => s.replace(`sealed(${id}:${key}):`, ''),
+    },
     // The server's own transport (CB-9), with test keys and the in-process service.
     transport: serviceTransport({
       assert: id => sign(SECRET, id),

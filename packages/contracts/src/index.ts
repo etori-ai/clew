@@ -5347,6 +5347,9 @@ export const ConnectorHealthSchema = object({
     Type.Literal('unreachable'),
     Type.Literal('manifest-invalid'),
     Type.Literal('secret-rejected'),
+    // D167: a required setting has no value, or the connector refused the values it was handed.
+    Type.Literal('settings-missing'),
+    Type.Literal('settings-refused'),
     Type.Literal('untested'),
   ]),
   at: Type.String(),
@@ -5417,6 +5420,24 @@ export const ConnectorPatchInput = object({
 export type ConnectorPatchInput = Static<typeof ConnectorPatchInput>;
 export const RotateSecretInput = object({ secret: connectorSecret });
 export type RotateSecretInput = Static<typeof RotateSecretInput>;
+/** The kinds of setting a connector may declare (D167), as the protocol lists them. */
+export const CONNECTOR_SETTING_KINDS = ['text', 'url', 'secret'] as const;
+export type ConnectorSettingKind = (typeof CONNECTOR_SETTING_KINDS)[number];
+/** The most characters of one setting's value, as the protocol bounds it. */
+export const CONNECTOR_SETTING_MAX = 4000;
+/**
+ * The values an administrator gives for a connector's settings (D167). A key left out is unchanged; `null` or an empty
+ * string takes the value away. A secret is given only to replace it: it never comes back out.
+ */
+export const SaveConnectorSettingsInput = object({
+  version: Type.Integer({ minimum: 1 }),
+  values: Type.Record(
+    Type.String({ pattern: '^[a-z][a-z0-9-]*(\\.[a-z][a-zA-Z0-9-]*)*$', maxLength: 60 }),
+    Type.Union([Type.String({ maxLength: CONNECTOR_SETTING_MAX }), Type.Null()]),
+    { maxProperties: 20 },
+  ),
+});
+export type SaveConnectorSettingsInput = Static<typeof SaveConnectorSettingsInput>;
 export const RefreshManifestInput = object({
   apply: Type.Optional(Type.Boolean()),
   /** With `apply`: the revision of the offer the administrator reviewed, so another offer is never applied in its place (D144). */
@@ -5525,6 +5546,29 @@ export interface AuditEntryView {
   action: string;
   details: Record<string, unknown>;
 }
+/** One setting the connector leaves for an administrator (D167), as the page shows it. A secret's value is never here. */
+export interface ConnectorSettingView {
+  key: string;
+  kind: ConnectorSettingKind;
+  label: string;
+  description?: string;
+  required: boolean;
+  /** The value of a `text` or `url` setting, or null when it has none; always null for a secret. */
+  value: string | null;
+  /** Whether the setting has a value: the only thing said about a secret. */
+  set: boolean;
+  /** When the value was last given, or null when it has none. */
+  changedAt: string | null;
+}
+/**
+ * What came of saving a connector's settings (D167): the connector `applied` them, with what it could not check as
+ * problems; it `refused` them, with why per setting in its own Swedish; a required one is still `missing`, so nothing was handed over; it `rejected` Clew's key;
+ * or it did not answer (`unreachable`).
+ */
+export interface ConnectorSettingsOutcome {
+  state: 'applied' | 'refused' | 'missing' | 'rejected' | 'unreachable';
+  problems: Array<{ key?: string; message: string }>;
+}
 export interface ConnectorDetail extends ConnectorSummary {
   /** Stable for this registration even when its connector ID is later reused. */
   registrationId: string;
@@ -5542,6 +5586,8 @@ export interface ConnectorDetail extends ConnectorSummary {
   updatedBy: string;
   capabilities: ConnectorCapabilityView[];
   areas: ConnectorAreaView[];
+  /** The settings the approved manifest declares (D167), in its order; empty when it declares none. */
+  settings: ConnectorSettingView[];
   history: AuditEntryView[];
 }
 /** The structural preview: what a person with this role and unit would get from one connector. No data, no call to the service. */

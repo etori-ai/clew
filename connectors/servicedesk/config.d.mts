@@ -23,8 +23,19 @@ export declare function readConfig(env?: Record<string, string | undefined>): {
   /** Whether the configured case fields are checked against POB's own description at start. */
   caseCheck?: 'strict' | 'warn' | 'off';
   pob?: {
-    url: string;
-    authorization: string;
+    /** POB's address, when the environment gives it; else the setting `pob.url` is declared (D167). */
+    url?: string;
+    /** The credential, when the environment gives it; else the setting `pob.key` is declared (D167). */
+    authorization?: string;
+    /** What is left for an administrator to fill in on Clew's page (D167); empty when the environment gives both. */
+    settings: Array<{
+      key: string;
+      kind: 'text' | 'url' | 'secret';
+      label: string;
+      description?: string;
+      required?: boolean;
+      belongsTo?: string;
+    }>;
     fields: Record<string, string>;
     accountDomain?: string;
     listLimit: number;
@@ -44,3 +55,5 @@ export declare function readConfig(env?: Record<string, string | undefined>): {
     fault?: import('./pob.mjs').PobFaultFields;
   };
 };
+/** POB's address as an administrator gave it (D167), without a trailing slash, or undefined when it cannot be one. */
+export declare function pobAddress(value: string, insecureHosts: string[]): string | undefined;

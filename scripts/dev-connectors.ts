@@ -22,7 +22,7 @@ import { bundledIds, internalIds, offAtFirstBoot, registry } from '../apps/serve
 import { postgresConnectorStore, postgresGroups, postgresUnits } from '../apps/server/src/connectors/adapters/postgres';
 import { connectorUsecases } from '../apps/server/src/connectors/usecases/admin';
 import { syncBundledRows } from '../apps/server/src/connectors/reconcile';
-import { secretPurpose } from '../apps/server/src/connectors/remote';
+import { secretPurpose, settingPurpose } from '../apps/server/src/connectors/remote';
 import { openSecret, sealSecret } from '../apps/server/src/auth-crypto';
 import { fetchManifest } from '../packages/connectors/src/remote';
 import { seedCompetence } from './competence-seed';
@@ -100,6 +100,8 @@ function administration() {
   const secrets = {
     seal: (value: string, id: string) => sealSecret(value, secretPurpose(id)),
     open: (sealed: string, id: string) => openSecret(sealed, secretPurpose(id)),
+    sealSetting: (value: string, id: string, key: string) => sealSecret(value, settingPurpose(id, key)),
+    openSetting: (sealed: string, id: string, key: string) => openSecret(sealed, settingPurpose(id, key)),
   };
   const live = { register: () => undefined, unregister: () => undefined };
   const clock = () => new Date();
@@ -115,6 +117,7 @@ function administration() {
     transport: {
       fetchManifest: (url, id) => fetchManifest(url, id),
       check: () => Promise.reject(new Error('The development choice runs no connection check.')),
+      handOver: () => Promise.reject(new Error('The development choice hands no settings over.')),
     },
   });
   const operator: AuthenticatedContext = {

@@ -259,8 +259,8 @@ that authority's certificate. Certificate checking is never turned off.
 | `SERVICEDESK_AUDIENCE` | The audience the person's token is bound to. Default `servicedesk` |
 | `SERVICEDESK_ACCOUNT_CLAIM` | The claim that carries the directory account. Default `preferred_username` |
 | `SERVICEDESK_INSECURE_HTTP_HOSTS` | Hosts that may be reached over plain HTTP, for development. Default `localhost,127.0.0.1` |
-| `POB_URL` | POB's API base with the installation's path and version (`https://…/api/v23`). Required with `pob` |
-| `POB_AUTHORIZATION`, or `POB_API_KEY` or `POB_API_KEY_FILE` | The whole `Authorization` value, or the key alone, sent as `POBApi <key>`. A secret of the deployment |
+| `POB_URL` | POB's API base with the installation's path and version (`https://…/api/v23`). Without it, an administrator gives it on Clew's page ([below](#address-and-key-from-clews-page)) |
+| `POB_AUTHORIZATION`, or `POB_API_KEY` or `POB_API_KEY_FILE` | The whole `Authorization` value, or the key alone, sent as `POBApi <key>`. A secret of the deployment; without any of them, an administrator gives the key on Clew's page |
 | `POB_ACCOUNT_DOMAIN` | What stands before the backslash in a customer's account. Optional |
 | `POB_LIST_LIMIT` | The most agreements one person's list holds. Default 200 |
 | `POB_UNIT_LIST_LIMIT` | The most agreements one cost centre holds. Default 700; more needs a longer `POB_TIMEOUT_MS` |
@@ -298,6 +298,29 @@ that authority's certificate. Certificate checking is never turned off.
 
 `POB_WRITES`, the former connector's switch for the fault report, is refused at start: a fault report is switched on
 with `POB_FAULT_TYPE`. `tests/unit/servicedesk-pob.test.ts` runs the connector over a made-up POB that answers in these shapes.
+
+### Address and key from Clew's page
+
+With `SERVICEDESK_SOURCE=pob` and `POB_URL`, the credential variables or both left out, the connector starts all the
+same and declares what is missing as settings in its manifest ([D167](../../docs/decisions/D167-a-connector-declares-the-settings-an-administrator-fills-in-and-clew-hands-them-over.md)): `pob.url` ("POB:s adress") and
+`pob.key` ("POB:s API-nyckel"), each only when the environment does not give it. An administrator fills them in under
+Administration › Anslutna system › IT-servicedesken › Inställningar. Until then every call is answered 428 and Clew
+shows "Inställningar saknas".
+
+- Clew hands the values over on `POST /clew/settings` as the installation ([settings.mjs](settings.mjs)); a person's
+  assertion there is refused. They are kept in this process's memory and written nowhere. After a restart the
+  connector answers 428 to the first call, Clew hands them over again and sends the call once more.
+- Given the values, the connector asks POB once, within six seconds. A key POB refuses refuses the settings, said at
+  the key's field ("POB godtar inte nyckeln."). A POB that does not answer, or answers with an error status, is a
+  warning: the settings apply, since they may be right and POB down. An address that is not `https` (or a host in
+  `SERVICEDESK_INSECURE_HTTP_HOSTS`), or that carries a user name, is refused at the address's field.
+- The key is sent to POB as `POBApi <key>`. A whole `Authorization` value of another form is given in the deployment
+  (`POB_AUTHORIZATION`), not on the page.
+- What decides whom the connector trusts is never a setting: `CLEW_URL`, `CLEW_CONNECTOR_SECRET`, the identity
+  provider's variables and `SERVICEDESK_INSECURE_HTTP_HOSTS` stay in the deployment, as do the unit maps and the
+  case settings below.
+- With `POB_START_CHECK=strict`, a POB whose cases lack a configured field refuses the settings, as it refuses the
+  start when the address and key are in the environment.
 
 ### Cases from POB
 

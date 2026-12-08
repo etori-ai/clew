@@ -90,6 +90,8 @@ The Clew assertion identifies the actor to your connector. It is not automatical
 | Source account bound to a person | Resolve a verified identity mapping and use only that person's credential. Do not infer authority from a display name or an arbitrary body field. |
 | Delegated user token | Declare `delegation: { audience: "<source audience>" }`; consume `X-Clew-Delegated-Token` only for that source. |
 
+A service credential may be given by an administrator on Clew's page instead of in your deployment: declare it as a `secret` setting ([protocol](../reference/connector-protocol.md#settings-an-administrator-fills-in), D167). Clew seals it, hands it to you over `POST /clew/settings` under the installation's assertion and never to a browser; you keep it in memory, and a person's assertion on that route is refused. What you use to decide whether to trust Clew and the person is never a setting.
+
 For delegation, Clew exchanges a session token for the declared audience through the configured IdP. The connector forwards the resulting token to the source as intended, without storing or logging it. The ordinary Clew assertion remains in `Authorization` on the incoming connector call. Figures, connector callbacks, the nightly scan, sessions without suitable IdP credentials and any work no live session of the person stands behind do not provide a delegated token. A connector requiring one must deny the operation when it is absent. The [Eneo connector README](../../connectors/eneo/README.md) documents its specific deployment requirements.
 
 ### Work the person's own session stands behind

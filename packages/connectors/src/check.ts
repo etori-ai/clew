@@ -28,12 +28,21 @@ import {
 import {
   failureCode,
   fetchManifest,
+  handOverSettings,
   manifestFailure,
   remoteConnector,
   type AssertionBinding,
   type FetchLike,
+  type RemoteTransport,
+  type TransportSettings,
 } from './remote';
-import { INSTALLATION_ROUTE, type AboutPlace, type ConnectorManifest } from './protocol';
+import {
+  INSTALLATION_ROUTE,
+  SETTINGS_REVISION_HEADER,
+  SETTINGS_ROUTE,
+  type AboutPlace,
+  type ConnectorManifest,
+} from './protocol';
 import { menuRowOf, placesOf, rowsKey, viewRows, viewOutputProblem } from './views';
 
 /**
@@ -57,6 +66,12 @@ export interface CheckOptions {
    * their first pages as Clew would. Absent, they are not read; a person's assertion on their route is probed either way.
    */
   assertInstallation?: (binding: AssertionBinding) => Promise<string>;
+  /**
+   * The values for the settings the manifest declares (D167), as Clew holds them or as the CLI was given them: the
+   * check hands them over first, as Clew does, and every call after carries their revision. Without them, or while a
+   * required one has no value, a connector that declares settings is checked no further than its manifest.
+   */
+  settings?: TransportSettings;
   fetch?: FetchLike;
   /** Validates `{}` against a capability's input schema with a real validator. Absent, a schema that lists `required` properties is taken to need input. */
   acceptsEmptyInput?: (schema: object) => boolean;
@@ -221,6 +236,8 @@ export async function checkConnector(options: CheckOptions): Promise<
     findings: CheckFinding[];
     manifest?: ConnectorManifest;
     failure?: 'unreachable' | 'manifest-invalid';
+    /** Why a connector that declares settings was checked no further (D167): one is missing, or it refused them. */
+    settings?: 'missing' | 'refused';
   }
 > {
   const findings: CheckFinding[] = [];
@@ -286,13 +303,128 @@ export async function checkConnector(options: CheckOptions): Promise<
       `Använder personens egen behörighet mot ${manifest.delegation.audience}. Kontrollen har ingen inloggning och kan inte pröva det, så nekade svar är väntade.`,
     );
   }
-  const remote = remoteConnector(manifest, {
+  const transport: RemoteTransport = {
     url,
     key: options.key,
     assert: options.assert,
     ...(options.assertInstallation ? { installation: options.assertInstallation } : {}),
+    ...(manifest.settings?.length && options.settings ? { settings: options.settings } : {}),
     fetch: fetchImpl,
-  });
+  };
+  // The settings an administrator fills in (D167). First what the connector itself must refuse: a person on the
+  // settings route, with a valid assertion bound to that very request. Then the values are handed over as Clew hands
+  // them, since nothing else answers before they are applied.
+  if (manifest.settings?.length) {
+    const labels = manifest.settings.map(s => s.label).join(', ');
+    try {
+      const text = JSON.stringify({ revision: 'clew-check', values: {} });
+      const r = await fetchImpl(url + SETTINGS_ROUTE, {
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(10_000),
+        headers: {
+          'content-type': 'application/json',
+          authorization:
+            'Bearer ' + (await options.assert(actorOf(CHECK_MANAGER), [], { path: SETTINGS_ROUTE, body: text })),
+          ...(options.key ? { 'x-clew-connector-key': options.key } : {}),
+        },
+        body: text,
+      });
+      await r.body?.cancel().catch(() => undefined);
+      if (r.status === 401) {
+        ok("settings: a person's assertion on /clew/settings is refused (401)");
+        item(
+          'ok',
+          'connection',
+          'Inställningar tas bara emot från Clew',
+          'En persons anrop till inställningarna nekas.',
+        );
+      } else {
+        fail(`settings: a person's assertion on /clew/settings answered ${r.status}, expected 401`);
+        item(
+          'fail',
+          'connection',
+          'Inställningar tas emot från fel avsändare',
+          `En persons anrop till inställningarna fick svaret ${r.status}. Tjänsten ska svara 401.`,
+        );
+      }
+    } catch (error) {
+      fail(`settings: the person probe failed: ${(error as Error).message}`);
+      item('fail', 'connection', 'Inställningarna kunde inte prövas', undefined, undefined, (error as Error).message);
+    }
+    const stopped = (settings: 'missing' | 'refused') => ({
+      ok: !findings.some(f => f.level === 'fail'),
+      items,
+      findings,
+      manifest,
+      settings,
+    });
+    if (!options.assertInstallation) {
+      warn('settings: not handed over; the check was given no installation signer, so calls below answer 428');
+      item('warn', 'connection', 'Inställningar', 'Kontrollen kunde inte lämna över inställningarna.');
+    } else if (!options.settings?.complete) {
+      const required = manifest.settings.filter(s => s.required).map(s => s.key);
+      warn(
+        `settings: declares ${manifest.settings.map(s => s.key).join(', ')}; no value was given for every required one (${required.join(', ')}), so nothing else is checked`,
+      );
+      item(
+        'warn',
+        'connection',
+        'Inställningar saknas',
+        `Systemet behöver inställningar som inte är ifyllda: ${labels}. Fyll i dem under Inställningar; resten prövas när de finns.`,
+      );
+      return stopped('missing');
+    } else {
+      const answer = await handOverSettings(transport);
+      if (answer.state === 'applied') {
+        ok(`settings: ${Object.keys(options.settings.values()).length} values handed over and applied`);
+        item('ok', 'connection', 'Inställningarna togs emot', `Systemet svarar med: ${labels}.`);
+        // What the connector could not check is its warning to the administrator, in its own words (D167).
+        for (const p of answer.problems) {
+          warn(`settings: applied with a warning${p.key ? ' about ' + p.key : ''}: ${p.message}`);
+          const label = manifest.settings.find(s => s.key === p.key)?.label;
+          item('warn', 'connection', label ?? 'Inställningar', p.message);
+        }
+      } else if (answer.state === 'refused') {
+        // The connector's own words about each setting are for the administrator who typed it; never a value (D167).
+        fail(
+          `settings: refused: ${answer.problems.map(p => (p.key ? p.key + ': ' : '') + p.message).join('; ') || 'no problem named'}`,
+        );
+        item(
+          'fail',
+          'connection',
+          'Systemet tog inte emot inställningarna',
+          answer.problems
+            .map(p => {
+              const label = manifest.settings!.find(s => s.key === p.key)?.label;
+              return (label ? label + ': ' : '') + p.message;
+            })
+            .join(' ') || 'Systemet sade inte varför.',
+        );
+        return stopped('refused');
+      } else {
+        fail(
+          answer.state === 'rejected'
+            ? "settings: POST /clew/settings answered 401 to the installation's own assertion"
+            : "settings: POST /clew/settings was not answered in the protocol's shape",
+        );
+        item(
+          'fail',
+          'connection',
+          'Inställningarna kunde inte lämnas över',
+          answer.state === 'rejected'
+            ? 'Tjänsten nekade Clews eget anrop (401). Kontrollera nyckeln.'
+            : 'Tjänsten svarade inte på överlämningen.',
+        );
+        return { ok: false, items, findings, manifest };
+      }
+    }
+  }
+  // The probes below that go past the transport name the settings' revision as every call of Clew's does (D167).
+  const revision: Record<string, string> = transport.settings
+    ? { [SETTINGS_REVISION_HEADER]: transport.settings.revision }
+    : {};
+  const remote = remoteConnector(manifest, transport);
   /** While the header is asked below, why it failed for that role: the header reports it, not as a refused draft. */
   let header: { problem?: string } | undefined;
   const registry = new Registry({
@@ -811,6 +943,7 @@ export async function checkConnector(options: CheckOptions): Promise<
           // Signed as Clew signs a person: the published actor, with the units they lead.
           authorization: 'Bearer ' + (await options.assert(actorOf(CHECK_MANAGER), [], { path, body: text })),
           ...(options.key ? { 'x-clew-connector-key': options.key } : {}),
+          ...revision,
         },
         body: text,
       });
@@ -841,6 +974,7 @@ export async function checkConnector(options: CheckOptions): Promise<
           'content-type': 'application/json',
           authorization: 'Bearer ' + (await options.assertForeign(actorOf(CHECK_MANAGER))),
           ...(options.key ? { 'x-clew-connector-key': options.key } : {}),
+          ...revision,
         },
         body: JSON.stringify({ actor: actorOf(CHECK_MANAGER), input: {} }),
       });

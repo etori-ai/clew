@@ -4,6 +4,7 @@ import { describeBundled } from './describe';
 import type { ConnectorRecord, ConnectorStore, LiveRegistration, Secrets } from './model';
 import { canonical, isManifest } from './manifests';
 import { governanceOf } from './usecases/admin';
+import { liveSettings, recordAnswers } from './settings';
 import { logPort } from '../logging';
 
 /**
@@ -105,12 +106,28 @@ export function applyRow(deps: ReconcileDeps, row: ConnectorRecord) {
     if (isManifest(row.manifest) && row.url && row.secret) {
       try {
         const cache = stateFor(deps).descriptors;
-        // The approved manifest, the address and the secret make the descriptor; governance changes bump the version too, so compare them.
-        const fingerprint = canonical({ manifest: row.manifest, url: row.url, secret: row.secret });
+        // The approved manifest, the address, the secret and the settings' revision (D167) make the descriptor;
+        // governance changes bump the version too, so compare them.
+        const fingerprint = canonical({
+          manifest: row.manifest,
+          url: row.url,
+          secret: row.secret,
+          settings: row.settingsRevision,
+        });
         const previous = cache.get(row.id);
         if (previous?.fingerprint !== fingerprint || previous.connector !== registry.connector(row.id)) {
           const manifest = parseManifest(row.manifest, row.id);
-          live.register({ id: row.id, url: row.url, secret: secrets.open(row.secret, row.id), manifest }, manifest);
+          const settings = liveSettings(row, secrets, recordAnswers(deps.store, row, deps.clock, log));
+          live.register(
+            {
+              id: row.id,
+              url: row.url,
+              secret: secrets.open(row.secret, row.id),
+              manifest,
+              ...(settings ? { settings } : {}),
+            },
+            manifest,
+          );
           const connector = registry.connector(row.id);
           if (connector) cache.set(row.id, { fingerprint, connector });
         }

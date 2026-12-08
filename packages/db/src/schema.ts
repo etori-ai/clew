@@ -668,6 +668,15 @@ export const connectors = pgTable(
       .$type<ConnectorHealth>()
       .notNull()
       .default({ status: 'untested', at: '1970-01-01T00:00:00.000Z' }),
+    // What an administrator gave for the settings the manifest declares (D167), by the setting's key: the value, plain
+    // or, with `sealed`, a sealed envelope (auth-crypto, purpose `connector:setting:<id>:<key>`), and when it was given.
+    // `settingsRevision` names the set as it stands: Clew sends it on every call, and the connector asks for the
+    // values when it holds another. Null until the first save.
+    settings: jsonb('settings')
+      .$type<Record<string, { value: string; sealed?: true; at: string }>>()
+      .notNull()
+      .default({}),
+    settingsRevision: text('settings_revision'),
     createdBy: text('created_by').notNull(),
     updatedBy: text('updated_by').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -990,6 +999,9 @@ export const changeSignals: ReadonlyArray<{ table: string; trigger: string; fn: 
       'created_at',
       'updated_at',
       'version',
+      // D167: the values decide what the connector answers with, never who may see it.
+      'settings',
+      'settings_revision',
     ],
   },
   // Everyone's revision folds these in.

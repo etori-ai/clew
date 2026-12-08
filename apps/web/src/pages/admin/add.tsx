@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import type { CheckReport, ConnectorAudience, ConnectorDetail } from '@clew/contracts';
+import type { CheckReport, ConnectorAudience, ConnectorDetail, ConnectorSettingsOutcome } from '@clew/contracts';
 import {
   Button,
   Dialog,
@@ -14,6 +14,7 @@ import {
   Step,
   Stepper,
   Switch,
+  Text,
   TextInput,
   VStack,
 } from '@clew/ui';
@@ -21,17 +22,34 @@ import { api } from '../../api';
 import { useAdminAction } from '../../mutations';
 import { AudienceEditor, type GroupsRead, type UnitsRead } from './audience';
 import { CheckResult } from './check-result';
+import {
+  SettingsAnswer,
+  SettingsFields,
+  changedValues,
+  draftOf,
+  outcomeWords,
+  unfilled,
+  type SettingsDraft,
+} from './connector-settings';
 import { DialogFrame } from '../../components/shell/dialog-frame';
 import { audienceLabel } from './labels';
 
 /**
  * "Anslut system" (D23): four steps in one dialog. Address and key, then the conformance check (the draft row exists from
  * here on), then who sees it, then activate. The default is to keep the draft, so a connector is never live by accident.
+ * A system that declares settings (D167) gets a fifth step after the check, where they are filled in and the check is
+ * made again with them; it can be left for the connector's own page.
  */
 const ID = /^[a-z][a-z0-9-]*$/;
-const steps = ['Adress och nyckel', 'Kontroll', 'Vem ser det', 'Aktivera'];
-/** Four steps share a 620 px dialog, so the first says its one word there; the heading under them has the whole name. */
-const stepLabels = ['Adress', 'Kontroll', 'Vem ser det', 'Aktivera'];
+type StepId = 'address' | 'check' | 'settings' | 'audience' | 'activate';
+/** The steps share a 620 px dialog, so the first says its one word there; the heading under them has the whole name. */
+const allSteps: Array<{ id: StepId; label: string; heading: string }> = [
+  { id: 'address', label: 'Adress', heading: 'Adress och nyckel' },
+  { id: 'check', label: 'Kontroll', heading: 'Kontroll' },
+  { id: 'settings', label: 'Inställningar', heading: 'Inställningar' },
+  { id: 'audience', label: 'Vem ser det', heading: 'Vem ser det' },
+  { id: 'activate', label: 'Aktivera', heading: 'Aktivera' },
+];
 type Props = {
   isOpen: boolean;
   onClose: (added: boolean) => void;
@@ -48,6 +66,14 @@ export function AddConnectorDialog({ isOpen, onClose, units, groups }: Props) {
   // Each step's call re-reads the admin lists on success (the draft row exists from the check on); the error is the dialog's own line.
   const { run, busy, error, reset: clearError } = useAdminAction();
   const [result, setResult] = useState<{ connector: ConnectorDetail; report: CheckReport } | null>(null);
+  // The settings step exists once the check has read a manifest that declares settings (D167).
+  const declared = result?.connector.settings ?? [];
+  const steps = allSteps.filter(s => s.id !== 'settings' || declared.length > 0);
+  const at = steps[step]?.id ?? 'address';
+  const [draft, setDraft] = useState<SettingsDraft>({});
+  const [outcome, setOutcome] = useState<ConnectorSettingsOutcome | null>(null);
+  /** The check made with the settings the connector took: what stands under the fields once they are saved. */
+  const [settled, setSettled] = useState<CheckReport | null>(null);
   const [audience, setAudience] = useState<ConnectorAudience>({ mode: 'all' });
   const [scan, setScan] = useState(true);
   const [tools, setTools] = useState(true);
@@ -70,6 +96,9 @@ export function AddConnectorDialog({ isOpen, onClose, units, groups }: Props) {
     setTouched(false);
     clearError();
     setResult(null);
+    setDraft({});
+    setOutcome(null);
+    setSettled(null);
     setAudience({ mode: 'all' });
     setScan(true);
     setTools(true);
@@ -84,8 +113,43 @@ export function AddConnectorDialog({ isOpen, onClose, units, groups }: Props) {
   };
   const check = () =>
     run(async () => {
-      setResult(await api.admin.add({ id, url, secret }));
+      const added = await api.admin.add({ id, url, secret });
+      setResult(added);
+      setDraft(draftOf(added.connector.settings));
       setStep(1);
+    });
+  // The values are saved on the draft and handed to the system, which answers at the fields. When it took them the
+  // check is made again, since nothing but the settings was checked before (D167).
+  const saveSettings = () =>
+    run(async () => {
+      if (!result) return;
+      let saved: Awaited<ReturnType<typeof api.admin.saveSettings>>;
+      try {
+        saved = await api.admin.saveSettings(result.connector.id, {
+          version: result.connector.version,
+          values: changedValues(result.connector.settings, draft),
+        });
+      } catch (refused) {
+        const connector = await api.admin.connector(result.connector.id).catch(() => null);
+        if (connector && (connector.registrationId !== result.connector.registrationId || connector.state !== 'draft'))
+          openConnector(connector);
+        else if (connector) setResult({ ...result, connector });
+        throw refused;
+      }
+      setOutcome(saved.outcome);
+      setDraft(draftOf(saved.connector.settings));
+      if (saved.outcome.state !== 'applied') {
+        setSettled(null);
+        setResult({ ...result, connector: saved.connector });
+        return outcomeWords(saved.outcome, saved.connector.source);
+      }
+      const report = await api.admin.test(saved.connector.id);
+      setSettled(report);
+      setResult({ report, connector: await api.admin.connector(saved.connector.id) });
+      return (
+        outcomeWords(saved.outcome, saved.connector.source) +
+        (report.ok ? ' Kontrollen gick bra.' : ' Kontrollen hittade fel, se listan.')
+      );
     });
   // Checking again takes what the service serves now, as the first check did: the draft is not live, and the summary
   // shows what it reads and whose token it gets before it is switched on (D144).
@@ -157,8 +221,8 @@ export function AddConnectorDialog({ isOpen, onClose, units, groups }: Props) {
           density="compact"
           horizontalOptions={{ minimumStepWidth: 100, collapsedVariant: 'withLabel' }}
         >
-          {stepLabels.map((s, i) => (
-            <Step key={s} step={i} label={s} />
+          {steps.map((s, i) => (
+            <Step key={s.id} step={i} label={s.label} />
           ))}
         </Stepper>
       </LayoutHeader>
@@ -181,7 +245,7 @@ export function AddConnectorDialog({ isOpen, onClose, units, groups }: Props) {
         }
         primary={
           <>
-            {step === 0 && (
+            {at === 'address' && (
               <Button
                 variant="primary"
                 label="Kontrollera"
@@ -192,11 +256,30 @@ export function AddConnectorDialog({ isOpen, onClose, units, groups }: Props) {
                 }}
               />
             )}
-            {step === 1 && (
-              <Button variant="primary" label="Nästa" isDisabled={busy || !result} onClick={() => setStep(2)} />
+            {at === 'check' && (
+              <Button variant="primary" label="Nästa" isDisabled={busy || !result} onClick={() => setStep(step + 1)} />
             )}
-            {step === 2 && <Button variant="primary" label="Nästa" onClick={() => setStep(3)} />}
-            {step === 3 && (
+            {at === 'settings' &&
+              (settled ? (
+                <Button variant="primary" label="Nästa" isDisabled={busy} onClick={() => setStep(step + 1)} />
+              ) : (
+                <>
+                  <Button
+                    variant="secondary"
+                    label="Fyll i senare"
+                    isDisabled={busy}
+                    onClick={() => setStep(step + 1)}
+                  />
+                  <Button
+                    variant="primary"
+                    label="Spara och kontrollera"
+                    isDisabled={busy || unfilled(declared, draft).length > 0}
+                    clickAction={saveSettings}
+                  />
+                </>
+              ))}
+            {at === 'audience' && <Button variant="primary" label="Nästa" onClick={() => setStep(step + 1)} />}
+            {at === 'activate' && (
               <>
                 <Button
                   variant="secondary"
@@ -217,9 +300,9 @@ export function AddConnectorDialog({ isOpen, onClose, units, groups }: Props) {
       >
         <VStack gap={4}>
           <Heading level={3} ref={heading} tabIndex={-1}>
-            {steps[step]}
+            {steps[step]?.heading}
           </Heading>
-          {step === 0 && (
+          {at === 'address' && (
             <FormLayout>
               <TextInput
                 label="Id"
@@ -255,7 +338,7 @@ export function AddConnectorDialog({ isOpen, onClose, units, groups }: Props) {
               />
             </FormLayout>
           )}
-          {step === 1 && (
+          {at === 'check' && (
             <VStack gap={3}>
               {busy && <Spinner label="Kontrollerar anslutningen …" />}
               {!busy && result && (
@@ -282,7 +365,28 @@ export function AddConnectorDialog({ isOpen, onClose, units, groups }: Props) {
               )}
             </VStack>
           )}
-          {step === 2 && (
+          {at === 'settings' && result && (
+            <VStack gap={3}>
+              <Text as="p" type="supporting">
+                {`Det här behöver ${result.connector.source} för att nå sitt källsystem. Värdena sparas på utkastet och lämnas över till systemet, som prövar dem.`}
+              </Text>
+              <SettingsAnswer outcome={outcome} source={result.connector.source} />
+              <SettingsFields
+                settings={declared}
+                draft={draft}
+                onChange={next => {
+                  // A value changed after the check is one the check did not see.
+                  setDraft(next);
+                  setSettled(null);
+                }}
+                outcome={outcome}
+                isDisabled={busy}
+              />
+              {busy && <Spinner label="Sparar och kontrollerar …" />}
+              {!busy && settled && <CheckResult report={settled} />}
+            </VStack>
+          )}
+          {at === 'audience' && (
             <VStack gap={3}>
               <AudienceEditor value={audience} onChange={setAudience} units={units} groups={groups} />
               <Switch
@@ -299,7 +403,7 @@ export function AddConnectorDialog({ isOpen, onClose, units, groups }: Props) {
               />
             </VStack>
           )}
-          {step === 3 && result && (
+          {at === 'activate' && result && (
             <MetadataList>
               <MetadataListItem label="System">{result.connector.source}</MetadataListItem>
               <MetadataListItem label="Id">{result.connector.id}</MetadataListItem>

@@ -77,6 +77,8 @@ export function statusOf(c: Pick<ConnectorSummary, 'state' | 'health' | 'bundled
   if (c.bundled || c.health.status === 'ok' || c.health.status === 'untested')
     return { label: 'Ansluten', tone: 'success' };
   if (c.health.status === 'unreachable') return { label: 'Svarar inte', tone: 'warning' };
+  // D167: the system is there and waits for an administrator to fill its settings in.
+  if (c.health.status === 'settings-missing') return { label: 'Inställningar saknas', tone: 'warning' };
   return { label: 'Fel', tone: 'error' };
 }
 export const healthLabel: Record<ConnectorSummary['health']['status'], string> = {
@@ -84,6 +86,8 @@ export const healthLabel: Record<ConnectorSummary['health']['status'], string> =
   unreachable: 'Svarar inte',
   'manifest-invalid': 'Fel i systemets beskrivning',
   'secret-rejected': 'Nyckeln avvisas',
+  'settings-missing': 'Inställningar saknas',
+  'settings-refused': 'Inställningarna godtas inte',
   untested: 'Inte kontrollerad',
 };
 /** A changed manifest field as the review names it (D144); a field not named here is shown by its protocol name. */
@@ -93,6 +97,7 @@ export const manifestFieldLabel: Record<string, string> = {
   source: 'systemets namn',
   scan: 'skickar ärenden',
   installation: 'läsningar utan någon person bakom',
+  settings: 'inställningar som en administratör fyller i',
   facts: 'uppgifter som anslutningen skapar',
   assignments: 'uppdrag',
   documents: 'dokument',

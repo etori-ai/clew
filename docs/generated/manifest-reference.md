@@ -3307,6 +3307,110 @@ One of this manifest's read capabilities, taking no input and answering a SiteHe
 - Pairs with:
   - **A profile read and the header are about no entity.** `<id>.search`, `<id>.fetch`, `<id>.errands`, `<id>.requests`, `<id>.talks`, `<id>.commitments`, `<id>.news`, a capability with `kinds` and the read the header names have shapes of their own and cannot declare `about`. ([D97](../decisions/D97-a-source-says-what-its-rows-are-about-and-clew-places-them.md))
 
+### settings[]
+
+#### `settings`
+
+The settings an administrator fills in for this connector on Administration › Anslutna system (D167), at most 20. A connector that declares any serves `POST /clew/settings`, where Clew hands every value over at once, and answers 428 to a call that names a settings revision it does not hold. It keeps the values in memory and decides alone what they mean. Declare only what the connector's own environment does not already give: a deployment that states a value itself leaves the setting out. A manifest without it is untouched.
+
+- Type: array of object
+- optional
+- Constraints: 1 to 20 items
+- Pairs with:
+  - **Each setting is declared once, and a secret belongs to an address of the same manifest.** No two entries of `settings` have the same `key`. `belongsTo` stands on a `secret` only and names the `key` of a `url` setting of the same manifest: the address the credential is for. Clew forgets the secret when that address is changed to another host, and when the connector itself is moved to another host. ([D167](../decisions/D167-a-connector-declares-the-settings-an-administrator-fills-in-and-clew-hands-them-over.md))
+  - **Clew hands the settings over; the connector keeps them in memory and asks again with 428.** A connector that declares `settings` serves `POST /clew/settings`. Clew posts `{ revision, values }` there with the installation's own assertion (`caller: installation`, no `actor`), bound to the route and the body: answer it to that assertion only (`verify.settings` in the verifier of 3), and a person's assertion with 401. Answer `{ revision, state, problems }`: `applied` when the connector now answers with the values, `refused` with what is wrong per setting, in Swedish and never with a value in it. Keep the values in memory only. Every other call from Clew names the revision it holds in `X-Clew-Settings-Revision`: after checking the transport key, answer 428 when that is not the revision applied, or none is; Clew hands the settings over and sends the call again, once. Nothing is handed over while a `required` setting has no value. What the connector uses to decide whether to trust Clew or the person (its Clew address, its transport secret, its identity provider) is never a setting, and a value the connector's own environment gives is not declared. ([D167](../decisions/D167-a-connector-declares-the-settings-an-administrator-fills-in-and-clew-hands-them-over.md))
+
+#### `settings[].key`
+
+The name the value is handed over under, the connector's own: `pob.url`, `pob.key`. Unique in the manifest. A change of key is a new setting: the value given for the old one is not carried over.
+
+- Type: string
+- required
+- Constraints: matches `^[a-z][a-z0-9-]*(\.[a-z][a-zA-Z0-9-]*)*$`; at most 60 characters
+- Pairs with:
+  - **Each setting is declared once, and a secret belongs to an address of the same manifest.** No two entries of `settings` have the same `key`. `belongsTo` stands on a `secret` only and names the `key` of a `url` setting of the same manifest: the address the credential is for. Clew forgets the secret when that address is changed to another host, and when the connector itself is moved to another host. ([D167](../decisions/D167-a-connector-declares-the-settings-an-administrator-fills-in-and-clew-hands-them-over.md))
+  - **Clew hands the settings over; the connector keeps them in memory and asks again with 428.** A connector that declares `settings` serves `POST /clew/settings`. Clew posts `{ revision, values }` there with the installation's own assertion (`caller: installation`, no `actor`), bound to the route and the body: answer it to that assertion only (`verify.settings` in the verifier of 3), and a person's assertion with 401. Answer `{ revision, state, problems }`: `applied` when the connector now answers with the values, `refused` with what is wrong per setting, in Swedish and never with a value in it. Keep the values in memory only. Every other call from Clew names the revision it holds in `X-Clew-Settings-Revision`: after checking the transport key, answer 428 when that is not the revision applied, or none is; Clew hands the settings over and sends the call again, once. Nothing is handed over while a `required` setting has no value. What the connector uses to decide whether to trust Clew or the person (its Clew address, its transport secret, its identity provider) is never a setting, and a value the connector's own environment gives is not declared. ([D167](../decisions/D167-a-connector-declares-the-settings-an-administrator-fills-in-and-clew-hands-them-over.md))
+
+Example:
+
+```json
+"pob.key"
+```
+
+#### `settings[].kind`
+
+`text`: one line of text. `url`: an absolute http or https address, which Clew checks the form of and nothing more. `secret`: a credential; Clew keeps it sealed, never shows it again and never writes it to a log or an audit row.
+
+- Type: "text" / "url" / "secret"
+- required
+- Pairs with:
+  - **Each setting is declared once, and a secret belongs to an address of the same manifest.** No two entries of `settings` have the same `key`. `belongsTo` stands on a `secret` only and names the `key` of a `url` setting of the same manifest: the address the credential is for. Clew forgets the secret when that address is changed to another host, and when the connector itself is moved to another host. ([D167](../decisions/D167-a-connector-declares-the-settings-an-administrator-fills-in-and-clew-hands-them-over.md))
+
+Example:
+
+```json
+"secret"
+```
+
+#### `settings[].label`
+
+Swedish. The field's label: "POB:s adress".
+
+- Type: string
+- required
+- Constraints: 1 to 60 characters
+
+Example:
+
+```json
+"POB:s API-nyckel"
+```
+
+#### `settings[].description`
+
+Swedish. One or two sentences under the field: what to type and where it is found.
+
+- Type: string
+- optional
+- Constraints: 1 to 200 characters
+
+Example:
+
+```json
+"Nyckeln som anslutningen anropar POB med."
+```
+
+#### `settings[].required`
+
+The connector cannot answer without it. Clew does not hand over a set that lacks a required value, and says on the page that it is missing.
+
+- Type: boolean
+- optional
+- Pairs with:
+  - **Clew hands the settings over; the connector keeps them in memory and asks again with 428.** A connector that declares `settings` serves `POST /clew/settings`. Clew posts `{ revision, values }` there with the installation's own assertion (`caller: installation`, no `actor`), bound to the route and the body: answer it to that assertion only (`verify.settings` in the verifier of 3), and a person's assertion with 401. Answer `{ revision, state, problems }`: `applied` when the connector now answers with the values, `refused` with what is wrong per setting, in Swedish and never with a value in it. Keep the values in memory only. Every other call from Clew names the revision it holds in `X-Clew-Settings-Revision`: after checking the transport key, answer 428 when that is not the revision applied, or none is; Clew hands the settings over and sends the call again, once. Nothing is handed over while a `required` setting has no value. What the connector uses to decide whether to trust Clew or the person (its Clew address, its transport secret, its identity provider) is never a setting, and a value the connector's own environment gives is not declared. ([D167](../decisions/D167-a-connector-declares-the-settings-an-administrator-fills-in-and-clew-hands-them-over.md))
+
+Example:
+
+```json
+true
+```
+
+#### `settings[].belongsTo`
+
+On a `secret` only: the key of the `url` setting the credential is for. When that address is changed to another host, Clew forgets the secret and asks for it again, so a credential is never sent to a host it was not given for.
+
+- Type: string
+- optional
+- Constraints: matches `^[a-z][a-z0-9-]*(\.[a-z][a-zA-Z0-9-]*)*$`; at most 60 characters
+- Pairs with:
+  - **Each setting is declared once, and a secret belongs to an address of the same manifest.** No two entries of `settings` have the same `key`. `belongsTo` stands on a `secret` only and names the `key` of a `url` setting of the same manifest: the address the credential is for. Clew forgets the secret when that address is changed to another host, and when the connector itself is moved to another host. ([D167](../decisions/D167-a-connector-declares-the-settings-an-administrator-fills-in-and-clew-hands-them-over.md))
+
+Example:
+
+```json
+"pob.url"
+```
+
 ## Every rule
 
 Where Clew applies each: when the manifest is loaded, when the connector is registered, in the conformance check, or on each call.
@@ -3352,6 +3456,8 @@ Where Clew applies each: when the manifest is loaded, when the connector is regi
 - **The holdings read takes a cursor and nothing else** (loader; `installation[].name`, `installation[].input`) ([D119](../decisions/D119-the-installation-reads-as-itself-through-a-read-no-person-can-reach.md)): `<id>.holdings` takes `{}` for the first page and `{ cursor }` after: its input is an object whose only property is an optional plain string `cursor`, and it requires nothing. It never takes a key or a person: the read answers every account the source has.
 - **The holdings read answers the profile, a bounded page at a time** (loader; `installation[].output`) ([D119](../decisions/D119-the-installation-reads-as-itself-through-a-read-no-person-can-reach.md)): `<id>.holdings` answers a `HoldingsOutput`: `rows`, each with a string `key` (the value of your match field for the account, what Clew compares with a user name), `holdings` and optionally `partial: true`; `withdrawalsReported`, a boolean; and `next`, the cursor of the following page, absent on the last. Each holding has `id`, `type`, `label`, `kind` and `issuedOn`, and optionally `expiresOn`, and nothing else: no name, no free text. `rows` declares `maxItems` of at most 100 and `holdings` at most 500. Clew checks every answer against the profile too.
 - **Clew calls an installation read as itself, never as a person** (call; `installation`, `installation[].name`, `installation[].output`) ([D119](../decisions/D119-the-installation-reads-as-itself-through-a-read-no-person-can-reach.md)): Clew posts an installation read to `/clew/installation/{name}` with `{ input }` and an assertion whose subject is `clew:installation` and whose `caller` claim is `installation`, with no `actor`, bound to the route, the body and the name. Answer it to that assertion only, and answer a person's assertion there with 401: the verifier of 3 tells them apart (`verify.installation`). The read is not a capability: no page, card, tool, job or other connector's callback can name it, whoever the person is. A page of `<id>.holdings` answers every account it reaches, a row without holdings for one that holds nothing; with `withdrawalsReported: false` Clew never reads a missing holding as revoked. Answer a cursor you no longer know as `invalid`; Clew then starts again from the first page.
+- **Each setting is declared once, and a secret belongs to an address of the same manifest** (loader; `settings`, `settings[].key`, `settings[].kind`, `settings[].belongsTo`) ([D167](../decisions/D167-a-connector-declares-the-settings-an-administrator-fills-in-and-clew-hands-them-over.md)): No two entries of `settings` have the same `key`. `belongsTo` stands on a `secret` only and names the `key` of a `url` setting of the same manifest: the address the credential is for. Clew forgets the secret when that address is changed to another host, and when the connector itself is moved to another host.
+- **Clew hands the settings over; the connector keeps them in memory and asks again with 428** (call; `settings`, `settings[].key`, `settings[].required`) ([D167](../decisions/D167-a-connector-declares-the-settings-an-administrator-fills-in-and-clew-hands-them-over.md)): A connector that declares `settings` serves `POST /clew/settings`. Clew posts `{ revision, values }` there with the installation's own assertion (`caller: installation`, no `actor`), bound to the route and the body: answer it to that assertion only (`verify.settings` in the verifier of 3), and a person's assertion with 401. Answer `{ revision, state, problems }`: `applied` when the connector now answers with the values, `refused` with what is wrong per setting, in Swedish and never with a value in it. Keep the values in memory only. Every other call from Clew names the revision it holds in `X-Clew-Settings-Revision`: after checking the transport key, answer 428 when that is not the revision applied, or none is; Clew hands the settings over and sends the call again, once. Nothing is handed over while a `required` setting has no value. What the connector uses to decide whether to trust Clew or the person (its Clew address, its transport secret, its identity provider) is never a setting, and a value the connector's own environment gives is not declared.
 - **scan: true means you serve the scan route** (check; `scan`, `areas[].id`) ([D35](../decisions/D35-errands-are-a-connector-profile-and-a-card-is-one-systems.md)): With `scan: true` Clew posts `/clew/scan` per person, nightly and on first visit. Each draft names an `area` of this manifest, its `topic` is the same for the same occurrence, and its actions name capabilities of this connector only. An execute action that is the person's read receipt for something published carries `acknowledgement: { publishedAt }` (D112), at most one per draft: Hem then lifts the open item above its blocks, with that action as its button, until it is pressed. Such an item is a notice: its `summary` is the text the person reads, first in the item (paragraphs separated by a blank line), its first `read` with `target: 'link'` is drawn after that text as the way to the whole of it, and its `reason` is the provenance line under "Varför ser jag detta?" (who published it, when). On any item, a single row that only repeats the title (no detail, no subject, not selectable) is not drawn. The conformance check runs the scan twice and compares.
 - **figure: true means you serve the figure route** (call; `areas[].figure`): For an area with `figure: true` Clew posts `/clew/figure` with the area id and draws the answer as the area's tile on Hem (D54): `label` and `tone`, and optionally `value` (one number and its unit, formatted by you), `comparison`, `progress` and `opens`, a read of yours whose view needs no input, which the tile then links to. Without `value` the label is a sentence. Clew says the tone in its own words. A connector that does not answer shows the warning tile, never an error; an administrator can switch an area's figure off.
 - **Callbacks reach only what uses lists** (call; `uses`) ([D37](../decisions/README.md)): While serving a request, a connector may call back `POST /api/connectors/call` with the `callback` grant from the assertion, for the exact names in `uses` and as the same person. Anything else, and every `execute`, is refused.

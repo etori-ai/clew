@@ -145,6 +145,33 @@ test('registering writes a row per change that happened, keeps the state, and wr
   ]);
   // Registering a disabled connector again leaves it disabled.
   expect((await add(moved.base, '--secret', rekeyed)).stdout).toContain('unchanged as disabled');
+
+  // A secret an administrator gave for the connector's settings was given for the service at that address (D167):
+  // moved to another host from here, it is forgotten as the page's change of address forgets it; what is no secret stays.
+  const at = new Date().toISOString();
+  await installation.db
+    .update(schema.connectors)
+    .set({
+      settings: {
+        'source.url': { value: 'https://source.test/api', at },
+        'source.key': { value: 'a-sealed-envelope', sealed: true, at },
+      },
+      settingsRevision: 'before.1',
+    })
+    .where(eq(schema.connectors.id, id));
+  const before = (await audited()).length;
+  expect((await add(first.base, '--secret', rekeyed)).stdout).toContain('updated (url, settings)');
+  expect(await audited(before)).toEqual([
+    { actor: 'bootstrap:connector', action: 'connector.url', details: { from: moved.base, to: first.base } },
+    {
+      actor: 'bootstrap:connector',
+      action: 'connector.settings',
+      details: { forgotten: ['source.key'], because: 'address' },
+    },
+  ]);
+  const after = (await row())!;
+  expect(after.settings).toEqual({ 'source.url': { value: 'https://source.test/api', at } });
+  expect(after.settingsRevision).not.toBe('before.1');
 }, 60_000);
 
 test('removing closes its open cards and audits it in one transaction; an id with no row writes nothing, and one of Clew’s own is refused', async () => {

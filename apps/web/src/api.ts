@@ -78,6 +78,8 @@ import type {
   ClewObject,
   ConnectorDetail,
   ConnectorHealth,
+  ConnectorSettingsOutcome,
+  SaveConnectorSettingsInput,
   ConnectorPatchInput,
   ConnectorPreview,
   ConnectorSummary,
@@ -787,6 +789,12 @@ export const api = {
     remove: (id: string) => del<{ closedCards: number }>(`/api/admin/connectors/${id}`),
     rotateSecret: (id: string, secret: string) =>
       post<ConnectorDetail>(`/api/admin/connectors/${id}/secret`, { secret }),
+    /** The values for the settings the connector declares (D167); a secret goes in and never comes out. */
+    saveSettings: (id: string, input: SaveConnectorSettingsInput) =>
+      call<{ connector: ConnectorDetail; outcome: ConnectorSettingsOutcome }>(`/api/admin/connectors/${id}/settings`, {
+        method: 'PUT',
+        body: JSON.stringify(input),
+      }),
     test: (id: string) =>
       post<CheckReport & { health: ConnectorHealth; offered: boolean }>(`/api/admin/connectors/${id}/test`),
     /** `offered` names the offer reviewed, when applying it (D144). */

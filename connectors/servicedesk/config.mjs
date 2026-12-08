@@ -336,11 +336,63 @@ function readUnitOrganisations(env) {
   return table;
 }
 
-/** The settings of the POB source. The credential is read here and goes nowhere but the adapter. */
+/**
+ * POB's address as an administrator gave it in Clew (D167), checked as `POB_URL` is: an absolute address, https, or
+ * plain http only on a host the deployment allows. The address without a trailing slash, or undefined when it is none
+ * of that. Which hosts may be reached over plain http is the deployment's to say, never a setting.
+ */
+export function pobAddress(value, insecureHosts) {
+  let at;
+  try {
+    at = new URL(value);
+  } catch {
+    return undefined;
+  }
+  if (at.username || at.password || at.hash) return undefined;
+  if (at.protocol !== 'https:' && !(at.protocol === 'http:' && insecureHosts.includes(at.hostname))) return undefined;
+  return value.replace(/\/+$/, '');
+}
+/**
+ * What the POB source leaves for an administrator to fill in on Clew's page (D167): its address and its API key, each
+ * only when the environment does not give it. A deployment that states both declares nothing, and works as before.
+ */
+function pobSettings(url, authorization) {
+  return [
+    ...(url
+      ? []
+      : [
+          {
+            key: 'pob.url',
+            kind: 'url',
+            label: 'POB:s adress',
+            description:
+              'Adressen till POB:s API med installationens sökväg och version, till exempel https://pob.example.se/api/v23.',
+            required: true,
+          },
+        ]),
+    ...(authorization
+      ? []
+      : [
+          {
+            key: 'pob.key',
+            kind: 'secret',
+            label: 'POB:s API-nyckel',
+            description: 'Nyckeln som anslutningen anropar POB med.',
+            required: true,
+            // Given for that address: at another host Clew forgets it and asks again.
+            ...(url ? {} : { belongsTo: 'pob.url' }),
+          },
+        ]),
+  ];
+}
+
+/**
+ * The settings of the POB source. The credential is read here and goes nowhere but the adapter. The address and the
+ * credential may be left out: the connector then declares them as settings and waits for Clew to hand them over (D167).
+ */
 function readPob(env, insecureHosts) {
-  if (!env.POB_URL) throw new Error('POB_URL is required with the pob source.');
-  const url = address(env, 'POB_URL');
-  if (!plainHttpAllowed(url, insecureHosts))
+  const url = env.POB_URL ? address(env, 'POB_URL') : undefined;
+  if (url && !plainHttpAllowed(url, insecureHosts))
     throw new Error('POB_URL must be https, or its host listed in SERVICEDESK_INSECURE_HTTP_HOSTS for development.');
 
   // Either the whole header value, or the API key alone, which POB takes as `POBApi <key>`; the key may be in a file.
@@ -354,8 +406,7 @@ function readPob(env, insecureHosts) {
         throw new Error('POB_API_KEY_FILE could not be read.');
       }
     }
-    if (!key) throw new Error('A credential for POB is required: POB_AUTHORIZATION, POB_API_KEY or POB_API_KEY_FILE.');
-    authorization = 'POBApi ' + key;
+    if (key) authorization = 'POBApi ' + key;
   }
 
   let fields;
@@ -407,8 +458,9 @@ function readPob(env, insecureHosts) {
   }
 
   return {
-    url,
-    authorization,
+    ...(url ? { url } : {}),
+    ...(authorization ? { authorization } : {}),
+    settings: pobSettings(url, authorization),
     ...readOrders(env),
     fields: fieldMap(fields ?? {}),
     ...(env.POB_ACCOUNT_DOMAIN ? { accountDomain: env.POB_ACCOUNT_DOMAIN } : {}),

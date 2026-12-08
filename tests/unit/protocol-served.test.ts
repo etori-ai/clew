@@ -1223,6 +1223,23 @@ describe('a capability about an entity (D97)', () => {
         }),
         { path: 'installation[0].output', anchor: 'rule-installation-holdings-output' },
       ],
+      [
+        'a setting declared twice',
+        edited(talks, m => {
+          m.settings = [
+            { key: 'source.url', kind: 'url', label: 'Källans adress' },
+            { key: 'source.url', kind: 'url', label: 'Källans adress igen' },
+          ];
+        }),
+        { path: 'settings[1].key', anchor: 'rule-settings-keys' },
+      ],
+      [
+        'a secret that belongs to an address the manifest does not declare',
+        edited(talks, m => {
+          m.settings = [{ key: 'source.key', kind: 'secret', label: 'Källans nyckel', belongsTo: 'source.url' }];
+        }),
+        { path: 'settings[0].belongsTo', anchor: 'rule-settings-keys' },
+      ],
     ];
     const placed = new Set<string>();
     for (const [what, document, expected, id] of cases) {

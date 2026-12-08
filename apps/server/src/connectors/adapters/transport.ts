@@ -1,5 +1,5 @@
 import { checkConnector, type CheckOptions } from '@clew/connectors/check';
-import { fetchManifest, type FetchLike } from '@clew/connectors/remote';
+import { fetchManifest, handOverSettings, type FetchLike } from '@clew/connectors/remote';
 import { failureDetails } from '../../auth-refresh';
 import type { Transport } from '../model';
 
@@ -26,7 +26,18 @@ export interface ServiceTransportOptions {
 export function serviceTransport(options: ServiceTransportOptions): Transport {
   return {
     fetchManifest: (url, id) => fetchManifest(url, id, options.fetch),
-    async check({ url, id, secret }) {
+    async handOver({ url, id, secret, settings }) {
+      // Signed as the installation, as the live registry signs it (D167); without that signer nothing is sent.
+      return handOverSettings({
+        url: url.replace(/\/+$/, ''),
+        key: secret,
+        assert: options.assert(id, []),
+        ...(options.assertInstallation ? { installation: options.assertInstallation(id) } : {}),
+        settings,
+        ...(options.fetch ? { fetch: options.fetch } : {}),
+      });
+    },
+    async check({ url, id, secret, settings }) {
       // `uses` is read from what the service serves before anything is signed. A service that serves nothing Clew can
       // load fails the check with that same failure, in the check's own words, so adding it still stores its draft and
       // testing it records why (CB-9), where the error used to end the request.
@@ -41,6 +52,7 @@ export function serviceTransport(options: ServiceTransportOptions): Transport {
         assert: options.assert(id, 'uses' in served ? served.uses : []),
         assertForeign: options.assertForeign(id),
         ...(options.assertInstallation ? { assertInstallation: options.assertInstallation(id) } : {}),
+        ...(settings ? { settings } : {}),
         ...(options.acceptsEmptyInput ? { acceptsEmptyInput: options.acceptsEmptyInput } : {}),
         ...('error' in served
           ? { fetch: () => Promise.reject(served.error) }

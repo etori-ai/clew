@@ -9,6 +9,7 @@ import {
   keysAddress,
   verifyAssertion,
   verifyInstallationAssertion,
+  verifySettingsAssertion,
 } from '../../connectors/hello/verification.mjs';
 import { testAuthority, testJwks } from '../connector-authority';
 
@@ -72,6 +73,38 @@ describe('the verifier every connector carries', () => {
     const installation = await (await testAuthority()).installation('src', { path: at, body: read });
     expect(await verify.installation(installation, secret, request(installation, at, read))).toBe(true);
     expect(await verify.installation(installation, secret, request(installation, at, read))).toBe(false);
+  });
+
+  test("takes the settings from the installation alone, on /clew/settings alone (D167): never a person's, never a read's", async () => {
+    const at = '/clew/settings';
+    const text = JSON.stringify({ revision: 'r1', values: { 'src.url': 'https://source.test' } });
+    const authority = await testAuthority();
+    const settings = await authority.installation('src', { path: at, body: text });
+    expect(decodeJwt(settings)).toMatchObject({ caller: 'installation', sub: 'clew:installation', path: at });
+    expect(decodeJwt(settings).capability).toBeUndefined();
+    const verify = fresh();
+    // Not a person's call, not a read's, and not with another body or without the transport key.
+    expect(await verify(settings, secret, request(settings, at, text))).toBeNull();
+    expect(await verify.installation(settings, secret, request(settings, at, text))).toBe(false);
+    expect(await verify.settings(settings, secret, request(settings, at, text.replace('source', 'other')))).toBe(false);
+    expect(await verify.settings(settings, 'another-key-another-key', request(settings, at, text))).toBe(false);
+    expect(await verify.settings(settings, secret, request(settings, '/prefix' + at, text))).toBe(false);
+    // Taken once on its own route.
+    expect(await verify.settings(settings, secret, request(settings, at, text))).toBe(true);
+    expect(await verify.settings(settings, secret, request(settings, at, text))).toBe(false);
+    // A person's assertion bound to the settings route, and the installation's for a read, are refused there.
+    const person = await sign({ path: at, body: text });
+    expect(await verify.settings(person, secret, request(person, at, text))).toBe(false);
+    expect(await verify(person, secret, request(person, at, text))).toBeNull();
+    const read = await authority.installation('src', { path: '/clew/installation/src.holdings', body: text });
+    expect(await verify.settings(read, secret, request(read, at, text))).toBe(false);
+    expect(
+      verifySettingsAssertion(read, await testJwks(), 'src', Date.now(), await bindingOf(request(read, at, text))),
+    ).toBe(false);
+    // Clew signs the installation's assertion for these two routes and no other.
+    await expect(authority.installation('src', { path: '/clew/scan', body: text })).rejects.toThrow(
+      'on the installation route or the settings route',
+    );
   });
 
   test("binds an approved write's operation id: another, none, or one the assertion does not carry is refused", async () => {

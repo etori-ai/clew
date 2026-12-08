@@ -162,9 +162,12 @@ export function createConnector({
   accountClaim = 'preferred_username',
   log,
   budgetMs = 20_000,
+  verifier,
 } = {}) {
   if (!FAULTS.includes(fault)) throw new Error(`FIXTURE_FAULT must be one of ${FAULTS.filter(Boolean).join(', ')}`);
-  const verify = createVerifier({ secret, jwks, clewUrl, fetch: fetchImpl }, CONNECTOR);
+  // One verifier for the life of the process: a connector built again when its settings change (D167, settings.mjs) is
+  // handed the one before's, so an assertion taken once stays taken.
+  const verify = verifier ?? createVerifier({ secret, jwks, clewUrl, fetch: fetchImpl }, CONNECTOR);
   const now = () => clock().toISOString();
   if (fresh) for (const key of state.keys('')) state.delete(key);
   const source = desk ?? fixtureDesk({ state, clock });

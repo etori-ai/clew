@@ -55,6 +55,7 @@ import { useAdminAction } from '../../mutations';
 import { errorMessage } from '../../query-policy';
 import { usePageTitle } from '../../page-title';
 import { AudienceEditor, AudiencePreview } from './audience';
+import { ConnectorSettingsPanel } from './connector-settings';
 import { CheckResult, TechnicalCause } from './check-result';
 import { useBranding } from '../../branding';
 import {
@@ -78,10 +79,14 @@ import { mobileQuery } from '../../media';
 import { DialogFrame } from '../../components/shell/dialog-frame';
 import { DOT } from '../../dot';
 
-/** One connector (D23): overview and actions, capabilities with their switches, areas, who sees it, and its history. */
-type TabId = 'oversikt' | 'formagor' | 'omraden' | 'publik' | 'historik';
-const tabs: Array<{ id: TabId; label: string }> = [
+/**
+ * One connector (D23): overview and actions, the settings it declares when it declares any (D167), capabilities with
+ * their switches, areas, who sees it, and its history.
+ */
+type TabId = 'oversikt' | 'installningar' | 'formagor' | 'omraden' | 'publik' | 'historik';
+const allTabs: Array<{ id: TabId; label: string }> = [
   { id: 'oversikt', label: 'Översikt' },
+  { id: 'installningar', label: 'Inställningar' },
   { id: 'formagor', label: 'Funktioner' },
   { id: 'omraden', label: 'Områden' },
   { id: 'publik', label: 'Vem ser det' },
@@ -215,7 +220,23 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
       </AdminShell>
     );
   const s = statusOf(c);
-  const unhealthy = c.state === 'enabled' && !c.bundled && c.health.status !== 'ok' && c.health.status !== 'untested';
+  // A connector waiting for its settings says so whatever its state: a draft is filled in before it is switched on (D167).
+  const waiting = c.health.status === 'settings-missing' || c.health.status === 'settings-refused';
+  const unhealthy =
+    !c.bundled && (waiting || (c.state === 'enabled' && c.health.status !== 'ok' && c.health.status !== 'untested'));
+  const tabs = allTabs.filter(t => t.id !== 'installningar' || c.settings.length > 0);
+  // What a connector's health says about its settings, by their labels: the required ones without a value, or the
+  // ones the connector refused, which the health names by key.
+  const settingLabels = (keys: string[]) =>
+    keys.map(key => c.settings.find(x => x.key === key)?.label ?? key).join(', ');
+  const settingsWords = !c.settings.length
+    ? // The approved description declares none yet: the system began asking for settings after it was approved (D144).
+      'Systemet har börjat begära inställningar. Granska och godkänn ändringen, så går de att fylla i under Inställningar.'
+    : c.health.status === 'settings-missing'
+      ? `Fyll i ${settingLabels(c.settings.filter(x => x.required && !x.set).map(x => x.key)) || 'det som saknas'} under Inställningar. Systemet svarar inte på annat förrän de finns.`
+      : c.health.detail
+        ? `Systemet godtar inte ${settingLabels(c.health.detail.split(', '))}. Rätta under Inställningar.`
+        : 'Spara inställningarna igen under Inställningar för att se vad systemet inte godtar.';
   const panel = (t: TabId) => `panel-${t}`;
   const capRows: CapRow[] = c.capabilities.map(x => ({ name: x.name, c: x }));
   // The views that can be tools in the menu (D40), each with the row it would be.
@@ -377,20 +398,24 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
     >
       {unhealthy && (
         <Banner
-          status={c.health.status === 'unreachable' ? 'warning' : 'error'}
+          status={c.health.status === 'unreachable' || c.health.status === 'settings-missing' ? 'warning' : 'error'}
           container="section"
           collapsible={false}
           title={`${c.source}: ${healthLabel[c.health.status].toLowerCase()}${c.health.at ? ' sedan ' : ''}`}
           description={
-            <>
-              Ärenden och figurer visas från senast kända läge.
-              {c.health.detail && (
-                <>
-                  {' '}
-                  <TechnicalCause detail={c.health.detail} />
-                </>
-              )}
-            </>
+            waiting ? (
+              settingsWords
+            ) : (
+              <>
+                Ärenden och figurer visas från senast kända läge.
+                {c.health.detail && (
+                  <>
+                    {' '}
+                    <TechnicalCause detail={c.health.detail} />
+                  </>
+                )}
+              </>
+            )
           }
           endContent={<Timestamp value={c.health.at} format="date_time" />}
         />
@@ -423,7 +448,11 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
         <Section variant="transparent" paddingInline={4} paddingBlock={mobile ? 3 : 0}>
           {mobile ? (
             <DropdownMenu
-              button={{ label: `Visa: ${tabs.find(t => t.id === tab)!.label}`, size: 'sm', variant: 'secondary' }}
+              button={{
+                label: `Visa: ${tabs.find(t => t.id === tab)?.label ?? 'Översikt'}`,
+                size: 'sm',
+                variant: 'secondary',
+              }}
               presentation="adaptive"
               items={tabs.map(t => ({ id: t.id, label: t.label, onClick: () => setTab(t.id) }))}
             />
@@ -513,6 +542,16 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
                   </VStack>
                 )}
               </VStack>
+            </div>
+          )}
+          {tab === 'installningar' && c.settings.length > 0 && (
+            <div id={panel('installningar')} role={mobile ? 'region' : 'tabpanel'} aria-label="Inställningar">
+              <ConnectorSettingsPanel
+                connector={c}
+                busy={busy}
+                run={run}
+                onRefused={() => void client.invalidateQueries({ queryKey: keys.admin.all })}
+              />
             </div>
           )}
           {tab === 'formagor' && (
