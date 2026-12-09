@@ -223,6 +223,58 @@ describe('the service-desk fixture connector', () => {
     expect(report.findings.filter(f => f.level === 'warn' && f.text.includes('admits'))).toEqual([]);
   });
 
+  test("with the person's token checked, the check takes every refusal for want of it as the expected one, the read about a person too", async () => {
+    // The desk as it runs where its source takes one credential (D151 item 3): it checks the person's own token before
+    // it looks at what was asked. The check has no session, so every call of a person's is refused, also the one with
+    // an unknown key that a read about a person is asked with; none of that is a fault in the service.
+    const { fetch } = stack({ identity: { issuer: 'https://idp.test/realms/clew', jwks: async () => ({ keys: [] }) } });
+    const sign = (key: string) => assertionFor(ID, key);
+    const report = await checkConnector({
+      key: secret,
+      url: 'http://servicedesk',
+      id: ID,
+      assert: sign(secret),
+      assertForeign: sign('another-secret-entirely'),
+      fetch,
+    });
+    expect(report.findings.filter(f => f.level === 'fail').map(f => f.text)).toEqual([]);
+    expect(report.ok).toBe(true);
+    const refusal = 'Din inloggning kan inte styrkas mot IT-servicedesken i den här sessionen.';
+    expect(report.findings.map(f => f.text)).toContain(
+      `servicedesk.person about person, unknown key: refused without the person's token, as a delegating connector should (${refusal})`,
+    );
+    // Not a fault on the row either: a warning only because no keys were given, as for any read about a person.
+    const row = report.items.find(i => i.capability === 'servicedesk.person')!;
+    expect([row.level, row.description?.includes('Nekas utan personens egen inloggning, som väntat.')]).toEqual([
+      'warn',
+      true,
+    ]);
+    // The scan is refused the same way, which is not the source failing to answer.
+    expect(report.findings.map(f => f.text)).toContain(
+      "scan as manager: refused without the person's token, as a delegating connector should (403)",
+    );
+    expect(report.items.filter(i => i.label === 'Ärenden').map(i => [i.level, i.description])).toEqual([
+      [
+        'ok',
+        'Genomgången nekas utan personens egen inloggning, som väntat. Vilka ärenden den föreslår är inte prövat.',
+      ],
+    ]);
+    // With keys given, the rows cannot be checked either, and the check says so and does not call it a fault.
+    const withKeys = await checkConnector({
+      key: secret,
+      url: 'http://servicedesk',
+      id: ID,
+      assert: sign(secret),
+      assertForeign: sign('another-secret-entirely'),
+      fetch,
+      about: { keys: ['anna'], as: hillevi, relations: directory },
+    });
+    expect(withKeys.findings.filter(f => f.level === 'fail').map(f => f.text)).toEqual([]);
+    expect(withKeys.findings.filter(f => f.level === 'warn').map(f => f.text)).toContain(
+      `servicedesk.person about person, batch as hillevi: refused without the person's token (${refusal}); the rows are not checked`,
+    );
+  });
+
   test('what a person ordered or reported is joined into clew.requests, theirs alone, each row opening in the desk', async () => {
     const { registry, list } = stack();
     const mine = await list(hillevi);

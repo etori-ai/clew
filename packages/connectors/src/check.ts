@@ -31,6 +31,7 @@ import {
   handOverSettings,
   manifestFailure,
   remoteConnector,
+  ScanRefused,
   type AssertionBinding,
   type FetchLike,
   type RemoteTransport,
@@ -585,13 +586,22 @@ export async function checkConnector(options: CheckOptions): Promise<
   type Declared = ConnectorManifest['capabilities'][number];
   const inRoles = (c: Declared) => people.filter(a => !c.scope.roles || c.scope.roles.includes(a.role));
   const rowsOf = (c: Declared, output: unknown) => (c.view ? (viewRows(c.view, output) ?? []) : []);
-  /** A call that should answer with no row, sent past the rule and without a claim: whether it did, refused, or answered rows. */
+  /**
+   * Whether a call was refused for want of the person's own token: a delegating connector's `denied` (its 403), which it
+   * answers before it looks at what was asked. The check has no session and so no such token to send.
+   */
+  const withoutToken = (error: unknown) =>
+    !!manifest.delegation && error instanceof CapabilityError && error.code === 'denied';
+  /**
+   * A call that should answer with no row, sent past the rule and without a claim: whether it did, refused, or answered
+   * rows. `unasked` is a delegating connector refusing the check itself, which says nothing about the key.
+   */
   const noRow = async (c: Declared, actor: Actor, keys: string[]) => {
     try {
       const rows = rowsOf(c, await unvouched(actor, c.name, { keys }));
       return rows.length ? { rows: rows.length } : { ok: true as const };
     } catch (error) {
-      return { error: (error as Error).message };
+      return withoutToken(error) ? { unasked: (error as Error).message } : { error: (error as Error).message };
     }
   };
   /**
@@ -647,12 +657,28 @@ export async function checkConnector(options: CheckOptions): Promise<
         }
         if (rows.length) checkView(c, output, row);
       } catch (error) {
-        fail(`${head}, batch as ${as.userName ?? as.id}: ${(error as Error).message}`);
-        row.note('fail', `Frågan med nycklarna gav fel: ${(error as Error).message}`);
+        if (withoutToken(error)) {
+          warn(
+            `${head}, batch as ${as.userName ?? as.id}: refused without the person's token (${(error as Error).message}); the rows are not checked`,
+          );
+          row.note('warn', 'Nekas utan personens egen inloggning, så raderna är inte prövade.');
+        } else {
+          fail(`${head}, batch as ${as.userName ?? as.id}: ${(error as Error).message}`);
+          row.note('fail', `Frågan med nycklarna gav fel: ${(error as Error).message}`);
+        }
       }
     }
     // An unknown key, asked by the same person: no row and no error.
     const unknown = await noRow(c, as, [UNKNOWN_KEY]);
+    if ('unasked' in unknown) {
+      // The connector refused the check before it read the key: what it does with an unknown key, and with one out of
+      // scope below, is the source's own narrowing for the person, which only a call with their token shows.
+      ok(
+        `${head}, unknown key: refused without the person's token, as a delegating connector should (${unknown.unasked})`,
+      );
+      row.note('ok', 'Nekas utan personens egen inloggning, som väntat.');
+      return;
+    }
     if ('ok' in unknown) {
       ok(`${head}, unknown key: no row, no error`);
       row.note('ok', 'En okänd nyckel ger ingen rad.');
@@ -673,6 +699,8 @@ export async function checkConnector(options: CheckOptions): Promise<
           `${head}, out of scope: ${keys.length ? `the ${keys.length} keys asked by ${who}` : `asked by ${who} (no keys given, so the key is synthetic)`}: no row, no error`,
         );
         if (!row.answered.includes(actor.role)) row.answered.push(actor.role);
+      } else if ('unasked' in result) {
+        ok(`${head}, out of scope: refused for ${who} without the person's token (${result.unasked})`);
       } else if ('error' in result) {
         fail(`${head}, out of scope: refused for ${who} (${result.error}); answer a key out of scope as no row`);
         row.note('fail', `En ${ENTITY[entity].one} utanför behörigheten ger fel i stället för ingen rad.`);
@@ -1005,6 +1033,13 @@ export async function checkConnector(options: CheckOptions): Promise<
     }
   }
   if (manifest.scan) {
+    /**
+     * A connector that acts as the person may check that person's token before it scans, and the check has none to
+     * send: its 403 is then the expected answer, as for a capability above, and what it would have proposed is not
+     * checked. Any other failure of a scan is one.
+     */
+    const scanWithoutToken = (error: unknown) => !!manifest.delegation && error instanceof ScanRefused;
+    let unasked = false;
     const counts: string[] = [];
     // The topics each of the two got, for the check of a manager who leads another unit below.
     const topics = new Map<Role, Set<string>>();
@@ -1033,6 +1068,11 @@ export async function checkConnector(options: CheckOptions): Promise<
             );
           }
       } catch (error) {
+        if (scanWithoutToken(error)) {
+          ok(`scan as ${actor.role}: refused without the person's token, as a delegating connector should (403)`);
+          unasked = true;
+          continue;
+        }
         fail(`scan as ${actor.role}: ${(error as Error).message}`);
         item(
           'fail',
@@ -1044,6 +1084,13 @@ export async function checkConnector(options: CheckOptions): Promise<
         );
       }
     }
+    if (unasked)
+      item(
+        'ok',
+        'surfaces',
+        'Ärenden',
+        'Genomgången nekas utan personens egen inloggning, som väntat. Vilka ärenden den föreslår är inte prövat.',
+      );
     if (counts.length)
       item(
         same ? 'ok' : 'fail',
@@ -1075,15 +1122,19 @@ export async function checkConnector(options: CheckOptions): Promise<
           item('ok', 'surfaces', 'Ärenden', 'En person med två placeringar får sina ärenden utan fel.');
         }
       } catch (error) {
-        fail(`scan with two assignments: ${(error as Error).message}`);
-        item(
-          'fail',
-          'surfaces',
-          'Ärenden',
-          'Genomgången misslyckades för en person med två placeringar.',
-          undefined,
-          (error as Error).message,
-        );
+        if (scanWithoutToken(error))
+          ok("scan with two assignments: refused without the person's token, as a delegating connector should (403)");
+        else {
+          fail(`scan with two assignments: ${(error as Error).message}`);
+          item(
+            'fail',
+            'surfaces',
+            'Ärenden',
+            'Genomgången misslyckades för en person med två placeringar.',
+            undefined,
+            (error as Error).message,
+          );
+        }
       }
     // D149: a manager who is employed on one unit and leads another, for every connector with a scan: what a person
     // leads is the actor's `leads`, and `role` with `unitId` says nothing of it. A card that names a unit names one of
@@ -1138,15 +1189,21 @@ export async function checkConnector(options: CheckOptions): Promise<
         );
       }
     } catch (error) {
-      fail(`scan as a manager who leads another unit: ${(error as Error).message}`);
-      item(
-        'fail',
-        'surfaces',
-        'Ärenden',
-        'Genomgången misslyckades för en chef som leder en annan enhet än den där personen är anställd.',
-        undefined,
-        (error as Error).message,
-      );
+      if (scanWithoutToken(error))
+        ok(
+          "scan as a manager who leads another unit: refused without the person's token, as a delegating connector should (403)",
+        );
+      else {
+        fail(`scan as a manager who leads another unit: ${(error as Error).message}`);
+        item(
+          'fail',
+          'surfaces',
+          'Ärenden',
+          'Genomgången misslyckades för en chef som leder en annan enhet än den där personen är anställd.',
+          undefined,
+          (error as Error).message,
+        );
+      }
     }
   }
   // The shared header (D88): asked as both roles; the answer must be in the protocol's shape, or the holder's `denied`

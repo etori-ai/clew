@@ -260,6 +260,17 @@ export async function fetchManifest(
 function unavailable(source: string) {
   return new CapabilityError(`${source} svarar inte just nu.`, 'unavailable');
 }
+/**
+ * A scan the service refused the person, with its 403. To Clew that is a source that did not answer, as every failed
+ * scan is, in the same words and under the same code: nobody to scan for is never a complete observation of nothing.
+ * The conformance check alone reads the difference: it has no session, and a connector that acts as the person refuses
+ * it for want of that person's token (`check.ts`).
+ */
+export class ScanRefused extends CapabilityError {
+  constructor(source: string) {
+    super(`${source} svarar inte just nu.`, 'unavailable');
+  }
+}
 /** The person's own token for the connector's system (D26), beside the assertion that proves Clew. Only when the manifest asks and a session is behind the call. */
 export const DELEGATED_TOKEN_HEADER = 'x-clew-delegated-token';
 async function delegated(
@@ -802,6 +813,7 @@ export function remoteConnector(manifest: ConnectorManifest, given: RemoteTransp
               undefined,
               clew.signal,
             );
+            if (status === 403) throw new ScanRefused(source);
             if (status >= 400 || !Value.Check(ScanResponseSchema, json)) throw unavailable(source);
             return json;
           },
