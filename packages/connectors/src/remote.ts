@@ -270,6 +270,18 @@ function unavailable(source: string) {
   return new CapabilityError(`${source} svarar inte just nu.`, 'unavailable');
 }
 /**
+ * A scan the service refused the person, with its 403. To Clew that is a source that did not answer, as every failed
+ * scan is, in the same words and under the same code: nobody to scan for is never a complete observation of nothing.
+ * The conformance check alone reads the difference: it has no session, and a connector that acts as the person refuses
+ * it for want of that person's token (`check.ts`). The one refusal that is told apart is a linked account's token the
+ * system would not take (D154), which the scan below answers before this.
+ */
+export class ScanRefused extends CapabilityError {
+  constructor(source: string) {
+    super(`${source} svarar inte just nu.`, 'unavailable');
+  }
+}
+/**
  * The person's own token for the connector's system, beside the assertion that proves Clew. With `delegation` (D26)
  * only when a session is behind the call; with `linkedAccount` (D154) the token of the account the actor linked.
  */
@@ -838,10 +850,13 @@ export function remoteConnector(manifest: ConnectorManifest, given: RemoteTransp
               undefined,
               clew.signal,
             );
-            if (refusesToken(json, status)) {
+            // A linked account whose token the system would not take keeps its own answer, so the person is asked to
+            // link again (D154 item 7). Every other refusal of the person is a source that did not answer.
+            if (manifest.linkedAccount && refusesToken(json, status)) {
               await tokenRefused(manifest, transport, actor, token);
               failWith(json, status, source);
             }
+            if (status === 403) throw new ScanRefused(source);
             if (status >= 400 || !Value.Check(ScanResponseSchema, json)) throw unavailable(source);
             return json;
           },
