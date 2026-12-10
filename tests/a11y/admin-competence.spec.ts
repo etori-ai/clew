@@ -103,10 +103,8 @@ test.describe('Administration › Kompetens', () => {
       await row.click();
       await expect(page).toHaveURL(/\/admin\/competence$/);
       await expect(page).toHaveTitle(`Kompetens · ${SITE}`);
-      // Astryx marks the row, not its link, as the current one.
-      await expect(
-        sections.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Kompetens', exact: true }) }),
-      ).toHaveAttribute('aria-current', 'true');
+      // Astryx 0.7.17 marks the row's link as the current one, where it earlier marked the row.
+      await expect(row).toHaveAttribute('aria-current', 'true');
       await expect(page.getByRole('status').filter({ hasText: 'att registrera' })).toHaveText(
         '3 kompetenser att registrera, 1 arkiverade',
       );

@@ -74,11 +74,13 @@ test.describe('Administration › Kompetens › Källor', () => {
       await expect(page).toHaveURL(SOURCES);
       await expect(page).toHaveTitle(`Källor för kompetens · ${SITE}`);
       // The administration's panel keeps Kompetens as the section, and the way back leads to the catalogue (D126). The
-      // place Kompetens in the rail is the reader's own (D120 item 8), another link.
+      // place Kompetens in the rail is the reader's own (D120 item 8), another link. Astryx 0.7.17 marks the row's link
+      // as the current one, where it earlier marked the row.
       const sections = page.getByRole('navigation', { name: 'Administration', exact: true });
-      await expect(
-        sections.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Kompetens', exact: true }) }),
-      ).toHaveAttribute('aria-current', 'true');
+      await expect(sections.getByRole('link', { name: 'Kompetens', exact: true })).toHaveAttribute(
+        'aria-current',
+        'true',
+      );
       await expect(page.getByRole('main').getByRole('link', { name: 'Kompetens', exact: true }).last()).toHaveAttribute(
         'href',
         '/admin/competence',

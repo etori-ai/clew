@@ -87,12 +87,12 @@ test.describe('appearance administration', () => {
       api.admin = true;
       await open(page, '/admin/appearance');
       await expect(page).toHaveTitle(`Utseende · ${SITE}`);
-      // The section is marked in the administration's own panel (D126), on its row.
+      // The section is marked in the administration's own panel (D126). Astryx 0.7.17 marks the row's link as the
+      // current one, where it earlier marked the row.
       await expect(
         page
           .getByRole('navigation', { name: 'Administration', exact: true })
-          .getByRole('listitem')
-          .filter({ has: page.getByRole('link', { name: 'Utseende', exact: true }) }),
+          .getByRole('link', { name: 'Utseende', exact: true }),
       ).toHaveAttribute('aria-current', 'true');
       await expect(page.getByText('Nuvarande tema: Neutral, Clews standardtema.')).toBeVisible();
       const use = page.getByRole('button', { name: 'Använd temat' });

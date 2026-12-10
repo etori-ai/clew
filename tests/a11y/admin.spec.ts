@@ -91,14 +91,11 @@ async function pickSection(page: import('@playwright/test').Page, name: string) 
   return page.getByRole('region', { name });
 }
 /**
- * A section's row in the administration's own panel (D126). Astryx marks the row, not its link, as the current one, so
- * the row is found by the link it holds.
+ * A section's link in the administration's own panel (D126). Astryx 0.7.17 marks the row's link as the current one,
+ * where it earlier marked the row.
  */
-const sectionRow = (page: import('@playwright/test').Page, name: string) =>
-  page
-    .getByRole('navigation', { name: 'Administration', exact: true })
-    .getByRole('listitem')
-    .filter({ has: page.getByRole('link', { name, exact: true }) });
+const sectionLink = (page: import('@playwright/test').Page, name: string) =>
+  page.getByRole('navigation', { name: 'Administration', exact: true }).getByRole('link', { name, exact: true });
 const routes = [
   ['the connectors list', '/admin/connectors'],
   ['a bundled connector', '/admin/connectors/calendar'],
@@ -286,7 +283,7 @@ test.describe('administration', () => {
       await expect(page.getByRole('heading', { level: 1, name: 'Anslutna system' })).toBeVisible();
       const sections = page.getByRole('navigation', { name: 'Administration', exact: true });
       await expect(sections.getByRole('heading', { level: 2, name: 'Administration' })).toBeVisible();
-      await expect(sectionRow(page, 'Anslutna system')).toHaveAttribute('aria-current', 'true');
+      await expect(sectionLink(page, 'Anslutna system')).toHaveAttribute('aria-current', 'true');
       await expect(rail.getByRole('link', { name: 'Samtal', exact: true })).toBeVisible();
       await expect(rail.getByRole('link', { name: 'Kalender', exact: true })).toBeVisible();
       await expect(rail.getByRole('link', { name: 'Administration', exact: true })).toHaveAttribute(
@@ -297,11 +294,11 @@ test.describe('administration', () => {
       await expect(page).toHaveURL('/admin/models');
       await expect(page.getByRole('heading', { level: 1, name: 'Modeller' })).toBeVisible();
       await expect(rail.getByRole('link', { name: 'Samtal', exact: true })).toBeVisible();
-      await expect(sectionRow(page, 'Modeller')).toHaveAttribute('aria-current', 'true');
+      await expect(sectionLink(page, 'Modeller')).toHaveAttribute('aria-current', 'true');
       await expectNoAxeViolations(page);
       // A thing in a section keeps the section marked and has the way back to it above its title.
       await open(page, '/admin/connectors/finance');
-      await expect(sectionRow(page, 'Anslutna system')).toHaveAttribute('aria-current', 'true');
+      await expect(sectionLink(page, 'Anslutna system')).toHaveAttribute('aria-current', 'true');
       // The way back stands in the page's head, after the panel's row of the same name.
       await page.getByRole('main').getByRole('link', { name: 'Anslutna system', exact: true }).last().click();
       await expect(page).toHaveURL('/admin/connectors');
