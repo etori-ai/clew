@@ -12,6 +12,54 @@ const CATEGORY_PATTERN = /^[A-Z_]{1,40}$/;
 const MAX_PAGES = 5;
 
 const local = url => ['localhost', '127.0.0.1'].includes(url.hostname);
+
+/**
+ * The gateway answered the token call, and not with a token. `reason` says why, as far as its answer does:
+ * `credentials` (it refuses the client id and secret), `grant` (the application may not fetch a token with client
+ * credentials), `no-token` (it answered well and with no token: the address is not a token address) or `status`
+ * (anything else, with the answer's `status`). Nothing was sent to BillingPreprocessor.
+ */
+export class NoToken extends SourceUnavailable {
+  name = 'NoToken';
+  constructor(message, reason, status) {
+    super(message);
+    this.reason = reason;
+    this.status = status;
+  }
+}
+
+/** Why a token call was refused: its status, and on a 400 the OAuth 2 `error` of its body (RFC 6749, 5.2). */
+async function tokenRefusal(response) {
+  if (response.status === 401) return 'credentials';
+  if (response.status !== 400) return 'status';
+  let error;
+  try {
+    error = (await response.json())?.error;
+  } catch {
+    return 'status';
+  }
+  if (error === 'invalid_client') return 'credentials';
+  if (error === 'unauthorized_client' || error === 'unsupported_grant_type') return 'grant';
+  return 'status';
+}
+
+/**
+ * An address at the gateway as an administrator gave it in Clew (D167): absolute, https, and without a user name, a
+ * password, a query or a fragment. The address as a URL, or undefined when it is none of that. Stricter than
+ * `BILLING_URL` and `BILLING_TOKEN_URL` in one respect: plain http to this machine is the deployment's to state, for
+ * development, and never a value typed in Clew.
+ */
+export function gatewayAddress(value) {
+  let at;
+  try {
+    at = new URL(value);
+  } catch {
+    return undefined;
+  }
+  if (at.username || at.password || at.search || at.hash) return undefined;
+  if (at.protocol !== 'https:') return undefined;
+  return at;
+}
 const twoDecimals = value => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 
 /**
@@ -100,20 +148,28 @@ export function createBillingPreprocessor({
           accept: 'application/json',
         },
         body: 'grant_type=client_credentials',
-        redirect: 'error',
+        // Never followed: the credentials go to this address alone. A redirect is an answer without a token, and its
+        // status says so.
+        redirect: 'manual',
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch {
       throw new SourceUnavailable('The gateway did not answer for a token.');
     }
-    if (!response.ok) throw new SourceUnavailable('The gateway refused the client credentials: ' + response.status);
+    if (!response.ok)
+      throw new NoToken(
+        'The gateway answered ' + response.status + ' for a token.',
+        await tokenRefusal(response),
+        response.status,
+      );
     let body;
     try {
       body = await response.json();
     } catch {
-      throw new SourceUnavailable('The gateway answered a token that is not JSON.');
+      throw new NoToken('The gateway answered a token that is not JSON.', 'no-token', response.status);
     }
-    if (typeof body?.access_token !== 'string') throw new SourceUnavailable('The gateway answered no access token.');
+    if (typeof body?.access_token !== 'string')
+      throw new NoToken('The gateway answered no access token.', 'no-token', response.status);
     const seconds = Number.isFinite(body.expires_in) ? body.expires_in : 300;
     token = { value: body.access_token, until: now() + Math.max(0, seconds - 30) * 1000 };
     return token.value;
@@ -122,8 +178,16 @@ export function createBillingPreprocessor({
   async function call(userName, method, path, data) {
     if (!ACCOUNT_PATTERN.test(String(userName ?? '')))
       throw new SourceRefused('The account cannot be named to the gateway.');
+    let authorization;
+    try {
+      authorization = 'Bearer ' + (await bearer());
+    } catch (error) {
+      // Without a token nothing is sent to BillingPreprocessor: a write that fails here has changed nothing.
+      error.sent = false;
+      throw error;
+    }
     const headers = {
-      authorization: 'Bearer ' + (await bearer()),
+      authorization,
       accept: 'application/json',
       'x-sent-by': 'type=adAccount; ' + userName,
       ...(data ? { 'content-type': 'application/json' } : {}),
@@ -143,9 +207,15 @@ export function createBillingPreprocessor({
     // A token that ran out early is fetched again on the next call.
     if (response.status === 401) token = undefined;
     if (response.status === 404) throw new SourceNotFound('Not found.');
-    if (response.status === 400 || response.status === 409 || response.status === 422)
-      throw new SourceRefused(
-        'BillingPreprocessor refused the change: ' + response.status + ' ' + (await refusalOf(response)),
+    // 405 is the API's no to a change of a record that is invoiced or whose transfer date is reached (4.6): nothing
+    // was changed, so it is a refusal and not an answer that went missing, and `closed` says which refusal it is.
+    const closed = response.status === 405 && method !== 'GET';
+    if (response.status === 400 || response.status === 409 || response.status === 422 || closed)
+      throw Object.assign(
+        new SourceRefused(
+          'BillingPreprocessor refused the change: ' + response.status + ' ' + (await refusalOf(response)),
+        ),
+        closed ? { closed: true } : {},
       );
     if (!response.ok) throw new SourceUnavailable('BillingPreprocessor answered ' + response.status + '.');
     // A write may answer without a body; the connector reads the record back either way.
@@ -162,6 +232,14 @@ export function createBillingPreprocessor({
   const filter = (...parts) => '&filter=' + encodeURIComponent(parts.join(' and '));
 
   return {
+    /**
+     * Asks the gateway for a token and nothing else: resolves when the client credentials hold, rejects with
+     * `NoToken` when the gateway answers without one and with another `SourceUnavailable` when it does not answer.
+     * BillingPreprocessor itself is not asked: every call to it names a person, and there is none here.
+     */
+    async check() {
+      await bearer();
+    },
     /** The records of the category that wait for attest (`NEW`), oldest first, at most five pages. */
     async list(userName) {
       const records = [];

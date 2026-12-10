@@ -31,6 +31,11 @@ kr + Utvecklingskostnad 2% · Ärende LoP-…". "Granska n rader" leads through 
 a page, and attests the approved ones at the end. "Avslå valda" asks first. The deadline is the earliest transfer
 date. Nothing is offered to the model.
 
+The undo puts a record back to wait, and BillingPreprocessor keeps what it keeps (D143 item 2): `approvedBy` and the
+time of the attest are set the first time a record is attested and never cleared, so a record attested again after
+an undo still names the first attester there. The same holds when a decision is changed in Draken. The made-up
+records behave the same way.
+
 ## Naming the customers
 
 BillingPreprocessor answers a customer number. Draken names it from a table in its own code for each year
@@ -81,9 +86,9 @@ curl -X POST localhost:4056/fixture/transfer   # the attested ones leave for the
 | Variable | |
 |---|---|
 | `BILLING_ADAPTER` | `api` |
-| `BILLING_URL` | BillingPreprocessor at the gateway, with its version: `https://…/billingpreprocessor/4.5` |
 | `BILLING_MUNICIPALITY_ID` | The municipality id |
-| `BILLING_TOKEN_URL`, `BILLING_CLIENT_ID`, `BILLING_CLIENT_SECRET` | The gateway's OAuth 2 client credentials |
+| `BILLING_URL` | BillingPreprocessor at the gateway, with its version: `https://…/billingpreprocessor/4.5`. May be left out (below) |
+| `BILLING_TOKEN_URL`, `BILLING_CLIENT_ID`, `BILLING_CLIENT_SECRET` | The gateway's OAuth 2 client credentials. May be left out (below) |
 | `BILLING_CATEGORY` | Default `SALARY_AND_PENSION`. The same connector can serve another of BillingPreprocessor's categories. |
 | `BILLING_SOURCE_LABEL` | Default `Lön och pension` |
 | `BILLING_ERRAND_LINK` | Optional, https with `{errandNumber}`: the errand in Draken, as Draken links it, `https://<Draken>/LOP/arende/{errandNumber}` |
@@ -94,7 +99,63 @@ curl -X POST localhost:4056/fixture/transfer   # the attested ones leave for the
 status:'NEW'` (at most five pages of 100), `GET /{municipalityId}/billingrecords/{id}` and
 `PUT /{municipalityId}/billingrecords/{id}` with the record shaped as Draken shapes it: the fields a person may set,
 without the id, dates, totals and an internal record's recipient, which the API refuses. A record of another category is
-treated as not found. A refusal is logged with the API's own reason (`event: refused`).
+treated as not found. A refusal is logged with the API's own reason (`event: refused`). A decision that got no token
+was never sent: its row is failed, with "Inget skickades", and not unknown.
+
+## The gateway given in Clew
+
+Where BillingPreprocessor is and the client credentials it is called with may be left out of the environment. Each of
+`BILLING_URL`, `BILLING_TOKEN_URL`, `BILLING_CLIENT_ID` and `BILLING_CLIENT_SECRET` that is not set is then a setting
+of the connector (D167, `gateway.mjs`; `service.mjs` puts the connector behind the wrapper that waits for them),
+which an administrator fills in on Administration › Anslutna system › Lön och pension › Inställningar:
+
+| Setting | Kind | Instead of |
+|---|---|---|
+| `billing.url` | url | `BILLING_URL` |
+| `billing.tokenUrl` | url | `BILLING_TOKEN_URL` |
+| `billing.clientId` | text | `BILLING_CLIENT_ID` |
+| `billing.clientSecret` | secret, kept for the token address | `BILLING_CLIENT_SECRET` |
+
+The connector starts without them, says which ones it waits for, and answers 428 until Clew has handed them over. They
+are kept in the process's memory alone: after a restart Clew hands them over again at the next call. A value the
+environment states is the deployment's: it is not declared and the page does not show it. The adapter, the
+municipality id and the category are never settings, since they say whose records are read.
+
+**A variable that is missing no longer stops the start.** A deployment that means to state all four and loses one (a
+renamed key in its secret, a misspelt name) starts, says on stderr which settings it waits for, and answers nobody;
+Clew shows the connector as lacking settings (`settings-missing`), with an empty field on its page. Watch for that
+line, or for that health, where the start used to fail.
+
+An address typed in Clew is https, without a user name, a query or a fragment. Plain http to `localhost` is for
+development and only the environment may state it.
+
+When the settings are handed over the connector asks the gateway for a token, once. What the gateway says about the
+values refuses them, at the field it is about:
+
+- Credentials it does not take (401, or 400 `invalid_client`): at the secret.
+- An application that may not fetch a token with client credentials (400 `unauthorized_client` or
+  `unsupported_grant_type`): at the client id, with the words to switch that grant on.
+- An address that answers well and with no token, a page for instance: at the token address.
+
+What says nothing about the values is a warning, and the settings apply: a gateway that does not answer, or answers
+with a status of its own (a redirect, which is never followed, a 404, a 503), named in the warning.
+
+BillingPreprocessor's own address is not tried: every call to it names a person, and there is none here. A wrong
+path, or an application that does not subscribe to the API, shows at the first scan as a source that does not
+answer, and in the connector's log.
+
+**The credential is the connector's own.** The gateway knows a caller by its application, and `X-Sent-By` is only
+what that caller says. So the connector has an application of its own in the gateway, subscribed to BillingPreprocessor
+and nothing else, with its own keys for test and for production. A key shared with another connector or with Draken
+reaches every API either of them subscribes to, cannot be told apart in the gateway's log, and cannot be changed for
+one without the other.
+
+**The secret and the token it buys are kept to one host.** The secret is sent to the token address and the token to
+BillingPreprocessor's address. When either address is a setting the two must be on the same host, so that moving the
+connector to another host means moving the token address, at which Clew forgets the secret and asks for it again. A
+gateway that has the two on different hosts states both addresses in the deployment, and leaves the client id and
+secret as settings. A secret the deployment states needs `BILLING_TOKEN_URL` stated beside it: it is never sent to an
+address typed in Clew.
 
 ## Testing against BillingPreprocessor
 
@@ -114,8 +175,9 @@ first two write nothing.
    node connectors/billing/probe.mjs
    ```
 
-3. **The connector on the test API, in the development stack.** Start the service with the same variables and
-   `BILLING_ADAPTER=api`, which the devcontainer passes on:
+3. **The connector on the test API, in the development stack.** Start the service with `BILLING_ADAPTER=api` and
+   `BILLING_MUNICIPALITY_ID`, and give the gateway's address and credentials on Clew's page ("The gateway given in
+   Clew"); or state them all in the environment, which the devcontainer passes on:
 
    ```sh
    BILLING_ADAPTER=api BILLING_URL=… BILLING_TOKEN_URL=… BILLING_CLIENT_ID=… BILLING_CLIENT_SECRET=… \
@@ -128,7 +190,8 @@ first two write nothing.
 4. **A decision on a record made for the test.** Create a billing record in the category in Draken's Lön och pension
    test, then from Clew: attest it and check in Draken that it is attested with the persona's name; undo and check
    that it waits again; reject a second one. Leave nothing attested afterwards: an attested record is sent on to
-   the economy system's test on its transfer date. This step answers the two open questions below.
+   the economy system's test on its transfer date. This step shows whether the undo goes through the gateway as
+   the API's code says it does.
 
 After that, the connector goes into Clew's own test environment as a container of its own, with the audience set to
 the group that may attest.
@@ -136,8 +199,15 @@ the group that may attest.
 ## Not known yet
 
 - Whether BillingPreprocessor reads `X-Sent-By` for anything but its log.
-- Whether it accepts a record going back to `NEW`, which the undo relies on.
+- Which version the gateway serves: 4.6 answers 405 to a change of a record that is invoiced or whose transfer date
+  is reached, which is read as a refusal and said on the row ("Fakturan kan inte längre ändras i …"); 4.5 has no
+  such rule. A record still `NEW` on its transfer date is then listed for attest and can never be attested: whether
+  that is meant, and whether such a record should be listed at all, is the API's team's to say.
 - Operation ids are kept in memory: after a restart, `billing.lookup` answers `found: false`, and an unknown outcome
   is then to be checked in Draken.
 
-`tests/unit/billing-connector.test.ts` runs it over the protocol, and the API adapter against a fake gateway.
+`tests/unit/billing-connector.test.ts` runs it over the protocol, the API adapter against a fake gateway, and the
+settings through Clew's own transport and the same `createService` the process serves: handed over at the first
+call, refused at the field the gateway's answer is about, applied with a warning, and a decision remembered through
+a change of settings. `settings.mjs` is the service desk's wrapper, copied: `tests/unit/connector-verifier.test.ts`
+holds the copies to one text.

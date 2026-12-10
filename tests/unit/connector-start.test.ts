@@ -87,6 +87,14 @@ describe('a real-system connector does not start without its adapter, or with fi
       'BILLING_ADAPTER',
       'BILLING_FIXTURE_FAULT',
     ]);
+    // The gateway's address and credentials may be left for an administrator (D167); the rest is still the
+    // deployment's, and a secret it states is sent only to a token address it states.
+    await refuses('billing', { ...base, BILLING_ADAPTER: 'api' }, ['BILLING_MUNICIPALITY_ID']);
+    await refuses(
+      'billing',
+      { ...base, BILLING_ADAPTER: 'api', BILLING_MUNICIPALITY_ID: '2281', BILLING_CLIENT_SECRET: 'configured' },
+      ['BILLING_CLIENT_SECRET', 'BILLING_TOKEN_URL'],
+    );
   });
 });
 

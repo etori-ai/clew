@@ -375,7 +375,8 @@ services:
   # `dev:connectors`, since who may attest is an audience an administrator sets: the commands are in
   # connectors/billing/README.md. Stateless: a restart puts the records back. 4056: 4055 is taken. The BILLING_*
   # variables from the shell that starts it point it at BillingPreprocessor's test gateway instead (README.md, "Testing
-  # against BillingPreprocessor").
+  # against BillingPreprocessor"); with BILLING_ADAPTER=api and BILLING_MUNICIPALITY_ID alone it waits for the
+  # gateway's address and credentials from Clew's page (D167).
   billing:
     <<: *fixture
     profiles: ["billing"]

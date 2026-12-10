@@ -15,8 +15,15 @@
    reads the record right before the `PUT`, because the API replaces the whole record and has no version to send, and
    sends it shaped as Draken shapes it (`satisfyApi`): the fields a person may set, without the id, the dates, the
    totals and an internal record's recipient, which the API refuses. It reads the record back after the write. A write whose answer is missing is `unknown` and is not sent again, and
-   `billing.lookup` settles it from the record (D45). The undo, `billing.reopen`, puts the record back to `NEW` with
-   the reference it had. It works only while the record has not left for Raindance.
+   `billing.lookup` settles it from the record (D45). The undo, `billing.reopen`, puts the record back
+   to `NEW` with the reference it had, within ten minutes and only while the record has not left for Raindance.
+   BillingPreprocessor's code was read on 2026-12-09 (`main` at `054ecbe7`, version 4.6): the API takes a record
+   back to `NEW`, since an update sets the status it is sent, with no rule for which status may follow which. It
+   sets `approvedBy` and the time of the attest only the first time a record is attested and never clears them, so a
+   record attested by one person, put back, and attested by another keeps the first person's name there. That is
+   the API's, and the same when a decision is changed in Draken ("Ändra beslut", "Inget beslut"), so the undo is kept
+   (taken out on 2026-12-09 over this and put back on 2026-12-10). Clew's audit rows hold who decided each time,
+   `ourReference` is written at every attest, and `approvedBy` does not reach the invoice file.
 3. **Who may attest is Clew's audience, the same rule as Draken's.** Draken lets the role `draken_superadmin` attest.
    That role comes from one AD group (`SUPERADMIN_GROUP`) and is checked in Draken's own backend. BillingPreprocessor
    is called with Draken's client credential, so as far as is known it checks no person. The connector does the same
@@ -46,6 +53,22 @@
    configuration (`BILLING_CUSTOMERS`, per type, since internal and external numbers overlap), so it has to be updated
    when Draken's is. A number the table does not hold is shown as "Kundnummer n". The table is the installation's
    and is not in this repository.
+8. **Where the gateway is, and the credential it is called with, may be given in Clew** (2026-12-09, by
+   [D167](D167-a-connector-declares-the-settings-an-administrator-fills-in-and-clew-hands-them-over.md)). Each of
+   BillingPreprocessor's address, the gateway's token address, the client id and the client secret that the
+   deployment does not state is a setting an administrator fills in (`connectors/billing/gateway.mjs`:
+   `billing.url`, `billing.tokenUrl`, `billing.clientId`, `billing.clientSecret`). The adapter, the municipality id
+   and the category stay the deployment's, since they say whose records are read (D167 item 7). An address typed in
+   Clew is https; plain http to the connector's own machine is the deployment's to state. Handed the values, the
+   connector asks the gateway for a token once. What the gateway says about the values refuses them at the field it
+   is about: credentials it does not take, an application that may not use the client credentials grant, an address
+   that answers without a token. A gateway that does not answer, or answers with an error of its own, is a warning.
+   BillingPreprocessor itself is not asked, since every call to it names a person. The secret
+   belongs to the token address, and the token it buys is kept to the same host: when either address is a setting the
+   two must share a host, and a secret the deployment states is sent only to a token address the deployment states.
+   So nobody who can type on Clew's page can have the credential, or a token bought with it, sent to a host of their
+   choosing. The credential is meant to be the connector's own, an application in the gateway subscribed to
+   BillingPreprocessor alone: the application is all the gateway knows the caller by, since `X-Sent-By` is only said.
 
 **Why.** Lön och pension asked to attest from Clew as well as from Draken (2026-11-24). Reading Draken
 (`web-app-draken-public`, `billing.controller.ts`, `authorization.service.ts`) showed where the decision lives and
@@ -54,9 +77,13 @@ who may make it.
 **Open.**
 
 - Does BillingPreprocessor use `X-Sent-By` for anything but its log? If it checks the person, item 3 can lean on it.
-- Does BillingPreprocessor accept a record going back from `APPROVED` or `REJECTED` to `NEW` (the undo)? Draken's own
-  update allows `NEW`, but the API's rules are not known.
-- Which gateway credential the connector gets, and on which environment it is tried first.
+- Which version of BillingPreprocessor the gateway serves. The connector calls 4.5, which takes any update of any
+  record. 4.6 (`main` since 2026-11-09) answers 405 to a change of a record that is `INVOICED` or whose transfer date
+  is reached, which the connector reads as a refusal; a record still `NEW` on its transfer date can then not be
+  attested at all, and whether that is meant is the API's team's to say.
+- Which gateway application the connector gets (one of its own, item 8), and on which environment it is tried first.
+- Whether the gateway's token address and its APIs are on one host in every environment, as item 8 takes them to be
+  when the addresses are given in Clew.
 - What `REJECTED` means for the errand in Draken afterwards.
 - Where the customer table should come from in the long run: Draken's code, a shared configuration, or an API that
   names a customer number.

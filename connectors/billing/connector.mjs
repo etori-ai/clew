@@ -127,13 +127,16 @@ export function createConnector({
   customers = {},
   clock = () => new Date(),
   log = () => {},
+  verifier,
 } = {}) {
   if (!source) throw new Error('A billing record source is required.');
   const show = raw => shownRecord(raw, customers);
   if (errandLink !== undefined && !/^https:\/\/[^\s]+\{errandNumber\}/.test(errandLink))
     throw new Error('BILLING_ERRAND_LINK must be an https address with {errandNumber} in it.');
   const manifest = createManifest({ source: sourceLabel, linked: !!errandLink });
-  const verify = createVerifier({ secret, jwks, clewUrl, fetch: fetchImpl }, CONNECTOR);
+  // A connector that waits for its settings (D167, settings.mjs) hands in the verifier its settings route asks too, so
+  // an assertion taken once stays taken.
+  const verify = verifier ?? createVerifier({ secret, jwks, clewUrl, fetch: fetchImpl }, CONNECTOR);
   const now = () => clock().toISOString();
   const today = () => now().slice(0, 10);
   // The decisions made through this connector, by Clew's operation id (D45): a retry gets the first answer, and
@@ -176,6 +179,10 @@ export function createConnector({
           ? 'Fakturan är redan överförd till ekonomisystemet.'
           : 'Fakturan väntar inte på attest.';
 
+  // What a person is told when the source takes no change of a record any more (`SourceRefused.closed`): deciding
+  // again will not help, so the row says why.
+  const closed = `Fakturan kan inte längre ändras i ${sourceLabel}: den är överförd, eller så är överföringsdatumet nått.`;
+
   /**
    * One record's decision: read it right before (the API's PUT replaces the whole record), write the decision as Draken
    * writes it (status, `approvedBy` and, on attest, our reference as the attester's name), read it back. A write whose
@@ -204,8 +211,18 @@ export function createConnector({
     } catch (error) {
       if (error instanceof SourceRefused || error instanceof SourceNotFound) {
         log({ event: 'refused', to: decision.to, error: error.name, reason: error.message });
-        return { row: { ref, label, outcome: 'failed', detail: `${sourceLabel} tog inte emot beslutet.` } };
+        return {
+          row: {
+            ref,
+            label,
+            outcome: 'failed',
+            detail: error.closed ? closed : `${sourceLabel} tog inte emot beslutet.`,
+          },
+        };
       }
+      // The source knows the write never left: nothing to look up afterwards.
+      if (error?.sent === false)
+        return { row: { ref, label, outcome: 'failed', detail: `${sourceLabel} svarar inte. Inget skickades.` } };
       return {
         row: {
           ref,
@@ -276,7 +293,11 @@ export function createConnector({
     };
   }
 
-  /** The undo: a record the person decided goes back to waiting, with the reference it had, until it has left. */
+  /**
+   * The undo: a record the person decided goes back to waiting, with the reference it had, until it has left. What
+   * BillingPreprocessor keeps is its own: it sets `approvedBy` and the time of the attest the first time a record is
+   * attested and never clears them, as it does when a decision is changed in Draken (D143 item 2).
+   */
   async function reopen(actor, input) {
     const refs = refsOf(input);
     const references = input?.references && typeof input.references === 'object' ? input.references : {};
@@ -321,11 +342,15 @@ export function createConnector({
         rows.push({
           ref,
           label,
-          outcome: error instanceof SourceRefused ? 'failed' : 'unknown',
+          outcome: error instanceof SourceRefused || error?.sent === false ? 'failed' : 'unknown',
           detail:
             error instanceof SourceRefused
-              ? `${sourceLabel} tog inte emot ångringen.`
-              : `${sourceLabel} svarade inte. Kontrollera fakturan där.`,
+              ? error.closed
+                ? closed
+                : `${sourceLabel} tog inte emot ångringen.`
+              : error?.sent === false
+                ? `${sourceLabel} svarar inte. Inget ändrades.`
+                : `${sourceLabel} svarade inte. Kontrollera fakturan där.`,
         });
       }
     }

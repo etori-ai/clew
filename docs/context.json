@@ -1896,7 +1896,7 @@
       "number": 167,
       "path": "docs/decisions/D167-a-connector-declares-the-settings-an-administrator-fills-in-and-clew-hands-them-over.md",
       "title": "D167 · A connector declares the settings an administrator fills in, and Clew hands them over",
-      "status": "provisional (Oliver Borgström, 2026-12-08; built with unit tests on both store adapters and tried by hand in the development stack with the service desk connector waiting for POB's address and key; accepted when a real source has been reached with settings given on the page in an installation outside a developer's machine, and a second connector declares settings)",
+      "status": "provisional (Oliver Borgström, 2026-12-08; built with unit tests on both store adapters and tried by hand in the development stack with the service desk connector waiting for POB's address and key; accepted when a real source has been reached with settings given on the page in an installation outside a developer's machine; the second connector to declare settings is `billing`, 2026-12-09, item 10)",
       "date": "2026-12-08",
       "area": "integrations, platform"
     }
@@ -1958,6 +1958,7 @@
         "Who may attest",
         "Try it in the development stack",
         "Against BillingPreprocessor",
+        "The gateway given in Clew",
         "Testing against BillingPreprocessor",
         "Not known yet"
       ]
