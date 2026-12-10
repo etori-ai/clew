@@ -19,6 +19,7 @@ import {
   ListItem,
   MetadataList,
   MetadataListItem,
+  ProviderMark,
   StatusDot,
   Text,
   TextInput,
@@ -161,6 +162,8 @@ export function AdminProviderPage({ user }: { user: SessionUser }) {
       section="modeller"
       title={p.title}
       thing={{
+        // The service's mark before the name, as on the list (`ProviderMark`), and the address on the trail's line.
+        icon: <ProviderMark address={p.baseUrl} size="lg" />,
         place: p.baseUrl,
         status: <Badge variant={s.tone} label={s.label} />,
         actions,
