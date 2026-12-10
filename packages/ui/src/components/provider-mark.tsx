@@ -19,11 +19,12 @@ type Glyph = ComponentType<SVGProps<SVGSVGElement>>;
 
 /**
  * A Tabler icon at the weight Clew's other outline icons have (Heroicons outline, 1.5): Tabler draws at 2 unless told,
- * and Astryx's `Icon` hands a glyph its size and colour and nothing about its stroke.
+ * and Astryx's `Icon` hands a glyph its size and colour and nothing about its stroke. The ref `Icon` hands on reaches
+ * the SVG element, as it does for every other glyph.
  */
 const outline =
   (Tabler: typeof IconServerSpark): Glyph =>
-  ({ ref: _ref, stroke: _stroke, ...props }) => <Tabler {...props} stroke={1.5} />;
+  ({ ref, stroke: _stroke, ...props }) => <Tabler {...props} {...(ref ? { ref } : {})} stroke={1.5} />;
 
 const brandIcon: Record<ProviderBrand, Glyph> = {
   openai: outline(IconBrandOpenai),

@@ -21,22 +21,42 @@ export const PROVIDER_BRANDS = [
 ] as const;
 export type ProviderBrand = (typeof PROVIDER_BRANDS)[number];
 
-/** The domains each service answers under; a host is the domain itself or a name under it. */
-const domains: Record<ProviderBrand, readonly string[]> = {
-  openai: ['openai.com'],
-  // Azure OpenAI and Azure AI Foundry (`*.openai.azure.com`, `*.services.ai.azure.com`), and API Management in front of them.
-  azure: ['azure.com', 'azure-api.net'],
-  anthropic: ['anthropic.com'],
-  google: ['googleapis.com'],
+/** A host that is one of the domains or a name under one of them. */
+const under =
+  (...domains: string[]) =>
+  (host: string) =>
+    domains.some(d => host === d || host.endsWith(`.${d}`));
+
+/**
+ * The hosts each service answers on. Where a company also rents out machines under the same domain, only the model
+ * service's own names are listed: a server of the organisation's own on a virtual machine in Azure, behind a load
+ * balancer in AWS or behind an API gateway is the organisation's server, and gets the server's mark.
+ */
+const answersOn: Record<ProviderBrand, (host: string) => boolean> = {
+  openai: under('openai.com'),
+  // Azure OpenAI and Azure AI Foundry.
+  azure: under(
+    'openai.azure.com',
+    'cognitiveservices.azure.com',
+    'services.ai.azure.com',
+    'inference.ai.azure.com',
+    'models.ai.azure.com',
+  ),
+  anthropic: under('anthropic.com'),
+  // Gemini's own endpoint, and Vertex AI's, which is also named by region: `europe-north1-aiplatform.googleapis.com`.
+  google: host =>
+    under('generativelanguage.googleapis.com', 'aiplatform.googleapis.com')(host) ||
+    host.endsWith('-aiplatform.googleapis.com'),
   // Bedrock's endpoints, `bedrock-runtime.<region>.amazonaws.com` and `bedrock-mantle.<region>.api.aws`.
-  aws: ['amazonaws.com', 'api.aws'],
-  meta: ['llama.com'],
-  huggingface: ['huggingface.co', 'huggingface.cloud'],
-  cohere: ['cohere.com', 'cohere.ai'],
-  deepseek: ['deepseek.com'],
-  xai: ['x.ai'],
-  cloudflare: ['cloudflare.com'],
-  github: ['github.ai'],
+  aws: host => host.startsWith('bedrock') && under('amazonaws.com', 'api.aws')(host),
+  meta: under('llama.com'),
+  huggingface: under('huggingface.co', 'huggingface.cloud'),
+  cohere: under('cohere.com', 'cohere.ai'),
+  deepseek: under('deepseek.com'),
+  xai: under('x.ai'),
+  // Workers AI and AI Gateway.
+  cloudflare: under('api.cloudflare.com', 'gateway.ai.cloudflare.com'),
+  github: under('models.github.ai'),
 };
 
 /** The service an address belongs to, or null: an address that cannot be read, or a host of nobody listed. */
@@ -47,5 +67,5 @@ export function providerBrandOf(address: string): ProviderBrand | null {
   } catch {
     return null;
   }
-  return PROVIDER_BRANDS.find(brand => domains[brand].some(d => host === d || host.endsWith(`.${d}`))) ?? null;
+  return PROVIDER_BRANDS.find(brand => answersOn[brand](host)) ?? null;
 }

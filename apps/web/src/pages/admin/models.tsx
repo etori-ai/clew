@@ -90,11 +90,14 @@ export function AdminModelsPage({ user }: { user: SessionUser }) {
       changeAction={on => flip(m, on)}
     />
   );
+  // The columns' floors are kept low (656 px in all, read in the browser on 2026-12-10), since the table stands inside
+  // the card's inset: it fits beside the administration's panel in a 1024 px window, and scrolls in its own region
+  // below that, as the other registers of the administration do.
   const columns = [
     {
       key: 'model',
       header: <Text type="eyebrow">Modell</Text>,
-      width: proportional(2, { minWidth: 220 }),
+      width: proportional(2, { minWidth: 190 }),
       renderCell: (r: Row) => (
         <VStack gap={0} hAlign="start">
           <HStack gap={2} vAlign="center" wrap="wrap">
@@ -113,13 +116,13 @@ export function AdminModelsPage({ user }: { user: SessionUser }) {
     {
       key: 'audience',
       header: <Text type="eyebrow">Vem kan välja den</Text>,
-      width: proportional(1, { minWidth: 130 }),
+      width: proportional(1, { minWidth: 110 }),
       renderCell: (r: Row) => <Text>{audienceLabel(r.m.audience)}</Text>,
     },
     {
       key: 'tools',
       header: <Text type="eyebrow">Verktyg</Text>,
-      width: pixel(120),
+      width: pixel(100),
       renderCell: (r: Row) => <Text>{r.m.tools ? 'Ja' : 'Nej'}</Text>,
     },
     {
@@ -128,7 +131,7 @@ export function AdminModelsPage({ user }: { user: SessionUser }) {
       width: pixel(150),
       renderCell: (r: Row) => status(r.m),
     },
-    { key: 'on', header: <Text type="eyebrow">På</Text>, width: pixel(72), renderCell: (r: Row) => toggle(r.m) },
+    { key: 'on', header: <Text type="eyebrow">På</Text>, width: pixel(64), renderCell: (r: Row) => toggle(r.m) },
   ];
   const providers = data?.providers ?? [];
   const models = data?.models ?? [];

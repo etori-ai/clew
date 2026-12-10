@@ -25,6 +25,15 @@ describe('providerBrandOf', () => {
     expect(providerBrandOf('https://openai.com.example.org/v1')).toBeNull();
     expect(providerBrandOf('https://example.org/openai.com/v1')).toBeNull();
   });
+  test("a server of the organisation's own in somebody's cloud is not that company's model service", () => {
+    expect(providerBrandOf('http://llm.swedencentral.cloudapp.azure.com:8000/v1')).toBeNull();
+    expect(providerBrandOf('https://kommunen.azure-api.net/openai/v1')).toBeNull();
+    expect(providerBrandOf('https://llm-123.eu-north-1.elb.amazonaws.com/v1')).toBeNull();
+    expect(providerBrandOf('https://abc123.execute-api.eu-north-1.amazonaws.com/v1')).toBeNull();
+    expect(providerBrandOf('https://storage.googleapis.com/v1')).toBeNull();
+    expect(providerBrandOf('https://llm.kommunen.workers.dev/v1')).toBeNull();
+    expect(providerBrandOf('https://www.cloudflare.com/v1')).toBeNull();
+  });
   test("the organisation's own server, a local one and an address that cannot be read have no service", () => {
     expect(providerBrandOf('http://ollama:11434/v1')).toBeNull();
     expect(providerBrandOf('http://localhost:8000/v1')).toBeNull();
