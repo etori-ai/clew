@@ -326,6 +326,39 @@ describe('authorization and invocation boundaries', () => {
     };
     expect(decodeJwt(await authority.assert('hello', withSessionFields)).actor).toEqual(actorOf(actor));
   });
+  test('an assertion signed as the second turns still holds for two minutes and no more, so no verifier refuses it', async () => {
+    const authority = await testAuthority();
+    // A clock that is 600 ms later at every reading: two readings in a row are never within the same second for long,
+    // which is what a verifier's `exp - iat > 120` refuses when the two ends are stamped from a reading each.
+    const Real = Date;
+    let at = Real.parse('2026-11-30T10:00:00.900Z');
+    class Turning extends Real {
+      constructor(...given: unknown[]) {
+        if (given.length) super(...(given as [number]));
+        else super((at += 600));
+      }
+      static override now() {
+        return (at += 600);
+      }
+    }
+    globalThis.Date = Turning as DateConstructor;
+    try {
+      for (let i = 0; i < 4; i += 1) {
+        const assertion = await authority.assert('hello', actor, [], [], bound);
+        const claims = decodeJwt(assertion);
+        expect(claims.exp! - claims.iat!).toBe(120);
+        expect(verifyAssertion(assertion, authority.jwks, 'hello', claims.iat! * 1000, received)).toEqual(
+          actorOf(actor),
+        );
+        const installation = decodeJwt(
+          await authority.installation('hello', { path: '/clew/installation/x', body: '{}' }),
+        );
+        expect(installation.exp! - installation.iat!).toBe(120);
+      }
+    } finally {
+      globalThis.Date = Real;
+    }
+  });
   test("the person's user name is signed into the actor when they have one; a callback grant verifies with it and without it (D44, D97)", async () => {
     const authority = await testAuthority();
     const named = { ...actor, userName: 'person.one' };

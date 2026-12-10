@@ -7,6 +7,7 @@ export class ApiError extends Error {
   constructor(
     status: number,
     message: string,
+    /** The server's code for the refusal, where the route gives one: what a page branches on, never the sentence. */
     readonly code?: string,
   ) {
     super(message);

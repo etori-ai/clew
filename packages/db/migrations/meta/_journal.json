@@ -50,6 +50,13 @@
       "when": 1796739634438,
       "tag": "0006_connector_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796746085384,
+      "tag": "0007_linked_accounts",
+      "breakpoints": true
     }
   ]
 }
