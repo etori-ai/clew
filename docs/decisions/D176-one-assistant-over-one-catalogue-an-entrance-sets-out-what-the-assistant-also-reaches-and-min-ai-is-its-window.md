@@ -173,7 +173,8 @@ vägar in" ([design canvases](../reference/design-canvases.md)), boards 6 to 18.
 - Only step 1 is built (the note under "Order"), and nothing outside the repository has met any of it.
 - How many model tools a person is handed today is counted in the connectors' declarations (about fifty in the
   development stack), not measured per person; step 1 records it per turn and nobody has read it yet. That the
-  active tools can grow between the steps of one turn is built in step 1 and untried against a running model; if
+  active tools can grow between the steps of one turn is built in step 1 and held in one turn tried by hand against the development stack's model (the status page
+  says which), not with an open-weight one; if
   they cannot, one generic read that the server validates against the chosen read's schema takes its
   place.
 - The workbench: which version of the tool runtime is pinned, its licence record, how a file reaches it from the
