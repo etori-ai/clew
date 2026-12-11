@@ -188,9 +188,10 @@ describe('the entrances catalogue over the registry', () => {
         { id: 'eneo:plain', name: 'Klarspråksassistenten', connector: 'eneo', source: 'Eneo' },
       ],
       complete: true,
+      silent: [],
     });
     // Outside the source's audience, its assistants are not there at all, and nothing failed.
-    expect(await catalogue.assistants(hassan)).toEqual({ assistants: [], complete: true });
+    expect(await catalogue.assistants(hassan)).toEqual({ assistants: [], complete: true, silent: [] });
   });
   test('a source of assistants that fails lists nothing, and the answer says it is not complete', async () => {
     const r = registry();
@@ -211,6 +212,9 @@ describe('the entrances catalogue over the registry', () => {
     const answer = await registryCatalogue(r).assistants(hillevi);
     expect(answer.complete).toBe(false);
     expect(answer.assistants.map(a => a.id)).toEqual(['eneo:hr', 'eneo:plain']);
+    // The source that did not answer is named by its connector and its label, since the person may have assistants
+    // from it (D23); the one that answered is not.
+    expect(answer.silent).toEqual([{ connector: 'second', source: 'Andra källan' }]);
   });
   test('one figure is one read of its source, not of every figure its connector has, and the governance is read by refresh', async () => {
     const r = registry();
