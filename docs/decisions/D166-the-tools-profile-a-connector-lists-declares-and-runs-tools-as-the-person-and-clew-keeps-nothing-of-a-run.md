@@ -1,10 +1,24 @@
 # D166 · The tools profile: a connector lists, declares and runs tools as the person, and Clew keeps nothing of a run
 
-**Status:** provisional (product owner, 2026-12-03: "yes, set it to provisional"; drafted the same day from the proposal of the session that builds Eneo's side, which accepted it as drafted, with its notes written into items 3, 5, 8 and 9; nothing is built in Clew or in Eneo; accepted when a tool of a real installation has been listed, run and read through it) · **Date:** 2026-12-03 · **Area:** integrations
+**Status:** provisional (product owner, 2026-12-03: "yes, set it to provisional"; drafted the same day from the proposal of the session that builds Eneo's side, which accepted it as drafted, with its notes written into items 3, 5, 8 and 9; nothing is built in Clew or in Eneo; amended 2026-12-11 by [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md): a tool's listing and declaration may be read for the model, a run never; accepted when a tool of a real installation has been listed, run and read through it) · **Date:** 2026-12-03 · **Area:** integrations
 
 Written under the working number D166, since `entrances-step-1` already held D164 (now D175) and D165; the number is taken from
 the index on the day the record lands on `main`, by
 [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)'s rule.
+
+**Amended 2026-12-11 by [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md).** Clew's assistant prepares a tool's start (D176 item 3), so two of the profile's three
+reads are opened to it and the rest stay shut:
+
+- The listing and a tool's declaration may be read when the answer goes to a model: the assistant finds a tool by
+  its name and description and fills in its form from the declared fields. Item 6's "is given no declaration's
+  values" gives way to that; "starts none, reads no result" stands. A connection an administrator has closed
+  to the assistant lists nothing to it.
+- A start, a status, a result, a release and a file's bytes stay refused to a model, as built
+  (`notForModel` in `packages/connectors/src/index.ts`). The person presses Starta on the tool's page.
+- What the assistant filled in is handed to the page and kept nowhere: not in the conversation's stored turns and
+  not in an audit row, whose only row for a tool is still the start, without values (item 9).
+
+The workbench's file route is a route of its own beside item 11's and is designed in the step that builds it.
 
 **Context.** [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md) item 4
 gives the connector protocol a tools profile and leaves its design to a record of its own. This is that record. The

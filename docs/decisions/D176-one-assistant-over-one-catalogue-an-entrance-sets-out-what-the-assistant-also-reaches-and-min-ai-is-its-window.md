@@ -1,0 +1,222 @@
+# D176 · One assistant over one catalogue: an entrance sets out what the assistant also reaches, and Min AI is its window
+
+**Status:** provisional (product owner, 2026-12-11: the concept and its plan were approved, the boards answered with "Ja, skriv besluten"; nothing is built; accepted when a person in an installation has handed the assistant a file and had an answer that read at least two connected systems, and has had one tool's start prepared for them from a conversation) · **Date:** 2026-12-11 · **Area:** product, integrations, ui
+
+Written under the working number D176 on the branch `entrances-step-3`; the number is taken from the index on the day
+the record lands on `main`, by
+[D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)'s rule.
+
+**Context.** The assistant, the entrances, Eneo and MCP had each been decided in records of their own, and they pulled
+apart: the assistant only read, an entrance's tools never reached a conversation, a file could be given to nothing in
+Clew, and a server that speaks MCP had been taken in and withdrawn three times
+([D81](D81-mcp-apps-extend-ai-chat-with-provider-owned-interactions.md),
+[D173](D173-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector.md),
+[D174](D174-tool-servers-are-a-second-lane-the-chat-hosts-their-views-and-working-files-expire.md)). The product
+owner asked for one concept that covers an economist who hands over a file and asks across three connected systems
+and Clew's own data, and that can be said in a minute. What the code does today, where the records disagree and what
+was weighed is
+[the review](../reviews/2026-12-11-one-assistant-one-catalogue-and-a-plan-to-build-it.md); how the parts hang
+together is [the assistant and the catalogue](../architecture/assistant-and-catalogue.md).
+
+**Decision.** Clew is the place. The assistant is the person's helper there. Everything a person may open or start
+is one catalogue. An entrance sets out a selection of it for a profession; the assistant reaches the same when the
+person asks. Systems are connected, a workbench computes, and Eneo is the workshop where tools and specialists are
+made.
+
+1. **One assistant, and it is Clew's.** A person talks to one assistant. It reads as the person, prepares for the
+   person, and carries out alone only what item 8 allows. The button is "Fråga AI" and the place is "Min AI"
+   (item 10). It has no name of its own.
+2. **The catalogue is the entrance's kinds of item.** What a person may use is of the seven kinds an entrance places
+   ([D165](D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md),
+   `ENTRANCE_ITEM_KINDS` in `packages/contracts/src/entrances.ts`): `view`, `figure`, `action`, `tool`, `assistant`,
+   `link` and `page`. The rule that ties the two ways in together: **what an entrance can set out is what the
+   assistant can reach**, resolved for the same person by the same rule, so the assistant never reaches what the
+   person could not open, and nothing can be placed that the assistant has no way to. A new kind is still D165's
+   numbered decision.
+3. **What the assistant does with each kind.**
+
+   | Kind | The assistant | Who carries it out |
+   |---|---|---|
+   | `view`, `figure` | Reads it, as the person | The assistant; a read is no decision |
+   | `action` | Fills it in as a draft ([D137](D137-an-action-says-which-record-it-is-about-and-the-assistant-fills-in-the-actions-of-what-stands-open.md)) | The person, in the action dialog; the assistant alone only under item 8 |
+   | `tool` | Prepares its start: the tool opens beside the conversation with its form filled in | The person presses Starta. The assistant never runs a tool |
+   | `assistant` | Consults it: says which specialist can answer and, on the person's yes, sends the question; the answer lands in the same conversation, marked as that assistant's own | The other system answers. Nothing but the question follows it until the `forward` mark of [D125](D125-a-conversation-can-be-handed-to-another-systems-assistant-and-nothing-follows-the-question.md) item 10 is built, and the person is asked first, as its item 11 has it |
+   | `link`, `page` | Names it and gives the way there | The person opens it |
+
+   What the assistant filled into a tool's form is kept nowhere
+   ([D166](D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md)
+   item 9). The panel beside a conversation, where a person talks to a named assistant themselves
+   ([D128](D128-another-systems-assistant-is-talked-to-beside-the-conversation-and-the-box-only-goes-to-clew.md)),
+   stays, and a consulted answer leads to it ("Fortsätt med …").
+4. **The catalogue is data to the model, not a tool per thing.** However many tools, assistants, pages and reads an
+   installation has, the model is handed a short list:
+   - Three model tools reach the catalogue: `clew.find` (search it), `clew.prepare` (prepare a start or an action
+     from it) and `clew.consult`. A tool's form is fetched when the tool is chosen.
+   - A system that answers a profile Clew already joins (`clew.search`, `clew.errands`, `clew.requests`,
+     `clew.news`) adds no model tool.
+   - What stands open is active: beside an entrance its views and actions, beside a thing its source.
+   - A short core is always active (Clew's own reads, the assistant's own tools of item 9, the workbench when the
+     conversation has working material). Every other read is one line of an index in the prompt, and the ones
+     `clew.find` returns are activated for the following step.
+   - A specialist in Eneo carries its own tools. To Clew it is one call.
+
+   Finding follows reach: `clew.find` answers only what the registry gives this person and has not closed to the
+   assistant, so a closed connection cannot be found. The search is lexical first. Nothing here may depend on one
+   model vendor's own tool search: it works with an open-weight model over the OpenAI-compatible protocol. The size
+   is measured before it is changed (model tools and schema characters per turn, in `MessageMeta.modelCall`); the
+   budget to try is at most 25 definitions in a step.
+5. **A file handed to the assistant is a base function, without Eneo.** A connector, `workbench`, runs Clew's own
+   instance of the tool runtime and holds short-lived files and tables. A person hands a file in the composer; it
+   goes to the workbench, never into Clew's database and never whole into a model's context. The conversation gets
+   **working material** ("arbetsmaterial"): the file, and every read whose answer is too long to hand a model, kept
+   as a table. The assistant asks questions of the tables and is handed small results. Working material expires by
+   itself and the person can remove it at once. An administrator decides per connection whether its answers may be
+   computed on ("Svar får räknas på"). The audit row of a handed file carries its size and checksum, never its name
+   or content.
+6. **Clew speaks MCP to nothing, and draws results itself.** An MCP server that gives an assistant capabilities is
+   registered in Eneo and reaches Clew inside a specialist or a tool. A source system that speaks MCP is reached
+   through a connector ([D4](D04-foreign-mcp-servers-are-wrapped.md), as written). An answer is drawn with Clew's
+   closed views (`table`, `series`, `document` and the rest,
+   [D100](D100-the-vision-is-narrowed-to-what-clew-can-keep-today.md)). A framed view that another server draws,
+   as MCP Apps have them, is not taken and not ruled out: it is a decision of its own, against the content security
+   policy ([D145](D145-the-web-app-is-served-under-a-content-security-policy-and-keeps-its-cookies-to-its-own-host.md)),
+   the document reader ([D79](D79-semantic-views-and-versioned-document-review.md)) and WCAG.
+7. **Without Eneo** everything but tools, specialists and Eneo's knowledge works, the file included
+   ([D172](D172-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md)). Where one of those
+   would stand, the page says that it is not available.
+8. **Three levels, and what the assistant may carry out alone.** This fills in the governance
+   [D104](D104-the-model-does-the-work-a-floor-holds-without-it-and-the-assistant-may-act-alone-within-limits.md)
+   left open. The assistant may read; prepare, which is the default; or carry out alone. Alone, only:
+   - in its own data in Clew, which is the person's (item 9); and
+   - an action of a connected system that the connector has declared can be undone **and** that an administrator
+     has switched on, per action, on Administration › Anslutna system, with an audit row. An action that is not
+     declared undoable cannot be switched on, so a sensitive action is always a person's.
+
+   Such an act runs as the person through the execution ledger
+   ([D45](D45-approved-intent-precedes-source-dispatch.md)): the server approves the assistant's proposal under the
+   administrator's rule, with the person's authorization checked at that moment. `execute` is still never a model
+   tool and the decision endpoint is still not one. The audit row names the assistant as the one that acted, the
+   rule that let it, and the model turn
+   ([D91](D91-one-logger-opentelemetry-export-and-the-model-turn-in-the-audit-trail.md)). The person gets a receipt
+   with Ångra in the conversation and a row under Aktivitet.
+9. **The assistant's own tools: reminders, standing tasks and notes.** The assistant may set a reminder and a
+   standing task ("uppdrag") for the person, without a card and recurring, on the timers Clew already has
+   (`timer_intent`, the durable workflows of
+   [D85](D85-dbos-transact-replaces-temporal-as-the-durable-engine.md)). A standing task is set off by a time or by
+   a signal from a connection. What it reads as the person is read when the person is next present
+   ([D103](D103-the-session-that-asked-stands-behind-delegated-work.md) item 4, unchanged), and the task says so.
+   Its result arrives as a work item in Att göra. Memory is notes the person can read and remove, with a switch
+   that stops new ones; nothing is remembered that the person cannot see.
+10. **Min AI is the assistant's place, a window of its own.** The place "Samtal" is named "Min AI". It follows the
+    reference prototype: no ordinary navigation, a band with the way back to Start, and four pages: Samtal, Uppdrag,
+    Aktivitet and Minne. Earlier conversations stand in a column beside the conversation, grouped by when, which the
+    person can fold in and which is the shell's drawer on a phone. Three ways lead to the assistant:
+
+    | Way in | What happens |
+    |---|---|
+    | The line to ask on Start | A new conversation opens in Min AI. Under the line stand the latest conversations |
+    | "Fråga AI" on a page | The pane beside the page, which knows what is open ([D141](D141-the-assistant-is-asked-beside-every-page-through-one-button-and-one-pane-of-the-page-frame.md)); "Öppna i Min AI" moves the conversation there |
+    | Min AI | A new conversation, the earlier ones, and the assistant's tasks, activity and notes |
+
+    A conversation asked beside a page is listed in the column with the page's name. One conversation is still a
+    "samtal", and the address stays `/conversations`
+    ([D43](D43-addresses-are-english.md)). The window is built from Astryx's `AppShell`, `TopNav`
+    and `SideNav` and the `ai-chat-landing` and `ai-chat` templates; nothing in it is positioned by hand.
+11. **Documentation is part of each step.** The direction is written before code, in the change that carries this
+    record. `docs/reference/status/` changes only in a change that builds something.
+
+**Order.** Six steps, each shown before the next: the catalogue as the assistant reads it, with the measurement and
+the budget of item 4; a prepared tool start; consulting a specialist; the workbench and working material; the
+assistant's own tools and the rule of item 8; standing tasks, activity and memory, with Min AI's pages. Min AI's
+window and name are built with the first step that needs them. Each step's files and tests are in the review,
+section 9.
+
+**Why.** The product owner, 2026-12-11, asking for the concept: "jag är rädd att det spretar". Shown the choices,
+they answered:
+
+- on who a person talks to: "En hjälpreda som anlitar andra";
+- on a file: "Jag får för mig att det ändå är en så pass core funktion så man vill kunna göra det i clew utan eneo",
+  and as "Egen instans bakom en anslutning";
+- on views another server draws: "bäst att köra på A men hålla dörren öppen för B", where A is Clew's own views;
+- on acting alone: "Även ofarliga åtgärder i system";
+- on work in the background: "Vi borde kunna komma ganska långt på A tänker jag, men hålla dörren öppen för B", A
+  being work while the person is present, adding that information may come from connections outside the session;
+- on the place: "Samtal ska nog heta 'Min AI' istället. Och vi behöver ett sätt att navigera mellan gamla sessioner
+  där också. En fråga från AI inputen på startsidan startar en konversation på Min AI sidan", with the assistant in
+  context staying in the pane beside a page; then "Kolumn bredvid samtalet" and "Flikar i Min AI";
+- on the model's tool list: "Hur löser vi så clews assistent inte blir överbelamrad med tool definitioner?";
+- on the documentation: "En del av planen är också att uppdatera docs så den reflekterar detta".
+
+The rule of item 2 is what keeps the parts from growing apart again: a kind of thing that only an entrance could
+show, or only the assistant could reach, would be the same split under a new name. A tool per catalogue entry was
+weighed for item 4 and left, since the list would grow with every Flow an installation publishes; a vendor's own
+tool search was left because an open-weight model must be enough. For item 5, sending the file to an assistant of
+Eneo's ([D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md) item 7) was
+what stood; it leaves an installation without Eneo with nothing to hand a file to, and the answer in a panel beside
+the conversation, where it cannot be joined with what Clew read. For item 8, a level per person and limits by count
+or amount were not asked for and are left open. For item 10, the name was changed because "samtal" already means
+other things in a municipality (a development talk, a follow-up talk) and because the place now holds more than
+conversations.
+
+The screens are drawn from the application's own components on the canvas "Clew · en hjälpreda, en katalog, två
+vägar in" ([design canvases](../reference/design-canvases.md)), boards 6 to 18.
+
+**Not established.**
+
+- Nothing is built, and nothing outside the repository has met any of it.
+- How many model tools a person is handed today is counted in the connectors' declarations (about fifty in the
+  development stack), not measured per person. That the active tools can grow between the steps of one turn is
+  untried; if they cannot, one generic read that the server validates against the chosen read's schema takes its
+  place.
+- The workbench: which version of the tool runtime is pinned, its licence record, how a file reaches it from the
+  composer, how long working material lives (the boards say a day), and the limits on a file's size and kind. The
+  runtime takes only Eneo's own attachment links today; that is changed in the runtime.
+- How a connector declares that an action can be undone. Today an undo is known only from an execute's result
+  (`undoCapability`), so item 8 needs a field in the manifest, which is a change to the protocol.
+- Whether the rule of item 8 is also set per unit or per person, whether a person must agree before the assistant
+  acts for them, and limits by count, rate or amount.
+- The line between what a person asked and what a document, a card or a source row says. Text found in what the
+  assistant reads is content and never an instruction; how that is held when it may act alone is not designed.
+- Reading as the person while they are away needs a successor to D103. It is not decided.
+- Whether a framed view of another server is ever taken (item 6).
+- The addresses of Min AI's three other pages, how a conversation asked beside a page is marked in the column (the
+  boards write the page's name at the row's end), and whether the composer gets the prototype's switches for kinds
+  of tool and its suggestions (the boards draw neither).
+- Whether a question on Start that matches a catalogue name is answered without a model.
+- Whether the assistant may consult a specialist without asking the person first. D125 item 11 holds: the product
+  owner saw a question handed over by itself on 2026-11-14 and asked that the person be asked first. Board 11 draws
+  the consulted answer with no question before it, and is not a decision to change that.
+- Whether an editor's guidance text may be given to the assistant
+  ([open questions](../maintainers/open-questions.md)).
+- No board was read with a screen reader.
+
+**Replaces.** No record is superseded. These are amended, each with a dated note in its own file:
+
+- [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md): item 1 ("Clew's
+  own assistant is given no file", "no tool runtime in its stack") and item 7 (a file in a conversation goes to an
+  assistant of Eneo's; the assistant only says which tool fits) give way to items 5 and 3 here. Eneo still makes and
+  runs every tool.
+- [D172](D172-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md): its item 5, a component
+  of Eneo's project in Clew's own stack, is taken up again for the tool runtime, behind a connector.
+- [D128](D128-another-systems-assistant-is-talked-to-beside-the-conversation-and-the-box-only-goes-to-clew.md):
+  unchanged. Its item 4, Clew suggests and the person says yes and the answer stands in the transcript, is what
+  item 3 here names consulting, and its panel is where a person goes on with that assistant.
+- [D104](D104-the-model-does-the-work-a-floor-holds-without-it-and-the-assistant-may-act-alone-within-limits.md):
+  item 8 answers who decides that an action is sensitive, how the level is set and how it shows.
+  [D8](D08-every-action-works-without-the-model.md) and [D4](D04-foreign-mcp-servers-are-wrapped.md) get a line in
+  their status.
+- [D166](D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md):
+  a tool's listing and declaration may be read for the model; a run, its status, its result and its files stay
+  refused to it.
+- [D122](D122-the-assistant-may-read-and-propose-whatever-the-person-who-asks-may-and-adding-a-model-is-answering-for-it.md)
+  item 4: the administrator's switch gets two neighbours, whether a connection's answers may be computed on and
+  whether an undoable action may be carried out by the assistant.
+- [D103](D103-the-session-that-asked-stands-behind-delegated-work.md): unchanged, with a note that reading in
+  absence is an open door and not a rule.
+- [D130](D130-clews-look-and-layout-are-the-startsidan-prototypes-built-with-astryx.md) item 20,
+  [D112](D112-the-interface-is-rebuilt-on-astryx-templates-a-queue-one-detail-shape-one-panel.md) (the first
+  amendment's item 7) and [D116](D116-start-and-the-row-under-it-are-clews.md): the prototype's Min AI, a window of
+  its own with the conversations in a column, is taken, and the place takes its name.
+
+`docs/vision.md` is amended in the same change. The working rule in `CLAUDE.md` that an assistant's proposal is
+carried out only through the human decision endpoint stands until item 8 is built, and says so.

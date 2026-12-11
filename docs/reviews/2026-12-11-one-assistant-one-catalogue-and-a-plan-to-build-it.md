@@ -7,8 +7,9 @@ against: a person at the finance department drops a CSV file and asks a question
 and Clew's own data. The ambition named: a helper inside the start page that helps with all sorts of things and sets
 reminders, of the kind a model vendor recently showed as an always-on assistant.
 
-This is the investigation and the direction the product owner chose in the same session. It is a proposal until its
-decision record is written: nothing in it is built. The parts are drawn on the canvas "Clew · en hjälpreda, en
+This is the investigation and the direction the product owner chose in the same session. The decision record
+is [D176](../decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md), written on 2026-12-11 after the product owner had answered the boards; nothing in it
+is built. The parts are drawn on the canvas "Clew · en hjälpreda, en
 katalog, två vägar in" (https://claude.ai/artifact/1gxHue9iwq4gBLpdSbB7QC): five maps of how the parts hang together
 and thirteen boards of how a person meets them, rendered from the application's own components by the renderer in
 `.claude/canvas-apps` (the boards' source is `app/boards/MinAI.tsx`, `MinAISidor.tsx`, `HemAI.tsx`, `IngangAI.tsx`

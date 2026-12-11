@@ -91,6 +91,8 @@ Buttons, declared views, deterministic reads and approval flows work without a m
 
 Operators can configure an OpenAI-compatible model endpoint, including a self-hosted model. Eneo can add document retrieval through an optional connector. Clew runs independently of Eneo; it does not ingest documents or manage knowledge bases.
 
+The direction from here is one assistant over one catalogue ([D176](decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md), decided 2026-12-11 and mostly not built): everything a person may open or start is one catalogue, an audience entrance sets out a selection of it and the assistant reaches the same, a file handed to the assistant is computed on by a workbench of Clew's own, and Eneo is where tools and specialists are made. [The assistant and the catalogue](architecture/assistant-and-catalogue.md) says what exists of it today.
+
 A view's `modelReads: "summary"` keeps that view's rows out of the model response and supplies a summary/count instead. It does not redact search hits, other capabilities, stored answers or the person's own text. Model release policy must account for every path that supplies context.
 
 ## Product boundaries

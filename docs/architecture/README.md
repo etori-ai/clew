@@ -19,6 +19,7 @@ The [vocabulary and entity map](../reference/vocabulary.md) separates work items
 | [Entities](entities.md) | How do sources attach what they know to a person or a unit, who may be asked about, and where does it show? |
 | [Development talks](talks.md) | What is the talk, the invitation and the meeting, who owns which, and what happens when the calendar says something else? |
 | [Audience entrances](entrances.md) | What does an entrance store, how is what it points at resolved for each reader, who may change and publish it, and what is checked and audited? |
+| [The assistant and the catalogue](assistant-and-catalogue.md) | How do the assistant, the entrances, connected systems, a handed file and Eneo hang together, what is built of it and in which order is the rest built? (A direction decided in D176, mostly not built.) |
 | [Connector administration](connector-administration.md) | How are registration, governance, model providers and changes managed? |
 | [Scheduled work](scheduled-work.md) | What belongs in PostgreSQL and what does the durable engine execute? |
 | [Observability](observability.md) | What does Clew log, trace and export, what does a model turn leave behind, and how does that relate to the audit trail? |

@@ -14,6 +14,8 @@ Read these in order if you are new to the project:
 
 The [vocabulary and entity map](reference/vocabulary.md) defines work items, cards, proposals, conversations and interface containers, and connects those terms to the current code.
 
+[The assistant and the catalogue](architecture/assistant-and-catalogue.md) explains how the assistant, the audience entrances, connected systems, a handed file and Eneo hang together; it is a direction that is decided and mostly not built.
+
 [Vision](vision.md) explains the longer-term product direction and the boundary with Eneo. [Personas](personas.md) describe the people and needs behind the design; they are not a list of delivered features.
 
 ## Build a custom connector

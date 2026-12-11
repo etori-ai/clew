@@ -158,6 +158,25 @@ A new interaction should be reviewable by naming its **origin, space, parent, cl
 
 A person or a unit the reader may not ask about is the page's own "Personen finns inte" or "Enheten finns inte", the same answer as an unknown key. A row on the entity's own page that names the same entity is plain text, not a link back to the page the reader is on. A source's way in that was a query laid over the page (`?talk={id}`, `?dialog={key}`) is that source's tab of the entity's page since D126 (`sourceTab`); a way in that is a path (the unit's "Visa i Personal") is a page of its own.
 
+## Decided, not built: Min AI and what stands in a conversation
+
+Everything above describes the application as it is. [D176](../decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) (2026-12-11, provisional) decides where the assistant's new parts stand; none of it is built, and the tables above change in the change that builds each part. The boards are 6 to 18 of the canvas "Clew · en hjälpreda, en katalog, två vägar in" ([design canvases](design-canvases.md)).
+
+| Thing | Where it stands | What stays as above |
+|---|---|---|
+| The place Samtal | It is named "Min AI" and is a window of its own: no header of places and pages, a band with "Startsidan" as the way back, and four pages, Samtal, Uppdrag, Aktivitet and Minne. It is the one place outside the page frame, built from Astryx's `AppShell`, `TopNav` and `SideNav` with nothing positioned by hand. | The address `/conversations` and a conversation's own address. One conversation is still a "samtal". |
+| Earlier conversations | A column beside the conversation, grouped by when (I dag, Senaste 7 dagarna, Senaste 30 dagarna), with "Nytt samtal" above it. The person can fold it in. On a phone it is the shell's drawer, behind the menu button, with Min AI's pages. A conversation asked beside a page carries the page's name. | Each title is the link to its conversation (rule 1). |
+| The line to ask on Start | A question opens a new conversation in Min AI. Under the line stand the latest conversations and the way to all of them. | Start itself, and the floating "Fråga AI". |
+| "Fråga AI" on a page | Unchanged: the pane beside the page (rule 4). Its button to the full conversation reads "Öppna i Min AI". | Close, focus and the address `?ask=1`. |
+| A handed file | In the composer until the question is sent, as a removable token; then over the question in the transcript. | The composer is Clew's (D128 item 1). |
+| Working material | A button in the conversation's header, with how many things it holds, opens it in the end slot beside the transcript: the handed file, the tables kept from long reads, when it expires and "Ta bort nu". One pane holds one thing: while it is open it stands where the thing the conversation is about would stand. | A pane stands only beside the queue and beside a conversation (rule 2). |
+| A prepared tool start | The tool in the end slot beside the transcript, its form filled in, with "Starta" and the way to the tool's own page. Nothing is sent before the person presses. | A write passes one path (rule 6); the tool's page is still its one page. |
+| A consulted answer | In the transcript, as that assistant's own answer on its own surface (D125 item 6), after the person's yes, with "Fortsätt med …" to its panel (D128). | The panel and its box. |
+| A receipt of what the assistant carried out alone | In the transcript where it happened, with Ångra while it can be taken back, and a link to where it is listed. | A receipt stays where the work is; a toast never replaces it. |
+| Uppdrag, Aktivitet, Minne | Registers, each a page of Min AI. Uppdrag: what, when, what happened last, what comes next, and a switch. Aktivitet: what the assistant carried out alone, the rule that let it, and the way to take it back. Minne: the notes, each removable, and a switch that stops new ones. | A list is a page with an address (D116). |
+
+Not drawn, and decided when each is built: the addresses of Min AI's three other pages; what the working material's button opens on a phone, where nothing stands beside the transcript; how the question before a consulted answer is drawn in Min AI; and where focus goes when the conversations' column is folded in.
+
 ## Implementation and verification
 
 - The shell, the header's pages, the floating "Fråga AI" and the page frame: [shell.tsx](../../apps/web/src/components/shell/shell.tsx), [nav.tsx](../../apps/web/src/components/shell/nav.tsx), [page-frame.tsx](../../apps/web/src/components/shell/page-frame.tsx), [assistant-corner.tsx](../../apps/web/src/components/shell/assistant-corner.tsx), [site-header.tsx](../../packages/site-header/src/site-header.tsx); routes and cold links: [main.tsx](../../apps/web/src/main.tsx).

@@ -1,9 +1,26 @@
 # D104 · The model does the work: a floor holds without it, and the assistant may act alone within governed limits
 
-**Status:** provisional (product owner, 2026-11-10; the direction is chosen, the governance is not designed and nothing is built; accepted when one action has been carried out by the assistant alone, under a level an administrator set, against a source that was not written for Clew) · **Date:** 2026-11-10 · **Area:** product, platform
+**Status:** provisional (product owner, 2026-11-10; the direction is chosen; the governance was decided on 2026-12-11 in [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) item 8, provisional, and nothing is built; accepted when one action has been carried out by the assistant alone, under a level an administrator set, against a source that was not written for Clew) · **Date:** 2026-11-10 · **Area:** product, platform
 
 Written on 2026-11-10 under the working number D103 and numbered D104 when it landed on 2026-11-11, by
 [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)'s rule.
+
+**Amended 2026-12-11 by [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md)** (product owner: "Även ofarliga åtgärder i system"). Item 8 of that record is the
+governance this one asked for, and answers three of the questions listed below as not decided:
+
+- *Who decides that an action is sensitive:* a ceiling from the connector that an administrator can only lower. Only
+  an action the connector declares can be undone may be switched on, and an administrator switches it on per action.
+  Everything else is a person's decision, whatever is switched on.
+- *How the level is set:* per installation and per action, on Administration › Anslutna system, with an audit row.
+  Per unit, per person and a person's own consent are still open.
+- *How it shows:* a receipt with Ångra in the conversation, and a page, Aktivitet, of what the assistant did alone
+  with the rule that let it.
+
+The assistant's own data in Clew (a reminder, a standing task, a note) is the person's, and it may write those
+alone. Still not decided: limits by count, rate or amount, what it may do while the person is away, and how text
+found in what it reads is kept from being taken as an instruction. The mechanics proposed at the end of this record
+are the ones D176 takes. "A request to build acting alone gets a decision of its own for the governance first":
+D176 is that decision, and the code is unchanged until its step is built.
 
 **Decision.** Two rules that have bound every session since the first week are changed in direction.
 [D8](D08-every-action-works-without-the-model.md) said the model is an accelerator and never a dependency, and

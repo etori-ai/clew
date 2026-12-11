@@ -2,6 +2,10 @@
 
 **Status:** provisional (the product owner chose it on 2026-11-16 from the canvas "Clew · Vart går nästa meddelande?", after the sticky recipient of D125 item 5 sent a question about their team to another system a second time; built against the development stack's one test assistant in a local Eneo, where a question at the side, a follow-up, a declined question and the press to Clew were seen to work. Two assistants in one conversation are covered by a unit scenario only. Nothing outside the repository has tested it, and no manual screen-reader pass is made; since [D140](D140-the-assistant-is-asked-in-place-where-its-answer-is-drawn-on-the-page.md), 2026-11-18, the panel of item 2 is no longer the one box outside D126 item 4's two homes) · **Date:** 2026-11-16 · **Area:** ui, product
 
+**Note, 2026-12-11.** [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) names what item 4 describes consulting, and makes this panel the place a consulted
+answer leads on to. Nothing here changes: the box under the transcript is Clew's, the person is asked before a
+question leaves, and what is asked at the side is drawn at the side. The place is named "Min AI" from that record on.
+
 **Context.** [D125](D125-a-conversation-can-be-handed-to-another-systems-assistant-and-nothing-follows-the-question.md)
 made whom the box talks to a sticky choice, named on a button above the field (item 5). A person wrote a question
 about their team to another system's assistant by mistake on 2026-11-14, which item 13 answered with a warning line and

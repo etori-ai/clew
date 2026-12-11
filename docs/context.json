@@ -261,7 +261,7 @@
       "number": 4,
       "path": "docs/decisions/D04-foreign-mcp-servers-are-wrapped.md",
       "title": "D4 · Foreign MCP servers are wrapped, not passed through",
-      "status": "accepted (a refinement for AI capabilities, [D173](D173-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector.md), was written on 2026-12-02 and withdrawn the same day: tools are built and run in Eneo, [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md), so Clew speaks MCP to nothing and this rule stands as written)",
+      "status": "accepted (a refinement for AI capabilities, [D173](D173-for-ai-capabilities-clew-is-an-mcp-host-and-a-source-system-still-comes-through-a-connector.md), was written on 2026-12-02 and withdrawn the same day: tools are built and run in Eneo, [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md), so Clew speaks MCP to nothing and this rule stands as written; [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) item 6, 2026-12-11, says the same of the workbench and of a specialist's tools: an MCP server that gives an assistant capabilities is registered in Eneo)",
       "date": "2026-11-03",
       "area": "integrations"
     },
@@ -297,7 +297,7 @@
       "number": 8,
       "path": "docs/decisions/D08-every-action-works-without-the-model.md",
       "title": "D8 · Every action works without the model",
-      "status": "accepted, refined by D104 (2026-11-10, provisional: the model is the main way work gets done, a floor of core features holds without it, and the assistant may act alone within governed limits; nothing is built, so the rules below still bind what is built); the banner the shell drew under this record for a connected system that does not answer (D71 artboard 8) is replaced 2026-11-12 by [D116](D116-a-panel-is-a-peek-at-one-thing-a-list-is-a-page-and-every-view-has-an-address.md)'s amendment (said where the system's content is missing); the model's own banner stands",
+      "status": "accepted, refined by D104 (2026-11-10, provisional: the model is the main way work gets done, a floor of core features holds without it, and the assistant may act alone within governed limits; nothing is built, so the rules below still bind what is built; the governance is decided in [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) item 8, 2026-12-11, provisional and not built); the banner the shell drew under this record for a connected system that does not answer (D71 artboard 8) is replaced 2026-11-12 by [D116](D116-a-panel-is-a-peek-at-one-thing-a-list-is-a-page-and-every-view-has-an-address.md)'s amendment (said where the system's content is missing); the model's own banner stands",
       "date": "2026-11-03",
       "area": "product"
     },
@@ -1260,7 +1260,7 @@
       "number": 104,
       "path": "docs/decisions/D104-the-model-does-the-work-a-floor-holds-without-it-and-the-assistant-may-act-alone-within-limits.md",
       "title": "D104 · The model does the work: a floor holds without it, and the assistant may act alone within governed limits",
-      "status": "provisional (product owner, 2026-11-10; the direction is chosen, the governance is not designed and nothing is built; accepted when one action has been carried out by the assistant alone, under a level an administrator set, against a source that was not written for Clew)",
+      "status": "provisional (product owner, 2026-11-10; the direction is chosen; the governance was decided on 2026-12-11 in [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) item 8, provisional, and nothing is built; accepted when one action has been carried out by the assistant alone, under a level an administrator set, against a source that was not written for Clew)",
       "date": "2026-11-10",
       "area": "product, platform"
     },
@@ -1575,7 +1575,7 @@
       "number": 130,
       "path": "docs/decisions/D130-clews-look-and-layout-are-the-startsidan-prototypes-built-with-astryx.md",
       "title": "D130 · Clew's look and layout are the startsidan prototype's, built with Astryx",
-      "status": "provisional (Oliver Borgström, 2026-11-18; first chosen 2026-11-11 and built on the branch `prototype-look`, PR #40, which did not land; accepted once a manager outside the team has used it); item 19 amended 2026-11-23: on a phone Att göra's queue is a list of rows, not a table (see the amendment)",
+      "status": "provisional (Oliver Borgström, 2026-11-18; first chosen 2026-11-11 and built on the branch `prototype-look`, PR #40, which did not land; accepted once a manager outside the team has used it); item 19 amended 2026-11-23: on a phone Att göra's queue is a list of rows, not a table (see the amendment); item 20 amended 2026-12-11 by [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md): the prototype's Min AI is taken",
       "date": "2026-11-18",
       "area": "ui, product"
     },
@@ -1890,7 +1890,7 @@
       "number": 166,
       "path": "docs/decisions/D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md",
       "title": "D166 · The tools profile: a connector lists, declares and runs tools as the person, and Clew keeps nothing of a run",
-      "status": "provisional (product owner, 2026-12-03: \"yes, set it to provisional\"; drafted the same day from the proposal of the session that builds Eneo's side, which accepted it as drafted, with its notes written into items 3, 5, 8 and 9; nothing is built in Clew or in Eneo; accepted when a tool of a real installation has been listed, run and read through it)",
+      "status": "provisional (product owner, 2026-12-03: \"yes, set it to provisional\"; drafted the same day from the proposal of the session that builds Eneo's side, which accepted it as drafted, with its notes written into items 3, 5, 8 and 9; nothing is built in Clew or in Eneo; amended 2026-12-11 by [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md): a tool's listing and declaration may be read for the model, a run never; accepted when a tool of a real installation has been listed, run and read through it)",
       "date": "2026-12-03",
       "area": "integrations"
     },
@@ -1926,7 +1926,7 @@
       "number": 172,
       "path": "docs/decisions/D172-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md",
       "title": "D172 · Clew's base runs without Eneo, and Eneo is where its superpowers come from",
-      "status": "provisional (product owner, 2026-12-02; the reading is chosen and nothing is built on it; narrowed the same day by [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md): the functions built into Clew of item 1 and the tool runtime as Clew's component of item 5 are set aside, see \"Since\" below; accepted when an installation without Eneo has run the base, and one feature that needs Eneo has said so there instead of failing)",
+      "status": "provisional (product owner, 2026-12-02; the reading is chosen and nothing is built on it; narrowed the same day by [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md): the functions built into Clew of item 1 and the tool runtime as Clew's component of item 5 are set aside, see \"Since\" below; item 5 taken up again 2026-12-11 by [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md), for the tool runtime behind a connector; accepted when an installation without Eneo has run the base, and one feature that needs Eneo has said so there instead of failing)",
       "date": "2026-12-02",
       "area": "product, integrations"
     },
@@ -1953,9 +1953,18 @@
       "number": 175,
       "path": "docs/decisions/D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md",
       "title": "D175 · A tool is built and run in Eneo; Clew places it on an entrance and draws it",
-      "status": "provisional (product owner, 2026-12-02; nothing is built; accepted when a person in an installation has opened a tool of Eneo's from an entrance, filled it in and had its result back, as themselves)",
+      "status": "provisional (product owner, 2026-12-02; nothing is built; items 1 and 7 amended 2026-12-11 by [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md): Clew's assistant takes a file, on a workbench of Clew's own behind a connector, and prepares a tool's start; accepted when a person in an installation has opened a tool of Eneo's from an entrance, filled it in and had its result back, as themselves)",
       "date": "2026-12-02",
       "area": "product, integrations"
+    },
+    {
+      "key": "D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window",
+      "number": 176,
+      "path": "docs/decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md",
+      "title": "D176 · One assistant over one catalogue: an entrance sets out what the assistant also reaches, and Min AI is its window",
+      "status": "provisional (product owner, 2026-12-11: the concept and its plan were approved, the boards answered with \"Ja, skriv besluten\"; nothing is built; accepted when a person in an installation has handed the assistant a file and had an answer that read at least two connected systems, and has had one tool's start prepared for them from a conversation)",
+      "date": "2026-12-11",
+      "area": "product, integrations, ui"
     }
   ],
   "documents": [
@@ -2228,6 +2237,25 @@
         "Explore the system",
         "Implement an integration",
         "Plans, evidence and history"
+      ]
+    },
+    {
+      "path": "docs/architecture/assistant-and-catalogue.md",
+      "title": "The assistant and the catalogue",
+      "category": "architecture-guide",
+      "headings": [
+        "In one paragraph",
+        "The parts",
+        "What the assistant does with each kind",
+        "Keeping the model's tool list short",
+        "A file, and working material",
+        "MCP and views another server draws",
+        "What the assistant may carry out alone",
+        "Work in the background",
+        "Where the assistant is met",
+        "Without Eneo",
+        "The order it is built in",
+        "What this does not do"
       ]
     },
     {
@@ -3092,6 +3120,12 @@
     {
       "path": "docs/decisions/D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md",
       "title": "D175 · A tool is built and run in Eneo; Clew places it on an entrance and draws it",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md",
+      "title": "D176 · One assistant over one catalogue: an entrance sets out what the assistant also reaches, and Min AI is its window",
       "category": "decision-history",
       "headings": []
     },
@@ -4008,6 +4042,7 @@
         "Who reports to whom (D147)",
         "A saved answer and whom it is about (D150)",
         "After the redesign on one pattern (D126)",
+        "One assistant over one catalogue (D176)",
         "Handing a conversation to another system's assistant (D125)",
         "Records whose status needs a look",
         "The calendar",
@@ -4120,6 +4155,7 @@
         "Addresses",
         "From origin to close",
         "A person and a unit",
+        "Decided, not built: Min AI and what stands in a conversation",
         "Implementation and verification"
       ]
     },
@@ -4334,6 +4370,7 @@
         "From a card to the work",
         "From a proposal to an outcome",
         "Interface vocabulary",
+        "The assistant's vocabulary",
         "Integration vocabulary",
         "Identity vocabulary",
         "Entity vocabulary",

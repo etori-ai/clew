@@ -1,6 +1,6 @@
 # D172 · Clew's base runs without Eneo, and Eneo is where its superpowers come from
 
-**Status:** provisional (product owner, 2026-12-02; the reading is chosen and nothing is built on it; narrowed the same day by [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md): the functions built into Clew of item 1 and the tool runtime as Clew's component of item 5 are set aside, see "Since" below; accepted when an installation without Eneo has run the base, and one feature that needs Eneo has said so there instead of failing) · **Date:** 2026-12-02 · **Area:** product, integrations
+**Status:** provisional (product owner, 2026-12-02; the reading is chosen and nothing is built on it; narrowed the same day by [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md): the functions built into Clew of item 1 and the tool runtime as Clew's component of item 5 are set aside, see "Since" below; item 5 taken up again 2026-12-11 by [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md), for the tool runtime behind a connector; accepted when an installation without Eneo has run the base, and one feature that needs Eneo has said so there instead of failing) · **Date:** 2026-12-02 · **Area:** product, integrations
 
 Written on 2026-12-02 under the working number D161. Renumbered D172 on 2026-12-07, when `main` had come to hold
 another D161 and the numbers up to D171 were taken on the branches stacked on this one; the number is taken from the
@@ -50,3 +50,8 @@ Items 2, 3, 4 and 6 hold and are what that direction rests on. Two things are se
 without Eneo asks for them: "the functions Clew has built in" of item 1, and the tool runtime as the first component
 Clew ships, of item 5. A PDF from a template and a filled Word template are built and run in Eneo, and an
 installation without Eneo has no tools.
+
+On 2026-12-11 the product owner took item 5 up again for one thing ([D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) item 5): computing on a file a person hands
+the assistant is a base function, so Clew ships its own instance of the tool runtime, pinned and with its licence
+recorded, behind a connector of its own. It makes no tool and renders no document; those stay in Eneo. Item 3 then
+reads: without Eneo an installation lacks tools, specialists and Eneo's knowledge, and nothing else.

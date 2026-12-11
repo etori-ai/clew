@@ -1,6 +1,6 @@
 # D130 · Clew's look and layout are the startsidan prototype's, built with Astryx
 
-**Status:** provisional (Oliver Borgström, 2026-11-18; first chosen 2026-11-11 and built on the branch `prototype-look`, PR #40, which did not land; accepted once a manager outside the team has used it); item 19 amended 2026-11-23: on a phone Att göra's queue is a list of rows, not a table (see the amendment) · **Date:** 2026-11-18 · **Area:** ui, product
+**Status:** provisional (Oliver Borgström, 2026-11-18; first chosen 2026-11-11 and built on the branch `prototype-look`, PR #40, which did not land; accepted once a manager outside the team has used it); item 19 amended 2026-11-23: on a phone Att göra's queue is a list of rows, not a table (see the amendment); item 20 amended 2026-12-11 by [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md): the prototype's Min AI is taken · **Date:** 2026-11-18 · **Area:** ui, product
 
 **Decision.** Clew is drawn after the startsidan prototype's Version 1.0 for managers (the portal in
 `startsidan-prototype/apps/portal`): its type, its form, its colours as an example theme, and its layout. It is built
@@ -190,8 +190,13 @@ it, nothing opens over a page. The comparison this rests on is
     prototype's Min AI, a full-window mode with the conversations in a column of their own, is not taken: it is the
     conversation's question, below.
 
+    **Amended 2026-12-11 (the product owner): the prototype's Min AI is taken.** [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) item 10: the place "Samtal" is
+    named "Min AI" and is a window of its own, with the way back to Start in its band, the conversations in a column
+    beside the conversation, and the pages Samtal, Uppdrag, Aktivitet and Minne. A question on Start opens a
+    conversation there. Not built: until it is, Samtal is the register this item describes.
+
 **Not taken yet.** The prototype answers a question under the field on its start page and keeps conversations in a
-full-window mode; Clew still opens the conversation's page ([D125](D125-a-conversation-can-be-handed-to-another-systems-assistant-and-nothing-follows-the-question.md),
+full-window mode (taken on 2026-12-11, item 20's amendment, and not built); Clew still opens the conversation's page ([D125](D125-a-conversation-can-be-handed-to-another-systems-assistant-and-nothing-follows-the-question.md),
 [D128](D128-another-systems-assistant-is-talked-to-beside-the-conversation-and-the-box-only-goes-to-clew.md)). The
 dot before a chip's word is not drawn: Astryx's `Badge` is one component for a status and for a count, and a dot
 belongs to the first only, so it waits for the two to be told apart where they are used. "Anpassa startsidan" is not

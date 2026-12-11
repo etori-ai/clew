@@ -84,7 +84,17 @@ the work, not on how many containers a self-hosted install needs; a component th
 and confirms. Every proposal is computed by deterministic code or drafted by the model, and nothing
 reaches a source system except through the human decision endpoint, which is never a tool. The model is an
 accelerator and optional (D8). A municipality that runs Clew without any model still gets the stream, the
-cards, the buttons and the receipts.
+cards, the buttons and the receipts. One exception is decided and not built ([D176](decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) item 8, after
+[D104](decisions/D104-the-model-does-the-work-a-floor-holds-without-it-and-the-assistant-may-act-alone-within-limits.md)):
+the assistant may carry out alone what is its own in Clew (a reminder, a standing task, a note) and an action that
+the connector declares can be undone and an administrator has switched on. It still passes the same ledger as the
+person, the model is still handed no `execute`, and until it is built this paragraph holds as written.
+
+**One assistant, one catalogue, two ways in.** A person talks to one assistant, Clew's own. Everything a person may
+open or start is one catalogue: views, figures, actions, tools, other systems' assistants, links and guidance pages.
+An audience entrance sets out a selection of it for a profession, and the assistant reaches the same when the person
+asks, so nothing is reachable one way only ([D176](decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md);
+[the assistant and the catalogue](architecture/assistant-and-catalogue.md)). Decided 2026-12-11, mostly not built.
 
 ## What Clew is not
 
@@ -108,7 +118,8 @@ cards, the buttons and the receipts.
   (`docs/architecture/working-across-connectors.md`).
 - Not an AI platform. Clew has no knowledge bases, no document ingestion, no assistant builder and no model
   administration beyond which endpoints and models the composer may use and who may pick them (D24). That
-  is Eneo's product, below.
+  is Eneo's product, below. A file a person hands the assistant is computed on and then gone ([D176](decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) item 5): it is
+  not ingested, indexed or kept, and Clew makes no tool and no specialist.
 - Not a payroll system, a ledger or an employee file. Regulated calculations and master data stay in their
   systems, reached through connectors, however many workflow domains Clew comes to own (D95).
 - Not a process-modelling tool or a case system. Clew orchestrates a person's work across systems and
@@ -142,6 +153,8 @@ on models and spaces.
 
 **The line in one sentence.** Clew owns the AI that manipulates Clew; Eneo owns the AI that is a product
 in itself. Clew must work with an inference endpoint and nothing else; Eneo makes it richer when present.
+Eneo is the workshop: tools, specialists, knowledge and the MCP servers that give an assistant capabilities are made
+and run there, and Clew is where a person finds them among the rest of their work ([D176](decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md)).
 
 **Standalone, enhanced, never dependent.** Clew is a separate system with its own identity, data and
 deployment. Nothing in this repository imports Eneo, calls Eneo at build or test time, or fails when Eneo
@@ -159,15 +172,18 @@ that. Recorded as D14.
 | Owning records (core connectors), integrations to HR, finance, calendar | **Clew** | Exposed to Eneo as read and propose tools under a release policy |
 | Search across systems: people, cases, documents by where they live, rooms; merged results as objects | **Clew**, through each connector's search capability; people through the directory pass-through connector (Metakatalogen in Sundsvall) | Eneo's retrieval is one more source in the fan-out when installed |
 | Knowledge bases, retrieval over documents and sites, citations | **Eneo** | `eneo.search` and `eneo.fetch` as `read` capabilities in the `eneo` connector, as the person, one source behind Clew's composite search (D26) |
-| Operator-built assistants with prompts, knowledge and sharing | **Eneo** | An Eneo assistant can be opened as a view in Clew's side panel, or answer inside Eneo with Clew's tools |
-| Apps and services: transcription, summarisation, structured prompts | **Eneo** | An app run can be a `propose` capability in the `eneo` connector whose result lands as a card |
+| Operator-built assistants with prompts, knowledge and sharing | **Eneo** | A person talks to one in the panel beside a conversation (D128); Clew's assistant consults one on the person's yes, and its answer lands in the same conversation as its own (D176, not built); or it answers inside Eneo with Clew's tools |
+| Tools: a published Flow with a form, files and an answer or a document | **Eneo** | Listed, declared and run as the person through the tools profile of the connector Eneo serves; an editor places one on an entrance and a person starts it (D175, D166). Clew's assistant prepares the start and never runs one (D176, not built) |
+| MCP servers that give an assistant capabilities | **Eneo** | Inside a specialist or a tool. Clew speaks MCP to nothing; a source system that speaks MCP gets a connector (D4) |
+| Computing on a file a person hands the assistant | **Clew**, on a workbench of its own behind a connector (D176, not built) | Works without Eneo. The tool runtime is a component of Eneo's project that Clew pins and runs itself (D172 item 5) |
 | Model and provider administration, keys, quotas, security classifications | **Eneo** as a product; Clew administers only which OpenAI-compatible endpoints and models its composer may use, with an audience per model (D24) | The `eneo` connector imports classifications as inputs to Clew's own rule about which data may leave |
 | Identity | **The IdP**, shared | Both use the same OIDC issuer; mappings are verified by issuer and subject, never by e-mail |
 
 **Deciding future cases.** When a new AI capability is wanted, ask: is it *about* Clew's threads, cards,
 capabilities and decisions? Then it belongs in Clew. Is it a capability a person would want without Clew
 existing? Then it belongs in Eneo and reaches Clew through the `eneo` connector. If it is both, split it the
-same way.
+same way. One capability is Clew's by decision although a person would want it anywhere: computing on a file handed
+to the assistant, which an installation without Eneo must have ([D176](decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) item 5).
 
 **What is known about Eneo's side (startsidan, 2026-10-07).** Eneo registers external MCP servers over
 Streamable HTTP with a static bearer or API-key header only, reconnects per completion and enables tools

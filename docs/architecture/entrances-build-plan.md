@@ -125,10 +125,12 @@ and tools beside a conversation.
 
 Set aside by D175 and D165. A session that finds itself building one of these has left the plan.
 
-- An editor of a tool in Clew, instructions written in Clew, or a file given to Clew's own assistant.
-- A module for documents or a tool runtime in Clew's stack.
+- An editor of a tool in Clew, or instructions written in Clew.
+- A module for documents, or a tool runtime in Clew's stack that makes or runs a tool.
 - A page outside an entrance, news, a feed, or a layout an editor chooses.
 - A kind of item or of block that D165 does not list.
+
+Changed on 2026-12-11 by [D176](../decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md): a file given to Clew's own assistant, and an instance of the tool runtime behind a connector that computes on it, are no longer set aside. They are not a step of this plan: they are the fourth step of [the assistant and the catalogue](assistant-and-catalogue.md), as is the assistant preparing a tool's start (its second).
 
 ## Open, and who it waits for
 

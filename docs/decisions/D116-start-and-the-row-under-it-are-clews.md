@@ -34,7 +34,8 @@ only reach the header by an edit in another system. Asked which pages, whether t
 answers were Clew's main pages, keep the rail, and a branch of its own.
 
 Weighed and left: the prototype's row (Mina aktiviteter, Min AI, Personal, Dialogstöd), since Clew's places have other
-names since D112; the rail's tools in the row too, since the row would then grow with every administrator's choice;
+names since D112 (of these, "Min AI" was taken on 2026-12-11 as the name of the place Samtal, [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) item 10; the
+other names stand); the rail's tools in the row too, since the row would then grow with every administrator's choice;
 removing the rail, which D112 keeps and the prototype decision withdrew on 2026-11-11.
 
 **Amended 2026-11-13: Clew's places stand once, in the rail.** Oliver Borgström chose, after a design review by the

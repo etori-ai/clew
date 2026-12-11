@@ -41,6 +41,8 @@ One document and not a table per item, so publishing is one write, order is the 
 
 ## The kinds of item
 
+The kinds of item are also the catalogue the assistant is to reach ([D176](../decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) item 2): what an entrance can set out is what the assistant can reach, for the same person by the same rule, so a kind added here is a kind the assistant must have a way to, and the other way round. What it does with each kind, and what of that is built, is [the assistant and the catalogue](assistant-and-catalogue.md).
+
 An item stores what it points at and the editor's line under it, and nothing of the thing itself. Its name is the source's, so a thing has one name wherever it stands. The line is the editor's; it is first filled with what the source declares about the thing.
 
 | Kind | Stores | Resolves for a reader when | Opens as |
@@ -219,6 +221,8 @@ The installation-wide counter `entrances` ([shared-content.ts](../../apps/server
 - for a guidance page, its title and its entrance's name, and that its text is not given, since whether it may be is an open question.
 
 An entrance or a page the asker may not read is told as nothing. The model's tools are still what the registry gives the person, entrance or not, and an action is started by the person from its card, never by the model.
+
+Decided and not built ([D176](../decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md), its first two steps): the assistant is also told of the tools and the other systems' assistants of the view shown, by name and description, and prepares a tool's start, its form filled in and opened beside the conversation for the person to start; and what stands on the entrance is what is active among the model's tools while the person asks beside it. Until then a tool and an assistant on an entrance are reached by their cards only.
 
 ## Where to look
 

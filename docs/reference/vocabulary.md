@@ -74,12 +74,33 @@ Within a job, steps are currently independent and prepared from the same fact. T
 | Dialog | A form or a confirmation over the current page: the action dialog, a module's own form, the person's settings. The one remaining drawer over a page is a unit over Administration › Organisation's tree. |
 | Tab | A choice in a tab strip, each a link with its own address: Att göra's piles, a register's views of the same rows (Personal's Medarbetare, lenses, Kompetens, Introduktion och avslut) and a thing's parts (a person's or a unit's Översikt, a tab per source, Ärenden; D126 rules 8 and 9). |
 | Context chip | A visible reference attached to a conversation, identifying the work item, record, proposal or other supported object being discussed. |
-| Tool | A standing entry point in the product to a capability or view, such as the phone book. Qualify an assistant-callable operation as a **model tool**. |
+| Tool (*verktyg*) | Two things, told apart by a qualifier when both are near. A **view in the menu** is a standing entry point to a capability or view, such as the phone book. A **tool of an entrance** is something built and run in Eneo that a person fills in and starts (D175, the tools profile). An operation the assistant can call is a **model tool**, never a plain tool. |
 | Area | A grouping of related capabilities and work available to eligible people. It is not the source record itself. |
 | Entrance (*ingång*) | A page per profession or task that its department keeps: views for its groups, sections of items that point at what connected systems declare, links, and guidance pages that exist only inside it ([D165](../decisions/D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md)). An item stores what it points at; a reader sees only what they may use. See [Audience entrances](../architecture/entrances.md). |
 | Object | A generic term for something referenceable in the interface, such as a work item, row, event or proposal. Use its specific name when known. |
 
 Opening a source record directly from a table shows that record's detail view. It need not create a work item. Likewise, the word *view* describes a presentation, while *page* and *pane* describe where the presentation is held.
+
+## The assistant's vocabulary
+
+Decided in [D176](../decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) and mostly not built; [the assistant and the catalogue](../architecture/assistant-and-catalogue.md) explains the parts. One meaning per word:
+
+| Term | In the product | Meaning |
+|---|---|---|
+| Assistant | **Fråga AI** (the button), **Min AI** (the place) | Clew's own assistant, the one a person talks to. Unqualified, "the assistant" is always this one. |
+| Specialist | The assistant's name, with its system's mark | An assistant of another system, such as one made in Eneo. Clew's assistant **consults** it, and a person can talk to it in the panel beside a conversation (D128). Say "another system's assistant" or "specialist", never plain "assistant". |
+| Catalogue | Not shown as a word | Everything a person may open or start, of the seven kinds an entrance places: `view`, `figure`, `action`, `tool`, `assistant`, `link`, `page`. An entrance sets out a selection; the assistant reaches the same. |
+| Model tool | Not shown | An operation the model is handed in a turn. The catalogue is reached through three of them (`clew.find`, `clew.prepare`, `clew.consult`), not one per entry. |
+| Prepare | **Starta**, **Granska och …** | What the assistant does to a tool or an action: it fills in the form, and a person starts or decides it. |
+| Consult | **Frågade …** in an answer's steps | The assistant sends the person's question to a specialist, on the person's yes, and the answer lands in the same conversation as the specialist's own. |
+| Workbench | **Räknebordet** | The connector that computes on a handed file and on long tables, with Clew's own instance of the tool runtime. Not a place a person visits. |
+| Working material | **Arbetsmaterial** | What the workbench holds for one conversation: the handed file and the tables kept from long reads. It expires by itself. Not a document store. |
+| Standing task | **Uppdrag** | Something the assistant does later or again for a person, set off by a time or by a signal from a connection. Not a job (approved steps across systems) and not a work item (its result becomes one). |
+| Activity | **Aktivitet** | What the assistant carried out alone, each with the rule that let it and the way to take it back. A reading of the audit rows, not a second log. |
+| Memory | **Minne** | Notes the assistant keeps about a person, which the person can read and remove. |
+| Workshop | Not shown | Eneo, where tools, specialists and knowledge are made and run. |
+
+"App" is not used for anything in Clew: Eneo has Apps, MCP has Apps, and an installed program is an app. Name the thing: a tool, a specialist, a view.
 
 ## Integration vocabulary
 
@@ -135,7 +156,7 @@ A source system owns records. A connector exposes capabilities that read those r
 - Use **work item** for the tracked work in specifications and documentation. Use **card**, **row**, **page** and **pane** for presentation and layout.
 - Name the concrete content in the Swedish interface: **Granska fakturor**, **Visa bokningsförslaget**, **Öppna sjukanmälan**. The internal umbrella term does not require a generic label on every screen.
 - Use **proposal** for suggested changes awaiting review; qualify booking and job proposals when necessary. Work can remain open after its proposals have been approved.
-- Use **conversation** for the exchange with the assistant. Keep **thread** for references to existing implementation names.
+- Use **conversation** for the exchange with the assistant. Keep **thread** for references to existing implementation names. The place that holds them is **Min AI** in the interface from D176 on ("Samtal" until it is built); one conversation is still a *samtal*, and the address is `/conversations`.
 - Reserve **case / ärende** for actual cases from source systems. It is not the generic name for all work in Clew.
 - Say **card item** or **source record** when plain *item* would be ambiguous. A card item can represent a record or explanatory content; not every displayed row is a separate work item.
 

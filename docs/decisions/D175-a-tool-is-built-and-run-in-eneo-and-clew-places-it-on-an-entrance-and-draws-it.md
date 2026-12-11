@@ -1,10 +1,26 @@
 # D175 · A tool is built and run in Eneo; Clew places it on an entrance and draws it
 
-**Status:** provisional (product owner, 2026-12-02; nothing is built; accepted when a person in an installation has opened a tool of Eneo's from an entrance, filled it in and had its result back, as themselves) · **Date:** 2026-12-02 · **Area:** product, integrations
+**Status:** provisional (product owner, 2026-12-02; nothing is built; items 1 and 7 amended 2026-12-11 by [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md): Clew's assistant takes a file, on a workbench of Clew's own behind a connector, and prepares a tool's start; accepted when a person in an installation has opened a tool of Eneo's from an entrance, filled it in and had its result back, as themselves) · **Date:** 2026-12-02 · **Area:** product, integrations
 
 Written on 2026-12-02 under the working number D164. Renumbered D175 on 2026-12-07, when `main` had come to hold
 another D164; the number is taken from the index on the day the record lands on `main`, by
 [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)'s rule.
+
+**Amended 2026-12-11 by [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md)** (product owner). Eneo still makes and runs every tool, and nothing below about a
+tool changes. Three sentences give way:
+
+- Item 1, "Clew's own assistant is given no file" and "no tool runtime in its stack": a file handed to the assistant
+  is a base function that works without Eneo. Clew runs its own instance of the tool runtime behind a connector,
+  the workbench, which holds the file for a short time; Clew's database and the model's context hold none of it
+  (D176 item 5). Clew still has no editor of a tool, no instructions written in it and no module for documents.
+- Item 7, "A file in a conversation goes to an assistant of Eneo's": it goes to the workbench, and Clew's own
+  assistant answers. An assistant of Eneo's is consulted when its knowledge is what the question needs (D176 item 3).
+- Item 7, "It runs none" stands, and "says which one fits and opens it beside the conversation" grows: the assistant
+  also fills in the tool's form, and the person presses Starta. What it filled in is kept nowhere.
+
+Item 6 was replaced on 2026-12-04 by
+[D170](D170-a-person-stars-single-things-of-entrances-and-they-stand-on-start.md): "Mina verktyg" is what the person
+starred. Item 10 holds for tools; the file is no longer among what such an installation lacks.
 
 **Decision.** Eneo makes and runs everything a model or a template touches. Clew is where it is found, filled in and
 where the result is seen, among the rest of a person's work.
