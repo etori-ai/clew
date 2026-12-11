@@ -136,9 +136,12 @@ export function CardProperties({
           ? wrapped('Namnet är sidans rubrik och ändras i sidans redigerare.')
           : item.kind !== 'link'
             ? wrapped(
-                source
-                  ? `Namnet kommer från ${source} och ändras där.`
-                  : 'Namnet kommer från systemet det hör till och ändras där.',
+                // While its system does not answer the card has no name of its own, only its kind and system.
+                check?.silent && check.source
+                  ? `Namnet visas när ${check.source} svarar.`
+                  : source
+                    ? `Namnet kommer från ${source} och ändras där.`
+                    : 'Namnet kommer från systemet det hör till och ändras där.',
               )
             : null}
       </VStack>

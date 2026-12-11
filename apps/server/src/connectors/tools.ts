@@ -58,11 +58,11 @@ const splitTool = (id: string) => {
  * listing for them (`Registry.toolsListed`), and which placed tools a reader may run, each checked by its declaration as
  * the reader (`Registry.toolDeclaration`), never looked for in a listing (D166 item 2). `not-found`, `denied` and
  * `invalid` say the person may not run a tool; a source that failed, answered out of shape or did not answer within
- * `TOOL_DESCRIBE_MS` makes the answer not complete, so it is not kept. A failed live authority check is the caller's and
+ * `TOOL_DESCRIBE_MS` makes the answer not complete, so it is not kept, and its tool is said to be `silent`. A failed live authority check is the caller's and
  * is thrown. Each call carries the person's live authority and their own token (D175 item 3).
  */
 export function registryEntranceTools(
-  registry: Pick<Registry, 'toolsListed' | 'toolDeclaration' | 'connector'>,
+  registry: Pick<Registry, 'toolsListed' | 'toolDeclaration' | 'toolSources' | 'connector'>,
   budgetMs = TOOL_DESCRIBE_MS,
 ): Required<Pick<EntranceCatalogue, 'tools' | 'placedTools'>> {
   return {
@@ -98,6 +98,7 @@ export function registryEntranceTools(
         },
       };
       let complete = true;
+      const unanswered: string[] = [];
       const answers = await Promise.all(
         ids.map(async (id): Promise<CatalogueTool | undefined> => {
           const ref = splitTool(id);
@@ -119,13 +120,23 @@ export function registryEntranceTools(
             };
           } catch (error) {
             const code = error instanceof CapabilityError ? error.code : undefined;
-            if (code !== 'not-found' && code !== 'denied' && code !== 'invalid') complete = false;
+            if (code !== 'not-found' && code !== 'denied' && code !== 'invalid') {
+              complete = false;
+              unanswered.push(id);
+            }
             return undefined;
           }
         }),
       );
       if (authorityFailed) throw authorityFailed.error;
-      return { tools: answers.filter((t): t is CatalogueTool => !!t), complete };
+      // A tool whose source did not answer is named by its system only where the person may have tools from it now,
+      // by the governance as it stands (D23): of any other system nothing is said.
+      const sources = new Map(registry.toolSources(actor).map(s => [s.connector, s.source]));
+      const silent = unanswered.flatMap(id => {
+        const source = sources.get(splitTool(id)!.connector);
+        return source ? [{ id, source }] : [];
+      });
+      return { tools: answers.filter((t): t is CatalogueTool => !!t), complete, ...(silent.length ? { silent } : {}) };
     },
   };
 }

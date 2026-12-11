@@ -273,6 +273,11 @@ export class EntrancesAdminMock {
   bare = false;
   /** The editor may know of the system of a lost thing: the check names it by its title, and it still does not resolve. */
   knownLost = false;
+  /**
+   * The references whose system did not answer when it was asked for the editor, each with the system's label: the
+   * check says so, with no name, instead of that the thing does not resolve for them.
+   */
+  silent: Record<string, string> = {};
 
   constructor(options: { empty?: boolean } = {}) {
     if (options.empty) this.records = [];
@@ -289,6 +294,7 @@ export class EntrancesAdminMock {
       return page ? { resolves: true, name: page.title } : { resolves: false };
     }
     const ref = entranceItemRef(item);
+    if (this.silent[ref]) return { resolves: false, silent: true, source: this.silent[ref] };
     const offer = this.offers.find(o => o.ref === ref);
     if (!offer || LOST.has(ref))
       return this.knownLost && LOST_NAMES[ref] ? { resolves: false, ...LOST_NAMES[ref] } : { resolves: false };

@@ -86,7 +86,10 @@ function stack() {
     placedTools: async (p, ids) => {
       calls.placed.push([...ids]);
       const known = [mailing, summary].filter(t => ids.includes(t.id) && runs[t.id]!.includes(p.id));
-      return { tools: complete ? known : [], complete };
+      // A source that fails answers nothing, and says which of the tools asked it left unanswered.
+      return complete
+        ? { tools: known, complete }
+        : { tools: [], complete, silent: ids.map(id => ({ id, source: 'Kommunikation' })) };
     },
     inAudience: (audience, p) => inAudience(audience, audiencedActorOf(p)),
   };
@@ -321,6 +324,24 @@ describe('a reader and a tool', () => {
     expect(t.calls.placed).toHaveLength(2);
   });
 
+  test("an editor's check says that a tool's system did not answer, and not that the tool is not for them", async () => {
+    const s = stack();
+    await published(s, [utskick]);
+    s.advance(TOOLS_KEPT_MS + 1);
+    s.incomplete();
+    const silent = await s.usecases.draft(s.people.mikael, 'kommunikation');
+    expect(silent.items.utskick).toEqual({ resolves: false, silent: true, source: 'Kommunikation' });
+    // A tool the source answered that the editor may not run is still only "not for them", with nothing named.
+    const t = stack();
+    await published(t, [utskick, sammanfatta]);
+    expect((await t.usecases.draft(t.people.karin, 'kommunikation')).items.sammanfatta).toEqual({ resolves: false });
+    expect((await t.usecases.draft(t.people.mikael, 'kommunikation')).items.utskick).toEqual({
+      resolves: true,
+      name: 'Utskick',
+      source: 'Kommunikation',
+    });
+  });
+
   test('an entrance with no tool asks no source', async () => {
     const s = stack();
     await published(s, []);
@@ -414,7 +435,13 @@ describe("the catalogue's tools over the registry (D166 item 2)", () => {
   test("a source that fails makes the answer incomplete, and a failed live authority check is the caller's", async () => {
     const r = registered();
     r.fail();
-    expect(await r.tools.placedTools(reader(), ['communication:mailing'])).toEqual({ tools: [], complete: false });
+    // The tool is said to be silent, by its system's label, since the reader may have tools from that system; a tool of
+    // a connector that gives them none, or that nobody registered, is refused and never named.
+    expect(await r.tools.placedTools(reader(), ['communication:mailing', 'hr:mailing', 'nobody:mailing'])).toEqual({
+      tools: [],
+      complete: false,
+      silent: [{ id: 'communication:mailing', source: 'Kommunikation' }],
+    });
     const expired = reader(async () => {
       throw new Error('session expired');
     });

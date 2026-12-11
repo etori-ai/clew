@@ -1237,6 +1237,46 @@ test.describe('The workspace an entrance is edited in', () => {
     await expectNoAxeViolations(page);
   });
 
+  test('a tool whose system did not answer says so, by its kind and system, and never that it is not shown for the editor', async ({
+    page,
+    api,
+  }) => {
+    const mock = administrator(api);
+    mock.draft(MANAGERS).views[0]!.sections[1]!.items.push({
+      kind: 'tool',
+      key: 'item-document',
+      id: 'eneo:4b3d5b5d-2582-4d7b-b86f-f82e5b61bf31',
+      line: 'Formaterar en text till ett dokument.',
+    });
+    mock.silent['tool:eneo:4b3d5b5d-2582-4d7b-b86f-f82e5b61bf31'] = 'Eneo';
+    await open(page, CONTENT);
+    const help = section(page, 'Ta hjälp av HR');
+    const silent = card(page, 'Verktyg, Verktyg från Eneo, 2 av 2 i Ta hjälp av HR');
+    await expect(silent).toBeVisible();
+    await expect(help.getByText('Eneo svarar inte')).toBeVisible();
+    await expect(help.getByText('Visas inte för dig')).toHaveCount(0);
+    await expect(page.getByText(/4b3d5b5d/)).toHaveCount(0);
+    await silent.focus();
+    await page.keyboard.press('Space');
+    const panel = workspacePanel(page);
+    await expect(panel.getByRole('heading', { name: 'Verktyg från Eneo' })).toBeVisible();
+    await expect(panel.getByText('Eneo svarar inte')).toBeVisible();
+    await expect(panel.getByText('Namnet visas när Eneo svarar.')).toBeVisible();
+    await expect(panel.getByText(/^Clew fick inget svar från Eneo just nu\./)).toBeVisible();
+    await expectNoAxeViolations(page);
+    // In the preview the card leads nowhere and says that its system is silent, not that the editor may not use it.
+    await page.getByRole('button', { name: 'Förhandsvisa' }).click();
+    const preview = page.getByRole('group', { name: 'Förhandsvisning' });
+    await expect(
+      preview.getByRole('button', {
+        name: 'Verktyg från Eneo. Eneo svarar inte just nu, så kortet leder ingenstans i förhandsvisningen.',
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(preview.getByText('Eneo svarar inte', { exact: true })).toHaveCount(1);
+    await expectNoAxeViolations(page);
+  });
+
   test('a draft answered without its checks and names draws every card by its offer or what it points at, none as lost', async ({
     page,
     api,

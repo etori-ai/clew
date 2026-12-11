@@ -252,6 +252,16 @@ export interface CatalogueAssistant {
 export interface CatalogueAssistants {
   assistants: CatalogueAssistant[];
   complete: boolean;
+  /**
+   * The systems that did not answer, each by its connector and its label: only ones the person may have assistants
+   * from (D23), so naming one tells them nothing they may not know. Empty or left out when every source answered.
+   */
+  silent?: CatalogueSilentSource[];
+}
+/** A connected system that was asked for the person and did not answer: it failed, answered out of shape or ran out of time. */
+export interface CatalogueSilentSource {
+  connector: string;
+  source: string;
 }
 /**
  * A tool the person may run, `<connector>:<ref>` (D166): what its source's listing or its declaration says of it now,
@@ -276,6 +286,17 @@ export interface CatalogueTool {
 export interface CatalogueTools {
   tools: CatalogueTool[];
   complete: boolean;
+  /**
+   * Of the tools asked for by id (`placedTools`), those whose source did not answer, each with its system's label:
+   * only where the person may have tools from that system (D23). A tool its source refused for the person is never
+   * here. Empty or left out when every source answered.
+   */
+  silent?: CatalogueSilentTool[];
+}
+/** A placed tool (`<connector>:<ref>`) whose source did not answer when its declaration was asked for the person. */
+export interface CatalogueSilentTool {
+  id: string;
+  source: string;
 }
 /**
  * What connected systems declare, answered for one person by the same checks as everywhere else, so an entrance never

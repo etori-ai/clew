@@ -110,6 +110,7 @@ export function registryCatalogue(registry: Registry): EntranceCatalogue {
           source: assistant.source,
         })),
         complete: listed.complete,
+        silent: listed.silent,
       };
     },
     ...registryEntranceTools(registry),

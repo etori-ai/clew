@@ -18,6 +18,7 @@ import {
 } from '@clew/contracts/entrances';
 import type { ConnectorAudience } from '@clew/contracts';
 import type { EntranceCard } from '../../entrance-address';
+import { silentName } from './entrance-words';
 
 /**
  * An entrance's draft as Administration › Ingångar changes it (D165 item 4): the whole document is what the page sends,
@@ -537,7 +538,8 @@ export interface CardPlace {
  * One draft item as the reader's page would draw it (`EntranceCard`), for the workspace's canvas and its preview to draw
  * with the reader's own card (`ItemCardWords`, `ItemCard`): named by the editor's check (the source's name), a link by
  * its own and a guidance page by its title in the draft; from the system the check names, or, where the editor may not
- * know it, the one its reference names; one just added, by its offer until its check comes. A view leads to its own
+ * know it, the one its reference names; one just added, by its offer until its check comes; an assistant or a tool
+ * whose system did not answer, by its kind and that system (`silentName`), never by its reference. A view leads to its own
  * page and a page of the entrance to `pagePath` (the page
  * editor, since a draft page has no reader's page yet); a tool's facts are what its offer says, where the editor is
  * offered it.
@@ -595,7 +597,7 @@ export function cardOf(
         view: place.view,
         section: place.section,
         id: item.id,
-        name: told?.name ?? item.id,
+        name: told?.name ?? silentName(item.kind, check) ?? item.id,
         connector,
         source: told?.source ?? connector,
       };
@@ -612,7 +614,7 @@ export function cardOf(
         id: item.id,
         connector,
         tool: facts?.tool ?? (at > 0 ? item.id.slice(at + 1) : item.id),
-        name: told?.name ?? item.id,
+        name: told?.name ?? silentName(item.kind, check) ?? item.id,
         model: facts?.model ?? false,
         kept: facts?.kept ?? false,
         source: told?.source ?? connector,

@@ -154,9 +154,20 @@ const THING: Record<
   assistant: { the: 'Assistenten', gone: 'avstängd eller borttagen', verb: 'fråga', does: 'fråga assistenten' },
 };
 /**
- * What the editor is told of a card in Egenskaper (board 3): to how many of the entrance's readers Clew would offer it
- * and what that means, that only its source can say, that it is offered to nobody, or that it does not resolve for the
- * editor, each said of the kind of thing it is. `offered` is the offers' answer for the card's reference, where the
+ * That a card's system did not answer when it was asked for the editor ("Eneo svarar inte"): what its mark and
+ * Egenskaper say in place of "Visas inte för dig", which would claim the editor may not use it.
+ */
+export const silentWords = (source: string) => `${source} svarar inte`;
+/**
+ * What a card is called while its system does not answer, so nothing has named it: its kind and the system, "Verktyg
+ * från Eneo". Undefined where the check names it or says nothing of a silent system.
+ */
+export const silentName = (kind: EntranceItemKind, check: EntranceItemCheck | undefined): string | undefined =>
+  check?.silent && check.source && !check.name ? `${KIND_WORD[kind]} från ${check.source}` : undefined;
+/**
+ * What the editor is told of a card in Egenskaper (board 3): that its system did not answer, to how many of the
+ * entrance's readers Clew would offer it and what that means, that only its source can say, that it is offered to
+ * nobody, or that it does not resolve for the editor, each said of the kind of thing it is. `offered` is the offers' answer for the card's reference, where the
  * editor is offered the thing.
  */
 export function reachWords(
@@ -167,6 +178,12 @@ export function reachWords(
 ): { title: string; about: string; tone: 'neutral' | 'warning' } | null {
   if (item.kind === 'link' || item.kind === 'page') return null;
   const thing = THING[item.kind];
+  if (check?.silent && check.source)
+    return {
+      title: silentWords(check.source),
+      about: `Clew fick inget svar från ${check.source} just nu. Därför går det inte att se vad ${thing.the.toLocaleLowerCase('sv')} heter eller om du får ${thing.does}. Kortet står kvar i ingången.`,
+      tone: 'warning',
+    };
   if (check?.resolves === false)
     return {
       title: 'Visas inte för dig',
@@ -197,9 +214,9 @@ export function reachWords(
   };
 }
 /**
- * What a card on the workspace's canvas is marked with, under it (board 2): that it does not resolve for the editor,
- * that it is offered to nobody, or to how few of the entrance's readers; nothing where every reader is offered it or
- * its source decides.
+ * What a card on the workspace's canvas is marked with, under it (board 2): that its system did not answer, that it
+ * does not resolve for the editor, that it is offered to nobody, or to how few of the entrance's readers; nothing where
+ * every reader is offered it or its source decides.
  */
 export function cardMark(
   item: EntranceItem,
@@ -207,6 +224,7 @@ export function cardMark(
   offered: EntranceOffered | undefined | null,
 ): string | null {
   if (item.kind === 'link' || item.kind === 'page') return null;
+  if (check?.silent && check.source) return silentWords(check.source);
   if (check?.resolves === false) return 'Visas inte för dig';
   if (check?.nobody) return 'Erbjuds ingen läsare';
   if (offered && offered !== 'source-decides' && offered.count < offered.of)

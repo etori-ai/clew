@@ -73,6 +73,8 @@ import {
 } from './domain';
 import type {
   CatalogueAssistant,
+  CatalogueSilentSource,
+  CatalogueSilentTool,
   CatalogueTool,
   EntranceDeps,
   EntranceRecord,
@@ -368,17 +370,23 @@ export function entranceUsecases(deps: EntranceDeps) {
     const hit = kept.get(keptKey(persona));
     return hit && hit.until > deps.clock().getTime() ? hit.assistants : undefined;
   }
-  async function assistantsOf(persona: AuthenticatedContext, fresh = false): Promise<CatalogueAssistant[]> {
+  /** The assistants the sources list for the person, kept or asked now, and the systems that did not answer this time. */
+  async function assistantsAsked(
+    persona: AuthenticatedContext,
+    fresh = false,
+  ): Promise<{ assistants: CatalogueAssistant[]; silent: CatalogueSilentSource[] }> {
     const key = keptKey(persona);
     const now = deps.clock().getTime();
     const hit = kept.get(key);
-    if (hit && hit.until > now && !fresh) return hit.assistants;
-    const { assistants, complete } = await catalogue.assistants(persona);
+    if (hit && hit.until > now && !fresh) return { assistants: hit.assistants, silent: [] };
+    const { assistants, complete, silent } = await catalogue.assistants(persona);
     kept.delete(key);
     if (complete) kept.set(key, { until: now + ASSISTANTS_KEPT_MS, assistants });
     while (kept.size > ASSISTANTS_KEPT_MAX) kept.delete(kept.keys().next().value!);
-    return assistants;
+    return { assistants, silent: complete ? [] : (silent ?? []) };
   }
+  const assistantsOf = async (persona: AuthenticatedContext, fresh = false): Promise<CatalogueAssistant[]> =>
+    (await assistantsAsked(persona, fresh)).assistants;
   // Whether a reader may run each placed tool, kept for a short time by the same key as their assistants: each tool is
   // asked of its source once (D166 item 2), not on every page. Only an answer in which every source answered is kept,
   // and the tools a person may not run are kept too, as `null`, so a page of tools they may not run asks nothing again.
@@ -388,23 +396,28 @@ export function entranceUsecases(deps: EntranceDeps) {
     const hit = keptTools.get(keptKey(persona));
     return hit && hit.until > deps.clock().getTime() ? hit.tools : undefined;
   }
-  async function toolsOf(
+  /** Of `ids`, the tools the person may run, kept or asked now, and those whose source did not answer this time. */
+  async function toolsAsked(
     persona: AuthenticatedContext,
     ids: readonly string[],
     fresh = false,
-  ): Promise<CatalogueTool[]> {
-    if (!ids.length) return [];
+  ): Promise<{ tools: CatalogueTool[]; silent: CatalogueSilentTool[] }> {
+    if (!ids.length) return { tools: [], silent: [] };
     const key = keptKey(persona);
     const now = deps.clock().getTime();
     const hit = keptTools.get(key);
     const known = hit && hit.until > now && !fresh ? hit.tools : new Map<string, CatalogueTool | null>();
     const asked = ids.filter(id => !known.has(id));
     let answered: CatalogueTool[] = [];
+    let silent: CatalogueSilentTool[] = [];
     if (asked.length) {
-      const { tools, complete } = catalogue.placedTools
-        ? await catalogue.placedTools(persona, asked)
-        : { tools: [], complete: true };
+      const {
+        tools,
+        complete,
+        silent: unanswered,
+      } = catalogue.placedTools ? await catalogue.placedTools(persona, asked) : { tools: [], complete: true };
       answered = tools;
+      if (!complete) silent = unanswered ?? [];
       if (complete) {
         const byId = new Map(tools.map(t => [t.id, t]));
         const next = new Map(known);
@@ -415,14 +428,20 @@ export function entranceUsecases(deps: EntranceDeps) {
       }
     }
     const fromAnswer = new Map(answered.map(t => [t.id, t]));
-    return ids.flatMap(id => {
-      const tool = known.get(id) ?? fromAnswer.get(id);
-      return tool ? [tool] : [];
-    });
+    return {
+      tools: ids.flatMap(id => {
+        const tool = known.get(id) ?? fromAnswer.get(id);
+        return tool ? [tool] : [];
+      }),
+      silent,
+    };
   }
+  const toolsOf = async (persona: AuthenticatedContext, ids: readonly string[], fresh = false) =>
+    (await toolsAsked(persona, ids, fresh)).tools;
   /**
    * What the catalogue answers for the person, asked only for the kinds the items are of: the assistants the sources
-   * list, and whether the person may run each tool among the items, only when `sources` asks for them.
+   * list, and whether the person may run each tool among the items, only when `sources` asks for them, with what did
+   * not answer this time.
    */
   async function answerFor(
     persona: AuthenticatedContext,
@@ -437,15 +456,17 @@ export function entranceUsecases(deps: EntranceDeps) {
       kinds.has('view') ? catalogue.views(persona) : [],
       kinds.has('figure') ? catalogue.figures(persona) : [],
       kinds.has('action') ? catalogue.actions(persona) : [],
-      kinds.has('assistant') && sources !== 'skip' ? assistantsOf(persona, sources === 'fresh') : undefined,
-      tools.length && sources !== 'skip' ? toolsOf(persona, tools, sources === 'fresh') : undefined,
+      kinds.has('assistant') && sources !== 'skip' ? assistantsAsked(persona, sources === 'fresh') : undefined,
+      tools.length && sources !== 'skip' ? toolsAsked(persona, tools, sources === 'fresh') : undefined,
     ]);
+    const silent = { sources: listed?.silent ?? [], tools: runnable?.silent ?? [] };
     return {
       views,
       figures,
       actions,
-      ...(listed ? { assistants: listed } : {}),
-      ...(runnable ? { tools: runnable } : {}),
+      ...(listed ? { assistants: listed.assistants } : {}),
+      ...(runnable ? { tools: runnable.tools } : {}),
+      ...(silent.sources.length || silent.tools.length ? { silent } : {}),
     };
   }
   const kindsOf = (items: ReadonlyArray<{ kind: EntranceItemKind }>) => new Set(items.map(i => i.kind));

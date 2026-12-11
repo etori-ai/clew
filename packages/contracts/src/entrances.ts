@@ -1163,7 +1163,15 @@ export const EntranceItemCheckSchema = object({
         "The thing's name as its source gives it. Given when the item resolves for the editor, and for a view, a figure or an action that does not when its connector is switched on and the editor is in its audience and its manifest still has the capability or the area: then `resolves` is false. Never for an assistant or a tool the source does not list for the editor, nor for a connector the editor may not know of.",
     }),
   ),
-  source: Type.Optional(Type.String({ description: 'The label of the system the thing lives in, given with `name`.' })),
+  source: Type.Optional(
+    Type.String({ description: 'The label of the system the thing lives in, given with `name` and with `silent`.' }),
+  ),
+  silent: Type.Optional(
+    Type.Literal(true, {
+      description:
+        'The system an assistant or a tool lives in did not answer when it was asked for the editor, so whether the item resolves for them is not known: `resolves` is false, `source` names the system and no `name` is given. Said only of a system the editor may have assistants or tools from (D23), never of one that answered that the editor may not use the thing.',
+    }),
+  ),
   nobody: Type.Optional(
     Type.Literal(true, {
       description:

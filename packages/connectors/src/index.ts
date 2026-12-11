@@ -2158,14 +2158,20 @@ export class Registry implements HoldingsReader {
   /**
    * `assistantsFor`, and whether every source answered: `complete` is false when a source failed, answered out of
    * shape or ran out of the budget and so listed nothing, so a caller that keeps the answer for a while knows not to.
+   * `silent` names those sources, each one the person may have assistants from, so it tells them of no system they
+   * may not know (D23).
    */
   async assistantsListed(
     actor: AudiencedActor,
     context: RunContext = {},
     budgetMs = 4000,
-  ): Promise<{ assistants: HandoverAssistant[]; complete: boolean }> {
+  ): Promise<{
+    assistants: HandoverAssistant[];
+    complete: boolean;
+    silent: Array<{ connector: string; source: string }>;
+  }> {
     await this.refresh();
-    let complete = true;
+    const silent: Array<{ connector: string; source: string }> = [];
     let authorityFailed = false;
     const authorize = context.authorize;
     const guarded: RunContext = {
@@ -2195,12 +2201,12 @@ export class Registry implements HoldingsReader {
           }));
         } catch (error) {
           if (authorityFailed) throw error;
-          complete = false;
+          silent.push({ connector: holder.id, source: holder.source });
           return [];
         }
       }),
     );
-    return { assistants: lists.flat(), complete };
+    return { assistants: lists.flat(), complete: silent.length === 0, silent };
   }
   /**
    * Send a person's question to one assistant of another system and yield its answer as it is written. Everything a

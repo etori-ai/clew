@@ -480,6 +480,9 @@ export const PREVIEW_LINE =
 export const PREVIEW_PRESS = 'I förhandsvisningen startas inget. Läsaren gör det från ingången när den är publicerad.';
 /** What the card of a thing the editor may not use says, when focused and when pressed. */
 export const PREVIEW_BLOCKED = 'Du får inte använda det här själv, så kortet leder ingenstans i förhandsvisningen.';
+/** What the card of a thing whose system did not answer says there instead: nothing is known of the editor's right. */
+export const previewSilent = (source: string) =>
+  `${source} svarar inte just nu, så kortet leder ingenstans i förhandsvisningen.`;
 
 /**
  * "Förhandsvisa": the entrance's page drawn whole as a reader with every right meets it, from the draft (unsaved changes
@@ -559,7 +562,9 @@ export function EntrancePreview({
                             <KeyFigure key={item.key} {...face} name={`${face.label} ${face.value}`} marks={marks} />
                           );
                         }
-                        const blocked = checks[item.key]?.resolves === false;
+                        const check = checks[item.key];
+                        const blocked = check?.resolves === false;
+                        const why = check?.silent && check.source ? previewSilent(check.source) : PREVIEW_BLOCKED;
                         return (
                           <Fragment key={item.key}>
                             <ItemCard
@@ -570,8 +575,8 @@ export function EntrancePreview({
                               onAssistant={() => onPress(item.key, PREVIEW_PRESS)}
                               refusal={refusals[item.key]}
                               mark={mark}
-                              blocked={blocked ? PREVIEW_BLOCKED : undefined}
-                              onBlocked={() => onPress(item.key, PREVIEW_BLOCKED)}
+                              blocked={blocked ? why : undefined}
+                              onBlocked={() => onPress(item.key, why)}
                             />
                           </Fragment>
                         );

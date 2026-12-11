@@ -37,6 +37,8 @@ import type {
   CatalogueAction,
   CatalogueAssistant,
   CatalogueFigure,
+  CatalogueSilentSource,
+  CatalogueSilentTool,
   CatalogueTool,
   CatalogueView,
   EntranceRecord,
@@ -67,6 +69,11 @@ export interface CatalogueAnswer {
   actions: readonly CatalogueAction[];
   assistants?: readonly CatalogueAssistant[];
   tools?: readonly CatalogueTool[];
+  /**
+   * What did not answer when the sources were asked: whole systems for their assistants, and placed tools one by one.
+   * Only an editor's check reads it; a reader's page draws nothing of a thing whose source is silent.
+   */
+  silent?: { sources: readonly CatalogueSilentSource[]; tools: readonly CatalogueSilentTool[] };
 }
 
 const trimmed = (value: string | undefined) => {
@@ -1153,7 +1160,7 @@ export const placedTools = (document: EntranceDocument): string[] => [
 /**
  * Each item's check for the editor reading the draft (the system design, section 4): whether it resolves for them, and
  * the source's name and label when it does. A link always resolves; an assistant and a tool only where the sources
- * were asked.
+ * were asked, and one whose system did not answer is said to be `silent`, with the system's label and no name.
  */
 export function itemChecks(document: EntranceDocument, answer: CatalogueAnswer): Record<string, EntranceItemCheck> {
   const check = checker(answer, document);
@@ -1186,6 +1193,8 @@ export const unresolved = (items: readonly EntranceItem[], answer: CatalogueAnsw
 function checker(answer: CatalogueAnswer, document?: EntranceDocument) {
   const found = lookups(answer);
   const pages = new Map((document?.pages ?? []).map(page => [page.key, page]));
+  const silentSources = new Map((answer.silent?.sources ?? []).map(s => [s.connector, s.source]));
+  const silentTools = new Map((answer.silent?.tools ?? []).map(t => [t.id, t.source]));
   return (item: EntranceItem): EntranceItemCheck => {
     // A page is the entrance's own: it resolves for whoever may read the entrance, while the document holds it.
     if (item.kind === 'page') {
@@ -1205,7 +1214,15 @@ function checker(answer: CatalogueAnswer, document?: EntranceDocument) {
                 ? found.tools.get(item.id)
                 : undefined;
     if (item.kind === 'link') return { resolves: true, name: item.name };
-    return thing ? { resolves: true, name: thing.name, source: thing.source } : { resolves: false };
+    if (thing) return { resolves: true, name: thing.name, source: thing.source };
+    // Its system did not answer: whether the editor may use it is not known, which is another thing than "not for you".
+    const silent =
+      item.kind === 'assistant'
+        ? silentSources.get(item.id.slice(0, Math.max(item.id.indexOf(':'), 0)))
+        : item.kind === 'tool'
+          ? silentTools.get(item.id)
+          : undefined;
+    return silent ? { resolves: false, silent: true, source: silent } : { resolves: false };
   };
 }
 /** How many items of each kind the document holds, every view counted. */

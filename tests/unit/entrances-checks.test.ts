@@ -81,6 +81,8 @@ function stack() {
             ? [{ id: 'eneo:hr', name: 'HR-assistenten', connector: 'eneo', source: 'Eneo' }]
             : [],
         complete,
+        // The source that failed is named only to a person who may have assistants from it.
+        ...(!complete && p.groups?.includes('ad:eneo') ? { silent: [{ connector: 'eneo', source: 'Eneo' }] } : {}),
       };
     },
     inAudience: (audience, p) => inAudience(audience, audiencedActorOf(p)),
@@ -188,6 +190,24 @@ describe('the assistants kept for a reader', () => {
     // Asked again at once, since the failure was not kept: the assistant is there.
     expect((await s.usecases.assistants(reader, 'chef'))?.assistants.map(a => a.id)).toEqual(['eneo:hr']);
     expect(s.calls.assistants).toBe(asked + 1);
+  });
+  test("an editor's check says that an assistant's system did not answer, and not that it is not for them", async () => {
+    const s = stack();
+    await published(s, doc(assistant));
+    s.advance(ASSISTANTS_KEPT_MS + 1);
+    s.failNextSource();
+    expect((await s.usecases.draft(admin, 'chef')).items.a).toEqual({ resolves: false, silent: true, source: 'Eneo' });
+    // Not kept: the next read asks again and the assistant is named.
+    expect((await s.usecases.draft(admin, 'chef')).items.a).toEqual({
+      resolves: true,
+      name: 'HR-assistenten',
+      source: 'Eneo',
+    });
+    // An editor outside the system's audience is told nothing of it, whether it answered or not.
+    const outside = persona('karin', 'unit-hr', { groups: [] });
+    s.advance(ASSISTANTS_KEPT_MS + 1);
+    s.failNextSource();
+    expect((await s.usecases.draft(outside, 'chef')).items.a).toEqual({ resolves: false });
   });
   test('an editor who has just lost an assistant may not place it from what was kept (review P1b)', async () => {
     const s = stack();
