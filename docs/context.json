@@ -5542,6 +5542,23 @@
       ]
     },
     {
+      "path": "docs/reviews/2026-12-11-one-assistant-one-catalogue-and-a-plan-to-build-it.md",
+      "title": "One assistant, one catalogue, two ways in: the assistant, entrances, Eneo and files, and a plan to build it · 2026-12-11",
+      "category": "review-history",
+      "headings": [
+        "1. In short",
+        "2. What the code does today",
+        "3. Where it pulls apart",
+        "4. The concept",
+        "5. The scenario",
+        "6. Where the helper stands: Min AI, the question line and the pane",
+        "7. Keeping the tool list small",
+        "8. What the product owner chose",
+        "9. The steps",
+        "10. Open"
+      ]
+    },
+    {
       "path": "docs/reviews/README.md",
       "title": "Reviews and explorations",
       "category": "review-history",
