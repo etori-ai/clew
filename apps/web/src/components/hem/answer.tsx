@@ -52,9 +52,10 @@ function NamedItem({
  * `AfterTheTurns`, room `pane`), so it reads as it does in a conversation: while it is on its way the reads as calls
  * with their status and time and the answer's place held, then its text as it is written; once written, the reads it
  * made, its words with the sources it cites as numbered citations, a prepared decision's row, an action it filled in as
- * the row "Ifyllt åt dig" with "Granska och skicka", the work items it names, and one row "Visa i samtalet" for a view,
- * the sources or a proposals' week, which need the conversation's page; then Clew's own actions to confirm and what was
- * done. The card is the answer's frame, so the parts stand without the transcript's bubbles (`bare`).
+ * the row "Ifyllt åt dig" with "Granska och skicka", a tool's start it prepared as the row whose name opens the tool
+ * (D176 item 3), the work items it names, and one row "Visa i samtalet" for a view, the sources or a proposals' week,
+ * which need the conversation's page; then Clew's own actions to confirm and what was done. The card is the answer's
+ * frame, so the parts stand without the transcript's bubbles (`bare`).
  *
  * The answer stands in a chat log, as in the transcript, one message from the question's sending to its written answer,
  * so a screen reader hears it once, when it is written (4.1.3). "Stäng" takes the card away and leaves the conversation

@@ -1,6 +1,6 @@
 # D176 · One assistant over one catalogue: an entrance sets out what the assistant also reaches, and Min AI is its window
 
-**Status:** provisional (product owner, 2026-12-11: the concept and its plan were approved, the boards answered with "Ja, skriv besluten"; step 1 of the order built 2026-12-11, nothing else; accepted when a person in an installation has handed the assistant a file and had an answer that read at least two connected systems, and has had one tool's start prepared for them from a conversation) · **Date:** 2026-12-11 · **Area:** product, integrations, ui
+**Status:** provisional (product owner, 2026-12-11: the concept and its plan were approved, the boards answered with "Ja, skriv besluten"; steps 1 and 2 of the order built 2026-12-11, nothing else; accepted when a person in an installation has handed the assistant a file and had an answer that read at least two connected systems, and has had one tool's start prepared for them from a conversation) · **Date:** 2026-12-11 · **Area:** product, integrations, ui
 
 Written under the working number D176 on the branch `entrances-step-3`; the number is taken from the index on the day
 the record lands on `main`, by
@@ -138,6 +138,17 @@ window included, and no change to the interface. What it does and how it is test
 [implementation status](../reference/status/assistant.md#the-catalogue-as-the-assistant-reads-it); it has not met a
 running model.
 
+**Step 2 built, 2026-12-11.** A prepared tool start (item 3, the `tool` row): `clew.prepare` reads one tool's form
+for the model and checks the values the model fills in, the turn's answer hands them to the browser and to nothing
+else, and the tool's own page opens with its form filled in and a notice that asks the person to check it before
+they press Kör. Kept with the answer and in the turn's audit row: which tool, and in the row how many fields, never a
+value. Three things differ from the item as written. The tool opens on its own page with the conversation as its way
+back, not beside the conversation: the product owner said the same day that the design will change and that the
+platform's foundation comes first. The model names a tool by an id (`<connector>:<ref>`) it is told with the tool
+and told never to write. And an action is not prepared through `clew.prepare` yet; the assistant drafts an action of
+what stands open, as before. What it does, how it is tested and the one turn tried by hand against the development
+stack's model are in the [implementation status](../reference/status/assistant.md#a-prepared-tool-start).
+
 **Why.** The product owner, 2026-12-11, asking for the concept: "jag är rädd att det spretar". Shown the choices,
 they answered:
 
@@ -170,7 +181,7 @@ vägar in" ([design canvases](../reference/design-canvases.md)), boards 6 to 18.
 
 **Not established.**
 
-- Only step 1 is built (the note under "Order"), and nothing outside the repository has met any of it.
+- Only steps 1 and 2 are built (the notes under "Order"), and nothing outside the repository has met any of it.
 - How many model tools a person is handed today is counted in the connectors' declarations (about fifty in the
   development stack), not measured per person; step 1 records it per turn and nobody has read it yet. That the
   active tools can grow between the steps of one turn is built in step 1 and held in one turn tried by hand against the development stack's model (the status page

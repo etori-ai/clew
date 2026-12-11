@@ -4101,6 +4101,41 @@ export const PreparedSchema = Type.Union([
   }),
 ]);
 export type Prepared = Static<typeof PreparedSchema>;
+/**
+ * A tool start the assistant prepared (D176 item 3): which tool of a connected system, by its connector and the
+ * source's own key for it, with the tool's name and its system as the person reads them. This much is kept with the
+ * answer, so the answer still leads to the tool after a reload. What the assistant filled in is no part of it and is
+ * kept nowhere (D166 item 9).
+ */
+export const ToolStartRefSchema = object({
+  connector: Type.String({ pattern: '^[a-z][a-z0-9-]*$', minLength: 1, maxLength: 40 }),
+  /** The source's key for the tool: the bounds of `ToolRefSchema` (`./tools`). */
+  tool: Type.String({ minLength: 1, maxLength: 120, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]*$' }),
+  name: Type.String({ minLength: 1, maxLength: 120 }),
+  source: Type.String({ minLength: 1, maxLength: 200 }),
+});
+export type ToolStartRef = Static<typeof ToolStartRefSchema>;
+/**
+ * A prepared tool start as one turn's answer hands it to the browser, and nowhere else: the tool and the values the
+ * assistant filled in, each checked against the tool's form when it was prepared. The tool's page fills its form with
+ * them, checks them again against the form it reads, and the person presses Kör; a model never starts a tool
+ * (D166 item 6). The values are never written to a message, an audit row, a log line or an address. `values` has the
+ * shape of `ToolValuesSchema` (`./tools`), which this file cannot import since that file imports this one;
+ * `tests/unit/tool-start-contract.test.ts` holds the two to the same bounds.
+ */
+export const ToolStartSchema = object({
+  ...ToolStartRefSchema.properties,
+  values: Type.Record(
+    Type.String({ minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' }),
+    Type.Union([
+      Type.String({ maxLength: 20_000 }),
+      Type.Number(),
+      Type.Array(Type.String({ maxLength: 400 }), { maxItems: 50 }),
+    ]),
+    { maxProperties: 30, additionalProperties: false },
+  ),
+});
+export type ToolStart = Static<typeof ToolStartSchema>;
 /** A verb about one chipped object, derived from its actions and Clew's standard actions, never from the model. */
 export const VerbSchema = object({
   id: Type.String(),
@@ -4197,6 +4232,8 @@ export const MessageMetaSchema = object({
   recordDraft: Type.Optional(RecordDraftSchema),
   /** A decision of Clew's own, filled in by the assistant and not sent (`PreparedSchema`). */
   prepared: Type.Optional(PreparedSchema),
+  /** The tool whose start the assistant prepared in this answer: which one, never a value (`ToolStartRefSchema`). */
+  toolStart: Type.Optional(ToolStartRefSchema),
   toolCalls: Type.Optional(Type.Array(object({ capability: Type.String(), input: Type.Unknown() }))),
   /**
    * Every read the turn made through the registry (D122 item 8): which capability, how many rows it answered, or that
@@ -6078,6 +6115,11 @@ export const ConversationResponseSchema = object({
   recordDraft: Type.Optional(object({ ...RecordDraftSchema.properties, action: RecordActionSchema })),
   /** A decision of Clew's own that the answer filled in: the page it was asked on draws it in the decision's own form. */
   prepared: Type.Optional(PreparedSchema),
+  /**
+   * A tool start the answer prepared, with the values the assistant filled in (`ToolStartSchema`): only here, in the
+   * turn's own answer, and never in the conversation as it is read again.
+   */
+  toolStart: Type.Optional(ToolStartSchema),
   clewActions: Type.Array(ClewActionSchema),
   verbs: Type.Optional(Type.Array(VerbSchema)),
   followUps: Type.Array(Type.String()),

@@ -803,6 +803,8 @@ export interface EntranceShown {
     /** The connector a thing of a connected system lives in, so whoever tells it on can ask whether they may. */
     connector?: string;
     capability?: string;
+    /** A tool's key in its source, by which the assistant may prepare its start for the reader (D176 item 3). */
+    ref?: string;
     address?: string;
     /** What a tool is for, as its author wrote it in its source. */
     description?: string;
@@ -819,7 +821,8 @@ export interface EntranceShown {
  * item 7), and nobody has said that an entrance's lines may. The view's tools and assistants (D176 item 2: what an
  * entrance sets out is what the assistant reaches) are not in the reading, since each is asked of its source: the
  * caller hands the ones the reader may run or ask (`asked`), and each stands where the page draws it, by its name, its
- * system and, for a tool, what its author says it is for. A view the reading does not have (an address's `?view=` that
+ * system and, for a tool, what its author says it is for and its key in its source, by which the assistant may prepare
+ * its start for the reader (D176 item 3). A view the reading does not have (an address's `?view=` that
  * is gone) gives way to the one that opens first, as the page does.
  */
 export function shownOfReading(
@@ -858,6 +861,7 @@ export function shownOfReading(
                 name: item.name,
                 source: item.source,
                 connector: item.connector,
+                ref: item.tool,
                 ...(item.description ? { description: item.description } : {}),
               };
             case 'assistant':

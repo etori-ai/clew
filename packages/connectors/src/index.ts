@@ -86,8 +86,11 @@ import {
   toolValueProblems,
   type ListedTool,
   type SourceTool,
+  type ToolAnswer,
   type ToolDeclaration,
+  type ToolField,
   type ToolFieldProblem,
+  type ToolFileSlot,
   type ToolFileClaim,
   type ToolFileReference,
   type ToolResult,
@@ -659,8 +662,10 @@ export interface Connector {
   /**
    * The tools profile (D166): the three reads the manifest names, and a run's four routes as the person. Not
    * capabilities: only the registry's tools entry points (`toolsListed`, `toolDeclaration`, `startTool`, `toolState`,
-   * `toolResult`, `releaseTool`, `sendToolFile`, `toolDocument`) call them, so a run is never a model tool, a view, a
-   * card's action or a callback's target. Unrelated to `Registry.tools`, the model's tools.
+   * `toolResult`, `releaseTool`, `sendToolFile`, `toolDocument`, and for a model `toolsForModel` and
+   * `toolFormForModel`) call them, so a run is never a model tool, a view, a card's action or a callback's target. A
+   * model is given a tool's listing and one tool's form, never a start, a state, a result, a release, a file or a
+   * document (D176 item 3). Unrelated to `Registry.tools`, the model's tools.
    */
   tools?: ToolsProfile;
   /** The protocol a remote connector's manifest is written to (D60); absent for Clew's own, which follow the current one. */
@@ -2286,7 +2291,11 @@ export class Registry implements HoldingsReader {
     const tools = this.connectors.get(connectorId)?.tools;
     return !!tools && this.forModel(connectorId, tools.list);
   }
-  /** A run, its result, a declaration, a file and a document are never the model's (D166 item 6), whoever calls. */
+  /**
+   * A run, its state, its result, a release, a file, a document and a declaration with its version are never the
+   * model's (D166 item 6, as amended by D176), whoever calls: what a model is given of a tool's form is
+   * `toolFormForModel`'s, and of the listing `toolsForModel`'s.
+   */
   private notForModel(context: RunContext) {
     if (context.forModel || context.caller) throw unknownCapability();
   }
@@ -2378,9 +2387,9 @@ export class Registry implements HoldingsReader {
   /**
    * The tools a person may run as a model is told of them (D176 items 3 and 4, D166 as amended 2026-12-11): each by its
    * connector, its system's label, its `ref`, its name and its description, and nothing else of its listing. Only from
-   * connectors the administrator has not closed to the assistant, which are the only ones asked. This is the one thing
-   * of the tools profile a model is given: a declaration's values, a run, its result and a file stay refused
-   * (`notForModel`).
+   * connectors the administrator has not closed to the assistant, which are the only ones asked. Of the tools profile a
+   * model is given this and one tool's form for a prepared start (`toolFormForModel`); a declaration as the person's
+   * page reads it, a run, its result and a file stay refused (`notForModel`).
    */
   async toolsForModel(
     actor: AudiencedActor,
@@ -2405,6 +2414,49 @@ export class Registry implements HoldingsReader {
         ...(t.description ? { description: t.description } : {}),
       })),
       complete,
+    };
+  }
+  /**
+   * Whether a model may be given a connector's tool forms (D176 item 3): it may know of the connector's tools
+   * (`toolsOpenToModel`) and the administrator has not closed its `describe` read to the assistant by that read's own
+   * switch.
+   */
+  private formsOpenToModel(connectorId: string): boolean {
+    const tools = this.connectors.get(connectorId)?.tools;
+    return !!tools && this.toolsOpenToModel(connectorId) && this.forModel(connectorId, tools.describe);
+  }
+  /**
+   * One tool's form as a model is given it to prepare a start (D176 item 3, D166 as amended 2026-12-11): the tool by
+   * its connector, its system's label, its `ref`, its name and its description, the form's fields, the file slots by
+   * name, label and whether one is required, and the kind of its answer. Not its version, which only a start sends
+   * back: the person's page reads the declaration again, as the person, and the person presses Kör. Read as the
+   * assistant for the person and for a model (`caller: 'assistant'`, `forModel`), from the `describe` read and nowhere
+   * else, with the switches read again before the source is asked and before the answer is handed on; a connector
+   * whose tools or forms a model may not have, a tool the person may not run and a ref that is not one answer as a
+   * name nobody registered does (D23). A declaration Clew does not take is the source's failure (`unavailable`), as for
+   * the person's own read.
+   */
+  async toolFormForModel(
+    actor: AudiencedActor,
+    connectorId: string,
+    tool: string,
+    context: RunContext = {},
+  ): Promise<ModelToolForm> {
+    const forModel: RunContext = { ...context, caller: 'assistant', forModel: true };
+    const { holder, carried } = await this.toolsCall(actor, connectorId, forModel);
+    if (!this.formsOpenToModel(holder.id)) throw unknownCapability();
+    const declaration = await this.declared(actor, holder, tool, carried);
+    await this.toolsStill(actor, holder, forModel);
+    if (!this.formsOpenToModel(holder.id)) throw unknownCapability();
+    return {
+      connector: holder.id,
+      source: holder.source,
+      ref: declaration.ref,
+      name: declaration.name,
+      ...(declaration.description ? { description: declaration.description } : {}),
+      fields: declaration.fields,
+      files: declaration.files.map(slot => ({ name: slot.name, label: slot.label, required: slot.required })),
+      answer: declaration.answer.kind,
     };
   }
   /**
@@ -2949,6 +3001,15 @@ export class Registry implements HoldingsReader {
 }
 /** A tool of the tools profile as a model is told of it (`Registry.toolsForModel`): where it is and what it is for. */
 export type ModelListedTool = Pick<ListedTool, 'connector' | 'source' | 'ref' | 'name' | 'description'>;
+/**
+ * One tool's form as a model is given it to prepare a start (`Registry.toolFormForModel`, D176 item 3): the tool, its
+ * fields, the file slots the person hands in themself, and the kind of its answer. Never its version, a run or a result.
+ */
+export interface ModelToolForm extends ModelListedTool {
+  fields: ToolField[];
+  files: Array<Pick<ToolFileSlot, 'name' | 'label' | 'required'>>;
+  answer: ToolAnswer['kind'];
+}
 export const receipt = (result: ExecuteResult, at = new Date()): Receipt => ({
   at: at.toISOString(),
   headline: result.headline,

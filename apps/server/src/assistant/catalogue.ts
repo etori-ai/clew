@@ -1,4 +1,4 @@
-import { sourceLine } from './context';
+import { sourceLine, toolId } from './context';
 import { toToolName, type ClewTool, type ToolSchemaInfo } from './model';
 import { same, tokens } from './router';
 
@@ -6,7 +6,8 @@ import { same, tokens } from './router';
  * The catalogue as a model reaches it (D176 item 4). However many reads and tools an installation has, a step of a
  * turn carries a bounded list of tool definitions: Clew's own reads and what stands open first, the rest as an index in
  * the prompt, found with `clew.find` and offered in the step after. A tool of the tools profile is never a model tool:
- * it is found as data, by its name and description, and started by the person. Pure: no I/O, no clock.
+ * it is found as data, by its name and description, its form may be filled in (`clew.prepare`, `tools.ts`), and it is
+ * started by the person. Pure: no I/O, no clock.
  */
 
 /** The most tool definitions one step of a turn carries; a person with fewer is handed them all, as before. */
@@ -162,14 +163,20 @@ export function findInCatalogue(
 }
 
 const said = (text: string, max = 300) => sourceLine(text, max);
+/** What the model is told of the tools a search found: it never starts one; it may fill in its form when it can. */
+const TOOLS_NOTE = 'Ett verktyg startar du aldrig: säg vilket som passar och att personen startar det själv.';
+const PREPARE_NOTE =
+  'Ett verktyg startar du aldrig. Säg vilket som passar; vill personen ha det gjort, fyll i dess formulär med clew__prepare och verktygets id, så startar personen det själv. Skriv aldrig id:t i svaret.';
 /**
  * `clew.find`: the model's way to the part of the catalogue it was not handed. It answers the reads that match, which
  * `found` then offers as tools in the step after (the search itself reads nothing), and the tools of the tools profile
- * that match, as data: the model says which one fits and never starts it (D176 item 3). What it answers is what other
- * systems wrote, bounded and on one line each.
+ * that match, as data: each by its id (`toolId`, its connector and the source's key for it), its name, its system and
+ * what it is for. The model says which one fits and never starts it (D176 item 3); with `prepares`, the turn offers
+ * `clew.prepare`, and the model is told it may fill in the tool's form by its id. What it answers is what other systems
+ * wrote, bounded and on one line each; the id is Clew's to take back, and the model is told never to write it.
  */
 export function findTool(
-  catalogue: { reads: readonly CatalogueRead[]; tools?: () => Promise<readonly CatalogueTool[]> },
+  catalogue: { reads: readonly CatalogueRead[]; tools?: () => Promise<readonly CatalogueTool[]>; prepares?: boolean },
   found: (reads: CatalogueRead[]) => void,
 ): ClewTool {
   return {
@@ -210,6 +217,7 @@ export function findTool(
         ...(hits.tools.length
           ? {
               verktyg: hits.tools.map(t => ({
+                id: toolId(t.connector, t.ref),
                 namn: said(t.name),
                 system: said(t.source),
                 ...(t.description ? { gör: said(t.description) } : {}),
@@ -218,9 +226,7 @@ export function findTool(
           : {}),
         note:
           (hits.reads.length ? 'Läsningarna är nu dina verktyg: anropa den som passar. ' : '') +
-          (hits.tools.length
-            ? 'Ett verktyg startar du aldrig: säg vilket som passar och att personen startar det själv.'
-            : ''),
+          (hits.tools.length ? (catalogue.prepares ? PREPARE_NOTE : TOOLS_NOTE) : ''),
       };
     },
   };

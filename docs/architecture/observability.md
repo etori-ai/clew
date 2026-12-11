@@ -98,7 +98,7 @@ from `CLEW_EXECUTOR_ID` (the same name the durable engine uses), else the host n
 | Variable | Default | Effect |
 |---|---|---|
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | Where traces and metrics go, OTLP/HTTP (`http://otel:4318` in the development stack) |
-| `CLEW_MODEL_TELEMETRY_CONTENT` | unset | `true` puts prompts, completions and tool arguments on the model spans. Development stacks only |
+| `CLEW_MODEL_TELEMETRY_CONTENT` | unset | `true` puts prompts, completions and tool arguments on the model spans, among them the values the assistant fills in for a prepared tool start (`clew.prepare`), which Clew keeps nowhere else. Development stacks only |
 | `CLEW_RELEASE`, `CLEW_EXECUTOR_ID` | unset, host name | The resource's version and instance id |
 
 The standard `OTEL_*` variables of the OpenTelemetry SDK (headers, protocol, sampler) work as documented upstream.

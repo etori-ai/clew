@@ -310,10 +310,11 @@ describe('a person over the tool budget (D176 item 4)', () => {
     expect(turn.assistant).toBe('model');
     expect(w.bodies).toHaveLength(3);
     for (const body of w.bodies) expect(offered(body).length).toBeLessThanOrEqual(TOOL_BUDGET);
-    // Step 1: Clew's own read and the search, nothing of the forty systems.
+    // Step 1: Clew's own read, the search and the preparing of a tool's start, nothing of the forty systems.
     const first = offered(w.bodies[0]!);
     expect(first).toContain('notes__mine');
     expect(first).toContain('clew__find');
+    expect(first).toContain('clew__prepare');
     expect(first).not.toContain('payroll__slips');
     expect(first.some(name => name.startsWith('s1__'))).toBe(false);
     // The prompt names what there is to search for, under its heading, which the first rule names as material.
@@ -323,12 +324,14 @@ describe('a person over the tool budget (D176 item 4)', () => {
     expect(system).toContain('\n- Lönesystemet, uppgifter att läsa: Lönebesked; Lönebesked för tidigare år\n');
     expect(system).toContain('\n- Flödena: verktyg som personen startar själv');
     expect(system).toContain('anropa clew__find med det du letar efter');
-    // Step 2 carries what the search found; the search's answer names the open system's tool by name and description.
+    // Step 2 carries what the search found; the search's answer names the open system's tool by its id, name and
+    // description, and says it may be prepared by its id (D176 item 3).
     expect(offered(w.bodies[1]!)).toEqual(expect.arrayContaining(['payroll__slips', 'payroll__earlier']));
     const answered = toolAnswers(w.bodies[1]!).join('\n');
     expect(answered).toContain('Utskick');
     expect(answered).toContain('Ett brev till hushållen.');
-    for (const secret of ['mailing-ref-9', 'flowsys']) expect(answered).not.toContain(secret);
+    expect(answered).toContain('"id":"flowsys:mailing-ref-9"');
+    expect(answered).toContain('clew__prepare');
     // The read ran through the registry as the person, said to be the assistant's for a model (D122 items 4 and 6).
     expect(w.ran).toEqual([{ name: 'payroll.slips', actor: 'hillevi', caller: 'assistant', forModel: true }]);
     // The record: what the first step carried and how many reads stood in the index (D176 item 4), on the message and
@@ -383,15 +386,22 @@ describe('a person over the tool budget (D176 item 4)', () => {
     for (const body of w.bodies) expect(offered(body).length).toBeLessThanOrEqual(TOOL_BUDGET);
   });
 
-  test('the reads of the entrance that stands open are carried from the first step; its tools are told as the person starts them, and none of a system closed to the assistant', async () => {
+  test('the reads of the entrance that stands open are carried from the first step; its tools are told as the person starts them, by the id their start is prepared by, and none of a system closed to the assistant', async () => {
     const page: PageThings = {
       name: 'Personal',
       part: 'Chef',
       things: [
         { kind: 'view', name: 'Semesterdagar', source: 'Personalsystemet', connector: 'hr', capability: 'hr.leave' },
-        { kind: 'tool', name: MAILING.name, source: 'Flödena', connector: 'flowsys', description: MAILING.description },
-        { kind: 'tool', name: SECRET.name, source: 'Stängda flöden', connector: 'closedsys', description: 'x' },
-        { kind: 'tool', name: HIDDEN.name, source: 'Listan stängd', connector: 'listclosed', description: 'y' },
+        {
+          kind: 'tool',
+          name: MAILING.name,
+          source: 'Flödena',
+          connector: 'flowsys',
+          ref: MAILING.ref,
+          description: MAILING.description,
+        },
+        { kind: 'tool', name: SECRET.name, source: 'Stängda flöden', connector: 'closedsys', ref: SECRET.ref },
+        { kind: 'tool', name: HIDDEN.name, source: 'Listan stängd', connector: 'listclosed', ref: HIDDEN.ref },
         { kind: 'assistant', name: 'Rådgivaren', source: 'Flödena', connector: 'flowsys' },
         { kind: 'assistant', name: 'Stängda rådgivaren', source: 'Stängda flöden', connector: 'closedsys' },
       ],
@@ -404,14 +414,22 @@ describe('a person over the tool budget (D176 item 4)', () => {
     expect(system).toContain(
       [
         '- Vy: "Semesterdagar" (Personalsystemet, verktyget hr.leave).',
-        '- Verktyg: "Utskick" (Flödena). Gör: Ett brev till hushållen.',
+        '- Verktyg: "Utskick" (Flödena, id flowsys:mailing-ref-9). Gör: Ett brev till hushållen.',
         '- Assistent: "Rådgivaren" (Flödena).',
       ].join('\n'),
     );
     expect(system).toContain(
-      ' Ett verktyg fyller personen i och startar själv från sitt kort på sidan: du startar det aldrig, men säg vilket som passar frågan. En assistent i ett annat system frågar personen själv från dess kort på sidan.',
+      ' Ett verktyg startar personen själv från sitt kort på sidan, aldrig du. Säg vilket som passar frågan; vill personen ha det ifyllt, fyll i dess formulär med clew__prepare och id:t som står vid verktyget. En assistent i ett annat system frågar personen själv från dess kort på sidan.',
     );
-    for (const closed of ['Hemligt verktyg', 'Dolt verktyg', 'Stängda rådgivaren', 'Stängda flöden', 'Listan stängd'])
+    for (const closed of [
+      'Hemligt verktyg',
+      'Dolt verktyg',
+      'Stängda rådgivaren',
+      'Stängda flöden',
+      'Listan stängd',
+      SECRET.ref,
+      HIDDEN.ref,
+    ])
       expect(JSON.stringify(w.bodies)).not.toContain(closed);
   });
 });
@@ -443,8 +461,9 @@ describe('a person under the tool budget (D176 item 4)', () => {
             : says('Klart.'),
     });
     const turn = await w.ask('Vilket verktyg gör ett utskick?');
+    // The search and the preparing of a tool's start are among the tools the budget counts.
     expect(new Set(offered(w.bodies[0]!))).toEqual(
-      new Set(['notes__mine', 's1__r1', 's1__r2', 's1__r3', 's1__r4', 's1__r5', 'clew__find']),
+      new Set(['notes__mine', 's1__r1', 's1__r2', 's1__r3', 's1__r4', 's1__r5', 'clew__find', 'clew__prepare']),
     );
     // The index has the system's line and no reads.
     const system = systemOf(w.bodies[0]!);
@@ -455,7 +474,7 @@ describe('a person under the tool budget (D176 item 4)', () => {
     expect(w.bodies).toHaveLength(TOOL_STEPS + 2);
     expect(w.ran.filter(r => r.name === 's1.r1')).toHaveLength(TOOL_STEPS);
     expect(w.bodies.at(-1)).not.toHaveProperty('tools');
-    expect(turn.thread.messages.at(-1)!.meta!.modelCall).toMatchObject({ tools: 7, indexed: 0 });
+    expect(turn.thread.messages.at(-1)!.meta!.modelCall).toMatchObject({ tools: 8, indexed: 0 });
     // The search listed the open system's tools once, as the person, for a model; the closed ones were never asked.
     expect(w.sources!.open.listed).toEqual([
       { name: 'flowsys.tools', actor: 'hillevi', caller: 'assistant', forModel: true },
@@ -506,7 +525,7 @@ describe('tools the administrator has closed to the assistant (D122 item 4, D176
       expect(await find.execute({ query })).toMatchObject({ hittade: 0 });
     const answer = await find.execute({ query: 'utskick' });
     expect(answer).toEqual({
-      verktyg: [{ namn: 'Utskick', system: 'Flödena', gör: 'Ett brev till hushållen.' }],
+      verktyg: [{ id: 'flowsys:mailing-ref-9', namn: 'Utskick', system: 'Flödena', gör: 'Ett brev till hushållen.' }],
       note: 'Ett verktyg startar du aldrig: säg vilket som passar och att personen startar det själv.',
     });
   });

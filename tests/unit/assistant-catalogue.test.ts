@@ -200,7 +200,7 @@ describe('clew.find (findTool)', () => {
       description: 'Ett brev om semester.',
     },
   ];
-  test('the tools are listed when the search runs, never when it is made; what is found is reported and answered, never a tool’s ref or connector', async () => {
+  test('the tools are listed when the search runs, never when it is made; what is found is reported and answered, a tool by its id, name, system and what it does', async () => {
     let listed = 0;
     const found: CatalogueRead[][] = [];
     const find = findTool(
@@ -227,10 +227,20 @@ describe('clew.find (findTool)', () => {
           svarar: 'Dagar kvar att ta ut.',
         },
       ],
-      verktyg: [{ namn: 'Semesterutskick', system: 'Flödena', gör: 'Ett brev om semester.' }],
+      verktyg: [
+        { id: 'flowsconn:tool-ref-7f3a', namn: 'Semesterutskick', system: 'Flödena', gör: 'Ett brev om semester.' },
+      ],
       note: 'Läsningarna är nu dina verktyg: anropa den som passar. Ett verktyg startar du aldrig: säg vilket som passar och att personen startar det själv.',
     });
-    for (const secret of ['tool-ref-7f3a', 'flowsconn']) expect(JSON.stringify(answer)).not.toContain(secret);
+  });
+  test('where the turn may prepare a tool’s start, the note says how, by the tool’s id, and that the id is never written (D176 item 3)', async () => {
+    const find = findTool({ reads: [], tools: async () => tools, prepares: true }, () => undefined);
+    expect(await find.execute({ query: 'semesterutskick' })).toEqual({
+      verktyg: [
+        { id: 'flowsconn:tool-ref-7f3a', namn: 'Semesterutskick', system: 'Flödena', gör: 'Ett brev om semester.' },
+      ],
+      note: 'Ett verktyg startar du aldrig. Säg vilket som passar; vill personen ha det gjort, fyll i dess formulär med clew__prepare och verktygets id, så startar personen det själv. Skriv aldrig id:t i svaret.',
+    });
   });
   test('nothing found says so, and reports a search that found nothing', async () => {
     const found: CatalogueRead[][] = [];

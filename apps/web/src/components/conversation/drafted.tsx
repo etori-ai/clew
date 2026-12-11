@@ -1,6 +1,8 @@
-import type { ReactNode } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
+import { useLocation, useNavigate } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ConversationResponse, PanelViewSpec, RecordDraft } from '@clew/contracts';
+import type { ConversationResponse, PanelViewSpec, RecordDraft, ToolStartRef } from '@clew/contracts';
+import type { ToolValues } from '@clew/contracts/tools';
 import {
   Badge,
   Button,
@@ -22,6 +24,9 @@ import { keys } from '../../query-keys';
 import { draftedAction, draftMessage, recordDraftPhase, sameRecord, sentState } from '../../record-actions';
 import { addressInput, viewPageHref } from '../../view-address';
 import { itemPageHref } from '../../work-items';
+import { withFrom } from '../../entrance-address';
+import { toolPagePath } from '../../tool-run';
+import { handOver, handedState } from '../../tool-prefill';
 import { useConversation } from './conversation-context';
 
 /**
@@ -30,7 +35,8 @@ import { useConversation } from './conversation-context';
  * own kind that needs the person, its edge in the assistant's blue (`Drafted`); on the conversation's own page the card
  * a work item's draft has always had there (`DraftCard`). Its words are Clew's, never the model's: the action's own
  * title, what the action asks as the dialog labels it and each value as the dialog says it. Its one button opens the
- * action's own dialog with the values filled in, and nothing is sent before that dialog's last button.
+ * action's own dialog with the values filled in, and nothing is sent before that dialog's last button. A tool's start
+ * the assistant prepared is a row of the same family (`PreparedTool`, D176 item 3), whose name leads to the tool's page.
  */
 
 /** One filled-in value, as "Det här händer" lists it (`filledIn`). */
@@ -104,6 +110,53 @@ export function Drafted({
           <HStack gap={2} wrap="wrap">
             <Button size="sm" variant="primary" label="Granska och skicka" onClick={onReview} />
           </HStack>
+        )}
+      </VStack>
+    </Card>
+  );
+}
+
+/** Under a stored answer's tool start: what opening it gives, since what was filled in is kept nowhere (D166 item 9). */
+export const NOT_KEPT = 'Det som fylldes i sparas inte, så formuläret öppnas tomt.';
+
+/**
+ * A tool's start the assistant prepared (D176 item 3), on the conversation's page and beside a page alike: one row of
+ * the drafts' family, its edge in the assistant's blue, with "Ifyllt åt dig", the tool's name as the link to its page
+ * (the name leads to the thing, D126 rule 1) and its system. The words are Clew's: the tool's name and its system as
+ * the catalogue gives them, never the model's.
+ *
+ * With the values in hand (`values`: the turn's own answer as it arrived), a press of the name hands them to the tool's
+ * page in memory (`tool-prefill.ts`), and the page opens with its form filled in. The address holds only `from`, the
+ * page the question was asked on or the conversation, which is the tool page's way back; the router's state holds only
+ * a token. A press that opens the page elsewhere (a new tab) hands nothing over. From a stored answer, read again after
+ * a reload or from the conversations' list, there are no values: the name is the plain way to the tool's page, and the
+ * row says that its form opens empty. Nothing runs from here: the person presses Kör on the tool's page (D166 item 6).
+ */
+export function PreparedTool({ start, values }: { start: ToolStartRef; values?: ToolValues | undefined }) {
+  const navigate = useNavigate();
+  const { pathname, search } = useLocation();
+  const path = toolPagePath(start.connector, start.tool);
+  const href = withFrom(path, pathname + search) ?? path;
+  const open = (event: MouseEvent<HTMLElement>) => {
+    if (!values || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const token = handOver({ connector: start.connector, tool: start.tool, values });
+    navigate(href, { state: handedState(token) });
+  };
+  return (
+    <Card variant="row-info" padding={3}>
+      <VStack as="section" aria-label={`Ifyllt åt dig: ${start.name}`} gap={0.5} paddingInlineStart={2}>
+        <Text type="eyebrow">Ifyllt åt dig</Text>
+        <Link href={href} weight="bold" isStandalone onClick={open}>
+          {start.name}
+        </Link>
+        <Text type="supporting" color="secondary">
+          {start.source}
+        </Text>
+        {!values && (
+          <Text type="supporting" color="secondary">
+            {NOT_KEPT}
+          </Text>
         )}
       </VStack>
     </Card>

@@ -67,7 +67,8 @@ import { api, ApiError } from '../../api';
 import { useDecisionSend } from '../../mutations';
 import { filledIn, type ActionStep } from '../../action-path';
 import { sameDraft } from '../../record-actions';
-import { DraftCard, Drafted, REPLACED, RecordDraftCard, type DraftState } from './drafted';
+import { DraftCard, Drafted, PreparedTool, REPLACED, RecordDraftCard, type DraftState } from './drafted';
+import { preparedToolOf } from '../../tool-prefill';
 import { executionStatus } from '../../execution-status';
 import { answerCard, figureBelongs, rowsSummary, type AnswerCard, type ViewRows } from '../../answer-card';
 import { isSide, sentWords, shownLatest, sideCount, suggestedWords } from '../../conversation-about';
@@ -872,11 +873,11 @@ function HeldAnswer() {
  * On its way (`pending`): every read as a call with its own status, and its time once it has answered; the answer's
  * place held until something is known, then its text as it is written; another system's assistant's on a surface of its
  * own. Written (`message`, Clew's own answer): the reads it made, its words with the sources it cites as numbered
- * citations, a prepared decision's row, then what the answer is about. On the conversation's page (`room` `page`) that
- * is the source line, the work items, the view's card and an action's draft as a card under the answer; beside a page
- * (`pane`, `aside`) an action the assistant filled in is a row in the answer, the work items are rows, and a view and
- * the sources need room: one row says what they are and leads to the conversation's page (`wholeHref`). A place that
- * draws the work items its own way gives them as `items` (Hem's rows).
+ * citations, a prepared decision's row, a prepared tool start's row (D176 item 3), then what the answer is about. On the
+ * conversation's page (`room` `page`) that is the source line, the work items, the view's card and an action's draft as
+ * a card under the answer; beside a page (`pane`, `aside`) an action the assistant filled in is a row in the answer,
+ * the work items are rows, and a view and the sources need room: one row says what they are and leads to the
+ * conversation's page (`wholeHref`). A place that draws the work items its own way gives them as `items` (Hem's rows).
  *
  * The parts stand in the same places on the way and once written, so the calls and the answer's place become the
  * written ones in place: the log speaks the answer once (D36, 4.1.3) and the calls stay as the person left them. `bare`
@@ -996,6 +997,9 @@ export function AssistantTurn({
       compact={pane}
     />
   ) : null;
+  // A tool's start the answer prepared (D176 item 3): one row in the answer wherever it stands, with the values only
+  // while the turn's own answer is the page's (`preparedToolOf`).
+  const tool = preparedToolOf(m, talk.latest);
   // Beside a page, what needs room is said in one row that leads to the conversation's page (D141 rule 7).
   const roomy = pane
     ? [...(card && card.kind !== 'button' ? [viewWords(card)] : []), ...(sources.length ? [sourceWords(sources)] : [])]
@@ -1011,6 +1015,7 @@ export function AssistantTurn({
         {m.body}
       </UntrustedMarkdown>
       {m.meta?.prepared && (prepared ? prepared(m.meta.prepared) : <PreparedRow prepared={m.meta.prepared} />)}
+      {tool && <PreparedTool start={tool.start} values={tool.values} />}
       {pane && actionDraft}
       {pane && recordDraft}
       {!pane && m.meta?.sources && m.meta.sources.length > 0 && <Sources sources={m.meta.sources} />}

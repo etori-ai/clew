@@ -63,8 +63,9 @@ export type ToolSchemaInfo = ToolInfo & { input: unknown };
 export type ToolCallRecord = { capability: string; input: Record<string, unknown>; output: unknown };
 /**
  * A tool of Clew's own beside the read capabilities, named like one (`clew.<verb>`): the draft of a work item's action
- * (D112 item 8, `drafts.ts`) or a prepared decision of Clew's own (`prepared.ts`). It runs in the process, writes
- * nothing and never reaches a connector's execute.
+ * (D112 item 8, `drafts.ts`), a prepared decision of Clew's own (`prepared.ts`), a search of the catalogue
+ * (`catalogue.ts`) or a prepared tool start (`tools.ts`). It runs in the process, writes nothing and never reaches a
+ * connector's execute or a tool's run.
  */
 export interface ClewTool {
   name: string;
@@ -187,6 +188,11 @@ export interface PromptContext {
    * stand in the index, or that it has tools the person starts. The prompt says that `clew__find` searches it.
    */
   index?: string[];
+  /**
+   * The turn offers `clew.prepare` (D176 item 3): the prompt says when to prepare a tool's start, that the first call
+   * fetches its form, that only what the person said or the turn read is filled in, and that the id is never written.
+   */
+  toolStarts?: boolean;
 }
 /** The longest line of material the prompt carries under one of its headings; a longer one is cut. */
 export const MATERIAL_LINE_MAX = 4_000;
@@ -291,6 +297,15 @@ export function systemPrompt(ctx: PromptContext): string {
       'Mer än dina verktyg:',
       '- Personen har tillgång till mer än det du har verktyg för. Det står per system under "Mer som går att hämta". Behöver frågan något därifrån: anropa clew__find med det du letar efter. Läsningarna som passar blir verktyg i nästa steg, och då läser du med dem. Sök högst två gånger.',
       '- Ett verktyg som personen startar själv startar du aldrig: säg vilket som passar, i vilket system det finns och att personen startar det själv.',
+      // A prepared tool start (D176 item 3): the model fills in a form and the person presses Kör. What it filled in
+      // is kept nowhere (D166 item 9), so the answer names the fields and never their values.
+      ...(ctx.toolStarts
+        ? [
+            '- Ber personen dig göra, räkna ut eller ta fram något som ett sådant verktyg gör, eller be dig fylla i ett verktyg: förbered det med clew__prepare och verktygets id, så som clew__find eller sidan anger det. Det första anropet hämtar formuläret; anropa sedan igen med values för de fält du kan fylla i.',
+            '- Fyll bara i det personen har sagt eller det du har läst i den här frågan. Hitta aldrig på ett värde: det du inte vet fyller personen i själv.',
+            '- Säg sedan kort vilka fält du fyllt i, med fältens namn och aldrig deras värden, vilka som återstår, och att personen granskar formuläret och trycker på Kör. Skriv aldrig att verktyget har körts, och skriv aldrig verktygets id i svaret.',
+          ]
+        : []),
     );
   if (ctx.drafts === 'item')
     lines.push(

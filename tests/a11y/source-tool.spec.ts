@@ -1,8 +1,10 @@
 import type { Locator, Page } from '@playwright/test';
+import type { ToolStart } from '@clew/contracts';
 import { TOOL_RUN_LIMIT_MS } from '@clew/contracts/tools';
 import {
   SITE,
   announcements,
+  composer,
   desktop,
   expect,
   expectNoAxeViolations,
@@ -14,6 +16,7 @@ import {
   type MockApi,
 } from './support';
 import { NOW } from './data';
+import { menuRow, menuRows } from './phonebook';
 import {
   BOUNDS_PATH,
   HOSTILE_TEXT,
@@ -889,5 +892,216 @@ test.describe("a tool's page at 320 px", () => {
     await run(page).click();
     expect(await reflowProblems(page)).toEqual([]);
     await expectNoAxeViolations(page);
+  });
+});
+
+/**
+ * A start the assistant prepared (D176 item 3, step 2): the answer holds one row, "Ifyllt åt dig" with the tool's name
+ * as the link to its page and its system. Pressed in the turn's own answer, it opens the tool's page with the form filled
+ * in where the values fit the declaration the page read (a date that does not exist and a name the form does not have
+ * are dropped), a notice under the title that is said once, and nothing run before Kör. The values are kept nowhere:
+ * the address holds only `from`, which leads back to the conversation or the page the question was asked on, and
+ * neither the history's state nor the browser's storage holds them. The same answer read again, or the page reached
+ * again by Forward, opens an empty form with no notice.
+ */
+test.describe("a tool's page: a start the assistant prepared", () => {
+  test.use({ viewport: desktop });
+  /** What the assistant filled in: every field of the mailing but its date, which does not exist, and one more name. */
+  const filledIn: ToolStart = {
+    connector: 'communication',
+    tool: 'mailing',
+    name: 'Utskick',
+    source: SOURCE,
+    values: {
+      title: 'Musikfest i centrum',
+      body: 'Storgatan stängs på lördag.',
+      replyBy: '2026-02-30',
+      template: 'information',
+      channels: ['letter'],
+      copies: 200,
+      areas: ['Skönsmon', 'Haga'],
+      secret: 'Hemligt',
+    },
+  };
+  /** What a press sends of it: what fitted the form. */
+  const fitted = {
+    title: 'Musikfest i centrum',
+    body: 'Storgatan stängs på lördag.',
+    template: 'information',
+    channels: ['letter'],
+    copies: 200,
+    areas: ['Skönsmon', 'Haga'],
+  };
+  const NOTICE = 'Assistenten har fyllt i formuläret';
+  const SAID = 'Assistenten har fyllt i formuläret. Kontrollera uppgifterna. Inget körs förrän du trycker på Kör.';
+  const NOT_KEPT = 'Det som fylldes i sparas inte, så formuläret öppnas tomt.';
+  const prepared = (scope: Page | Locator) =>
+    scope.getByRole('region', { name: 'Ifyllt åt dig: Utskick', exact: true });
+  const toolLink = (scope: Page | Locator) => prepared(scope).getByRole('link', { name: 'Utskick', exact: true });
+  const opened = (page: Page) => page.getByRole('heading', { level: 1, name: 'Utskick', exact: true });
+  const preparing = (api: MockApi) => {
+    const tools = given(api);
+    api.toolStart = filledIn;
+    return tools;
+  };
+  /** Asks on a new conversation's page and waits for the answer's row. */
+  const askHere = async (page: Page) => {
+    await open(page, '/conversations/new');
+    await composer(page).fill('Gör ett utskick om musikfesten');
+    await composer(page).press('Enter');
+    await expect(prepared(page)).toBeVisible();
+  };
+  /** Activates the row's link by the keyboard. */
+  const openByKeyboard = async (page: Page, scope: Page | Locator = page) => {
+    const link = toolLink(scope);
+    await link.focus();
+    await expect(link).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(opened(page)).toBeVisible();
+  };
+  /** No value of the assistant's is in the address, the history's state or the browser's storage; `from` alone is. */
+  const keptNowhere = async (page: Page) => {
+    expect([...new URL(page.url()).searchParams.keys()]).toEqual(['from']);
+    const stored = await page.evaluate(() =>
+      JSON.stringify({ state: history.state, session: { ...sessionStorage }, local: { ...localStorage } }),
+    );
+    for (const value of ['Musikfest', 'Storgatan', 'Skönsmon', 'Hemligt', '2026-02-30'])
+      expect(`${decodeURIComponent(page.url())} ${stored}`).not.toContain(value);
+  };
+  /** The mailing's form as it stands. */
+  const expectFilled = async (page: Page) => {
+    const m = main(page);
+    await expect(m.getByRole('textbox', { name: /^Rubrik/ })).toHaveValue('Musikfest i centrum');
+    await expect(m.getByRole('textbox', { name: /^Brödtext/ })).toHaveValue('Storgatan stängs på lördag.');
+    await expect(m.getByRole('radio', { name: 'Information', exact: true })).toBeChecked();
+    await expect(m.getByRole('checkbox', { name: 'Brev', exact: true })).toBeChecked();
+    await expect(m.getByRole('checkbox', { name: 'Digital brevlåda', exact: true })).not.toBeChecked();
+    await expect(copiesOf(m)).toHaveValue('200');
+    await expect(m.getByRole('textbox', { name: 'Mottagarområden, rad 1' })).toHaveValue('Skönsmon');
+    await expect(m.getByRole('textbox', { name: 'Mottagarområden, rad 2' })).toHaveValue('Haga');
+  };
+  const expectEmpty = async (page: Page) => {
+    const m = main(page);
+    await expect(m.getByRole('textbox', { name: /^Rubrik/ })).toHaveValue('');
+    await expect(m.getByRole('radio', { name: 'Information', exact: true })).not.toBeChecked();
+    await expect(m.getByRole('textbox', { name: 'Mottagarområden, rad 1' })).toHaveValue('');
+    await expect(m.getByText(NOTICE)).toHaveCount(0);
+  };
+
+  test('the live answer’s row opens the tool by the keyboard with the form filled in and said once; nothing runs before Kör, which takes the notice away', async ({
+    page,
+    api,
+  }) => {
+    const tools = preparing(api);
+    await askHere(page);
+    const row = prepared(page);
+    await expect(row.getByText('Ifyllt åt dig', { exact: true })).toBeVisible();
+    await expect(row.getByText(SOURCE, { exact: true })).toBeVisible();
+    await expect(row.getByText(NOT_KEPT)).toHaveCount(0);
+    await expect(toolLink(page)).toHaveAttribute('href', /^\/tools\/communication\/mailing\?from=%2Fconversations%2F/);
+    await expectNoAxeViolations(page);
+    const before = (await announcements(page)).length;
+    await openByKeyboard(page);
+    await expectFilled(page);
+    const m = main(page);
+    await expect(m.getByText(NOTICE, { exact: true })).toBeVisible();
+    await expect(m.getByText('Kontrollera uppgifterna. Inget körs förrän du trycker på Kör.')).toBeVisible();
+    // Said with the page's title as it arrives, and never twice at once.
+    await expect.poll(() => saidSince(page, before)).toContainEqual(expect.stringContaining(SAID));
+    for (const said of await saidSince(page, before)) expect(said.split(SAID).length).toBeLessThanOrEqual(2);
+    // The way back is the conversation the question was asked in.
+    await expect(m.getByRole('link', { name: 'Samtalet', exact: true })).toHaveAttribute(
+      'href',
+      /^\/conversations\/[^/?]+$/,
+    );
+    await keptNowhere(page);
+    await expectNoAxeViolations(page);
+    expect(tools.starts).toEqual([]);
+    // Kör sends what fitted, as the person's own press, and the notice has said its piece.
+    await run(page).click();
+    await expect.poll(() => tools.starts.length).toBe(1);
+    expect(tools.starts[0]!.values).toEqual(fitted);
+    await expect(m.getByText(NOTICE)).toHaveCount(0);
+  });
+
+  test('at 320 px the tool’s page reflows with the notice and the filled form', async ({ page, api }) => {
+    preparing(api);
+    await askHere(page);
+    await openByKeyboard(page);
+    await page.setViewportSize(narrow);
+    await expect(main(page).getByText(NOTICE, { exact: true })).toBeVisible();
+    await expectFilled(page);
+    expect(await reflowProblems(page)).toEqual([]);
+    await expectNoAxeViolations(page);
+  });
+
+  test('“Börja om” empties the form and takes the notice away', async ({ page, api }) => {
+    preparing(api);
+    await askHere(page);
+    await openByKeyboard(page);
+    await main(page).getByRole('button', { name: 'Börja om' }).click();
+    await expectEmpty(page);
+  });
+
+  test('the values are taken once: Back to the answer and Forward again opens an empty form, and so does the answer read again after a reload', async ({
+    page,
+    api,
+  }) => {
+    preparing(api);
+    await askHere(page);
+    await openByKeyboard(page);
+    await expectFilled(page);
+    await page.goBack();
+    await expect(prepared(page)).toBeVisible();
+    await page.goForward();
+    await expect(opened(page)).toBeVisible();
+    await expectEmpty(page);
+    await keptNowhere(page);
+    // The conversation read again: the row leads to the tool's page, and says that its form opens empty.
+    await page.goBack();
+    await page.reload();
+    const row = prepared(page);
+    await expect(row).toBeVisible();
+    await expect(row.getByText(NOT_KEPT, { exact: true })).toBeVisible();
+    await expectNoAxeViolations(page);
+    const before = (await announcements(page)).length;
+    await openByKeyboard(page);
+    await expectEmpty(page);
+    await keptNowhere(page);
+    expect((await saidSince(page, before)).filter(s => s.startsWith(NOTICE))).toEqual([]);
+    await expectNoAxeViolations(page);
+  });
+
+  test('beside a page, the pane’s answer opens the tool filled in, and its way back leads to the page with the pane, where the answer read again opens an empty form', async ({
+    page,
+    api,
+  }) => {
+    preparing(api);
+    api.menu = menuRows;
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page, '/tools/phonebook.directory');
+    await page.getByRole('button', { name: 'Fråga AI', exact: true }).click();
+    const pane = page.getByRole('complementary', { name: 'Fråga AI', exact: true });
+    const box = pane.getByRole('textbox', { name: 'Fråga om telefonbok' });
+    await box.fill('Gör ett utskick till alla i telefonboken');
+    await box.press('Enter');
+    await expect(prepared(pane)).toBeVisible();
+    await expect(toolLink(pane)).toHaveAttribute(
+      'href',
+      `${MAILING_PATH}?from=${encodeURIComponent('/tools/phonebook.directory?ask=1')}`,
+    );
+    await expectNoAxeViolations(page);
+    await openByKeyboard(page, pane);
+    await expectFilled(page);
+    await expect(main(page).getByText(NOTICE, { exact: true })).toBeVisible();
+    await keptNowhere(page);
+    const back = main(page).getByRole('link', { name: menuRow.label, exact: true });
+    await expect(back).toHaveAttribute('href', '/tools/phonebook.directory?ask=1');
+    await back.click();
+    await expect(page).toHaveURL(/\/tools\/phonebook\.directory\?ask=1$/);
+    // The pane finds the conversation again; its answer has the tool and no values.
+    await expect(prepared(pane).getByText(NOT_KEPT, { exact: true })).toBeVisible();
+    await openByKeyboard(page, pane);
+    await expectEmpty(page);
   });
 });

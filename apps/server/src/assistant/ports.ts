@@ -16,6 +16,7 @@ import type { ThreadStore } from '../threads/model';
 import type { CatalogueTool } from './catalogue';
 import type { PageKind, PageResolver } from './context';
 import type { ModelGenerate } from './model';
+import type { PreparableForm } from './tools';
 
 /**
  * The ports of the assistant (D25). `ThreadStore` holds the conversations (question threads) and the drafts on cards.
@@ -217,13 +218,20 @@ export interface AssistantDeps {
   /**
    * The tools of the tools profile as the assistant reaches them (D176 items 3 and 4): `sources`, the labels of the
    * systems that give this person tools and that the administrator has not closed to the assistant, known without
-   * asking them; and `tools`, what those systems list for the person now, by name and description, asked as the person
-   * when a search of the catalogue wants them. Never a declaration's values, a run or a result. Absent, the assistant
-   * knows of no tool.
+   * asking them; `tools`, what those systems list for the person now, by name and description, asked as the person
+   * when a search of the catalogue wants them; and `form`, one tool's form for a prepared start (`clew.prepare`), asked
+   * as the person when the model chooses the tool, which throws a `CapabilityError` as `not-found` for a tool the person
+   * may not run or a system closed to the assistant. Never a declaration's version, a run or a result. Absent, the
+   * assistant knows of no tool.
    */
   catalogue?: {
     sources: (persona: AuthenticatedContext) => string[];
     tools: (persona: AuthenticatedContext, signal?: AbortSignal) => Promise<CatalogueTool[]>;
+    form: (
+      persona: AuthenticatedContext,
+      tool: { connector: string; ref: string },
+      signal?: AbortSignal,
+    ) => Promise<PreparableForm>;
   };
   /**
    * Run a read through the registry as the person, on the assistant's behalf: every call the assistant makes says so

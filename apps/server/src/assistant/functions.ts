@@ -24,13 +24,14 @@ export interface PeopleSource<P extends { id: string; name: string }> {
  */
 export function assistantFunctions<P extends { id: string; name: string }>(sources: {
   registry: Pick<Registry, 'find' | 'run' | 'assistantsFor' | 'ask'> &
-    Partial<Pick<Registry, 'toolSources' | 'toolsForModel'>>;
+    Partial<Pick<Registry, 'toolSources' | 'toolsForModel' | 'toolFormForModel'>>;
   people?: PeopleSource<P>;
   start?: AssistantDeps['start'];
 }): Pick<AssistantDeps, 'run' | 'handover' | 'people' | 'start' | 'catalogue'> {
   const { registry, people, start } = sources;
   const toolSources = registry.toolSources?.bind(registry),
-    toolsForModel = registry.toolsForModel?.bind(registry);
+    toolsForModel = registry.toolsForModel?.bind(registry),
+    toolFormForModel = registry.toolFormForModel?.bind(registry);
   return {
     run: capabilityRunner(registry),
     // The assistants of other systems (the assistants profile): listed and asked through the registry as the person,
@@ -58,8 +59,9 @@ export function assistantFunctions<P extends { id: string; name: string }>(sourc
     // person tools and are open to the assistant, by the governance alone; and their listing for the model, asked as
     // the person when the catalogue is searched. Both by the registry's one rule of which tools a model may know of
     // (`toolsOpenToModel`), so a system the index names is one a search asks. A source that does not answer in time
-    // lists nothing.
-    ...(toolSources && toolsForModel
+    // lists nothing. One tool's form for a prepared start (D176 item 3), asked as the person for a model when the
+    // model chooses the tool, by the same rule and its `describe` read's own switch (`toolFormForModel`).
+    ...(toolSources && toolsForModel && toolFormForModel
       ? {
           catalogue: {
             sources: persona => toolSources(audiencedActorOf(persona), { forModel: true }).map(s => s.source),
@@ -71,6 +73,12 @@ export function assistantFunctions<P extends { id: string; name: string }>(sourc
                   ...(signal ? { signal } : {}),
                 })
               ).tools,
+            form: (persona, tool, signal) =>
+              toolFormForModel(audiencedActorOf(persona), tool.connector, tool.ref, {
+                authorize: () => persona.authorize(),
+                delegate: persona.delegate,
+                ...(signal ? { signal } : {}),
+              }),
           },
         }
       : {}),

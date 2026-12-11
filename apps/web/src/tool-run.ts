@@ -4,6 +4,7 @@ import {
   TOOL_PROGRESS_LABEL_MAX,
   TOOL_PROGRESS_STEPS_MAX,
   TOOL_UNKEPT_ERASE_MS,
+  toolValueProblems,
   type ToolAnswer,
   type ToolDeclaration,
   type ToolFailureCode,
@@ -36,7 +37,10 @@ export const toolPagePath = (connector: string, ref: string) =>
 export type ToolDraft = string | number | null | readonly string[];
 export type ToolDrafts = Readonly<Record<string, ToolDraft>>;
 
-/** A field as the form starts: empty, and a list with one empty entry to type in. Nothing is prefilled (D166 item 3). */
+/**
+ * A field as the form starts: empty, and a list with one empty entry to type in. A declaration fills in nothing (D166
+ * item 3); what the assistant filled in for a prepared start is `toolDrafts` (D176 item 3).
+ */
 export function emptyDraft(field: ToolField): ToolDraft {
   switch (field.kind) {
     case 'number':
@@ -80,6 +84,40 @@ export function toolValues(declaration: Pick<ToolDeclaration, 'fields'>, drafts:
     }
   }
   return values;
+}
+
+/**
+ * The inverse of `toolValues`: the form's state from values someone else filled in (D176 item 3, the assistant's
+ * prepared start), checked field by field against the declaration the page itself read, with the contract's own
+ * `toolValueProblems`. A value that fits its field is the field's draft; one that does not, and a name the form does
+ * not have, is dropped, and that field starts empty. Nothing is a problem yet: a required field left empty is said
+ * when the person presses, as on a form they filled in themself. A list keeps its entries that hold anything, and one
+ * empty entry to type in when none do. What a press would send from it is what fitted (`toolValues` of the result).
+ */
+export function toolDrafts(declaration: Pick<ToolDeclaration, 'fields'>, values: unknown): Record<string, ToolDraft> {
+  const drafts = emptyDrafts(declaration);
+  if (!values || typeof values !== 'object' || Array.isArray(values)) return drafts;
+  for (const field of declaration.fields) {
+    if (!Object.prototype.hasOwnProperty.call(values, field.name)) continue;
+    const given = (values as Record<string, unknown>)[field.name];
+    if (toolValueProblems({ fields: [field] }, { [field.name]: given }).length) continue;
+    switch (field.kind) {
+      case 'number':
+        if (typeof given === 'number') drafts[field.name] = given;
+        break;
+      case 'choices':
+        if (Array.isArray(given)) drafts[field.name] = given.filter(v => typeof v === 'string');
+        break;
+      case 'list': {
+        const entries = Array.isArray(given) ? given.filter(v => typeof v === 'string' && !blank(v)) : [];
+        if (entries.length) drafts[field.name] = entries;
+        break;
+      }
+      default:
+        if (typeof given === 'string' && !blank(given)) drafts[field.name] = given;
+    }
+  }
+  return drafts;
 }
 
 /**

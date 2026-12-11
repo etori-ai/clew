@@ -6,7 +6,7 @@ Written under the working number D166, since `entrances-step-1` already held D16
 the index on the day the record lands on `main`, by
 [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)'s rule.
 
-**Amended 2026-12-11 by [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md).** Clew's assistant prepares a tool's start (D176 item 3), so two of the profile's three
+**Amended 2026-12-11 by [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md).** Clew's assistant prepares a tool's start (D176 item 3), so two of the profile's three Built 2026-12-11 (D176 steps 1 and 2): the listing reaches a model through `Registry.toolsForModel`, and one tool's form, without its version, through `Registry.toolFormForModel`, each only where an administrator has not closed the connector or the read to the assistant; the values the assistant fills in reach the person's browser in the turn's answer and are kept nowhere in Clew, as item 9 holds for a run.
 reads are opened to it and the rest stay shut:
 
 - The listing and a tool's declaration may be read when the answer goes to a model: the assistant finds a tool by

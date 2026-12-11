@@ -14,6 +14,7 @@ import {
   type ToolResult,
   type ToolValues,
 } from '@clew/contracts/tools';
+import { handedToken, letGoOf, peekHanded } from '../tool-prefill';
 import type { ToolPage, ToolRunStarted } from '@clew/contracts/tools-api';
 import {
   Button,
@@ -57,6 +58,7 @@ import {
   problemsWords,
   refusalPlaces,
   savedLine,
+  toolDrafts,
   toolValues,
   type ToolDraft,
 } from '../tool-run';
@@ -85,6 +87,32 @@ const RESULT_WIDTH = 540;
  */
 const REQUEST_MS = 2 * TOOL_CALL_MS;
 const LIMIT_MINUTES = Math.round(TOOL_RUN_LIMIT_MS / 60_000);
+/** What the page says, under its title and aloud, of a form the assistant filled in (D176 item 3). */
+const PREFILLED_TITLE = 'Assistenten har fyllt i formuläret';
+const PREFILLED_DESCRIPTION = 'Kontrollera uppgifterna. Inget körs förrän du trycker på Kör.';
+/**
+ * What the assistant filled in for this tool, handed over in memory (D176 item 3, `tool-prefill.ts`): the router's state
+ * carries a token, and the values are read under it while the page draws and let go of once it has been drawn, so
+ * StrictMode's second initialiser reads them too and nothing finds them afterwards. The page holds them until its form
+ * is drawn from them (the declaration may be read after a retry). After a reload, or Back to a page whose values were
+ * taken, the token finds nothing and the form starts empty.
+ */
+function useHanded(
+  state: unknown,
+  connector: string,
+  tool: string,
+): { token: string | null; values: ToolValues | undefined } {
+  const token = handedToken(state);
+  const [held, setHeld] = useState(() => ({ token, values: peekHanded(token, connector, tool) }));
+  let current = held;
+  // Another press's token while the page stands (the page opened again with other values): read anew.
+  if (held.token !== token) {
+    current = { token, values: peekHanded(token, connector, tool) };
+    setHeld(current);
+  }
+  useEffect(() => letGoOf(token), [token]);
+  return current;
+}
 /** A request the browser stopped waiting for. */
 class Unanswered extends Error {}
 /** `promise`, or `Unanswered` once `ms` have passed without its answer. */
@@ -132,7 +160,9 @@ const busy = (run: RunState) => run.phase === 'starting' || run.phase === 'runni
  * (`toolPagePath`), with `from` the page it was opened from as its way back (an entrance, a guidance page), whose row
  * under Verktyg the rail marks. The page is drawn from the tool's declaration alone, with no code for any one tool.
  * A tool the person may not run and one that does not exist are the same page, "Verktyget finns inte", and are never
- * told apart (D23). The assistant reads nothing on it (D166 item 6): "Fråga AI" starts a new question.
+ * told apart (D23). The assistant reads nothing on it (D166 item 6): "Fråga AI" starts a new question. An answer that
+ * prepared the tool's start opens it with the form filled in (D176 item 3, `useHanded`), and `from` leads back to the
+ * conversation or the page the question was asked on.
  */
 export function SourceToolPage({ user, admin = false }: { user: SessionUser; admin?: boolean }) {
   const short = useMediaQuery(shortQuery);
@@ -142,6 +172,8 @@ export function SourceToolPage({ user, admin = false }: { user: SessionUser; adm
   // Back, or the way back, gives the focus to the card or the link that opened the tool (2.4.3), as from a view's page.
   useShownForTheWayBack(location.pathname + location.search);
   const from = insideClew(search.get('from'));
+  // What the assistant filled in, when an answer's row opened the page (D176 item 3): never in the address.
+  const handed = useHanded(location.state, connector, tool);
   // The way back names the place it leads to: a tool's row of the menu, an entrance, a guidance page, else "Tillbaka".
   const menu = useQuery(areasQuery).data?.menu;
   const entrances = useQuery({ ...entrancesQuery, enabled: !!entranceOf(from) }).data;
@@ -170,7 +202,15 @@ export function SourceToolPage({ user, admin = false }: { user: SessionUser; adm
   return (
     <Shell user={user} nav={nav} height={short ? 'auto' : 'fill'}>
       {page ? (
-        <ToolRun key={`${connector}/${tool}`} page={page} connector={connector} tool={tool} back={back} />
+        <ToolRun
+          // A new hand-over draws the form anew from what it holds.
+          key={`${connector}/${tool}${handed.values ? `/${handed.token}` : ''}`}
+          page={page}
+          connector={connector}
+          tool={tool}
+          back={back}
+          handed={handed.values}
+        />
       ) : (
         <PageFrame ask={{ none: 'tool' }} back={missing ? null : back}>
           {missing ? (
@@ -235,6 +275,10 @@ export function SourceToolPage({ user, admin = false }: { user: SessionUser; adm
  *   optional runs without them, and "Om verktyget" says that a file can be handed in at the source.
  * - Beside the form (from `paneBesideQuery`) the result has a panel of its own, as the board draws the document beside
  *   the mailing; narrower, it is a section of the column under the form.
+ * - Opened from an answer that prepared the start (D176 item 3), the form starts from what the assistant filled in,
+ *   where it fits the declaration read here (`toolDrafts`); a notice under the title says so, and it is said once. It
+ *   goes when a press starts a run, when "Börja om" empties the form, or when another notice takes its place. Nothing
+ *   runs before the person's press, and no file is ever handed in for them.
  *
  * Nothing of the values or the result is in the address, the browser's storage or a cache that outlives the page: the
  * form and the run are this component's state, and a document's bytes are let go of with it (`toolDocumentQuery`).
@@ -244,28 +288,41 @@ function ToolRun({
   connector,
   tool,
   back,
+  handed,
 }: {
   page: ToolPage;
   connector: string;
   tool: string;
   back: WayBackTarget | null;
+  /** What the assistant filled in for this start (D176 item 3), checked against the declaration read here. */
+  handed?: ToolValues | undefined;
 }) {
   const mobile = useMediaQuery(mobileQuery);
   const short = useMediaQuery(shortQuery);
   const beside = useMediaQuery(paneBesideQuery) && !short;
   const announce = useAnnounce();
   const source = page.source;
+  // The form as it starts: empty, or from what the assistant filled in where it fits the form read here (`toolDrafts`).
+  // Filled is true only when something did fit, on a form that is drawn: a tool that needs a file has none.
+  const [first] = useState(() => {
+    const drafts = handed ? toolDrafts(page.declaration, handed) : emptyDrafts(page.declaration);
+    const filled =
+      !!handed && !needsFile(page.declaration) && Object.keys(toolValues(page.declaration, drafts)).length > 0;
+    return { drafts, filled };
+  });
   const [declaration, setDeclaration] = useState<ToolDeclaration>(page.declaration);
-  const [drafts, setDrafts] = useState<Record<string, ToolDraft>>(() => emptyDrafts(page.declaration));
+  const [drafts, setDrafts] = useState<Record<string, ToolDraft>>(first.drafts);
   // A date's or a number's typed text the field did not take, by the field's name: the field's problem while it stands.
   const [entryErrors, setEntryErrors] = useState<ReadonlyMap<string, string>>(new Map());
   const [attempted, setAttempted] = useState(false);
   // What the source refused, at the field it named: shown until the field is changed.
   const [refusedAt, setRefusedAt] = useState<ReadonlyMap<string, string>>(new Map());
-  // Under the title: the tool has changed, or the source refused the values, with what it named that is no field here.
+  // Under the title: the assistant filled in the form (until a press starts a run, "Börja om" empties it, or another
+  // notice takes its place), the tool has changed, or the source refused the values, with what it named that is no
+  // field here.
   const [notice, setNotice] = useState<
-    { kind: 'changed' } | { kind: 'refused'; message: string; lines: string[] } | null
-  >(null);
+    { kind: 'prefilled' } | { kind: 'changed' } | { kind: 'refused'; message: string; lines: string[] } | null
+  >(first.filled ? { kind: 'prefilled' } : null);
   const [run, setRun] = useState<RunState>({ phase: 'idle' });
   const form = useRef<HTMLDivElement>(null);
   const runButton = useRef<HTMLButtonElement>(null);
@@ -302,6 +359,14 @@ function ToolRun({
   const turn = useRef(0);
   // The version of the form each run was started from, which a read of its result sends (D166 item 7).
   const startedFrom = useRef(new Map<string, string>());
+  // A form the assistant filled in is said once as it arrives (4.1.3): the notice under the title is no live region.
+  // The ref outlives StrictMode's second run of the effect, so it is not said twice.
+  const prefillSaid = useRef(false);
+  useEffect(() => {
+    if (!first.filled || prefillSaid.current) return;
+    prefillSaid.current = true;
+    announce(`${PREFILLED_TITLE}. ${PREFILLED_DESCRIPTION}`);
+  }, []);
   useEffect(() => {
     alive.current = true;
     // Hidden for good, the page lets go of its run; kept in the back-forward cache, only of a document on it.
@@ -595,6 +660,9 @@ function ToolRun({
       title={notice.message}
       {...(notice.lines.length ? { description: notice.lines.join(' ') } : {})}
     />
+  ) : notice?.kind === 'prefilled' ? (
+    // The person's move: nothing runs before their own press (D166 item 6, D176 item 3).
+    <StatusNotice kind="needs-you" title={PREFILLED_TITLE} description={PREFILLED_DESCRIPTION} />
   ) : undefined;
   return (
     <PageFrame

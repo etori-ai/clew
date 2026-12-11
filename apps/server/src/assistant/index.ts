@@ -18,6 +18,7 @@ import type {
   SearchResult,
   SourceCitation,
   Thread,
+  ToolStart,
   TurnEvent,
   TurnStep,
   Verb,
@@ -97,6 +98,7 @@ import {
   type DraftableAction,
 } from './drafts';
 import { ownOverlaps, prepareCancelTool, prepareMoveTool, PREPARE_TOOLS, PREPARED_TITLES } from './prepared';
+import { PREPARE_TOOL, prepareTool } from './tools';
 import { whyNotChangeable } from '../modules/calendar/domain';
 import { listObjects } from './objects';
 import { openedPath } from './opened';
@@ -138,6 +140,11 @@ type Produced = {
   recordDraft?: NonNullable<ConversationResponse['recordDraft']>;
   /** A decision of Clew's own the model filled in and nothing sent (`prepared.ts`): the last one the turn heard. */
   prepared?: Prepared;
+  /**
+   * A tool start the model prepared and nothing started (`tools.ts`, D176 item 3): the last one the turn heard, with the
+   * values it filled in, which go to the browser in the turn's answer and nowhere else (D166 item 9).
+   */
+  toolStart?: ToolStart;
   forslag?: { threadId: string };
   clewActions: ClewAction[];
   toolCalls?: ToolCallRecord[];
@@ -478,7 +485,7 @@ export function assistantUsecases(deps: AssistantDeps) {
   }
   const handOver = handoverPath(deps, written);
   /** Clew's own tools of a turn (D112 item 8, D115, D125 item 11): never a read of the registry, never switched off. */
-  const OWN_TOOLS = new Set([PERSON_TOOL, DRAFT_TOOL, HANDOVER_TOOL, ...PREPARE_TOOLS]);
+  const OWN_TOOLS = new Set([PERSON_TOOL, DRAFT_TOOL, HANDOVER_TOOL, ...PREPARE_TOOLS, PREPARE_TOOL]);
   /**
    * Whether a read's data may reach the model now (D122 item 4): its connector's assistant switch and its own, as
    * `Registry.tools` asks them. A read the registry no longer has is closed.
@@ -1290,13 +1297,22 @@ export function assistantUsecases(deps: AssistantDeps) {
     if (!models.health.available(model.providerId)) return { unavailable: 'provider marked down' };
     const tools: CatalogueRead[] = model.tools ? registry.tools(audiencedActorOf(persona)) : [];
     const now = clock();
+    // The systems that give the person tools to run and whose tools the model may know of (D176 item 4), by the
+    // governance alone; with one, a tool's start may be prepared (`clew.prepare`, D176 item 3).
+    const catalogue = deps.catalogue;
+    const toolSources = model.tools && catalogue ? catalogue.sources(persona) : [];
+    const prepares = toolSources.length > 0 && !!catalogue;
     // The work about a person the model is told of is the work whose system it may have.
     const told: PeopleInTurn = { ...people, work: p => people.work(p).filter(t => registry.forModel(t.connector)) };
     // What stands open on the page, resolved as the asker (D136): one of their people, their own page, a unit, a record
     // read for the model. Told first among what stands open beside the conversation; nothing for what resolves to nobody.
+    // A tool on an entrance is told by its id where its start may be prepared.
     const standing = await standingOpen(persona, thing, turn);
     const openPerson = openPersonLine(told, now.toISOString());
-    const thingLines = [...(openPerson ? [openPerson] : []), ...(standing.line ? openThingLines(standing.line) : [])];
+    const thingLines = [
+      ...(openPerson ? [openPerson] : []),
+      ...(standing.line ? openThingLines(standing.line, { prepares }) : []),
+    ];
     // The read that draws the open record is told once, as read: the chip that names the same read would tell the model
     // to read it itself, without the input the page drew it with.
     const sameRead = (o: ResolvedObject) =>
@@ -1383,11 +1399,30 @@ export function assistantUsecases(deps: AssistantDeps) {
           ]
         : []),
     ];
+    // A tool of a system that gives the person tools may have its start prepared (D176 item 3): `clew.prepare` reads its
+    // form when the model chooses it, once per tool in the turn, as the person, and the last start it prepared is the
+    // answer's. It is one of the turn's own tools, counted in the budget below. The connectors whose forms the model was
+    // given are what the answer was written from (`basis`), so closing one to the assistant later withholds the answer
+    // from the history (D122 item 4).
+    const starts: { last?: ToolStart } = {};
+    const formsRead = new Set<string>();
+    if (prepares)
+      own.push(
+        prepareTool(
+          async tool => {
+            const form = await catalogue!.form(persona, tool, turn.signal);
+            formsRead.add(form.connector);
+            return form;
+          },
+          start => {
+            starts.last = start;
+          },
+        ),
+      );
     // The tool budget (D176 item 4): a step carries Clew's own reads and the reads of what stands open; the person's
     // other reads stand in the prompt's index, and `clew.find` offers the ones it finds in the step after. The systems
     // that give the person tools to run are named there too, and their tools are listed when a search asks. Under the
     // budget and with no such system, every read is carried and nothing is searched, as before.
-    const toolSources = model.tools && deps.catalogue ? deps.catalogue.sources(persona) : [];
     const openReads =
       standing.line?.kind === 'page'
         ? standing.line.shown.things.flatMap(t => (t.kind === 'view' && t.capability ? [t.capability] : []))
@@ -1409,6 +1444,7 @@ export function assistantUsecases(deps: AssistantDeps) {
             ...(toolSources.length && deps.catalogue
               ? { tools: () => deps.catalogue!.tools(persona, turn.signal) }
               : {}),
+            ...(prepares ? { prepares: true } : {}),
           },
           found => {
             if (!found.length) return;
@@ -1452,6 +1488,7 @@ export function assistantUsecases(deps: AssistantDeps) {
       ...(earlier.length ? { earlier } : {}),
       ...(model.tools && routable.length ? { assistants: routable.map(assistantLine) } : {}),
       ...(index.length ? { index } : {}),
+      ...(prepares ? { toolStarts: true } : {}),
     });
     let sent = '';
     const onText = (step: string) => {
@@ -1514,11 +1551,14 @@ export function assistantUsecases(deps: AssistantDeps) {
         return { handTo: handTo.assistant.id };
       }
       // The draft is not a read: it names no source, offers no view and is kept as the turn's draft instead. Neither is
-      // a prepared decision, kept as the turn's own, nor a propose that became a work item.
+      // a prepared decision, kept as the turn's own, nor a propose that became a work item. Nor is a prepared tool
+      // start, whose input holds the values the model filled in: they go to the browser in this answer and are never
+      // kept with a tool call, in the message or in the audit row (D166 item 9).
       const reads = answer.toolCalls.filter(
         c =>
           c.capability !== DRAFT_TOOL &&
           c.capability !== FIND_TOOL &&
+          c.capability !== PREPARE_TOOL &&
           !PREPARE_TOOLS.includes(c.capability) &&
           c.capability !== turn.started?.capability,
       );
@@ -1530,12 +1570,14 @@ export function assistantUsecases(deps: AssistantDeps) {
       const answered: ReadRecord[] = answer.reads.length
         ? answer.reads.filter(r => !r.failed)
         : reads.filter(c => !(isRecord(c.output) && 'error' in c.output));
-      // The record that stands open, read for the model (D136 item 6), is one of the systems the turn read.
+      // The record that stands open, read for the model (D136 item 6), is one of the systems the turn read, and so is
+      // the system of a tool whose start it prepared, whose form it read.
       const sourced = [
         ...(standing.record ? [standing.record.source] : []),
         ...answered
           .filter(c => c.capability !== PERSON_TOOL)
           .map(c => tools.find(t => t.name === c.capability)?.source ?? CLEW_SOURCE),
+        ...(starts.last ? [starts.last.source] : []),
       ];
       const source = sourced.length ? [...new Set(sourced)].join(', ') : 'Assistenten';
       const searched = answered.find(c => c.capability === SEARCH_TOOL && isSearchResult(c.output));
@@ -1612,7 +1654,7 @@ export function assistantUsecases(deps: AssistantDeps) {
           .map(t => t.id),
       );
       const shape: Produced['shape'] =
-        draft || prepared.last || turn.started ? 'forslag' : (parsed.shape ?? (view ? 'vy' : 'svar'));
+        draft || prepared.last || starts.last || turn.started ? 'forslag' : (parsed.shape ?? (view ? 'vy' : 'svar'));
       // What the answer was written from besides this turn's reads (`MessageMeta.basis`): the work items whose own text
       // the prompt carried (a guarded item's title and buttons are not its text), the systems of everything the person
       // pointed at, of the work about the people the turn named or looked up and of the rows its reads answered (a
@@ -1628,6 +1670,8 @@ export function assistantUsecases(deps: AssistantDeps) {
           ...pointedAt.map(o => originOf(o).connector),
           ...[...namedWork(told), ...[...lookedUp.values()].flatMap(p => told.work(p))].map(t => t.connector),
           ...answered.flatMap(r => rowConnectors(registry.find(r.capability)?.capability.view, r.output)),
+          // The systems whose tool forms the model was given (`clew.prepare`).
+          ...formsRead,
           ...inherited.connectors,
         ],
         [...inherited.capabilities, ...(standing.record ? [standing.record.capability] : [])],
@@ -1666,6 +1710,7 @@ export function assistantUsecases(deps: AssistantDeps) {
               }
             : begun),
         ...(prepared.last ? { prepared: prepared.last } : {}),
+        ...(starts.last ? { toolStart: starts.last } : {}),
         model: { id: model.id, title: model.title },
         ...(found.length ? { cards: found } : {}),
         basis,
@@ -2079,6 +2124,18 @@ export function assistantUsecases(deps: AssistantDeps) {
           }
         : {}),
       ...(produced.prepared ? { prepared: produced.prepared } : {}),
+      // A tool start the answer prepared (D176 item 3): which tool, so the answer still leads to it after a reload, and
+      // never a value the assistant filled in (D166 item 9).
+      ...(produced.toolStart
+        ? {
+            toolStart: {
+              connector: produced.toolStart.connector,
+              tool: produced.toolStart.tool,
+              name: produced.toolStart.name,
+              source: produced.toolStart.source,
+            },
+          }
+        : {}),
       ...(produced.toolCalls?.length
         ? { toolCalls: produced.toolCalls.map(c => ({ capability: c.capability, input: c.input })) }
         : {}),
@@ -2189,6 +2246,17 @@ export function assistantUsecases(deps: AssistantDeps) {
           ...(produced!.prepared
             ? { prepared: { kind: produced!.prepared.kind, event: produced!.prepared.event.id } }
             : {}),
+          // A tool start the assistant prepared and nothing started (D176 item 3): which tool, and how many of its
+          // fields were filled in. Never which fields or a value (D166 item 9): a start's own row is the person's.
+          ...(produced!.toolStart
+            ? {
+                toolStart: {
+                  connector: produced!.toolStart.connector,
+                  tool: produced!.toolStart.tool,
+                  filled: Object.keys(produced!.toolStart.values).length,
+                },
+              }
+            : {}),
           ...(produced!.sources?.length ? { sources: produced!.sources.map(s => s.ref) } : {}),
           ...(cards.length ? { cards } : {}),
           // A work item a propose became in the turn (its own audit row says so too).
@@ -2221,6 +2289,9 @@ export function assistantUsecases(deps: AssistantDeps) {
         : {}),
       ...(produced.recordDraft ? { recordDraft: produced.recordDraft } : {}),
       ...(produced.prepared ? { prepared: produced.prepared } : {}),
+      // The values the assistant filled in reach the browser here and nowhere else: the conversation as it is read
+      // again, a repeated turn key's answer included (`written`), carries the tool alone.
+      ...(produced.toolStart ? { toolStart: produced.toolStart } : {}),
       clewActions: produced.clewActions,
       ...(verbs ? { verbs } : {}),
       followUps: produced.followUps.slice(0, 3),

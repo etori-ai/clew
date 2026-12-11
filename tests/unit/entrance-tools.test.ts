@@ -369,6 +369,8 @@ describe('what the assistant beside an entrance is told of its tools (D176 item 
           name: 'Utskick',
           source: 'Kommunikation',
           connector: 'communication',
+          // The source's key for it, by which the assistant may prepare its start for her (D176 item 3).
+          ref: 'mailing',
           description: 'Ett brev till hushållen.',
         },
       ],
@@ -376,7 +378,13 @@ describe('what the assistant beside an entrance is told of its tools (D176 item 
     expect((await s.usecases.shown(s.people.mikael, 'kommunikation', undefined))!.things).toEqual([
       link,
       expect.objectContaining({ kind: 'tool', name: 'Utskick' }),
-      { kind: 'tool', name: 'Sammanfatta en text', source: 'Kommunikation', connector: 'communication' },
+      {
+        kind: 'tool',
+        name: 'Sammanfatta en text',
+        source: 'Kommunikation',
+        connector: 'communication',
+        ref: 'summary',
+      },
     ]);
     expect((await s.usecases.shown(s.people.hassan, 'kommunikation', undefined))!.things).toEqual([link]);
     expect(JSON.stringify(await s.usecases.shown(s.people.mikael, 'kommunikation', undefined))).not.toContain(

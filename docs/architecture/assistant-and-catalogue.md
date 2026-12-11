@@ -33,7 +33,7 @@ flowchart TD
 
 | Part | What it is for a person | What it is in the system | Today |
 |---|---|---|---|
-| The assistant | The one they talk to. It reads as them, prepares for them, and does a few harmless things itself | Clew's own turn loop, [`apps/server/src/assistant/`](../../apps/server/src/assistant/) | Reads only: every read the person may call can be a model tool, and over 25 definitions in a step the ones not carried are found with `clew.find` ([below](#keeping-the-models-tool-list-short)). Drafts an action of what stands open. Takes no file, sets no reminder of its own, remembers nothing |
+| The assistant | The one they talk to. It reads as them, prepares for them, and does a few harmless things itself | Clew's own turn loop, [`apps/server/src/assistant/`](../../apps/server/src/assistant/) | Reads only: every read the person may call can be a model tool, and over 25 definitions in a step the ones not carried are found with `clew.find` ([below](#keeping-the-models-tool-list-short)). Drafts an action of what stands open, and fills in the form of a tool the person then starts ([status](../reference/status/assistant.md#a-prepared-tool-start)). Takes no file, sets no reminder of its own, remembers nothing |
 | The catalogue | Everything they may open or start | The seven kinds of an entrance's item, [`entrances.ts`](../../packages/contracts/src/entrances.ts) | The kinds exist for entrances. Beside an entrance the assistant is told of every kind on the view shown, the tools the person may run and the other systems' assistants they may ask included. `clew.find` finds reads and tools; it finds no page, link or other system's assistant |
 | An entrance | A page for a profession where things are set out | [Audience entrances](entrances.md), D165 | Built |
 | A connection | A system | The [connector protocol](connector-protocol.md), the one thing Clew speaks outward | Built |
@@ -53,11 +53,17 @@ flowchart TD
 | `link`, `page` | Names it and gives the way there | The person |
 
 A tool is never run by the model, and what the assistant filled in is kept nowhere. Of the tools profile a model is
-given the listing alone, through `Registry.toolsForModel` in
-[`packages/connectors/src/index.ts`](../../packages/connectors/src/index.ts): each tool's system, name and
-description, from the connectors an administrator has not closed to the assistant, which are the only ones asked. A
-declaration, a start, a status, a result and a file stay refused to it (`notForModel`). D176 opens the declaration
-to the model for a prepared start; until step 2 it is refused too.
+given two things, both in [`packages/connectors/src/index.ts`](../../packages/connectors/src/index.ts): the listing,
+through `Registry.toolsForModel` (each tool's system, name and description, from the connectors an administrator has
+not closed to the assistant, which are the only ones asked), and one tool's form when the model has chosen the tool,
+through `Registry.toolFormForModel` (its fields, the labels of its file slots and the kind of its answer, never its
+version). A declaration as the person's page reads it, a start, a status, a result and a file stay refused to it
+(`notForModel`).
+
+As built in step 2, the tool does not open beside the conversation: the answer carries a row with the tool's name,
+which opens the tool's own page with the form filled in, and the conversation is that page's way back. The values
+travel in the turn's answer and in the browser's memory only; the stored answer and the audit row say which tool,
+never a value ([status](../reference/status/assistant.md#a-prepared-tool-start)).
 
 ## Keeping the model's tool list short
 
@@ -68,7 +74,8 @@ hundred tools must cost nothing. Five layers, the cheapest first:
 
 1. **The catalogue is data.** A tool, a specialist, a page and a link are never model tools. Three are enough:
    `clew.find` searches the catalogue, `clew.prepare` prepares a start or an action from it, `clew.consult` asks a
-   specialist. Built: `clew.find`. Not built: `clew.prepare` (step 2) and `clew.consult` (step 3).
+   specialist. Built: `clew.find`, and `clew.prepare` for a tool's start (step 2; an action is still drafted with
+   `clew.draftAction`). Not built: `clew.consult` (step 3).
 2. **Profiles before new tools.** A system that answers a profile Clew already joins (`clew.search`,
    `clew.errands`, `clew.requests`, `clew.news`) adds none. Built before step 1 (`Registry.tools`).
 3. **What is open is active.** Beside an entrance its views and actions are active from the start; beside a thing,
@@ -190,7 +197,11 @@ model endpoint the pages work and the assistant is not offered.
    questions in Swedish, each with the read it should reach, run against an open-weight model, a measurement of how
    many definitions each development persona is handed, and any change to the interface. Min AI's window is not
    built.
-2. A prepared tool start.
+2. A prepared tool start. **Built** (2026-12-11,
+   [status](../reference/status/assistant.md#a-prepared-tool-start)): `clew.prepare` reads a tool's form and checks
+   what the model fills in, the answer hands the values to the browser alone, and the tool's page opens filled in
+   with a notice to check it. Left out of it: the tool beside the conversation, an action prepared the same way, a
+   run with an open-weight model, and a result that comes back to the conversation.
 3. Consulting a specialist.
 4. The workbench and working material.
 5. The assistant's own tools, and the rule for acting alone.
