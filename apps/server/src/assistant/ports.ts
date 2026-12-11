@@ -13,6 +13,7 @@ import type {
 import type { Registry } from '@clew/connectors';
 import type { CalendarUsecases } from '../modules/calendar/usecases/samtal';
 import type { ThreadStore } from '../threads/model';
+import type { CatalogueTool } from './catalogue';
 import type { PageKind, PageResolver } from './context';
 import type { ModelGenerate } from './model';
 
@@ -210,8 +211,20 @@ export interface AssistantDeps {
     | 'recordActions'
     | 'validate'
     | 'forModel'
+    | 'toolsOpenToModel'
     | 'stands'
   >;
+  /**
+   * The tools of the tools profile as the assistant reaches them (D176 items 3 and 4): `sources`, the labels of the
+   * systems that give this person tools and that the administrator has not closed to the assistant, known without
+   * asking them; and `tools`, what those systems list for the person now, by name and description, asked as the person
+   * when a search of the catalogue wants them. Never a declaration's values, a run or a result. Absent, the assistant
+   * knows of no tool.
+   */
+  catalogue?: {
+    sources: (persona: AuthenticatedContext) => string[];
+    tools: (persona: AuthenticatedContext, signal?: AbortSignal) => Promise<CatalogueTool[]>;
+  };
   /**
    * Run a read through the registry as the person, on the assistant's behalf: every call the assistant makes says so
    * (`caller: 'assistant'`, D122 item 6), so a source that logs reads of people records who made it, and none is the

@@ -2265,12 +2265,26 @@ export class Registry implements HoldingsReader {
   }
   /**
    * The systems that give this person tools now (D166 item 1), by the governance as it stands, without asking them:
-   * an installation where none does has no tools and says so where one would stand (D175 item 10).
+   * an installation where none does has no tools and says so where one would stand (D175 item 10). `forModel`: only
+   * those whose tools a model may know of (`toolsOpenToModel`), as the assistant's index names them (D176 item 4).
    */
-  toolSources(actor: AudiencedActor): Array<{ connector: string; source: string }> {
+  toolSources(
+    actor: AudiencedActor,
+    options: { forModel?: boolean } = {},
+  ): Array<{ connector: string; source: string }> {
     return this.list()
-      .filter(c => this.toolsHolder(actor, c.id))
+      .filter(c => this.toolsHolder(actor, c.id) && (!options.forModel || this.toolsOpenToModel(c.id)))
       .map(c => ({ connector: c.id, source: c.source }));
+  }
+  /**
+   * Whether the administrator lets a model know of a connector's tools (D176 item 4, D122 item 4): the connector's
+   * assistant switch and its listing read's own, since what a model is told of a tool is what that read lists. One
+   * rule for every place a model hears of a tool: the index, a search of the catalogue and an entrance's page. A
+   * connector without the tools profile has none to know of.
+   */
+  toolsOpenToModel(connectorId: string): boolean {
+    const tools = this.connectors.get(connectorId)?.tools;
+    return !!tools && this.forModel(connectorId, tools.list);
   }
   /** A run, its result, a declaration, a file and a document are never the model's (D166 item 6), whoever calls. */
   private notForModel(context: RunContext) {
@@ -2319,6 +2333,7 @@ export class Registry implements HoldingsReader {
     actor: AudiencedActor,
     context: RunContext = {},
     budgetMs = 4000,
+    options: { forModel?: boolean } = {},
   ): Promise<{ tools: ListedTool[]; complete: boolean }> {
     await this.refresh();
     let complete = true;
@@ -2338,7 +2353,11 @@ export class Registry implements HoldingsReader {
           }
         }),
     };
-    const holders = this.list().filter(c => this.toolsHolder(actor, c.id));
+    // For a model (D176 item 4) a connector the administrator has closed to the assistant, by its switch or its
+    // listing read's own, is not asked at all (D122 item 4).
+    const holders = this.list().filter(
+      c => this.toolsHolder(actor, c.id) && (!options.forModel || this.toolsOpenToModel(c.id)),
+    );
     const lists = await Promise.all(
       holders.map(async holder => {
         try {
@@ -2355,6 +2374,38 @@ export class Registry implements HoldingsReader {
       }),
     );
     return { tools: lists.flat(), complete };
+  }
+  /**
+   * The tools a person may run as a model is told of them (D176 items 3 and 4, D166 as amended 2026-12-11): each by its
+   * connector, its system's label, its `ref`, its name and its description, and nothing else of its listing. Only from
+   * connectors the administrator has not closed to the assistant, which are the only ones asked. This is the one thing
+   * of the tools profile a model is given: a declaration's values, a run, its result and a file stay refused
+   * (`notForModel`).
+   */
+  async toolsForModel(
+    actor: AudiencedActor,
+    context: RunContext = {},
+    budgetMs = 4000,
+  ): Promise<{ tools: ModelListedTool[]; complete: boolean }> {
+    // The listing is the assistant's call for the person (D122 item 6), whose answer goes to a model (D122 item 4): a
+    // connector closed to the assistant while its source answers lists nothing, since the registry reads the switches
+    // again before it hands an answer on (`invoke`).
+    const { tools, complete } = await this.toolsListed(
+      actor,
+      { ...context, caller: 'assistant', forModel: true },
+      budgetMs,
+      { forModel: true },
+    );
+    return {
+      tools: tools.map(t => ({
+        connector: t.connector,
+        source: t.source,
+        ref: t.ref,
+        name: t.name,
+        ...(t.description ? { description: t.description } : {}),
+      })),
+      complete,
+    };
   }
   /**
    * What one connector lists for the person now (D166 item 2), read as the person and checked against the profile;
@@ -2889,10 +2940,15 @@ export class Registry implements HoldingsReader {
         input: c.capability.input,
         kind: c.capability.kind,
         source: c.connector.source,
+        connector: c.connector.id,
+        // One of Clew's own, in the process (no protocol of a remote manifest): always among a turn's tools (D176 item 4).
+        ...(c.connector.protocol === undefined ? { own: true as const } : {}),
         ...(c.capability.view ? { view: c.capability.view } : {}),
       }));
   }
 }
+/** A tool of the tools profile as a model is told of it (`Registry.toolsForModel`): where it is and what it is for. */
+export type ModelListedTool = Pick<ListedTool, 'connector' | 'source' | 'ref' | 'name' | 'description'>;
 export const receipt = (result: ExecuteResult, at = new Date()): Receipt => ({
   at: at.toISOString(),
   headline: result.headline,

@@ -6,12 +6,21 @@ import type {
   ConversationInput,
 } from '../../packages/contracts/src/index';
 import type { EntranceDocument, EntranceItem } from '../../packages/contracts/src/entrances';
-import { Registry, audiencedActorOf, inAudience } from '../../packages/connectors/src/index';
+import {
+  Registry,
+  audiencedActorOf,
+  inAudience,
+  openGovernance,
+  type Capability,
+  type Connector,
+} from '../../packages/connectors/src/index';
 import { memoryEntranceStore } from '../../apps/server/src/modules/entrances/adapters/memory';
 import { compiledChecks } from '../../apps/server/src/modules/entrances/adapters/checks';
 import type {
   CatalogueAction,
+  CatalogueAssistant,
   CatalogueFigure,
+  CatalogueTool,
   CatalogueView,
   EntranceCatalogue,
 } from '../../apps/server/src/modules/entrances/ports';
@@ -54,6 +63,90 @@ const actions: Array<CatalogueAction & { who: Who }> = [
     who: 'all',
   },
 ];
+/**
+ * The tools the sources answer for a reader (D166 item 2) and the assistants they list (D176 item 2): the
+ * communication system's, open to the assistant, and another system's that the administrator has closed to it.
+ * Olle may not run the summary.
+ */
+const tools: Array<CatalogueTool & { who: Who }> = [
+  {
+    id: 'communication:mailing',
+    connector: 'communication',
+    tool: 'mailing',
+    name: 'Utskick',
+    description: 'Ett brev till hushållen.',
+    model: false,
+    kept: false,
+    source: 'Kommunikation',
+    who: 'all',
+  },
+  {
+    id: 'communication:summary',
+    connector: 'communication',
+    tool: 'summary',
+    name: 'Sammanfatta en text',
+    model: true,
+    kept: true,
+    source: 'Kommunikation',
+    who: ['mikael', 'hillevi'],
+  },
+  {
+    id: 'closed:secret',
+    connector: 'closed',
+    tool: 'secret',
+    name: 'Stängt verktyg',
+    description: 'Ett verktyg i ett stängt system.',
+    model: false,
+    kept: false,
+    source: 'Det stängda systemet',
+    who: 'all',
+  },
+];
+const assistants: Array<CatalogueAssistant & { who: Who }> = [
+  { id: 'communication:helper', name: 'Rådgivaren', connector: 'communication', source: 'Kommunikation', who: 'all' },
+  { id: 'closed:helper', name: 'Stängda rådgivaren', connector: 'closed', source: 'Det stängda systemet', who: 'all' },
+];
+/**
+ * A system that gives tools, registered for its governance alone (D122 item 4): what the assistant may be told of its
+ * tools and assistants is asked of the registry; its reads are never made here.
+ */
+function governed(id: string, source: string): Connector {
+  const never = async (): Promise<never> => {
+    throw new Error('never read or run in these scenarios');
+  };
+  const read = (name: string, input: Record<string, object>): Capability => ({
+    name,
+    kind: 'read',
+    title: 'Verktyg',
+    description: 'Verktygen.',
+    input: { type: 'object', properties: input, required: Object.keys(input), additionalProperties: false } as never,
+    output: { type: 'object' } as never,
+    model: false,
+    scope: {},
+    run: never,
+  });
+  return {
+    id,
+    kind: 'passthrough',
+    source,
+    areas: [],
+    protocol: 1,
+    capabilities: [
+      read(`${id}.tools`, {}),
+      read(`${id}.tool`, { tool: { type: 'string' } }),
+      read(`${id}.toolResult`, { run: { type: 'string' } }),
+    ],
+    tools: {
+      list: `${id}.tools`,
+      describe: `${id}.tool`,
+      result: `${id}.toolResult`,
+      start: never,
+      state: never,
+      release: never,
+      file: never,
+    },
+  };
+}
 const VALUE: AreaFigure = { label: 'Sjukfrånvaro', value: '6,2 %', tone: 'warn' };
 const forWho = <T extends { who: Who }>(things: T[], persona: AuthenticatedContext) =>
   things
@@ -140,6 +233,41 @@ function managersEntrance(): EntranceDocument {
           { key: 'andra', heading: 'Andra', items: Array.from({ length: 5 }, (_, i) => link(i + 41)) },
         ],
       },
+      {
+        key: 'gor-sjalv',
+        name: 'Gör själv',
+        opensFirstFor: { mode: 'all' },
+        sections: [
+          {
+            key: 'verktygen',
+            heading: 'Verktygen',
+            items: [
+              { kind: 'view', key: 'telefonbok-igen', capability: 'phonebook.search' },
+              { kind: 'tool', key: 'utskick', id: 'communication:mailing', line: 'Skriv ditt brev här.' },
+              { kind: 'assistant', key: 'radgivaren', id: 'communication:helper', line: 'Fråga om utskick.' },
+              { kind: 'tool', key: 'stangt', id: 'closed:secret' },
+              { kind: 'assistant', key: 'stangd', id: 'closed:helper' },
+              { kind: 'tool', key: 'sammanfatta', id: 'communication:summary' },
+            ],
+          },
+          { key: 'mer', heading: 'Mer', items: [link(90)] },
+        ],
+      },
+      {
+        key: 'bara-verktyg',
+        name: 'Bara verktyg',
+        opensFirstFor: { mode: 'all' },
+        sections: [
+          {
+            key: 'ett',
+            heading: 'Ett',
+            items: [
+              { kind: 'tool', key: 'utskick-igen', id: 'communication:mailing' },
+              { kind: 'assistant', key: 'stangd-igen', id: 'closed:helper' },
+            ],
+          },
+        ],
+      },
     ],
     pages: [usablePage()],
   };
@@ -211,7 +339,8 @@ async function world(options: { model?: boolean; failing?: boolean } = {}) {
       return VALUE;
     },
     actions: async p => forWho(actions, p),
-    assistants: async () => ({ assistants: [], complete: true }),
+    assistants: async p => ({ assistants: forWho(assistants, p), complete: true }),
+    placedTools: async (p, ids) => ({ tools: forWho(tools, p).filter(t => ids.includes(t.id)), complete: true }),
     inAudience: (audience, p) => inAudience(audience, audiencedActorOf(p)),
   };
   let n = 0;
@@ -239,9 +368,15 @@ async function world(options: { model?: boolean; failing?: boolean } = {}) {
   const threads = memoryThreadStore();
   const logged: unknown[][] = [];
   let ids = 0;
+  // The communication system is open to the assistant; the other is closed by the administrator's switch (D122 item 4).
+  const registry = new Registry();
+  registry.register(governed('communication', 'Kommunikation'));
+  registry.govern('communication', openGovernance());
+  registry.register(governed('closed', 'Det stängda systemet'));
+  registry.govern('closed', { ...openGovernance(), toolsEnabled: false });
   const deps: AssistantDeps = {
     store: threads,
-    registry: new Registry(),
+    registry,
     run: async () => {
       throw new Error('no read is made in these scenarios');
     },
@@ -307,6 +442,9 @@ const guidance = (page = 'kommunicera-evenemang'): Pick<ConversationInput, 'thin
 });
 const HEAD =
   'Det som står på sidan för personen följer här, i sidans ordning. En vy läser du med verktyget som står vid den, om det finns bland dina. En åtgärd startar personen själv med kortet på sidan, aldrig du. Ett nyckeltals värde och en vägledningssidas text får du inte här.';
+/** The head of a page with a tool and another system's assistant on it (D176 item 3). */
+const HEAD_WITH_TOOLS =
+  'Det som står på sidan för personen följer här, i sidans ordning. En vy läser du med verktyget som står vid den, om det finns bland dina. En åtgärd startar personen själv med kortet på sidan, aldrig du. Ett verktyg fyller personen i och startar själv från sitt kort på sidan: du startar det aldrig, men säg vilket som passar frågan. En assistent i ett annat system frågar personen själv från dess kort på sidan. Ett nyckeltals värde och en vägledningssidas text får du inte här.';
 const WITHHELD =
   'Sidans text lämnas inte till dig: gäller frågan det som står på sidan, säg att du inte kan läsa sidans text och hänvisa till sidan.';
 
@@ -424,6 +562,49 @@ describe('an entrance that stands open is told by what it shows the asker (D136 
     expect(told.at(-1)).toBe(`- Länk: "Länk ${PAGE_THINGS_MAX}", https://intranat.example.se/sida-${PAGE_THINGS_MAX}.`);
     expect(system).not.toContain(`Länk ${PAGE_THINGS_MAX + 1}`);
     expect(system).toContain(`\n- Ytterligare ${45 - PAGE_THINGS_MAX} saker står på sidan men räknas inte upp här.`);
+  });
+});
+
+describe('the tools and assistants of an entrance are told as the person reaches them (D176 items 2 and 3)', () => {
+  test('a tool by its name, system and what its author says it does, and an assistant by its name and system, in the page’s order, with the head saying who starts and asks them; never an editor’s line', async () => {
+    const w = await world();
+    await w.ask(people.hillevi, 'Hur gör jag ett utskick?', entrance('gor-sjalv'));
+    expect(w.system()).toContain(
+      [
+        `- Ingången "Chef" med vyn "Gör själv". ${HEAD_WITH_TOOLS}`,
+        '- Vy: "Telefonbok" (Telefonboken, verktyget phonebook.search).',
+        '- Verktyg: "Utskick" (Kommunikation). Gör: Ett brev till hushållen.',
+        '- Assistent: "Rådgivaren" (Kommunikation).',
+        '- Verktyg: "Sammanfatta en text" (Kommunikation).',
+        '- Länk: "Länk 90", https://intranat.example.se/sida-90.',
+      ].join('\n'),
+    );
+    for (const text of ['Skriv ditt brev här.', 'Fråga om utskick.', 'Verktygen'])
+      expect(w.everything()).not.toContain(text);
+    // A tool is never a model tool: it is told, and nothing is offered to start it.
+    expect(w.received.at(-1)!.tools.some(t => t.includes('mailing') || t.includes('Utskick'))).toBe(false);
+  });
+
+  test('a tool the reader may not run is not told, and nothing says it was left out', async () => {
+    const w = await world();
+    await w.ask(people.olle, 'Vad kan jag göra här?', entrance('gor-sjalv'));
+    expect(w.system()).toContain('- Assistent: "Rådgivaren" (Kommunikation).\n- Länk: "Länk 90"');
+    expect(w.everything()).not.toContain('Sammanfatta en text');
+  });
+
+  test('a tool or an assistant of a system the administrator has closed to the assistant is not told at all, and the head says only what is told', async () => {
+    const w = await world();
+    await w.ask(people.hillevi, 'Vad kan jag göra här?', entrance('gor-sjalv'));
+    for (const closed of ['Stängt verktyg', 'Stängda rådgivaren', 'Det stängda systemet'])
+      expect(w.everything()).not.toContain(closed);
+    // A view with a tool and only a closed assistant: the tool's sentence, and none of an assistant.
+    await w.ask(people.hillevi, 'Vad kan jag göra här?', entrance('bara-verktyg'));
+    const system = w.system();
+    expect(system).toContain(
+      '- Ingången "Chef" med vyn "Bara verktyg". Det som står på sidan för personen följer här, i sidans ordning. En vy läser du med verktyget som står vid den, om det finns bland dina. En åtgärd startar personen själv med kortet på sidan, aldrig du. Ett verktyg fyller personen i och startar själv från sitt kort på sidan: du startar det aldrig, men säg vilket som passar frågan. Ett nyckeltals värde och en vägledningssidas text får du inte här.\n- Verktyg: "Utskick" (Kommunikation). Gör: Ett brev till hushållen.',
+    );
+    expect(system).not.toContain('En assistent i ett annat system');
+    expect(system).not.toContain('Stängda rådgivaren');
   });
 });
 

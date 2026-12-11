@@ -127,17 +127,20 @@ text, such as one of the durable engine's own, is passed on as it is. The tests 
 
 Beside the message and the audit row every turn writes, a turn sent to a model records
 `MessageMeta.modelCall` ([contracts](../../packages/contracts/src/index.ts), `ModelCallSchema`), whether the model
-answered or the router answered in its place; a call that failed has what is known of it (the provider, the wall time
-and the trace):
+answered or the router answered in its place; a call that failed has what is known of it (the provider, the wall time,
+the trace and, for a model that uses tools, the three counts of its tool list):
 
 | Field | Meaning |
 |---|---|
 | `providerId` | The administered provider (D24) |
 | `durationMs` | Wall time of the model call by the deps' clock |
-| `steps` | Model steps in the turn (at most five: four that may call tools and the answer) |
+| `steps` | Model steps in the turn: at most five, four that may call tools and the answer, and up to two more for steps in which the model searched the catalogue with `clew.find`, when it was offered ([the assistant and the catalogue](assistant-and-catalogue.md#keeping-the-models-tool-list-short)) |
 | `inputTokens`, `outputTokens` | The wire's usage report, when the provider gives one |
 | `finishReason` | How the model stopped |
 | `traceId` | The OpenTelemetry trace, when the turn was traced |
+| `tools` | How many tool definitions the turn's first step carried: the reads it was handed and the turn's own tools ([D176](../decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) item 4). Only for a model that uses tools |
+| `toolChars` | How many characters those definitions are: their names, descriptions and input schemas as Clew hands them to the generator |
+| `indexed` | How many of the person's reads stood in the prompt's index instead of being carried, to be found with `clew.find`; 0 when every read fit within the budget |
 
 The same record is in the audit row's `details.modelCall`, so a reader goes from an answer in a conversation to its
 audit row to its trace in the backend. The audit row also lists the reads the turn made through the registry,

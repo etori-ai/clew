@@ -1,6 +1,6 @@
 # D176 · One assistant over one catalogue: an entrance sets out what the assistant also reaches, and Min AI is its window
 
-**Status:** provisional (product owner, 2026-12-11: the concept and its plan were approved, the boards answered with "Ja, skriv besluten"; nothing is built; accepted when a person in an installation has handed the assistant a file and had an answer that read at least two connected systems, and has had one tool's start prepared for them from a conversation) · **Date:** 2026-12-11 · **Area:** product, integrations, ui
+**Status:** provisional (product owner, 2026-12-11: the concept and its plan were approved, the boards answered with "Ja, skriv besluten"; step 1 of the order built 2026-12-11, nothing else; accepted when a person in an installation has handed the assistant a file and had an answer that read at least two connected systems, and has had one tool's start prepared for them from a conversation) · **Date:** 2026-12-11 · **Area:** product, integrations, ui
 
 Written under the working number D176 on the branch `entrances-step-3`; the number is taken from the index on the day
 the record lands on `main`, by
@@ -131,6 +131,13 @@ assistant's own tools and the rule of item 8; standing tasks, activity and memor
 window and name are built with the first step that needs them. Each step's files and tests are in the review,
 section 9.
 
+**Step 1 built, 2026-12-11.** The measurement and the budget of item 4 (`TOOL_BUDGET`, 25 definitions in a step;
+the rest of a person's reads as an index in the prompt, found with `clew.find`), the tools a person may run told to
+the assistant as data, and an entrance's tools and assistants told beside it. Nothing of steps 2 to 6, Min AI's
+window included, and no change to the interface. What it does and how it is tested is in the
+[implementation status](../reference/status/assistant.md#the-catalogue-as-the-assistant-reads-it); it has not met a
+running model.
+
 **Why.** The product owner, 2026-12-11, asking for the concept: "jag är rädd att det spretar". Shown the choices,
 they answered:
 
@@ -163,10 +170,11 @@ vägar in" ([design canvases](../reference/design-canvases.md)), boards 6 to 18.
 
 **Not established.**
 
-- Nothing is built, and nothing outside the repository has met any of it.
+- Only step 1 is built (the note under "Order"), and nothing outside the repository has met any of it.
 - How many model tools a person is handed today is counted in the connectors' declarations (about fifty in the
-  development stack), not measured per person. That the active tools can grow between the steps of one turn is
-  untried; if they cannot, one generic read that the server validates against the chosen read's schema takes its
+  development stack), not measured per person; step 1 records it per turn and nobody has read it yet. That the
+  active tools can grow between the steps of one turn is built in step 1 and untried against a running model; if
+  they cannot, one generic read that the server validates against the chosen read's schema takes its
   place.
 - The workbench: which version of the tool runtime is pinned, its licence record, how a file reaches it from the
   composer, how long working material lives (the boards say a day), and the limits on a file's size and kind. The

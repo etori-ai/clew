@@ -797,11 +797,15 @@ export interface EntranceShown {
   part?: string;
   within?: string;
   things: Array<{
-    kind: 'view' | 'figure' | 'action' | 'link' | 'page';
+    kind: 'view' | 'figure' | 'action' | 'tool' | 'assistant' | 'link' | 'page';
     name: string;
     source?: string;
+    /** The connector a thing of a connected system lives in, so whoever tells it on can ask whether they may. */
+    connector?: string;
     capability?: string;
     address?: string;
+    /** What a tool is for, as its author wrote it in its source. */
+    description?: string;
   }>;
   withheld?: true;
 }
@@ -812,11 +816,17 @@ export interface EntranceShown {
  * the capability a view is read by or an action started by, and a link's address. A figure by its area's title, never
  * its value, which is a read of its system; a guidance page by its title alone. Neither the editors' lines nor the
  * sections' headings: no free text of an owned domain reaches a model until the installation's rule says it may (D95
- * item 7), and nobody has said that an entrance's lines may. No assistant: the entrance's assistants are asked of their
- * sources, not read with the entrance. A view the reading does not have (an address's `?view=` that is gone) gives way
- * to the one that opens first, as the page does.
+ * item 7), and nobody has said that an entrance's lines may. The view's tools and assistants (D176 item 2: what an
+ * entrance sets out is what the assistant reaches) are not in the reading, since each is asked of its source: the
+ * caller hands the ones the reader may run or ask (`asked`), and each stands where the page draws it, by its name, its
+ * system and, for a tool, what its author says it is for. A view the reading does not have (an address's `?view=` that
+ * is gone) gives way to the one that opens first, as the page does.
  */
-export function shownOfReading(reading: EntranceReading, view: string | undefined): EntranceShown {
+export function shownOfReading(
+  reading: EntranceReading,
+  view: string | undefined,
+  asked: { tools?: readonly EntranceReadTool[]; assistants?: readonly EntranceReadAssistant[] } = {},
+): EntranceShown {
   const shown =
     reading.views.find(v => v.key === view) ??
     reading.views.find(v => v.key === reading.opensFirst) ??
@@ -824,21 +834,41 @@ export function shownOfReading(reading: EntranceReading, view: string | undefine
   return {
     name: reading.name,
     ...(shown ? { part: shown.name } : {}),
-    things: (shown?.sections ?? []).flatMap(section =>
-      section.items.map((item): EntranceShown['things'][number] => {
-        switch (item.kind) {
-          case 'view':
-          case 'action':
-            return { kind: item.kind, name: item.name, source: item.source, capability: item.capability };
-          case 'figure':
-            return { kind: 'figure', name: item.name, source: item.source };
-          case 'link':
-            return { kind: 'link', name: item.name, address: item.address };
-          case 'page':
-            return { kind: 'page', name: item.name };
-        }
-      }),
-    ),
+    things: (shown?.sections ?? []).flatMap(section => {
+      const here = <T extends { view: string; section: string }>(placed: readonly T[] = []) =>
+        placed.filter(p => p.view === shown!.key && p.section === section.key);
+      return [...section.items, ...here(asked.tools), ...here(asked.assistants)]
+        .sort((a, b) => a.order - b.order)
+        .map((item): EntranceShown['things'][number] => {
+          switch (item.kind) {
+            case 'view':
+            case 'action':
+              return {
+                kind: item.kind,
+                name: item.name,
+                source: item.source,
+                connector: item.connector,
+                capability: item.capability,
+              };
+            case 'figure':
+              return { kind: 'figure', name: item.name, source: item.source, connector: item.connector };
+            case 'tool':
+              return {
+                kind: 'tool',
+                name: item.name,
+                source: item.source,
+                connector: item.connector,
+                ...(item.description ? { description: item.description } : {}),
+              };
+            case 'assistant':
+              return { kind: 'assistant', name: item.name, source: item.source, connector: item.connector };
+            case 'link':
+              return { kind: 'link', name: item.name, address: item.address };
+            case 'page':
+              return { kind: 'page', name: item.name };
+          }
+        });
+    }),
   };
 }
 /**

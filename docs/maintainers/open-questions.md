@@ -106,7 +106,9 @@ Each of these waits for the product owner.
 
 ## One assistant over one catalogue (D176)
 
-All of these wait for the product owner. None blocks the first step.
+All of these but the last two wait for the product owner; the last two wait for a measurement. The first step is
+built ([status](../reference/status/assistant.md#the-catalogue-as-the-assistant-reads-it)), and none of these
+blocked it.
 
 | Question | Last stated | Where it comes from |
 |---|---|---|
@@ -120,6 +122,8 @@ All of these wait for the product owner. None blocks the first step.
 | Is a question on Start that matches a name in the catalogue answered under the line without a model, as the prototype does ("Känd fråga, ingen språkmodell användes"), or does every question open Min AI? | 2026-12-11 | Same |
 | How is a conversation asked beside a page marked among the earlier conversations? The boards write the page's name at the row's end. | 2026-12-11 | Same |
 | Does the assistant get a name of its own beside "Fråga AI" and "Min AI"? | 2026-12-11 | [D176](../decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) item 1 |
+| Is 25 tool definitions in a step the right budget (`TOOL_BUDGET`)? It is the number D176 said to try, and nobody has measured it against a real installation: how many definitions and characters a turn carries per person there (`tools`, `toolChars` and `indexed` in `MessageMeta.modelCall`), and whether an open-weight model still finds the read it needs when most stand in the index. The five reads a search offers and its two searches are the builders' numbers. | 2026-12-11 | [D176](../decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) item 4, [status](../reference/status/assistant.md#the-catalogue-as-the-assistant-reads-it) |
+| Is a lexical search of the catalogue enough, or does `clew.find` need a search by embeddings? It matches words in a read's title, system, capability name and description, so a question in other words finds nothing. Embeddings would need an open model that can be self-hosted, and come only once a set of questions in Swedish, each with the read it should reach, shows the lexical search is not enough; that set has not been run. | 2026-12-11 | Same |
 
 ## Handing a conversation to another system's assistant (D125)
 

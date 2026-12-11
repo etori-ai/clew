@@ -4120,7 +4120,10 @@ export type Verb = Static<typeof VerbSchema>;
 /**
  * What one model call cost and where its trace is (D91): the provider, the wall time, the steps, the tokens, how the
  * model stopped and the OpenTelemetry trace id when the turn was traced. A call that failed or was stopped has what is
- * known of it: the provider, the wall time and the trace. Metadata only: never the prompt or the answer.
+ * known of it: the provider, the wall time and the trace. Metadata only: never the prompt or the answer. `tools` and
+ * `toolChars` are how many tool definitions the turn's first step carried and how many characters they were, and
+ * `indexed` how many of the person's reads stood in the index instead (D176 item 4): the measure the tool budget is
+ * judged by.
  */
 export const ModelCallSchema = object({
   providerId: Type.String({ maxLength: 60 }),
@@ -4130,6 +4133,9 @@ export const ModelCallSchema = object({
   outputTokens: Type.Optional(Type.Integer({ minimum: 0 })),
   finishReason: Type.Optional(Type.String({ maxLength: 40 })),
   traceId: Type.Optional(Type.String({ maxLength: 32 })),
+  tools: Type.Optional(Type.Integer({ minimum: 0 })),
+  toolChars: Type.Optional(Type.Integer({ minimum: 0 })),
+  indexed: Type.Optional(Type.Integer({ minimum: 0 })),
 });
 export type ModelCall = Static<typeof ModelCallSchema>;
 /** Per-message memory of a conversation: what was pointed at, what came back, and how it was produced. */

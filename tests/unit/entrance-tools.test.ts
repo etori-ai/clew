@@ -9,6 +9,9 @@ import {
   entranceItemRef,
   type EntranceDocument,
   type EntranceItem,
+  type EntranceReadAssistant,
+  type EntranceReading,
+  type EntranceReadTool,
 } from '@clew/contracts/entrances';
 import { checkContract } from '@clew/contracts';
 import { audiencedActorOf, inAudience } from '../../packages/connectors/src/index';
@@ -19,7 +22,7 @@ import { registryEntranceTools } from '../../apps/server/src/connectors/tools';
 import { manifestLosses } from '../../apps/server/src/connectors/manifests';
 import { memoryEntranceStore } from '../../apps/server/src/modules/entrances/adapters/memory';
 import { compiledChecks } from '../../apps/server/src/modules/entrances/adapters/checks';
-import { brokenPlacements } from '../../apps/server/src/modules/entrances/domain';
+import { brokenPlacements, shownOfReading } from '../../apps/server/src/modules/entrances/domain';
 import type { CatalogueTool, EntranceCatalogue } from '../../apps/server/src/modules/entrances/ports';
 import { NOT_OFFERED, TOOLS_KEPT_MS, entranceUsecases } from '../../apps/server/src/modules/entrances/usecases';
 import { createConnector, manifest } from '../../connectors/communication/connector.mjs';
@@ -348,6 +351,131 @@ describe('a reader and a tool', () => {
     s.calls.placed.length = 0;
     expect(await s.usecases.tools(s.people.hillevi, 'kommunikation')).toEqual({ tools: [] });
     expect(s.calls.placed).toEqual([]);
+  });
+});
+
+describe('what the assistant beside an entrance is told of its tools (D176 item 2)', () => {
+  test('`shown` names the tools the reader may run where the view draws them, by name, system and description, never the editor’s line; one they may not run is not named', async () => {
+    const s = stack();
+    await published(s, [utskick, sammanfatta]);
+    const link = { kind: 'link' as const, name: 'Guiden', address: 'https://example.se/guide' };
+    expect(await s.usecases.shown(s.people.hillevi, 'kommunikation', undefined)).toEqual({
+      name: 'Kommunikation',
+      part: 'Medarbetare',
+      things: [
+        link,
+        {
+          kind: 'tool',
+          name: 'Utskick',
+          source: 'Kommunikation',
+          connector: 'communication',
+          description: 'Ett brev till hushållen.',
+        },
+      ],
+    });
+    expect((await s.usecases.shown(s.people.mikael, 'kommunikation', undefined))!.things).toEqual([
+      link,
+      expect.objectContaining({ kind: 'tool', name: 'Utskick' }),
+      { kind: 'tool', name: 'Sammanfatta en text', source: 'Kommunikation', connector: 'communication' },
+    ]);
+    expect((await s.usecases.shown(s.people.hassan, 'kommunikation', undefined))!.things).toEqual([link]);
+    expect(JSON.stringify(await s.usecases.shown(s.people.mikael, 'kommunikation', undefined))).not.toContain(
+      'Gör ett brev.',
+    );
+  });
+
+  test('a source that fails tells of no tool, and the rest of the view is told', async () => {
+    const s = stack();
+    await published(s, [utskick]);
+    s.incomplete();
+    expect((await s.usecases.shown(s.people.hillevi, 'kommunikation', undefined))!.things).toEqual([
+      { kind: 'link' as const, name: 'Guiden', address: 'https://example.se/guide' },
+    ]);
+  });
+
+  test('`shownOfReading` puts each tool and assistant at its place in its section, by order, and only those of the view shown', () => {
+    const reading: EntranceReading = {
+      slug: 'kommunikation',
+      name: 'Kommunikation',
+      opensFirst: 'a',
+      keeps: false,
+      starred: [],
+      views: [
+        {
+          key: 'a',
+          name: 'A',
+          sections: [
+            {
+              key: 's1',
+              heading: 'Ett',
+              items: [
+                {
+                  kind: 'view',
+                  key: 'v',
+                  ref: 'view:x.list',
+                  order: 0,
+                  capability: 'x.list',
+                  name: 'Listan',
+                  connector: 'x',
+                  source: 'X',
+                  path: '/tools/x.list',
+                },
+                {
+                  kind: 'link',
+                  key: 'l',
+                  ref: 'link:l',
+                  order: 3,
+                  address: 'https://example.se',
+                  name: 'Länken',
+                },
+              ],
+            },
+            { key: 's2', heading: 'Två', items: [] },
+          ],
+        },
+        { key: 'b', name: 'B', sections: [{ key: 's1', heading: 'Ett', items: [] }] },
+      ],
+    };
+    const tool = (key: string, view: string, section: string, order: number): EntranceReadTool => ({
+      kind: 'tool',
+      key,
+      ref: `tool:communication:${key}`,
+      view,
+      section,
+      order,
+      id: `communication:${key}`,
+      connector: 'communication',
+      tool: key,
+      name: `Verktyget ${key}`,
+      model: false,
+      kept: false,
+      source: 'Kommunikation',
+    });
+    const assistant = (key: string, view: string, section: string, order: number): EntranceReadAssistant => ({
+      kind: 'assistant',
+      key,
+      ref: `assistant:communication:${key}`,
+      view,
+      section,
+      order,
+      id: `communication:${key}`,
+      name: `Assistenten ${key}`,
+      connector: 'communication',
+      source: 'Kommunikation',
+    });
+    const shown = shownOfReading(reading, 'a', {
+      tools: [tool('t2', 'a', 's1', 2), tool('t9', 'a', 's2', 0), tool('tb', 'b', 's1', 0)],
+      assistants: [assistant('a1', 'a', 's1', 1)],
+    });
+    expect(shown.things.map(t => t.name)).toEqual([
+      'Listan',
+      'Assistenten a1',
+      'Verktyget t2',
+      'Länken',
+      'Verktyget t9',
+    ]);
+    // Nothing asked of the sources: the view's items alone, as before.
+    expect(shownOfReading(reading, 'a').things.map(t => t.name)).toEqual(['Listan', 'Länken']);
   });
 });
 

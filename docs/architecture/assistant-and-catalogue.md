@@ -1,7 +1,7 @@
 # The assistant and the catalogue
 
 How Clew's assistant, the audience entrances, connected systems, files and Eneo hang together. This page is the
-concept and the plan for it. **It describes a direction that is decided and not built**
+concept and the plan for it. **It describes a direction that is decided and, apart from its first step, not built**
 ([D176](../decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md),
 provisional): each part says what exists today and what is to come. What works in a checkout is in the
 [implementation status](../reference/status.md), and that page wins where the two differ. The investigation behind
@@ -33,12 +33,12 @@ flowchart TD
 
 | Part | What it is for a person | What it is in the system | Today |
 |---|---|---|---|
-| The assistant | The one they talk to. It reads as them, prepares for them, and does a few harmless things itself | Clew's own turn loop, [`apps/server/src/assistant/`](../../apps/server/src/assistant/) | Reads only: every read the person may call is a model tool. Drafts an action of what stands open. Takes no file, sets no reminder of its own, remembers nothing |
-| The catalogue | Everything they may open or start | The seven kinds of an entrance's item, [`entrances.ts`](../../packages/contracts/src/entrances.ts) | The kinds exist for entrances. The assistant is told of views and actions, never of a tool or an assistant |
+| The assistant | The one they talk to. It reads as them, prepares for them, and does a few harmless things itself | Clew's own turn loop, [`apps/server/src/assistant/`](../../apps/server/src/assistant/) | Reads only: every read the person may call can be a model tool, and over 25 definitions in a step the ones not carried are found with `clew.find` ([below](#keeping-the-models-tool-list-short)). Drafts an action of what stands open. Takes no file, sets no reminder of its own, remembers nothing |
+| The catalogue | Everything they may open or start | The seven kinds of an entrance's item, [`entrances.ts`](../../packages/contracts/src/entrances.ts) | The kinds exist for entrances. Beside an entrance the assistant is told of every kind on the view shown, the tools the person may run and the other systems' assistants they may ask included. `clew.find` finds reads and tools; it finds no page, link or other system's assistant |
 | An entrance | A page for a profession where things are set out | [Audience entrances](entrances.md), D165 | Built |
 | A connection | A system | The [connector protocol](connector-protocol.md), the one thing Clew speaks outward | Built |
 | The workbench | Where a file and long tables are computed on | A connector, `workbench`, with Clew's own instance of the tool runtime | Does not exist |
-| The workshop | Where tools, specialists and knowledge are made | Eneo, reached through the connector it serves ([D175](../decisions/D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md)) | Tools are placed and run from an entrance; an assistant is talked to beside a conversation |
+| The workshop | Where tools, specialists and knowledge are made | Eneo, reached through the connector it serves ([D175](../decisions/D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md)) | Tools are placed and run from an entrance. The assistant names a tool that fits and never starts one. An assistant is talked to beside a conversation |
 | A standing task | Something the assistant does later, or again | `timer_intent` and the durable workflows ([scheduled work](scheduled-work.md)) | The timers exist behind "Påminn mig" on a card. The assistant cannot set one |
 | Memory | What the assistant keeps about them, which they can read and remove | Notes owned by the person | Does not exist |
 
@@ -52,34 +52,72 @@ flowchart TD
 | `assistant` | Says which specialist can answer and, on the person's yes, sends the question. The answer lands in the same conversation, marked as the specialist's | The other system |
 | `link`, `page` | Names it and gives the way there | The person |
 
-A tool is never run by the model, and what the assistant filled in is kept nowhere. The registry refuses a model
-every call of the tools profile today (`notForModel` in
-[`packages/connectors/src/index.ts`](../../packages/connectors/src/index.ts)); the listing and a declaration are
-opened to it, and a start, a status, a result and a file stay refused.
+A tool is never run by the model, and what the assistant filled in is kept nowhere. Of the tools profile a model is
+given the listing alone, through `Registry.toolsForModel` in
+[`packages/connectors/src/index.ts`](../../packages/connectors/src/index.ts): each tool's system, name and
+description, from the connectors an administrator has not closed to the assistant, which are the only ones asked. A
+declaration, a start, a status, a result and a file stay refused to it (`notForModel`). D176 opens the declaration
+to the model for a prepared start; until step 2 it is refused too.
 
 ## Keeping the model's tool list short
 
-Today every read a person may call, and that an administrator has not closed to the assistant, is sent to the model
-as a tool of its own with its whole schema, in every step (`buildTools` in
-[`model.ts`](../../apps/server/src/assistant/model.ts)). That does not scale to an installation with forty systems,
-and a catalogue of several hundred tools must cost nothing. Five layers, the cheapest first:
+Every read a person may call, and that an administrator has not closed to the assistant, is a model tool with its
+whole schema (`buildTools` in [`model.ts`](../../apps/server/src/assistant/model.ts)). Before step 1 every step of a
+turn carried all of them. That does not scale to an installation with forty systems, and a catalogue of several
+hundred tools must cost nothing. Five layers, the cheapest first:
 
 1. **The catalogue is data.** A tool, a specialist, a page and a link are never model tools. Three are enough:
    `clew.find` searches the catalogue, `clew.prepare` prepares a start or an action from it, `clew.consult` asks a
-   specialist.
+   specialist. Built: `clew.find`. Not built: `clew.prepare` (step 2) and `clew.consult` (step 3).
 2. **Profiles before new tools.** A system that answers a profile Clew already joins (`clew.search`,
-   `clew.errands`, `clew.requests`, `clew.news`) adds none.
+   `clew.errands`, `clew.requests`, `clew.news`) adds none. Built before step 1 (`Registry.tools`).
 3. **What is open is active.** Beside an entrance its views and actions are active from the start; beside a thing,
-   its source. An entrance is also the assistant's toolbox for that page.
+   its source. An entrance is also the assistant's toolbox for that page. Built for the reads of the views on the
+   entrance's view shown and for the read of a record that stands open. An entrance's actions are told to the model
+   by name and are not model tools.
 4. **A short core and an index.** Clew's own reads and the assistant's own tools are always active. Every other
-   read is one line in the prompt (name, system, what it answers), and the ones `clew.find` returns are activated
-   for the next step.
-5. **Delegation.** A specialist in Eneo carries its own tools. To Clew it is one call.
+   read is one line in the prompt, and the ones `clew.find` returns are activated for the next step. Built, with one
+   line per system rather than per read.
+5. **Delegation.** A specialist in Eneo carries its own tools. To Clew it is one call. Not built (step 3).
+
+**The budget, as built.** [`catalogue.ts`](../../apps/server/src/assistant/catalogue.ts) sets it, `TOOL_BUDGET`: 25
+tool definitions in one step. A person whose reads and the turn's own tools (the draft, the person lookup, the
+hand-over and the rest) fit within it is handed all of them in every step, as before, and nothing is indexed
+(`planTools`). Over it, every step carries the turn's own tools, `clew.find`, and then, for as much room as is left
+beside the five reads a search may add (`FOUND_MAX`), the reads of what stands open and after them Clew's own reads
+(those of its in-process connectors, marked `own` by `Registry.tools`). Every other read stands in the system prompt
+under "Mer som går att hämta": one line per system with its reads' titles, at most 600 characters and then how many
+more (`indexLines`). The prompt counts that heading among what other systems said, never as instructions.
+
+**The search.** `clew.find` (`findTool`) takes a few words and searches the indexed reads and the tools of the tools
+profile by them (`findInCatalogue`): a word that matches a read's title or a tool's name counts most, then its system
+or a read's capability id, then its description. It answers at most five reads and five tools. A read is answered
+with its tool name, title, system and description, and is carried by the next step through the generator's per-step
+active tools (`stepTools` in [`model.ts`](../../apps/server/src/assistant/model.ts)); the searches of one step
+count as one and their reads are merged, at most five together, and a search in a later step that finds reads
+replaces them. A tool is answered as data, its name, system and what it is for, and the model is told to say which
+fits and that the person starts it. A step in which the search was called is not counted among the turn's four tool steps
+(`TOOL_STEPS`), for at most two such steps (`FIND_STEPS`), and the prompt tells the model to search at most twice. The
+search is made by Clew itself and does not show as a step in the answer.
+
+**Tools of the tools profile.** The systems that give the person tools to run, and whose tools the administrator lets a
+model know of (`Registry.toolsOpenToModel`: the connector's switch and its listing read's own), are named in the index, one line each ("verktyg som personen startar själv"), without asking
+them: the assistant's `catalogue` port, `sources` ([`ports.ts`](../../apps/server/src/assistant/ports.ts), bound in
+[`functions.ts`](../../apps/server/src/assistant/functions.ts)). Their tools are listed only when a search asks,
+as the person, through `catalogue.tools` over `Registry.toolsForModel`; a source that does not answer in time lists
+nothing. Such a system puts `clew.find` among the turn's tools even when the reads fit within the budget.
+
+**The measurement.** A turn's `MessageMeta.modelCall` and its audit row carry how many tool definitions its first step
+carried (`tools`), how many characters their names, descriptions and input schemas are (`toolChars`) and how many of
+the person's reads stood in the index (`indexed`), metadata only ([observability](observability.md#what-a-model-turn-leaves-behind)).
 
 Finding follows reach: `clew.find` answers only what the registry gives this person and has not closed to the
-assistant. The search is lexical over names, descriptions and the system's name. None of this may depend on a model
-vendor's own tool search; it has to work with an open-weight model over the OpenAI-compatible protocol. The first
-thing built is the measurement: how many tools and how many characters of schema a turn carries.
+assistant. The reads are those of `Registry.tools`, and a system of tools that is closed to the assistant is not
+asked. The search is lexical. It needs no model of its own and depends on no model vendor's own tool search, so it
+works with an open-weight model over the OpenAI-compatible protocol. Whether 25 is the right number has not been
+measured in an installation, and a search by embeddings waits until the lexical one has been shown not to be enough
+([open questions](../maintainers/open-questions.md)). What step 1 built is listed with its tests in the
+[implementation status](../reference/status/assistant.md#the-catalogue-as-the-assistant-reads-it).
 
 ## A file, and working material
 
@@ -145,7 +183,13 @@ model endpoint the pages work and the assistant is not offered.
 
 ## The order it is built in
 
-1. The catalogue as the assistant reads it, with the measurement and the budget for the tool list.
+1. The catalogue as the assistant reads it, with the measurement and the budget for the tool list. **Built**
+   (2026-12-11, [status](../reference/status/assistant.md#the-catalogue-as-the-assistant-reads-it)): the measurement,
+   the budget and the index, `clew.find` over reads and tools, and an entrance's tools and assistants told to the
+   assistant beside it. Left out of it: the search shown as a step in the answer, a search by embeddings, a set of
+   questions in Swedish, each with the read it should reach, run against an open-weight model, a measurement of how
+   many definitions each development persona is handed, and any change to the interface. Min AI's window is not
+   built.
 2. A prepared tool start.
 3. Consulting a specialist.
 4. The workbench and working material.

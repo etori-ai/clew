@@ -36,6 +36,7 @@ import {
   TOOL_INVALID,
   TOOL_UNANSWERED,
   TURN_MS,
+  toToolName,
   type ModelGenerate,
 } from '../../apps/server/src/assistant/model';
 import { WireError, type ManagedPerson } from '../../apps/server/src/assistant/ports';
@@ -274,6 +275,23 @@ const audit = (store: ReturnType<typeof memoryThreadStore>, id: string) =>
   store.audit.filter(e => e.subject === 'thread:' + id).map(e => e.action);
 /** A tool as the model is handed it. */
 type Callable = { execute: (input: unknown, options: unknown) => Promise<unknown> };
+/**
+ * What a turn's record says its first step carried (D176 item 4), worked out from the tool set the generator was
+ * handed: how many definitions, and the characters of their names, descriptions and input schemas. Under the budget
+ * every read is carried, so nothing stood in the index.
+ */
+const carried = (tools: Parameters<ModelGenerate>[0]['tools']) => ({
+  tools: Object.keys(tools).length,
+  toolChars: Object.entries(tools).reduce(
+    (sum, [name, t]) =>
+      sum +
+      name.length +
+      (t.description ?? '').length +
+      JSON.stringify((t.inputSchema as { jsonSchema: unknown }).jsonSchema).length,
+    0,
+  ),
+  indexed: 0,
+});
 
 describe('a question without the model', () => {
   test('is answered by the router, kept as a question thread and audited; a reply continues the same thread', async () => {
@@ -553,8 +571,10 @@ describe('with a model', () => {
   test('the model answers with read tools through the registry; a failure falls back to the router, and only an endpoint that does not answer flips the status', async () => {
     const generated: string[] = [];
     let fail: Error | undefined;
+    let handed: Parameters<ModelGenerate>[0]['tools'] = {};
     const generate: ModelGenerate = async ({ system, messages, tools }) => {
       if (fail) throw fail;
+      handed = tools;
       generated.push(system, String(messages.at(-1)!.content), ...Object.keys(tools));
       const output = await (
         tools['hr__whoIsOn'] as { execute: (input: unknown, options: unknown) => Promise<unknown> }
@@ -583,7 +603,13 @@ describe('with a model', () => {
       details: { assistant: 'model', tools: ['hr.whoIsOn'], model: 'open-model' },
     });
     // The turn's cost and trace (D91) are on the message and in the audit row: the provider, the wall time by the
-    // deps' clock, steps, tokens, the finish reason and the trace id the deps hand out. Never the text.
+    // deps' clock, steps, tokens, the finish reason and the trace id the deps hand out, and what its first step carried
+    // of tool definitions (D176 item 4): all of the person's reads and Clew's own tools, nothing in the index. Never the
+    // text.
+    expect(Object.keys(handed)).toEqual(
+      expect.arrayContaining(w.registry.tools(audiencedActorOf(hillevi)).map(t => toToolName(t.name))),
+    );
+    expect(Object.keys(handed)).not.toContain('clew__find');
     const modelCall = {
       providerId: 'llm',
       durationMs: 0,
@@ -592,6 +618,7 @@ describe('with a model', () => {
       outputTokens: 18,
       finishReason: 'stop',
       traceId: '0af7651916cd43dd8448eb211c80319c',
+      ...carried(handed),
     };
     expect(turn.thread.messages.at(-1)!.meta?.modelCall).toEqual(modelCall);
     expect(w.store.audit.at(-1)).toMatchObject({ details: { modelCall } });
@@ -668,10 +695,14 @@ describe('with a model', () => {
     expect((await w.assistant.converse(hillevi, { text: 'vem är här?' })).assistant).toBe('model');
   });
   test('a turn is sent with its 60 seconds and the bounded history, and the cost of an empty answer stays with the router’s', async () => {
-    const seen: Array<{ timeoutMs?: number; messages: Array<{ role: string; content: unknown }> }> = [];
+    const seen: Array<{
+      timeoutMs?: number;
+      messages: Array<{ role: string; content: unknown }>;
+      tools: Parameters<ModelGenerate>[0]['tools'];
+    }> = [];
     let empty = false;
-    const generate: ModelGenerate = async ({ timeoutMs, messages }) => {
-      seen.push({ timeoutMs, messages: messages as Array<{ role: string; content: unknown }> });
+    const generate: ModelGenerate = async ({ timeoutMs, messages, tools }) => {
+      seen.push({ timeoutMs, messages: messages as Array<{ role: string; content: unknown }>, tools });
       return empty
         ? { text: '  ', toolCalls: [], usage: { inputTokens: 900, outputTokens: 0, finishReason: 'length', steps: 1 } }
         : { text: 'å'.repeat(10_000), toolCalls: [] };
@@ -696,6 +727,7 @@ describe('with a model', () => {
       outputTokens: 0,
       finishReason: 'length',
       traceId: '0af7651916cd43dd8448eb211c80319c',
+      ...carried(seen[1]!.tools),
     };
     expect(second.thread.messages.at(-1)!.meta?.modelCall).toEqual(call);
     expect(w.store.audit.at(-1)).toMatchObject({
@@ -704,7 +736,9 @@ describe('with a model', () => {
     });
   });
   test('a turn that fails after the model was called writes conversation.failed with the model, the call and the reads, never the words (AM-6)', async () => {
+    let handed: Parameters<ModelGenerate>[0]['tools'] = {};
     const generate: ModelGenerate = async ({ tools }) => {
+      handed = tools;
       const output = await (tools['hr__whoIsOn'] as Callable).execute({}, {});
       return {
         text: 'Tre på plats.',
@@ -740,6 +774,7 @@ describe('with a model', () => {
             outputTokens: 18,
             finishReason: 'stop',
             traceId: '0af7651916cd43dd8448eb211c80319c',
+            ...carried(handed),
           },
           failure: 'Error',
         },
@@ -863,7 +898,9 @@ describe('a turn heard while it runs (D36)', () => {
   });
   test('a stopped turn saves no conversation and does not mark the model down; its audit row says which model it was sent to', async () => {
     const stop = new AbortController();
-    const generate: ModelGenerate = async ({ onText, signal }) => {
+    let handed: Parameters<ModelGenerate>[0]['tools'] = {};
+    const generate: ModelGenerate = async ({ onText, signal, tools }) => {
+      handed = tools;
       onText?.('Tre');
       stop.abort();
       if (signal?.aborted) throw new Error('aborted');
@@ -873,8 +910,9 @@ describe('a turn heard while it runs (D36)', () => {
     await expect(
       w.assistant.converse(hillevi, { text: 'vem är här?' }, { signal: stop.signal }),
     ).rejects.toBeInstanceOf(TurnStopped);
-    // The model was sent the prompt: the audit row says to which model, and what is known of the call (D91), on the
-    // person, since no conversation was started. Never a word of the question.
+    // The model was sent the prompt: the audit row says to which model, and what is known of the call (D91), what its
+    // first step carried included (D176 item 4), on the person, since no conversation was started. Never a word of the
+    // question.
     expect(w.store.audit).toEqual([
       {
         actor: 'person:hillevi',
@@ -884,7 +922,12 @@ describe('a turn heard while it runs (D36)', () => {
         details: {
           chips: [],
           model: 'open-model',
-          modelCall: { providerId: 'llm', durationMs: 0, traceId: '0af7651916cd43dd8448eb211c80319c' },
+          modelCall: {
+            providerId: 'llm',
+            durationMs: 0,
+            traceId: '0af7651916cd43dd8448eb211c80319c',
+            ...carried(handed),
+          },
         },
       },
     ]);
@@ -3231,7 +3274,9 @@ describe('the assistant starts a work item from a propose, the person sends it',
   test('a turn stopped after its propose became an item is written whole, the item its answer, and its row says it was stopped (WD-L3, AM-6)', async () => {
     const stop = new AbortController();
     let proposing = false;
+    let handed: Parameters<ModelGenerate>[0]['tools'] = {};
     const generate: ModelGenerate = async ({ tools, signal }) => {
+      handed = tools;
       if (!proposing) return { text: 'Vad är det för fel på den?', toolCalls: [] };
       await (tools['desk__reportFault'] as Callable).execute(said, {});
       stop.abort();
@@ -3281,7 +3326,12 @@ describe('the assistant starts a work item from a propose, the person sends it',
         started: { thread: card!.id, capability: 'desk.reportFault' },
         stopped: true,
         model: 'open-model',
-        modelCall: { providerId: 'llm', durationMs: 0, traceId: '0af7651916cd43dd8448eb211c80319c' },
+        modelCall: {
+          providerId: 'llm',
+          durationMs: 0,
+          traceId: '0af7651916cd43dd8448eb211c80319c',
+          ...carried(handed),
+        },
       },
     });
     expect(JSON.stringify(w.store.audit.at(-1))).not.toContain('Felanmäl den');

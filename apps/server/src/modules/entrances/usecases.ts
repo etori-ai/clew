@@ -704,8 +704,9 @@ export function entranceUsecases(deps: EntranceDeps) {
     read,
     /**
      * What a reader has open at one view of the entrance, by name only, as the assistant beside the page is told it (the
-     * system design, section 8; `shownOfReading`): read as `read` reads it, so only what resolves for them, and
-     * undefined where `read` is, outside the audience as for a name nobody made.
+     * system design, section 8; `shownOfReading`): read as `read` reads it, so only what resolves for them, with the
+     * tools they may run and the assistants they may ask where the view draws them, and undefined where `read` is,
+     * outside the audience as for a name nobody made.
      */
     async shown(
       persona: AuthenticatedContext,
@@ -713,7 +714,26 @@ export function entranceUsecases(deps: EntranceDeps) {
       view: string | undefined,
     ): Promise<EntranceShown | undefined> {
       const read = await reading(persona, slug, false);
-      return read && shownOfReading(read, view);
+      if (!read) return undefined;
+      // The tools and the assistants the reader may run or ask (D176 item 2), as the page reads them after its first
+      // answer: asked of their sources once and kept a while. A source that fails tells of none; the rest is told.
+      const found = await readable(persona, slug);
+      const placed = found ? placedTools(found.published) : [];
+      const [tools, assistants] = await Promise.all([
+        found && placed.length
+          ? toolsOf(persona, placed).then(
+              answered => resolveTools(found.published, answered),
+              () => [],
+            )
+          : [],
+        found && has(found.published, 'assistant')
+          ? assistantsOf(persona).then(
+              listed => resolveAssistants(found.published, listed),
+              () => [],
+            )
+          : [],
+      ]);
+      return shownOfReading(read, view, { tools, assistants });
     },
     /**
      * A guidance page the reader has open, by its title and its entrance's name (`shownOfPage`), as the assistant beside

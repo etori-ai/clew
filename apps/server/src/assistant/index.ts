@@ -53,7 +53,16 @@ import { dayLabel, displayDate, timeLabel, weekNumber } from '@clew/calendar/dat
 import { InputError } from '../context';
 import { cardRows, namedItems, type CardRows } from './card';
 import { resolveChips, type ResolvedChips, type ResolvedObject } from './chips';
-import { openThingLines, PAGE_KINDS, serialiseContext, sourceLine, type OpenThingLine, type PageKind } from './context';
+import {
+  openThingLines,
+  PAGE_KINDS,
+  serialiseContext,
+  sourceLine,
+  type OpenThingLine,
+  type PageKind,
+  type PageThing,
+} from './context';
+import { FIND_TOOL, findTool, FOUND_MAX, indexLines, planTools, toolSize, type CatalogueRead } from './catalogue';
 import { routeFixed } from './fixed';
 import {
   headingFollowUps,
@@ -811,7 +820,16 @@ export function assistantUsecases(deps: AssistantDeps) {
     const resolve = deps.pages?.[kind];
     if (!resolve) return {};
     try {
-      const shown = await resolve(persona, thing.page.slice(at + 1), thing.part);
+      const read = await resolve(persona, thing.page.slice(at + 1), thing.part);
+      // A tool or an assistant of a connector the administrator has closed to the assistant is not told at all (D122
+      // item 4, D176 item 4): the model is to find nothing of it. A tool by the registry's one rule of which tools a
+      // model may know of, as the index and a search are held to it; an assistant by its connector's switch. A view is
+      // told by name as before, and read only with a tool the turn has.
+      const closed = (t: PageThing) =>
+        !!t.connector &&
+        ((t.kind === 'tool' && !registry.toolsOpenToModel(t.connector)) ||
+          (t.kind === 'assistant' && !registry.forModel(t.connector)));
+      const shown = read && { ...read, things: read.things.filter(t => !closed(t)) };
       return shown ? { line: { kind: 'page', page: kind, shown } } : {};
     } catch (e) {
       deps.log('assistant: what stands open on a page could not be read and is told as nothing:', {
@@ -1270,7 +1288,7 @@ export function assistantUsecases(deps: AssistantDeps) {
     routable: HandoverAssistant[] = [],
   ): Promise<Produced | ModelUnavailableOutcome | HandedOutcome> {
     if (!models.health.available(model.providerId)) return { unavailable: 'provider marked down' };
-    const tools = model.tools ? registry.tools(audiencedActorOf(persona)) : [];
+    const tools: CatalogueRead[] = model.tools ? registry.tools(audiencedActorOf(persona)) : [];
     const now = clock();
     // The work about a person the model is told of is the work whose system it may have.
     const told: PeopleInTurn = { ...people, work: p => people.work(p).filter(t => registry.forModel(t.connector)) };
@@ -1365,6 +1383,46 @@ export function assistantUsecases(deps: AssistantDeps) {
           ]
         : []),
     ];
+    // The tool budget (D176 item 4): a step carries Clew's own reads and the reads of what stands open; the person's
+    // other reads stand in the prompt's index, and `clew.find` offers the ones it finds in the step after. The systems
+    // that give the person tools to run are named there too, and their tools are listed when a search asks. Under the
+    // budget and with no such system, every read is carried and nothing is searched, as before.
+    const toolSources = model.tools && deps.catalogue ? deps.catalogue.sources(persona) : [];
+    const openReads =
+      standing.line?.kind === 'page'
+        ? standing.line.shown.things.flatMap(t => (t.kind === 'view' && t.capability ? [t.capability] : []))
+        : thing?.kind === 'record'
+          ? [thing.capability]
+          : [];
+    const plan = planTools(tools, { own: own.length, searching: toolSources.length > 0, open: openReads });
+    const searching = plan.indexed.length > 0 || toolSources.length > 0;
+    // What the turn's searches found, for this turn alone: the step the generator is in (`stepReads` hears it before
+    // each step) and the reads found in it. The searches of one step add up to at most `FOUND_MAX` reads together, so
+    // no step carries more than the budget; a search in a later step replaces them; a search that finds no read leaves
+    // them, since the model was told it has them.
+    const finding = { step: 0, at: -1, found: [] as string[] };
+    if (searching)
+      own.push(
+        findTool(
+          {
+            reads: plan.indexed,
+            ...(toolSources.length && deps.catalogue
+              ? { tools: () => deps.catalogue!.tools(persona, turn.signal) }
+              : {}),
+          },
+          found => {
+            if (!found.length) return;
+            const names = found.map(r => r.name);
+            finding.found = (finding.at === finding.step ? [...new Set([...finding.found, ...names])] : names).slice(
+              0,
+              FOUND_MAX,
+            );
+            finding.at = finding.step;
+          },
+        ),
+      );
+    const index = indexLines(plan.indexed, toolSources);
+    const carried = toolSize(plan.active, own);
     // What the model is given of the conversation so far: the last twenty messages' text, each earlier answer checked
     // (`heardHistory`), and which reads each earlier answer made, when and how many rows each answered. Never what a
     // read held: a question about facts reads again.
@@ -1393,6 +1451,7 @@ export function assistantUsecases(deps: AssistantDeps) {
         : {}),
       ...(earlier.length ? { earlier } : {}),
       ...(model.tools && routable.length ? { assistants: routable.map(assistantLine) } : {}),
+      ...(index.length ? { index } : {}),
     });
     let sent = '';
     const onText = (step: string) => {
@@ -1418,6 +1477,8 @@ export function assistantUsecases(deps: AssistantDeps) {
           ...(usage?.outputTokens !== undefined ? { outputTokens: usage.outputTokens } : {}),
           ...(usage?.finishReason ? { finishReason: usage.finishReason.slice(0, 40) } : {}),
           ...(traceId ? { traceId } : {}),
+          // What the first step carried of tool definitions, and what stood in the index (D176 item 4).
+          ...(model.tools ? { tools: carried.tools, toolChars: carried.chars, indexed: plan.indexed.length } : {}),
         },
       };
     };
@@ -1433,6 +1494,16 @@ export function assistantUsecases(deps: AssistantDeps) {
         onText,
         ...(turn.signal ? { signal: turn.signal } : {}),
         ...(own.length ? { own } : {}),
+        ...(plan.indexed.length
+          ? {
+              stepReads: (step: number) => {
+                finding.step = step;
+                return [...plan.active.map(r => r.name), ...finding.found];
+              },
+            }
+          : {}),
+        // Whenever the search is offered, a step spent on it is not one of the turn's tool steps.
+        ...(searching ? { search: FIND_TOOL } : {}),
         pointed: chips.objects.flatMap(o => (o.kind === 'capability' && objectOpen(o) ? [o.name] : [])),
       });
       called(answer.usage);
@@ -1447,6 +1518,7 @@ export function assistantUsecases(deps: AssistantDeps) {
       const reads = answer.toolCalls.filter(
         c =>
           c.capability !== DRAFT_TOOL &&
+          c.capability !== FIND_TOOL &&
           !PREPARE_TOOLS.includes(c.capability) &&
           c.capability !== turn.started?.capability,
       );

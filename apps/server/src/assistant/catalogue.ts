@@ -1,0 +1,227 @@
+import { sourceLine } from './context';
+import { toToolName, type ClewTool, type ToolSchemaInfo } from './model';
+import { same, tokens } from './router';
+
+/**
+ * The catalogue as a model reaches it (D176 item 4). However many reads and tools an installation has, a step of a
+ * turn carries a bounded list of tool definitions: Clew's own reads and what stands open first, the rest as an index in
+ * the prompt, found with `clew.find` and offered in the step after. A tool of the tools profile is never a model tool:
+ * it is found as data, by its name and description, and started by the person. Pure: no I/O, no clock.
+ */
+
+/** The most tool definitions one step of a turn carries; a person with fewer is handed them all, as before. */
+export const TOOL_BUDGET = 25;
+/**
+ * The most reads the searches of one step offer the steps after it, together; a search in a later step replaces them.
+ * With it the budget holds whatever the model searches: the step's reads, its own tools, the search and these.
+ */
+export const FOUND_MAX = 5;
+export const FIND_TOOL = 'clew.find';
+/** A read of the person's as the catalogue holds it: what `Registry.tools` answers, with whose it is. */
+export type CatalogueRead = ToolSchemaInfo & { connector?: string; own?: true };
+/** A tool of the tools profile the person may run, as a model is told of it (`Registry.toolsForModel`). */
+export interface CatalogueTool {
+  connector: string;
+  source: string;
+  ref: string;
+  name: string;
+  description?: string;
+}
+/** A turn's reads, split: the ones every step carries, and the ones that stand in the index until they are found. */
+export interface ToolPlan {
+  active: CatalogueRead[];
+  indexed: CatalogueRead[];
+}
+
+/**
+ * Which of a person's reads a turn starts with. Under the budget, all of them, and nothing is indexed. Over it: the
+ * reads of what stands open first (`open`, by capability), then Clew's own, in the registry's order, for as many as the
+ * budget has room for beside the turn's own tools, the search and what a search may add; every other read is indexed.
+ */
+export function planTools(
+  reads: readonly CatalogueRead[],
+  options: { own: number; searching?: boolean; open?: readonly string[]; budget?: number },
+): ToolPlan {
+  const budget = options.budget ?? TOOL_BUDGET;
+  // `searching`: the search stands among the turn's tools whatever the reads are (a system gives the person tools).
+  if (reads.length + options.own + (options.searching ? 1 : 0) <= budget) return { active: [...reads], indexed: [] };
+  const room = Math.max(0, budget - options.own - 1 - FOUND_MAX);
+  const open = new Set(options.open ?? []);
+  const first = [...reads.filter(r => open.has(r.name)), ...reads.filter(r => r.own && !open.has(r.name))].slice(
+    0,
+    room,
+  );
+  const kept = new Set(first.map(r => r.name));
+  return { active: reads.filter(r => kept.has(r.name)), indexed: reads.filter(r => !kept.has(r.name)) };
+}
+
+/** How many tool definitions a step carries and how many characters they are: what a provider is sent of them. */
+export function toolSize(reads: readonly ToolSchemaInfo[], own: readonly ClewTool[] = []) {
+  const chars = [
+    ...reads.map(
+      r => `${toToolName(r.name)}${r.title}. ${r.description} Källa: ${r.source}.${JSON.stringify(r.input)}`,
+    ),
+    ...own.map(t => `${toToolName(t.name)}${t.description}${JSON.stringify(t.input)}`),
+  ].reduce((sum, text) => sum + text.length, 0);
+  return { tools: reads.length + own.length, chars };
+}
+
+/** The longest index line the prompt carries; a system with more reads than fit says how many more it has. */
+const INDEX_LINE_MAX = 600;
+/**
+ * The indexed reads as the prompt lists them: one line per system, with the titles of its reads, so the model knows what
+ * there is to search for. Titles only: what a read answers is in its description, which the search reads. A system that
+ * gives the person tools to run (`toolSources`, by its label) is one line that says so: its tools are listed by the
+ * search, when it is asked, and never before.
+ */
+export function indexLines(indexed: readonly CatalogueRead[], toolSources: readonly string[] = []): string[] {
+  const bySource = new Map<string, string[]>();
+  for (const r of indexed) bySource.set(r.source, [...(bySource.get(r.source) ?? []), r.title]);
+  return [
+    ...[...bySource].map(([source, titles]) => {
+      let said = '';
+      let count = 0;
+      for (const title of titles) {
+        const next = said ? `${said}; ${title}` : title;
+        if (next.length > INDEX_LINE_MAX) break;
+        said = next;
+        count += 1;
+      }
+      const more = titles.length - count;
+      return sourceLine(
+        `${source}, uppgifter att läsa: ${said}${more > 0 ? ` och ${more} till` : ''}`,
+        INDEX_LINE_MAX + 200,
+      );
+    }),
+    ...[...new Set(toolSources)].map(source => sourceLine(`${source}: verktyg som personen startar själv`, 300)),
+  ];
+}
+
+type Scored<T> = { entry: T; score: number };
+/** Score one entry's words against the question's: its name counts most, then its system, then what it is for. */
+function score(words: readonly string[], fields: { name: string; source: string; description?: string; id?: string }) {
+  const name = tokens(fields.name),
+    source = tokens(fields.source),
+    description = tokens(fields.description ?? ''),
+    id = tokens((fields.id ?? '').replace(/[._:]/g, ' '));
+  return words.reduce(
+    (sum, w) =>
+      sum +
+      (name.some(x => same(x, w))
+        ? 3
+        : source.some(x => same(x, w)) || id.some(x => same(x, w))
+          ? 2
+          : description.some(x => same(x, w))
+            ? 1
+            : 0),
+    0,
+  );
+}
+const best = <T>(scored: Scored<T>[], count: number) =>
+  scored
+    .filter(s => s.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, count)
+    .map(s => s.entry);
+/**
+ * Search the catalogue for what a question needs, by words: the indexed reads and the tools the person may run, the
+ * best `FOUND_MAX` of each. Lexical on purpose (D176 item 4): it follows what the registry gave the person, needs no
+ * model of its own and works the same with any model.
+ */
+export function findInCatalogue(
+  query: string,
+  catalogue: { reads: readonly CatalogueRead[]; tools?: readonly CatalogueTool[] },
+): { reads: CatalogueRead[]; tools: CatalogueTool[] } {
+  const words = tokens(query);
+  if (!words.length) return { reads: [], tools: [] };
+  return {
+    reads: best(
+      catalogue.reads.map(entry => ({
+        entry,
+        score: score(words, {
+          name: entry.title,
+          source: entry.source,
+          description: entry.description,
+          id: entry.name,
+        }),
+      })),
+      FOUND_MAX,
+    ),
+    tools: best(
+      (catalogue.tools ?? []).map(entry => ({
+        entry,
+        score: score(words, {
+          name: entry.name,
+          source: entry.source,
+          ...(entry.description ? { description: entry.description } : {}),
+        }),
+      })),
+      FOUND_MAX,
+    ),
+  };
+}
+
+const said = (text: string, max = 300) => sourceLine(text, max);
+/**
+ * `clew.find`: the model's way to the part of the catalogue it was not handed. It answers the reads that match, which
+ * `found` then offers as tools in the step after (the search itself reads nothing), and the tools of the tools profile
+ * that match, as data: the model says which one fits and never starts it (D176 item 3). What it answers is what other
+ * systems wrote, bounded and on one line each.
+ */
+export function findTool(
+  catalogue: { reads: readonly CatalogueRead[]; tools?: () => Promise<readonly CatalogueTool[]> },
+  found: (reads: CatalogueRead[]) => void,
+): ClewTool {
+  return {
+    name: FIND_TOOL,
+    description:
+      'Sök bland det personen har tillgång till men som inte finns bland dina verktyg: uppgifter att läsa i fler ' +
+      'system, och verktyg som personen själv startar. Det som finns står per system under "Mer som går att hämta". ' +
+      'Skriv det du letar efter med några ord. Läsningar som passar blir verktyg du kan anropa i nästa steg.',
+    input: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', minLength: 2, maxLength: 200, description: 'Det du letar efter, med några ord.' },
+      },
+      required: ['query'],
+      additionalProperties: false,
+    },
+    execute: async input => {
+      // The sources' tools are listed when a search asks for them, as the person, and never to start a turn.
+      const tools = catalogue.tools ? await catalogue.tools() : [];
+      const hits = findInCatalogue(typeof input.query === 'string' ? input.query : '', {
+        reads: catalogue.reads,
+        tools,
+      });
+      found(hits.reads);
+      if (!hits.reads.length && !hits.tools.length)
+        return { hittade: 0, note: 'Inget passade. Pröva andra ord en gång, eller säg att uppgiften inte finns här.' };
+      return {
+        ...(hits.reads.length
+          ? {
+              läsningar: hits.reads.map(r => ({
+                verktyg: toToolName(r.name),
+                namn: said(r.title),
+                system: said(r.source),
+                svarar: said(r.description),
+              })),
+            }
+          : {}),
+        ...(hits.tools.length
+          ? {
+              verktyg: hits.tools.map(t => ({
+                namn: said(t.name),
+                system: said(t.source),
+                ...(t.description ? { gör: said(t.description) } : {}),
+              })),
+            }
+          : {}),
+        note:
+          (hits.reads.length ? 'Läsningarna är nu dina verktyg: anropa den som passar. ' : '') +
+          (hits.tools.length
+            ? 'Ett verktyg startar du aldrig: säg vilket som passar och att personen startar det själv.'
+            : ''),
+      };
+    },
+  };
+}

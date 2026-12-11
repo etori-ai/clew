@@ -1,4 +1,4 @@
-import { jsonSchema, stepCountIs, streamText, tool, type JSONSchema7, type ModelMessage, type ToolSet } from 'ai';
+import { jsonSchema, streamText, tool, type JSONSchema7, type ModelMessage, type ToolSet } from 'ai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { CapabilityError, modelReading } from '@clew/connectors';
 import type { ModelReasoning, ViewRef } from '@clew/contracts';
@@ -27,6 +27,8 @@ export class ModelUnavailable extends Error {
 export const TURN_MS = 60_000;
 /** The steps in which the model may call tools; one more is its answer, with the tools withheld (`createGenerator`). */
 export const TOOL_STEPS = 4;
+/** The most steps of a turn that may go to searching the catalogue beside its tool steps (`clew.find`, D176 item 4). */
+export const FIND_STEPS = 2;
 /**
  * What the model is told when a tool failed (D91, D122): Clew's own words for the kind of failure, never the error's
  * message, which may be a connector's own text or name the values a statement was given. The kind is the protocol's
@@ -180,6 +182,11 @@ export interface PromptContext {
    * tool takes, the name, the system and what it is for. Absent when there is none or the turn may not be handed over.
    */
   assistants?: string[];
+  /**
+   * What the person may reach beyond the turn's tools (D176 item 4), one line per system: the titles of its reads that
+   * stand in the index, or that it has tools the person starts. The prompt says that `clew__find` searches it.
+   */
+  index?: string[];
 }
 /** The longest line of material the prompt carries under one of its headings; a longer one is cut. */
 export const MATERIAL_LINE_MAX = 4_000;
@@ -214,6 +221,7 @@ export function systemPrompt(ctx: PromptContext): string {
     ctx.objects.length ? 'Du tittar på' : '',
     ctx.people?.lines.length ? 'Medarbetare som personen nämnde' : '',
     ctx.assistants?.length ? 'Assistenter du kan lämna frågan till' : '',
+    ctx.index?.length ? 'Mer som går att hämta' : '',
     ctx.earlier?.length ? 'Lästes för tidigare svar i samtalet' : '',
   ].filter(Boolean);
   const under = headings.length
@@ -274,6 +282,16 @@ export function systemPrompt(ctx: PromptContext): string {
       '- Exempel: "Hur många semesterdagar har man rätt till?" lämnas till en assistent för personalfrågor. "Hur många semesterdagar har jag kvar?" svarar du på själv.',
       '- När du anropar clew__handOver skriver du inget eget svar.',
     );
+  // The part of the catalogue the turn was not handed as tools (D176 item 4): said before the search rules, so a
+  // question about figures in a system that stands in the index is searched for there and not among documents.
+  if (ctx.index?.length)
+    lines.splice(
+      lines.indexOf('När svaret bygger på sökverktyget (rutiner och dokument):'),
+      0,
+      'Mer än dina verktyg:',
+      '- Personen har tillgång till mer än det du har verktyg för. Det står per system under "Mer som går att hämta". Behöver frågan något därifrån: anropa clew__find med det du letar efter. Läsningarna som passar blir verktyg i nästa steg, och då läser du med dem. Sök högst två gånger.',
+      '- Ett verktyg som personen startar själv startar du aldrig: säg vilket som passar, i vilket system det finns och att personen startar det själv.',
+    );
   if (ctx.drafts === 'item')
     lines.push(
       'När personen vill att en av ärendets åtgärder görs:',
@@ -300,6 +318,7 @@ export function systemPrompt(ctx: PromptContext): string {
       ...ctx.earlier.map(material),
     );
   if (ctx.assistants?.length) lines.push('', 'Assistenter du kan lämna frågan till:', ...ctx.assistants.map(material));
+  if (ctx.index?.length) lines.push('', 'Mer som går att hämta (sök med clew__find):', ...ctx.index.map(material));
   if (ctx.beside?.length)
     lines.push(
       '',
@@ -327,14 +346,26 @@ export type ModelGenerate = (request: {
   timeoutMs: number;
   onText?: (text: string) => void;
   signal?: AbortSignal;
+  /**
+   * Asked before every step that may call tools (D176 item 4), with the step's number from 0: which of `tools` the
+   * step carries, by the names they have in `tools`. Absent, every step carries them all.
+   */
+  stepTools?: (step: number) => string[];
+  /**
+   * The name in `tools` of the tool that searches the catalogue (`clew__find`, D176 item 4): a step in which it was
+   * called, once or more, is not one of the turn's `TOOL_STEPS`, up to `FIND_STEPS` such steps. Absent, every step
+   * that called a tool is one of them.
+   */
+  searchTool?: string;
 }) => Promise<{ text: string; toolCalls: ToolCallRecord[]; usage?: ModelUsage }>;
 /**
  * The generate function for one model on one OpenAI-compatible endpoint (D24): the administered provider gives the base
- * URL and the opened key. Tools in the first four steps at most (`TOOL_STEPS`), and a step after them that offers none,
- * so a model that spent its steps reading still writes its answer: the request carries no `tools` at all (an empty
- * `activeTools`), since Ollama ignores `tool_choice: none` and a model that is offered tools calls them; no retries,
- * the caller's timeout. The completion is streamed (D36): each
- * text delta reports the step's text so far, and a new step starts it over, so the text heard last is the answer's.
+ * URL and the opened key. Tools in the first four steps at most (`TOOL_STEPS`, and up to `FIND_STEPS` more for steps
+ * that searched the catalogue, `searchTool`), each step carrying the ones `stepTools` names, and a step after them that
+ * offers none, so a model that spent its steps reading still writes its answer: the request carries no `tools` at all
+ * (an empty `activeTools`), since Ollama ignores `tool_choice: none` and a model that is offered tools calls them; no
+ * retries, the caller's timeout. The completion is streamed (D36): each text delta reports the step's text so far, and
+ * a new step starts it over, so the text heard last is the answer's.
  * `reasoning` is the model's own setting (D84): `provider-default` sends nothing. `fetchImpl` is for tests.
  * Telemetry (D91): the AI SDK's registered integration draws the turn's `gen_ai.*` spans; prompts, completions and
  * tool arguments go on them only when `recordContent` is set, which an operator does, never a default.
@@ -352,7 +383,14 @@ export function createGenerator(
     ...(endpoint.apiKey ? { apiKey: endpoint.apiKey } : {}),
     ...(fetchImpl ? { fetch: fetchImpl as typeof fetch } : {}),
   });
-  return async ({ system, messages, tools, timeoutMs, onText, signal }) => {
+  return async ({ system, messages, tools, timeoutMs, onText, signal, stepTools, searchTool }) => {
+    // A step spent searching the catalogue is not one of the turn's tool steps, up to `FIND_STEPS` of them. Counted by
+    // the steps that called the search, not by its calls: two searches in one step are one step spent.
+    const toolSteps = (steps: ReadonlyArray<{ toolCalls: ReadonlyArray<{ toolName: string }> }>) =>
+      TOOL_STEPS +
+      (searchTool
+        ? Math.min(steps.filter(s => s.toolCalls.some(c => c.toolName === searchTool)).length, FIND_STEPS)
+        : 0);
     const abortSignal = signal
       ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
       : AbortSignal.timeout(timeoutMs);
@@ -363,9 +401,13 @@ export function createGenerator(
       system,
       messages,
       tools,
-      stopWhen: stepCountIs(TOOL_STEPS + 1),
-      prepareStep: ({ stepNumber }) =>
-        stepNumber >= TOOL_STEPS ? { toolChoice: 'none' as const, activeTools: [] } : undefined,
+      stopWhen: ({ steps }) => steps.length >= toolSteps(steps) + 1,
+      prepareStep: ({ stepNumber, steps }) =>
+        stepNumber >= toolSteps(steps)
+          ? { toolChoice: 'none' as const, activeTools: [] }
+          : stepTools
+            ? { activeTools: stepTools(stepNumber) }
+            : undefined,
       maxRetries: 0,
       abortSignal,
       onError: () => undefined,
@@ -461,6 +503,16 @@ export async function modelAnswer(args: {
   own?: ClewTool[];
   /** The reads the person pointed at with a chip, by capability name. */
   pointed?: string[];
+  /**
+   * The turn's reads are not all carried by every step (D176 item 4): which of `tools` are, by capability name, asked
+   * before every step that may call tools, with the step's number. The turn's own tools are always carried.
+   */
+  stepReads?: (step: number) => string[];
+  /**
+   * The one of `own` that searches the catalogue (`clew.find`, D176 item 4), by name: a step that called it is not one
+   * of the turn's tool steps, up to `FIND_STEPS` of them.
+   */
+  search?: string;
 }): Promise<{
   body: string;
   view?: ViewRef;
@@ -494,6 +546,13 @@ export async function modelAnswer(args: {
       messages,
       tools: buildTools(args.tools, run, args.own),
       timeoutMs: args.timeoutMs ?? TURN_MS,
+      ...(args.stepReads
+        ? {
+            stepTools: (step: number) =>
+              [...args.stepReads!(step), ...(args.own ?? []).map(t => t.name)].map(toToolName),
+          }
+        : {}),
+      ...(args.search ? { searchTool: toToolName(args.search) } : {}),
       ...(args.onText ? { onText: args.onText } : {}),
       ...(args.signal ? { signal: args.signal } : {}),
     });

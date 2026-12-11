@@ -23,11 +23,14 @@ export interface PeopleSource<P extends { id: string; name: string }> {
  * the server binds and the contract holds the binding itself.
  */
 export function assistantFunctions<P extends { id: string; name: string }>(sources: {
-  registry: Pick<Registry, 'find' | 'run' | 'assistantsFor' | 'ask'>;
+  registry: Pick<Registry, 'find' | 'run' | 'assistantsFor' | 'ask'> &
+    Partial<Pick<Registry, 'toolSources' | 'toolsForModel'>>;
   people?: PeopleSource<P>;
   start?: AssistantDeps['start'];
-}): Pick<AssistantDeps, 'run' | 'handover' | 'people' | 'start'> {
+}): Pick<AssistantDeps, 'run' | 'handover' | 'people' | 'start' | 'catalogue'> {
   const { registry, people, start } = sources;
+  const toolSources = registry.toolSources?.bind(registry),
+    toolsForModel = registry.toolsForModel?.bind(registry);
   return {
     run: capabilityRunner(registry),
     // The assistants of other systems (the assistants profile): listed and asked through the registry as the person,
@@ -51,5 +54,25 @@ export function assistantFunctions<P extends { id: string; name: string }>(sourc
       ? { people: async persona => managedPeople((await people.reach(persona)).managed, people.userNameOf) }
       : {}),
     ...(start ? { start } : {}),
+    // The tools of the tools profile as the assistant reaches them (D176 items 3 and 4): the systems that give the
+    // person tools and are open to the assistant, by the governance alone; and their listing for the model, asked as
+    // the person when the catalogue is searched. Both by the registry's one rule of which tools a model may know of
+    // (`toolsOpenToModel`), so a system the index names is one a search asks. A source that does not answer in time
+    // lists nothing.
+    ...(toolSources && toolsForModel
+      ? {
+          catalogue: {
+            sources: persona => toolSources(audiencedActorOf(persona), { forModel: true }).map(s => s.source),
+            tools: async (persona, signal) =>
+              (
+                await toolsForModel(audiencedActorOf(persona), {
+                  authorize: () => persona.authorize(),
+                  delegate: persona.delegate,
+                  ...(signal ? { signal } : {}),
+                })
+              ).tools,
+          },
+        }
+      : {}),
   };
 }

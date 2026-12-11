@@ -48,7 +48,7 @@ export const PAGE_KINDS = ['entrance', 'entrance-page'] as const;
 export type PageKind = (typeof PAGE_KINDS)[number];
 /** One thing on a page that holds several (`PageThings`): its kind, its name and what Clew reaches it by. */
 export interface PageThing {
-  kind: 'view' | 'figure' | 'action' | 'link' | 'page';
+  kind: 'view' | 'figure' | 'action' | 'tool' | 'assistant' | 'link' | 'page';
   /** Its name: the source's for a thing of a connected system; a link's and a guidance page's own. */
   name: string;
   /** The connected system it lives in, by its Swedish name. */
@@ -57,6 +57,13 @@ export interface PageThing {
   capability?: string;
   /** A link's address. */
   address?: string;
+  /**
+   * The connector a thing of a connected system lives in. A thing of a connector the administrator has closed to the
+   * assistant is not told to the model at all (D122 item 4), and the connector itself never is.
+   */
+  connector?: string;
+  /** What a tool is for, as its author wrote it in its source (D176 item 3). */
+  description?: string;
 }
 /**
  * What a page that holds several things shows the person who asks, read for them by the page's own module on every turn
@@ -199,12 +206,24 @@ const THING_WORDS: Record<PageThing['kind'], string> = {
   view: 'Vy',
   figure: 'Nyckeltal',
   action: 'Åtgärd',
+  tool: 'Verktyg',
+  assistant: 'Assistent',
   link: 'Länk',
   page: 'Vägledningssida',
 };
-/** What the model is told of the things on a page, once, before them. */
-const PAGE_THINGS_HEAD =
-  'Det som står på sidan för personen följer här, i sidans ordning. En vy läser du med verktyget som står vid den, om det finns bland dina. En åtgärd startar personen själv med kortet på sidan, aldrig du. Ett nyckeltals värde och en vägledningssidas text får du inte här.';
+/**
+ * What the model is told of the things on a page, once, before them. A page with a tool or with another system's
+ * assistant on it says what those are and who starts or asks them (D176 item 3); a page without says nothing of them.
+ */
+const pageThingsHead = (things: readonly PageThing[]) =>
+  'Det som står på sidan för personen följer här, i sidans ordning. En vy läser du med verktyget som står vid den, om det finns bland dina. En åtgärd startar personen själv med kortet på sidan, aldrig du.' +
+  (things.some(t => t.kind === 'tool')
+    ? ' Ett verktyg fyller personen i och startar själv från sitt kort på sidan: du startar det aldrig, men säg vilket som passar frågan.'
+    : '') +
+  (things.some(t => t.kind === 'assistant')
+    ? ' En assistent i ett annat system frågar personen själv från dess kort på sidan.'
+    : '') +
+  ' Ett nyckeltals värde och en vägledningssidas text får du inte här.';
 const PAGE_TEXT_WITHHELD =
   'Sidans text lämnas inte till dig: gäller frågan det som står på sidan, säg att du inte kan läsa sidans text och hänvisa till sidan.';
 /** One thing on a page: its kind, its name, its system, and the capability or the address it is reached by. */
@@ -212,7 +231,8 @@ function pageThingLine(thing: PageThing): string {
   const tool = thing.capability ? `, ${thing.kind === 'view' ? 'verktyget ' : ''}${said(thing.capability, 120)}` : '';
   const from = thing.source ? ` (${said(thing.source)}${tool})` : tool ? ` (${tool.slice(2)})` : '';
   const address = thing.address ? `, ${said(thing.address, ROW_MAX)}` : '';
-  return `${THING_WORDS[thing.kind]}: "${said(thing.name)}"${from}${address}.`;
+  const does = thing.description ? ` Gör: ${said(thing.description, ROW_MAX)}` : '';
+  return `${THING_WORDS[thing.kind]}: "${said(thing.name)}"${from}${address}.${does}`;
 }
 /**
  * The Swedish lines for a page that holds several things (D136 item 1): first the page by its kind's words and its name,
@@ -233,7 +253,7 @@ function openPageLines(page: PageKind, shown: PageThings): string[] {
   const head = [
     named,
     ...(shown.withheld ? [PAGE_TEXT_WITHHELD] : []),
-    ...(listed.length ? [PAGE_THINGS_HEAD] : shown.withheld ? [] : ['Det står inget på sidan för personen.']),
+    ...(listed.length ? [pageThingsHead(listed)] : shown.withheld ? [] : ['Det står inget på sidan för personen.']),
   ].join(' ');
   return [
     head,
