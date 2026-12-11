@@ -1,0 +1,219 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-11T12:00:00Z"
+ },
+ "title": "Clew · en hjälpreda, en katalog, två vägar in",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1624,
+   "h": 984,
+   "title": "1 · Hela bilden"
+  },
+  "Katalog.dc.html": {
+   "x": 0,
+   "y": 1104,
+   "w": 1360,
+   "h": 700,
+   "title": "2 · En katalog, två vägar in"
+  },
+  "Nivaer.dc.html": {
+   "x": 1440,
+   "y": 1104,
+   "w": 1360,
+   "h": 560,
+   "title": "3 · Vad hjälpredan får göra"
+  },
+  "Scenario.dc.html": {
+   "x": 0,
+   "y": 1924,
+   "w": 2128,
+   "h": 864,
+   "title": "4 · Ekonomen och CSV-filen"
+  },
+  "Uppdrag.dc.html": {
+   "x": 0,
+   "y": 2908,
+   "w": 1480,
+   "h": 816,
+   "title": "5 · Uppdrag"
+  },
+  "R1-Hem.dc.html": {
+   "x": 0,
+   "y": 4300,
+   "w": 1440,
+   "h": 1100,
+   "title": "6 · Hem"
+  },
+  "R2-Ingang.dc.html": {
+   "x": 1520,
+   "y": 4300,
+   "w": 1440,
+   "h": 1000,
+   "title": "7 · Ingången med Fråga AI"
+  },
+  "R3-Fil.dc.html": {
+   "x": 3040,
+   "y": 4300,
+   "w": 1440,
+   "h": 860,
+   "title": "8 · Min AI: nytt samtal med en fil"
+  },
+  "R4-Svar.dc.html": {
+   "x": 0,
+   "y": 5500,
+   "w": 1440,
+   "h": 1300,
+   "title": "9 · Min AI: svaret"
+  },
+  "R5-Verktyg.dc.html": {
+   "x": 1520,
+   "y": 5500,
+   "w": 1440,
+   "h": 860,
+   "title": "10 · Min AI: förberedd verktygsstart"
+  },
+  "R6-Specialist.dc.html": {
+   "x": 3040,
+   "y": 5500,
+   "w": 1440,
+   "h": 820,
+   "title": "11 · Min AI: en rådfrågad specialist"
+  },
+  "R7-Kvitto.dc.html": {
+   "x": 0,
+   "y": 6960,
+   "w": 1440,
+   "h": 700,
+   "title": "12 · Min AI: kvitto med Ångra"
+  },
+  "R8-Uppdrag.dc.html": {
+   "x": 1520,
+   "y": 6960,
+   "w": 1440,
+   "h": 720,
+   "title": "13 · Min AI: Uppdrag"
+  },
+  "R8b-Aktivitet.dc.html": {
+   "x": 3040,
+   "y": 6960,
+   "w": 1440,
+   "h": 640,
+   "title": "14 · Min AI: Aktivitet"
+  },
+  "R8c-Minne.dc.html": {
+   "x": 0,
+   "y": 7880,
+   "w": 1440,
+   "h": 620,
+   "title": "15 · Min AI: Minne"
+  },
+  "R9-Admin.dc.html": {
+   "x": 1520,
+   "y": 7880,
+   "w": 1440,
+   "h": 960,
+   "title": "16 · Administration: vad assistenten får"
+  },
+  "R10-FilMobil.dc.html": {
+   "x": 3040,
+   "y": 7880,
+   "w": 390,
+   "h": 760,
+   "title": "17 · Min AI på telefon: nytt samtal"
+  },
+  "R11-SvarMobil.dc.html": {
+   "x": 3510,
+   "y": 7880,
+   "w": 390,
+   "h": 1560,
+   "title": "18 · Min AI på telefon: svaret"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Katalog.dc.html",
+  "Nivaer.dc.html",
+  "Scenario.dc.html",
+  "Uppdrag.dc.html",
+  "R1-Hem.dc.html",
+  "R2-Ingang.dc.html",
+  "R3-Fil.dc.html",
+  "R4-Svar.dc.html",
+  "R5-Verktyg.dc.html",
+  "R6-Specialist.dc.html",
+  "R7-Kvitto.dc.html",
+  "R8-Uppdrag.dc.html",
+  "R8b-Aktivitet.dc.html",
+  "R8c-Minne.dc.html",
+  "R9-Admin.dc.html",
+  "R10-FilMobil.dc.html",
+  "R11-SvarMobil.dc.html"
+ ],
+ "notes": {
+  "title": {
+   "x": 0,
+   "y": -300,
+   "text": "En hjälpreda, en katalog, två vägar in",
+   "kind": "title1",
+   "maxW": 1624
+  },
+  "status": {
+   "x": 1704,
+   "y": 0,
+   "w": 360,
+   "fill": "blue",
+   "text": "Förslag 2026-12-11. Inget här är beslutat eller byggt.\n\nFyllda rutor är nya. Rutor med blå kant finns men ändras. Streckade ligger utanför Clew.\n\nDetta är kartor över hur delarna hänger ihop, inte skärmar. Skärmarna ritas ur riktiga komponenter i nästa steg."
+  },
+  "ux_title": {
+   "x": 0,
+   "y": 4000,
+   "text": "Så möter du det: skärmarna, ritade ur appens riktiga komponenter",
+   "kind": "title1",
+   "maxW": 4480
+  },
+  "ux_row1": {
+   "x": 4560,
+   "y": 4300,
+   "w": 420,
+   "fill": "blue",
+   "text": "6 Hem: en fråga i frågeraden startar ett samtal i Min AI. Under den står de senaste samtalen. Översta raden under Behöver dig kommer från ett uppdrag.\n\n7 Ingången: Fråga AI känner till det som står i ingången och fyller i verktygets start. Knappen i panelen heter Öppna i Min AI.\n\n8 Min AI är ett eget fönster: tillbaka till Startsidan, fyra sidor, samtalen i en kolumn som går att fälla in. Filen ligger i rutan tills frågan skickas. Astryx frågeruta tar emot en släppt fil."
+  },
+  "ux_row2": {
+   "x": 4560,
+   "y": 5500,
+   "w": 420,
+   "fill": "blue",
+   "text": "9 Stegen visar vad som lästes. Tabell och diagram är Clews egna vyer. Arbetsmaterialet bredvid är det räknebordet håller för samtalet, och går ut av sig självt.\n\n10 Verktyget ur katalogen öppnas bredvid samtalet med formuläret ifyllt. Personen trycker Starta.\n\n11 Svaret kommer från en specialist i Eneo och är märkt med vems det är. Knappen leder till panelen där man pratar direkt med den (D128)."
+  },
+  "ux_row3": {
+   "x": 4560,
+   "y": 6960,
+   "w": 420,
+   "fill": "blue",
+   "text": "12 Kvitto med Ångra för det assistenten gör själv. Länken leder till sidan Uppdrag.\n\n13 Uppdrag: när, vad som hände senast, och en brytare. Ett uppdrag som läser som du körs när du är inloggad.\n\n14 Aktivitet: det assistenten gjort på egen hand, med regeln som tillät det och vägen tillbaka."
+  },
+  "ux_row4": {
+   "x": 4560,
+   "y": 7880,
+   "w": 420,
+   "fill": "blue",
+   "text": "15 Minne: synliga anteckningar som går att ta bort, och en brytare för att inget nytt sparas.\n\n16 Administratören slår på vad assistenten får utföra själv, per åtgärd. Bara åtgärder som systemet sagt går att ångra kan slås på.\n\n17 och 18 På telefon ligger samtalen och sidorna bakom menyknappen (Astryx gör det själv), arbetsmaterialet bakom sin knapp, och tabellen blir en lista."
+  },
+  "ux_status": {
+   "x": -500,
+   "y": 4300,
+   "w": 420,
+   "fill": "orange",
+   "text": "Tavla 6 till 18 är ritade ur appens riktiga komponenter (Astryx och Clews egna), med exempeldata, i prototypens utseende. Det som syns går att bygga som det står.\n\nInget är byggt i appen än. Det som är nytt jämfört med i dag står i anteckningarna till höger om varje rad."
+  }
+ },
+ "designSystems": []
+}

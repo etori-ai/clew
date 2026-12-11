@@ -92,11 +92,16 @@ export function Shell({
   current,
   corner = true,
   menuDoor = false,
+  minAi = false,
+  unit = 'Skönsmons skola',
   children,
 }: {
   current: Place;
   corner?: boolean;
   menuDoor?: boolean;
+  /** PROPOSED (2026-12-11): the place "Samtal" is called "Min AI". */
+  minAi?: boolean;
+  unit?: string;
   children: ReactNode;
 }) {
   const { mode, setMode, isPersistent } = useAppearance();
@@ -117,7 +122,7 @@ export function Shell({
           logo={branding.logo}
           band={band}
           contentWidth={SHELL_WIDTH}
-          pages={PAGES}
+          pages={minAi ? PAGES.map(p => (p.id === 'talks' ? { ...p, label: 'Min AI' } : p)) : PAGES}
           currentPage={current === 'start' ? null : current}
           pagesLabel="Mina sidor"
           pagesEnd={
@@ -148,7 +153,7 @@ export function Shell({
               </Button>
               <SiteHeaderPerson
                 name="Hillevi Berg"
-                description="Skönsmons skola"
+                description={unit}
                 onSignOut={() => {}}
                 appearance={{ mode, onChange: setMode, isPersistent }}
                 pageHref="/people/me"
@@ -178,14 +183,14 @@ export interface Turn {
   under?: ReactNode;
 }
 /** The conversation, drawn by the same Astryx Chat parts in the pane, under an item and on the conversation's page. */
-export function Talk({ turns }: { turns: Turn[] }) {
+export function Talk({ turns, name = 'Assistenten' }: { turns: Turn[]; name?: string }) {
   return (
     <ChatMessageList density="compact">
       {turns.flatMap((t, i) => [
         <ChatMessage key={`q${i}`} sender="user">
           <ChatMessageBubble>{t.asked}</ChatMessageBubble>
         </ChatMessage>,
-        <ChatMessage key={`a${i}`} sender="assistant" name="Assistenten">
+        <ChatMessage key={`a${i}`} sender="assistant" name={name}>
           <ChatMessageBubble variant="ghost" width="100%">
             <VStack gap={3}>
               <Markdown density="compact" headingLevelStart={3}>
@@ -307,6 +312,8 @@ export function Explains({ subject, reach }: { subject: string; reach: Reach }) 
 
 export const PANE = 400;
 interface PaneProps {
+  /** What the button that moves the question to a page of its own says: "Öppna som samtal", or "Öppna i Min AI". */
+  open?: string;
   about: string;
   turns: Turn[];
   placeholder: string;
@@ -314,7 +321,7 @@ interface PaneProps {
   reach: Reach;
 }
 /** The pane's inside: its mark and heading, what it is about in words, the conversation and the box. It shows no thing. */
-export function AskPaneInner({ about, turns, placeholder, subject, reach }: PaneProps) {
+export function AskPaneInner({ about, turns, placeholder, subject, reach, open = 'Öppna som samtal' }: PaneProps) {
   return (
     <Layout
       height="fill"
@@ -327,12 +334,7 @@ export function AskPaneInner({ about, turns, placeholder, subject, reach }: Pane
                 <Heading level={2}>Fråga AI</Heading>
               </HStack>
               <HStack gap={1} vAlign="center">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  label="Öppna som samtal"
-                  icon={<Icon icon={ArrowsPointingOutIcon} size="sm" />}
-                />
+                <Button size="sm" variant="ghost" label={open} icon={<Icon icon={ArrowsPointingOutIcon} size="sm" />} />
                 <IconButton size="sm" variant="ghost" label="Stäng" icon={<Icon icon={XMarkIcon} size="sm" />} />
               </HStack>
             </HStack>
@@ -344,7 +346,11 @@ export function AskPaneInner({ about, turns, placeholder, subject, reach }: Pane
       }
       content={
         <LayoutContent padding={5} role="complementary" label="Fråga AI">
-          {turns.length === 0 ? <Explains subject={subject} reach={reach} /> : <Talk turns={turns} />}
+          {turns.length === 0 ? (
+            <Explains subject={subject} reach={reach} />
+          ) : (
+            <Talk turns={turns} name={open === 'Öppna som samtal' ? 'Assistenten' : 'Min AI'} />
+          )}
         </LayoutContent>
       }
       footer={

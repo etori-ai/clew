@@ -10,7 +10,9 @@ reminders, of the kind a model vendor recently showed as an always-on assistant.
 This is the investigation and the direction the product owner chose in the same session. It is a proposal until its
 decision record is written: nothing in it is built. The parts are drawn on the canvas "Clew · en hjälpreda, en
 katalog, två vägar in" (https://claude.ai/artifact/1gxHue9iwq4gBLpdSbB7QC): five maps of how the parts hang together
-and eleven screen sketches of how a person meets them.
+and thirteen boards of how a person meets them, rendered from the application's own components by the renderer in
+`.claude/canvas-apps` (the boards' source is `app/boards/MinAI.tsx`, `MinAISidor.tsx`, `HemAI.tsx`, `IngangAI.tsx`
+and `AdminAI.tsx` there).
 
 Method: the code was read on the branch `entrances-step-3` (`ede692a8`) by three delegated readings (the assistant's
 turn, the entrances module with its tools profile, and Eneo's checkout with its connector and tool runtime), and a
@@ -21,8 +23,16 @@ AI" were read the same way.
 
 Not verified: nothing was built or run. How many model tools one person is handed today was counted in the
 connectors' declarations (about fifty in the development stack), not measured per person. That the set of active
-tools can grow between the steps of one turn was not tried. Whether Astryx's composer takes a dropped file was not
-checked. The screen sketches are plain markup in the application's look, not boards rendered from its components.
+tools can grow between the steps of one turn was not tried. The boards are pictures of components with sample data:
+no route, state or test stands behind them, none was read with a screen reader, and one of them (the answer) was
+compared with its render as a static artboard; none was opened in the canvas itself.
+
+Drawing the boards settled three things that were open. Astryx's composer takes a file: `ChatComposerInput` has
+`onFiles` for a dropped or pasted file, the composer's `headerActions` holds the button that attaches one, and
+`ChatComposerDrawer` shows it until the question is sent. Min AI's window needs nothing written by hand: the band is
+the shared header's nested `Theme` over a `Section`, its four pages are `TopNavItem`s, and the conversations' column
+is a `SideNav` in `AppShell`'s `sideNav` slot, which the shell moves into its own drawer on a phone. And a new
+conversation is the `ai-chat-landing` template, the greeting and the box in one centred measure.
 
 ## 1. In short
 

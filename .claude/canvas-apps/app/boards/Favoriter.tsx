@@ -26,7 +26,7 @@ import { AskPill, Board, Lage } from '../hem';
 
 const nothing = () => {};
 
-interface Thing {
+export interface Thing {
   id: string;
   kind: string;
   name: string;
@@ -130,7 +130,7 @@ function Star({ thing, on }: { thing: Thing; on: boolean }) {
   );
 }
 /** A thing's card, as the entrance draws it, with the star at the end of the kind's line. */
-function ThingCard({ thing, on = !!thing.starred }: { thing: Thing; on?: boolean }) {
+export function ThingCard({ thing, on = !!thing.starred }: { thing: Thing; on?: boolean }) {
   return (
     <ClickableCard label={thing.name} href="#" padding={4} height="100%">
       <VStack gap={1}>
@@ -162,7 +162,7 @@ function Title({ title, about }: { title: string; about: string }) {
     </VStack>
   );
 }
-function Part({ title, about, things }: { title: string; about: string; things: Thing[] }) {
+export function Part({ title, about, things }: { title: string; about: string; things: Thing[] }) {
   return (
     <VStack as="section" gap={3}>
       <Title title={title} about={about} />
@@ -176,7 +176,7 @@ function Part({ title, about, things }: { title: string; about: string; things: 
 }
 
 /** Mina verktyg on Start: the starred things, drawn by the card they have where they were starred. */
-function Mine({ things }: { things: Thing[] }) {
+export function Mine({ things }: { things: Thing[] }) {
   return (
     <VStack as="section" gap={3}>
       <HStack justify="between" vAlign="center" gap={2} wrap="wrap">

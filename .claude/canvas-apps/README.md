@@ -25,6 +25,8 @@ The boards of a tool editor inside Clew were removed with that; they are in this
 | `canvas.json` | Where every board stands on the canvas, and the notes beside them |
 | `build.py` | The list of boards, and the step that turns a render into an artboard |
 | `assets.json` | The addresses the canvas gave the uploaded font and pictures |
+| `app/minai.tsx`, `app/boards/MinAI.tsx`, `MinAISidor.tsx`, `HemAI.tsx`, `IngangAI.tsx`, `AdminAI.tsx` | The screens of a second canvas, "Clew · en hjälpreda, en katalog, två vägar in" (https://claude.ai/artifact/1gxHue9iwq4gBLpdSbB7QC): the assistant as one helper over one catalogue, Min AI as a window of its own ([the review](../../docs/reviews/2026-12-11-one-assistant-one-catalogue-and-a-plan-to-build-it.md)) |
+| `helper/` | That canvas's list of boards, its layout and notes, the address of its typeface, and its build step: `python3 .claude/canvas-apps/helper/build.py <folder>` after `render.sh`. Its five concept maps are hand-written artboards and are kept in the canvas only |
 
 ## Using it
 
