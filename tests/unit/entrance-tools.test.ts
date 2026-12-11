@@ -1,3 +1,4 @@
+import { entranceEditorSettings } from '@clew/contracts/entrances';
 import { describe, expect, test } from 'bun:test';
 import type { AuthenticatedContext } from '@clew/contracts';
 import {
@@ -160,6 +161,7 @@ const document = (items: EntranceItem[]): EntranceDocument => ({
 async function made(s: Stack) {
   await s.usecases.create(s.people.mikael, { slug: 'kommunikation', name: 'Kommunikation' });
   return s.usecases.setEditors(s.people.mikael, 'kommunikation', {
+    expected: entranceEditorSettings(await s.usecases.draft(s.people.mikael, 'kommunikation')),
     editors: { mode: 'selected', units: ['unit-kommunikation'] },
     publishKept: false,
   });
@@ -167,10 +169,11 @@ async function made(s: Stack) {
 async function published(s: Stack, items: EntranceItem[]) {
   const view = await made(s);
   const changed = await s.usecases.change(s.people.mikael, 'kommunikation', {
+    id: view.id,
     revision: view.revision,
     document: document(items),
   });
-  return s.usecases.publish(s.people.mikael, 'kommunikation', { revision: changed.revision });
+  return s.usecases.publish(s.people.mikael, 'kommunikation', { id: changed.id, revision: changed.revision });
 }
 
 describe('a tool in the entrance document', () => {
@@ -220,12 +223,14 @@ describe('an editor and a tool', () => {
     const view = await made(s);
     await expect(
       s.usecases.change(s.people.karin, 'kommunikation', {
+        id: view.id,
         revision: view.revision,
         document: document([sammanfatta]),
       }),
     ).rejects.toThrow(new InputError(NOT_OFFERED));
     expect(s.store.audit.map(r => r.action)).toEqual(['entrance.create', 'entrance.editors']);
     const saved = await s.usecases.change(s.people.karin, 'kommunikation', {
+      id: view.id,
       revision: view.revision,
       document: document([utskick]),
     });
@@ -241,6 +246,7 @@ describe('an editor and a tool', () => {
     expect(saved.items.utskick).toEqual({ resolves: true, name: 'Utskick', source: 'Kommunikation' });
     // One placed by someone else that the editor may not run stays, marked as not resolving for them.
     const withSummary = await s.usecases.change(s.people.mikael, 'kommunikation', {
+      id: saved.id,
       revision: saved.revision,
       document: document([utskick, sammanfatta]),
     });

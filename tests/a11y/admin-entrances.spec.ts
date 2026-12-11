@@ -891,6 +891,18 @@ test.describe('The workspace an entrance is edited in', () => {
     await expect(additions.getByRole('button', { name: /^Avsnitt/ })).toHaveAttribute('aria-disabled', 'true');
     await expect(additions.getByRole('listitem').first()).toContainText(STOPPED_WORDS);
     expect(drafts(mock)).toHaveLength(1);
+    // A failed reread keeps the conflict and the unsaved order until a fresh answer arrives.
+    const unavailable = '**/api/admin/entrances/' + MANAGERS;
+    await page.route(unavailable, route => route.fulfill({ status: 503, json: { error: 'Otillgänglig' } }));
+    await reload.click();
+    await expect(page.getByText('Ingången kunde inte läsas in. Dina ändringar står kvar. Försök igen.')).toBeVisible();
+    await expect(board(page).getByRole('heading', { level: 2 })).toHaveText([
+      'Ta hjälp av HR',
+      'Din enhet',
+      'Ny som chef',
+    ]);
+    await expect(save(page)).toHaveAttribute('aria-disabled', 'true');
+    await page.unroute(unavailable);
     // Read in again: the work is let go, and the entrance is as the other editor saved it.
     await reload.click();
     await expect(page.getByRole('main').getByText(sentence)).toBeHidden();
@@ -1120,7 +1132,7 @@ test.describe('The workspace an entrance is edited in', () => {
     expect(mock.writes.at(-1)).toEqual({
       method: 'POST',
       path: '/admin/entrances/managers/publish',
-      body: { revision: 4 },
+      body: { id: 'e-managers', revision: 4 },
     });
     // Nothing left to publish: the button stands, disabled, and says why.
     const publish = page.getByRole('button', { name: 'Publicera' });

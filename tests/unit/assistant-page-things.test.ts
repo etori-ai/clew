@@ -223,9 +223,13 @@ async function world(options: { model?: boolean; failing?: boolean } = {}) {
     ids: () => `e${++n}`,
     log: (...line) => entranceLog.push(line),
   });
-  await entrances.create(people.mikael, { slug: 'chef', name: 'Chef' });
-  const drafted = await entrances.change(people.mikael, 'chef', { revision: 1, document: managersEntrance() });
-  await entrances.publish(people.mikael, 'chef', { revision: drafted.revision });
+  const created = await entrances.create(people.mikael, { slug: 'chef', name: 'Chef' });
+  const drafted = await entrances.change(people.mikael, 'chef', {
+    id: created.id,
+    revision: 1,
+    document: managersEntrance(),
+  });
+  await entrances.publish(people.mikael, 'chef', { id: drafted.id, revision: drafted.revision });
 
   const received: Array<{ system: string; messages: unknown; tools: string[] }> = [];
   const generate: ModelGenerate = async ({ system, messages, tools }) => {

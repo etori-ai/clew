@@ -1,3 +1,4 @@
+import { entranceEditorSettings } from '@clew/contracts/entrances';
 import { describe, expect, test } from 'bun:test';
 import type { AuthenticatedContext } from '@clew/contracts';
 import type { EntranceDocument, EntranceItem } from '@clew/contracts/entrances';
@@ -149,13 +150,17 @@ const assistant: EntranceItem = { kind: 'assistant', key: 'a', id: 'eneo:hr' };
 const salaries: EntranceItem = { kind: 'view', key: 'loner', capability: 'hr.salaries' };
 /** Made by the administrator and kept by the HR unit, so Karin edits it. */
 async function made(s: ReturnType<typeof stack>) {
-  await s.usecases.create(admin, { slug: 'chef', name: 'Chef' });
-  await s.usecases.setEditors(admin, 'chef', { editors: { mode: 'selected', units: ['unit-hr'] }, publishKept: false });
+  const created = await s.usecases.create(admin, { slug: 'chef', name: 'Chef' });
+  await s.usecases.setEditors(admin, 'chef', {
+    expected: entranceEditorSettings(created),
+    editors: { mode: 'selected', units: ['unit-hr'] },
+    publishKept: false,
+  });
 }
 async function published(s: ReturnType<typeof stack>, document: EntranceDocument) {
   await made(s);
-  const changed = await s.usecases.change(admin, 'chef', { revision: 1, document });
-  return s.usecases.publish(admin, 'chef', { revision: changed.revision });
+  const changed = await s.usecases.change(admin, 'chef', { id: 'e1', revision: 1, document });
+  return s.usecases.publish(admin, 'chef', { id: changed.id, revision: changed.revision });
 }
 
 describe('the assistants kept for a reader', () => {
@@ -214,7 +219,9 @@ describe('the assistants kept for a reader', () => {
     await made(s);
     await s.usecases.offers(karin, 'chef');
     const karinOut = persona('karin', 'unit-hr', { groups: [] });
-    const refused = await s.usecases.change(karinOut, 'chef', { revision: 1, document: doc(assistant) }).catch(e => e);
+    const refused = await s.usecases
+      .change(karinOut, 'chef', { id: 'e1', revision: 1, document: doc(assistant) })
+      .catch(e => e);
     expect(refused).toBeInstanceOf(InputError);
     expect((refused as Error).message).toBe(NOT_OFFERED);
   });
@@ -225,7 +232,11 @@ describe('an editor places only what they may use, placement by placement', () =
     const s = stack();
     await made(s);
     const phonebook: EntranceItem = { kind: 'view', key: 'tel', capability: 'phonebook.directory' };
-    const placed = await s.usecases.change(admin, 'chef', { revision: 1, document: two([salaries], [phonebook]) });
+    const placed = await s.usecases.change(admin, 'chef', {
+      id: 'e1',
+      revision: 1,
+      document: two([salaries], [phonebook]),
+    });
     expect((await s.usecases.draft(karin, 'chef')).items.loner).toEqual({ resolves: false });
     const audited = s.store.audit.length;
     for (const copy of [
@@ -234,13 +245,14 @@ describe('an editor places only what they may use, placement by placement', () =
       two([salaries], [{ kind: 'view', key: 'tel', capability: 'hr.salaries' }]),
     ]) {
       const refused = await s.usecases
-        .change(karin, 'chef', { revision: placed.revision, document: copy })
+        .change(karin, 'chef', { id: placed.id, revision: placed.revision, document: copy })
         .catch(e => e);
       expect((refused as Error).message).toBe(NOT_OFFERED);
     }
     expect(s.store.audit).toHaveLength(audited);
     // What she may use she places, and what the administrator placed stays as it is, moved or not.
     const moved = await s.usecases.change(karin, 'chef', {
+      id: placed.id,
       revision: placed.revision,
       document: two([], [salaries, phonebook, { ...phonebook, key: 'tel-2' }]),
     });
@@ -249,8 +261,9 @@ describe('an editor places only what they may use, placement by placement', () =
   test('the audit row names the reference of every placement added or removed, a second of one thing included', async () => {
     const s = stack();
     await made(s);
-    const first = await s.usecases.change(admin, 'chef', { revision: 1, document: two([salaries], []) });
+    const first = await s.usecases.change(admin, 'chef', { id: 'e1', revision: 1, document: two([salaries], []) });
     const second = await s.usecases.change(admin, 'chef', {
+      id: first.id,
       revision: first.revision,
       document: two(
         [salaries],
@@ -266,6 +279,7 @@ describe('an editor places only what they may use, placement by placement', () =
       kinds: ['view'],
     });
     await s.usecases.change(admin, 'chef', {
+      id: second.id,
       revision: second.revision,
       document: two(
         [],
@@ -318,7 +332,7 @@ describe('publishing reads the draft as it is stored', () => {
       const record = (await s.store.read('chef'))!;
       await s.store.transaction(tx => tx.write({ ...record, draft: broken, draftRevision: 2 }));
       const audited = s.store.audit.length;
-      const refused = await s.usecases.publish(admin, 'chef', { revision: 2 }).catch(e => e);
+      const refused = await s.usecases.publish(admin, 'chef', { id: 'e1', revision: 2 }).catch(e => e);
       expect(refused).toBeInstanceOf(InputError);
       expect((refused as Error).message).toBe(unpublishable(problem));
       expect((await s.store.read('chef'))!.published).toBeNull();
@@ -344,6 +358,7 @@ describe('a write that has committed is answered', () => {
       return out;
     }) as typeof s.store.transaction;
     const saved = await s.usecases.change(admin, 'chef', {
+      id: 'e1',
       revision: 1,
       document: {
         ...doc({ kind: 'view', key: 'tel', capability: 'phonebook.directory' }),
@@ -361,7 +376,7 @@ describe('a write that has committed is answered', () => {
     s.failing.catalogue = false;
     s.failing.names = false;
     s.failing.reach = true;
-    const published = await s.usecases.publish(admin, 'chef', { revision: 2 });
+    const published = await s.usecases.publish(admin, 'chef', { id: 'e1', revision: 2 });
     expect(published.publishedRevision).toBe(2);
     expect(published.items).toEqual({ tel: { resolves: true, name: 'Telefonbok', source: 'Telefonboken' } });
     // A read that is no write fails as it did: there is nothing to retry against.
@@ -376,18 +391,24 @@ describe('editors are named', () => {
     await s.usecases.create(admin, { slug: 'chef', name: 'Chef' });
     const audited = s.store.audit.length;
     const refused = await s.usecases
-      .setEditors(admin, 'chef', { editors: { mode: 'all' }, publishKept: false })
+      .setEditors(admin, 'chef', {
+        expected: entranceEditorSettings(await s.usecases.draft(admin, 'chef')),
+        editors: { mode: 'all' },
+        publishKept: false,
+      })
       .catch(e => e);
     expect(refused).toBeInstanceOf(InputError);
     expect((refused as Error).message).toBe(EDITORS_NAMED);
     expect(s.store.audit).toHaveLength(audited);
     // What the page sends with every part taken away: selected, with nothing in it.
     const none = await s.usecases.setEditors(admin, 'chef', {
+      expected: entranceEditorSettings(await s.usecases.draft(admin, 'chef')),
       editors: { mode: 'selected', roles: [], units: [], groups: [] },
       publishKept: false,
     });
     expect(none.editors).toEqual({ mode: 'selected', roles: [], units: [], groups: [] });
     const roles = await s.usecases.setEditors(admin, 'chef', {
+      expected: entranceEditorSettings(await s.usecases.draft(admin, 'chef')),
       editors: { mode: 'selected', roles: ['manager'], units: ['unit-hr'], groups: ['ad:hr'] },
       publishKept: true,
     });

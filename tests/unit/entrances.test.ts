@@ -1,3 +1,4 @@
+import { entranceEditorSettings } from '@clew/contracts/entrances';
 import { describe, expect, test } from 'bun:test';
 import type { AreaFigure, AuthenticatedContext, UserAssignment } from '@clew/contracts';
 import {
@@ -235,6 +236,7 @@ const document = (overrides: Partial<EntranceDocument> = {}): EntranceDocument =
 async function made(s: Stack, slug = 'kommunikation') {
   await s.usecases.create(s.people.mikael, { slug, name: 'Kommunikation' });
   return s.usecases.setEditors(s.people.mikael, slug, {
+    expected: entranceEditorSettings(await s.usecases.draft(s.people.mikael, slug)),
     editors: { mode: 'selected', units: ['unit-kommunikation'] },
     publishKept: false,
   });
@@ -242,8 +244,12 @@ async function made(s: Stack, slug = 'kommunikation') {
 /** Made, changed to `doc` by the administrator, who may place everything here, and published. */
 async function published(s: Stack, doc: EntranceDocument, slug = 'kommunikation') {
   const view = await made(s, slug);
-  const changed = await s.usecases.change(s.people.mikael, slug, { revision: view.revision, document: doc });
-  return s.usecases.publish(s.people.mikael, slug, { revision: changed.revision });
+  const changed = await s.usecases.change(s.people.mikael, slug, {
+    id: view.id,
+    revision: view.revision,
+    document: doc,
+  });
+  return s.usecases.publish(s.people.mikael, slug, { id: changed.id, revision: changed.revision });
 }
 const texts = [
   'Kommunikation',
@@ -338,6 +344,7 @@ describe('entrance.change', () => {
     const s = stack();
     const before = await made(s);
     const view = await s.usecases.change(s.people.karin, 'kommunikation', {
+      id: before.id,
       revision: before.revision,
       document: document(),
     });
@@ -376,7 +383,11 @@ describe('entrance.change', () => {
       { ...phonebook, line: '  ' },
       { ...media, name: ' När media hör av sig ' },
     ];
-    const view = await s.usecases.change(s.people.karin, 'kommunikation', { revision: before.revision, document: doc });
+    const view = await s.usecases.change(s.people.karin, 'kommunikation', {
+      id: before.id,
+      revision: before.revision,
+      document: doc,
+    });
     const { line: _line, ...unlined } = phonebook;
     expect(view.draft.name).toBe('Kommunikation');
     expect(view.draft.line).toBeUndefined();
@@ -385,10 +396,15 @@ describe('entrance.change', () => {
   test('a change made against a revision saved since is refused, and nothing is written', async () => {
     const s = stack();
     const before = await made(s);
-    await s.usecases.change(s.people.karin, 'kommunikation', { revision: before.revision, document: document() });
+    await s.usecases.change(s.people.karin, 'kommunikation', {
+      id: before.id,
+      revision: before.revision,
+      document: document(),
+    });
     const audited = s.store.audit.length;
     await expect(
       s.usecases.change(s.people.mikael, 'kommunikation', {
+        id: before.id,
         revision: before.revision,
         document: document({ name: 'Något annat' }),
       }),
@@ -401,11 +417,13 @@ describe('entrance.change', () => {
     const s = stack();
     const before = await made(s);
     const first = await s.usecases.change(s.people.karin, 'kommunikation', {
+      id: before.id,
       revision: before.revision,
       document: document(),
     });
     const audited = s.store.audit.length;
     const again = await s.usecases.change(s.people.karin, 'kommunikation', {
+      id: first.id,
       revision: first.revision,
       document: document(),
     });
@@ -416,12 +434,13 @@ describe('entrance.change', () => {
     const s = stack();
     const before = await made(s);
     const first = await s.usecases.change(s.people.karin, 'kommunikation', {
+      id: before.id,
       revision: before.revision,
       document: document(),
     });
     const doc = document();
     doc.views[0]!.sections[0]!.items = [{ ...media, line: 'En annan rad.' }];
-    await s.usecases.change(s.people.karin, 'kommunikation', { revision: first.revision, document: doc });
+    await s.usecases.change(s.people.karin, 'kommunikation', { id: first.id, revision: first.revision, document: doc });
     expect(s.store.audit.at(-1)!.details).toEqual({
       revision: 3,
       kinds: ['link', 'view'],
@@ -436,7 +455,7 @@ describe('entrance.change', () => {
     await made(s);
     for (const slug of ['kommunikation', 'ingen']) {
       const refusal = await s.usecases
-        .change(s.people.hassan, slug, { revision: 1, document: document() })
+        .change(s.people.hassan, slug, { id: 'e1', revision: 1, document: document() })
         .catch((e: Error) => e);
       expect(refusal).toBeInstanceOf(UnknownEntranceError);
       expect((refusal as Error).message).toBe('Okänd adress.');
@@ -446,9 +465,9 @@ describe('entrance.change', () => {
       expect(await s.usecases.offers(s.people.hassan, slug).catch((e: Error) => e.constructor)).toBe(
         UnknownEntranceError,
       );
-      expect(await s.usecases.publish(s.people.hassan, slug, { revision: 1 }).catch((e: Error) => e.constructor)).toBe(
-        UnknownEntranceError,
-      );
+      expect(
+        await s.usecases.publish(s.people.hassan, slug, { id: 'e1', revision: 1 }).catch((e: Error) => e.constructor),
+      ).toBe(UnknownEntranceError);
     }
     expect((await s.store.read('kommunikation'))!.draftRevision).toBe(1);
   });
@@ -459,6 +478,7 @@ describe('entrance.change', () => {
     const withSick = document();
     withSick.views[0]!.sections.push(section('lage', 'Läget', [sickView]));
     const placed = await s.usecases.change(s.people.mikael, 'kommunikation', {
+      id: before.id,
       revision: before.revision,
       document: withSick,
     });
@@ -468,6 +488,7 @@ describe('entrance.change', () => {
     const kept = structuredClone(withSick);
     kept.views[0]!.sections[0]!.items.push(report);
     const changed = await s.usecases.change(s.people.karin, 'kommunikation', {
+      id: placed.id,
       revision: placed.revision,
       document: kept,
     });
@@ -478,7 +499,11 @@ describe('entrance.change', () => {
       const more = structuredClone(kept);
       more.views[0]!.sections[0]!.items.push(item);
       await expect(
-        s.usecases.change(s.people.karin, 'kommunikation', { revision: changed.revision, document: more }),
+        s.usecases.change(s.people.karin, 'kommunikation', {
+          id: changed.id,
+          revision: changed.revision,
+          document: more,
+        }),
       ).rejects.toThrow(NOT_OFFERED);
     }
     expect(s.store.audit).toHaveLength(audited);
@@ -489,7 +514,11 @@ describe('entrance.change', () => {
     const before = await made(s);
     const refused = async (doc: EntranceDocument, message: string) =>
       expect(
-        s.usecases.change(s.people.mikael, 'kommunikation', { revision: before.revision, document: doc }),
+        s.usecases.change(s.people.mikael, 'kommunikation', {
+          id: before.id,
+          revision: before.revision,
+          document: doc,
+        }),
       ).rejects.toThrow(message);
     await refused(document({ name: '  ' }), 'Ge ingången ett namn.');
     const fiveFigures = document();
@@ -516,12 +545,16 @@ describe('entrance.publish', () => {
     const s = stack();
     const before = await made(s);
     const changed = await s.usecases.change(s.people.karin, 'kommunikation', {
+      id: before.id,
       revision: before.revision,
       document: document(),
     });
     expect(await s.usecases.read(s.people.hillevi, 'kommunikation')).toBeUndefined();
     expect((await s.usecases.entrances(s.people.hillevi)).entrances).toEqual([]);
-    const view = await s.usecases.publish(s.people.karin, 'kommunikation', { revision: changed.revision });
+    const view = await s.usecases.publish(s.people.karin, 'kommunikation', {
+      id: changed.id,
+      revision: changed.revision,
+    });
     expect(view).toMatchObject({ published: true, changed: false, publishedRevision: 2, revision: 2, publishedAt: T });
     const row = s.store.audit.at(-1)!;
     expect(row).toEqual({
@@ -545,7 +578,7 @@ describe('entrance.publish', () => {
     // A change of the draft after it is not read by a reader until it is published.
     const renamed = document();
     renamed.views[0]!.name = 'Alla';
-    const next = await s.usecases.change(s.people.karin, 'kommunikation', { revision: 2, document: renamed });
+    const next = await s.usecases.change(s.people.karin, 'kommunikation', { id: 'e1', revision: 2, document: renamed });
     expect(next).toMatchObject({ changed: true, revision: 3, publishedRevision: 2 });
     expect((await s.usecases.read(s.people.hillevi, 'kommunikation'))?.views[0]!.name).toBe('Medarbetare');
   });
@@ -553,19 +586,24 @@ describe('entrance.publish', () => {
     const s = stack();
     const before = await made(s);
     await s.usecases.setEditors(s.people.mikael, 'kommunikation', {
+      expected: entranceEditorSettings(before),
       editors: { mode: 'selected', units: ['unit-kommunikation'] },
       publishKept: true,
     });
     const changed = await s.usecases.change(s.people.karin, 'kommunikation', {
+      id: before.id,
       revision: before.revision,
       document: document(),
     });
     expect(changed.mayPublish).toBe(false);
-    await expect(s.usecases.publish(s.people.karin, 'kommunikation', { revision: changed.revision })).rejects.toThrow(
-      PUBLISH_KEPT,
-    );
+    await expect(
+      s.usecases.publish(s.people.karin, 'kommunikation', { id: changed.id, revision: changed.revision }),
+    ).rejects.toThrow(PUBLISH_KEPT);
     expect((await s.store.read('kommunikation'))!.published).toBeNull();
-    const view = await s.usecases.publish(s.people.mikael, 'kommunikation', { revision: changed.revision });
+    const view = await s.usecases.publish(s.people.mikael, 'kommunikation', {
+      id: changed.id,
+      revision: changed.revision,
+    });
     expect(view.published).toBe(true);
     expect(s.store.audit.at(-1)!.actor).toBe('person:mikael');
   });
@@ -573,22 +611,27 @@ describe('entrance.publish', () => {
     const s = stack();
     const before = await made(s);
     const viewless = await s.usecases.change(s.people.karin, 'kommunikation', {
+      id: before.id,
       revision: before.revision,
       document: document({ views: [] }),
     });
-    await expect(s.usecases.publish(s.people.karin, 'kommunikation', { revision: viewless.revision })).rejects.toThrow(
-      'Ingången behöver minst en vy för att kunna publiceras.',
-    );
+    await expect(
+      s.usecases.publish(s.people.karin, 'kommunikation', { id: viewless.id, revision: viewless.revision }),
+    ).rejects.toThrow('Ingången behöver minst en vy för att kunna publiceras.');
     const changed = await s.usecases.change(s.people.karin, 'kommunikation', {
+      id: viewless.id,
       revision: viewless.revision,
       document: document(),
     });
-    await expect(s.usecases.publish(s.people.karin, 'kommunikation', { revision: viewless.revision })).rejects.toThrow(
-      EntranceConflictError,
-    );
-    await s.usecases.publish(s.people.karin, 'kommunikation', { revision: changed.revision });
+    await expect(
+      s.usecases.publish(s.people.karin, 'kommunikation', { id: viewless.id, revision: viewless.revision }),
+    ).rejects.toThrow(EntranceConflictError);
+    await s.usecases.publish(s.people.karin, 'kommunikation', { id: changed.id, revision: changed.revision });
     const audited = s.store.audit.length;
-    const again = await s.usecases.publish(s.people.karin, 'kommunikation', { revision: changed.revision });
+    const again = await s.usecases.publish(s.people.karin, 'kommunikation', {
+      id: changed.id,
+      revision: changed.revision,
+    });
     expect(again.publishedRevision).toBe(changed.revision);
     expect(s.store.audit).toHaveLength(audited);
   });
@@ -600,6 +643,7 @@ describe('entrance.editors', () => {
     await s.usecases.create(s.people.mikael, { slug: 'kommunikation', name: 'Kommunikation' });
     expect((await s.usecases.list(s.people.karin)).entrances).toEqual([]);
     const view = await s.usecases.setEditors(s.people.mikael, 'kommunikation', {
+      expected: entranceEditorSettings(await s.usecases.draft(s.people.mikael, 'kommunikation')),
       editors: { mode: 'selected', units: ['unit-kommunikation'], groups: ['ad:webbredaktionen'] },
       publishKept: true,
     });
@@ -629,12 +673,17 @@ describe('entrance.editors', () => {
   test('an editor may not set the editors, and anyone else is answered as for an entrance nobody made', async () => {
     const s = stack();
     await made(s);
-    const input = { editors: { mode: 'all' as const }, publishKept: false };
+    const input = {
+      expected: entranceEditorSettings(await s.usecases.draft(s.people.mikael, 'kommunikation')),
+      editors: { mode: 'all' as const },
+      publishKept: false,
+    };
     await expect(s.usecases.setEditors(s.people.karin, 'kommunikation', input)).rejects.toThrow(ForbiddenError);
     await expect(s.usecases.setEditors(s.people.hassan, 'kommunikation', input)).rejects.toThrow(UnknownEntranceError);
     expect(s.store.audit.map(a => a.action)).toEqual(['entrance.create', 'entrance.editors']);
     // The same editors again change nothing and write nothing.
     await s.usecases.setEditors(s.people.mikael, 'kommunikation', {
+      expected: entranceEditorSettings(await s.usecases.draft(s.people.mikael, 'kommunikation')),
       editors: { mode: 'selected', units: ['unit-kommunikation'] },
       publishKept: false,
     });
@@ -1172,12 +1221,14 @@ describe("an editor's check names what they may not use, where they may know of 
       { kind: 'tool', key: 'utskick', id: 'communication:mailing' },
     ];
     const checked = async () => {
-      await usecases.create(s.people.mikael, { slug: 'chef', name: 'Chef' });
+      const created = await usecases.create(s.people.mikael, { slug: 'chef', name: 'Chef' });
       const made = await usecases.setEditors(s.people.mikael, 'chef', {
+        expected: entranceEditorSettings(created),
         editors: { mode: 'selected', units: ['unit-kommunikation'] },
         publishKept: false,
       });
       const saved = await usecases.change(s.people.mikael, 'chef', {
+        id: made.id,
         revision: made.revision,
         document: document({
           views: [

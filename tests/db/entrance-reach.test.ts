@@ -1,3 +1,4 @@
+import { entranceEditorSettings } from '@clew/contracts/entrances';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { inArray } from 'drizzle-orm';
@@ -245,8 +246,9 @@ describe('"Erbjuds" through the use cases, on the memory entrance store', () => 
     });
     const admin = persona(actor('p-mikael', 'employee', 'unit-it'), ['admin.entrances']);
     const hillevi = persona(people[0]!);
-    await entrances.create(admin, { slug: 'chef', name: 'Chef' });
+    const created = await entrances.create(admin, { slug: 'chef', name: 'Chef' });
     await entrances.setEditors(admin, 'chef', {
+      expected: entranceEditorSettings(created),
       editors: { mode: 'selected', units: ['unit-skola'] },
       publishKept: false,
     });
@@ -272,7 +274,7 @@ describe('"Erbjuds" through the use cases, on the memory entrance store', () => 
         },
       ],
     };
-    const changed = await entrances.change(hillevi, 'chef', { revision: 1, document });
+    const changed = await entrances.change(hillevi, 'chef', { id: created.id, revision: 1, document });
     // Of the six managers, Hillevi, Ingrid, Greta and three more on the school, each is offered all three.
     expect(Object.values(changed.items).some(check => check.nobody)).toBe(false);
     const { offers } = await entrances.offers(hillevi, 'chef');
@@ -285,6 +287,7 @@ describe('"Erbjuds" through the use cases, on the memory entrance store', () => 
     ]);
     // For the employees alone, the statistics for managers reach nobody, and the draft says so of what Hillevi placed.
     const employees = await entrances.change(hillevi, 'chef', {
+      id: changed.id,
       revision: changed.revision,
       document: { ...document, audience: { mode: 'selected', roles: ['employee'] } },
     });
@@ -296,6 +299,7 @@ describe('"Erbjuds" through the use cases, on the memory entrance store', () => 
     expect(employees.items.tillbud).not.toHaveProperty('nobody');
     // In care, Greta is a manager in the statistics' audience by her group: they reach her, so nothing is for nobody.
     const care = await entrances.change(hillevi, 'chef', {
+      id: employees.id,
       revision: employees.revision,
       document: { ...document, audience: { mode: 'selected', units: ['unit-omsorg'] } },
     });
@@ -303,6 +307,7 @@ describe('"Erbjuds" through the use cases, on the memory entrance store', () => 
     // An audience of one says nothing of what that one person is offered: no count, and nothing for nobody, under the
     // floor of five (ENTRANCE_REACH_FLOOR); the audit row of the change names the audience, so the probe is on record.
     const solo = await entrances.change(hillevi, 'chef', {
+      id: care.id,
       revision: care.revision,
       document: { ...document, audience: { mode: 'selected', groups: ['ad:solo'] } },
     });

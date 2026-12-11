@@ -360,10 +360,9 @@ export function EntranceWorkspace({
   // as a save's: the page stops and offers to read it in again.
   const publish = () =>
     publishing.run(async () => {
-      const current = draft.current() ?? view;
       let answer: EntranceAdminView;
       try {
-        answer = await api.admin.publishEntrance(slug, { revision: current.revision });
+        answer = await api.admin.publishEntrance(slug, { id: view.id, revision: view.revision });
       } catch (error) {
         if (error instanceof ApiError && error.status === 409) {
           draft.conflicted(error.message);
