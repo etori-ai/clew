@@ -46,7 +46,7 @@ import {
   user,
   siteHeader,
 } from './data';
-import { newsItemOutput, newsItemSpec, newsSpec } from './data';
+import { newsItemOutput, newsItemSpec, newsSpec, withConsults } from './data';
 import { SITE } from './branding-fixtures';
 export { SITE } from './branding-fixtures';
 import { ENTITY_NAMES_MAX, providerAddressProblem, turnPageHash } from '@clew/contracts';
@@ -712,6 +712,11 @@ export class MockApi {
   routes: RegExp | undefined = undefined;
   /** A question to the assistant that matches is held for naming the person's staff (D125 item 13). */
   holds: RegExp | undefined = undefined;
+  /**
+   * Clew's assistant consults other systems' assistants in the middle of a turn of its own (D177 item 9): the answers it
+   * keeps, in the order asked, and its own words under them ('' for none). Each is streamed as it is written, then kept.
+   */
+  consults: { answers: import('@clew/contracts').ConsultedAnswer[]; own: string } | undefined = undefined;
   currentModel = 'gpt-oss-120b';
   output: unknown = {
     date: '2026-11-04',
@@ -1409,11 +1414,11 @@ export class MockApi {
           rowOn = rowOn.filter(n => menuOn.includes(n));
           for (const [area, on] of Object.entries(patch.figures ?? {}))
             figuresOff = on ? figuresOff.filter(a => a !== area) : [...new Set([...figuresOff, area])];
-          const differs = (key: 'state' | 'scanEnabled' | 'toolsEnabled' | 'header' | 'url') =>
+          const differs = (key: 'state' | 'scanEnabled' | 'toolsEnabled' | 'consultUnasked' | 'header' | 'url') =>
             key in patch && patch[key] !== c[key];
           // A change that changes nothing writes nothing, so the version stays, as the server answers it.
           const changed =
-            (['state', 'scanEnabled', 'toolsEnabled', 'header', 'url'] as const).some(differs) ||
+            (['state', 'scanEnabled', 'toolsEnabled', 'consultUnasked', 'header', 'url'] as const).some(differs) ||
             ('audience' in patch && JSON.stringify(patch.audience) !== JSON.stringify(c.audience)) ||
             'capabilities' in patch ||
             'lens' in patch ||
@@ -1428,6 +1433,8 @@ export class MockApi {
             ...('audience' in patch ? { audience: patch.audience! } : {}),
             ...('scanEnabled' in patch ? { scanEnabled: patch.scanEnabled! } : {}),
             ...('toolsEnabled' in patch ? { toolsEnabled: patch.toolsEnabled! } : {}),
+            // Only a connection with the assistants profile has the switch (D177 item 9).
+            ...('consultUnasked' in patch && 'consultUnasked' in c ? { consultUnasked: patch.consultUnasked! } : {}),
             ...('header' in patch ? { header: patch.header! } : {}),
             ...('url' in patch ? { url: patch.url! } : {}),
             updatedAt: NOW,
@@ -2402,6 +2409,9 @@ export class MockApi {
         response.answer = { ...response.answer, body: written.body };
         response.toolStart = this.toolStart;
       }
+      // The answers of other systems' assistants Clew's assistant consulted, kept on its own answer above its words.
+      const consults = handed ? undefined : this.consults;
+      if (consults) withConsults(response, consults.answers, consults.own);
       // The work items the answer names (`MessageMeta.cards`), when a test says which.
       if (!handed && this.answerCards) {
         const written = response.thread.messages.at(-1)!;
@@ -2425,14 +2435,46 @@ export class MockApi {
         ? { id: 'steg-1', capability: 'clew.handover', title: 'Frågar HR-assistenten', source: 'Kunskapsbanken' }
         : { id: 'steg-1', capability: 'mock.read', title: 'Läser', source: response.answer.source };
       const half = Math.ceil(response.answer.body.length / 2);
+      // A consulted assistant is a step of its own ("Frågar …"), its answer streamed as it is written and then kept; one
+      // that did not answer is only kept, in Clew's words.
+      const consulting = (consults?.answers ?? []).flatMap((a, k) => {
+        const asked = {
+          id: `fragar-${k}`,
+          capability: 'clew.handover',
+          title: `Frågar ${a.name}`,
+          source: a.source,
+        };
+        const who = { id: a.assistant, name: a.name, source: a.source };
+        const cut = Math.ceil(a.body.length / 2);
+        return [
+          { type: 'step', step: { ...asked, status: 'running' } },
+          ...(a.failed
+            ? []
+            : [
+                { type: 'consult', assistant: who, delta: '' },
+                { type: 'consult', assistant: who, delta: a.body.slice(0, cut) },
+                { type: 'consult', assistant: who, delta: a.body.slice(cut) },
+              ]),
+          { type: 'consulted', answer: a },
+          { type: 'step', step: { ...asked, status: a.failed ? 'error' : 'complete', ms: 1200 } },
+        ];
+      });
       const events = [
         ...(handed
           ? [{ type: 'handed', assistant: { id: 'kunskap:hr', name: 'HR-assistenten', source: 'Kunskapsbanken' } }]
           : []),
-        { type: 'step', step: { ...step, status: 'running' } },
-        { type: 'step', step: { ...step, status: 'complete', ms: 800 } },
-        { type: 'text', delta: response.answer.body.slice(0, half) },
-        { type: 'text', delta: response.answer.body.slice(half) },
+        ...(consults
+          ? consulting
+          : [
+              { type: 'step', step: { ...step, status: 'running' } },
+              { type: 'step', step: { ...step, status: 'complete', ms: 800 } },
+            ]),
+        ...(response.answer.body
+          ? [
+              { type: 'text', delta: response.answer.body.slice(0, half) },
+              { type: 'text', delta: response.answer.body.slice(half) },
+            ]
+          : []),
         { type: 'done', response },
       ];
       // The turn is committed before its last event is sent; a connection lost in between loses only `done`.

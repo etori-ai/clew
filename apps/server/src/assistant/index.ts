@@ -7,6 +7,7 @@ import type {
   CalendarEvent,
   Chip,
   ClewAction,
+  Handover,
   HandoverAssistant,
   ConversationInput,
   ConversationResponse,
@@ -31,6 +32,8 @@ import {
   ABOUT_SUBJECTS_MAX,
   ASK_QUERY_MAX,
   AskSearchOutputSchema,
+  CONSULTS_MAX,
+  withHandover,
   matchesWrittenTurn,
   OPEN_THING_INPUT_MAX,
   PROTOCOL_PERSON_RELATIONS,
@@ -119,7 +122,17 @@ import { WireError, type AssistantDeps, type ResolvedModel } from './ports';
 import { draftSelection, parseVerb, verbsFor } from './verbs';
 import { sentAsRead, threadAccess } from '../threads/access';
 import { HandoverHeld, HandoverOffered, TurnStopped } from './domain';
-import { assistantLine, HANDOVER_TOOL, handoverPath, handoverTool, ROUTABLE_MAX } from './handover';
+import { assistantLine, handoverPath, ROUTABLE_MAX } from './handover';
+import {
+  consultation,
+  consultAudit,
+  consultTool,
+  CONSULT_MS,
+  CONSULT_TOOL,
+  modelTime,
+  type Consult,
+  type HeldFor,
+} from './consult';
 
 export { HandoverHeld, HandoverOffered, TurnStopped } from './domain';
 export type { AssistantDeps, ModelResolver } from './ports';
@@ -273,6 +286,15 @@ interface Turn {
    * stopped: the turn's record says which model was sent what, also when the router answered or nothing was saved.
    */
   called?: { model: ModelRef; call: ModelCall };
+  /**
+   * The assistants of other systems the turn consulted (D177 item 9), in the order asked: each answer is kept with the
+   * turn's answer and has its audit row, whatever answered the person's question after it.
+   */
+  consulted: Consult[];
+  /** The model chose another system's assistant for a question D125 item 13 holds, and nothing left Clew: by kind. */
+  assistantHeld?: HeldFor;
+  /** The turn's next step id (`steg-<n>`): the reads and the consults of a turn are numbered in one sequence. */
+  step: () => string;
 }
 /** How many rows an output holds: its declared view's rows, else a top-level `rows`; undefined when it has none. */
 const rowCount = (view: View | undefined, output: unknown): number | undefined => {
@@ -328,9 +350,14 @@ function workRefs(view: View | undefined, output: unknown): Set<string> {
  * answer Clew wrote without a model (the router, also when the model did not answer) quotes what other systems wrote:
  * a work item's summary and why now, a meeting's title, a hit's label. It is heard as such material (D122): on one line
  * (`sourceLine`), after `FIXED_ANSWER`, which the first rule of the prompt names, so a line a source planted in a
- * summary is read as material and never as Clew's own words to the model.
+ * summary is read as material and never as Clew's own words to the model. The answers of other systems' assistants the
+ * turn consulted (D177 item 9) follow what the turn's own answer said, each marked in its first words as that
+ * assistant's, and only those whose connector the model may still have (`open`, D122 item 4).
  */
-export const heardBody = (m: Pick<Thread['messages'][number], 'role' | 'body' | 'meta'>): string => {
+export const heardBody = (
+  m: Pick<Thread['messages'][number], 'role' | 'body' | 'meta'>,
+  open: (connector: string) => boolean = () => true,
+): string => {
   // A question the person brought to Clew from the panel is a question to Clew.
   if (m.role === 'user' && m.meta?.handed && !m.meta.handed.fromSide)
     return `(Frågan ställdes till ${m.meta.handed.name} i ${m.meta.handed.source}.) ${m.body}`;
@@ -338,9 +365,23 @@ export const heardBody = (m: Pick<Thread['messages'][number], 'role' | 'body' | 
   if (handover?.declined) return `(${handover.name} i ${handover.source} svarade inte på frågan.)`;
   if (handover && !handover.failed)
     return `(Det här svarade ${handover.name} i ${handover.source}, inte du. Det är inget du själv har läst.) ${m.body}`;
-  if (m.role === 'assistant' && (m.meta?.assistant === 'router' || m.meta?.assistant === 'unavailable'))
-    return `${FIXED_ANSWER} ${sourceLine(m.body, HISTORY_MESSAGE_MAX - FIXED_ANSWER.length - 1)}`;
-  return m.body;
+  const own =
+    m.role === 'assistant' && (m.meta?.assistant === 'router' || m.meta?.assistant === 'unavailable')
+      ? `${FIXED_ANSWER} ${sourceLine(m.body, HISTORY_MESSAGE_MAX - FIXED_ANSWER.length - 1)}`
+      : m.body;
+  const consulted = m.role === 'assistant' ? (m.meta?.consulted ?? []) : [];
+  if (!consulted.length) return own;
+  // Clew's own words first, so a long answer of another assistant cut in the history never cuts them.
+  return [
+    ...(m.body.trim() ? [own] : []),
+    ...consulted
+      .filter(c => open(c.assistant.slice(0, c.assistant.indexOf(':'))))
+      .map(c =>
+        c.failed
+          ? `(${c.name} i ${c.source} tillfrågades och svarade inte.)`
+          : `(Det här svarade ${c.name} i ${c.source} när du frågade, inte du. Det är inget du själv har läst.) ${c.body}`,
+      ),
+  ].join('\n\n');
 };
 const whyLine = (t: Thread) =>
   `Varför nu? ${t.trigger.reason.replace(/\.$/, '')}. Källa: ${t.trigger.source}, ${new Date(t.trigger.at).toLocaleTimeString('sv-SE', { timeStyle: 'short', timeZone: 'Europe/Stockholm' })}.`;
@@ -484,8 +525,14 @@ export function assistantUsecases(deps: AssistantDeps) {
     return { about: [...about, ...out.values()], more };
   }
   const handOver = handoverPath(deps, written);
-  /** Clew's own tools of a turn (D112 item 8, D115, D125 item 11): never a read of the registry, never switched off. */
-  const OWN_TOOLS = new Set([PERSON_TOOL, DRAFT_TOOL, HANDOVER_TOOL, ...PREPARE_TOOLS, PREPARE_TOOL]);
+  /** Clew's own tools of a turn (D112 item 8, D115, D176 item 4): never a read of the registry, never switched off. */
+  const OWN_TOOLS = new Set([PERSON_TOOL, DRAFT_TOOL, CONSULT_TOOL, ...PREPARE_TOOLS, PREPARE_TOOL]);
+  /**
+   * Whether the model may still have what a connector's assistants answered (D122 item 4): its assistant switch and its
+   * listing read's own, as consulting asks them (`Registry.consultsUnasked`).
+   */
+  const assistantsOpen = (connector: string) =>
+    registry.forModel(connector, registry.connector(connector)?.assistants?.list);
   /**
    * Whether a read's data may reach the model now (D122 item 4): its connector's assistant switch and its own, as
    * `Registry.tools` asks them. A read the registry no longer has is closed.
@@ -585,7 +632,7 @@ export function assistantUsecases(deps: AssistantDeps) {
         heard.push({ role: 'assistant', body: WITHHELD });
         continue;
       }
-      heard.push({ role: 'assistant', body: heardBody(m) });
+      heard.push({ role: 'assistant', body: heardBody(m, assistantsOpen) });
       inherited.items.push(...(meta?.basis?.items ?? []));
       inherited.connectors.push(...(meta?.basis?.connectors ?? []));
       inherited.capabilities.push(...reads);
@@ -633,6 +680,7 @@ export function assistantUsecases(deps: AssistantDeps) {
       }
     };
     let n = 0;
+    const nextStep = () => `steg-${++n}`;
     let known: ReturnType<typeof registry.tools> | undefined;
     const reads: TurnRead[] = [],
       about: AboutSubject[] = [],
@@ -641,7 +689,7 @@ export function assistantUsecases(deps: AssistantDeps) {
       known ??= registry.tools(audiencedActorOf(persona));
       const info = known.find(t => t.name === name);
       const step: Omit<TurnStep, 'status'> = {
-        id: `steg-${++n}`,
+        id: nextStep(),
         capability: name,
         title: info?.title ?? name,
         source: info?.source ?? CLEW_SOURCE,
@@ -755,7 +803,17 @@ export function assistantUsecases(deps: AssistantDeps) {
           : {}),
       };
     };
-    const turn: Turn = { emit, signal: observer.signal, run, reads, about, items: [], titled };
+    const turn: Turn = {
+      emit,
+      signal: observer.signal,
+      run,
+      reads,
+      about,
+      items: [],
+      titled,
+      consulted: [],
+      step: nextStep,
+    };
     return turn;
   }
   /**
@@ -1291,8 +1349,16 @@ export function assistantUsecases(deps: AssistantDeps) {
     people: PeopleInTurn,
     /** The thing that stands open on the page the question is asked beside (D136), as the browser named it. */
     thing: OpenThing | undefined,
-    /** The assistants of other systems this turn may be handed to (D125 item 11); none when it may not be. */
+    /**
+     * The assistants of other systems this turn may consult, or hand to on the person's yes (D125 item 11, D177 item 9);
+     * none when it may not.
+     */
     routable: HandoverAssistant[] = [],
+    /**
+     * For a consult: what D125 item 13 holds the question for, what the conversation remembers of the assistants it has
+     * an exchange with, and the turn's key.
+     */
+    consulting: { held?: HeldFor; kept?: Handover | null; key?: string } = {},
   ): Promise<Produced | ModelUnavailableOutcome | HandedOutcome> {
     if (!models.health.available(model.providerId)) return { unavailable: 'provider marked down' };
     const tools: CatalogueRead[] = model.tools ? registry.tools(audiencedActorOf(persona)) : [];
@@ -1391,14 +1457,46 @@ export function assistantUsecases(deps: AssistantDeps) {
             ),
           ]
         : []),
-      ...(model.tools && routable.length
-        ? [
-            handoverTool(routable, a => {
-              handTo.assistant = a;
-            }),
-          ]
-        : []),
     ];
+    // Other systems' assistants (D176 item 4, D177 item 9): one tool, `clew.consult`. One whose connection an
+    // administrator lets be consulted without asking is asked in the middle of this turn, with the person's message as
+    // they wrote it, and its answer comes back as material; any other is suggested, and the turn ends with the offer
+    // (D125 item 11). The model's own time (`TURN_MS`) stands still while one answers, which has a limit of its own.
+    const direct = model.tools ? routable.filter(a => registry.consultsUnasked(a.id.slice(0, a.id.indexOf(':')))) : [];
+    const consultMs = deps.consultMs ?? CONSULT_MS;
+    const time = direct.length ? modelTime(TURN_MS, () => clock().getTime()) : undefined;
+    const consults =
+      direct.length && deps.handover
+        ? consultation(
+            { outside: deps.handover, store, clock, limitMs: consultMs },
+            {
+              persona,
+              text,
+              ...(consulting.key ? { key: consulting.key } : {}),
+              kept: consulting.kept ?? null,
+              emit: turn.emit,
+              step: turn.step,
+              ...(turn.signal ? { signal: turn.signal } : {}),
+              paused: work => time!.paused(work),
+            },
+          )
+        : undefined;
+    if (consults) turn.consulted = consults.done;
+    if (model.tools && routable.length)
+      own.push(
+        consultTool({
+          assistants: routable,
+          direct: a => !!consults && direct.includes(a),
+          ...(consulting.held ? { held: consulting.held } : {}),
+          consult: a => consults!.consult(a),
+          offered: a => {
+            handTo.assistant = a;
+          },
+          heldFor: about => {
+            turn.assistantHeld = about;
+          },
+        }),
+      );
     // A tool of a system that gives the person tools may have its start prepared (D176 item 3): `clew.prepare` reads its
     // form when the model chooses it, once per tool in the turn, as the person, and the last start it prepared is the
     // answer's. It is one of the turn's own tools, counted in the budget below. The connectors whose forms the model was
@@ -1486,7 +1584,10 @@ export function assistantUsecases(deps: AssistantDeps) {
         ? { people: { lines: peopleLines(told, now.toISOString()), lookup, ...(openPerson ? { open: true } : {}) } }
         : {}),
       ...(earlier.length ? { earlier } : {}),
-      ...(model.tools && routable.length ? { assistants: routable.map(assistantLine) } : {}),
+      ...(model.tools && routable.some(a => !direct.includes(a))
+        ? { assistants: routable.filter(a => !direct.includes(a)).map(assistantLine) }
+        : {}),
+      ...(direct.length && consults ? { direct: direct.map(assistantLine) } : {}),
       ...(index.length ? { index } : {}),
       ...(prepares ? { toolStarts: true } : {}),
     });
@@ -1519,6 +1620,9 @@ export function assistantUsecases(deps: AssistantDeps) {
         },
       };
     };
+    // With an assistant to consult the model's time is `time`, which stands still while one answers, under a ceiling of
+    // its own time and every consult's together; without one the turn has `TURN_MS`, as before.
+    const signal = time ? AbortSignal.any([...(turn.signal ? [turn.signal] : []), time.signal]) : turn.signal;
     try {
       const answer = await modelAnswer({
         system,
@@ -1527,9 +1631,11 @@ export function assistantUsecases(deps: AssistantDeps) {
         tools,
         run: (name, input) => turn.run(name, input, { model: model.id }),
         generate: model.generate,
-        timeoutMs: TURN_MS,
+        timeoutMs: time ? TURN_MS + CONSULTS_MAX * consultMs : TURN_MS,
         onText,
-        ...(turn.signal ? { signal: turn.signal } : {}),
+        ...(signal ? { signal } : {}),
+        // What another system's assistant answered stands with the person: a model that adds nothing has answered.
+        emptyStands: () => turn.consulted.some(c => !c.failed),
         ...(own.length ? { own } : {}),
         ...(plan.indexed.length
           ? {
@@ -1550,15 +1656,21 @@ export function assistantUsecases(deps: AssistantDeps) {
         if (sent) turn.emit({ type: 'text', delta: '', reset: true });
         return { handTo: handTo.assistant.id };
       }
+      // A model that wrote in a step before it consulted and nothing after (D177 item 9): its answer is empty, and what
+      // was heard of the earlier step is taken back.
+      if (!answer.body && sent) turn.emit({ type: 'text', delta: '', reset: true });
       // The draft is not a read: it names no source, offers no view and is kept as the turn's draft instead. Neither is
       // a prepared decision, kept as the turn's own, nor a propose that became a work item. Nor is a prepared tool
       // start, whose input holds the values the model filled in: they go to the browser in this answer and are never
       // kept with a tool call, in the message or in the audit row (D166 item 9).
+      // Nor is a consult of another system's assistant (D177 item 9): its answer is kept on its own, and the question it
+      // sent is the person's.
       const reads = answer.toolCalls.filter(
         c =>
           c.capability !== DRAFT_TOOL &&
           c.capability !== FIND_TOOL &&
           c.capability !== PREPARE_TOOL &&
+          c.capability !== CONSULT_TOOL &&
           !PREPARE_TOOLS.includes(c.capability) &&
           c.capability !== turn.started?.capability,
       );
@@ -1638,11 +1750,14 @@ export function assistantUsecases(deps: AssistantDeps) {
           // A read that takes an input, or a source that does not answer: the answer stands without a card.
         }
       }
+      // Under another assistant's answer that Clew added nothing to, Clew offers nothing of its own (D125 item 6).
       const followUps = parsed.followUps.length
         ? parsed.followUps
-        : searched
-          ? headingFollowUps((searched.output as SearchResult).rows)
-          : nearest(text, tools).map(t => t.title);
+        : !parsed.body && turn.consulted.length
+          ? []
+          : searched
+            ? headingFollowUps((searched.output as SearchResult).rows)
+            : nearest(text, tools).map(t => t.title);
       const draft = drafts.last;
       // A draft of an action about the record that stood open (D137 item 4): that record, as the page named it.
       const recordAction = draft && openRecord ? recordActions.find(a => a.id === draft.actionId)?.record : undefined;
@@ -1735,6 +1850,8 @@ export function assistantUsecases(deps: AssistantDeps) {
       deps.log('assistant: model unavailable, falling back to the router:', reason);
       if (sent) turn.emit({ type: 'text', delta: '', reset: true });
       return { unavailable: reason };
+    } finally {
+      time?.end();
     }
   }
   /**
@@ -1897,7 +2014,7 @@ export function assistantUsecases(deps: AssistantDeps) {
    * people pressed are the `conversation.stopped` rows and the turn rows with `stopped: true`, and nothing else.
    */
   async function unanswered(persona: AuthenticatedContext, input: ConversationInput, turn: Turn, ended: unknown) {
-    if (!turn.called && !turn.reads.length && !turn.started) return;
+    if (!turn.called && !turn.reads.length && !turn.started && !turn.consulted.length) return;
     const action =
       ended instanceof TurnStopped
         ? 'conversation.stopped'
@@ -1916,6 +2033,10 @@ export function assistantUsecases(deps: AssistantDeps) {
           ...(turn.started ? { started: { thread: turn.started.threadId, capability: turn.started.capability } } : {}),
           ...(turn.called ? { model: turn.called.model.id, modelCall: turn.called.call } : {}),
           ...(ended instanceof HandoverOffered ? { offered: ended.assistant.id } : {}),
+          // What went to other systems' assistants before the turn ended (D177 item 9): the question left Clew though
+          // no conversation is written, and is on record as each consult's row would have it.
+          ...(turn.consulted.length ? { consulted: turn.consulted.map(consultAudit) } : {}),
+          ...(turn.assistantHeld ? { assistantHeld: turn.assistantHeld } : {}),
           ...(action === 'conversation.failed'
             ? { failure: (ended instanceof Error ? ended.name : typeof ended).slice(0, 40) }
             : {}),
@@ -1984,24 +2105,34 @@ export function assistantUsecases(deps: AssistantDeps) {
     // The model suggested another system's assistant after its propose had become a work item.
     let handedOn = false;
     if (!produced && model) {
-      // The assistants the model may hand this question to (D125 item 11): only a question with nothing attached, no
-      // card named and nothing standing open on the page, since nothing of the conversation may follow it. A
-      // conversation may have an exchange with more than one of them. A source that does not answer in time offers
-      // none, and Clew answers.
-      const routable =
-        observer.offers &&
-        !input.own &&
+      // The assistants the model may consult, or hand this question to on the person's yes (D125 item 11, D177 item 9):
+      // only a question with nothing attached and nothing standing open on the page, since nothing of the conversation
+      // may follow it. A conversation may have an exchange with more than one of them. A source that does not answer in
+      // time offers none, and Clew answers. A question that names someone the person manages or one of their open
+      // cards is held by the tool itself (D125 item 13): nothing is sent or offered, and the model answers.
+      // Where the person cannot be asked (a caller that offers nothing, Hem's line and the pane beside a page, a person
+      // who said no to an offer), only the assistants of a connection consulted without asking remain (D177 item 9):
+      // the administrator's switch is what lets them be asked there, and no source is asked for its list without one.
+      const unasked = (a: HandoverAssistant) => registry.consultsUnasked(a.id.slice(0, a.id.indexOf(':')));
+      const asksFirst = !!observer.offers && !input.own;
+      const outside =
         model.tools &&
-        deps.handover &&
         !chips.length &&
-        !named.length &&
-        !people.named.length &&
-        !thing
-          ? (await deps.handover.list(persona).catch(() => [])).slice(0, ROUTABLE_MAX)
-          : [];
+        !thing &&
+        (asksFirst || registry.list().some(c => registry.consultsUnasked(c.id)))
+          ? deps.handover
+          : undefined;
+      const listed = outside ? await outside.list(persona).catch(() => []) : [];
+      const routable = (asksFirst ? listed : listed.filter(unasked)).slice(0, ROUTABLE_MAX);
+      // What D125 item 13 holds, by the check the hand-over makes: a name among the person's people, or an open card.
+      const held: HeldFor | undefined = people.named.length ? 'person' : named.length ? 'card' : undefined;
       let outcome: Awaited<ReturnType<typeof modelPath>> | undefined;
       try {
-        outcome = await modelPath(persona, input.text, history, context, model, turn, people, thing, routable);
+        outcome = await modelPath(persona, input.text, history, context, model, turn, people, thing, routable, {
+          ...(held ? { held } : {}),
+          kept: existing?.handover ?? null,
+          ...(input.turn ? { key: input.turn } : {}),
+        });
       } catch (e) {
         // Stopped after its propose had become a work item (WD-L3): the turn is written with the item as its answer
         // below, so the conversation never leaves an item unsaid. Stopped before that, nothing is written.
@@ -2031,6 +2162,17 @@ export function assistantUsecases(deps: AssistantDeps) {
     // words, not those of a model that failed.
     if (!produced && turn.started)
       produced = await startedAnswer(persona, turn.started, stopped || handedOn ? 'router' : fallback, history);
+    // The model failed after another system's assistant had answered (D177 item 9): that answer stands with the person,
+    // and Clew adds nothing of its own beneath it, the router's guess least of all.
+    if (!produced && turn.consulted.some(c => !c.failed))
+      produced = {
+        body: '',
+        source: 'Assistenten',
+        shape: 'svar',
+        assistant: fallback,
+        clewActions: [],
+        followUps: [],
+      };
     if (!produced && named.length) produced = cardPath(named, fallback);
     if (!produced) produced = await routerPath(persona, input.text, fallback, turn, people);
     if (observer.signal?.aborted && !turn.started) throw new TurnStopped();
@@ -2070,17 +2212,57 @@ export function assistantUsecases(deps: AssistantDeps) {
         ...(turn.started ? [turn.started.threadId] : []),
       ],
     );
+    // What other systems' assistants answered in the turn (D177 item 9), in the order asked, is kept with the answer and
+    // is part of what it was written from: their connectors and the listing reads they were asked through, so the
+    // conversation's history withholds the turn from Clew's model once one of them is closed to the assistant (D122
+    // item 4). The conversation remembers each exchange (D128 item 6), so a follow-up continues the source's
+    // conversation and the panel beside the conversation continues it too.
+    const consulted = turn.consulted.map(c => c.answer);
+    const consultedConnectors = turn.consulted.map(c => c.connector);
+    const consultedReads = turn.consulted.flatMap(c => {
+      const list = registry.connector(c.connector)?.assistants?.list;
+      return list ? [list] : [];
+    });
+    const basis = turn.consulted.length
+      ? basisOf(
+          produced.basis?.items ?? [],
+          [...(produced.basis?.connectors ?? []), ...consultedConnectors],
+          [...(produced.basis?.capabilities ?? []), ...consultedReads],
+        )
+      : produced.basis;
+    const exchanges = turn.consulted.reduce<Handover | undefined>(
+      (state, c) =>
+        withHandover(state, {
+          assistant: c.answer.assistant,
+          name: c.answer.name,
+          source: c.answer.source,
+          ...(c.session ? { session: c.session } : {}),
+          ...(c.answer.link ? { link: c.answer.link } : {}),
+        }),
+      existing?.handover ?? undefined,
+    );
+    const handover = turn.consulted.length ? exchanges : undefined;
+    // A conversation whose answer is another assistant's alone is summed up by that answer.
+    const summary = produced.body || consulted.find(c => !c.failed)?.body || produced.body;
     const assistantMeta: MessageMeta = {
       shape: produced.shape,
       assistant: produced.assistant,
       source: produced.source,
       // Include the full available source set: nested search and generated prose can combine several sources.
+      // A consulted answer stays readable only while the person still has its connector and listing, as a hand-over's.
       access: {
-        connectors: registry
-          .list()
-          .filter(c => registry.visible(persona, c.id))
-          .map(c => c.id),
-        capabilities: registry.capabilitiesFor(persona).map(c => c.capability.name),
+        connectors: [
+          ...new Set([
+            ...registry
+              .list()
+              .filter(c => registry.visible(persona, c.id))
+              .map(c => c.id),
+            ...consultedConnectors,
+          ]),
+        ],
+        capabilities: [
+          ...new Set([...registry.capabilitiesFor(persona).map(c => c.capability.name), ...consultedReads]),
+        ],
         authorizationVersion: persona.authorizationVersion,
         // D150: whom the answer is about, from the reads of the turn, the answers it heard, the people the turn
         // brought in and the work items it was written from, drafted on or started.
@@ -2149,7 +2331,8 @@ export function assistantUsecases(deps: AssistantDeps) {
       // What the model call cost (D91), also when the router answered in its place.
       ...(turn.called ? { modelCall: turn.called.call } : {}),
       ...(fallbackReason ? { fallbackReason } : {}),
-      ...(produced.basis && Object.keys(produced.basis).length ? { basis: produced.basis } : {}),
+      ...(basis && Object.keys(basis).length ? { basis } : {}),
+      ...(consulted.length ? { consulted } : {}),
     };
     const pageHash = input.turn ? await turnPageHash(input) : null;
     const askedMeta: MessageMeta = {
@@ -2175,10 +2358,11 @@ export function assistantUsecases(deps: AssistantDeps) {
           week: null,
           connector: 'clew',
           area: 'fragor',
-          summary: produced!.body,
+          summary,
           // Asked in the pane beside a page (D141 rule 6): the conversation keeps the page's subject, so the pane finds
           // it again on any device, and stays out of the rail's latest until it is opened as a conversation.
           ...(beside ? { askedBeside: beside } : {}),
+          ...(handover ? { handover } : {}),
           items: [],
           actions: [],
           waitingOn: null,
@@ -2189,8 +2373,9 @@ export function assistantUsecases(deps: AssistantDeps) {
         });
       } else {
         await tx.updateThread(conversationId, {
-          summary: produced!.body,
+          summary,
           updatedAt: at,
+          ...(handover ? { handover } : {}),
         });
       }
       await tx.addMessage(conversationId, {
@@ -2200,6 +2385,15 @@ export function assistantUsecases(deps: AssistantDeps) {
         ...(Object.keys(askedMeta).length ? { meta: askedMeta } : {}),
       });
       await tx.addMessage(conversationId, { role: 'assistant', body: produced!.body, at, meta: assistantMeta });
+      // Each assistant of another system the turn consulted (D177 item 9): which one, never a word of either text.
+      for (const c of turn.consulted)
+        await tx.writeAudit({
+          actor: persona.principal.id,
+          action: 'conversation.consulted',
+          subject: 'thread:' + conversationId,
+          at,
+          details: consultAudit(c),
+        });
       await tx.writeAudit({
         actor: persona.principal.id,
         action: existing ? 'conversation.replied' : 'conversation.asked',
@@ -2267,6 +2461,9 @@ export function assistantUsecases(deps: AssistantDeps) {
           // where its trace is; the text stays in the message, never here.
           ...(turn.called ? { model: turn.called.model.id, modelCall: turn.called.call } : {}),
           ...(fallbackReason ? { fallbackReason } : {}),
+          // The model chose another system's assistant for a question that names someone or something of the person's
+          // here (D125 item 13), and nothing left Clew: what kind of thing, never which.
+          ...(turn.assistantHeld ? { assistantHeld: turn.assistantHeld } : {}),
         },
       });
     });

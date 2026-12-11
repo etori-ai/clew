@@ -1,4 +1,4 @@
-import type { Thread } from '@clew/contracts';
+import type { ConsultedAnswer, Thread } from '@clew/contracts';
 
 /**
  * Whom a conversation is with and what it is about, as its page and Alla samtal say it (D125, D126). Pure: no React,
@@ -20,6 +20,10 @@ export function talkingTo(thread: Pick<Thread, 'handover' | 'messages'>): Recipi
   if (!thread.handover) return null;
   const last = [...thread.messages].reverse().find(m => m.role === 'assistant');
   if (last?.meta?.handedBack || last?.meta?.handover?.returned) return null;
+  // An assistant Clew's own assistant consulted (D177 item 9) and no question of the person's went to is not whom the
+  // conversation is with: the person asked Clew.
+  const asked = thread.handover.assistant;
+  if (!thread.messages.some(m => m.role === 'user' && m.meta?.handed?.assistant === asked)) return null;
   return { id: thread.handover.assistant, name: thread.handover.name, source: thread.handover.source };
 }
 
@@ -51,16 +55,47 @@ export const isSide = (m: Said): boolean => !!(m.meta?.handed?.side || m.meta?.h
 /**
  * One assistant's own exchange in a conversation, as the panel beside it draws it: every question that went to that
  * assistant, from the transcript or from the panel, and what it answered. A question the person brought to Clew from
- * the panel is Clew's and is not among them.
+ * the panel is Clew's and is not among them. A question Clew's assistant consulted it with (D177 item 9) is part of the
+ * exchange too: the person's question as it was sent, and the assistant's answer as Clew kept it, drawn there as an
+ * answer of that assistant's (`handover`), since the panel is where a consulted answer leads on (D176 item 3).
  */
 export const sideMessages = (messages: Said[], assistant: string): Said[] =>
-  messages.filter(m =>
-    m.role === 'user'
-      ? m.meta?.handed?.assistant === assistant &&
+  messages.flatMap((m, at) => {
+    if (m.role === 'user')
+      return m.meta?.handed?.assistant === assistant &&
         !m.meta.handed.fromSide &&
         !(m.meta.handed.declined && !m.meta.handed.side)
-      : m.meta?.handover?.assistant === assistant,
-  );
+        ? [m]
+        : [];
+    if (m.meta?.handover?.assistant === assistant) return [m];
+    const asked = (m.meta?.consulted ?? []).filter(c => c.assistant === assistant);
+    if (!asked.length) return [];
+    const question = messages
+      .slice(0, at)
+      .reverse()
+      .find(x => x.role === 'user');
+    return [...(question ? [question] : []), ...asked.map((c, k) => consultedMessage(m, c, k))];
+  });
+/** A consulted answer as a message of that assistant's own, as a handed answer is kept (`MessageMeta.handover`). */
+function consultedMessage(m: Said, c: ConsultedAnswer, k: number): Said {
+  return {
+    id: `${m.id}:consulted:${k}`,
+    role: 'assistant',
+    body: c.body,
+    createdAt: m.createdAt,
+    meta: {
+      handover: {
+        assistant: c.assistant,
+        name: c.name,
+        source: c.source,
+        ...(c.link ? { link: c.link } : {}),
+        ...(c.cites ? { cites: c.cites } : {}),
+        ...(c.failed ? { failed: true as const } : {}),
+        ...(c.cut ? { cut: true as const } : {}),
+      },
+    },
+  };
+}
 /** How many questions were asked of an assistant in the panel. */
 export const sideCount = (messages: Said[], assistant: string): number =>
   messages.filter(m => m.role === 'user' && m.meta?.handed?.side && m.meta.handed.assistant === assistant).length;
@@ -78,6 +113,13 @@ export const ASSISTANT_PARAM = 'assistant';
 /** The one line that takes the place of Clew's suggestion once the person has chosen the assistant (D126 item 6). */
 export const suggestedWords = (handed: { name: string; source: string }): string =>
   `Assistenten föreslog ${handed.name} i ${handed.source} · du valde att fråga den`;
+
+/**
+ * The line above an answer Clew's assistant consulted another system's assistant for without asking first (D177 item
+ * 9): it was Clew's assistant that sent the question there, and what went was the person's own question, as written.
+ */
+export const consultedWords = (asked: { name: string; source: string }): string =>
+  `Assistenten ställde din fråga till ${asked.name} i ${asked.source}`;
 
 /**
  * The chips the conversation's page takes from its own address (`?card=` a work item, `?open=` a view): what stands

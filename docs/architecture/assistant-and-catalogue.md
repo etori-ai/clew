@@ -33,12 +33,12 @@ flowchart TD
 
 | Part | What it is for a person | What it is in the system | Today |
 |---|---|---|---|
-| The assistant | The one they talk to. It reads as them, prepares for them, and does a few harmless things itself | Clew's own turn loop, [`apps/server/src/assistant/`](../../apps/server/src/assistant/) | Reads only: every read the person may call can be a model tool, and over 25 definitions in a step the ones not carried are found with `clew.find` ([below](#keeping-the-models-tool-list-short)). Drafts an action of what stands open, and fills in the form of a tool the person then starts ([status](../reference/status/assistant.md#a-prepared-tool-start)). Takes no file, sets no reminder of its own, remembers nothing |
+| The assistant | The one they talk to. It reads as them, prepares for them, and does a few harmless things itself | Clew's own turn loop, [`apps/server/src/assistant/`](../../apps/server/src/assistant/) | Reads only: every read the person may call can be a model tool, and over 25 definitions in a step the ones not carried are found with `clew.find` ([below](#keeping-the-models-tool-list-short)). Drafts an action of what stands open, fills in the form of a tool the person then starts ([status](../reference/status/assistant.md#a-prepared-tool-start)), and consults another system's assistant, in the turn where an administrator has allowed it and on the person's yes elsewhere ([status](../reference/status/assistant.md#an-assistant-consulted-in-a-turn)). Takes no file, sets no reminder of its own, remembers nothing |
 | The catalogue | Everything they may open or start | The seven kinds of an entrance's item, [`entrances.ts`](../../packages/contracts/src/entrances.ts) | The kinds exist for entrances. Beside an entrance the assistant is told of every kind on the view shown, the tools the person may run and the other systems' assistants they may ask included. `clew.find` finds reads and tools; it finds no page, link or other system's assistant |
 | An entrance | A page for a profession where things are set out | [Audience entrances](entrances.md), D165 | Built |
 | A connection | A system | The [connector protocol](connector-protocol.md), the one thing Clew speaks outward | Built |
 | The workbench | Where a file and long tables are computed on | A connector, `workbench`, with Clew's own instance of the tool runtime | Does not exist |
-| The workshop | Where tools, specialists and knowledge are made | Eneo, reached through the connector it serves ([D175](../decisions/D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md)) | Tools are placed and run from an entrance. The assistant names a tool that fits and never starts one. An assistant is talked to beside a conversation |
+| The workshop | Where tools, specialists and knowledge are made | Eneo, reached through the connector it serves ([D175](../decisions/D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md)) | Tools are placed and run from an entrance. The assistant fills in a tool's form and never starts one. An assistant is consulted by Clew's assistant and talked to beside a conversation |
 | A standing task | Something the assistant does later, or again | `timer_intent` and the durable workflows ([scheduled work](scheduled-work.md)) | The timers exist behind "Påminn mig" on a card. The assistant cannot set one |
 | Memory | What the assistant keeps about them, which they can read and remove | Notes owned by the person | Does not exist |
 
@@ -49,7 +49,7 @@ flowchart TD
 | `view`, `figure` | Reads it as the person | The assistant |
 | `action` | Fills it in as a draft | The person, in the action dialog. The assistant alone only where an administrator has allowed it (below) |
 | `tool` | Prepares the start: the tool opens beside the conversation with its form filled in | The person presses Starta |
-| `assistant` | Says which specialist can answer and, on the person's yes, sends the question. The answer lands in the same conversation, marked as the specialist's | The other system |
+| `assistant` | Says which specialist can answer and sends the person's question, as written and alone: at once where an administrator has let that connection's assistants be consulted without asking, on the person's yes elsewhere. The answer lands in the same conversation, marked as the specialist's | The other system |
 | `link`, `page` | Names it and gives the way there | The person |
 
 A tool is never run by the model, and what the assistant filled in is kept nowhere. Of the tools profile a model is
@@ -75,7 +75,7 @@ hundred tools must cost nothing. Five layers, the cheapest first:
 1. **The catalogue is data.** A tool, a specialist, a page and a link are never model tools. Three are enough:
    `clew.find` searches the catalogue, `clew.prepare` prepares a start or an action from it, `clew.consult` asks a
    specialist. Built: `clew.find`, and `clew.prepare` for a tool's start (step 2; an action is still drafted with
-   `clew.draftAction`). Not built: `clew.consult` (step 3).
+   `clew.draftAction`), and `clew.consult` (step 3).
 2. **Profiles before new tools.** A system that answers a profile Clew already joins (`clew.search`,
    `clew.errands`, `clew.requests`, `clew.news`) adds none. Built before step 1 (`Registry.tools`).
 3. **What is open is active.** Beside an entrance its views and actions are active from the start; beside a thing,
@@ -85,7 +85,8 @@ hundred tools must cost nothing. Five layers, the cheapest first:
 4. **A short core and an index.** Clew's own reads and the assistant's own tools are always active. Every other
    read is one line in the prompt, and the ones `clew.find` returns are activated for the next step. Built, with one
    line per system rather than per read.
-5. **Delegation.** A specialist in Eneo carries its own tools. To Clew it is one call. Not built (step 3).
+5. **Delegation.** A specialist in Eneo carries its own tools. To Clew it is one call. Built (step 3): one
+   `clew.consult` for every specialist, at most two calls in a turn.
 
 **The budget, as built.** [`catalogue.ts`](../../apps/server/src/assistant/catalogue.ts) sets it, `TOOL_BUDGET`: 25
 tool definitions in one step. A person whose reads and the turn's own tools (the draft, the person lookup, the
@@ -202,7 +203,12 @@ model endpoint the pages work and the assistant is not offered.
    what the model fills in, the answer hands the values to the browser alone, and the tool's page opens filled in
    with a notice to check it. Left out of it: the tool beside the conversation, an action prepared the same way, a
    run with an open-weight model, and a result that comes back to the conversation.
-3. Consulting a specialist.
+3. Consulting a specialist. **Built** (2026-12-11,
+   [status](../reference/status/assistant.md#an-assistant-consulted-in-a-turn)): `clew.consult` names an assistant and
+   the person's message goes to it as written. An administrator's switch per connection decides whether that happens
+   in the middle of the turn or after the person's yes; the answer is kept and drawn as the specialist's own, and
+   Clew's model gets it as material. Left out of it: anything following the question, a consult where a page or a
+   thing stands open, a run with an open-weight model.
 4. The workbench and working material.
 5. The assistant's own tools, and the rule for acting alone.
 6. Standing tasks, activity and memory, with Min AI's pages.

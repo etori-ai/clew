@@ -506,11 +506,11 @@ describe("Clew's own assistant hands a question over (D125 item 11)", () => {
       seen.system = system;
       seen.tools = Object.keys(tools);
       onText?.('Jag lämnar');
-      const output = await (tools['clew__handOver'] as Tool).execute({ assistant }, {});
+      const output = await (tools['clew__consult'] as Tool).execute({ assistant }, {});
       onText?.('Jag lämnar över frågan.');
       return {
         text: 'Jag lämnar över frågan.',
-        toolCalls: [{ capability: 'clew.handOver', input: { assistant }, output }],
+        toolCalls: [{ capability: 'clew.consult', input: { assistant }, output }],
       };
     };
   test('the model is told of the assistants and given the tool; its choice is a suggestion, nothing leaves Clew or is saved, and the audit row says the model was asked', async () => {
@@ -524,7 +524,7 @@ describe("Clew's own assistant hands a question over (D125 item 11)", () => {
         { emit: e => events.push(e), offers: true },
       )
       .catch(e => e);
-    expect(seen.tools).toContain('clew__handOver');
+    expect(seen.tools).toContain('clew__consult');
     expect(seen.system).toContain('Assistenter du kan lämna frågan till:');
     expect(seen.system).toContain('- hello:guide: Hello-guiden i Hello. Exempelassistenten i hello-anslutningen.');
     // The person is asked first: the turn ends as an offer that names the assistant, with what it is for.
@@ -593,7 +593,7 @@ describe("Clew's own assistant hands a question over (D125 item 11)", () => {
     expect(own.assistant).toBe('model');
     // Without `offers` (a card's reply, the plain route) the model is not given the tool at all.
     await w.assistant.converse(hillevi, { text: 'Hur många semesterdagar?' });
-    expect(seen.flat()).not.toContain('clew__handOver');
+    expect(seen.flat()).not.toContain('clew__consult');
     expect(asks(w)).toEqual([]);
   });
   test('a model that does not hand over answers as Clew, and one that names an assistant the person cannot ask is refused', async () => {
@@ -604,7 +604,7 @@ describe("Clew's own assistant hands a question over (D125 item 11)", () => {
     expect(asks(w)).toEqual([]);
     let refusal: unknown;
     const wrong: ModelGenerate = async ({ tools }) => {
-      refusal = await (tools['clew__handOver'] as Tool).execute({ assistant: 'hello:other' }, {});
+      refusal = await (tools['clew__consult'] as Tool).execute({ assistant: 'hello:other' }, {});
       return { text: 'Då svarar jag själv.', toolCalls: [] };
     };
     const w2 = world({ generate: wrong });
@@ -629,11 +629,11 @@ describe("Clew's own assistant hands a question over (D125 item 11)", () => {
       },
       { offers: true },
     );
-    expect(seen.tools).not.toContain('clew__handOver');
+    expect(seen.tools).not.toContain('clew__consult');
     expect(seen.system).not.toContain('Assistenter du kan lämna frågan till');
     w.registry.govern('hello', { ...openGovernance(), capabilities: { 'hello.assistants': { enabled: false } } });
     await w.assistant.converse(hillevi, { text: 'Hur många semesterdagar har jag rätt till?' }, { offers: true });
-    expect(seen.tools).not.toContain('clew__handOver');
+    expect(seen.tools).not.toContain('clew__consult');
     expect(asks(w)).toEqual([]);
   });
 });

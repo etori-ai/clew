@@ -4102,6 +4102,26 @@ export const PreparedSchema = Type.Union([
 ]);
 export type Prepared = Static<typeof PreparedSchema>;
 /**
+ * An answer of another system's assistant that Clew's own assistant asked for in the middle of its turn (D176 item 3,
+ * step 3; D177 item 9): which assistant, its answer unchanged, the sources it cites and the way on in its own system.
+ * It is kept with Clew's answer of that turn and drawn as that assistant's own, above what Clew's assistant wrote.
+ * `failed`: the assistant did not answer, and `body` is Clew's words for that, never the source's. `cut`: the answer
+ * was longer than Clew keeps.
+ */
+export const ConsultedAnswerSchema = object({
+  assistant: HandoverAssistantSchema.properties.id,
+  name: HandoverAssistantSchema.properties.name,
+  source: HandoverAssistantSchema.properties.source,
+  body: Type.String({ maxLength: 60_000 }),
+  link: Type.Optional(HandoverSchema.properties.link),
+  cites: Type.Optional(Type.Array(AssistantAskSourceSchema, { maxItems: ASK_SOURCES_MAX })),
+  failed: Type.Optional(Type.Literal(true)),
+  cut: Type.Optional(Type.Literal(true)),
+});
+export type ConsultedAnswer = Static<typeof ConsultedAnswerSchema>;
+/** The most assistants one turn consults (D177 item 9). */
+export const CONSULTS_MAX = 2;
+/**
  * A tool start the assistant prepared (D176 item 3): which tool of a connected system, by its connector and the
  * source's own key for it, with the tool's name and its system as the person reads them. This much is kept with the
  * answer, so the answer still leads to the tool after a reload. What the assistant filled in is no part of it and is
@@ -4234,6 +4254,11 @@ export const MessageMetaSchema = object({
   prepared: Type.Optional(PreparedSchema),
   /** The tool whose start the assistant prepared in this answer: which one, never a value (`ToolStartRefSchema`). */
   toolStart: Type.Optional(ToolStartRefSchema),
+  /**
+   * The answers of other systems' assistants that Clew's assistant asked for in this turn (`ConsultedAnswerSchema`), in
+   * the order they were asked: each drawn as that assistant's own above Clew's own words, which may be empty.
+   */
+  consulted: Type.Optional(Type.Array(ConsultedAnswerSchema, { minItems: 1, maxItems: CONSULTS_MAX })),
   toolCalls: Type.Optional(Type.Array(object({ capability: Type.String(), input: Type.Unknown() }))),
   /**
    * Every read the turn made through the registry (D122 item 8): which capability, how many rows it answered, or that
@@ -5413,6 +5438,11 @@ export const CapabilityOverrideSchema = object({
   row: Type.Optional(Type.Literal(true)),
   lens: Type.Optional(Type.Literal(true)),
   column: Type.Optional({ ...viewKey, description: 'The key of the field of the view shown as a column on "Alla".' }),
+  /**
+   * On the listing read of the assistants profile only (D177 item 9): the administrator lets Clew's assistant consult
+   * this connection's assistants without the person being asked first. Switched on, never a default.
+   */
+  consult: Type.Optional(Type.Literal(true)),
 });
 export type CapabilityOverride = Static<typeof CapabilityOverrideSchema>;
 /** What is stored per area of a connector (D54): `figure: false` when the administrator switched its figure off on Hem. Narrowing only. */
@@ -5436,6 +5466,11 @@ export const ConnectorPatchInput = object({
   audience: Type.Optional(ConnectorAudienceSchema),
   scanEnabled: Type.Optional(Type.Boolean()),
   toolsEnabled: Type.Optional(Type.Boolean()),
+  /**
+   * "Assistenter får rådfrågas utan att fråga först" (D177 item 9), for a connection with the assistants profile: true
+   * lets Clew's assistant consult its assistants in the middle of a turn, false asks the person first again.
+   */
+  consultUnasked: Type.Optional(Type.Boolean()),
   /** The shared header (D88): true makes this connector the one that gives it, taking it from the previous holder; false gives it up. */
   header: Type.Optional(Type.Boolean()),
   capabilities: Type.Optional(Type.Record(Type.String({ maxLength: 80 }), CapabilitySwitchSchema)),
@@ -5547,6 +5582,11 @@ export interface ConnectorSummary {
   audience: ConnectorAudience;
   scanEnabled: boolean;
   toolsEnabled: boolean;
+  /**
+   * Present only for a connection with the assistants profile (D177 item 9): whether Clew's assistant may consult its
+   * assistants without the person being asked first.
+   */
+  consultUnasked?: boolean;
   /** The connector that gives Clew its shared header (D88): at most one row holds it. */
   header: boolean;
   /** Registered in the live registry right now (a remote draft with no manifest is not). */
@@ -6159,6 +6199,20 @@ export const TurnEventSchema = Type.Union([
       source: HandoverAssistantSchema.properties.source,
     }),
   }),
+  // Clew's assistant is consulting another system's assistant in the middle of its turn (D177 item 9): the answer as
+  // it is written, for a surface of that assistant's own above Clew's words. `reset` replaces what was heard so far.
+  object({
+    type: Type.Literal('consult'),
+    assistant: object({
+      id: HandoverAssistantSchema.properties.id,
+      name: HandoverAssistantSchema.properties.name,
+      source: HandoverAssistantSchema.properties.source,
+    }),
+    delta: Type.String(),
+    reset: Type.Optional(Type.Boolean()),
+  }),
+  // The consulted assistant's answer as it is kept: it replaces what `consult` drew for that assistant.
+  object({ type: Type.Literal('consulted'), answer: ConsultedAnswerSchema }),
 ]);
 export type TurnEvent = Static<typeof TurnEventSchema>;
 /** One server-sent event of `POST /api/conversation/stream` (D36): the turn's events, then the finished turn or the Swedish error. */

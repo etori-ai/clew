@@ -213,6 +213,7 @@ export interface AssistantDeps {
     | 'validate'
     | 'forModel'
     | 'toolsOpenToModel'
+    | 'consultsUnasked'
     | 'stands'
   >;
   /**
@@ -290,6 +291,11 @@ export interface AssistantDeps {
       signal?: AbortSignal,
     ) => AsyncIterable<AssistantAskEvent>;
   };
+  /**
+   * How long one consult of another system's assistant may take in the middle of a turn (D177 item 9): `CONSULT_MS`
+   * unless a test says otherwise.
+   */
+  consultMs?: number;
   /**
    * Start a work item from a propose the person asked the assistant for: the stream's `startCard`, so the propose runs
    * as the person, its draft becomes the item, and the item and its audit row commit together. Nothing is sent to a

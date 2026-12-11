@@ -2292,6 +2292,21 @@ export class Registry implements HoldingsReader {
     return !!tools && this.forModel(connectorId, tools.list);
   }
   /**
+   * Whether Clew's assistant may consult a connector's assistants in the middle of its turn without the person being
+   * asked first (D177 item 9): the administrator's switch on the assistants profile's listing read (`consult: true`),
+   * and the model may have what that connector's assistants answer, by the connector's assistant switch and the listing
+   * read's own (D122 item 4), since a consulted answer is handed to Clew's model as material. A connector without the
+   * profile, a manifest approved without it included, has none to consult.
+   */
+  consultsUnasked(connectorId: string): boolean {
+    const assistants = this.connectors.get(connectorId)?.assistants;
+    return (
+      !!assistants &&
+      this.governance(connectorId).capabilities[assistants.list]?.consult === true &&
+      this.forModel(connectorId, assistants.list)
+    );
+  }
+  /**
    * A run, its state, its result, a release, a file, a document and a declaration with its version are never the
    * model's (D166 item 6, as amended by D176), whoever calls: what a model is given of a tool's form is
    * `toolFormForModel`'s, and of the listing `toolsForModel`'s.

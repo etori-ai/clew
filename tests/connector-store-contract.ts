@@ -258,6 +258,18 @@ export function connectorStoreContract(name: string, make: () => Promise<Connect
       await store.transaction(tx => tx.update(id, { areas: {} }, 'person:mikael', T1));
       expect((await store.read(id))!.areas).toEqual({});
     });
+    test('consulting the assistants without asking is kept on the listing read with its other switches, and kept by an update of something else (D177 item 9)', async () => {
+      const { store, fresh } = await make();
+      const id = fresh();
+      await store.transaction(tx => tx.insert(remoteRow(id)));
+      const capabilities = { 'hello.assistants': { model: false as const, consult: true as const } };
+      await store.transaction(tx => tx.update(id, { capabilities }, 'person:mikael', T1));
+      expect((await store.read(id))!.capabilities).toEqual(capabilities);
+      await store.transaction(tx => tx.update(id, { scanEnabled: false }, 'person:mikael', T1));
+      expect((await store.read(id))!.capabilities).toEqual(capabilities);
+      await store.transaction(tx => tx.update(id, { capabilities: {} }, 'person:mikael', T1));
+      expect((await store.read(id))!.capabilities).toEqual({});
+    });
     test('recordCheck records the health and what the service serves, never the approved manifest, without a version bump (D144)', async () => {
       const { store, fresh } = await make();
       const id = fresh();

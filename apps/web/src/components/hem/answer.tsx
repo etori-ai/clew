@@ -17,7 +17,7 @@ import { areasQuery, threadQuery } from '../../queries';
 import { answerEyebrow, namedItems, newestExchange } from '../../start-answer';
 import { declaredPage, viewPageHref } from '../../view-address';
 import { titled, useConversation } from '../conversation/conversation-context';
-import { AfterTheTurns, AssistantTurn } from '../conversation/conversation';
+import { AfterTheTurns, AssistantTurn, ConsultedAnswers, drawsOwn } from '../conversation/conversation';
 import { AssistantMark } from '../shell/page-frame';
 
 /** The card's heading, which names the card as a region. */
@@ -123,32 +123,42 @@ export function HemAnswer({
           </HStack>
         </HStack>
         {/* One message in the log, the same element from the question's sending to its written answer, so the answer
-            on its way becomes the written one in place and the log speaks it once (D36). */}
+            on its way becomes the written one in place and the log speaks it once (D36). Another system's assistant
+            that Clew's assistant consulted answers above it as its own message, as in the transcript (D177 item 9). */}
         <ChatMessageList density="compact" align="top" isStreaming={busy}>
-          <ChatMessage sender="assistant" name={<VisuallyHidden>Assistenten</VisuallyHidden>}>
-            {/* The message's own content is as wide as what it holds; the answer's place takes the card's width. */}
-            <VStack gap={4} width="100%">
-              <AssistantTurn
-                pending={pending}
-                message={answer}
-                room="pane"
-                bare
-                headingStart={3}
-                latest
-                items={
-                  items.length > 0 ? (
-                    <VStack gap={2} role="list" aria-label="Ärenden i svaret">
-                      {items.map(id => (
-                        <NamedItem key={id} id={id} listed={threads.find(t => t.id === id)} row={row} />
-                      ))}
-                    </VStack>
-                  ) : null
-                }
-                wholeHref={whole}
-                viewHref={viewHref}
-              />
-            </VStack>
-          </ChatMessage>
+          <ConsultedAnswers
+            consulted={(pending ? pending.consulted : answer?.meta?.consulted) ?? []}
+            onWay={!!pending}
+            at={answer?.createdAt}
+            headingStart={3}
+          />
+          {/* A turn that consulted, added nothing of its own and read nothing has no message of Clew's: no empty one. */}
+          {(pending || !answer || drawsOwn(answer)) && (
+            <ChatMessage sender="assistant" name={<VisuallyHidden>Assistenten</VisuallyHidden>}>
+              {/* The message's own content is as wide as what it holds; the answer's place takes the card's width. */}
+              <VStack gap={4} width="100%">
+                <AssistantTurn
+                  pending={pending}
+                  message={answer}
+                  room="pane"
+                  bare
+                  headingStart={3}
+                  latest
+                  items={
+                    items.length > 0 ? (
+                      <VStack gap={2} role="list" aria-label="Ärenden i svaret">
+                        {items.map(id => (
+                          <NamedItem key={id} id={id} listed={threads.find(t => t.id === id)} row={row} />
+                        ))}
+                      </VStack>
+                    ) : null
+                  }
+                  wholeHref={whole}
+                  viewHref={viewHref}
+                />
+              </VStack>
+            </ChatMessage>
+          )}
           <AfterTheTurns room="pane" bare wholeHref={whole} />
         </ChatMessageList>
       </VStack>

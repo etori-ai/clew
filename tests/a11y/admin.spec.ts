@@ -116,6 +116,59 @@ test.describe('administration', () => {
       await pickSection(page, 'Områden');
       await expect(page.getByRole('switch', { name: 'Ger sidhuvudet', exact: true })).toBeDisabled();
     });
+    test('a connection with the assistants profile has the switch that lets its assistants be consulted without asking first: reached and switched by keyboard, its state and what it changed said, off by default (D177 item 9)', async ({
+      page,
+      api,
+    }) => {
+      api.admin = true;
+      // The HR system's connection as a connection with the assistants profile: the server answers the switch, off.
+      api.connectors = api.connectors.map(c => (c.id === 'hr' ? { ...c, consultUnasked: false } : c));
+      await open(page, '/admin/connectors/hr');
+      const panel = await pickSection(page, 'Funktioner');
+      const consult = panel.getByRole('switch', { name: 'Assistenter får rådfrågas utan att fråga först' });
+      await expect(consult).not.toBeChecked();
+      await expect(consult).toHaveAccessibleDescription(/personen tillfrågas varje gång/);
+      await expectNoAxeViolations(page);
+      let sent: unknown;
+      await page.route('**/api/admin/connectors/hr', async route => {
+        if (route.request().method() === 'PATCH') sent = route.request().postDataJSON();
+        await route.fallback();
+      });
+      // Reached by Tab from the switch before it, and switched with Space.
+      await panel.getByRole('switch', { name: 'Erbjud assistenten' }).focus();
+      await page.keyboard.press('Tab');
+      await expect(consult).toBeFocused();
+      await page.keyboard.press('Space');
+      await expect(
+        page
+          .getByRole('region', { name: 'Aviseringar' })
+          .getByText('Assistenten frågar nu systemets assistenter utan att fråga personen först.'),
+      ).toBeVisible();
+      expect(sent).toEqual({ consultUnasked: true, version: 1 });
+      await expect(consult).toBeChecked();
+      await expectNoAxeViolations(page);
+      // Kept: the next visit shows it on, and switching it off again is said too.
+      await open(page, '/admin/connectors/hr');
+      const again = (await pickSection(page, 'Funktioner')).getByRole('switch', {
+        name: 'Assistenter får rådfrågas utan att fråga först',
+      });
+      await expect(again).toBeChecked();
+      await again.focus();
+      await page.keyboard.press('Space');
+      await expect(
+        page
+          .getByRole('region', { name: 'Aviseringar' })
+          .getByText('Assistenten frågar nu personen innan en fråga skickas till systemets assistenter.'),
+      ).toBeVisible();
+      await expect(again).not.toBeChecked();
+      // A connection without the assistants profile has no such switch.
+      await open(page, '/admin/connectors/finance');
+      await expect(
+        (await pickSection(page, 'Funktioner')).getByRole('switch', {
+          name: 'Assistenter får rådfrågas utan att fråga först',
+        }),
+      ).toHaveCount(0);
+    });
     test('a change to a connector saved since the page was read is refused in an alert, and the page shows it as it now is (DE-M5)', async ({
       page,
       api,

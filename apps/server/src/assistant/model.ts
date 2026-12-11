@@ -1,7 +1,7 @@
 import { jsonSchema, streamText, tool, type JSONSchema7, type ModelMessage, type ToolSet } from 'ai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { CapabilityError, modelReading } from '@clew/connectors';
-import type { ModelReasoning, ViewRef } from '@clew/contracts';
+import { CONSULTS_MAX, type ModelReasoning, type ViewRef } from '@clew/contracts';
 import { InputError } from '../context';
 import { sourceLine } from './context';
 import type { ToolInfo } from './router';
@@ -64,14 +64,16 @@ export type ToolCallRecord = { capability: string; input: Record<string, unknown
 /**
  * A tool of Clew's own beside the read capabilities, named like one (`clew.<verb>`): the draft of a work item's action
  * (D112 item 8, `drafts.ts`), a prepared decision of Clew's own (`prepared.ts`), a search of the catalogue
- * (`catalogue.ts`) or a prepared tool start (`tools.ts`). It runs in the process, writes nothing and never reaches a
- * connector's execute or a tool's run.
+ * (`catalogue.ts`), a prepared tool start (`tools.ts`) or a consult of another system's assistant (`consult.ts`). It
+ * runs in the process, writes nothing and never reaches a connector's execute or a tool's run. `call.step` tells the
+ * calls of one step from those of another: the same number for every call the model made in one step, absent where the
+ * caller cannot say (a test's model).
  */
 export interface ClewTool {
   name: string;
   description: string;
   input: unknown;
-  execute: (input: Record<string, unknown>) => unknown;
+  execute: (input: Record<string, unknown>, call?: { step?: number }) => unknown;
 }
 /** What the wire reports about one turn (D91): tokens, steps and how the model stopped. Never content. */
 export type ModelUsage = { inputTokens?: number; outputTokens?: number; finishReason?: string; steps?: number };
@@ -108,9 +110,11 @@ export function buildTools(
       tool({
         description: t.description,
         inputSchema: jsonSchema<Record<string, unknown>>(t.input as JSONSchema7),
-        execute: async input => {
+        execute: async (input, options) => {
+          // The messages a step was asked with are the same for every call of that step and grow with each step.
+          const step = options?.messages?.length;
           try {
-            return await t.execute(input);
+            return await t.execute(input, step === undefined ? {} : { step });
           } catch {
             return { error: TOOL_UNANSWERED };
           }
@@ -179,10 +183,16 @@ export interface PromptContext {
    */
   earlier?: string[];
   /**
-   * The assistants of other systems the question may be handed to (D125 item 11), one line each: the id the handover
-   * tool takes, the name, the system and what it is for. Absent when there is none or the turn may not be handed over.
+   * The assistants of other systems the question may be handed to on the person's yes (D125 item 11), one line each:
+   * the id the consult tool takes, the name, the system and what it is for. Absent when there is none or the turn may
+   * not be handed over.
    */
   assistants?: string[];
+  /**
+   * The assistants of other systems the model may consult without the person being asked first (D177 item 9), in the
+   * same lines: their answer comes back to the model as material. Absent when there is none.
+   */
+  direct?: string[];
   /**
    * What the person may reach beyond the turn's tools (D176 item 4), one line per system: the titles of its reads that
    * stand in the index, or that it has tools the person starts. The prompt says that `clew__find` searches it.
@@ -227,6 +237,7 @@ export function systemPrompt(ctx: PromptContext): string {
     ctx.objects.length ? 'Du tittar på' : '',
     ctx.people?.lines.length ? 'Medarbetare som personen nämnde' : '',
     ctx.assistants?.length ? 'Assistenter du kan lämna frågan till' : '',
+    ctx.direct?.length ? 'Assistenter du kan rådfråga direkt' : '',
     ctx.index?.length ? 'Mer som går att hämta' : '',
     ctx.earlier?.length ? 'Lästes för tidigare svar i samtalet' : '',
   ].filter(Boolean);
@@ -275,19 +286,36 @@ export function systemPrompt(ctx: PromptContext): string {
     );
   }
   // Where another system's assistant covers the question it comes before searching or answering: the rules stand with
-  // the others, ahead of the search rules, so a question about rules and routines is not searched for first. The person
-  // is asked before anything is sent, so the model is told to suggest when in doubt (D125 item 11).
-  if (ctx.assistants?.length)
+  // the others, ahead of the search rules, so a question about rules and routines is not searched for first. The model
+  // names the assistant and nothing else (D176 item 4, `clew.consult`). On the person's yes (D125 item 11) the person is
+  // asked before anything is sent, so the model is told to suggest when in doubt; consulted directly (D177 item 9) the
+  // answer comes back as material that already stands with the person as the other assistant's own.
+  if (ctx.assistants?.length || ctx.direct?.length) {
+    const lists = [
+      ...(ctx.assistants?.length ? ['"Assistenter du kan lämna frågan till"'] : []),
+      ...(ctx.direct?.length ? ['"Assistenter du kan rådfråga direkt"'] : []),
+    ];
     lines.splice(
       lines.indexOf('När svaret bygger på sökverktyget (rutiner och dokument):'),
       0,
       'Assistenter i andra system:',
-      '- Det finns assistenter i andra system som kan mer än du inom sitt område. De står under "Assistenter du kan lämna frågan till", var och en med vad den svarar på.',
-      '- Gäller frågan regler, avtal, villkor, rutiner eller annan allmän kunskap som en av dem täcker enligt sin beskrivning: anropa verktyget clew__handOver med assistentens id, i stället för att söka eller svara själv. Personen får själv välja om frågan ska skickas dit, så föreslå hellre assistenten än att gissa ett svar.',
+      `- Det finns assistenter i andra system som kan mer än du inom sitt område. De står under ${inWords.format(lists)}, var och en med vad den svarar på.`,
+      '- Gäller frågan regler, avtal, villkor, rutiner eller annan allmän kunskap som en av dem täcker enligt sin beskrivning: anropa verktyget clew__consult med assistentens id, i stället för att söka eller svara själv. Du anger bara id:t: personens meddelande skickas dit precis som det skrevs, och inget annat följer med.',
+      ...(ctx.assistants?.length
+        ? [
+            `- För en assistent under "Assistenter du kan lämna frågan till": personen får själv välja om frågan ska skickas dit, så föreslå hellre assistenten än att gissa ett svar. Då skriver du inget eget svar.`,
+          ]
+        : []),
+      ...(ctx.direct?.length
+        ? [
+            '- För en assistent under "Assistenter du kan rådfråga direkt": frågan skickas med en gång. Svaret visas för personen som assistentens eget, oförändrat, och du får det som underlag. Upprepa det aldrig och skriv det aldrig som ditt eget. Lägg bara kort till det dina egna verktyg ger, eller skriv inget mer, och påstå aldrig att du har kontrollerat det som står i svaret.',
+            `- Fråga en assistent i taget, och högst ${CONSULTS_MAX} i samma fråga.`,
+          ]
+        : []),
       '- Gäller frågan personens egna uppgifter här, svarar du själv med dina verktyg och lämnar aldrig över: kalendern, ärendena under Behöver dig, medarbetare, och siffror eller listor som verktygen läser.',
       '- Exempel: "Hur många semesterdagar har man rätt till?" lämnas till en assistent för personalfrågor. "Hur många semesterdagar har jag kvar?" svarar du på själv.',
-      '- När du anropar clew__handOver skriver du inget eget svar.',
     );
+  }
   // The part of the catalogue the turn was not handed as tools (D176 item 4): said before the search rules, so a
   // question about figures in a system that stands in the index is searched for there and not among documents.
   if (ctx.index?.length)
@@ -333,6 +361,7 @@ export function systemPrompt(ctx: PromptContext): string {
       ...ctx.earlier.map(material),
     );
   if (ctx.assistants?.length) lines.push('', 'Assistenter du kan lämna frågan till:', ...ctx.assistants.map(material));
+  if (ctx.direct?.length) lines.push('', 'Assistenter du kan rådfråga direkt:', ...ctx.direct.map(material));
   if (ctx.index?.length) lines.push('', 'Mer som går att hämta (sök med clew__find):', ...ctx.index.map(material));
   if (ctx.beside?.length)
     lines.push(
@@ -528,6 +557,12 @@ export async function modelAnswer(args: {
    * of the turn's tool steps, up to `FIND_STEPS` of them.
    */
   search?: string;
+  /**
+   * Whether an answer without text of the model's own stands (D177 item 9): another system's assistant answered in the
+   * turn and its answer is the person's, so a model that adds nothing to it has answered. Absent, an empty answer is
+   * the model failing.
+   */
+  emptyStands?: () => boolean;
 }): Promise<{
   body: string;
   view?: ViewRef;
@@ -575,7 +610,8 @@ export async function modelAnswer(args: {
     throw new ModelUnavailable(e instanceof Error ? e.message : 'model failed', { cause: e });
   }
   const body = result.text.trim();
-  if (!body) throw new ModelUnavailable('empty answer', result.usage ? { usage: result.usage } : {});
+  if (!body && !args.emptyStands?.())
+    throw new ModelUnavailable('empty answer', result.usage ? { usage: result.usage } : {});
   // The reads as the registry answered them; a generator that reports calls it did not run through the tools (a test
   // double) is taken at its word.
   const answered: ReadRecord[] = reads.length

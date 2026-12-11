@@ -3371,7 +3371,7 @@ describe('the assistant starts a work item from a propose, the person sends it',
     const guide = { id: 'hr:guide', name: 'HR-guiden', source: 'HR' };
     const generate: ModelGenerate = async ({ tools }) => {
       await (tools['desk__reportFault'] as Callable).execute(said, {});
-      await (tools['clew__handOver'] as Callable).execute({ assistant: guide.id }, {});
+      await (tools['clew__consult'] as Callable).execute({ assistant: guide.id }, {});
       return { text: 'Jag lämnar över frågan.', toolCalls: [] };
     };
     const w = world({ generate, extra: [desk([])] });

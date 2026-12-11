@@ -1,6 +1,6 @@
 # D176 · One assistant over one catalogue: an entrance sets out what the assistant also reaches, and Min AI is its window
 
-**Status:** provisional (product owner, 2026-12-11: the concept and its plan were approved, the boards answered with "Ja, skriv besluten"; steps 1 and 2 of the order built 2026-12-11, nothing else; accepted when a person in an installation has handed the assistant a file and had an answer that read at least two connected systems, and has had one tool's start prepared for them from a conversation) · **Date:** 2026-12-11 · **Area:** product, integrations, ui
+**Status:** provisional (product owner, 2026-12-11: the concept and its plan were approved, the boards answered with "Ja, skriv besluten"; steps 1 to 3 of the order built 2026-12-11, nothing else; accepted when a person in an installation has handed the assistant a file and had an answer that read at least two connected systems, and has had one tool's start prepared for them from a conversation) · **Date:** 2026-12-11 · **Area:** product, integrations, ui
 
 Written under the working number D176 on the branch `entrances-step-3`; the number is taken from the index on the day
 the record lands on `main`, by
@@ -148,6 +148,24 @@ platform's foundation comes first. The model names a tool by an id (`<connector>
 and told never to write. And an action is not prepared through `clew.prepare` yet; the assistant drafts an action of
 what stands open, as before. What it does, how it is tested and the one turn tried by hand against the development
 stack's model are in the [implementation status](../reference/status/assistant.md#a-prepared-tool-start).
+
+**Step 3 built, 2026-12-11.** Consulting a specialist (item 3, the `assistant` row): one model tool, `clew.consult`,
+in the place of `clew.handOver`. The question this record left open, whether the assistant may consult without
+asking the person first, the product owner answered the same day in the session that writes the knowledge-retrieval
+decision (working number D177 on the branch `knowledge-retrieval`, item 9; "får inte bli för mycket frågor hela
+tiden"), and the step is built to that answer: an administrator's switch per connection with the assistants profile,
+off by default and audited. On, the assistant is asked in the middle of the turn with the person's message as
+written and nothing else, its answer is kept and drawn as its own, Clew's model gets it as material and adds only
+what its own reads add, and each consult has an audit row in the turn's transaction. Off, the person is asked first,
+as [D125](D125-a-conversation-can-be-handed-to-another-systems-assistant-and-nothing-follows-the-question.md) item
+11 has it. A question D125 item 13 holds is neither sent nor offered. That record is not on this branch: the bullet
+on consulting under "Not established" below and its row among the open questions stand until the change that
+carries it removes them. Two things differ from the plan. The plan gave the consult to a closing step of the turn
+with the answer in the place of Clew's own; as built the turn goes on after it, since the owner's answer has Clew
+add what its own reads add. And the plan said the switch needs a column: it is kept in the connector row's
+governance on the profile's listing read, beside the switch that closes that read to the assistant, with no
+migration. What it does, its limits and the two turns tried by hand against a local Eneo are in the
+[implementation status](../reference/status/assistant.md#an-assistant-consulted-in-a-turn).
 
 **Why.** The product owner, 2026-12-11, asking for the concept: "jag är rädd att det spretar". Shown the choices,
 they answered:

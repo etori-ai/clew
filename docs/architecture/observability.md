@@ -151,7 +151,7 @@ log) records that the assistant made it for the person. When a configured model 
 `MessageMeta.fallbackReason` and `details.fallbackReason` carry the wire's words, cut to 200 characters, and
 `details.model` names the model the turn was sent to. A work item a model's propose started is named in the turn's
 row (`details.started`), and its own `thread.started` row says the assistant started it (`by: 'assistant'`) and with
-which model. A turn that ends without an answer saves no conversation, but when it called a model, read anything or
+which model. Each assistant of another system that Clew's assistant consulted in a turn has a row of its own, `conversation.consulted`, committed with the turn: the assistant, its connection, new or continued exchange, how many sources it cited, how long it took and whether it was cut or failed, never a word of the question or the answer; a turn whose question was held from the assistants says `assistantHeld` (`person` or `card`) in its own row. A turn that ends without an answer saves no conversation, but when it called a model, read anything or
 started a work item it writes one row, `conversation.stopped` (the person pressed Stoppa), `conversation.offered`
 (the model suggested another system's assistant) or `conversation.failed` (the turn threw, with the error's class
 name as `failure`, never its message), about the conversation or, before there is one, about the person, with the

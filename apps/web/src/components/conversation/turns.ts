@@ -11,12 +11,14 @@ import {
 } from 'react';
 import type {
   Chip,
+  ConsultedAnswer,
   ConversationInput,
   ConversationResponse,
   Handover,
   HandoverAssistant,
   OpenThing,
   ThreadMessage,
+  TurnEvent,
   TurnStep,
   Thread,
 } from '@clew/contracts';
@@ -78,6 +80,64 @@ export interface PendingTurn {
    * the page is the one sent on: it says so, and the suggestion has become one line under it.
    */
   suggested?: true;
+  /**
+   * The assistants of other systems Clew's assistant consults in this turn, in the order asked (D177 item 9): each
+   * answer as it is written, then as it is kept. Clew's own text (`answer`) comes under them.
+   */
+  consulted?: ConsultOnWay[];
+}
+/**
+ * A consulted assistant's answer in the turn on its way: as it is written (`writing`), until the stream says how it is
+ * kept, which is the `ConsultedAnswer` the written message carries (`MessageMeta.consulted`).
+ */
+export type ConsultOnWay = ConsultedAnswer & { writing?: true };
+/** Whether a consulted answer is still being written: Clew's own answer waits under it without holding its place. */
+export const consulting = (p: Pick<PendingTurn, 'consulted'>) => !!p.consulted?.some(c => c.writing);
+/** The last consulted answer of that assistant still being written, if one is (one assistant may be asked twice). */
+function writingOf(list: readonly ConsultOnWay[], assistant: string): number {
+  for (let at = list.length - 1; at >= 0; at--) if (list[at]!.writing && list[at]!.assistant === assistant) return at;
+  return -1;
+}
+/**
+ * The turn on its way as one more event of its stream says it (D36): another system's assistant took the turn, a read
+ * or a consultation started or ended, Clew's text grew or started over, a consulted answer grew or started over, or it
+ * was kept as it will be written (D177 item 9). Pure, so every place that draws a turn on its way folds the same.
+ */
+export function onTurnEvent(p: PendingTurn, event: TurnEvent): PendingTurn {
+  switch (event.type) {
+    // The turn went to another system's assistant: what follows is drawn as that assistant's from its first word.
+    case 'handed':
+      return { ...p, handed: event.assistant, answer: '' };
+    case 'step':
+      return {
+        ...p,
+        steps: p.steps.some(s => s.id === event.step.id)
+          ? p.steps.map(s => (s.id === event.step.id ? event.step : s))
+          : [...p.steps, event.step],
+      };
+    case 'text':
+      return { ...p, answer: event.reset ? event.delta : p.answer + event.delta };
+    case 'consult': {
+      const list = p.consulted ?? [];
+      const at = writingOf(list, event.assistant.id);
+      if (at < 0) {
+        const { id, name, source } = event.assistant;
+        return { ...p, consulted: [...list, { assistant: id, name, source, body: event.delta, writing: true }] };
+      }
+      const was = list[at]!;
+      const body = event.reset ? event.delta : was.body + event.delta;
+      return { ...p, consulted: list.map((c, i) => (i === at ? { ...was, body } : c)) };
+    }
+    case 'consulted': {
+      // Kept as it is written: it replaces what was drawn for that assistant, or stands as the next one asked.
+      const list = p.consulted ?? [];
+      const at = writingOf(list, event.answer.assistant);
+      return {
+        ...p,
+        consulted: at < 0 ? [...list, event.answer] : list.map((c, i) => (i === at ? event.answer : c)),
+      };
+    }
+  }
 }
 /** What was done for the person, said under the transcript, with Ångra while it can be undone. */
 export type Done = { text: string; undo?: () => Promise<void> } | null;
@@ -293,6 +353,9 @@ export function useTurns(onThreadChange: (thread: Thread) => void): Turns {
       onStart?.();
       announce(handed ? `Frågar ${handed.name} …` : 'Söker svar …');
       const left = () => controller.signal.aborted && abortReason.current === 'leave';
+      // Clew's assistant consulting another system's assistant without asking first (D177 item 9) is said as it starts,
+      // once for each: the person's words are on their way there. The answer itself is spoken by the log, once.
+      let asking: string | null = null;
       // The written turn: its thread goes into the cache before the pending turn gives way to it, so the transcript is
       // never without it, and the page that asked hears of it only while the person is still there.
       const land = async (response: ConversationResponse) => {
@@ -322,19 +385,11 @@ export function useTurns(onThreadChange: (thread: Thread) => void): Turns {
             const response = await api.converseStream(
               { ...question, turn },
               event => {
-                // The turn went to another system's assistant: what follows is drawn as that assistant's from its first word.
-                if (event.type === 'handed') setPending(p => p && { ...p, handed: event.assistant, answer: '' });
-                else if (event.type === 'step')
-                  setPending(
-                    p =>
-                      p && {
-                        ...p,
-                        steps: p.steps.some(s => s.id === event.step.id)
-                          ? p.steps.map(s => (s.id === event.step.id ? event.step : s))
-                          : [...p.steps, event.step],
-                      },
-                  );
-                else setPending(p => p && { ...p, answer: event.reset ? event.delta : p.answer + event.delta });
+                if (event.type === 'consult' && asking !== event.assistant.id) {
+                  asking = event.assistant.id;
+                  announce(`Frågar ${event.assistant.name} i ${event.assistant.source} …`);
+                } else if (event.type === 'consulted') asking = null;
+                setPending(p => p && onTurnEvent(p, event));
               },
               controller.signal,
             );
@@ -343,7 +398,7 @@ export function useTurns(onThreadChange: (thread: Thread) => void): Turns {
               const { offer, held } = response;
               setPending(p => {
                 if (!p) return p;
-                const { handed: _sentTo, held: _before, ...rest } = p;
+                const { handed: _sentTo, held: _before, consulted: _asked, ...rest } = p;
                 return { ...rest, steps: [], answer: '', offer, ...(held ? { held } : {}) };
               });
               announce(

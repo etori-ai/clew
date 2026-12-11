@@ -14,6 +14,7 @@ import type {
   ProviderSummary,
   ProviderTestReport,
   SiteHeaderView,
+  ConsultedAnswer,
   HandoverAssistant,
 } from '@clew/contracts';
 import type { EntityAction, EntityDetail, EntityRef, EntityRows, EntitySource, View } from '@clew/contracts';
@@ -882,6 +883,32 @@ export const handedConversation = (
     clewActions: [],
     followUps: [],
   };
+};
+/**
+ * A turn of Clew's in which its assistant consulted other systems' assistants (D177 item 9), as the server writes it:
+ * the question stays the person's question to Clew, with nothing on it of where it went; Clew's answer keeps the
+ * consulted answers, in the order asked, above its own words ('' for none); and the conversation keeps the exchange the
+ * first that answered has in its own system, so its panel goes on with it.
+ */
+export const withConsults = (
+  response: ConversationResponse,
+  answers: ConsultedAnswer[],
+  own: string,
+): ConversationResponse => {
+  const written = response.thread.messages.at(-1)!;
+  written.body = own;
+  written.meta = { ...written.meta, consulted: answers };
+  const answered = answers.find(a => !a.failed);
+  if (answered)
+    response.thread.handover = {
+      assistant: answered.assistant,
+      name: answered.name,
+      source: answered.source,
+      session: 's-1',
+      ...(answered.link ? { link: answered.link } : {}),
+    };
+  response.answer = { ...response.answer, body: own };
+  return response;
 };
 export const conversation = (
   source: Thread[],

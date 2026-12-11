@@ -1009,6 +1009,65 @@ describe('a manifest goes live only when an administrator approves it (D144)', (
   });
 });
 
+describe("a connection's assistants consulted without asking the person first (D177 item 9)", () => {
+  test('the switch is off by default, kept on the listing read, and each change is one audit row; the registry consults only while the listing is open to the model', async () => {
+    const { admin, store, registry } = world();
+    await admin.add(mikael, { id: 'hello', url: 'http://hello', secret: SECRET });
+    const enabled = await admin.update(mikael, 'hello', { state: 'enabled' });
+    expect(enabled.consultUnasked).toBe(false);
+    expect(registry.consultsUnasked('hello')).toBe(false);
+    const n = store.audit.length;
+    const on = await admin.update(mikael, 'hello', { consultUnasked: true });
+    expect(on.consultUnasked).toBe(true);
+    expect((await store.read('hello'))!.capabilities['hello.assistants']).toEqual({ consult: true });
+    expect(registry.consultsUnasked('hello')).toBe(true);
+    // Sent again as it stands: nothing changes and nothing is written.
+    await admin.update(mikael, 'hello', { consultUnasked: true });
+    // The listing closed to the model keeps the switch, and consults nothing: a patch of the read's own switches never
+    // sets or clears it.
+    await admin.update(mikael, 'hello', { capabilities: { 'hello.assistants': { model: false } } });
+    expect((await store.read('hello'))!.capabilities['hello.assistants']).toEqual({ model: false, consult: true });
+    expect(registry.consultsUnasked('hello')).toBe(false);
+    await admin.update(mikael, 'hello', { capabilities: { 'hello.assistants': {} } });
+    expect(registry.consultsUnasked('hello')).toBe(true);
+    // So does the connection's assistant switch.
+    await admin.update(mikael, 'hello', { toolsEnabled: false });
+    expect(registry.consultsUnasked('hello')).toBe(false);
+    await admin.update(mikael, 'hello', { toolsEnabled: true });
+    const off = await admin.update(mikael, 'hello', { consultUnasked: false });
+    expect(off.consultUnasked).toBe(false);
+    expect((await store.read('hello'))!.capabilities['hello.assistants']).toBeUndefined();
+    expect(registry.consultsUnasked('hello')).toBe(false);
+    const row = (action: string, details: Record<string, unknown>) => ({
+      actor: 'person:mikael',
+      action,
+      subject: 'connector:hello',
+      at: T0,
+      details,
+    });
+    expect(store.audit.slice(n)).toEqual([
+      row('connector.consult', { to: true }),
+      row('connector.capability', { to: { 'hello.assistants': { model: false } } }),
+      row('connector.capability', { to: { 'hello.assistants': {} } }),
+      row('connector.tools', { to: false }),
+      row('connector.tools', { to: true }),
+      row('connector.consult', { to: false }),
+    ]);
+  });
+  test('a connection without the assistants profile has no switch, refuses it and writes nothing, and the registry consults no assistant of it', async () => {
+    const { admin, store, registry, reconcile } = world();
+    await syncBundledRows(reconcile);
+    const [finance] = await admin.list(mikael);
+    expect(finance).not.toHaveProperty('consultUnasked');
+    await expect(admin.update(mikael, 'finance', { consultUnasked: true })).rejects.toThrow(
+      'Anslutningen har inga assistenter att rådfråga.',
+    );
+    expect(store.audit).toEqual([]);
+    expect(registry.consultsUnasked('finance')).toBe(false);
+    expect(registry.consultsUnasked('missing')).toBe(false);
+  });
+});
+
 describe('bundled connectors are governed by the same rows', () => {
   test('boot gives every bundled connector a row once, described like a manifest, and applies the rows to the registry', async () => {
     const { store, registry, reconcile, admin } = world();

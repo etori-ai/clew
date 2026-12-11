@@ -614,6 +614,26 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
                     ) : undefined
                   }
                 />
+                {/* Whether Clew's assistant may consult this system's assistants in the middle of its own turn without
+                    asking the person first (D177 item 9, D176 item 3): only a connection with the assistants profile has
+                    it, and it is off until an administrator switches it on. What changes for everyone is said once saved,
+                    as the header's switch does. */}
+                {c.consultUnasked !== undefined && (
+                  <Switch
+                    label="Assistenter får rådfrågas utan att fråga först"
+                    description="På: assistenten får skicka en persons fråga, som den skrevs, till systemets assistenter och visa svaret i samtalet utan att fråga personen först. Av: personen tillfrågas varje gång."
+                    value={c.consultUnasked}
+                    isDisabled={busy}
+                    changeAction={on =>
+                      run(async () => {
+                        await save({ consultUnasked: on });
+                        return on
+                          ? 'Assistenten frågar nu systemets assistenter utan att fråga personen först.'
+                          : 'Assistenten frågar nu personen innan en fråga skickas till systemets assistenter.';
+                      })
+                    }
+                  />
+                )}
                 {mobile ? (
                   <List aria-label="Funktioner">
                     {capRows.map(r => (

@@ -1,9 +1,11 @@
+import type { ConsultedAnswer } from '@clew/contracts';
 import {
   announcements,
   composer,
   desktop,
   expect,
   expectNoAxeViolations,
+  hemLine,
   narrow,
   open,
   pagesNav,
@@ -12,7 +14,7 @@ import {
   searchButton,
   test,
 } from './support';
-import { conversation, hrAssistant } from './data';
+import { conversation, hrAssistant, withConsults } from './data';
 
 type Page = import('@playwright/test').Page;
 /**
@@ -560,4 +562,303 @@ test.describe('another system’s assistant beside the conversation', () => {
     expect(await reflowProblems(page)).toEqual([]);
     await expectNoAxeViolations(page);
   });
+});
+
+/**
+ * Clew's assistant consulting another system's assistant in the middle of its own turn, where an administrator has let
+ * it do so without asking first (D177 item 9, D176 item 3). The person's question goes there as written; the answer
+ * stands as that assistant's own, unchanged, with its sources and the way on to its panel, under one line saying Clew's
+ * assistant sent it; Clew's own words, if any, come under it. The question stays the person's question to Clew.
+ */
+const CONSULTED: ConsultedAnswer = {
+  assistant: HR,
+  name: 'HR-assistenten',
+  source: 'Kunskapsbanken',
+  body: 'Enligt kollektivavtalet har du **25 semesterdagar** per år.',
+  link: 'https://kunskap.example/samtal/1',
+  cites: [{ label: 'Semesterregler', link: 'https://intra.example/semester' }, { label: 'Kollektivavtalet' }],
+};
+/** The same assistant when its system did not answer: Clew's words for that, never the assistant's. */
+const NOT_ANSWERED: ConsultedAnswer = {
+  assistant: HR,
+  name: 'HR-assistenten',
+  source: 'Kunskapsbanken',
+  body: 'Kunskapsbanken svarar inte just nu.',
+  failed: true,
+};
+/** What Clew's own assistant adds under the consulted answer. */
+const ADDED = 'Vill du att jag lägger in ledigheten i kalendern?';
+const CONSULTED_LINE = 'Assistenten ställde din fråga till HR-assistenten i Kunskapsbanken';
+/** Clew's own answer, by the name its message carries. */
+const clewAnswer = (page: Page) => page.getByRole('article', { name: 'Assistenten', exact: true });
+const theirAnswer = (page: Page) => page.getByRole('article', { name: ANSWERED, exact: true });
+/** Where an element stands from the top of the page: the transcript reads from the top down. */
+const top = async (locator: import('@playwright/test').Locator) => (await locator.boundingBox())!.y;
+
+/**
+ * A turn streamed by hand (D36): the page's question to `/api/conversation/stream` is answered by a stream the test
+ * writes one event at a time, so what the transcript draws between two events can be read. Playwright fulfils a route in
+ * one piece, so the page's own `fetch` answers this one request before it reaches the network; every other request goes
+ * to the suite's mock as before. What the page sent is kept for the test.
+ */
+async function streamByHand(page: Page) {
+  await page.addInitScript(() => {
+    const network = window.fetch.bind(window);
+    const encoder = new TextEncoder();
+    const turn = { asked: [] as unknown[], push: (_data: string) => {}, end: () => {} };
+    Object.assign(window, { handTurn: turn });
+    window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), window.location.origin);
+      if (url.pathname !== '/api/conversation/stream') return network(input, init);
+      turn.asked.push(JSON.parse(String(init?.body)));
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          turn.push = data => controller.enqueue(encoder.encode(`data: ${data}\n\n`));
+          // The page may have let go of the stream once `done` came: closing it then is nothing to do.
+          turn.end = () => {
+            try {
+              controller.close();
+            } catch {
+              /* already ended */
+            }
+          };
+          init?.signal?.addEventListener('abort', () => controller.error(new DOMException('Avbruten', 'AbortError')));
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    }) as typeof fetch;
+  });
+  type Hand = { handTurn: { asked: unknown[]; push: (data: string) => void; end: () => void } };
+  return {
+    // An event is written once the page has asked: before that there is no stream to write it to.
+    send: async (event: object) => {
+      await page.waitForFunction(() => (window as unknown as Hand).handTurn.asked.length > 0);
+      await page.evaluate(data => (window as unknown as Hand).handTurn.push(data), JSON.stringify(event));
+    },
+    end: () => page.evaluate(() => (window as unknown as Hand).handTurn.end()),
+    asked: () => page.evaluate(() => (window as unknown as Hand).handTurn.asked),
+  };
+}
+
+test.describe('Clew’s assistant consulting another system’s assistant without asking first (D177 item 9)', () => {
+  test.use({ viewport: desktop });
+  test('the step runs, the other assistant’s answer grows and settles in its own place under a line saying Clew’s assistant sent it, Clew’s words come under it, and each is spoken once', async ({
+    page,
+    api,
+  }) => {
+    api.handoverAssistants = [hrAssistant];
+    const hand = await streamByHand(page);
+    await open(page, '/conversations/new');
+    await composer(page).fill(QUESTION);
+    await composer(page).press('Enter');
+    const log = transcript(page);
+    await expect(log).toHaveAttribute('aria-busy', 'true');
+    // Clew's own message holds the answer's place from the start; it is the same element once written.
+    await expect(clewAnswer(page)).toBeVisible();
+    await clewAnswer(page).evaluate(el => el.setAttribute('data-on-its-way', 'clew'));
+    const asked = {
+      id: 'fragar-0',
+      capability: 'clew.handover',
+      title: 'Frågar HR-assistenten',
+      source: 'Kunskapsbanken',
+    };
+    await hand.send({ type: 'step', step: { ...asked, status: 'running' } });
+    await expect(clewAnswer(page).getByText('Frågar HR-assistenten')).toBeVisible();
+    const who = { id: HR, name: 'HR-assistenten', source: 'Kunskapsbanken' };
+    await hand.send({ type: 'consult', assistant: who, delta: '' });
+    // The other assistant's place, and over it whose doing it was: the person was not asked, Clew's assistant sent it.
+    await expect(theirAnswer(page)).toBeVisible();
+    await expect(log.getByText(CONSULTED_LINE, { exact: true })).toBeVisible();
+    await theirAnswer(page).evaluate(el => el.setAttribute('data-on-its-way', 'theirs'));
+    // The person hears that their words are on their way there, once.
+    await expect
+      .poll(() => announcements(page))
+      .toContainEqual(expect.stringContaining('Frågar HR-assistenten i Kunskapsbanken …'));
+    await hand.send({ type: 'consult', assistant: who, delta: 'Enligt kollektivavtalet har du ' });
+    await expect(theirAnswer(page)).toContainText('Enligt kollektivavtalet har du');
+    await hand.send({ type: 'consult', assistant: who, delta: '**25 semesterdagar** per år.' });
+    await expect(theirAnswer(page)).toContainText('25 semesterdagar per år.');
+    // Kept as it is written: its sources and the way to the same conversation in its own system come with it.
+    await hand.send({ type: 'consulted', answer: CONSULTED });
+    await hand.send({ type: 'step', step: { ...asked, status: 'complete', ms: 1200 } });
+    await expect(theirAnswer(page).getByRole('link', { name: 'Semesterregler' })).toHaveAttribute(
+      'href',
+      'https://intra.example/semester',
+    );
+    await expect(theirAnswer(page).getByRole('link', { name: 'Fortsätt samtalet i Kunskapsbanken' })).toBeVisible();
+    await hand.send({ type: 'text', delta: 'Vill du att jag lägger ' });
+    await hand.send({ type: 'text', delta: 'in ledigheten i kalendern?' });
+    await expect(clewAnswer(page)).toContainText(ADDED);
+    await expect(log).toHaveAttribute('aria-busy', 'true');
+    await expectNoAxeViolations(page);
+    // The turn is written: the answers on their way are the written ones, in the same places.
+    const written = withConsults(conversation(api.threads, QUESTION), [CONSULTED], ADDED);
+    api.threads = [...api.threads, written.thread];
+    await hand.send({ type: 'done', response: written });
+    await hand.end();
+    await expect(log).not.toHaveAttribute('aria-busy', 'true');
+    await expect(page).toHaveURL('/conversations/konversation');
+    await expect(theirAnswer(page)).toHaveAttribute('data-on-its-way', 'theirs');
+    await expect(clewAnswer(page)).toHaveAttribute('data-on-its-way', 'clew');
+    // Each answer, the question and the line stand once (D36, 4.1.3).
+    await expect(log.getByText(QUESTION, { exact: true })).toHaveCount(1);
+    await expect(log.getByText(CONSULTED_LINE, { exact: true })).toHaveCount(1);
+    await expect(log.getByText(/25 semesterdagar per år/)).toHaveCount(1);
+    await expect(log.getByText(ADDED)).toHaveCount(1);
+    expect(
+      (await announcements(page)).filter(a => a.includes('Frågar HR-assistenten i Kunskapsbanken …')),
+    ).toHaveLength(1);
+    await expect
+      .poll(() => announcements(page))
+      .toContainEqual(expect.stringMatching(/25 semesterdagar per år[\s\S]*Vill du att jag lägger in ledigheten/));
+    // From the top: the line, the other assistant's answer, Clew's words.
+    const line = log.getByText(CONSULTED_LINE, { exact: true });
+    expect(await top(line)).toBeLessThan(await top(theirAnswer(page)));
+    expect(await top(theirAnswer(page))).toBeLessThan(await top(clewAnswer(page).getByText(ADDED)));
+    // The answer is the other assistant's own: unchanged, with its sources, no model under it and the way on to it.
+    await expect(theirAnswer(page).getByText('Kollektivavtalet', { exact: true })).toBeVisible();
+    await expect(theirAnswer(page).getByText(/Svar från/)).toHaveCount(0);
+    await expect(theirAnswer(page).getByRole('link', { name: 'Fortsätt med HR-assistenten' })).toHaveAttribute(
+      'href',
+      '/conversations/konversation?assistant=kunskap%3Ahr',
+    );
+    // The question is the person's question to Clew: nothing says the person sent it anywhere or talks to anyone else.
+    await expect(log.getByText(/^Skicka(t|d vidare) till/)).toHaveCount(0);
+    await expect(log.getByText(/^Du pratar med/)).toHaveCount(0);
+    await expect(page.getByText('Samtal med assistenten', { exact: true })).toBeVisible();
+    // What the page sent: the person's words to Clew, as written, naming no assistant.
+    expect(await hand.asked()).toEqual([expect.objectContaining({ text: QUESTION, chips: [] })]);
+    expect((await hand.asked())[0]).not.toHaveProperty('assistant');
+    await expect(composer(page)).toBeFocused();
+    await expectNoAxeViolations(page);
+  });
+  test('read again from what was kept, the conversation draws the same, and "Fortsätt med …" opens the assistant’s exchange with the question Clew sent', async ({
+    page,
+    api,
+  }) => {
+    api.handoverAssistants = [hrAssistant];
+    api.consults = { answers: [CONSULTED], own: ADDED };
+    await open(page, '/conversations/new');
+    await composer(page).fill(QUESTION);
+    await composer(page).press('Enter');
+    const log = transcript(page);
+    await expect(clewAnswer(page)).toContainText(ADDED);
+    await expect(log).not.toHaveAttribute('aria-busy', 'true');
+    await expect(page).toHaveURL('/conversations/konversation');
+    const answered = await log.ariaSnapshot();
+    await page.goto('/conversations/konversation');
+    await expect(clewAnswer(page)).toContainText(ADDED);
+    expect(await transcript(page).ariaSnapshot()).toBe(answered);
+    await expect(transcript(page).getByText(CONSULTED_LINE, { exact: true })).toHaveCount(1);
+    await expectNoAxeViolations(page);
+    // The assistant's panel holds its exchange: the question Clew sent from the conversation, and its answer.
+    await theirAnswer(page).getByRole('link', { name: 'Fortsätt med HR-assistenten' }).click();
+    await expect(sideBox(page)).toBeFocused();
+    await expect(panel(page).getByText(QUESTION, { exact: true })).toBeVisible();
+    await expect(panel(page).getByText('Från samtalet med assistenten')).toBeVisible();
+    await expect(panel(page).getByText(/25 semesterdagar per år/)).toBeVisible();
+    await expect(panel(page).getByRole('link', { name: 'Öppna i Kunskapsbanken' })).toBeVisible();
+    // Clew's own words are Clew's: not in the other assistant's panel.
+    await expect(panel(page).getByText(ADDED)).toHaveCount(0);
+    await expect(theirAnswer(page).getByRole('link', { name: 'Fortsätt med HR-assistenten' })).toHaveCount(0);
+    await expectNoAxeViolations(page);
+    // The conversation's assistants: this one has an exchange in it.
+    await page.goto('/conversations/konversation');
+    await page.getByRole('button', { name: /^Andra assistenter/ }).click();
+    await expect(page.getByRole('group', { name: 'I det här samtalet', exact: true })).toBeVisible();
+  });
+  test('an assistant that did not answer is said in Clew’s words under Clew’s line for it, with no line saying the question reached it and nothing in its name', async ({
+    page,
+    api,
+  }) => {
+    api.handoverAssistants = [hrAssistant];
+    api.consults = { answers: [NOT_ANSWERED], own: 'Semesterreglerna finns på intranätet under Anställning.' };
+    await open(page, '/conversations/new');
+    await composer(page).fill(QUESTION);
+    await composer(page).press('Enter');
+    const log = transcript(page);
+    const notAnswered = log.getByRole('article', { name: /^Clew\s·\sHR-assistenten svarade inte$/ });
+    await expect(notAnswered).toContainText('Kunskapsbanken svarar inte just nu.');
+    await expect(clewAnswer(page)).toContainText('Semesterreglerna finns på intranätet under Anställning.');
+    await expect(log).not.toHaveAttribute('aria-busy', 'true');
+    await expect(theirAnswer(page)).toHaveCount(0);
+    await expect(log.getByText(CONSULTED_LINE, { exact: true })).toHaveCount(0);
+    await expect(notAnswered.getByRole('link')).toHaveCount(0);
+    await expect(log.getByRole('link', { name: /^Fortsätt med/ })).toHaveCount(0);
+    expect(await top(notAnswered)).toBeLessThan(await top(clewAnswer(page)));
+    await expectNoAxeViolations(page);
+    // Read again, the same.
+    await page.goto('/conversations/konversation');
+    await expect(transcript(page).getByRole('article', { name: /svarade inte$/ })).toContainText(
+      'Kunskapsbanken svarar inte just nu.',
+    );
+    await expect(theirAnswer(page)).toHaveCount(0);
+  });
+  test('Clew’s assistant adding nothing of its own draws no message of its own, on its way or read again', async ({
+    page,
+    api,
+  }) => {
+    api.handoverAssistants = [hrAssistant];
+    api.consults = { answers: [CONSULTED], own: '' };
+    await open(page, '/conversations/new');
+    await composer(page).fill(QUESTION);
+    await composer(page).press('Enter');
+    const log = transcript(page);
+    await expect(theirAnswer(page)).toContainText('25 semesterdagar per år.');
+    await expect(log).not.toHaveAttribute('aria-busy', 'true');
+    await expect(page).toHaveURL('/conversations/konversation');
+    // The question and the other assistant's answer, and no empty message of Clew's.
+    await expect(clewAnswer(page)).toHaveCount(0);
+    await expect(log.getByRole('article')).toHaveCount(2);
+    await expect(log.getByText(CONSULTED_LINE, { exact: true })).toHaveCount(1);
+    await expect(composer(page)).toBeFocused();
+    await expectNoAxeViolations(page);
+    await page.goto('/conversations/konversation');
+    await expect(theirAnswer(page)).toContainText('25 semesterdagar per år.');
+    await expect(clewAnswer(page)).toHaveCount(0);
+    await expect(transcript(page).getByRole('article')).toHaveCount(2);
+  });
+  test('under Hem’s line the consulted answer stands as the other assistant’s own above Clew’s words', async ({
+    page,
+    api,
+  }) => {
+    api.handoverAssistants = [hrAssistant];
+    api.consults = { answers: [CONSULTED], own: ADDED };
+    await open(page, '/');
+    await hemLine(page).fill(QUESTION);
+    await hemLine(page).press('Enter');
+    const card = page.getByRole('main').getByRole('region', { name: QUESTION, exact: true });
+    const log = card.getByRole('log');
+    await expect(log).toContainText(ADDED);
+    await expect(log).not.toHaveAttribute('aria-busy', 'true');
+    await expect(log.getByText(CONSULTED_LINE, { exact: true })).toHaveCount(1);
+    await expect(theirAnswer(page)).toContainText('25 semesterdagar per år.');
+    await expect(theirAnswer(page).getByRole('link', { name: 'Semesterregler' })).toBeVisible();
+    // The way on to its panel is on the conversation's page, which "Öppna som samtal" leads to.
+    await expect(theirAnswer(page).getByRole('link', { name: /^Fortsätt med/ })).toHaveCount(0);
+    expect(await top(theirAnswer(page))).toBeLessThan(await top(log.getByText(ADDED)));
+    await expect(page).toHaveURL('/');
+    await expectNoAxeViolations(page);
+  });
+  for (const [layout, viewport] of [
+    ['phone', phone],
+    ['320 px', narrow],
+  ] as const)
+    test(`at ${layout} the line, the consulted answer with its sources and Clew’s words reflow without a sideways scroll`, async ({
+      page,
+      api,
+    }) => {
+      await page.setViewportSize(viewport);
+      api.handoverAssistants = [hrAssistant];
+      api.consults = { answers: [CONSULTED], own: ADDED };
+      await open(page, '/conversations/new');
+      await composer(page).fill(QUESTION);
+      await composer(page).press('Enter');
+      await expect(clewAnswer(page)).toContainText(ADDED);
+      await expect(transcript(page)).not.toHaveAttribute('aria-busy', 'true');
+      await expect(page.getByText(CONSULTED_LINE, { exact: true })).toBeVisible();
+      await expect(page.getByText('Fortsätt med HR-assistenten')).toBeVisible();
+      expect(await reflowProblems(page)).toEqual([]);
+      await expectNoAxeViolations(page);
+    });
 });

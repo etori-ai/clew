@@ -229,6 +229,12 @@ export function connectorUsecases(deps: AdminDeps) {
     }
     return counts;
   };
+  /**
+   * The listing read of a connector's assistants profile (D125 item 1): a remote connector's as approved, a bundled
+   * one's as its code declares it (a described manifest carries no profile). Undefined without the profile.
+   */
+  const assistantsList = (row: ConnectorRecord, m = manifestOf(row)) =>
+    m?.assistants?.list ?? (row.bundled ? registry.connector(row.id)?.assistants?.list : undefined);
   function summary(row: ConnectorRecord): ConnectorSummary {
     const m = manifestOf(row),
       live: Connector | undefined = registry.connector(row.id);
@@ -240,6 +246,7 @@ export function connectorUsecases(deps: AdminDeps) {
         row.capabilities[c.name]?.model !== false &&
         row.capabilities[c.name]?.enabled !== false,
     ).length;
+    const consulted = assistantsList(row, m);
     return {
       id: row.id,
       bundled: row.bundled,
@@ -252,6 +259,8 @@ export function connectorUsecases(deps: AdminDeps) {
       audience: row.audience,
       scanEnabled: row.scanEnabled,
       toolsEnabled: row.toolsEnabled,
+      // "Assistenter får rådfrågas utan att fråga först" (D177 item 9): only a connection with the assistants profile.
+      ...(consulted ? { consultUnasked: row.capabilities[consulted]?.consult === true } : {}),
       header: row.header,
       registered: !!live,
       counts: { capabilities: caps.length, execute: caps.filter(c => c.kind === 'execute').length, tools },
@@ -450,6 +459,11 @@ export function connectorUsecases(deps: AdminDeps) {
       for (const area of Object.keys(patch.figures))
         if (!m?.areas.some(a => a.id === area && a.figure))
           throw new InputError('Området har inget nyckeltal: ' + area);
+    // Consulting without asking (D177 item 9) is a switch of the assistants profile: a connection without one has
+    // nothing to consult.
+    const consulted = assistantsList(row, m);
+    if (patch.consultUnasked !== undefined && !consulted)
+      throw new InputError('Anslutningen har inga assistenter att rådfråga.');
     if (patch.state === 'enabled' && !row.bundled && !m)
       // A draft that never answered has no approved manifest, and enabling approves none (D144): the administrator
       // reads it in and approves what it declares first.
@@ -489,7 +503,8 @@ export function connectorUsecases(deps: AdminDeps) {
     if (patch.capabilities !== undefined) {
       const merged = { ...row.capabilities };
       // The two switches are replaced as sent; whether the view is in the menu, in the row under the header, offered as
-      // a lens or shown as a column (D40, D152, D97) are their own questions (below) and stay.
+      // a lens or shown as a column (D40, D152, D97), and whether its assistants are consulted without asking (D177
+      // item 9), are their own questions (below) and stay.
       for (const [name, override] of Object.entries(patch.capabilities)) {
         const kept = row.capabilities[name];
         const clean = {
@@ -499,6 +514,7 @@ export function connectorUsecases(deps: AdminDeps) {
           ...(kept?.menu && kept.row ? { row: true as const } : {}),
           ...(kept?.lens ? { lens: true as const } : {}),
           ...(kept?.column ? { column: kept.column } : {}),
+          ...(kept?.consult ? { consult: true as const } : {}),
         };
         if (Object.keys(clean).length) merged[name] = clean;
         else delete merged[name];
@@ -585,6 +601,19 @@ export function connectorUsecases(deps: AdminDeps) {
         });
       }
       if (JSON.stringify(merged) !== JSON.stringify(next.capabilities ?? row.capabilities)) next.capabilities = merged;
+    }
+    if (patch.consultUnasked !== undefined && consulted) {
+      // "Assistenter får rådfrågas utan att fråga först" (D177 item 9), kept on the listing read as `consult: true`, and
+      // off by default: one audit row when it changed, as the tools switch has.
+      const merged = { ...(next.capabilities ?? row.capabilities) };
+      if ((merged[consulted]?.consult === true) !== patch.consultUnasked) {
+        const { consult: _consult, ...rest } = merged[consulted] ?? {};
+        const clean = { ...rest, ...(patch.consultUnasked ? { consult: true as const } : {}) };
+        if (Object.keys(clean).length) merged[consulted] = clean;
+        else delete merged[consulted];
+        next.capabilities = merged;
+        changes.push({ action: 'connector.consult', details: { to: patch.consultUnasked } });
+      }
     }
     if (patch.figures !== undefined) {
       // An area's figure on Hem or not (D54): one audit row per area that changed, with the area's title as the administrator read it.
