@@ -52,7 +52,8 @@ flowchart TD
 | `assistant` | Says which specialist can answer and sends the person's question, as written and alone: at once where an administrator has let that connection's assistants be consulted without asking, on the person's yes elsewhere. The answer lands in the same conversation, marked as the specialist's | The other system |
 | `link`, `page` | Names it and gives the way there | The person |
 
-A tool is never run by the model, and what the assistant filled in is kept nowhere. Of the tools profile a model is
+A tool is never run by the model. What the assistant filled in is kept with the answer that prepared it and nowhere
+else (the product owner, 2026-12-11). Of the tools profile a model is
 given two things, both in [`packages/connectors/src/index.ts`](../../packages/connectors/src/index.ts): the listing,
 through `Registry.toolsForModel` (each tool's system, name and description, from the connectors an administrator has
 not closed to the assistant, which are the only ones asked), and one tool's form when the model has chosen the tool,
@@ -60,10 +61,11 @@ through `Registry.toolFormForModel` (its fields, the labels of its file slots an
 version). A declaration as the person's page reads it, a start, a status, a result and a file stay refused to it
 (`notForModel`).
 
-As built in step 2, the tool does not open beside the conversation: the answer carries a row with the tool's name,
-which opens the tool's own page with the form filled in, and the conversation is that page's way back. The values
-travel in the turn's answer and in the browser's memory only; the stored answer and the audit row say which tool,
-never a value ([status](../reference/status/assistant.md#a-prepared-tool-start)).
+As built in step 2, the tool does not open beside the conversation: the answer carries a card with the tool's name,
+each field the assistant filled in and what is left for the person, and the card opens the tool's own page with the
+form filled in, the conversation being that page's way back. The values are kept with the stored answer, so the card
+and the filled-in form are the same after a reload; the audit row says which tool and how many fields, never a value
+([status](../reference/status/assistant.md#a-prepared-tool-start)).
 
 ## Keeping the model's tool list short
 
@@ -200,7 +202,7 @@ model endpoint the pages work and the assistant is not offered.
    built.
 2. A prepared tool start. **Built** (2026-12-11,
    [status](../reference/status/assistant.md#a-prepared-tool-start)): `clew.prepare` reads a tool's form and checks
-   what the model fills in, the answer hands the values to the browser alone, and the tool's page opens filled in
+   what the model fills in, the answer keeps the values and lists them in a card, and the tool's page opens filled in
    with a notice to check it. Left out of it: the tool beside the conversation, an action prepared the same way, a
    run with an open-weight model, and a result that comes back to the conversation.
 3. Consulting a specialist. **Built** (2026-12-11,

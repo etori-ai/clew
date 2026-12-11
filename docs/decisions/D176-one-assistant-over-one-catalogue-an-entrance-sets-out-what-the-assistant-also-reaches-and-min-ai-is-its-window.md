@@ -167,6 +167,17 @@ governance on the profile's listing read, beside the switch that closes that rea
 migration. What it does, its limits and the two turns tried by hand against a local Eneo are in the
 [implementation status](../reference/status/assistant.md#an-assistant-consulted-in-a-turn).
 
+**Step 2 changed, 2026-12-11.** The product owner tried the prepared start and asked for three things: more in the
+card than the tool's name, a card that survives a reload, and the values kept ("Låt värdena ligga kvar och
+granskningsraden vara oförändrad"), since a person who returns to a conversation wants to see what was filled in.
+Item 3's "What the assistant filled into a tool's form is kept nowhere" therefore gives way: the values are kept
+with the answer that prepared them, in the conversation's stored turn and nowhere else, and are erased with the
+conversation. The turn's audit row is as it was, the tool and how many fields. The card under the answer lists each
+filled-in field with its value, says which required fields are left and which files the person adds, and opens the
+form filled in whenever it is pressed.
+[D166](D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md)
+has the same note. What is kept is what the assistant filled in, not what the person then sent.
+
 **Why.** The product owner, 2026-12-11, asking for the concept: "jag är rädd att det spretar". Shown the choices,
 they answered:
 

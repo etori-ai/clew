@@ -1,5 +1,5 @@
 import { Value } from 'typebox/value';
-import { ToolStartSchema, type ToolStart } from '@clew/contracts';
+import { TOOL_START_SHOWN_MAX, ToolStartSchema, type ToolStart, type ToolStartRef } from '@clew/contracts';
 import {
   TOOL_LIST_ENTRIES_MAX,
   TOOL_LIST_ENTRY_MAX,
@@ -18,8 +18,9 @@ import type { ClewTool } from './model';
  * person may run, fills in what it can from what the person said, and the person opens the tool's page with the form
  * filled in and presses Kör themself. The model never starts a tool and never reads a run, a result or a file: the
  * one thing of a tool it is given besides the listing is its form (`Registry.toolFormForModel`). What it filled in is
- * handed to the browser in the turn's own answer and kept nowhere in Clew (D166 item 9): not in a message, an audit row,
- * a log line or a span. Pure: no I/O but the port it is given, no clock.
+ * kept with the answer that prepared it (`MessageMeta.toolStart`, as the product owner decided on 2026-12-11), so the
+ * person sees it and the form opens filled in when they return, and nowhere else: never in an audit row, a log line, a
+ * span or an address. Pure: no I/O but the port it is given, no clock.
  */
 export const PREPARE_TOOL = 'clew.prepare';
 
@@ -125,6 +126,86 @@ function coerced(field: ToolField, value: unknown): unknown {
   return value;
 }
 
+/** A field's or a slot's label as the person reads it, on one line and bounded; its key when nothing readable is left. */
+const labelOf = (part: { name: string; label: string }) => said(part.label, LABEL_MAX) || part.name;
+/** Text on one line: every run of whitespace and control characters one space, and none at the ends. */
+const oneLine = (text: string) =>
+  text
+    .normalize('NFC')
+    .replace(/[\s\p{Cc}]+/gu, ' ')
+    .trim();
+/**
+ * A value as the person reads it on the answer's card (`ToolStartSchema.filled`): an option by its label, several of
+ * them and a list's lines joined with commas, a number with a decimal comma, a date as it stands, and every run of
+ * whitespace one space. Longer than `TOOL_START_SHOWN_MAX`, it is cut with an ellipsis and marked `cut`.
+ */
+function inWords(field: ToolField, value: ToolValue): { value: string; cut?: true } {
+  const option = (v: string) => {
+    const found =
+      field.kind === 'choice' || field.kind === 'choices' ? field.options.find(o => o.value === v) : undefined;
+    return (found && oneLine(found.label)) || v;
+  };
+  const words = oneLine(
+    typeof value === 'number'
+      ? String(value).replace('.', ',')
+      : Array.isArray(value)
+        ? value.map(option).join(', ')
+        : option(value),
+  );
+  const chars = [...words];
+  return chars.length > TOOL_START_SHOWN_MAX
+    ? {
+        value:
+          chars
+            .slice(0, TOOL_START_SHOWN_MAX - 1)
+            .join('')
+            .trimEnd() + '…',
+        cut: true,
+      }
+    : { value: words };
+}
+
+/** The most characters of the line a prepared start is heard by in a later turn (`heardStart`). */
+export const HEARD_START_MAX = 1_500;
+/** Room kept in that line for saying that fields were left out of it. */
+const MORE_ROOM = 40;
+const HEARD_CUT = ' Ett avkortat värde står inte helt här: fyll inte i det igen.';
+/**
+ * A tool start an earlier answer prepared, as the model hears that answer in a later turn of the conversation
+ * (`heardBody`): one line of Clew's own after the answer's words, which says which tool, by its id, and what was filled
+ * in, each field by its label and its value in words, so a follow-up ("ändra antalet till 200") is prepared again with
+ * the rest as it was. Every part is on one line and bounded (`sourceLine`), and the whole at most `HEARD_START_MAX`
+ * characters: the fields that do not fit are counted, never cut. A value cut on the card is said to be cut, so it is
+ * not filled in again as if whole. Nothing for a start kept before its values were (`ToolStartRef`).
+ */
+export function heardStart(start: ToolStart | ToolStartRef): string | undefined {
+  if (!('filled' in start) || !Array.isArray(start.filled)) return undefined;
+  const tool = `verktyget "${said(start.name, 120)}" i ${said(start.source)}, id ${said(`${start.connector}:${start.tool}`)}`;
+  if (!start.filled.length) return `(Du förberedde ${tool}, utan något ifyllt.)`;
+  const head = `(Du förberedde ${tool}, med det här ifyllt: `;
+  const room = HEARD_START_MAX - [...head].length - [...HEARD_CUT].length - 2 - MORE_ROOM;
+  const kept: string[] = [];
+  let used = 0,
+    cut = false;
+  for (const field of start.filled) {
+    const pair = `${said(field.label, LABEL_MAX)}: ${said(field.value, TOOL_START_SHOWN_MAX)}${field.cut ? ' (avkortat)' : ''}`;
+    const size = [...pair].length + (kept.length ? 2 : 0);
+    if (used + size > room) break;
+    kept.push(pair);
+    used += size;
+    cut ||= !!field.cut;
+  }
+  const more = start.filled.length - kept.length;
+  return (
+    head +
+    kept.join('; ') +
+    (more ? `${kept.length ? '; ' : ''}och ${more} fält till som inte står här` : '') +
+    '.' +
+    (cut ? HEARD_CUT : '') +
+    ')'
+  );
+}
+
 /** What the model is told when the tool cannot be prepared for the person, whichever the reason (D23). */
 const MISSING = 'Verktyget finns inte för personen. Säg det, och gissa aldrig vad det skulle ha gjort.';
 /** What the model is told when the tool's system did not answer: Clew's words, never the source's. */
@@ -133,7 +214,7 @@ const UNANSWERED =
 const FORM_NOTE =
   'Inget är ifyllt ännu. Anropa clew__prepare igen med samma verktyg och values: de fält du kan fylla i utifrån det personen har sagt eller det du har läst i den här frågan, med fältets nyckel som nyckel. Hitta aldrig på ett värde, och utelämna det du inte vet: personen fyller i resten själv. Filer lämnar personen själv; det kan inte du.';
 const PREPARED_NOTE =
-  'Formuläret står ifyllt hos personen. Inget är startat: personen granskar formuläret och trycker på Kör själv. Säg kort vilka fält du fyllt i och vilka som återstår, med fältens namn och aldrig deras värden, och skriv aldrig att verktyget har körts. Skriv aldrig verktygets id i svaret.';
+  'Formuläret står ifyllt hos personen, och det du fyllt i står under ditt svar. Inget är startat: personen granskar formuläret och trycker på Kör själv. Säg kort vilket verktyg du fyllt i; du behöver inte upprepa varje värde. Skriv aldrig att verktyget har körts, och skriv aldrig verktygets id i svaret.';
 
 /**
  * `clew.prepare`: the model's one way to a tool's form, and the only thing it does with a tool of the tools profile.
@@ -142,10 +223,12 @@ const PREPARED_NOTE =
  * makes (`toolValueProblems`), where a required field not given is no problem: the person fills in the rest. A number
  * written as text and an option named by its label are taken as what they unambiguously are; a value that does not fit,
  * and a name the form does not have, is left out and named with the reason, and the rest stands. What stands is heard by
- * `prepared` (a later call in the same turn replaces it), and the model is told which fields it filled in, never with
- * their values. The form is read once per tool in a turn (`read`, the turn's); a tool the person may not run, of a
- * system closed to the assistant, or an id that is not one is one that does not exist for them, all said alike; a
- * source that fails is said in Clew's words, never the source's.
+ * `prepared` (a later call in the same turn replaces it) as the whole start the answer keeps: the values, and the same
+ * fields in the form's order as the person reads them (`inWords`), the required fields still empty and the file slots,
+ * each by its label. The model is told which fields it filled in, by their labels: it has their values already. The
+ * form is read once per tool in a turn (`read`, the turn's); a tool the person may not run, of a system closed to the
+ * assistant, or an id that is not one is one that does not exist for them, all said alike; a source that fails is said
+ * in Clew's words, never the source's.
  */
 export function prepareTool(
   read: (tool: { connector: string; ref: string }) => Promise<PreparableForm>,
@@ -233,19 +316,22 @@ export function prepareTool(
         if (problem) leftOut.push({ fält: said(field.label, LABEL_MAX), varför: problem.message });
         else values[field.name] = taken as ToolValue;
       }
-      // The tool as the person reads it, on one line, within the bounds the answer to the browser has; a start that
-      // is not within them is the source's failure, as an answer Clew cannot verify is.
+      const filled = form.fields.filter(f => Object.hasOwn(values, f.name));
+      const remaining = form.fields.filter(f => f.required && !Object.hasOwn(values, f.name));
+      // The tool and what was filled in as the person reads them, on one line, within the bounds the answer keeps; a
+      // start that is not within them is the source's failure, as an answer Clew cannot verify is.
       const start: ToolStart = {
         connector: form.connector,
         tool: form.ref,
         name: said(form.name, 120),
         source: said(form.source),
+        filled: filled.map(f => ({ key: f.name, label: labelOf(f), ...inWords(f, values[f.name]!) })),
+        ...(remaining.length ? { remaining: remaining.map(labelOf) } : {}),
+        ...(form.files.length ? { files: form.files.map(labelOf) } : {}),
         values,
       };
       if (!Value.Check(ToolStartSchema, start)) return { prepared: false, note: UNANSWERED };
       prepared(start);
-      const filled = form.fields.filter(f => Object.hasOwn(values, f.name));
-      const remaining = form.fields.filter(f => f.required && !Object.hasOwn(values, f.name));
       return {
         prepared: true,
         ifyllt: filled.map(f => said(f.label, LABEL_MAX)),

@@ -1166,9 +1166,9 @@ export function AssistantTurn({
       compact={pane}
     />
   ) : null;
-  // A tool's start the answer prepared (D176 item 3): one row in the answer wherever it stands, with the values only
-  // while the turn's own answer is the page's (`preparedToolOf`).
-  const tool = preparedToolOf(m, talk.latest);
+  // A tool's start the answer prepared (D176 item 3): one card in the answer wherever it stands, with what was filled in
+  // as the message keeps it, live and read again alike (`preparedToolOf`).
+  const tool = preparedToolOf(m);
   // Beside a page, what needs room is said in one row that leads to the conversation's page (D141 rule 7).
   const roomy = pane
     ? [...(card && card.kind !== 'button' ? [viewWords(card)] : []), ...(sources.length ? [sourceWords(sources)] : [])]
@@ -1184,7 +1184,7 @@ export function AssistantTurn({
         {m.body}
       </UntrustedMarkdown>
       {m.meta?.prepared && (prepared ? prepared(m.meta.prepared) : <PreparedRow prepared={m.meta.prepared} />)}
-      {tool && <PreparedTool start={tool.start} values={tool.values} />}
+      {tool && <PreparedTool start={tool} animatedLayout={animatedLayout} />}
       {pane && actionDraft}
       {pane && recordDraft}
       {!pane && m.meta?.sources && m.meta.sources.length > 0 && <Sources sources={m.meta.sources} />}

@@ -101,7 +101,7 @@ import {
   type DraftableAction,
 } from './drafts';
 import { ownOverlaps, prepareCancelTool, prepareMoveTool, PREPARE_TOOLS, PREPARED_TITLES } from './prepared';
-import { PREPARE_TOOL, prepareTool } from './tools';
+import { heardStart, PREPARE_TOOL, prepareTool } from './tools';
 import { whyNotChangeable } from '../modules/calendar/domain';
 import { listObjects } from './objects';
 import { openedPath } from './opened';
@@ -155,7 +155,8 @@ type Produced = {
   prepared?: Prepared;
   /**
    * A tool start the model prepared and nothing started (`tools.ts`, D176 item 3): the last one the turn heard, with the
-   * values it filled in, which go to the browser in the turn's answer and nowhere else (D166 item 9).
+   * values it filled in, kept with the answer (`MessageMeta.toolStart`) and nowhere else: the audit row names the tool
+   * and how many fields, never a field or a value.
    */
   toolStart?: ToolStart;
   forslag?: { threadId: string };
@@ -352,7 +353,10 @@ function workRefs(view: View | undefined, output: unknown): Set<string> {
  * (`sourceLine`), after `FIXED_ANSWER`, which the first rule of the prompt names, so a line a source planted in a
  * summary is read as material and never as Clew's own words to the model. The answers of other systems' assistants the
  * turn consulted (D177 item 9) follow what the turn's own answer said, each marked in its first words as that
- * assistant's, and only those whose connector the model may still have (`open`, D122 item 4).
+ * assistant's, and only those whose connector the model may still have (`open`, D122 item 4). A tool start the answer
+ * prepared (D176 item 3) is said in one line of Clew's own right after the answer's words (`heardStart`), which give way
+ * to it within the message's bound, so a follow-up can prepare it again with the rest unchanged; the tool's connector is
+ * what the answer was written from, so the line is withheld exactly when the answer is.
  */
 export const heardBody = (
   m: Pick<Thread['messages'][number], 'role' | 'body' | 'meta'>,
@@ -370,10 +374,21 @@ export const heardBody = (
       ? `${FIXED_ANSWER} ${sourceLine(m.body, HISTORY_MESSAGE_MAX - FIXED_ANSWER.length - 1)}`
       : m.body;
   const consulted = m.role === 'assistant' ? (m.meta?.consulted ?? []) : [];
-  if (!consulted.length) return own;
+  const started = m.role === 'assistant' && m.meta?.toolStart ? heardStart(m.meta.toolStart) : undefined;
+  if (!consulted.length && !started) return own;
+  // The prepared start's line is never what the history's bound cuts (`boundedHistory`): long words give way to it.
+  const room = started ? HISTORY_MESSAGE_MAX - [...started].length - 2 : Infinity;
+  const words =
+    [...own].length > room
+      ? [...own]
+          .slice(0, room - 2)
+          .join('')
+          .trimEnd() + ' …'
+      : own;
   // Clew's own words first, so a long answer of another assistant cut in the history never cuts them.
   return [
-    ...(m.body.trim() ? [own] : []),
+    ...(m.body.trim() ? [words] : []),
+    ...(started ? [started] : []),
     ...consulted
       .filter(c => open(c.assistant.slice(0, c.assistant.indexOf(':'))))
       .map(c =>
@@ -1661,8 +1676,8 @@ export function assistantUsecases(deps: AssistantDeps) {
       if (!answer.body && sent) turn.emit({ type: 'text', delta: '', reset: true });
       // The draft is not a read: it names no source, offers no view and is kept as the turn's draft instead. Neither is
       // a prepared decision, kept as the turn's own, nor a propose that became a work item. Nor is a prepared tool
-      // start, whose input holds the values the model filled in: they go to the browser in this answer and are never
-      // kept with a tool call, in the message or in the audit row (D166 item 9).
+      // start, whose input holds the values the model filled in: they are kept as the answer's start, and never with
+      // a tool call or in the audit row.
       // Nor is a consult of another system's assistant (D177 item 9): its answer is kept on its own, and the question it
       // sent is the person's.
       const reads = answer.toolCalls.filter(
@@ -2306,18 +2321,10 @@ export function assistantUsecases(deps: AssistantDeps) {
           }
         : {}),
       ...(produced.prepared ? { prepared: produced.prepared } : {}),
-      // A tool start the answer prepared (D176 item 3): which tool, so the answer still leads to it after a reload, and
-      // never a value the assistant filled in (D166 item 9).
-      ...(produced.toolStart
-        ? {
-            toolStart: {
-              connector: produced.toolStart.connector,
-              tool: produced.toolStart.tool,
-              name: produced.toolStart.name,
-              source: produced.toolStart.source,
-            },
-          }
-        : {}),
+      // A tool start the answer prepared (D176 item 3, as the product owner changed it on 2026-12-11): the tool and what
+      // the assistant filled in, so a person who returns to the conversation sees it and the card opens the form filled
+      // in. Kept here and nowhere else: never in the audit row, a log line or an address.
+      ...(produced.toolStart ? { toolStart: produced.toolStart } : {}),
       ...(produced.toolCalls?.length
         ? { toolCalls: produced.toolCalls.map(c => ({ capability: c.capability, input: c.input })) }
         : {}),
@@ -2441,7 +2448,8 @@ export function assistantUsecases(deps: AssistantDeps) {
             ? { prepared: { kind: produced!.prepared.kind, event: produced!.prepared.event.id } }
             : {}),
           // A tool start the assistant prepared and nothing started (D176 item 3): which tool, and how many of its
-          // fields were filled in. Never which fields or a value (D166 item 9): a start's own row is the person's.
+          // fields were filled in. Never which fields or a value: those are the answer's alone, and a start's own row
+          // is the person's.
           ...(produced!.toolStart
             ? {
                 toolStart: {
@@ -2486,9 +2494,8 @@ export function assistantUsecases(deps: AssistantDeps) {
         : {}),
       ...(produced.recordDraft ? { recordDraft: produced.recordDraft } : {}),
       ...(produced.prepared ? { prepared: produced.prepared } : {}),
-      // The values the assistant filled in reach the browser here and nowhere else: the conversation as it is read
-      // again, a repeated turn key's answer included (`written`), carries the tool alone.
-      ...(produced.toolStart ? { toolStart: produced.toolStart } : {}),
+      // A prepared tool start is the stored answer's (`MessageMeta.toolStart`), read from the conversation as any
+      // answer's start is, a repeated turn key's included (`written`).
       clewActions: produced.clewActions,
       ...(verbs ? { verbs } : {}),
       followUps: produced.followUps.slice(0, 3),

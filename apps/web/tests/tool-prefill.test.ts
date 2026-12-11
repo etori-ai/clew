@@ -1,12 +1,15 @@
 import { describe, expect, test } from 'bun:test';
-import type { ConversationResponse, ThreadMessage, ToolStart } from '@clew/contracts';
+import type { ThreadMessage, ToolStart } from '@clew/contracts';
 import type { ToolDeclaration } from '@clew/contracts/tools';
 import { emptyDrafts, toolDrafts, toolValues } from '../src/tool-run';
 import {
+  FILLED_SHOWN,
   HANDED_MAX,
+  filledShown,
   handOver,
   handedState,
   handedToken,
+  isFilledIn,
   letGoOf,
   peekHanded,
   preparedToolOf,
@@ -15,7 +18,7 @@ import {
 /**
  * A tool start the assistant prepared (D176 item 3, step 2): the form drawn from what it filled in, checked against the
  * declaration the page read; the values handed from the answer to the tool's page in memory only, under a token taken
- * once; and which answer the values belong to.
+ * once; the start as the answer keeps it; and how many of its fields the answer's card shows at once.
  */
 const declaration: ToolDeclaration = {
   ref: 'mailing',
@@ -147,15 +150,20 @@ describe('the hand-over from the answer to the tool’s page, in memory only', (
   });
 });
 
-describe('which answer a prepared tool start belongs to', () => {
+describe('a prepared tool start as the answer keeps it', () => {
   const start: ToolStart = {
     connector: 'communication',
     tool: 'mailing',
     name: 'Utskick',
     source: 'Kommunikation',
-    values: { title: 'Musikfest' },
+    values: { title: 'Musikfest', template: 'information' },
+    filled: [
+      { key: 'title', label: 'Rubrik', value: 'Musikfest' },
+      { key: 'template', label: 'Mall', value: 'Information' },
+    ],
+    remaining: ['Mottagarområden'],
   };
-  const { values: _values, ...ref } = start;
+  const { values: _values, filled: _filled, remaining: _remaining, ...ref } = start;
   const said = (id: string, role: 'user' | 'assistant', meta?: ThreadMessage['meta']): ThreadMessage => ({
     id,
     role,
@@ -163,40 +171,38 @@ describe('which answer a prepared tool start belongs to', () => {
     createdAt: '2026-12-11T08:00:00.000Z',
     ...(meta ? { meta } : {}),
   });
-  const answer = said('a1', 'assistant', { toolStart: ref });
-  const latest = (messages: ThreadMessage[], toolStart?: ToolStart) =>
-    ({ thread: { messages }, ...(toolStart ? { toolStart } : {}) }) as unknown as Pick<
-      ConversationResponse,
-      'thread' | 'toolStart'
-    >;
 
-  test('the live answer has the tool and the values the turn answered', () => {
-    expect(preparedToolOf(answer, latest([said('q1', 'user'), answer], start))).toEqual({
-      start: ref,
-      values: start.values,
-    });
+  test('the answer’s message holds the whole start, the same in the turn’s own answer and read again', () => {
+    const kept = preparedToolOf(said('a1', 'assistant', { toolStart: start }));
+    expect(kept).toEqual(start);
+    expect(isFilledIn(kept!)).toBe(true);
+    // What a press hands over is what the message keeps: the tool's page finds it under the press's token.
+    const token = handOver({ connector: start.connector, tool: start.tool, values: (kept as ToolStart).values });
+    expect(peekHanded(token, 'communication', 'mailing')).toEqual(start.values);
+    letGoOf(token);
   });
 
-  test('read again, an answer has the tool and no values', () => {
-    expect(preparedToolOf(answer, null)).toEqual({ start: ref });
-    // A later turn's response is not this answer's.
-    const later = said('a2', 'assistant');
-    expect(preparedToolOf(answer, latest([said('q1', 'user'), answer, said('q2', 'user'), later], start))).toEqual({
-      start: ref,
-    });
-  });
-
-  test('values for another tool than the message keeps are none', () => {
-    const other = { ...start, tool: 'summary' };
-    expect(preparedToolOf(answer, latest([answer], other))).toEqual({ start: ref });
-  });
-
-  test('the turn’s own answer names the tool when the message it came with does not', () => {
-    const bare = said('a1', 'assistant');
-    expect(preparedToolOf(bare, latest([bare], start))).toEqual({ start: ref, values: start.values });
+  test('a message written before the values were kept holds the tool alone, with nothing filled in', () => {
+    const kept = preparedToolOf(said('a1', 'assistant', { toolStart: ref }));
+    expect(kept).toEqual(ref);
+    expect(isFilledIn(kept!)).toBe(false);
+    // Values without the fields as the card words them are no start of the new shape either.
+    expect(isFilledIn({ ...ref, values: { title: 'x' } } as unknown as ToolStart)).toBe(false);
   });
 
   test('an answer that prepared no tool start has none', () => {
-    expect(preparedToolOf(said('a1', 'assistant'), latest([said('a1', 'assistant')]))).toBeNull();
+    expect(preparedToolOf(said('a1', 'assistant'))).toBeNull();
+    expect(preparedToolOf(said('q1', 'user'))).toBeNull();
+  });
+
+  test('the card shows the first fields, and the rest behind its disclosure only when that hides more than one', () => {
+    const fields = (n: number) => Array.from({ length: n }, (_, i) => i);
+    expect(filledShown([])).toEqual({ first: [], rest: [] });
+    expect(filledShown(fields(FILLED_SHOWN))).toEqual({ first: fields(FILLED_SHOWN), rest: [] });
+    // One field more than shown stands with the others: a disclosure for one row saves nothing.
+    expect(filledShown(fields(FILLED_SHOWN + 1))).toEqual({ first: fields(FILLED_SHOWN + 1), rest: [] });
+    const thirty = filledShown(fields(30));
+    expect(thirty.first).toEqual(fields(FILLED_SHOWN));
+    expect(thirty.rest).toEqual(fields(30).slice(FILLED_SHOWN));
   });
 });

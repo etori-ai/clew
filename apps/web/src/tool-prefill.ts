@@ -1,13 +1,15 @@
-import type { ConversationResponse, ThreadMessage, ToolStartRef } from '@clew/contracts';
+import type { ThreadMessage, ToolStart, ToolStartRef } from '@clew/contracts';
 import type { ToolValues } from '@clew/contracts/tools';
 
 /**
  * What the assistant filled in for a tool's start, on its way from the answer to the tool's page (D176 item 3, step 2).
- * The values reach the browser in the turn's own answer and are kept nowhere (D166 item 9): not in Clew's database, not
- * in an address, not in the browser's storage and not in the history's state. They are handed over here, in this
- * module's memory, under a token made for the one press that opens the tool; the link carries only that token, in the
- * router's state, and the tool's page takes the values once. A reload, a new tab or Back to a page whose values were
- * taken finds no values under the token, and the page opens with an empty form. Pure: no React, no request.
+ * The values are kept with the answer that prepared them (`MessageMeta.toolStart`) and come with the conversation from
+ * the server, live and read again alike; in the browser they are never written to an address, the browser's storage or
+ * the history's state. They are handed over here, in this module's memory, under a token made for the one press that
+ * opens the tool; the link carries only that token, in the router's state, and the tool's page takes the values once.
+ * A reload of the tool's page, a new tab or Back to a page whose values were taken finds no values under the token, and
+ * the page opens with an empty form; a press on the answer's card again hands them over again. Pure: no React, no
+ * request.
  */
 
 /** A token's values, and the tool they were filled in for: the page of any other tool finds none under it. */
@@ -57,24 +59,29 @@ export function handedToken(state: unknown): string | null {
 }
 
 /**
- * A tool start an answer prepared (D176 item 3), as the answer's row draws it: the tool as the message keeps it
- * (`MessageMeta.toolStart`), and the values only from the turn's own answer as it arrived (`ConversationResponse
- * .toolStart`), when that response belongs to this message (the last answer of the thread it came with, as
- * `shownLatest` reads it) and names the same tool. A message read again, after a reload or from the conversation's list,
- * has the tool and no values. Null when the answer prepared no tool start.
+ * A tool start an answer prepared (D176 item 3), as the answer's card draws it: the start the message keeps
+ * (`MessageMeta.toolStart`), the same in the turn's own answer and in the conversation read again. Null when the answer
+ * prepared no tool start. A message written before the values were kept holds the tool alone (`ToolStartRef`), which
+ * `isFilledIn` tells apart.
  */
-export function preparedToolOf(
-  message: Pick<ThreadMessage, 'id' | 'meta'>,
-  latest: Pick<ConversationResponse, 'thread' | 'toolStart'> | null | undefined,
-): { start: ToolStartRef; values?: ToolValues } | null {
-  const answered = latest ? [...latest.thread.messages].reverse().find(m => m.role === 'assistant')?.id : undefined;
-  const fresh = answered === message.id ? latest?.toolStart : undefined;
-  const kept = message.meta?.toolStart;
-  const start: ToolStartRef | undefined =
-    kept ??
-    (fresh ? { connector: fresh.connector, tool: fresh.tool, name: fresh.name, source: fresh.source } : undefined);
-  if (!start) return null;
-  return fresh && fresh.connector === start.connector && fresh.tool === start.tool
-    ? { start, values: fresh.values }
-    : { start };
+export function preparedToolOf(message: Pick<ThreadMessage, 'meta'>): ToolStart | ToolStartRef | null {
+  return message.meta?.toolStart ?? null;
+}
+
+/** Whether a prepared start holds what the assistant filled in, and not only the tool (a message from before). */
+export function isFilledIn(start: ToolStart | ToolStartRef): start is ToolStart {
+  const own = start as Partial<ToolStart>;
+  return !!own.values && typeof own.values === 'object' && Array.isArray(own.filled);
+}
+
+/**
+ * How many filled-in fields the card shows before "Visa alla": the rest stand behind it, so a form of 30 fields is no
+ * wall under the answer. A disclosure that would hide one field saves nothing, so up to one more is shown whole.
+ */
+export const FILLED_SHOWN = 6;
+/** The filled-in fields the card shows at once, and those behind its disclosure (`FILLED_SHOWN`). */
+export function filledShown<T>(filled: readonly T[]): { first: T[]; rest: T[] } {
+  return filled.length > FILLED_SHOWN + 1
+    ? { first: filled.slice(0, FILLED_SHOWN), rest: filled.slice(FILLED_SHOWN) }
+    : { first: [...filled], rest: [] };
 }

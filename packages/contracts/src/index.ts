@@ -4123,9 +4123,8 @@ export type ConsultedAnswer = Static<typeof ConsultedAnswerSchema>;
 export const CONSULTS_MAX = 2;
 /**
  * A tool start the assistant prepared (D176 item 3): which tool of a connected system, by its connector and the
- * source's own key for it, with the tool's name and its system as the person reads them. This much is kept with the
- * answer, so the answer still leads to the tool after a reload. What the assistant filled in is no part of it and is
- * kept nowhere (D166 item 9).
+ * source's own key for it, with the tool's name and its system as the person reads them. The part of a prepared start
+ * that an audit row may name; what the assistant filled in is `ToolStartSchema`'s.
  */
 export const ToolStartRefSchema = object({
   connector: Type.String({ pattern: '^[a-z][a-z0-9-]*$', minLength: 1, maxLength: 40 }),
@@ -4135,16 +4134,34 @@ export const ToolStartRefSchema = object({
   source: Type.String({ minLength: 1, maxLength: 200 }),
 });
 export type ToolStartRef = Static<typeof ToolStartRefSchema>;
+/** The most characters of one filled-in value as the answer's card words it (`ToolStartSchema.filled`). */
+export const TOOL_START_SHOWN_MAX = 300;
 /**
- * A prepared tool start as one turn's answer hands it to the browser, and nowhere else: the tool and the values the
- * assistant filled in, each checked against the tool's form when it was prepared. The tool's page fills its form with
- * them, checks them again against the form it reads, and the person presses Kör; a model never starts a tool
- * (D166 item 6). The values are never written to a message, an audit row, a log line or an address. `values` has the
- * shape of `ToolValuesSchema` (`./tools`), which this file cannot import since that file imports this one;
- * `tests/unit/tool-start-contract.test.ts` holds the two to the same bounds.
+ * A prepared tool start as it is kept with the answer that prepared it (D176 item 3, as the product owner changed it
+ * on 2026-12-11: a person who returns to a conversation must see what was filled in, and the card must open the form
+ * filled in after a reload). The tool; `values`, what the assistant filled in, each checked against the tool's form
+ * when it was prepared, which the tool's page fills its form with and checks again against the form it reads; `filled`,
+ * the same fields in the form's order as a person reads them, each by its label and its value in words (an option by
+ * its label, a list joined, a long text cut to `TOOL_START_SHOWN_MAX` and marked `cut`); `remaining`, the labels of the
+ * required fields still empty; and `files`, the labels of the file slots, which the person fills themself. It is what
+ * the assistant filled in, never what the person finally sent: the person presses Kör, and a model never starts a tool
+ * (D166 item 6). The values are kept in the message and nowhere else: never in an audit row, a log line or an address.
+ * `values` has the shape of `ToolValuesSchema` (`./tools`), which this file cannot import since that file imports this
+ * one; `tests/unit/tool-start-contract.test.ts` holds the two to the same bounds.
  */
 export const ToolStartSchema = object({
   ...ToolStartRefSchema.properties,
+  filled: Type.Array(
+    object({
+      key: Type.String({ minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' }),
+      label: Type.String({ minLength: 1, maxLength: 200 }),
+      value: Type.String({ maxLength: TOOL_START_SHOWN_MAX }),
+      cut: Type.Optional(Type.Literal(true)),
+    }),
+    { maxItems: 30 },
+  ),
+  remaining: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 200 }), { minItems: 1, maxItems: 30 })),
+  files: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 200 }), { minItems: 1, maxItems: 10 })),
   values: Type.Record(
     Type.String({ minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' }),
     Type.Union([
@@ -4252,8 +4269,11 @@ export const MessageMetaSchema = object({
   recordDraft: Type.Optional(RecordDraftSchema),
   /** A decision of Clew's own, filled in by the assistant and not sent (`PreparedSchema`). */
   prepared: Type.Optional(PreparedSchema),
-  /** The tool whose start the assistant prepared in this answer: which one, never a value (`ToolStartRefSchema`). */
-  toolStart: Type.Optional(ToolStartRefSchema),
+  /**
+   * The tool start the assistant prepared in this answer, with what it filled in (`ToolStartSchema`). A message written
+   * before the values were kept holds the tool alone, which readers must bear.
+   */
+  toolStart: Type.Optional(Type.Union([ToolStartSchema, ToolStartRefSchema])),
   /**
    * The answers of other systems' assistants that Clew's assistant asked for in this turn (`ConsultedAnswerSchema`), in
    * the order they were asked: each drawn as that assistant's own above Clew's own words, which may be empty.
@@ -6155,11 +6175,6 @@ export const ConversationResponseSchema = object({
   recordDraft: Type.Optional(object({ ...RecordDraftSchema.properties, action: RecordActionSchema })),
   /** A decision of Clew's own that the answer filled in: the page it was asked on draws it in the decision's own form. */
   prepared: Type.Optional(PreparedSchema),
-  /**
-   * A tool start the answer prepared, with the values the assistant filled in (`ToolStartSchema`): only here, in the
-   * turn's own answer, and never in the conversation as it is read again.
-   */
-  toolStart: Type.Optional(ToolStartSchema),
   clewActions: Type.Array(ClewActionSchema),
   verbs: Type.Optional(Type.Array(VerbSchema)),
   followUps: Type.Array(Type.String()),

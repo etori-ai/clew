@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import type { ToolStart } from '@clew/contracts';
+import type { ToolStart, ToolStartRef } from '@clew/contracts';
 import { TOOL_RUN_LIMIT_MS } from '@clew/contracts/tools';
 import {
   SITE,
@@ -26,6 +26,7 @@ import {
   SUMMARY_PATH,
   TALLY_PATH,
   ToolMock,
+  atBounds,
   mailing,
   summary,
 } from './source-tools';
@@ -896,13 +897,15 @@ test.describe("a tool's page at 320 px", () => {
 });
 
 /**
- * A start the assistant prepared (D176 item 3, step 2): the answer holds one row, "Ifyllt åt dig" with the tool's name
- * as the link to its page and its system. Pressed in the turn's own answer, it opens the tool's page with the form filled
- * in where the values fit the declaration the page read (a date that does not exist and a name the form does not have
- * are dropped), a notice under the title that is said once, and nothing run before Kör. The values are kept nowhere:
- * the address holds only `from`, which leads back to the conversation or the page the question was asked on, and
- * neither the history's state nor the browser's storage holds them. The same answer read again, or the page reached
- * again by Forward, opens an empty form with no notice.
+ * A start the assistant prepared (D176 item 3, step 2): the answer holds one card, "Ifyllt åt dig" with the tool's name
+ * as the link to its page, its system, "Granska och kör" beside them, what was filled in by label and value in the
+ * form's order, past six fields the rest behind "Visa alla N", and a line each for the required fields left empty and
+ * the file slots. The start is kept with the answer, so the card is the same read again after a reload. Pressed, it
+ * opens the tool's page with the form filled in where the values fit the declaration the page read (a date that does
+ * not exist and a name the form does not have are dropped), a notice under the title that is said once, and nothing run
+ * before Kör. The address holds only `from`, which leads back to the conversation or the page the question was asked
+ * on, and neither the history's state nor the browser's storage holds a value. The tool's page reached again by Forward,
+ * once it took its values, opens an empty form; an answer from before the values were kept leads to an empty form.
  */
 test.describe("a tool's page: a start the assistant prepared", () => {
   test.use({ viewport: desktop });
@@ -922,6 +925,14 @@ test.describe("a tool's page: a start the assistant prepared", () => {
       areas: ['Skönsmon', 'Haga'],
       secret: 'Hemligt',
     },
+    filled: [
+      { key: 'title', label: 'Rubrik', value: 'Musikfest i centrum' },
+      { key: 'body', label: 'Brödtext', value: 'Storgatan stängs på lördag.' },
+      { key: 'template', label: 'Mall', value: 'Information' },
+      { key: 'channels', label: 'Kanaler', value: 'Brev' },
+      { key: 'copies', label: 'Antal exemplar', value: '200' },
+      { key: 'areas', label: 'Mottagarområden', value: 'Skönsmon, Haga' },
+    ],
   };
   /** What a press sends of it: what fitted the form. */
   const fitted = {
@@ -934,30 +945,36 @@ test.describe("a tool's page: a start the assistant prepared", () => {
   };
   const NOTICE = 'Assistenten har fyllt i formuläret';
   const SAID = 'Assistenten har fyllt i formuläret. Kontrollera uppgifterna. Inget körs förrän du trycker på Kör.';
-  const NOT_KEPT = 'Det som fylldes i sparas inte, så formuläret öppnas tomt.';
-  const prepared = (scope: Page | Locator) =>
-    scope.getByRole('region', { name: 'Ifyllt åt dig: Utskick', exact: true });
+  const REVIEW = 'Granska och kör';
+  const prepared = (scope: Page | Locator, name = 'Utskick') =>
+    scope.getByRole('region', { name: `Ifyllt åt dig: ${name}`, exact: true });
   const toolLink = (scope: Page | Locator) => prepared(scope).getByRole('link', { name: 'Utskick', exact: true });
+  const reviewLink = (scope: Page | Locator) => prepared(scope).getByRole('link', { name: REVIEW, exact: true });
   const opened = (page: Page) => page.getByRole('heading', { level: 1, name: 'Utskick', exact: true });
-  const preparing = (api: MockApi) => {
+  const preparing = (api: MockApi, start: ToolStart | ToolStartRef = filledIn) => {
     const tools = given(api);
-    api.toolStart = filledIn;
+    api.toolStart = start;
     return tools;
   };
-  /** Asks on a new conversation's page and waits for the answer's row. */
-  const askHere = async (page: Page) => {
+  /** Asks on a new conversation's page and waits for the answer's card. */
+  const askHere = async (page: Page, name = 'Utskick') => {
     await open(page, '/conversations/new');
     await composer(page).fill('Gör ett utskick om musikfesten');
     await composer(page).press('Enter');
-    await expect(prepared(page)).toBeVisible();
+    await expect(prepared(page, name)).toBeVisible();
   };
-  /** Activates the row's link by the keyboard. */
-  const openByKeyboard = async (page: Page, scope: Page | Locator = page) => {
-    const link = toolLink(scope);
+  /** Activates the card's name, or its "Granska och kör", by the keyboard. */
+  const openByKeyboard = async (page: Page, scope: Page | Locator = page, how: 'name' | 'review' = 'name') => {
+    const link = how === 'name' ? toolLink(scope) : reviewLink(scope);
     await link.focus();
     await expect(link).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(opened(page)).toBeVisible();
+  };
+  /** The card's fields as a person reads them: each label with its value, in the form's order. */
+  const expectFields = async (card: Locator, filled: ReadonlyArray<{ label: string; value: string }>) => {
+    await expect(card.getByRole('term')).toHaveText(filled.map(f => f.label));
+    await expect(card.getByRole('definition')).toHaveText(filled.map(f => f.value));
   };
   /** No value of the assistant's is in the address, the history's state or the browser's storage; `from` alone is. */
   const keptNowhere = async (page: Page) => {
@@ -987,29 +1004,38 @@ test.describe("a tool's page: a start the assistant prepared", () => {
     await expect(m.getByRole('textbox', { name: 'Mottagarområden, rad 1' })).toHaveValue('');
     await expect(m.getByText(NOTICE)).toHaveCount(0);
   };
+  /** The notice under the tool's title, and said with the page's title as it arrives, never twice at once. */
+  const expectNoticeSaid = async (page: Page, before: number) => {
+    const m = main(page);
+    await expect(m.getByText(NOTICE, { exact: true })).toBeVisible();
+    await expect(m.getByText('Kontrollera uppgifterna. Inget körs förrän du trycker på Kör.')).toBeVisible();
+    await expect.poll(() => saidSince(page, before)).toContainEqual(expect.stringContaining(SAID));
+    for (const said of await saidSince(page, before)) expect(said.split(SAID).length).toBeLessThanOrEqual(2);
+  };
 
-  test('the live answer’s row opens the tool by the keyboard with the form filled in and said once; nothing runs before Kör, which takes the notice away', async ({
+  test('the live answer’s card lists what was filled in, and “Granska och kör” opens the tool by the keyboard with the form filled in and said once; nothing runs before Kör, which takes the notice away', async ({
     page,
     api,
   }) => {
     const tools = preparing(api);
     await askHere(page);
-    const row = prepared(page);
-    await expect(row.getByText('Ifyllt åt dig', { exact: true })).toBeVisible();
-    await expect(row.getByText(SOURCE, { exact: true })).toBeVisible();
-    await expect(row.getByText(NOT_KEPT)).toHaveCount(0);
+    const card = prepared(page);
+    await expect(card.getByText('Ifyllt åt dig', { exact: true })).toBeVisible();
+    await expect(card.getByText(SOURCE, { exact: true })).toBeVisible();
+    await expectFields(card, filledIn.filled);
+    // Six fields stand whole: nothing is behind a disclosure, and nothing is left to fill in or to add.
+    await expect(card.getByRole('button')).toHaveCount(0);
+    await expect(card.getByText(/^Kvar att fylla i|^Du lägger själv till/)).toHaveCount(0);
+    // The name and "Granska och kör" lead to the same page, each by a name of its own.
     await expect(toolLink(page)).toHaveAttribute('href', /^\/tools\/communication\/mailing\?from=%2Fconversations%2F/);
+    await expect(reviewLink(page)).toHaveAttribute('href', (await toolLink(page).getAttribute('href'))!);
     await expectNoAxeViolations(page);
     const before = (await announcements(page)).length;
-    await openByKeyboard(page);
+    await openByKeyboard(page, page, 'review');
     await expectFilled(page);
-    const m = main(page);
-    await expect(m.getByText(NOTICE, { exact: true })).toBeVisible();
-    await expect(m.getByText('Kontrollera uppgifterna. Inget körs förrän du trycker på Kör.')).toBeVisible();
-    // Said with the page's title as it arrives, and never twice at once.
-    await expect.poll(() => saidSince(page, before)).toContainEqual(expect.stringContaining(SAID));
-    for (const said of await saidSince(page, before)) expect(said.split(SAID).length).toBeLessThanOrEqual(2);
+    await expectNoticeSaid(page, before);
     // The way back is the conversation the question was asked in.
+    const m = main(page);
     await expect(m.getByRole('link', { name: 'Samtalet', exact: true })).toHaveAttribute(
       'href',
       /^\/conversations\/[^/?]+$/,
@@ -1024,11 +1050,18 @@ test.describe("a tool's page: a start the assistant prepared", () => {
     await expect(m.getByText(NOTICE)).toHaveCount(0);
   });
 
-  test('at 320 px the tool’s page reflows with the notice and the filled form', async ({ page, api }) => {
+  test('at 320 px the card reflows under the answer, and the tool’s page with the notice and the filled form', async ({
+    page,
+    api,
+  }) => {
     preparing(api);
-    await askHere(page);
-    await openByKeyboard(page);
     await page.setViewportSize(narrow);
+    await askHere(page);
+    await expectFields(prepared(page), filledIn.filled);
+    await expect(reviewLink(page)).toBeVisible();
+    expect(await reflowProblems(page)).toEqual([]);
+    await expectNoAxeViolations(page);
+    await openByKeyboard(page, page, 'review');
     await expect(main(page).getByText(NOTICE, { exact: true })).toBeVisible();
     await expectFilled(page);
     expect(await reflowProblems(page)).toEqual([]);
@@ -1043,7 +1076,7 @@ test.describe("a tool's page: a start the assistant prepared", () => {
     await expectEmpty(page);
   });
 
-  test('the values are taken once: Back to the answer and Forward again opens an empty form, and so does the answer read again after a reload', async ({
+  test('the tool’s page takes the values once, so Forward to it again opens an empty form; the conversation read again after a reload draws the same card, which opens the form filled in again', async ({
     page,
     api,
   }) => {
@@ -1057,22 +1090,23 @@ test.describe("a tool's page: a start the assistant prepared", () => {
     await expect(opened(page)).toBeVisible();
     await expectEmpty(page);
     await keptNowhere(page);
-    // The conversation read again: the row leads to the tool's page, and says that its form opens empty.
+    // The conversation read again from the server: the card says what was filled in, as the turn's own answer did.
     await page.goBack();
     await page.reload();
-    const row = prepared(page);
-    await expect(row).toBeVisible();
-    await expect(row.getByText(NOT_KEPT, { exact: true })).toBeVisible();
+    const card = prepared(page);
+    await expect(card).toBeVisible();
+    await expectFields(card, filledIn.filled);
+    await expect(reviewLink(page)).toBeVisible();
     await expectNoAxeViolations(page);
     const before = (await announcements(page)).length;
     await openByKeyboard(page);
-    await expectEmpty(page);
+    await expectFilled(page);
+    await expectNoticeSaid(page, before);
     await keptNowhere(page);
-    expect((await saidSince(page, before)).filter(s => s.startsWith(NOTICE))).toEqual([]);
     await expectNoAxeViolations(page);
   });
 
-  test('beside a page, the pane’s answer opens the tool filled in, and its way back leads to the page with the pane, where the answer read again opens an empty form', async ({
+  test('beside a page, the pane’s answer opens the tool filled in, and its way back leads to the page with the pane, where the answer read again opens it filled in again', async ({
     page,
     api,
   }) => {
@@ -1086,12 +1120,12 @@ test.describe("a tool's page: a start the assistant prepared", () => {
     await box.fill('Gör ett utskick till alla i telefonboken');
     await box.press('Enter');
     await expect(prepared(pane)).toBeVisible();
-    await expect(toolLink(pane)).toHaveAttribute(
-      'href',
-      `${MAILING_PATH}?from=${encodeURIComponent('/tools/phonebook.directory?ask=1')}`,
-    );
+    await expectFields(prepared(pane), filledIn.filled);
+    const href = `${MAILING_PATH}?from=${encodeURIComponent('/tools/phonebook.directory?ask=1')}`;
+    await expect(toolLink(pane)).toHaveAttribute('href', href);
+    await expect(reviewLink(pane)).toHaveAttribute('href', href);
     await expectNoAxeViolations(page);
-    await openByKeyboard(page, pane);
+    await openByKeyboard(page, pane, 'review');
     await expectFilled(page);
     await expect(main(page).getByText(NOTICE, { exact: true })).toBeVisible();
     await keptNowhere(page);
@@ -1099,9 +1133,116 @@ test.describe("a tool's page: a start the assistant prepared", () => {
     await expect(back).toHaveAttribute('href', '/tools/phonebook.directory?ask=1');
     await back.click();
     await expect(page).toHaveURL(/\/tools\/phonebook\.directory\?ask=1$/);
-    // The pane finds the conversation again; its answer has the tool and no values.
-    await expect(prepared(pane).getByText(NOT_KEPT, { exact: true })).toBeVisible();
+    // The pane finds the conversation again, and its card the values it keeps.
+    await expectFields(prepared(pane), filledIn.filled);
     await openByKeyboard(page, pane);
+    await expectFilled(page);
+    await expect(main(page).getByText(NOTICE, { exact: true })).toBeVisible();
+  });
+
+  test('the card says which required fields are left and which files the person adds, and opens the form with what was filled in', async ({
+    page,
+    api,
+  }) => {
+    const partly: ToolStart = {
+      ...filledIn,
+      values: { title: 'Musikfest i centrum', body: 'Storgatan stängs på lördag.' },
+      filled: filledIn.filled.slice(0, 2),
+      remaining: ['Mall', 'Kanaler', 'Antal exemplar', 'Mottagarområden'],
+      files: ['Bilaga'],
+    };
+    preparing(api, partly);
+    await askHere(page);
+    const card = prepared(page);
+    await expectFields(card, partly.filled);
+    await expect(
+      card.getByText('Kvar att fylla i: Mall, Kanaler, Antal exemplar, Mottagarområden', { exact: true }),
+    ).toBeVisible();
+    await expect(card.getByText('Du lägger själv till: Bilaga', { exact: true })).toBeVisible();
+    await expectNoAxeViolations(page);
+    await openByKeyboard(page, page, 'review');
+    const m = main(page);
+    await expect(m.getByRole('textbox', { name: /^Rubrik/ })).toHaveValue('Musikfest i centrum');
+    await expect(m.getByRole('radio', { name: 'Information', exact: true })).not.toBeChecked();
+    await expect(m.getByText(NOTICE, { exact: true })).toBeVisible();
+  });
+
+  test('past six fields the rest stand behind “Visa alla”, which the keyboard opens and closes and nothing else does; at the profile’s bounds the card reflows at 320 px', async ({
+    page,
+    api,
+  }) => {
+    const form = atBounds();
+    /** A value as the server words it: a long one cut to its bound and marked, with "…" at its end. */
+    const worded = (i: number) =>
+      i % 3 === 0
+        ? { value: `${'Lång text som fortsätter '.repeat(12).slice(0, 299)}…`, cut: true as const }
+        : { value: `Värde ${i}` };
+    const many: ToolStart = {
+      connector: 'communication',
+      tool: 'bounds',
+      name: form.name,
+      source: SOURCE,
+      values: { f0: 'Värde 0' },
+      filled: form.fields.map((f, i) => ({ key: f.name, label: f.label, ...worded(i) })),
+    };
+    preparing(api, many);
+    await askHere(page, form.name);
+    const card = prepared(page, form.name);
+    const more = card.getByRole('button', { name: 'Visa alla 30', exact: true });
+    await expect(more).toHaveAttribute('aria-expanded', 'false');
+    await expect(card.getByRole('term')).toHaveCount(6);
+    await expectFields(card, many.filled.slice(0, 6));
+    await expectNoAxeViolations(page);
+    // Opened by the keyboard: every field in the form's order, the cut ones as the server worded them.
+    await more.focus();
+    await page.keyboard.press('Enter');
+    const fewer = card.getByRole('button', { name: 'Visa färre', exact: true });
+    await expect(fewer).toHaveAttribute('aria-expanded', 'true');
+    await expect(fewer).toBeFocused();
+    await expectFields(card, many.filled);
+    await expectNoAxeViolations(page);
+    // Another turn comes and goes: the disclosure stays as the person left it.
+    api.toolStart = null;
+    await composer(page).fill('Tack');
+    await composer(page).press('Enter');
+    await expect(page.getByRole('log')).toContainText('Tio personer är på plats i dag.');
+    await expect(page.getByRole('region', { name: /^Ifyllt åt dig/ })).toHaveCount(1);
+    await expect(fewer).toHaveAttribute('aria-expanded', 'true');
+    await expect(card.getByRole('term')).toHaveCount(30);
+    // Closed by the keyboard again: the first six.
+    await fewer.focus();
+    await page.keyboard.press('Space');
+    await expect(more).toHaveAttribute('aria-expanded', 'false');
+    await expect(more).toBeFocused();
+    await expect(card.getByRole('term')).toHaveCount(6);
+    // At 320 px the card reflows closed and open, its labels and values of full length included.
+    await page.setViewportSize(narrow);
+    await expect(more).toBeVisible();
+    expect(await reflowProblems(page)).toEqual([]);
+    await more.focus();
+    await page.keyboard.press('Enter');
+    await expect(fewer).toHaveAttribute('aria-expanded', 'true');
+    await expect(card.getByRole('term')).toHaveCount(30);
+    expect(await reflowProblems(page)).toEqual([]);
+    await expectNoAxeViolations(page);
+  });
+
+  test('an answer from before the values were kept leads to the tool with an empty form, and promises nothing filled in', async ({
+    page,
+    api,
+  }) => {
+    const { values: _values, filled: _filled, ...ref } = filledIn;
+    preparing(api, ref);
+    await askHere(page);
+    const card = prepared(page);
+    await expect(card.getByText(SOURCE, { exact: true })).toBeVisible();
+    await expect(card.getByRole('link')).toHaveText(['Utskick']);
+    await expect(card.getByRole('term')).toHaveCount(0);
+    await expect(card.getByRole('button')).toHaveCount(0);
+    await expectNoAxeViolations(page);
+    const before = (await announcements(page)).length;
+    await openByKeyboard(page);
     await expectEmpty(page);
+    expect((await saidSince(page, before)).filter(s => s.startsWith(NOTICE))).toEqual([]);
   });
 });

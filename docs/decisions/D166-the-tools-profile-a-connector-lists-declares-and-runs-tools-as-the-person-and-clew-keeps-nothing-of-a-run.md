@@ -6,7 +6,7 @@ Written under the working number D166, since `entrances-step-1` already held D16
 the index on the day the record lands on `main`, by
 [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)'s rule.
 
-**Amended 2026-12-11 by [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md).** Clew's assistant prepares a tool's start (D176 item 3), so two of the profile's three Built 2026-12-11 (D176 steps 1 and 2): the listing reaches a model through `Registry.toolsForModel`, and one tool's form, without its version, through `Registry.toolFormForModel`, each only where an administrator has not closed the connector or the read to the assistant; the values the assistant fills in reach the person's browser in the turn's answer and are kept nowhere in Clew, as item 9 holds for a run.
+**Amended 2026-12-11 by [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md).** Clew's assistant prepares a tool's start (D176 item 3), so two of the profile's three
 reads are opened to it and the rest stay shut:
 
 - The listing and a tool's declaration may be read when the answer goes to a model: the assistant finds a tool by
@@ -17,6 +17,18 @@ reads are opened to it and the rest stay shut:
   (`notForModel` in `packages/connectors/src/index.ts`). The person presses Starta on the tool's page.
 - What the assistant filled in is handed to the page and kept nowhere: not in the conversation's stored turns and
   not in an audit row, whose only row for a tool is still the start, without values (item 9).
+
+Built 2026-12-11 (D176 steps 1 and 2): the listing reaches a model through `Registry.toolsForModel`, and one tool's
+form, without its version, through `Registry.toolFormForModel`, each only where an administrator has not closed the
+connector or the read to the assistant.
+
+**Changed 2026-12-11 (product owner, having tried step 2 the same day).** The third point above no longer holds as
+written. What the assistant filled in is kept with the answer that prepared it, in the conversation's stored turn: a
+person who returns to a conversation must see what was filled in, and the answer must open the form filled in after
+a reload ("om man återvänder till en gammal chatt vill man kunna se vad som skickades"). The audit row is unchanged:
+which tool and how many fields, never a value. Item 9 itself stands: nothing of a run is kept in Clew. What is kept
+is what the assistant filled in, not what the person sent; whether a start should say what it was sent with is
+among the [open questions](../maintainers/open-questions.md).
 
 The workbench's file route is a route of its own beside item 11's and is designed in the step that builds it.
 

@@ -50,7 +50,7 @@ import { newsItemOutput, newsItemSpec, newsSpec, withConsults } from './data';
 import { SITE } from './branding-fixtures';
 export { SITE } from './branding-fixtures';
 import { ENTITY_NAMES_MAX, providerAddressProblem, turnPageHash } from '@clew/contracts';
-import type { AssistantReach, NewsResult, RecordAction, ToolStart } from '@clew/contracts';
+import type { AssistantReach, NewsResult, RecordAction, ToolStart, ToolStartRef } from '@clew/contracts';
 import {
   assistantStatus,
   modelDetail,
@@ -663,10 +663,11 @@ export class MockApi {
   /** Tools of connected systems (D166, `source-tools.ts`). Null: a spec has none, and any read of one fails it. */
   tools: ToolMock | null = null;
   /**
-   * A tool's start Clew's assistant prepares in every answer of its own from here on (D176 item 3), as the server writes
-   * it: the tool on the answer's message (`MessageMeta.toolStart`) and the values only in the turn's own response.
+   * A tool's start Clew's assistant prepares in every answer of its own from here on (D176 item 3), kept on the answer's
+   * message as the server keeps it (`MessageMeta.toolStart`): the whole start with what was filled in, or the tool alone
+   * as a message written before the values were kept holds it.
    */
-  toolStart: ToolStart | null = null;
+  toolStart: ToolStart | ToolStartRef | null = null;
   /** Utvecklingssamtal (D96). False: the person has no talks system, so both reads are refused as the registry refuses them. */
   talksOffered = true;
   /** False: another system answers the profile; the reads are read-only (no `id`, a `link` on every row) and the writes refused. */
@@ -2399,15 +2400,13 @@ export class MockApi {
         response.answer = { ...response.answer, body: written.body };
         response.recordDraft = { ...drafted, action: offered };
       }
-      // A tool's start the assistant prepared (D176 item 3): the message keeps which tool and no value, and the values
-      // go with this response alone, so a conversation read again has none.
+      // A tool's start the assistant prepared (D176 item 3): the message keeps it whole, so the conversation read again
+      // has what was filled in as the turn's own answer had it.
       if (!handed && this.toolStart) {
-        const { values: _values, ...ref } = this.toolStart;
         const written = response.thread.messages.at(-1)!;
-        written.body = `Jag har fyllt i ${ref.name} åt dig. Kontrollera uppgifterna och tryck på Kör.`;
-        written.meta = { ...written.meta, toolStart: ref };
+        written.body = `Jag har fyllt i ${this.toolStart.name} åt dig. Kontrollera uppgifterna och tryck på Kör.`;
+        written.meta = { ...written.meta, toolStart: structuredClone(this.toolStart) };
         response.answer = { ...response.answer, body: written.body };
-        response.toolStart = this.toolStart;
       }
       // The answers of other systems' assistants Clew's assistant consulted, kept on its own answer above its words.
       const consults = handed ? undefined : this.consults;

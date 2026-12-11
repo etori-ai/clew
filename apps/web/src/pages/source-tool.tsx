@@ -172,7 +172,7 @@ export function SourceToolPage({ user, admin = false }: { user: SessionUser; adm
   // Back, or the way back, gives the focus to the card or the link that opened the tool (2.4.3), as from a view's page.
   useShownForTheWayBack(location.pathname + location.search);
   const from = insideClew(search.get('from'));
-  // What the assistant filled in, when an answer's row opened the page (D176 item 3): never in the address.
+  // What the assistant filled in, when an answer's card opened the page (D176 item 3): never in the address.
   const handed = useHanded(location.state, connector, tool);
   // The way back names the place it leads to: a tool's row of the menu, an entrance, a guidance page, else "Tillbaka".
   const menu = useQuery(areasQuery).data?.menu;

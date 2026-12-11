@@ -326,12 +326,12 @@ export function systemPrompt(ctx: PromptContext): string {
       '- Personen har tillgång till mer än det du har verktyg för. Det står per system under "Mer som går att hämta". Behöver frågan något därifrån: anropa clew__find med det du letar efter. Läsningarna som passar blir verktyg i nästa steg, och då läser du med dem. Sök högst två gånger.',
       '- Ett verktyg som personen startar själv startar du aldrig: säg vilket som passar, i vilket system det finns och att personen startar det själv.',
       // A prepared tool start (D176 item 3): the model fills in a form and the person presses Kör. What it filled in
-      // is kept nowhere (D166 item 9), so the answer names the fields and never their values.
+      // is kept with the answer and listed under it, so the answer need not repeat every value and may name one.
       ...(ctx.toolStarts
         ? [
             '- Ber personen dig göra, räkna ut eller ta fram något som ett sådant verktyg gör, eller be dig fylla i ett verktyg: förbered det med clew__prepare och verktygets id, så som clew__find eller sidan anger det. Det första anropet hämtar formuläret; anropa sedan igen med values för de fält du kan fylla i.',
             '- Fyll bara i det personen har sagt eller det du har läst i den här frågan. Hitta aldrig på ett värde: det du inte vet fyller personen i själv.',
-            '- Säg sedan kort vilka fält du fyllt i, med fältens namn och aldrig deras värden, vilka som återstår, och att personen granskar formuläret och trycker på Kör. Skriv aldrig att verktyget har körts, och skriv aldrig verktygets id i svaret.',
+            '- Säg sedan kort vilket verktyg du fyllt i och att personen granskar formuläret och trycker på Kör. Det du fyllt i står under svaret, så du behöver inte upprepa varje värde, men du får nämna ett. Skriv aldrig att verktyget har körts, och skriv aldrig verktygets id i svaret.',
           ]
         : []),
     );
