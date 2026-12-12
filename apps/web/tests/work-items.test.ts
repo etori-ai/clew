@@ -7,6 +7,7 @@ import {
   receiptAction,
   rowsSaySomething,
   sourcesNotice,
+  preparedAnswers,
   standingAnswerOf,
   todoFromHem,
   todoHref,
@@ -74,6 +75,42 @@ describe('a notice (D112, amended 2026-11-12)', () => {
     const { acknowledgement: _, ...plain } = ack;
     expect(noticeOf({ summary: 'Text.', actions: [plain, out] })).toBeNull();
     expect(noticeOf({ summary: 'Text.', actions: [] })).toBeNull();
+  });
+});
+
+describe('what the assistant filled in for an item’s action', () => {
+  const book = { id: 'book', path: { asks: [{ property: 'when' }, { property: 'place' }] } };
+  const message = (id: string, draft: Record<string, unknown> | undefined) => ({
+    id,
+    role: 'assistant' as const,
+    body: 'Utkast.',
+    createdAt: '2026-11-16T08:00:00.000Z',
+    ...(draft ? { meta: { draft } } : {}),
+  });
+  const item = (...messages: ReturnType<typeof message>[]) => ({ id: 't-1', messages }) as never;
+  test('is the newest draft of that action on the item, for the asks the action has now', () => {
+    const thread = item(
+      message('m-1', { kind: 'action', threadId: 't-1', actionId: 'book', values: { place: 'Rum 1' } }),
+      message('m-2', { kind: 'action', threadId: 't-1', actionId: 'book', values: { place: 'Rum 12', gone: 'x' } }),
+      message('m-3', undefined),
+    );
+    expect(preparedAnswers(thread, book)).toEqual({ place: 'Rum 12' });
+  });
+  test('is nothing for another action, another item’s draft, a selection or an item nobody drafted on', () => {
+    const values = { place: 'Rum 12' };
+    expect(preparedAnswers(item(), book)).toEqual({});
+    expect(
+      preparedAnswers(item(message('m-1', { kind: 'action', threadId: 't-1', actionId: 'unbook', values })), book),
+    ).toEqual({});
+    expect(
+      preparedAnswers(item(message('m-1', { kind: 'action', threadId: 't-2', actionId: 'book', values })), book),
+    ).toEqual({});
+    expect(preparedAnswers(item(message('m-1', { kind: 'select', threadId: 't-1', refs: [] })), book)).toEqual({});
+    expect(
+      preparedAnswers(item(message('m-1', { kind: 'action', threadId: 't-1', actionId: 'book', values })), {
+        id: 'book',
+      }),
+    ).toEqual({});
   });
 });
 

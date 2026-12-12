@@ -47,6 +47,7 @@ import {
   type AboutSubject,
 } from '@clew/contracts';
 import { namedSubjects } from '../threads/domain';
+import type { ThreadTx } from '../threads/model';
 import { citationsOf, parseAnswer, visibleSoFar } from './answer';
 import {
   audiencedActorOf,
@@ -1332,6 +1333,47 @@ export function assistantUsecases(deps: AssistantDeps) {
       );
       return [];
     }
+  }
+  /**
+   * The draft of an action written on its work item, in the transaction that writes the answer it came with: a message
+   * of the item's that carries the answers (`MessageMeta.draft`), which the item's own form opens with wherever the item
+   * is read, and the audit row `thread.drafted`. Nothing is sent, and the item's state is as it was.
+   */
+  async function writeItemDraft(
+    tx: ThreadTx,
+    persona: AuthenticatedContext,
+    draft: NonNullable<Produced['draft']> & { actionId: string },
+    written: { conversationId: string; at: string; access: MessageMeta['access'] },
+  ): Promise<void> {
+    const label = draft.thread.actions.find(a => a.id === draft.actionId)?.label;
+    await tx.addMessage(draft.threadId, {
+      role: 'assistant',
+      at: written.at,
+      body: `Utkast från ett samtal${label ? `: ${label}` : ''}. Inget är skickat förrän du trycker på knappen i ärendet.`,
+      meta: {
+        // As an answer copied into an item keeps it (`reply`): the record of whom it is about, where it is about anybody.
+        ...(written.access?.about?.length || written.access?.aboutMore ? { access: written.access } : {}),
+        draft: {
+          kind: 'action',
+          threadId: draft.threadId,
+          actionId: draft.actionId,
+          ...(draft.values ? { values: draft.values } : {}),
+          ...(draft.fromSource ? { fromSource: draft.fromSource } : {}),
+        },
+      },
+    });
+    await tx.writeAudit({
+      actor: persona.principal.id,
+      action: 'thread.drafted',
+      subject: 'thread:' + draft.threadId,
+      at: written.at,
+      details: {
+        action: draft.actionId,
+        asks: Object.keys(draft.values ?? {}),
+        conversation: written.conversationId,
+        by: 'assistant',
+      },
+    });
   }
   async function startedDraft(
     persona: AuthenticatedContext,
@@ -2643,14 +2685,21 @@ export function assistantUsecases(deps: AssistantDeps) {
     // The item a standing task left is the assistant's own answer under what the person asked it to do, no case from a
     // system: words it shares with a question never name it (D176 item 9).
     const chippedCards = [...resolved.threads.values()].filter(t => t.kind === 'pushed');
-    const named = chippedCards.length
+    // A question that names one of the asker's people and shares words with their work names that work and no other
+    // card (product owner, 2026-12-12): "Godkänn Johans" is Johan's request, not every card that begins "Godkänn".
+    const openCards = chippedCards.length
       ? []
-      : matchCards(
-          input.text,
-          (await access.list(persona, clock().toISOString())).filter(
-            t => t.state === 'open' && t.kind === 'pushed' && !isStandingItem(t),
-          ),
+      : (await access.list(persona, clock().toISOString())).filter(
+          t => t.state === 'open' && t.kind === 'pushed' && !isStandingItem(t),
         );
+    const theirs = new Set(namedWork(people).map(t => t.id));
+    const aboutThem = theirs.size
+      ? matchCards(
+          input.text,
+          openCards.filter(t => theirs.has(t.id)),
+        )
+      : [];
+    const named = aboutThem.length ? aboutThem : matchCards(input.text, openCards);
     // D150: every item the turn is given, as it stands now. Whole: what the person pointed at and the cards the
     // question named. By its title: the asker's work about the people it named or whose page stands open.
     turn.items.push(...resolved.threads.values(), ...named);
@@ -2772,7 +2821,10 @@ export function assistantUsecases(deps: AssistantDeps) {
     // it. Without a model nothing can tell, so it is kept and drawn as quiet rows (`cardsAs`).
     const byModel = produced.assistant === 'model';
     const answered = produced.body;
-    const pointed = [...chippedCards, ...named].map(t => t.id);
+    // An answer that fills in an action of one item, or starts one, is about that item: a card that only shares words
+    // with the question is not drawn beside it, where it read as the item the draft was for.
+    const own = produced.draft?.kind === 'action' ? produced.draft.threadId : turn.started?.threadId;
+    const pointed = [...chippedCards, ...named.filter(t => !own || t.id === own)].map(t => t.id);
     // The work about the person whose page stands open (D136 item 2) is drawn as a looked-up person's is: under a
     // model's answer that speaks of it. Without a model nothing can tell, and the page shows it already.
     const about = [
@@ -2944,6 +2996,10 @@ export function assistantUsecases(deps: AssistantDeps) {
       ...(broughtMaterial ? { material: broughtMaterial } : {}),
     };
     const ownAudit = turn.own?.audit();
+    const itemDraft =
+      produced.draft?.kind === 'action' && produced.draft.actionId && produced.draft.threadId !== conversationId
+        ? { ...produced.draft, actionId: produced.draft.actionId }
+        : undefined;
     await store.transaction(async tx => {
       if (!existing && !storedEarly)
         await tx.insertThread(startedConversation(conversationId, at, summary, produced!.source, handover));
@@ -2962,6 +3018,11 @@ export function assistantUsecases(deps: AssistantDeps) {
         ...(Object.keys(askedMeta).length ? { meta: askedMeta } : {}),
       });
       await tx.addMessage(conversationId, { role: 'assistant', body: produced!.body, at, meta: assistantMeta });
+      // An action the assistant filled in is the item's draft as well (product owner, 2026-12-12): the item is found
+      // in Att göra without the conversation, and its form opens with the same answers. It is written as a selection's
+      // draft is, a message of the item's with its own row; the row names the asks and never a value. Where the answer
+      // is about somebody the message keeps that record, so it is withheld when the answer is (D150).
+      if (itemDraft) await writeItemDraft(tx, persona, itemDraft, { conversationId, at, access: assistantMeta.access });
       // Each assistant of another system the turn consulted (D177 item 9): which one, never a word of either text.
       for (const c of turn.consulted)
         await tx.writeAudit({
@@ -3072,8 +3133,18 @@ export function assistantUsecases(deps: AssistantDeps) {
       ...(produced.forslag ? { forslag: produced.forslag } : {}),
       // The item a draft is drawn on was read before the answer was written. It is sent as it is read now: a reply in
       // it about somebody the asker may no longer be asked about does not ride along (D150).
+      // One whose draft was written on it is read again, so the browser decides on the version the item has now.
       ...(produced.draft
-        ? { draft: { ...produced.draft, thread: await sentAsRead(registry, persona, produced.draft.thread) } }
+        ? {
+            draft: {
+              ...produced.draft,
+              thread: await sentAsRead(
+                registry,
+                persona,
+                (itemDraft && (await access.read(persona, itemDraft.threadId))) || produced.draft.thread,
+              ),
+            },
+          }
         : {}),
       ...(produced.recordDraft ? { recordDraft: produced.recordDraft } : {}),
       ...(produced.prepared ? { prepared: produced.prepared } : {}),

@@ -54,6 +54,7 @@ import { invalidateStream } from '../../thread-cache';
 import { useConversation } from '../conversation/conversation-context';
 import { executionStatus, releaseQuestion } from '../../execution-status';
 import { statusOf, type ItemStatus, type StatusMoveWords } from '../../status-of';
+import { preparedAnswers } from '../../work-items';
 import { whenWord } from '../../when-word';
 import { QUEUED_LINE, silentLine, useSilentSources } from '../shell/silent-sources';
 import type { Marks } from '../../marks';
@@ -403,8 +404,10 @@ export function useCardAction({
     // field opens filled in, and the person can change it.
     const asked = new Set((action.path?.asks ?? []).map(ask => ask.property));
     const suggested = Object.fromEntries(Object.entries(suggestedAnswers(action)).filter(([key]) => asked.has(key)));
-    if (options.values || Object.keys(suggested).length)
-      setDrafts(d => ({ ...d, [action.id]: { ...suggested, ...d[action.id], ...options.values } }));
+    // What the assistant filled in for the item stands over the source's suggestion and under what the person typed.
+    const prepared = preparedAnswers(thread, action);
+    if (options.values || Object.keys(suggested).length || Object.keys(prepared).length)
+      setDrafts(d => ({ ...d, [action.id]: { ...suggested, ...prepared, ...d[action.id], ...options.values } }));
     setDialog({
       action,
       ...(refs ? { refs } : {}),

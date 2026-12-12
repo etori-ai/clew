@@ -247,6 +247,46 @@ test.describe('the action dialog on a work item', () => {
       });
   });
 
+  test('an action the assistant filled in opens with its answers on the item itself, and the item says it is a draft', async ({
+    page,
+    api,
+  }) => {
+    const item = api.threads.find(thread => thread.id === 'omtanke')!;
+    item.messages = [
+      ...item.messages,
+      {
+        id: 'utkast-1',
+        role: 'assistant',
+        body: 'Utkast från ett samtal: Boka samtalet. Inget är skickat förrän du trycker på knappen i ärendet.',
+        createdAt: '2026-11-04T08:00:00.000Z',
+        meta: {
+          draft: {
+            kind: 'action',
+            threadId: 'omtanke',
+            actionId: 'book',
+            values: { place: 'Rum 12', message: 'Hej! Ses vi?' },
+          },
+        },
+      },
+    ];
+    const sent = sentTo(page, 'omtanke');
+    await open(page, '/todo?item=omtanke');
+    await expect(
+      pane(page).getByText('Utkast från samtalet. Inget är skickat förrän du trycker på knappen här.', { exact: true }),
+    ).toBeVisible();
+    const button = pane(page).getByRole('button', { name: 'Boka samtalet' });
+    await button.focus();
+    await page.keyboard.press('Enter');
+    const dialog = dialogOf(page);
+    await expect(dialog.getByRole('textbox', { name: 'Plats' })).toHaveValue('Rum 12');
+    await expect(dialog.getByRole('textbox', { name: 'Meddelande till medarbetaren' })).toHaveValue('Hej! Ses vi?');
+    await expectNoAxeViolations(page);
+    // Every answer is the person's to change, and nothing is sent by opening the form.
+    await dialog.getByRole('textbox', { name: 'Plats' }).fill('Rum 14');
+    await expect(dialog.getByRole('textbox', { name: 'Plats' })).toHaveValue('Rum 14');
+    expect(sent).toEqual([]);
+  });
+
   test('by keyboard alone: a time chosen with the arrows, the values kept when Esc closes it, and nothing sent', async ({
     page,
     api,

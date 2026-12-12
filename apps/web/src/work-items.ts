@@ -7,6 +7,7 @@ import {
   stockholmDate,
   streamGroup,
   unresolvedExecution,
+  type AskValues,
   type CardAction,
   type SystemMark,
   type Thread,
@@ -165,6 +166,23 @@ export function noticeOf(thread: Pick<Thread, 'actions' | 'summary'>): {
  */
 export const standingAnswerOf = (thread: Pick<Thread, 'kind' | 'connector' | 'topic' | 'summary'>): string | null =>
   isStandingItem(thread) && thread.summary.trim() ? thread.summary : null;
+
+/**
+ * What the assistant filled in for an action of the item (D112 item 8): the answers of the newest draft of that action
+ * among the item's messages, for the asks the action has now. The item's form opens with them wherever the item is
+ * read (product owner, 2026-12-12), and the person can change every one. Empty when nothing was drafted.
+ */
+export const preparedAnswers = (
+  thread: Pick<Thread, 'id' | 'messages'>,
+  action: { id: string; path?: { asks?: readonly { property: string }[] } | null },
+): AskValues => {
+  const draft = [...thread.messages]
+    .reverse()
+    .map(m => m.meta?.draft)
+    .find(d => d?.kind === 'action' && d.threadId === thread.id && d.actionId === action.id);
+  const asked = new Set((action.path?.asks ?? []).map(ask => ask.property));
+  return Object.fromEntries(Object.entries(draft?.values ?? {}).filter(([key]) => asked.has(key)));
+};
 
 const sameWords = (a: string, b: string) =>
   a.replace(/\s+/g, ' ').trim().toLocaleLowerCase('sv-SE') === b.replace(/\s+/g, ' ').trim().toLocaleLowerCase('sv-SE');
