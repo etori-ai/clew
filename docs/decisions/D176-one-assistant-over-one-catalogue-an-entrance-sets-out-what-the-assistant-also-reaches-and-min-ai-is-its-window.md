@@ -257,8 +257,9 @@ Builders' choices, none of them the product owner's yet:
 - Present is the person's most recently active signed-in session, active within D103's fifteen minutes, read when
   the task is to run. Nothing of a session is kept with a task. Absent, nothing is called and the task waits; it
   is brought forward when the person next asks for their work items.
-- A signal from a connection is a new open work item of that connection for the person, looked for when the person
-  is next here, and it sets a task off at most once an hour. The scan, push or watch that wrote the item ran with no
+- A signal from a connection is an open work item of that connection for the person that the source made, or
+  changed so that it came back to them, since the task last looked. It is looked for when the person is next here,
+  and it sets a task off at most once an hour. The scan, push or watch that wrote the item ran with no
   session, as item 9 says; the task itself never reads while the person is away.
 - A standing task's turn has none of the assistant's writing tools, is not handed to another system's assistant,
   and never acts under the rule of item 8: nobody is watching it. A propose or a prepared action it makes waits for
@@ -327,7 +328,7 @@ vägar in" ([design canvases](../reference/design-canvases.md)), boards 6 to 18.
 - Reading as the person while they are away needs a successor to D103. It is not decided, and step 6 is built
   without it: a task set off while the person is away waits.
 - Whether a standing task's turn may ever act under the rule of item 8, and what a signal from a connection is
-  beyond "a new work item of it". Step 6 is built with the narrowest reading of each.
+  beyond "a work item it raised". Step 6 is built with the narrowest reading of each.
 - Whether a framed view of another server is ever taken (item 6).
 - How a conversation asked beside a page is marked in the column (the
   boards write the page's name at the row's end), and whether the composer gets the prototype's switches for kinds

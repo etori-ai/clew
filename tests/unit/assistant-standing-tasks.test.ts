@@ -118,9 +118,18 @@ async function world() {
         .dump()
         .filter(r => r.personId === personId && r.thread.connector === OWN_CONNECTOR)
         .map(r => r.thread),
-    /** A work item of a connection come for the person, created at `at`. */
+    /** A work item of a connection come for the person, made and raised by its source at `at`. */
     pushed: (connector: string, at: string, personId = 'hillevi') =>
-      store.transaction(tx => tx.insertThread(draft(personId, { connector, createdAt: at, updatedAt: at }))),
+      store.transaction(tx =>
+        tx.insertThread(
+          draft(personId, {
+            connector,
+            createdAt: at,
+            updatedAt: at,
+            trigger: { reason: 'Två fakturor väntar', source: 'Ekonomisystemet', at },
+          }),
+        ),
+      ),
     /** No audit row holds a text of the person's own data. */
     noText: (...texts: string[]) => {
       const written = JSON.stringify(store.audit);
@@ -515,6 +524,64 @@ describe('the assistant’s standing tasks (D176 item 9)', () => {
     await w.own.present(hillevi);
     expect(w.audit('assistant.task.due')).toHaveLength(2);
     w.noText('Säg till om nya fakturor');
+  });
+
+  test('set off by a connection: an item made before the task was set, which its source raises again, sets it off once', async () => {
+    const w = await world();
+    // An item of the connection the person had, and had put away, before the task was set.
+    const made = plus(T0, -DAY);
+    const item = draft('hillevi', {
+      connector: 'finance',
+      state: 'handled',
+      createdAt: made,
+      updatedAt: made,
+      trigger: { reason: 'Två fakturor väntar', source: 'Ekonomisystemet', at: made },
+    });
+    await w.store.transaction(tx => tx.insertThread(item));
+    const text = 'När det kommer något nytt från Ekonomisystemet: sammanfatta det åt mig';
+    const task = await w.own.task(hillevi, { text, on: 'finance' }, w.by);
+    w.at(plus(T0, 5 * MINUTE));
+    w.here.set('hillevi', w.now());
+    await w.own.present(hillevi);
+    expect(w.audit('assistant.task.due')).toEqual([]);
+    // The source changes the item, written as the refresh writes a material change: open again, its trigger moved to
+    // the change. It was made a day before the task, and it is raised after it.
+    const raised = plus(T0, 10 * MINUTE);
+    await w.store.transaction(tx =>
+      tx.updateThread(item.id, {
+        state: 'open',
+        handledAt: null,
+        snoozedUntil: null,
+        summary: 'Tre fakturor väntar.',
+        trigger: { reason: 'Källan har ändrat uppgiften. Tre fakturor väntar', source: 'Ekonomisystemet', at: raised },
+        updatedAt: raised,
+      }),
+    );
+    const asked = plus(T0, 11 * MINUTE);
+    w.at(asked);
+    w.here.set('hillevi', asked);
+    await w.own.present(hillevi);
+    expect(w.audit('assistant.task.due')).toEqual([
+      {
+        actor: 'assistant:task',
+        action: 'assistant.task.due',
+        subject: 'assistant-task:' + task.id,
+        at: asked,
+        details: { owner: 'hillevi', reason: 'signal', connector: 'finance' },
+      },
+    ]);
+    expect(await w.store.readTask(task.id)).toMatchObject({ pendingSince: asked, seenAt: raised });
+    expect(w.store.jobs.map(j => j.kind)).toEqual(['assistant-task-run']);
+    // Asked again while it waits, carried out, and asked past the hour: the one raising set it off once.
+    await w.own.present(hillevi);
+    expect(await w.own.run(task.id)).toBe('ran');
+    expect(w.audit('assistant.task.ran')).toHaveLength(1);
+    w.at(plus(asked, HOUR + MINUTE));
+    w.here.set('hillevi', w.now());
+    await w.own.present(hillevi);
+    expect(w.audit('assistant.task.due')).toHaveLength(1);
+    expect(await w.store.readTask(task.id)).toMatchObject({ pendingSince: null, seenAt: raised });
+    w.noText(text);
   });
 
   test('a person with no standing task is looked at with one read, and nothing is written', async () => {

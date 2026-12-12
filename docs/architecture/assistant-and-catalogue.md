@@ -188,7 +188,7 @@ session). What it must read as the person is read when the person is next presen
 [D103](../decisions/D103-the-session-that-asked-stands-behind-delegated-work.md), and the task says so. The result
 arrives as a work item in Att göra. Reading while a person is away is not decided.
 
-**Built** in step 6 (2026-12-12): a task is set off by its time or by a new work item of a connection, and is
+**Built** in step 6 (2026-12-12): a task is set off by its time or by a work item a connection raised, and is
 carried out as the person only while their most recently active session saw them within fifteen minutes; otherwise
 nothing is called and it waits until they next ask for their work. Its turn reads and may prepare, and nothing else
 ([status](../reference/status/assistant.md#standing-tasks-activity-and-memory-and-min-ais-pages)).

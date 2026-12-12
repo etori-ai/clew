@@ -4977,6 +4977,21 @@ export const ANSWER_CARD_TOPIC = 'answer:';
  */
 export const isAnswerCard = (thread: Pick<Thread, 'kind' | 'connector' | 'topic'>): boolean =>
   thread.kind === 'pushed' && thread.connector === CLEW_CONNECTOR && thread.topic.startsWith(ANSWER_CARD_TOPIC);
+/**
+ * The id of the connector of the assistant's own work items (D176 item 9): a reminder the assistant set, and what a
+ * standing task of its answered, come to the person as work items of this connector.
+ */
+export const ASSISTANT_CONNECTOR = 'assistant';
+/** The topic of the work item a standing task of the assistant's left (D176 item 9), before the task's id. */
+export const STANDING_TOPIC = 'assistant:task:';
+/**
+ * Whether a work item is the one a standing task of the assistant's left (D176 item 9): the assistant's own, under a
+ * task's topic. Its title is what the person asked the assistant to do and its summary the assistant's answer, so it is
+ * no case from a system: a question's words never name it, and its page leads with the answer. A reminder's item, under
+ * another topic of the same connector, is not one.
+ */
+export const isStandingItem = (thread: Pick<Thread, 'kind' | 'connector' | 'topic'>): boolean =>
+  thread.kind === 'pushed' && thread.connector === ASSISTANT_CONNECTOR && thread.topic.startsWith(STANDING_TOPIC);
 /** The timestamp and the content revision of the card on which the person decided. */
 export const cardDecisionVersion = (thread: Pick<Thread, 'updatedAt' | 'decisionRevision'>): string =>
   thread.decisionRevision ? `${thread.updatedAt}/${thread.decisionRevision}` : thread.updatedAt;

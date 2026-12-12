@@ -1,13 +1,17 @@
 import type { Page } from '@playwright/test';
-import type {
-  AssistantActivity,
-  AssistantActivityPage,
-  AssistantNote,
-  AssistantOwn,
-  AssistantTask,
-  StandingTask,
+import {
+  ASSISTANT_CONNECTOR,
+  STANDING_TOPIC,
+  type AssistantActivity,
+  type AssistantActivityPage,
+  type AssistantNote,
+  type AssistantOwn,
+  type AssistantTask,
+  type StandingTask,
+  type Thread,
 } from '@clew/contracts';
-import { NOW } from './data';
+import { NOW, thread } from './data';
+import type { MockApi } from './support';
 
 /**
  * Min AI's pages (D176 items 9 and 10) as the server answers them: the person's own data (`GET /api/assistant/own`),
@@ -27,6 +31,53 @@ export const WEEKLY: StandingTask = {
   createdAt: '2026-10-26T09:00:00.000Z',
   conversation: 'fraga',
 };
+/** What the assistant answered when WEEKLY last ran, as the model wrote it: a heading, emphasis and a list. */
+export const WEEKLY_ANSWER =
+  '## Att attestera\n\n**Två** fakturor väntar på din attest:\n\n- Energibolaget AB, 21 400 kr\n- Skolmaterial Norrland AB, 18 300 kr';
+/**
+ * The work item WEEKLY left when it last ran (D176 item 9), as the server sends it: the assistant's own, under the
+ * task's topic, its title what the person asked for and its summary the answer.
+ */
+export const WEEKLY_ITEM: Thread = thread({
+  id: 'fakturor-veckan',
+  title: WEEKLY.text,
+  topic: STANDING_TOPIC + WEEKLY.id,
+  connector: ASSISTANT_CONNECTOR,
+  area: 'uppdrag',
+  trigger: {
+    reason: 'Du bad Fråga AI göra det här mån 26 okt 10:00 · varje vecka',
+    source: 'Fråga AI',
+    at: '2026-11-02T07:00:00.000Z',
+  },
+  createdAt: '2026-11-02T07:00:00.000Z',
+  updatedAt: '2026-11-02T07:00:00.000Z',
+  summary: WEEKLY_ANSWER,
+  messages: [{ id: 'svar-1', role: 'assistant', body: WEEKLY_ANSWER, createdAt: '2026-11-02T07:00:00.000Z' }],
+});
+/**
+ * The person's work items with the one a standing task left, and the assistant's own connector as `/api/areas` lists
+ * it: Clew's core (no ordinal), so the item names its area alone.
+ */
+export function withTaskItem(api: MockApi, item: Thread = WEEKLY_ITEM) {
+  api.systems = [...api.systems, { connector: ASSISTANT_CONNECTOR, source: 'Fråga AI', ordinal: null }];
+  api.areas = [
+    ...api.areas,
+    {
+      id: 'uppdrag',
+      title: 'Uppdrag',
+      connector: ASSISTANT_CONNECTOR,
+      source: 'Fråga AI',
+      icon: 'clock',
+      figure: null,
+      needsYou: 1,
+      waiting: 0,
+      urgency: null,
+      standing: [],
+      schedules: [],
+    },
+  ];
+  api.threads = [...api.threads, item];
+}
 /** A standing task a connected system sets off, set off while the person was away, whose last run failed. */
 export const FROM_SYSTEM: StandingTask = {
   id: 'uppdrag-2',

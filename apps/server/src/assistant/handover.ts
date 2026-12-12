@@ -15,7 +15,7 @@ import {
 } from '@clew/contracts';
 import { askRefusal, CapabilityError } from '@clew/connectors';
 import { InputError } from '../context';
-import { threadAccess } from '../threads/access';
+import { isStandingItem, threadAccess } from '../threads/access';
 import { HandoverHeld, TurnStopped } from './domain';
 import { peopleInTurn } from './people';
 import { matchCards } from './router';
@@ -87,14 +87,17 @@ export function handoverPath(
     // Before the words leave Clew (D125 item 13): a question that names someone the person manages, or one of their
     // open cards, is most likely meant for Clew, and what it says is not another system's to have by mistake. It is
     // held and the person is asked, by what Clew can tell without a model. Their answer, sent with `confirmed`, lets
-    // it through, and is recorded.
+    // it through, and is recorded. The cards are those a question names in Clew's own turn: the item a standing task
+    // left is the assistant's answer under what the person asked it to do, and holds nothing (D176 item 9).
     if (!input.confirmed) {
       const named = (await peopleInTurn(deps, persona, input.text, [])).named.length > 0;
       const carded =
         !named &&
         matchCards(
           input.text,
-          (await access.list(persona, clock().toISOString())).filter(t => t.state === 'open' && t.kind === 'pushed'),
+          (await access.list(persona, clock().toISOString())).filter(
+            t => t.state === 'open' && t.kind === 'pushed' && !isStandingItem(t),
+          ),
         ).length > 0;
       if (named || carded) {
         if (!observer.offers) throw new InputError('Frågan nämner något som hör hemma här och skickas inte vidare.');

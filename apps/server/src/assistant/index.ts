@@ -127,7 +127,7 @@ import {
 import { WireError, type AloneOutcome, type AssistantDeps, type ResolvedModel } from './ports';
 import { openOwn, OWN_DATA_TOOLS, turnActs, whenWords, type OwnSession, type TurnActs } from './own';
 import { draftSelection, parseVerb, verbsFor } from './verbs';
-import { sentAsRead, threadAccess } from '../threads/access';
+import { isStandingItem, sentAsRead, threadAccess } from '../threads/access';
 import { HandoverHeld, HandoverOffered, TurnStopped } from './domain';
 import { assistantLine, handoverPath, ROUTABLE_MAX } from './handover';
 import { MATERIAL_STEPS, MATERIAL_TOOLS, MATERIAL_TURN_MS, openMaterial, type MaterialSession } from './material';
@@ -2640,12 +2640,16 @@ export function assistantUsecases(deps: AssistantDeps) {
     );
     // The cards this turn is about (H1): the chipped cards, else the open cards the question names. Asking for a card and
     // being told about it land on the same card. A card the conversation already shows is not drawn again: that one is live.
+    // The item a standing task left is the assistant's own answer under what the person asked it to do, no case from a
+    // system: words it shares with a question never name it (D176 item 9).
     const chippedCards = [...resolved.threads.values()].filter(t => t.kind === 'pushed');
     const named = chippedCards.length
       ? []
       : matchCards(
           input.text,
-          (await access.list(persona, clock().toISOString())).filter(t => t.state === 'open' && t.kind === 'pushed'),
+          (await access.list(persona, clock().toISOString())).filter(
+            t => t.state === 'open' && t.kind === 'pushed' && !isStandingItem(t),
+          ),
         );
     // D150: every item the turn is given, as it stands now. Whole: what the person pointed at and the cards the
     // question named. By its title: the asker's work about the people it named or whose page stands open.

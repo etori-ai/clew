@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gt, inArray, max, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import type { EntityKind, Subject, ThreadItem } from '@clew/contracts';
 import { database, schema, type Transaction } from '@clew/db';
 import { listConversations, listThreads, toThread, turnWritten, unresolvedThreads } from '@clew/db/threads';
@@ -539,17 +539,22 @@ export function postgresThreadStore(options: ThreadStoreOptions): ThreadStore {
       return row?.on ?? true;
     },
     async newestPushed(personId, connector, after) {
-      // By `thread_person_state`: the person's open threads created after `after`.
+      // By `thread_person_state`: the person's open threads, of the connection's pushed ones those its source raised
+      // after `after`. When it last raised one is the instant in its trigger, which is not indexed and need not be.
+      // The person's own reminder on an item moves the trigger too, to the instant it marks the item reminded at, and
+      // that is no raising by the source.
+      const raised = sql`(${threads.trigger} ->> 'at')::timestamptz`;
       const [row] = await database()
-        .select({ newest: max(threads.createdAt) })
+        .select({ newest: sql<Date | null>`max(${raised})`.mapWith(threads.createdAt) })
         .from(threads)
         .where(
           and(
             eq(threads.personId, personId),
             eq(threads.state, 'open'),
-            gt(threads.createdAt, new Date(after)),
             eq(threads.kind, 'pushed'),
             eq(threads.connector, connector),
+            sql`${raised} > ${new Date(after).toISOString()}::timestamptz`,
+            sql`${threads.remindedAt} is distinct from ${raised}`,
           ),
         );
       return row?.newest ? row.newest.toISOString() : undefined;

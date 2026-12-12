@@ -47,7 +47,7 @@ export type RunOutcome = 'ran' | 'failed' | 'waiting' | 'blocked' | 'skipped';
 /**
  * The assistant's standing tasks ("uppdrag") for a person (D176 item 9), a part of `ownUsecases`. A standing task is
  * what the person asked to have done, set off either by a time (`dueAt`, again with `every`, as a reminder's) or by a
- * connection (`on`): a new work item of that connection for the person.
+ * connection (`on`): a work item that connection raises for the person, new or raised again.
  *
  * Set off, it is pending: at most one run waits at a time. It is carried out as the person only while they are present
  * (D103 item 4): their most recently active session saw them within `PRESENCE_MS`. Until then nothing is asked, neither
@@ -76,7 +76,7 @@ export function standingTaskUsecases(deps: OwnDeps) {
 
   /**
    * Set a standing task: at `dueAt`, an instant in the future within `OWN_REMINDER_DAYS_MAX` days, again `every` time;
-   * or whenever a new work item of the connection `on` comes for the person. Exactly one of the two.
+   * or whenever the connection `on` raises a work item for the person, new or again. Exactly one of the two.
    */
   async function task(
     persona: AuthenticatedContext,
@@ -428,10 +428,12 @@ export function standingTaskUsecases(deps: OwnDeps) {
 
   /**
    * The person is here, on their own ask (their list of work items): every standing task of theirs that a connection
-   * sets off and that has a new work item of that connection since it last saw one is set off, unless a run of it
-   * already waits or it was carried out within `TASK_SIGNAL_GAP_MS`; then the run of every task of theirs that waits is
-   * scheduled at once (`taskRunJob`, at most once in five minutes for the same run). One indexed read when the person
-   * has no standing task. Never throws for a task's sake: a failure is said in the log, and the next ask tries again.
+   * sets off, and whose connection has raised an open work item for them since the task last saw one, is set off,
+   * unless a run of it already waits or it was carried out within `TASK_SIGNAL_GAP_MS`. An item the source raises again
+   * (it changed the item, which reopens it) is as new as one it makes: `newestPushed` goes by when the source last
+   * raised each item, never by when the item was made. Then the run of every task of theirs that waits is scheduled at
+   * once (`taskRunJob`, at most once in five minutes for the same run). One indexed read when the person has no
+   * standing task. Never throws for a task's sake: a failure is said in the log, and the next ask tries again.
    */
   async function present(persona: AuthenticatedContext): Promise<void> {
     const tasks = await store.activeTasks(persona.id, 'task');

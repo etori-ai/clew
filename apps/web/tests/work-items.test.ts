@@ -7,6 +7,7 @@ import {
   receiptAction,
   rowsSaySomething,
   sourcesNotice,
+  standingAnswerOf,
   todoFromHem,
   todoHref,
 } from '../src/work-items';
@@ -73,6 +74,21 @@ describe('a notice (D112, amended 2026-11-12)', () => {
     const { acknowledgement: _, ...plain } = ack;
     expect(noticeOf({ summary: 'Text.', actions: [plain, out] })).toBeNull();
     expect(noticeOf({ summary: 'Text.', actions: [] })).toBeNull();
+  });
+});
+
+describe('the answer a standing task left (D176 item 9)', () => {
+  const standing = { kind: 'pushed' as const, connector: 'assistant', topic: 'assistant:task:t-1' };
+  test('is the summary of the assistant’s item under a task’s topic, as the model wrote it', () => {
+    const summary = '## Läget\n\n**Två** ansökningar väntar.';
+    expect(standingAnswerOf({ ...standing, summary })).toBe(summary);
+  });
+  test('is none where the answer is withheld, on a reminder’s item, on a source’s card or on a conversation', () => {
+    expect(standingAnswerOf({ ...standing, summary: '' })).toBeNull();
+    expect(standingAnswerOf({ ...standing, summary: '  \n' })).toBeNull();
+    expect(standingAnswerOf({ ...standing, topic: 'assistant:reminder:t-1', summary: 'Text.' })).toBeNull();
+    expect(standingAnswerOf({ ...standing, connector: 'hr', summary: 'Text.' })).toBeNull();
+    expect(standingAnswerOf({ ...standing, kind: 'question', summary: 'Text.' })).toBeNull();
   });
 });
 

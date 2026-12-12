@@ -1,21 +1,20 @@
 import { CLEW_SOURCE, type Actor, type Registry } from '@clew/connectors';
 import {
   isAnswerCard,
+  isStandingItem,
   type AboutSubject,
   type AuthenticatedContext,
   type Thread,
   type ThreadMessage,
 } from '@clew/contracts';
 import type { ConversationCursor, ThreadStore } from './model';
-import { standingTopic } from './domain';
-import { OWN_CONNECTOR } from './own-connector';
 
 /**
- * Whether a work item is the one a standing task of the assistant's left (D176 item 9): the assistant's own, under a
- * task's topic. Its summary repeats the assistant's answer, so it is sent only while that answer is (D150).
+ * Whether a work item is the one a standing task of the assistant's left (D176 item 9), as the contracts define it for
+ * the server and the browser alike. Its summary repeats the assistant's answer, so it is sent only while that answer is
+ * (D150, `withholding`).
  */
-export const isStandingItem = (thread: Pick<Thread, 'kind' | 'connector' | 'topic'>): boolean =>
-  thread.kind === 'pushed' && thread.connector === OWN_CONNECTOR && thread.topic.startsWith(standingTopic(''));
+export { isStandingItem };
 
 type AuthorityRegistry = Pick<Registry, 'visible' | 'allowed' | 'connector'>;
 type AccessRegistry = AuthorityRegistry & Pick<Registry, 'stands'>;

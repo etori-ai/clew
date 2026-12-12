@@ -2,6 +2,7 @@ import {
   cardKind,
   daysUntil,
   isSnoozed,
+  isStandingItem,
   snoozeWhen,
   stockholmDate,
   streamGroup,
@@ -156,6 +157,14 @@ export function noticeOf(thread: Pick<Thread, 'actions' | 'summary'>): {
     out: thread.actions.find(a => a.kind === 'read' && a.target === 'link'),
   };
 }
+
+/**
+ * The answer a standing task of the assistant's left (D176 item 9): the summary of its work item, which the item leads
+ * with under "Svar", as Markdown the model wrote. Null for every other item, and for one whose answer the reader may not
+ * have again (D150: the server then sends its summary empty).
+ */
+export const standingAnswerOf = (thread: Pick<Thread, 'kind' | 'connector' | 'topic' | 'summary'>): string | null =>
+  isStandingItem(thread) && thread.summary.trim() ? thread.summary : null;
 
 const sameWords = (a: string, b: string) =>
   a.replace(/\s+/g, ' ').trim().toLocaleLowerCase('sv-SE') === b.replace(/\s+/g, ' ').trim().toLocaleLowerCase('sv-SE');

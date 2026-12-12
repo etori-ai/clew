@@ -391,8 +391,11 @@ export interface ThreadStore {
   /** Whether the assistant may keep new notes about the person: true unless they switched it off. */
   memoryOn(personId: string): Promise<boolean>;
   /**
-   * When the newest of the person's open pushed work items of this connector was created, among those created after
-   * `after`; undefined when there is none. What sets off a standing task on that connection (D176 item 9).
+   * When the source last raised the newest of the person's open pushed work items of this connector, among those it
+   * raised strictly after `after`; undefined when there is none. An item's raising is its `trigger.at`: the instant it
+   * was made, moved when the source changes the item, which also reopens it (`refresh.ts`). An item the person's own
+   * reminder brought back (`reminders.ts`, its trigger at its `remindedAt`) is not raised by that. What sets off a standing
+   * task on that connection (D176 item 9), so an item the source raises again counts as new as one it makes.
    */
   newestPushed(personId: string, connector: string, after: string): Promise<string | undefined>;
   /**

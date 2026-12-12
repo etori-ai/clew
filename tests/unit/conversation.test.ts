@@ -21,6 +21,8 @@ import { draft } from '../store-contract';
 import { threadUsecases } from '../../apps/server/src/threads/usecases/cards';
 import { answeredAsRead, withholding } from '../../apps/server/src/threads/access';
 import { reminderUsecases } from '../../apps/server/src/threads/usecases/reminders';
+import { OWN_CONNECTOR, ownConnector } from '../../apps/server/src/threads/own-connector';
+import { reminderTopic, standingTopic } from '../../apps/server/src/threads/domain';
 import { startedCards } from '../../apps/server/src/threads/usecases/started';
 import { memoryObligations, memoryProposalStore } from '../../apps/server/src/modules/calendar/adapters/memory';
 import { calendarUsecases } from '../../apps/server/src/modules/calendar/usecases/samtal';
@@ -474,6 +476,61 @@ describe('the answer is the card (D34, H1)', () => {
     // A question about something else names no card.
     const other = await w.assistant.converse(hillevi, { text: 'vem är på plats i dag?' });
     expect(other.thread.messages[1]!.meta?.cards).toBeUndefined();
+  });
+  test('the item a standing task left is never named by a question’s words; a source’s card and a reminder’s item still are (D176 item 9)', async () => {
+    const w = world();
+    w.registry.register(ownConnector());
+    await w.scan(hillevi);
+    const card = (await w.threads.listThreadsFor(hillevi)).find(t => t.topic.startsWith('finance:invoices:'))!;
+    // The assistant's own items, as a standing task and a reminder leave them: Clew's core, under the task's topic.
+    const own = (id: string, topic: string, area: string, title: string, summary: string) =>
+      draft('hillevi', {
+        id,
+        connector: OWN_CONNECTOR,
+        topic,
+        area,
+        title,
+        summary,
+        items: [],
+        actions: [],
+        deadline: null,
+        sourceAuthorization: undefined,
+        trigger: { reason: 'Du bad Fråga AI göra det här', source: 'Fråga AI', at: T0 },
+        createdAt: T0,
+        updatedAt: T0,
+      });
+    await w.store.transaction(async tx => {
+      await tx.insertThread(
+        own(
+          'standing-leave',
+          standingTopic('task-1'),
+          'uppdrag',
+          'Sammanställ vilka ledighetsansökningar som väntar på mitt beslut',
+          '**Två** ansökningar väntar på ditt beslut.',
+        ),
+      );
+      await tx.insertThread(
+        own('standing-invoice', standingTopic('task-2'), 'uppdrag', 'Attestera en faktura åt mig', 'Inget väntar.'),
+      );
+      await tx.insertThread(
+        own('reminder-call', reminderTopic('task-3'), 'paminnelser', 'Ring Skolgrossisten om leveransen', ''),
+      );
+    });
+    // Sharing the words of what the person asked the assistant to do names nothing.
+    const leave = await w.assistant.converse(hillevi, { text: 'Hur många ledighetsansökningar väntar på mig?' });
+    expect(leave.thread.messages[1]!.meta?.cards ?? []).not.toContain('standing-leave');
+    expect(leave.answer.body).not.toContain('ansökningar väntar på ditt beslut');
+    expect(JSON.stringify(w.store.audit.at(-1))).not.toContain('standing-leave');
+    // A source's card the question names is drawn, and the standing item with the same words beside it is not.
+    const invoice = await w.assistant.converse(hillevi, { text: 'attestera en faktura' });
+    expect(invoice.thread.messages[1]!.meta?.cards).toEqual([card.id]);
+    expect(w.store.audit.at(-1)).toMatchObject({
+      action: 'conversation.asked',
+      details: { assistant: 'router', cards: [card.id] },
+    });
+    // A reminder's item is what the person wanted brought back, and the question that names it lands on it.
+    const call = await w.assistant.converse(hillevi, { text: 'ring skolgrossisten' });
+    expect(call.thread.messages[1]!.meta?.cards).toEqual(['reminder-call']);
   });
   test('a chipped card is drawn in the turn that asks about it', async () => {
     const w = world();

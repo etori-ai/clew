@@ -1,5 +1,5 @@
-import type { Page } from '@playwright/test';
-import { ACTIVITY, FROM_SYSTEM, MinAi, NOTES, REMINDER, WEEKLY } from './min-ai';
+import type { Locator, Page } from '@playwright/test';
+import { ACTIVITY, FROM_SYSTEM, MinAi, NOTES, REMINDER, WEEKLY, WEEKLY_ITEM, withTaskItem } from './min-ai';
 import {
   SITE,
   announcements,
@@ -21,9 +21,10 @@ import {
  * (`/conversations/memory`). A conversation keeps its own address beside them. Uppdrag lists the person's standing
  * tasks and reminders, Minne their notes and the switch that stops new ones, each row with "Ta bort", which takes it
  * away at once with a toast and moves the focus to the next row or the list's heading; Aktivitet lists what the
- * assistant did for the person a page at a time, with "Visa fler". Each page with rows and empty, the tab row by
- * keyboard, removal with its announcement and focus, the switch both ways and a failed save, axe on each state and
- * reflow at 320 px. The assistant's routes are mocked here (`min-ai.ts`).
+ * assistant did for the person a page at a time, with "Visa fler". The work item a task left leads with its answer
+ * under "Svar", on its page and beside Att göra's queue, with nothing to open. Each page with rows and empty, the tab
+ * row by keyboard, removal with its announcement and focus, the switch both ways and a failed save, axe on each state
+ * and reflow at 320 px. The assistant's routes are mocked here (`min-ai.ts`).
  */
 const PAGES = [
   ['Samtal', '/conversations'],
@@ -37,6 +38,10 @@ const notices = (page: Page) => page.getByRole('region', { name: 'Aviseringar' }
 const card = (page: Page, name: string) => page.getByRole('main').getByRole('region', { name, exact: true });
 const list = (page: Page, name: string) => page.getByRole('main').getByRole('list', { name, exact: true });
 const removeButton = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+/** A heading's level as a screen reader is told it: `aria-level` where the drawn element is a smaller heading. */
+const levelOf = (heading: Locator) => heading.evaluate(h => Number(h.getAttribute('aria-level') ?? h.tagName.slice(1)));
+/** Where an element starts down the page. */
+const top = async (l: Locator) => (await l.boundingBox())!.y;
 
 test.describe('Min AI', () => {
   test.use({ viewport: desktop });
@@ -138,6 +143,89 @@ test.describe('Min AI', () => {
     await expect(reminders.first()).toContainText(REMINDER.text);
     await expect(reminders.first()).toContainText('Kommer fredag 6 november kl. 09:00, sedan varje vecka');
     await expect(removeButton(page, `Ta bort påminnelsen: ${REMINDER.text}`)).toHaveText('Ta bort');
+    await expectNoAxeViolations(page);
+  });
+
+  test('the work item a task left leads with its answer under Svar on its page, drawn as an answer and open without a press; Varför ser jag detta? says why it came and does not repeat it', async ({
+    page,
+    api,
+  }) => {
+    withTaskItem(api);
+    await MinAi.full().mock(page);
+    await open(page, '/conversations/tasks');
+    await list(page, 'Uppdrag')
+      .getByRole('listitem')
+      .nth(0)
+      .getByRole('link', { name: 'Senast gjort 2 november 08:00', exact: true })
+      .focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL('/items/fakturor-veckan?from=%2Fconversations%2Ftasks');
+    await expect(page.getByRole('heading', { level: 1, name: WEEKLY.text, exact: true })).toBeFocused();
+    const main = page.getByRole('main');
+    const answer = main.getByRole('region', { name: 'Svar', exact: true });
+    // The page's second level, as its other sections are.
+    const section = answer.getByRole('heading', { name: 'Svar', exact: true });
+    await expect(section).toBeVisible();
+    expect(await levelOf(section)).toBe(2);
+    // The model's Markdown as the conversation draws it: its first heading one level under the section's, whatever
+    // level it began at, its emphasis and its list, and none of its marks as text.
+    const own = answer.getByRole('heading', { name: 'Att attestera', exact: true });
+    await expect(own).toBeVisible();
+    expect(await levelOf(own)).toBe(3);
+    await expect(answer.getByText('Två', { exact: true })).toBeVisible();
+    await expect(answer.getByRole('listitem')).toHaveText([
+      'Energibolaget AB, 21 400 kr',
+      'Skolmaterial Norrland AB, 18 300 kr',
+    ]);
+    await expect(answer).toContainText('Två fakturor väntar på din attest:');
+    await expect(answer).not.toContainText('**');
+    await expect(answer).not.toContainText('##');
+    // Nothing was opened to read it: why the item came is still folded under it.
+    const why = main.getByRole('region', { name: 'Varför ser jag detta?' });
+    const unfold = why.getByRole('button', { name: 'Varför ser jag detta?' });
+    await expect(unfold).toHaveAttribute('aria-expanded', 'false');
+    expect(await top(why)).toBeGreaterThan(await top(answer));
+    await expectNoAxeViolations(page);
+    await unfold.focus();
+    await page.keyboard.press('Enter');
+    await expect(unfold).toHaveAttribute('aria-expanded', 'true');
+    await expect(why).toContainText(
+      'Du bad Fråga AI göra det här mån 26 okt 10:00 · varje vecka. Ärendet kom från Fråga AI',
+    );
+    await expect(why).not.toContainText('väntar på din attest');
+    await expect(main.getByText('Två fakturor väntar på din attest:')).toHaveCount(1);
+    await expectNoAxeViolations(page);
+  });
+
+  test('beside Att göra’s queue the item a task left leads with Svar before Uppgifter; one whose answer is withheld has no Svar', async ({
+    page,
+    api,
+  }) => {
+    withTaskItem(api);
+    await MinAi.full().mock(page);
+    await open(page, `/todo?item=${WEEKLY_ITEM.id}`);
+    const item = page.locator(`#card-${WEEKLY_ITEM.id}`);
+    await expect(item).toBeVisible();
+    const answer = item.getByRole('region', { name: 'Svar', exact: true });
+    const facts = item.getByRole('region', { name: 'Uppgifter', exact: true });
+    // The pane's sections are one level under the item's title, and the answer's own heading one under its section.
+    const title = item.getByRole('heading', { name: WEEKLY.text, exact: true });
+    const section = answer.getByRole('heading', { name: 'Svar', exact: true });
+    const own = answer.getByRole('heading', { name: 'Att attestera', exact: true });
+    expect(await levelOf(section)).toBe((await levelOf(title)) + 1);
+    expect(await levelOf(own)).toBe((await levelOf(section)) + 1);
+    await expect(answer.getByRole('listitem')).toHaveCount(2);
+    await expect(answer).not.toContainText('**');
+    expect(await top(facts)).toBeGreaterThan(await top(answer));
+    await expectNoAxeViolations(page);
+    // Withheld (D150), the server sends it with no summary: no Svar, and the rest as it was.
+    api.threads = api.threads.map(t => (t.id === WEEKLY_ITEM.id ? { ...t, summary: '', messages: [] } : t));
+    await open(page, `/items/${WEEKLY_ITEM.id}`);
+    await expect(page.getByRole('heading', { level: 1, name: WEEKLY.text, exact: true })).toBeFocused();
+    await expect(page.getByRole('main').getByRole('region', { name: 'Svar', exact: true })).toHaveCount(0);
+    await expect(
+      page.getByRole('main').getByRole('region', { name: 'Varför ser jag detta?' }).getByRole('button'),
+    ).toHaveAttribute('aria-expanded', 'false');
     await expectNoAxeViolations(page);
   });
 
@@ -359,6 +447,16 @@ test.describe('Min AI at 320 px', () => {
       expect(await reflowProblems(page)).toEqual([]);
       await expectNoAxeViolations(page);
     });
+
+  test('the item a task left reflows with its answer', async ({ page, api }) => {
+    withTaskItem(api);
+    await MinAi.full().mock(page);
+    await open(page, `/items/${WEEKLY_ITEM.id}`);
+    const answer = page.getByRole('main').getByRole('region', { name: 'Svar', exact: true });
+    await expect(answer.getByRole('listitem')).toHaveCount(2);
+    expect(await reflowProblems(page)).toEqual([]);
+    await expectNoAxeViolations(page);
+  });
 
   test('the tab row folds the other pages under Fler, which leads to them by keyboard', async ({ page, api: _ }) => {
     await MinAi.full().mock(page);

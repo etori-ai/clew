@@ -1612,21 +1612,32 @@ export function storeContract(name: string, make: () => Promise<StoreHarness>) {
       expect(await store.memoryOn(a)).toBe(true);
       expect(await store.transaction(tx => tx.eraseOwn(a))).toEqual({ tasks: 0, notes: 0, memory: 0 });
     });
-    test('the newest open pushed item of a connection for a person, created after an instant (D176 item 9)', async () => {
+    test('the newest open pushed item of a connection for a person, raised by its source after an instant (D176 item 9)', async () => {
       const {
         store,
         people: [a, b],
       } = await make();
       const at = (s: number) => plus(T0, s * 1000);
+      /** An item its source raised at `raised`, made at `made` (the same instant unless it was raised again since). */
+      const item = (person: string, raised: number, overrides: Partial<NewThread> = {}, made = raised) =>
+        draft(person, {
+          connector: 'finance',
+          createdAt: at(made),
+          updatedAt: at(raised),
+          trigger: { reason: 'Ny', source: 'Ekonomisystemet', at: at(raised) },
+          ...overrides,
+        });
       await store.transaction(async tx => {
         for (const t of [
-          draft(a, { connector: 'finance', createdAt: at(1), updatedAt: at(1) }),
-          draft(a, { connector: 'finance', createdAt: at(2), updatedAt: at(2) }),
+          item(a, 1),
+          item(a, 2),
           // Handled, another connection's, a conversation, another person's: none of them sets a task off.
-          draft(a, { connector: 'finance', state: 'handled', createdAt: at(3), updatedAt: at(3) }),
-          draft(a, { connector: 'hr', createdAt: at(4), updatedAt: at(4) }),
-          draft(a, { kind: 'question', topic: 'question', connector: 'finance', createdAt: at(5), updatedAt: at(5) }),
-          draft(b, { connector: 'finance', createdAt: at(6), updatedAt: at(6) }),
+          item(a, 3, { state: 'handled' }),
+          item(a, 4, { connector: 'hr' }),
+          item(a, 5, { kind: 'question', topic: 'question' }),
+          item(b, 6),
+          // Made long before and raised again by its source since: by when it was raised, never when it was made.
+          item(b, 8, {}, -60),
         ])
           await tx.insertThread(t);
       });
@@ -1636,7 +1647,41 @@ export function storeContract(name: string, make: () => Promise<StoreHarness>) {
       expect(await store.newestPushed(a, 'finance', at(2))).toBeUndefined();
       expect(await store.newestPushed(a, 'hr', T0)).toBe(at(4));
       expect(await store.newestPushed(a, 'phonebook', T0)).toBeUndefined();
-      expect(await store.newestPushed(b, 'finance', at(5))).toBe(at(6));
+      expect(await store.newestPushed(b, 'finance', at(5))).toBe(at(8));
+      expect(await store.newestPushed(b, 'finance', at(7))).toBe(at(8));
+      expect(await store.newestPushed(b, 'finance', at(8))).toBeUndefined();
+      // An item the person put away before the instant, which its source then changes: the change reopens it and moves
+      // its trigger (`refresh.ts`), and from then it is raised after the instant.
+      const old = item(a, -120, { connector: 'incidents', state: 'handled' });
+      await store.transaction(tx => tx.insertThread(old));
+      expect(await store.newestPushed(a, 'incidents', T0)).toBeUndefined();
+      await store.transaction(tx =>
+        tx.updateThread(old.id, {
+          state: 'open',
+          handledAt: null,
+          trigger: { reason: 'Källan har ändrat uppgiften. Ny', source: 'Avvikelsesystemet', at: at(10) },
+          updatedAt: at(10),
+        }),
+      );
+      expect(await store.newestPushed(a, 'incidents', T0)).toBe(at(10));
+      expect(await store.newestPushed(a, 'incidents', at(10))).toBeUndefined();
+      // The person's own reminder brings an item back and moves its trigger to the instant it is reminded at: the
+      // source raised nothing. A change of the source's after that does.
+      await store.transaction(tx =>
+        tx.updateThread(old.id, {
+          remindedAt: at(20),
+          trigger: { reason: 'Du bad om en påminnelse · Ny', source: 'Avvikelsesystemet', at: at(20) },
+          updatedAt: at(20),
+        }),
+      );
+      expect(await store.newestPushed(a, 'incidents', at(10))).toBeUndefined();
+      await store.transaction(tx =>
+        tx.updateThread(old.id, {
+          trigger: { reason: 'Källan har ändrat uppgiften. Nyare', source: 'Avvikelsesystemet', at: at(30) },
+          updatedAt: at(30),
+        }),
+      );
+      expect(await store.newestPushed(a, 'incidents', at(10))).toBe(at(30));
     });
     test('what the assistant did for a person (D176 items 8 and 9): its actors’ rows naming them, the newest first, paged by an opaque cursor', async () => {
       const {

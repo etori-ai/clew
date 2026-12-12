@@ -2,6 +2,7 @@ import {
   ASSISTANT_ACTOR,
   dayRhythm,
   sameSubject,
+  STANDING_TOPIC,
   stockholmClock,
   stockholmDate,
   stockholmInstant,
@@ -334,8 +335,11 @@ export const taskSubject = (id: string) => 'assistant-task:' + id;
 export const noteSubject = (id: string) => 'assistant-note:' + id;
 /** The topic of a reminder's work items: one open item a reminder, however often it comes back (DE-L9). */
 export const reminderTopic = (taskId: string) => 'assistant:reminder:' + taskId;
-/** The topic of a standing task's work items: one open item a task, however often it is carried out. */
-export const standingTopic = (taskId: string) => 'assistant:task:' + taskId;
+/**
+ * The topic of a standing task's work items: one open item a task, however often it is carried out. Its prefix is the
+ * contracts' `STANDING_TOPIC`, by which `isStandingItem` knows the item on both sides.
+ */
+export const standingTopic = (taskId: string) => STANDING_TOPIC + taskId;
 /** Whether a task's scheduled job fires now: the task is active, still has the job's generation, and is due. */
 export const taskFires = (
   task: Pick<AssistantTaskRow, 'state' | 'generation' | 'dueAt'> | undefined,

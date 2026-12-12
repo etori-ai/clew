@@ -13,6 +13,9 @@ import {
   TurnStopped,
 } from '../../apps/server/src/assistant';
 import type { AssistantDeps, ManagedPerson } from '../../apps/server/src/assistant/ports';
+import type { NewThread } from '../../apps/server/src/threads/model';
+import { OWN_CONNECTOR, ownConnector } from '../../apps/server/src/threads/own-connector';
+import { standingTopic } from '../../apps/server/src/threads/domain';
 import { assistantFunctions } from '../../apps/server/src/assistant/functions';
 import type { ModelGenerate } from '../../apps/server/src/assistant/model';
 import { assertionFor, testAuthority, testJwks } from '../connector-authority';
@@ -949,6 +952,61 @@ describe('a question on its way to another assistant is held when it names the p
       { offers: true },
     );
     expect(free.assistant).toBe('handover');
+  });
+  test('the item a standing task left holds nothing: a question sharing its words goes through, one naming a source\u2019s card is held (D176 item 9)', async () => {
+    const w = world({ extra: [ownConnector()] });
+    const card = (id: string, overrides: Partial<NewThread>) => ({
+      id,
+      personId: 'hillevi',
+      kind: 'pushed' as const,
+      state: 'open' as const,
+      week: null,
+      summary: 'x',
+      items: [],
+      actions: [],
+      waitingOn: null,
+      deadline: null,
+      createdAt: T0,
+      updatedAt: T0,
+      topic: id,
+      title: id,
+      connector: 'hello',
+      area: 'hello',
+      trigger: { reason: 'x', source: 'Hello', at: T0 },
+      ...overrides,
+    });
+    await w.store.transaction(async tx => {
+      await tx.insertThread(
+        card('uppdrag-1', {
+          topic: standingTopic('task-1'),
+          title: 'Sammanst\u00e4ll vilka ledighetsans\u00f6kningar som v\u00e4ntar p\u00e5 mitt beslut',
+          connector: OWN_CONNECTOR,
+          area: 'uppdrag',
+          trigger: { reason: 'Du bad Fr\u00e5ga AI g\u00f6ra det h\u00e4r', source: 'Fr\u00e5ga AI', at: T0 },
+        }),
+      );
+      await tx.insertThread(card('kort-1', { title: 'F\u00f6r\u00e4ldraledighet avtalet', sourceAuthorization: 'v1' }));
+    });
+    const through = await w.assistant.converse(
+      hillevi,
+      { text: 'Hur m\u00e5nga ledighetsans\u00f6kningar v\u00e4ntar p\u00e5 mig?', assistant: GUIDE },
+      { offers: true },
+    );
+    expect(through.assistant).toBe('handover');
+    expect(asks(w)).toEqual([
+      { question: 'Hur m\u00e5nga ledighetsans\u00f6kningar v\u00e4ntar p\u00e5 mig?', assistant: 'guide' },
+    ]);
+    expect(w.store.audit.at(-1)).toMatchObject({ action: 'conversation.handed', details: { assistant: GUIDE } });
+    const held = await w.assistant
+      .converse(
+        hillevi,
+        { text: 'Vad s\u00e4ger avtalet om f\u00f6r\u00e4ldraledighet?', assistant: GUIDE },
+        { offers: true },
+      )
+      .catch(e => e);
+    expect(held).toBeInstanceOf(HandoverHeld);
+    expect((held as HandoverHeld).about).toBe('card');
+    expect(asks(w)).toHaveLength(1);
   });
   test('the model is told to suggest an assistant before searching, and never for the person\u2019s own things', async () => {
     let system = '';
