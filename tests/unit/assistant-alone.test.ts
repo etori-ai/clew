@@ -352,7 +352,19 @@ describe('the assistant carries out an action alone under an administrator’s r
     const undone = await w.decisions.undoReceipt(hassan, t.id);
     await w.progress();
     expect(w.sent.at(-1)).toEqual({ withdrawn: { case: 'C-1' } });
-    expect(await w.read(hassan, undone.id)).toMatchObject({ state: 'open', receipt: null });
+    // The item was made by the ask and decided by the assistant: taken back it is finished, not theirs to decide again.
+    const at = w.threads.audit.filter(a => a.action === 'thread.execution_succeeded').at(-1)!.at;
+    expect(await w.read(hassan, undone.id)).toMatchObject({
+      state: 'handled',
+      handledAt: at,
+      receipt: null,
+      waitingOn: null,
+      execution: { operation: 'desk.withdrawCase', state: 'succeeded' },
+    });
+    expect(w.threads.audit.filter(a => a.action === 'thread.execution_succeeded').at(-1)).toMatchObject({
+      actor: 'system:execution',
+      details: { operation: 'desk.withdrawCase' },
+    });
     // The undo is the person's own decision: its row names them, and no rule.
     const undo = w.audit('execution.approved').at(-1)!;
     expect(undo.actor).toBe('person:hassan');
@@ -552,7 +564,7 @@ describe('in the turn: the propose the model calls is carried out when nothing i
     // The person undoes it from the item as any decision of theirs.
     await w.decisions.undoReceipt(hassan, id);
     await w.progress();
-    expect(await w.read(hassan, id)).toMatchObject({ state: 'open', receipt: null });
+    expect(await w.read(hassan, id)).toMatchObject({ state: 'handled', receipt: null });
   });
 
   test('without the rule the item stays a proposal the person sends, as before', async () => {

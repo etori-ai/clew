@@ -115,7 +115,14 @@ export async function projectOntoCard(tx: ProjectionTx, e: Execution, stage: Pro
     ...(!e.compensates && projectedReceipt && e.state !== 'running' ? { receipt: projectedReceipt } : {}),
     ...(!e.compensates && confirmed ? { state: 'handled' as const, handledAt: e.updatedAt, waitingOn: null } : {}),
     ...(['unknown', 'partial', 'failed'].includes(e.state) || e.reason ? { waitingOn: null } : {}),
-    ...(e.compensates && confirmed ? { state: 'open' as const, handledAt: null, waitingOn: null, receipt: null } : {}),
+    // An undone decision is the person's to make again, so its item opens. Not the one the assistant carried out under
+    // an administrator's rule (D176 item 8): that item exists only because the person asked the assistant, was never
+    // theirs to decide, and taken back it is finished, without the receipt of an effect that no longer stands.
+    ...(e.compensates && confirmed
+      ? e.presentation.undoes === 'assistant'
+        ? { state: 'handled' as const, handledAt: e.updatedAt, waitingOn: null, receipt: null }
+        : { state: 'open' as const, handledAt: null, waitingOn: null, receipt: null }
+      : {}),
     ...(command?.threadId && !e.compensates && confirmed
       ? { state: 'open' as const, handledAt: null, waitingOn: 'svar från medarbetarna' }
       : {}),

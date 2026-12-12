@@ -233,7 +233,9 @@ Builders' choices, none of them the product owner's yet:
   it prepared), never on another item that waits for the person. A standing action has one item per person, so an
   action prepared earlier and left open is that same item, and it is sent with the values of the turn that acts.
 - That a decision was made under the rule is kept on the execution's presentation (`by: 'assistant'`), so the item's
-  events say "Clew beslutade" for it; the person's undo is the person's.
+  events say "Clew beslutade" for it; the person's undo is the person's. Undone, the item is
+  finished and is not opened again as a draft (product owner, 2026-12-12): it was made by the person's ask and
+  never theirs to decide.
 - An action that stands by itself reaches the model as data with an id (`action:<capability>`), through the two
   generic tools, as item 4 says of the catalogue. Its values are kept as the answer's draft, as a propose's are.
 - The limits (50 reminders, 50 notes, 300 characters, 730 days ahead, ten acts in an answer, four seconds' wait for

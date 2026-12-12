@@ -797,6 +797,8 @@ export const executions = pgTable(
       decisionRevision?: number;
       // The server decided it for the assistant under an administrator's rule (D176 item 8); absent for a person's.
       by?: 'assistant';
+      // On an undo: the decision it takes back was the assistant's, so the item is not opened again.
+      undoes?: 'assistant';
     } | null>(),
     id: text('id').primaryKey(),
     decisionId: text('decision_id').notNull(),

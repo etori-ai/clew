@@ -19,6 +19,11 @@ export interface Execution {
     decisionRevision?: number;
     /** Decided by the server for Clew's assistant under an administrator's rule (D176 item 8): the item's history says so. */
     by?: 'assistant';
+    /**
+     * On an undo: the decision it takes back was the assistant's under that rule. The item was made by the person's ask
+     * to the assistant and never theirs to decide, so undone it is not opened again (`projectOntoCard`).
+     */
+    undoes?: 'assistant';
   } | null;
   id: string;
   decisionId: string;

@@ -413,6 +413,20 @@ function stateOf(
         [ctx.reopenable ? { kind: 'reopen', label: 'Återöppna', offer: true } : undefined],
       ),
     };
+  // An action the assistant carried out for the person, which they took back (D176 item 8): the item is finished and
+  // says so, where a decision of the person's own would be theirs to make again.
+  if (thread.state === 'handled' && thread.execution?.compensates && thread.execution.state === 'succeeded')
+    return {
+      kind: 'done',
+      detail: 'ångrat',
+      ...withMoves(
+        {
+          title: 'Åtgärden är ångrad',
+          description: `${thread.handledAt ? `${capital(ctx.when(thread.handledAt))}. ` : ''}${source} har tagit tillbaka den.`,
+        },
+        [],
+      ),
+    };
   if (thread.state === 'handled')
     return {
       kind: 'done',

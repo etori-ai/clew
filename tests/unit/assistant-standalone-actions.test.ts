@@ -443,7 +443,8 @@ describe('under the administrator’s rule the server carries it out (D176 item 
     await w.decisions.undoReceipt(anna, id);
     await w.progress();
     expect(w.reports()).toHaveLength(before);
-    expect(await w.read(anna, id)).toMatchObject({ state: 'open', receipt: null });
+    // Taken back, the item the ask made is finished: it does not come back as a draft to decide.
+    expect(await w.read(anna, id)).toMatchObject({ state: 'handled', receipt: null });
     const undo = w.ledger
       .audit()
       .filter(a => a.action === 'execution.approved')

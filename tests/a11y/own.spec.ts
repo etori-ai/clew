@@ -488,6 +488,33 @@ test.describe('what the assistant carried out alone, beside a page', () => {
   });
 });
 
+test.describe('an action the assistant carried out, taken back', () => {
+  test('its work item is finished and says it was undone, with no decision to make again', async ({ page, api }) => {
+    await mockOwn(page, new Own());
+    api.threads = [
+      ...api.threads,
+      {
+        ...LEAVE,
+        receipt: null,
+        execution: {
+          id: 'execution:angra-ledighet-anna',
+          decisionId: 'undo:execution:ledighet-anna',
+          operation: 'hr.revokeLeave',
+          state: 'succeeded',
+          reason: null,
+          compensates: 'execution:ledighet-anna',
+        },
+      },
+    ];
+    await open(page, `/items/${LEAVE.id}`);
+    await expect(page.getByRole('heading', { name: LEAVE.title, exact: true })).toBeVisible();
+    await expect(page.getByText('Åtgärden är ångrad', { exact: true })).toBeVisible();
+    await expect(page.getByText(/Personalsystemet har tagit tillbaka den\.$/)).toBeVisible();
+    await expect(page.getByText('Ärendet är klart', { exact: true })).toHaveCount(0);
+    await expectNoAxeViolations(page);
+  });
+});
+
 test.describe('what the assistant carried out alone at 320 px', () => {
   test.use({ viewport: narrow });
 

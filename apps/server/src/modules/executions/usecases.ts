@@ -109,8 +109,11 @@ export function executionUsecases({
     // Commit still compares the complete intent and its original authority before returning a replay.
     if (review && !(await store.readDecision(persona.id, input.decisionId)))
       await review(persona, input.operation, input.payload);
+    let undoesAssistant = false;
     if (input.compensates) {
       const original = await store.read(input.compensates);
+      // The undo of a decision the server made for the assistant (D176 item 8) says so to the item's projection.
+      undoesAssistant = original?.presentation?.by === 'assistant';
       if (
         !original ||
         !retainsAuthority(persona, original) ||
@@ -143,7 +146,9 @@ export function executionUsecases({
         ...(input.subject ? { subject: input.subject } : {}),
       }),
       safety: access.safety,
-      ...(input.presentation ? { presentation: input.presentation } : {}),
+      ...(input.presentation
+        ? { presentation: { ...input.presentation, ...(undoesAssistant ? { undoes: 'assistant' as const } : {}) } }
+        : {}),
       state: 'pending',
       reason: access.needsSession && !approvingSession ? 'needs-session' : null,
       result: null,
