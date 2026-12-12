@@ -23,6 +23,7 @@ import { EntityActions } from '../components/people/entity-sections';
 import { errorMessage, refused } from '../query-policy';
 import { usePageTitle } from '../page-title';
 import { insideClew, originOf, toolOf } from '../person-address';
+import { conversationRouteId } from '../min-ai-address';
 import { offersView, opensAsPage, viewOpenHref } from '../view-address';
 import { calendarEntryHref } from '../panel-address';
 import { useShownForTheWayBack } from '../way-back';
@@ -98,7 +99,7 @@ function placeOf(from: string | null): NavCurrent {
   if (entrance) return { surface: 'verktyg', view: null, entrance };
   if (from?.startsWith('/todo') || from?.startsWith('/items/')) return { surface: 'todo' };
   if (from === '/' || from?.startsWith('/?')) return { surface: 'start' };
-  const conversation = from ? /^\/conversations\/([^/?]+)/.exec(from)?.[1] : undefined;
+  const conversation = from ? conversationRouteId(from) : null;
   if (conversation) return { surface: 'start', conversationId: decodeURIComponent(conversation) };
   return { surface: 'verktyg', view: null };
 }

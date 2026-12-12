@@ -1,9 +1,10 @@
 /**
- * Erase one person's own data of the assistant's (D176 item 9): every reminder it kept for them, whatever its state, and
- * every note it wrote because they asked it to remember something. The work items reminders became are the person's
- * threads and stay with them. Runs inside the app container with the server's local settings (DATABASE_URL); no route
- * and no `package.json` entry. Audited (`assistant.person_erased`, the counts alone, never a text) with the actor
- * `operator:cli`. It cannot be undone, so it needs `--confirm`.
+ * Erase one person's own data of the assistant's (D176 item 9): every reminder and standing task it kept for them,
+ * whatever its state, every note it wrote because they asked it to remember something, and their switch that stops new
+ * notes. The work items reminders and tasks became are the person's threads and stay with them. Runs inside the app
+ * container with the server's local settings (DATABASE_URL); no route and no `package.json` entry. Audited
+ * (`assistant.person_erased`, the counts alone, never a text) with the actor `operator:cli`. It cannot be undone, so it
+ * needs `--confirm`.
  *
  *   bun scripts/assistant-erase.ts --person <person id> --confirm
  *
@@ -36,7 +37,7 @@ if (!args) {
 const { personId, confirmed } = args;
 if (!confirmed) {
   console.error(
-    `Erasing person "${personId}" from the assistant's own data removes every reminder and note it keeps for them, and cannot be undone. Run again with --confirm to erase.`,
+    `Erasing person "${personId}" from the assistant's own data removes every reminder, standing task and note it keeps for them, and their memory switch, and cannot be undone. Run again with --confirm to erase.`,
   );
   console.error(USAGE);
   process.exit(2);
@@ -50,13 +51,13 @@ try {
         : `Person "${personId}" is still active: only a person the source has deactivated is erased (D68 item 1). Nothing was erased and nothing was audited.`,
     );
     process.exitCode = 1;
-  } else if (!erased.tasks && !erased.notes)
+  } else if (!erased.tasks && !erased.notes && !erased.memory)
     console.log(
-      `Person "${personId}" has no reminder or note of the assistant's: nothing was changed. Audited as person:${personId}.`,
+      `Person "${personId}" has no reminder, standing task, note or memory switch of the assistant's: nothing was changed. Audited as person:${personId}.`,
     );
   else
     console.log(
-      `Erased person "${personId}" from the assistant's own data: ${erased.tasks} reminders and ${erased.notes} notes removed. Audited as person:${personId}.`,
+      `Erased person "${personId}" from the assistant's own data: ${erased.tasks} reminders and standing tasks, ${erased.notes} notes and ${erased.memory} memory switch removed. Audited as person:${personId}.`,
     );
 } catch (error) {
   // The transaction wrote nothing. A query's own error is its cause; the wrapper's message repeats the statement.

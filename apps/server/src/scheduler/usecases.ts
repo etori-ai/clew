@@ -3,7 +3,7 @@ import { timeZone } from '@clew/calendar/dates';
 import type { CalendarUsecases } from '../modules/calendar/usecases/samtal';
 import type { AuthenticatedContext } from '@clew/contracts';
 import type { ThreadUsecases } from '../threads/usecases/cards';
-import { ASSISTANT_TASK_JOB } from '../threads/domain';
+import { ASSISTANT_TASK_JOB, ASSISTANT_TASK_RUN_JOB } from '../threads/domain';
 import {
   JOB_LEASE_MS,
   JOB_RUN_LONG_MS,
@@ -31,9 +31,10 @@ export interface SchedulerDeps {
   signIns: SignInData;
   /**
    * A task of the assistant's that has come (D176 item 9): `assistant-task` jobs, one per generation, each fenced by its
-   * task. Absent, and such a job is refused as an unknown kind.
+   * task, and `assistant-task-run` jobs, the run of a standing task that has been set off, fenced by its pending run.
+   * Absent, and such a job is refused as an unknown kind.
    */
-  own?: { due(taskId: string, generation: number): Promise<unknown> };
+  own?: { due(taskId: string, generation: number): Promise<unknown>; run?(taskId: string): Promise<unknown> };
   clock: () => Date;
   log: (message: string, ...details: unknown[]) => void;
 }
@@ -69,6 +70,9 @@ export function createScheduler(deps: SchedulerDeps) {
     } else if (job.kind === ASSISTANT_TASK_JOB && deps.own) {
       const { taskId, generation } = job.payload;
       if (typeof taskId === 'string' && Number.isInteger(generation)) await deps.own.due(taskId, generation as number);
+    } else if (job.kind === ASSISTANT_TASK_RUN_JOB && deps.own?.run) {
+      const { taskId } = job.payload;
+      if (typeof taskId === 'string') await deps.own.run(taskId);
     } else throw new Error('Unsupported scheduled job kind: ' + job.kind);
   }
   /**

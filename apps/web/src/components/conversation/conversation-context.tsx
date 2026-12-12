@@ -27,6 +27,7 @@ import { api } from '../../api';
 import { errorMessage } from '../../query-policy';
 import { assistantQuery, threadQuery, verbsQuery } from '../../queries';
 import { panelSearch } from '../../panel-address';
+import { isMinAiOwnPage } from '../../min-ai-address';
 import { ASSISTANT_PARAM } from '../../conversation-about';
 import { applyThread } from '../../thread-cache';
 import {
@@ -289,7 +290,9 @@ const WAIT_FOR_ASIDE =
 export function ConversationProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const routeId = useMatch('/conversations/:conversationId')?.params.conversationId ?? null;
+  // Min AI's own pages (Uppdrag, Aktivitet, Minne) stand under the same path, and their words are no conversation's id.
+  const matched = useMatch('/conversations/:conversationId')?.params.conversationId ?? null;
+  const routeId = matched !== null && !isMinAiOwnPage(location.pathname) ? matched : null;
   const conversationId = routeId && routeId !== 'new' ? routeId : null;
   const onRoute = routeId !== null;
   // The transcript belongs to the landing and to a conversation's own address; every other page keeps its column.
@@ -615,7 +618,7 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
           // stays; the person never leaves what they asked about.
           if (inPlace) {
             setInPlace(true);
-            // "Öppna som samtal" leads from here: closing that conversation leads back to Hem, not to wherever an
+            // "Öppna i Min AI" leads from here: closing that conversation leads back to Hem, not to wherever an
             // earlier conversation was asked from.
             origin.current = window.location.pathname + window.location.search;
             return;

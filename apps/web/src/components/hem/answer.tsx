@@ -45,8 +45,8 @@ function NamedItem({
  * board below it. The line is the box: a question asked there is answered here and nothing navigates
  * (`AskFrom.inPlace`). The card shows the conversation's newest exchange: what it read in the line over the question,
  * the question as its heading, the answer, the work items the answer names as the rows "Behöver dig" has (`row`, the
- * board's own), and "Öppna som samtal" and "Stäng". The earlier exchanges are in the conversation, which "Öppna som
- * samtal" opens on its page whole and which is found under Samtal as any other.
+ * board's own), and "Öppna i Min AI" and "Stäng". The earlier exchanges are in the conversation, which "Öppna i Min
+ * AI" opens on its page whole and which is found in Min AI as any other.
  *
  * The answer is drawn with the transcript's own parts, as the pane beside a page draws it (`AssistantTurn`,
  * `AfterTheTurns`, room `pane`), so it reads as it does in a conversation: while it is on its way the reads as calls
@@ -60,7 +60,7 @@ function NamedItem({
  * The answer stands in a chat log, as in the transcript, one message from the question's sending to its written answer,
  * so a screen reader hears it once, when it is written (4.1.3). "Stäng" takes the card away and leaves the conversation
  * where it is; a turn still running is stopped and its question goes back in the line, as closing a conversation does.
- * The focus goes to the line (2.4.3). "Öppna som samtal" waits for the answer, as the pane's does: the conversation has
+ * The focus goes to the line (2.4.3). "Öppna i Min AI" waits for the answer, as the pane's does: the conversation has
  * no page before the answer has come back.
  */
 export function HemAnswer({
@@ -118,7 +118,7 @@ export function HemAnswer({
             </StackItem>
           </HStack>
           <HStack gap={2} vAlign="center" wrap="wrap">
-            {!pending && whole && <Button size="sm" variant="secondary" label="Öppna som samtal" href={whole} />}
+            {!pending && whole && <Button size="sm" variant="secondary" label="Öppna i Min AI" href={whole} />}
             <Button size="sm" variant="ghost" label="Stäng" onClick={close} />
           </HStack>
         </HStack>

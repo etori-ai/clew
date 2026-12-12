@@ -834,7 +834,7 @@ test.describe('Clew’s assistant consulting another system’s assistant withou
     await expect(log.getByText(CONSULTED_LINE, { exact: true })).toHaveCount(1);
     await expect(theirAnswer(page)).toContainText('25 semesterdagar per år.');
     await expect(theirAnswer(page).getByRole('link', { name: 'Semesterregler' })).toBeVisible();
-    // The way on to its panel is on the conversation's page, which "Öppna som samtal" leads to.
+    // The way on to its panel is on the conversation's page, which "Öppna i Min AI" leads to.
     await expect(theirAnswer(page).getByRole('link', { name: /^Fortsätt med/ })).toHaveCount(0);
     expect(await top(theirAnswer(page))).toBeLessThan(await top(log.getByText(ADDED)));
     await expect(page).toHaveURL('/');

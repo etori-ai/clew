@@ -383,6 +383,8 @@ export const sessions = pgTable(
   },
   t => [
     index('auth_session_sid').on(t.issuer, t.clientId, t.sid),
+    // A person's most recently active session (D103 item 4): whether they are present for a standing task's run.
+    index('auth_session_person').on(t.personId, t.idleExpiresAt),
     check('auth_session_refresh_claim_pair', sql`(${t.refreshClaim} is null) = (${t.refreshClaimUntil} is null)`),
   ],
 );
@@ -598,7 +600,15 @@ export const audit = pgTable(
     details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  t => [index('audit_subject').on(t.subject, t.createdAt)],
+  t => [
+    index('audit_subject').on(t.subject, t.createdAt),
+    // What the assistant did for a person (D176 items 8 and 9), the newest first: the rows of its three actors
+    // (`ASSISTANT_ACTORS` in `apps/server/src/threads/domain.ts`) by the person they name as `owner`. The activity's read
+    // writes the same three actors out, so the planner sees that its condition is the index's.
+    index('audit_assistant_owner')
+      .on(sql`(${t.details} ->> 'owner')`, t.createdAt.desc().nullsFirst(), t.id.desc().nullsFirst())
+      .where(sql`${t.actor} IN ('assistant:turn', 'assistant:reminder', 'assistant:task')`),
+  ],
 );
 // The scheduler's jobs (D15): a nightly scan and a timer per undo window. The durable engine runs them since D85; the
 // status value `temporal` is the engine owner's historical name (see jobs.ts).
@@ -951,6 +961,8 @@ export const changeSignals: ReadonlyArray<{ table: string; trigger: string; fn: 
   // The assistant's reminders and notes for a person (D176 item 9): what the person's own list of them draws.
   { table: 'assistant_task', trigger: 'assistant_task_content_changed', fn: 'clew_content_changed' },
   { table: 'assistant_note', trigger: 'assistant_note_content_changed', fn: 'clew_content_changed' },
+  // The person's switch that stops new notes (D176 item 9), which their page of notes draws.
+  { table: 'assistant_memory', trigger: 'assistant_memory_content_changed', fn: 'clew_content_changed' },
   {
     table: 'competence_holding',
     trigger: 'competence_holding_content_changed',
@@ -1404,13 +1416,19 @@ export const entranceStars = pgTable(
 // writes because they asked it to remember something. Each row goes with its person; the conversation it was written in
 // is a reference that goes when the conversation does. The person reads and removes every one (`GET /api/assistant/own`).
 //
-// A task is a reminder (the one kind built): at `due_at` its text comes to the person as a work item, and with `every`
-// it is set again for the next time. It is no `timer_intent`, which is a slot on a thread: a reminder has no thread while
-// it waits. Each generation has one scheduled job, `assistant-task:<id>:<generation>`, written in the transaction that
-// sets the generation (D86), and the job does nothing unless the row is `active` with that generation and due.
-// `first_due_at` is the first time it was due, which a recurrence keeps its local time and day of month from; `item_id`
-// the work item its latest occurrence became, while that item exists, so an occurrence that finds it open brings it
-// forward instead of making a second.
+// A task is a reminder or a standing task ("uppdrag"). A reminder: at `due_at` its text comes to the person as a work
+// item, and with `every` it is set again for the next time. It is no `timer_intent`, which is a slot on a thread: a
+// reminder has no thread while it waits. Each generation that has a time has one scheduled job,
+// `assistant-task:<id>:<generation>`, written in the transaction that sets the generation (D86), and the job does
+// nothing unless the row is `active` with that generation and due. `first_due_at` is the first time it was due, which a
+// recurrence keeps its local time and day of month from; `item_id` the work item its latest occurrence became, while
+// that item exists, so an occurrence that finds it open brings it forward instead of making a second.
+//
+// A standing task is set off by a time (`due_at`, again with `every`) or by a connection (`on_connector`: a new work
+// item of that connection for the person), never both; `seen_at` is the creation of the newest such item that has set
+// it off. Set off, it is pending (`pending_since`) until it is carried out as the person, which waits for them to be
+// present (D103 item 4; `waiting_since` says since when). `last_*` is how its last run went and the conversation its
+// answer stands in. Nothing of a session is kept here.
 export const assistantTasks = pgTable(
   'assistant_task',
   {
@@ -1418,29 +1436,54 @@ export const assistantTasks = pgTable(
     personId: text('person_id')
       .notNull()
       .references(() => people.id, { onDelete: 'cascade' }),
-    kind: text('kind').$type<'reminder'>().notNull(),
+    kind: text('kind').$type<'reminder' | 'task'>().notNull(),
     text: text('text').notNull(),
-    dueAt: timestamp('due_at', { withTimezone: true }).notNull(),
-    firstDueAt: timestamp('first_due_at', { withTimezone: true }).notNull(),
+    dueAt: timestamp('due_at', { withTimezone: true }),
+    firstDueAt: timestamp('first_due_at', { withTimezone: true }),
     every: text('every').$type<Recurrence>(),
+    onConnector: text('on_connector'),
     state: text('state').$type<'active' | 'done' | 'cancelled' | 'blocked'>().notNull(),
     generation: integer('generation').notNull(),
     conversationId: text('conversation_id').references(() => threads.id, { onDelete: 'set null' }),
     itemId: text('item_id').references(() => threads.id, { onDelete: 'set null' }),
+    pendingSince: timestamp('pending_since', { withTimezone: true }),
+    waitingSince: timestamp('waiting_since', { withTimezone: true }),
+    seenAt: timestamp('seen_at', { withTimezone: true }),
+    lastAt: timestamp('last_at', { withTimezone: true }),
+    lastOutcome: text('last_outcome').$type<'answered' | 'failed'>(),
+    lastConversationId: text('last_conversation_id').references(() => threads.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
   },
   t => [
-    // A person's active reminders, the soonest first, and how many they have.
+    // A person's active reminders and standing tasks, the soonest first, and how many they have.
     index('assistant_task_person').on(t.personId, t.state, t.dueAt),
     index('assistant_task_conversation').on(t.conversationId),
     index('assistant_task_item').on(t.itemId),
-    check('assistant_task_kind', sql`${t.kind} IN ('reminder')`),
+    index('assistant_task_last_conversation').on(t.lastConversationId),
+    check('assistant_task_kind', sql`${t.kind} IN ('reminder', 'task')`),
     check('assistant_task_state', sql`${t.state} IN ('active', 'done', 'cancelled', 'blocked')`),
     check('assistant_task_every', sql`${t.every} IS NULL OR ${t.every} IN ('day', 'weekday', 'week', 'month')`),
     check('assistant_task_generation', sql`${t.generation} >= 1`),
+    // A reminder has a time; a standing task has a time or a connection, never both; only a time recurs.
+    check(
+      'assistant_task_set_off',
+      sql`(${t.kind} = 'reminder' AND ${t.dueAt} IS NOT NULL AND ${t.onConnector} IS NULL) OR (${t.kind} = 'task' AND (${t.dueAt} IS NULL) <> (${t.onConnector} IS NULL))`,
+    ),
+    check('assistant_task_first_due', sql`(${t.dueAt} IS NULL) = (${t.firstDueAt} IS NULL)`),
+    check('assistant_task_every_timed', sql`${t.every} IS NULL OR ${t.dueAt} IS NOT NULL`),
+    check('assistant_task_last_outcome', sql`${t.lastOutcome} IS NULL OR ${t.lastOutcome} IN ('answered', 'failed')`),
   ],
 );
+// Whether the assistant may keep new notes about the person (D176 item 9): their switch on Min AI › Minne, on unless
+// they turn it off, so a person without a row has it on. The notes already kept stay either way.
+export const assistantMemory = pgTable('assistant_memory', {
+  personId: text('person_id')
+    .primaryKey()
+    .references(() => people.id, { onDelete: 'cascade' }),
+  keepNotes: boolean('keep_notes').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+});
 export const assistantNotes = pgTable(
   'assistant_note',
   {

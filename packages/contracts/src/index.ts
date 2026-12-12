@@ -4320,6 +4320,48 @@ export const AssistantTaskSchema = object({
   conversation: Type.Optional(id),
 });
 export type AssistantTask = Static<typeof AssistantTaskSchema>;
+/** How many standing tasks a person may have that are still active, and how long one's text may be. */
+export const OWN_TASKS_MAX = 10;
+export const OWN_TASK_TEXT_MAX = 300;
+/**
+ * A standing task ("uppdrag") of the assistant's for the person (D176 item 9): `text` is what the person asked to have
+ * done, and it is set off either by a time (`dueAt`, again with `every`) or by a connected system (`on`: a new work
+ * item of that connection for the person). Set off, it is carried out as the person only while they are present
+ * (D103 item 4); until then it waits and says so (`waiting`). What it answered arrives as a work item in Att göra
+ * (`last.thread`), and the answer itself stands in a conversation of the person's (`last.conversation`). `state` is
+ * `active` while it stands, `done` once a task with one time has been carried out, `cancelled` when the person or the
+ * assistant took it away and `blocked` when Clew may no longer bring anything to the person.
+ */
+export const StandingTaskSchema = object({
+  id,
+  kind: Type.Literal('task'),
+  text: Type.String({ minLength: 1, maxLength: OWN_TASK_TEXT_MAX }),
+  /** When its time next sets it off; absent on a task a system sets off. */
+  dueAt: Type.Optional(instant),
+  every: Type.Optional(RecurrenceSchema),
+  /** The connection whose new work item sets it off, and that system's name as the person knows it. */
+  on: Type.Optional(
+    object({ connector: Type.String({ maxLength: 40 }), system: Type.String({ minLength: 1, maxLength: 120 }) }),
+  ),
+  state: Type.Union([Type.Literal('active'), Type.Literal('done'), Type.Literal('cancelled'), Type.Literal('blocked')]),
+  /** Since when it has been set off and not yet carried out. */
+  pendingSince: Type.Optional(instant),
+  /** It was set off while the person was away, and is carried out when they are next here. */
+  waiting: Type.Optional(Type.Literal(true)),
+  /** The last time it was carried out: when, how it went, and the work item and conversation it left while they exist. */
+  last: Type.Optional(
+    object({
+      at: instant,
+      outcome: Type.Union([Type.Literal('answered'), Type.Literal('failed')]),
+      thread: Type.Optional(id),
+      conversation: Type.Optional(id),
+    }),
+  ),
+  createdAt: instant,
+  /** The conversation it was set in, while that conversation exists. */
+  conversation: Type.Optional(id),
+});
+export type StandingTask = Static<typeof StandingTaskSchema>;
 /** A note the assistant keeps about the person because they asked it to remember something (D176 item 9). */
 export const AssistantNoteSchema = object({
   id,
@@ -4329,12 +4371,66 @@ export const AssistantNoteSchema = object({
   conversation: Type.Optional(id),
 });
 export type AssistantNote = Static<typeof AssistantNoteSchema>;
-/** `GET /api/assistant/own`: the person's active reminders, the soonest first, and every note, the newest first. */
+/**
+ * `GET /api/assistant/own`: the person's active reminders, the soonest first, their active standing tasks, the ones
+ * that wait first and then the soonest, every note, the newest first, and whether the assistant may keep new notes
+ * (`memory.on`; switched off, the notes already kept stay and are still told to the assistant until removed).
+ */
 export const AssistantOwnSchema = object({
   reminders: Type.Array(AssistantTaskSchema, { maxItems: OWN_REMINDERS_MAX }),
+  tasks: Type.Array(StandingTaskSchema, { maxItems: OWN_TASKS_MAX }),
   notes: Type.Array(AssistantNoteSchema, { maxItems: OWN_NOTES_MAX }),
+  memory: object({ on: Type.Boolean() }),
 });
 export type AssistantOwn = Static<typeof AssistantOwnSchema>;
+/** `PUT /api/assistant/memory`: whether the assistant may keep new notes about the person. */
+export const AssistantMemoryInputSchema = object({ on: Type.Boolean() });
+export type AssistantMemoryInput = Static<typeof AssistantMemoryInputSchema>;
+/** How many rows one page of the assistant's activity holds. */
+export const ASSISTANT_ACTIVITY_PAGE = 50;
+/**
+ * One thing the assistant did for the person outside what they pressed themselves (D176 items 8 and 9), read from the
+ * audit rows whose actor is the assistant: a reminder or a note it wrote or took away, a reminder that came or could
+ * not be brought, a standing task it set, took away, carried out, left waiting or failed at, and an action of a
+ * connected system the server carried out under an administrator's rule. What the person did themselves is not here.
+ */
+export const AssistantActivityKindSchema = Type.Union([
+  Type.Literal('reminder-set'),
+  Type.Literal('reminder-removed'),
+  Type.Literal('reminder-came'),
+  Type.Literal('reminder-blocked'),
+  Type.Literal('note-added'),
+  Type.Literal('note-removed'),
+  Type.Literal('task-set'),
+  Type.Literal('task-removed'),
+  Type.Literal('task-ran'),
+  Type.Literal('task-waiting'),
+  Type.Literal('task-failed'),
+  Type.Literal('task-blocked'),
+  Type.Literal('action'),
+]);
+export type AssistantActivityKind = Static<typeof AssistantActivityKindSchema>;
+export const AssistantActivitySchema = object({
+  /** The audit row's id. */
+  id: Type.String({ minLength: 1, maxLength: 80 }),
+  at: instant,
+  kind: AssistantActivityKindSchema,
+  /** The reminder's, the note's or the task's text, while the person still has it: an audit row holds no text. */
+  text: Type.Optional(Type.String({ maxLength: OWN_REMINDER_TEXT_MAX })),
+  /** The work item it brought or was carried out on, while the person may see it; an action is taken back from there. */
+  thread: Type.Optional(object({ id, title: Type.String() })),
+  /** For an action: the system and the action of the administrator's rule that let the assistant carry it out. */
+  rule: Type.Optional(object({ system: Type.String(), action: Type.String() })),
+  /** The conversation it happened in or left its answer in, while that conversation exists. */
+  conversation: Type.Optional(id),
+});
+export type AssistantActivity = Static<typeof AssistantActivitySchema>;
+/** `GET /api/assistant/activity`: one page, the newest first; `next` is what `after` takes for the page after it. */
+export const AssistantActivityPageSchema = object({
+  items: Type.Array(AssistantActivitySchema, { maxItems: ASSISTANT_ACTIVITY_PAGE }),
+  next: Type.Optional(Type.String({ maxLength: 200 })),
+});
+export type AssistantActivityPage = Static<typeof AssistantActivityPageSchema>;
 /**
  * The audit actor of what the assistant did alone in a turn (D176 item 8): a reminder or a note it wrote, and a
  * decision the server made for it under an administrator's rule. The row's details say whose turn it was (`owner`).
@@ -4358,9 +4454,18 @@ export const AssistantActSchema = Type.Union([
     every: Type.Optional(RecurrenceSchema),
   }),
   object({ kind: Type.Literal('note'), id, text: Type.String({ maxLength: OWN_NOTE_TEXT_MAX }) }),
+  /** A standing task set: by a time (`dueAt`, `every`) or by a system, named as the person knows it. */
+  object({
+    kind: Type.Literal('task'),
+    id,
+    text: Type.String({ maxLength: OWN_TASK_TEXT_MAX }),
+    dueAt: Type.Optional(instant),
+    every: Type.Optional(RecurrenceSchema),
+    system: Type.Optional(Type.String({ maxLength: 120 })),
+  }),
   object({
     kind: Type.Literal('removed'),
-    of: Type.Union([Type.Literal('reminder'), Type.Literal('note')]),
+    of: Type.Union([Type.Literal('reminder'), Type.Literal('note'), Type.Literal('task')]),
     id,
     text: Type.String({ maxLength: OWN_REMINDER_TEXT_MAX }),
   }),

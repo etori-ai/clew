@@ -1,10 +1,10 @@
 import {
-  ASSISTANT_ACTOR,
   OWN_NOTES_MAX,
   OWN_NOTE_TEXT_MAX,
   OWN_REMINDERS_MAX,
   OWN_REMINDER_DAYS_MAX,
   OWN_REMINDER_TEXT_MAX,
+  OWN_TASKS_MAX,
   stockholmDayClock,
   type AssistantNote,
   type AssistantOwn,
@@ -13,60 +13,46 @@ import {
   type Recurrence,
 } from '@clew/contracts';
 import { InputError } from '../../context';
-import type { AssistantNoteRow, AssistantTaskRow, ThreadStore, ThreadTx } from '../model';
+import type { AssistantNoteRow, AssistantTaskRow, ThreadTx } from '../model';
 import {
   RECURRENCE_WORDS,
+  REMINDER_ACTOR,
   assistantTaskJob,
   nextOccurrence,
   noteSubject,
   reminderTopic,
+  standingOrder,
   taskFires,
   taskSubject,
 } from '../domain';
 import { OWN_CONNECTOR, OWN_SOURCE, REMINDER_AREA } from '../own-connector';
+import { RECURRENCES, futureTime, ownWriter, textOf, toStanding, type OwnDeps, type OwnWriter } from './own-shared';
+import { standingTaskUsecases, type RunOutcome } from './own-tasks';
+import { activityUsecase } from './own-activity';
+
+export type { OwnDeps, OwnWriter, TaskAnswer } from './own-shared';
+export { TASK_FAILED_LINE } from './own-tasks';
 
 /**
- * The assistant's own data in Clew, which is the person's (D176 item 9): the reminders it sets for them and the notes
- * it writes because they asked it to remember something. The assistant writes through `remind` and `note` in a turn
- * (`by` says which conversation and model), and it or the person takes either away; every write checks the limits,
- * commits the row with its audit row, and a reminder's scheduled job with it (D86). With `by` the audit row's actor is
- * the assistant (`ASSISTANT_ACTOR`) and `owner` names the person; without it the actor is the person's principal.
+ * The assistant's own data in Clew, which is the person's (D176 item 9): the reminders it sets for them, the standing
+ * tasks ("uppdrag") it carries out for them (`own-tasks.ts`), and the notes it writes because they asked it to remember
+ * something, with the switch that stops new notes; and what it did for them, read back as their activity
+ * (`own-activity.ts`). The assistant writes through `remind`, `task` and `note` in a turn (`by` says which conversation
+ * and model), and it or the person takes any of them away; every write checks the limits, commits the row with its
+ * audit row, and a reminder's or a timed task's scheduled job with it (D86). With `by` the audit row's actor is the
+ * assistant (`ASSISTANT_ACTOR`) and `owner` names the person; without it the actor is the person's principal.
  *
  * A reminder waits with no work item. When it is due its scheduled job reaches `due`: the person gets a work item in
  * Att göra with the reminder's text as its title, from "Fråga AI", told at once (a delivery of kind `reminder`). With a
  * recurrence it is set again for the next time in the same transaction, and while the item of an earlier time is still
  * open that item is brought forward instead of a second being made, so a reminder has one open item at most.
  */
-export interface OwnDeps {
-  store: ThreadStore;
-  clock: () => Date;
-  ids: () => string;
-  /**
-   * Whether Clew may still bring a reminder to the person: they are enabled, hold a grant, and can see the assistant's
-   * own work items. Composition binds it to the person's current grant and the registry. Without it nothing is brought
-   * and a due reminder is blocked, as a reminder on a card fails closed without its authority reader.
-   */
-  reaches?: (personId: string) => Promise<boolean>;
-  /** An operator's erasure: whether the installation holds the person, and whether they are still active. */
-  standing?: (personId: string) => Promise<'unknown' | 'active' | 'inactive'>;
-}
-/** Who wrote in the person's own data when it was not the person: the assistant, in a turn of this conversation (`OwnBy`). */
-export interface OwnWriter {
-  conversation: string;
-  model?: string;
-}
-/** The actor of what a reminder does when it comes, as the person's reminder on a card writes it. */
-const REMINDER_ACTOR = 'assistant:reminder';
-const RECURRENCES: readonly Recurrence[] = ['day', 'weekday', 'week', 'month'];
-const DAY_MS = 86_400_000;
-/** Characters as the contract's `maxLength` counts them: code points, not UTF-16 units. */
-const length = (text: string) => [...text].length;
-
 const toTask = (row: AssistantTaskRow): AssistantTask => ({
   id: row.id,
-  kind: row.kind,
+  kind: 'reminder',
   text: row.text,
-  dueAt: row.dueAt,
+  // A reminder always has its time (`assistant_task_set_off`).
+  dueAt: row.dueAt!,
   ...(row.every ? { every: row.every } : {}),
   state: row.state,
   createdAt: row.createdAt,
@@ -81,38 +67,30 @@ const toNote = (row: AssistantNoteRow): AssistantNote => ({
 
 export function ownUsecases(deps: OwnDeps) {
   const { store } = deps;
-  /**
-   * Who wrote, for the audit row: the assistant in a turn, or the person. The conversation it was written in is named
-   * (and kept on the row) only while it is one of the person's own conversations.
-   */
-  async function writer(persona: AuthenticatedContext, by: OwnWriter | undefined) {
-    const thread = by ? await store.readThread(persona.id, by.conversation) : undefined;
-    const conversationId = thread?.kind === 'question' ? thread.id : null;
-    return {
-      actor: by ? ASSISTANT_ACTOR : persona.principal.id,
-      conversationId,
-      details: {
-        owner: persona.id,
-        by: by ? ('assistant' as const) : ('person' as const),
-        ...(conversationId ? { conversation: conversationId } : {}),
-        ...(by?.model ? { model: by.model } : {}),
-      },
-    };
-  }
-  function textOf(input: string, empty: string, max: number, long: string) {
-    const text = typeof input === 'string' ? input.trim() : '';
-    if (!text) throw new InputError(empty);
-    if (length(text) > max) throw new InputError(long);
-    return text;
-  }
+  const writer = ownWriter(store);
+  const standing = standingTaskUsecases(deps);
+  const activity = activityUsecase(deps);
 
-  /** The person's active reminders, the soonest first, and their notes, the newest first. */
+  /**
+   * The person's active reminders, the soonest first; their active standing tasks, the ones set off and not yet carried
+   * out first, then the soonest; their notes, the newest first; and whether the assistant may keep new notes.
+   */
   async function list(persona: AuthenticatedContext): Promise<AssistantOwn> {
     await persona.authorize();
-    const [tasks, notes] = await Promise.all([store.activeTasks(persona.id), store.notes(persona.id)]);
+    const [reminders, tasks, notes, memory] = await Promise.all([
+      store.activeTasks(persona.id, 'reminder'),
+      store.activeTasks(persona.id, 'task'),
+      store.notes(persona.id),
+      store.memoryOn(persona.id),
+    ]);
     return {
-      reminders: tasks.slice(0, OWN_REMINDERS_MAX).map(toTask),
+      reminders: reminders.slice(0, OWN_REMINDERS_MAX).map(toTask),
+      tasks: [...tasks]
+        .sort(standingOrder)
+        .slice(0, OWN_TASKS_MAX)
+        .map(t => toStanding(t, standing.name)),
       notes: notes.slice(0, OWN_NOTES_MAX).map(toNote),
+      memory: { on: memory },
     };
   }
 
@@ -130,15 +108,14 @@ export function ownUsecases(deps: OwnDeps) {
       `En påminnelse får vara högst ${OWN_REMINDER_TEXT_MAX} tecken.`,
     );
     const now = deps.clock(),
-      at = now.toISOString(),
-      due = typeof input.dueAt === 'string' ? Date.parse(input.dueAt) : NaN;
-    if (Number.isNaN(due)) throw new InputError('Tiden för påminnelsen går inte att läsa.');
-    if (due <= now.getTime()) throw new InputError('Tiden för påminnelsen har redan varit. Välj en tid framåt.');
-    if (due > now.getTime() + OWN_REMINDER_DAYS_MAX * DAY_MS)
-      throw new InputError(`En påminnelse kan sättas högst ${OWN_REMINDER_DAYS_MAX} dagar fram.`);
+      at = now.toISOString();
+    const dueAt = futureTime(input.dueAt, now, {
+      unread: 'Tiden för påminnelsen går inte att läsa.',
+      passed: 'Tiden för påminnelsen har redan varit. Välj en tid framåt.',
+      far: `En påminnelse kan sättas högst ${OWN_REMINDER_DAYS_MAX} dagar fram.`,
+    });
     if (input.every !== undefined && !RECURRENCES.includes(input.every))
       throw new InputError('Påminnelsen kan komma tillbaka varje dag, varje vardag, varje vecka eller varje månad.');
-    const dueAt = new Date(due).toISOString();
     const { actor, details, conversationId } = await writer(persona, by);
     const task: AssistantTaskRow = {
       id: deps.ids(),
@@ -148,10 +125,17 @@ export function ownUsecases(deps: OwnDeps) {
       dueAt,
       firstDueAt: dueAt,
       every: input.every ?? null,
+      on: null,
       state: 'active',
       generation: 1,
       conversationId,
       itemId: null,
+      pendingSince: null,
+      waitingSince: null,
+      seenAt: null,
+      lastAt: null,
+      lastOutcome: null,
+      lastConversationId: null,
       createdAt: at,
       updatedAt: at,
     };
@@ -159,7 +143,7 @@ export function ownUsecases(deps: OwnDeps) {
       if ((await tx.lockOwn(persona.id)).reminders >= OWN_REMINDERS_MAX)
         throw new InputError(`Du har redan ${OWN_REMINDERS_MAX} påminnelser. Ta bort någon först.`);
       await tx.insertTask(task);
-      await tx.scheduleJob(assistantTaskJob(task));
+      await tx.scheduleJob(assistantTaskJob({ id: task.id, generation: task.generation, dueAt }));
       await tx.writeAudit({
         actor,
         action: 'assistant.reminder.set',
@@ -171,7 +155,10 @@ export function ownUsecases(deps: OwnDeps) {
     return toTask(task);
   }
 
-  /** Write a note the person asked to have remembered. */
+  /**
+   * Write a note the person asked to have remembered. Refused while the person has switched new notes off (`setMemory`);
+   * the notes already kept stay.
+   */
   async function note(persona: AuthenticatedContext, input: { text: string }, by?: OwnWriter): Promise<AssistantNote> {
     await persona.authorize();
     const text = textOf(
@@ -184,7 +171,10 @@ export function ownUsecases(deps: OwnDeps) {
     const { actor, details, conversationId } = await writer(persona, by);
     const row: AssistantNoteRow = { id: deps.ids(), personId: persona.id, text, conversationId, createdAt: at };
     await store.transaction(async tx => {
-      if ((await tx.lockOwn(persona.id)).notes >= OWN_NOTES_MAX)
+      const held = await tx.lockOwn(persona.id);
+      if (!held.memory)
+        throw new InputError('Minnet är avstängt. Slå på det under Min AI › Minne för att spara nya anteckningar.');
+      if (held.notes >= OWN_NOTES_MAX)
         throw new InputError(`Du har redan ${OWN_NOTES_MAX} anteckningar. Ta bort någon först.`);
       await tx.insertNote(row);
       await tx.writeAudit({ actor, action: 'assistant.note.added', subject: noteSubject(row.id), at, details });
@@ -193,8 +183,31 @@ export function ownUsecases(deps: OwnDeps) {
   }
 
   /**
+   * Whether the assistant may keep new notes about the person: on unless they switch it off. The person's own choice,
+   * written with its audit row when it changes; the notes already kept stay either way.
+   */
+  async function setMemory(persona: AuthenticatedContext, on: boolean): Promise<{ on: boolean }> {
+    await persona.authorize();
+    if (typeof on !== 'boolean') throw new InputError('Ogiltig förfrågan.');
+    const at = deps.clock().toISOString();
+    await store.transaction(async tx => {
+      if ((await tx.lockOwn(persona.id)).memory === on) return;
+      await tx.setMemory(persona.id, on, at);
+      await tx.writeAudit({
+        actor: persona.principal.id,
+        action: 'assistant.memory.set',
+        subject: 'person:' + persona.id,
+        at,
+        details: { on },
+      });
+    });
+    return { on };
+  }
+
+  /**
    * Take one of the person's active reminders away: it is `cancelled`, and its scheduled job finds it so and does
-   * nothing. Undefined, writing nothing, when the person has no active reminder by that id.
+   * nothing. Undefined, writing nothing, when the person has no active reminder by that id; a standing task is never
+   * taken away here (`removeTask`).
    */
   async function removeReminder(
     persona: AuthenticatedContext,
@@ -207,7 +220,8 @@ export function ownUsecases(deps: OwnDeps) {
     return store.transaction(async tx => {
       await tx.lockOwn(persona.id);
       const task = await tx.lockTask(id);
-      if (!task || task.personId !== persona.id || task.state !== 'active') return undefined;
+      if (!task || task.personId !== persona.id || task.kind !== 'reminder' || task.state !== 'active')
+        return undefined;
       await tx.updateTask(id, { state: 'cancelled', updatedAt: at });
       await tx.writeAudit({ actor, action: 'assistant.reminder.removed', subject: taskSubject(id), at, details });
       return toTask({ ...task, state: 'cancelled', updatedAt: at });
@@ -309,22 +323,24 @@ export function ownUsecases(deps: OwnDeps) {
 
   /**
    * A task's scheduled job has come (D176 item 9), the generation it was written for. Nothing happens unless the task
-   * is still active with that generation and is due: a reminder taken away, set again or already brought finds its old
-   * job harmless. A person Clew may no longer bring it to (no longer enabled, no grant, or without the assistant's own
-   * items) gets nothing: the task is `blocked` and says why. Otherwise the reminder comes as a work item (`bring`), and
-   * one without a recurrence is `done`; one with a recurrence gets its next generation, due at the next time after now
+   * is still active with that generation and is due: a reminder or a task taken away, set again or already brought
+   * finds its old job harmless. A standing task is set off and carried out (`standingTaskUsecases().due`). A person
+   * Clew may no longer bring a reminder to (no longer enabled, no grant, or without the assistant's own items) gets
+   * nothing: the reminder is `blocked` and says why. Otherwise the reminder comes as a work item (`bring`), and one
+   * without a recurrence is `done`; one with a recurrence gets its next generation, due at the next time after now
    * (`nextOccurrence`), with that generation's job, in the same transaction. Idempotent: a job run twice finds the
    * generation moved on or the task done.
    */
-  async function due(taskId: string, generation: number): Promise<'fired' | 'blocked' | 'skipped'> {
+  async function due(taskId: string, generation: number): Promise<'fired' | RunOutcome> {
     const at = deps.clock().toISOString();
     const seen = await store.readTask(taskId);
+    if (seen?.kind === 'task') return standing.due(seen, generation);
     if (!taskFires(seen, generation, at)) return 'skipped';
     // Asked before the transaction, as a reminder on a card asks its authority: it reads the grant and the registry.
     const reaches = deps.reaches ? await deps.reaches(seen.personId) : false;
     return store.transaction(async tx => {
       const task = await tx.lockTask(taskId);
-      if (!taskFires(task, generation, at)) return 'skipped';
+      if (!taskFires(task, generation, at) || task.kind !== 'reminder') return 'skipped';
       const owner = task.personId,
         subject = taskSubject(task.id);
       if (!reaches) {
@@ -339,7 +355,7 @@ export function ownUsecases(deps: OwnDeps) {
         return 'blocked';
       }
       const thread = await bring(tx, task, at);
-      const next = task.every ? nextOccurrence(task.firstDueAt, task.every, at) : undefined;
+      const next = task.every && task.firstDueAt ? nextOccurrence(task.firstDueAt, task.every, at) : undefined;
       if (next) {
         const raised = { generation: task.generation + 1, dueAt: next };
         await tx.updateTask(task.id, { ...raised, itemId: thread, updatedAt: at });
@@ -357,17 +373,18 @@ export function ownUsecases(deps: OwnDeps) {
   }
 
   /**
-   * Every reminder and note of a person erased by an operator (`scripts/assistant-erase.ts`), one of the steps that
-   * erase a leaver (D123): in one transaction, with one `assistant.person_erased` row about `person:<id>` that holds the
-   * counts alone. Refused, writing nothing, for an id the installation does not hold and for a person who is still
-   * active, as every module's erasure is. The work items reminders became are the person's threads and stay with them.
+   * Every reminder, standing task and note of a person, and their memory switch, erased by an operator
+   * (`scripts/assistant-erase.ts`), one of the steps that erase a leaver (D123): in one transaction, with one
+   * `assistant.person_erased` row about `person:<id>` that holds the counts alone. Refused, writing nothing, for an id
+   * the installation does not hold and for a person who is still active, as every module's erasure is. The work items
+   * reminders and tasks became are the person's threads and stay with them.
    */
   async function erasePerson(
     actor: string,
     personId: string,
-  ): Promise<{ refused: 'unknown' | 'active' } | { tasks: number; notes: number }> {
-    const standing = deps.standing ? await deps.standing(personId) : 'unknown';
-    if (standing !== 'inactive') return { refused: standing };
+  ): Promise<{ refused: 'unknown' | 'active' } | { tasks: number; notes: number; memory: number }> {
+    const standingOf = deps.standing ? await deps.standing(personId) : 'unknown';
+    if (standingOf !== 'inactive') return { refused: standingOf };
     const at = deps.clock().toISOString();
     return store.transaction(async tx => {
       await tx.lockOwn(personId);
@@ -383,6 +400,21 @@ export function ownUsecases(deps: OwnDeps) {
     });
   }
 
-  return { list, remind, note, removeReminder, removeNote, due, erasePerson };
+  return {
+    list,
+    remind,
+    task: standing.task,
+    note,
+    removeReminder,
+    removeTask: standing.removeTask,
+    removeNote,
+    systems: standing.systems,
+    setMemory,
+    activity,
+    present: standing.present,
+    due,
+    run: standing.run,
+    erasePerson,
+  };
 }
 export type OwnUsecases = ReturnType<typeof ownUsecases>;

@@ -97,7 +97,7 @@ Decided in [D176](../decisions/D176-one-assistant-over-one-catalogue-an-entrance
 | Working material | **Arbetsmaterial** | What the workbench holds for one conversation: the handed file and the tables kept from long reads. It expires by itself. Not a document store. |
 | Reminder (the assistant's) | **Påminnelse** | A text and a time the person asked the assistant to bring back, once or recurring. The person's own data in Clew; when due it is a work item in Att göra under "Påminnelser". Not the reminder on a card ("Påminn mig"), which brings that card back to the bell. |
 | Note | **Anteckning** | Something the person asked the assistant to remember, told to the model in every later conversation. The person's own data, removable; the place that lists them will be "Minne". |
-| Standing task | **Uppdrag** | Something the assistant does later or again for a person, set off by a time or by a signal from a connection. Not a job (approved steps across systems) and not a work item (its result becomes one). |
+| Standing task | **Uppdrag** | Something the assistant does later or again for a person, set off by a time or by a signal from a connection (a new work item of it), and carried out while the person is present. Not a reminder (a text brought at a time), not a job (approved steps across systems) and not a work item (its result becomes one). |
 | Activity | **Aktivitet** | What the assistant carried out alone, each with the rule that let it and the way to take it back. A reading of the audit rows, not a second log. |
 | Memory | **Minne** | Notes the assistant keeps about a person, which the person can read and remove. |
 | Workshop | Not shown | Eneo, where tools, specialists and knowledge are made and run. |

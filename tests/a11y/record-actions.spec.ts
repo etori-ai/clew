@@ -242,7 +242,7 @@ test.describe('an action the assistant filled in beside a record: the row Ifyllt
   }) => {
     offered(api);
     await askForComment(page);
-    await pane(page).getByRole('link', { name: 'Öppna som samtal' }).click();
+    await pane(page).getByRole('link', { name: 'Öppna i Min AI' }).click();
     await expect(page).toHaveURL(new RegExp(`/conversations/${ASKED}`));
     const card = page.getByRole('region', { name: `Utkast: ${COMMENT}`, exact: true });
     await expect(card.getByRole('button').first()).toHaveText('Granska och skicka');

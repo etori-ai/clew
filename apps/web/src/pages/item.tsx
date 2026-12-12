@@ -9,6 +9,7 @@ import { entranceOf, entranceOrigin, entrancePageOf, guidanceOrigin } from '../e
 import { errorMessage } from '../query-policy';
 import { usePageTitle } from '../page-title';
 import { insideClew, originOf, toolOf } from '../person-address';
+import { isMinAiOwnPage } from '../min-ai-address';
 import { todoHref } from '../work-items';
 import { useShownForTheWayBack } from '../way-back';
 import { useNav, type NavCurrent } from '../components/shell/nav';
@@ -83,9 +84,12 @@ export function ItemPage({ user, admin }: { user: SessionUser; admin: boolean })
         ? { surface: 'verktyg', view: tool }
         : entrance
           ? { surface: 'verktyg', view: null, entrance }
-          : from === '/' || from?.startsWith('/?') || from?.startsWith('/conversations')
-            ? { surface: 'start' }
-            : { surface: 'todo' };
+          : // Opened from a page of Min AI (Aktivitet, Uppdrag), the row marks Min AI.
+            from && isMinAiOwnPage(from)
+            ? { surface: 'conversations' }
+            : from === '/' || from?.startsWith('/?') || from?.startsWith('/conversations')
+              ? { surface: 'start' }
+              : { surface: 'todo' };
   const nav = useNav({ current, admin, manager: user.role === 'manager' });
   usePageTitle(thread ? thread.title : missing ? 'Ärendet finns inte' : failed ? FAILED_TITLE : null);
   // Sent away by its own button, the item has nothing more to show here: back to where the person came from.

@@ -156,7 +156,7 @@ describe('the assistant’s own data (D176 item 9)', () => {
     });
     expect(w.audit('assistant.note.added')[1]!.details).not.toHaveProperty('conversation');
     // Nobody else's.
-    expect(await w.own.list(hassan)).toEqual({ reminders: [], notes: [] });
+    expect(await w.own.list(hassan)).toEqual({ reminders: [], tasks: [], notes: [], memory: { on: true } });
   });
 
   test('a conversation that is not the person’s own is not kept on what is written', async () => {
@@ -255,7 +255,7 @@ describe('the assistant’s own data (D176 item 9)', () => {
       },
     ]);
     expect(await w.own.removeNote(hillevi, note.id)).toBeUndefined();
-    expect(await w.own.list(hillevi)).toEqual({ reminders: [], notes: [] });
+    expect(await w.own.list(hillevi)).toEqual({ reminders: [], tasks: [], notes: [], memory: { on: true } });
     // The assistant takes one away in a turn: its row names the assistant, the conversation and the model.
     const again = await w.own.remind(hillevi, { text: 'Ring Bo igen', dueAt }, w.by);
     await w.own.removeReminder(hillevi, again.id, w.by);
@@ -334,7 +334,10 @@ describe('the assistant’s own data (D176 item 9)', () => {
     registry.register(ownConnector());
     const [item] = w.items();
     expect(visibleThread(registry, hillevi, item!)).toBe(true);
-    expect((await registry.areas(hillevi)).map(a => [a.id, a.title])).toEqual([['paminnelser', 'Påminnelser']]);
+    expect((await registry.areas(hillevi)).map(a => [a.id, a.title])).toEqual([
+      ['paminnelser', 'Påminnelser'],
+      ['uppdrag', 'Uppdrag'],
+    ]);
   });
 
   test('a recurring reminder comes and is set again for the next working day, with that generation’s job', async () => {
@@ -453,14 +456,14 @@ describe('the assistant’s own data (D176 item 9)', () => {
     expect(await w.own.erasePerson('operator:cli', 'nobody')).toEqual({ refused: 'unknown' });
     expect(w.audit('assistant.person_erased')).toEqual([]);
     w.standing.hillevi = 'inactive';
-    expect(await w.own.erasePerson('operator:cli', 'hillevi')).toEqual({ tasks: 2, notes: 1 });
+    expect(await w.own.erasePerson('operator:cli', 'hillevi')).toEqual({ tasks: 2, notes: 1, memory: 0 });
     expect(w.audit('assistant.person_erased')).toEqual([
       {
         actor: 'operator:cli',
         action: 'assistant.person_erased',
         subject: 'person:hillevi',
         at: T0,
-        details: { tasks: 2, notes: 1 },
+        details: { tasks: 2, notes: 1, memory: 0 },
       },
     ]);
     expect(await w.store.readTask(task.id)).toBeUndefined();

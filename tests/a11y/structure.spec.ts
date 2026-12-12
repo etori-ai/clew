@@ -85,8 +85,8 @@ test.describe('1.3.1 and 2.4.6 structure', () => {
     await expect(nav.getByRole('link', { name: 'Kalender' })).toHaveAttribute('href', '/calendar');
     // Without a tool an administrator placed there is no Verktyg (D40).
     await expect(nav.getByRole('button', { name: 'Verktyg' })).toHaveCount(0);
-    // The conversations are one page away, on Samtal (D126 rule 7): none of them is a page of the row.
-    await expect(nav.getByRole('link', { name: 'Samtal', exact: true })).toHaveAttribute('href', '/conversations');
+    // The conversations are one page away, on Min AI (D126 rule 7, D176 item 10): none of them is a page of the row.
+    await expect(nav.getByRole('link', { name: 'Min AI', exact: true })).toHaveAttribute('href', '/conversations');
     await expect(nav.getByRole('link', { name: 'Vem är på plats i dag?' })).toHaveCount(0);
     for (const gone of ['Behöver dig', 'Jag föreslår', 'Till kännedom', 'Inte nu'])
       await expect(nav.getByRole('link', { name: gone, exact: true })).toHaveCount(0);

@@ -1,6 +1,6 @@
 # D176 · One assistant over one catalogue: an entrance sets out what the assistant also reaches, and Min AI is its window
 
-**Status:** provisional (product owner, 2026-12-11: the concept and its plan were approved, the boards answered with "Ja, skriv besluten"; steps 1 to 3 of the order built 2026-12-11 and steps 4 and 5 on 2026-12-12, nothing else; accepted when a person in an installation has handed the assistant a file and had an answer that read at least two connected systems, and has had one tool's start prepared for them from a conversation) · **Date:** 2026-12-11 · **Area:** product, integrations, ui
+**Status:** provisional (product owner, 2026-12-11: the concept and its plan were approved, the boards answered with "Ja, skriv besluten"; steps 1 to 3 of the order built 2026-12-11 and steps 4 to 6 on 2026-12-12, the sixth without Min AI's own window; accepted when a person in an installation has handed the assistant a file and had an answer that read at least two connected systems, and has had one tool's start prepared for them from a conversation) · **Date:** 2026-12-11 · **Area:** product, integrations, ui
 
 Written under the working number D176 on the branch `entrances-step-3`; the number is taken from the index on the day
 the record lands on `main`, by
@@ -240,6 +240,39 @@ Builders' choices, none of them the product owner's yet:
   the source) are the builders' numbers.
 - "A row under Aktivitet" (item 8) is not built: the audit rows it will read are written.
 
+**Step 6 built, 2026-12-12.** Standing tasks, activity and memory, with Min AI's pages (items 9 and 10, and of item 8
+the row under Aktivitet). The assistant sets a standing task with `clew.task`, by a time or by a connected system;
+set off, it is carried out as the person only while they are present, in a turn of the assistant's that reads and may
+prepare and nothing else, and its answer comes as a work item in Att göra. The person reads their tasks, reminders,
+notes and what the assistant did on three pages of Min AI, and switches off new notes there. The place is named
+"Min AI". What it does and what limits it is in the
+[implementation status](../reference/status/assistant.md#standing-tasks-activity-and-memory-and-min-ais-pages).
+Builders' choices, none of them the product owner's yet:
+
+- **Min AI's own window and the column of earlier conversations are not built.** The product owner's steer while the
+  steps were built was that the design will change soon and that the platform's foundation is what matters now
+  ("det viktiga är att vi har grundplåten"), so the four pages stand in the ordinary page frame, as a row of pages under the place's title. Item 10 stands as decided.
+- The addresses are `/conversations/tasks`, `/conversations/activity` and `/conversations/memory`, as the boards
+  write them.
+- Present is the person's most recently active signed-in session, active within D103's fifteen minutes, read when
+  the task is to run. Nothing of a session is kept with a task. Absent, nothing is called and the task waits; it
+  is brought forward when the person next asks for their work items.
+- A signal from a connection is a new open work item of that connection for the person, looked for when the person
+  is next here, and it sets a task off at most once an hour. The scan, push or watch that wrote the item ran with no
+  session, as item 9 says; the task itself never reads while the person is away.
+- A standing task's turn has none of the assistant's writing tools, is not handed to another system's assistant,
+  and never acts under the rule of item 8: nobody is watching it. A propose or a prepared action it makes waits for
+  the person.
+- The result is the answer as the item's summary and message, with the answer's record of whom it is about
+  (D150), and one open item a task. The answer in full, with what it drew, stands in a conversation of the person's,
+  one per run.
+- Memory's switch stops new notes only: the notes kept stay and are still told to the model.
+- Aktivitet lists the audit rows whose actor is the assistant and whose owner is the person, and nothing the
+  person did themselves. A row's text is joined from what it is about while that exists.
+- The limits (ten standing tasks, 300 characters, one run each time it is set off, three minutes for the answer,
+  an hour between runs a system sets off, five minutes between attempts to run a waiting task) are the builders'
+  numbers.
+
 **Why.** The product owner, 2026-12-11, asking for the concept: "jag är rädd att det spretar". Shown the choices,
 they answered:
 
@@ -272,7 +305,8 @@ vägar in" ([design canvases](../reference/design-canvases.md)), boards 6 to 18.
 
 **Not established.**
 
-- Only steps 1 to 5 are built (the notes under "Order"), and nothing outside the repository has met any of it.
+- The six steps are built as the notes under "Order" say, the sixth without Min AI's own window and its column
+  of earlier conversations, and nothing outside the repository has met any of it.
 - How many model tools a person is handed today is counted in the connectors' declarations (about fifty in the
   development stack), not measured per person; step 1 records it per turn and nobody has read it yet. That the
   active tools can grow between the steps of one turn is built in step 1 and held in one turn tried by hand against the development stack's model (the status page
@@ -290,9 +324,12 @@ vägar in" ([design canvases](../reference/design-canvases.md)), boards 6 to 18.
 - The line between what a person asked and what a document, a card or a source row says. Text found in what the
   assistant reads is content and never an instruction; how that is held when it may act alone is not designed,
   and step 5 is built with the prompt's rule, the undo window and the receipt only.
-- Reading as the person while they are away needs a successor to D103. It is not decided.
+- Reading as the person while they are away needs a successor to D103. It is not decided, and step 6 is built
+  without it: a task set off while the person is away waits.
+- Whether a standing task's turn may ever act under the rule of item 8, and what a signal from a connection is
+  beyond "a new work item of it". Step 6 is built with the narrowest reading of each.
 - Whether a framed view of another server is ever taken (item 6).
-- The addresses of Min AI's three other pages, how a conversation asked beside a page is marked in the column (the
+- How a conversation asked beside a page is marked in the column (the
   boards write the page's name at the row's end), and whether the composer gets the prototype's switches for kinds
   of tool and its suggestions (the boards draw neither).
 - Whether a question on Start that matches a catalogue name is answered without a model.

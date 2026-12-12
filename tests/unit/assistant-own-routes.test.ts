@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { AuthenticatedContext } from '../../packages/contracts/src/index';
-import { AssistantOwnSchema, checkContract } from '../../packages/contracts/src/index';
+import { AssistantActivityPageSchema, AssistantOwnSchema, checkContract } from '../../packages/contracts/src/index';
 import { protectedRoute } from '../../apps/server/src/context';
 import { AuthError, type Session } from '../../apps/server/src/auth';
 import { memoryThreadStore } from '../../apps/server/src/threads/adapters/memory';
@@ -69,9 +69,16 @@ function stack() {
   const at = (path: string) => 'http://clew.test' + path;
   const get = (path: string, as = 'hillevi') => routes.request(at(path), { headers: headers(as) });
   const remove = (path: string, as = 'hillevi') => routes.request(at(path), { method: 'DELETE', headers: headers(as) });
-  return { store, own, routes, get, remove, at };
+  const put = (path: string, body: string, as = 'hillevi', extra: Record<string, string> = {}) =>
+    routes.request(at(path), {
+      method: 'PUT',
+      headers: { ...headers(as, { 'content-type': 'application/json' }), ...extra },
+      body,
+    });
+  return { store, own, routes, get, remove, put, at };
 }
 const noStore = (response: Response) => expect(response.headers.get('cache-control')).toContain('no-store');
+const EMPTY = { reminders: [], tasks: [], notes: [], memory: { on: true } };
 
 describe('the assistant’s own data routes (D176 item 9)', () => {
   test('the person reads their reminders and notes, and takes one of each away', async () => {
@@ -88,10 +95,12 @@ describe('the assistant’s own data routes (D176 item 9)', () => {
       reminders: [
         { id: task.id, kind: 'reminder', text: 'Ring Bo', dueAt: task.dueAt, state: 'active', createdAt: T0 },
       ],
+      tasks: [],
       notes: [{ id: note.id, text: 'Gillar te', createdAt: T0 }],
+      memory: { on: true },
     });
     // Another person sees nothing of it and cannot take it away.
-    expect(await (await s.get('/assistant/own', 'hassan')).json()).toEqual({ reminders: [], notes: [] });
+    expect(await (await s.get('/assistant/own', 'hassan')).json()).toEqual(EMPTY);
     const theirs = await s.remove(`/assistant/reminders/${task.id}`, 'hassan');
     expect(theirs.status).toBe(404);
     expect(await theirs.json()).toEqual({ error: 'Påminnelsen finns inte.' });
@@ -100,7 +109,7 @@ describe('the assistant’s own data routes (D176 item 9)', () => {
     noStore(removed);
     const gone = await s.remove(`/assistant/notes/${note.id}`);
     expect(gone.status).toBe(204);
-    expect(await (await s.get('/assistant/own')).json()).toEqual({ reminders: [], notes: [] });
+    expect(await (await s.get('/assistant/own')).json()).toEqual(EMPTY);
     // Taken away by the person: the audit rows name the person.
     expect(s.store.audit.filter(a => a.action.endsWith('.removed'))).toMatchObject([
       { actor: 'person:hillevi', action: 'assistant.reminder.removed', details: { owner: 'hillevi', by: 'person' } },
@@ -137,5 +146,112 @@ describe('the assistant’s own data routes (D176 item 9)', () => {
     expect(forged.status).toBe(403);
     expect((await s.get('/assistant/own', 'nobody')).status).toBe(401);
     expect((await s.own.list(people.hillevi!)).reminders).toHaveLength(1);
+  });
+  test('the person takes a standing task away, and only a standing task of theirs (D176 item 9)', async () => {
+    const s = stack();
+    const task = await s.own.task(people.hillevi!, { text: 'Sammanfatta veckan', dueAt: '2026-12-14T08:00:00.000Z' });
+    const reminder = await s.own.remind(people.hillevi!, { text: 'Ring Bo', dueAt: '2026-12-14T08:00:00.000Z' });
+    expect((await (await s.get('/assistant/own')).json()).tasks).toMatchObject([{ id: task.id, kind: 'task' }]);
+    for (const [path, as] of [
+      [`/assistant/tasks/${task.id}`, 'hassan'],
+      [`/assistant/tasks/${reminder.id}`, 'hillevi'],
+      ['/assistant/tasks/id-99', 'hillevi'],
+      [`/assistant/tasks/${'x'.repeat(81)}`, 'hillevi'],
+    ] as const) {
+      const refused = await s.remove(path, as);
+      expect(refused.status).toBe(404);
+      noStore(refused);
+      expect(await refused.json()).toEqual({ error: 'Uppdraget finns inte.' });
+    }
+    // A reminder's path does not take a standing task away either.
+    expect((await s.remove(`/assistant/reminders/${task.id}`)).status).toBe(404);
+    const removed = await s.remove(`/assistant/tasks/${task.id}`);
+    expect(removed.status).toBe(204);
+    noStore(removed);
+    expect((await s.remove(`/assistant/tasks/${task.id}`)).status).toBe(404);
+    const listed = await (await s.get('/assistant/own')).json();
+    expect(checkContract(AssistantOwnSchema, listed)).toBe(true);
+    expect(listed.tasks).toEqual([]);
+    expect(listed.reminders).toHaveLength(1);
+    expect(s.store.audit.filter(a => a.action === 'assistant.task.removed')).toEqual([
+      {
+        actor: 'person:hillevi',
+        action: 'assistant.task.removed',
+        subject: `assistant-task:${task.id}`,
+        at: T0,
+        details: { owner: 'hillevi', by: 'person' },
+      },
+    ]);
+  });
+  test('the person switches new notes off and on; a body out of its contract or without the token changes nothing (D176 item 9)', async () => {
+    const s = stack();
+    const off = await s.put('/assistant/memory', JSON.stringify({ on: false }));
+    expect(off.status).toBe(200);
+    noStore(off);
+    expect(await off.json()).toEqual({ on: false });
+    expect((await (await s.get('/assistant/own')).json()).memory).toEqual({ on: false });
+    expect((await (await s.get('/assistant/own', 'hassan')).json()).memory).toEqual({ on: true });
+    for (const body of [
+      '{"on":"no"}',
+      '{}',
+      '{"on":false,"more":1}',
+      'not json',
+      JSON.stringify({ on: 'x'.repeat(2000) }),
+    ]) {
+      const refused = await s.put('/assistant/memory', body);
+      expect(refused.status).toBe(400);
+      noStore(refused);
+      expect((await refused.json()).error).toMatch(/^(Ogiltig förfrågan\.|För stor förfrågan\.)$/);
+    }
+    const forged = await s.routes.request(s.at('/assistant/memory'), {
+      method: 'PUT',
+      headers: { cookie: '__Host-clew-session=hillevi', origin: ORIGIN, 'content-type': 'application/json' },
+      body: JSON.stringify({ on: true }),
+    });
+    expect(forged.status).toBe(403);
+    expect(await s.store.memoryOn('hillevi')).toBe(false);
+    expect(await (await s.put('/assistant/memory', JSON.stringify({ on: true }))).json()).toEqual({ on: true });
+    expect(s.store.audit).toEqual([
+      {
+        actor: 'person:hillevi',
+        action: 'assistant.memory.set',
+        subject: 'person:hillevi',
+        at: T0,
+        details: { on: false },
+      },
+      {
+        actor: 'person:hillevi',
+        action: 'assistant.memory.set',
+        subject: 'person:hillevi',
+        at: T0,
+        details: { on: true },
+      },
+    ]);
+  });
+  test('the person reads what the assistant did for them, a page at a time; another person reads none of it (D176 items 8 and 9)', async () => {
+    const s = stack();
+    const by = { conversation: 'c1' };
+    const reminder = await s.own.remind(people.hillevi!, { text: 'Ring Bo', dueAt: '2026-12-14T08:00:00.000Z' }, by);
+    await s.own.note(people.hillevi!, { text: 'Gillar te' }, by);
+    // The person's own hand is no activity of the assistant's.
+    await s.own.removeReminder(people.hillevi!, reminder.id);
+    const read = await s.get('/assistant/activity');
+    expect(read.status).toBe(200);
+    noStore(read);
+    const page = await read.json();
+    expect(checkContract(AssistantActivityPageSchema, page)).toBe(true);
+    expect(page).toEqual({
+      items: [
+        { id: '2', at: T0, kind: 'note-added', text: 'Gillar te' },
+        { id: '1', at: T0, kind: 'reminder-set', text: 'Ring Bo' },
+      ],
+    });
+    expect(await (await s.get('/assistant/activity', 'hassan')).json()).toEqual({ items: [] });
+    for (const after of ['garbage', '2026-12-12T08:00:00.000Z', `${T0}|x`]) {
+      const refused = await s.get(`/assistant/activity?after=${encodeURIComponent(after)}`);
+      expect(refused.status).toBe(400);
+      expect(await refused.json()).toEqual({ error: 'Ogiltig förfrågan.' });
+    }
+    expect((await s.get('/assistant/activity', 'nobody')).status).toBe(401);
   });
 });

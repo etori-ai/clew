@@ -182,13 +182,14 @@ type Found = ({ href: string } | { card: string }) & { detail: string; group: st
  * Clew's own pages, for the row under the shared header's band (D130): there is no rail, as the startsidan prototype
  * has none, and the places a person goes to inside Clew stand under the band on every one of Clew's addresses. In the
  * row: Att göra with how much needs the person, Kalender while the calendar is the person's to see (D23), for a manager
- * Personal and Läget (D94, D117: the one unit, or the list of them), Samtal, the register of the person's
- * conversations, and Administration for a person who holds any of its sections (`ADMIN_ROWS`). At the row's end
+ * Personal and Läget (D94, D117: the one unit, or the list of them), Min AI, the person's conversations and what the
+ * assistant keeps for them (D176 item 10), and Administration for a person who holds any of its sections
+ * (`ADMIN_ROWS`). At the row's end
  * "Verktyg", a menu with the views an administrator placed as tools (D40, each a page of its own, D42) and Clew's own
  * lists the person has (`toolsOf`), the first few, then under the heading "Ingångar" the audience entrances the person
  * may read (D165 item 8) and "Alla ingångar", every published entrance, for everyone (the product owner, 2026-12-05),
  * and "Alla verktyg", the page that lists every tool. A view the
- * administrator moved to the row (D152) is a page of the row instead, after Samtal, and is marked there. Hem is the
+ * administrator moved to the row (D152) is a page of the row instead, after Min AI, and is marked there. Hem is the
  * header's own Start and the logo. On a phone the header's "Meny" lists every page, the tools among them. Sök stands on
  * the band beside the reminders (`search`) and opens Astryx's `CommandPalette` over the page, which finds
  * conversations, work items, areas and tools. Every place is a link to a route, so the back button and a reload land in
@@ -310,7 +311,8 @@ export function useNav({
         ]
       : []),
     { id: 'organisation', label: 'Organisation', href: '/organisation' },
-    { id: 'conversations', label: 'Samtal', href: '/conversations' },
+    // Min AI (D176 item 10), the place that was Samtal: the conversations and what the assistant keeps for the person.
+    { id: 'conversations', label: 'Min AI', href: '/conversations' },
     // The views an administrator placed in the row (D152), by name, after Clew's own places and before Administration.
     ...rowTools.map(e => ({ id: toolId(e.capability), label: e.label, href: toolHref(e.capability) })),
     ...(adminRows.length > 0 ? [{ id: 'admin', label: 'Administration', href: '/admin' }] : []),

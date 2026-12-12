@@ -342,6 +342,19 @@ interface Turn {
    * is not there. The turn's own write then completes it.
    */
   conversation?: { id: () => string; stored: () => Promise<string> };
+  /**
+   * The standing task this turn carries out (D176 item 9, `ConverseOptions.standing`), by its id: the turn reads and may
+   * prepare, writes nothing in the person's own data and carries nothing out under an administrator's rule.
+   */
+  standing?: { task: string };
+}
+/**
+ * What only the server says about a turn, never read from `ConversationInput`, which a browser sends. `standing`: the
+ * turn carries out a standing task the person set earlier (D176 item 9), named by its id; the question is the task's
+ * text and the persona is a system context for the person, who is present but not watching this turn.
+ */
+export interface ConverseOptions {
+  standing?: { task: string };
 }
 /** How many rows an output holds: its declared view's rows, else a top-level `rows`; undefined when it has none. */
 const rowCount = (view: View | undefined, output: unknown): number | undefined => {
@@ -786,7 +799,7 @@ export function assistantUsecases(deps: AssistantDeps) {
         : reading;
     };
   /** The turn's runner (D36): every capability it reads is a step, running and then complete with its time, named by the registry's title and source. */
-  function turnFor(persona: AuthenticatedContext, observer: TurnObserver): Turn {
+  function turnFor(persona: AuthenticatedContext, observer: TurnObserver, opts: ConverseOptions = {}): Turn {
     const emit = (event: TurnEvent) => {
       try {
         observer.emit?.(event);
@@ -935,6 +948,9 @@ export function assistantUsecases(deps: AssistantDeps) {
       values: Record<string, string>,
       model: string,
     ): Promise<AloneOutcome | { unsure: true } | undefined> => {
+      // A standing task's turn carries nothing out under the rule (D176 item 9): nobody is watching it, so nobody would
+      // see the act as it happens or undo it in time. The item waits for the person, as it does with the rule off.
+      if (turn.standing) return undefined;
       if (!deps.alone || !turn.conversation || turn.alone || !turn.acts.reserve()) return undefined;
       try {
         const outcome = await deps.alone(
@@ -1063,6 +1079,7 @@ export function assistantUsecases(deps: AssistantDeps) {
       step: nextStep,
       acts: turnActs(),
       startAction,
+      ...(opts.standing ? { standing: { task: opts.standing.task } } : {}),
     };
     return turn;
   }
@@ -1405,19 +1422,20 @@ export function assistantUsecases(deps: AssistantDeps) {
    * act is drawn under it (`MessageMeta.acts`).
    */
   function actsAnswer(turn: Turn, assistant: 'router' | 'unavailable'): Produced {
-    const counted = (kind: AssistantAct['kind'], one: string, many: (n: number) => string) => {
-      const n = turn.acts.list.filter(a => a.kind === kind).length;
+    const counted = (which: (a: AssistantAct) => boolean, one: string, many: (n: number) => string) => {
+      const n = turn.acts.list.filter(which).length;
       return n === 0 ? [] : [n === 1 ? one : many(n)];
     };
+    const of = (kind: AssistantAct['kind']) => (a: AssistantAct) => a.kind === kind;
+    const removedOf = (kind: string) => (a: AssistantAct) => a.kind === 'removed' && a.of === kind;
     const done = [
-      ...counted('reminder', 'satt en påminnelse', n => `satt ${n} påminnelser`),
-      ...counted('note', 'sparat en anteckning', n => `sparat ${n} anteckningar`),
-      ...counted(
-        'removed',
-        'tagit bort en påminnelse eller anteckning',
-        n => `tagit bort ${n} påminnelser eller anteckningar`,
-      ),
-      ...counted('action', 'skickat en åtgärd åt dig', n => `skickat ${n} åtgärder åt dig`),
+      ...counted(of('reminder'), 'satt en påminnelse', n => `satt ${n} påminnelser`),
+      ...counted(of('task'), 'satt ett uppdrag', n => `satt ${n} uppdrag`),
+      ...counted(of('note'), 'sparat en anteckning', n => `sparat ${n} anteckningar`),
+      ...counted(removedOf('reminder'), 'tagit bort en påminnelse', n => `tagit bort ${n} påminnelser`),
+      ...counted(removedOf('task'), 'tagit bort ett uppdrag', n => `tagit bort ${n} uppdrag`),
+      ...counted(removedOf('note'), 'tagit bort en anteckning', n => `tagit bort ${n} anteckningar`),
+      ...counted(of('action'), 'skickat en åtgärd åt dig', n => `skickat ${n} åtgärder åt dig`),
     ];
     return {
       body: `Jag har ${new Intl.ListFormat('sv', { type: 'conjunction' }).format(done)}. Det står under svaret.`,
@@ -1679,7 +1697,9 @@ export function assistantUsecases(deps: AssistantDeps) {
     const now = clock();
     // The assistant's own tools over the person's own data (D176 item 9), on a turn the model answers with tools: what
     // the person has kept is read once, bounded, beside the working material, and told by handles; a write names the
-    // conversation, which is stored before the first one.
+    // conversation, which is stored before the first one. A standing task's own turn is offered none of the tools that
+    // write (`clew.remind`, `clew.task`, `clew.note`, `clew.cancel`): nobody is watching it to see what it would write,
+    // and a task must not set more tasks. It is told the person's notes alone.
     const conversation = turn.conversation;
     const owning =
       model.tools && deps.own && conversation
@@ -1693,6 +1713,7 @@ export function assistantUsecases(deps: AssistantDeps) {
             conversation: conversation.stored,
             model: model.id,
             ...(turn.signal ? { signal: turn.signal } : {}),
+            ...(turn.standing ? { writes: false } : {}),
             log: deps.log,
           })
         : undefined;
@@ -1925,8 +1946,8 @@ export function assistantUsecases(deps: AssistantDeps) {
     // The tools that compute on the working material (D176 item 5): Clew's own, counted in the budget below, carried from
     // the first step with material and from the step after a read was kept without.
     if (material) own.push(...material.tools);
-    // The assistant's own tools (D176 item 9): three of the turn's own, counted in the budget below and carried by
-    // every step.
+    // The assistant's own tools (D176 item 9): up to four of the turn's own (three while the person's memory is off,
+    // none on a standing task's turn), counted in the budget below and carried by every step.
     const ownData = owning ? await owning : undefined;
     turn.own = ownData;
     if (ownData) own.push(...ownData.tools);
@@ -2015,12 +2036,16 @@ export function assistantUsecases(deps: AssistantDeps) {
       ...(standalone.length ? { actions: true } : {}),
       ...(model.tools ? { tools: true } : {}),
       ...(material?.prompt() ? { material: material.prompt()! } : {}),
-      ...(ownData ? { own: ownData.prompt() ?? { reminders: [], notes: [] } } : {}),
+      ...(ownData ? { own: ownData.prompt() } : {}),
       // A propose the model may call, or an action it may prepare, may be carried out for the person under an
-      // administrator's rule (D176 item 8).
-      ...(model.tools && deps.alone && ((deps.start && tools.some(t => t.kind === 'propose')) || standalone.length)
+      // administrator's rule (D176 item 8); never on a standing task's turn (`carryOut`).
+      ...(model.tools &&
+      deps.alone &&
+      !turn.standing &&
+      ((deps.start && tools.some(t => t.kind === 'propose')) || standalone.length)
         ? { alone: true }
         : {}),
+      ...(turn.standing ? { standing: true } : {}),
     });
     let sent = '';
     const onText = (step: string) => {
@@ -2321,16 +2346,18 @@ export function assistantUsecases(deps: AssistantDeps) {
    * item (stopped, offered to another system's assistant, or failed on the way) still writes its audit row (`unanswered`): which
    * model was sent what is never lost (D91, D122 item 8). A question sent with a key (`ConversationInput.turn`) that is
    * already written is answered with that turn and asks nothing, when it is the same request; a key that is another
-   * question's is refused before anything is asked (`written`).
+   * question's is refused before anything is asked (`written`). `opts` is the server's own (`ConverseOptions`): a
+   * standing task's turn is asked by the server for the person, with the task's text as the question.
    */
   async function converse(
     persona: AuthenticatedContext,
     input: ConversationInput,
     observer: TurnObserver = {},
+    opts: ConverseOptions = {},
   ): Promise<ConversationResponse> {
     // The same question sent again under its key (WD-L3), after a stop or an answer that broke on its way: the turn as
     // it was written, and nothing asked or written again. A key that is another question's is refused here.
-    if (!input.turn) return keyedTurn(persona, input, observer);
+    if (!input.turn) return keyedTurn(persona, input, observer, opts);
     const done = await written(persona, input.turn, input);
     if (done) return done;
     const key = runningKey(persona, input.turn);
@@ -2343,7 +2370,7 @@ export function assistantUsecases(deps: AssistantDeps) {
       if (!answer) throw new InputError(KEY_REFUSED);
       return answer;
     }
-    const turn = keyedTurn(persona, input, observer);
+    const turn = keyedTurn(persona, input, observer, opts);
     running.set(key, { identity, turn });
     try {
       return await turn;
@@ -2358,11 +2385,15 @@ export function assistantUsecases(deps: AssistantDeps) {
     persona: AuthenticatedContext,
     input: ConversationInput,
     observer: TurnObserver,
+    opts: ConverseOptions = {},
   ): Promise<ConversationResponse> {
     try {
       // Handed to an assistant of another system: the person's words go there unchanged and Clew's own model is not
-      // asked. Its answer stands as its own; Clew never answers in its place unasked.
-      return await (input.assistant ? handOver(persona, input, observer) : clewTurn(persona, input, observer));
+      // asked. Its answer stands as its own; Clew never answers in its place unasked. A standing task is Clew's own
+      // assistant's to carry out, and is never handed over.
+      return await (input.assistant && !opts.standing
+        ? handOver(persona, input, observer)
+        : clewTurn(persona, input, observer, opts));
     } catch (e) {
       // Two sends of one question raced and the other wrote first (the key is written once): its turn is the answer.
       // Each turn that lost wrote its own record of what it asked (`conversation.failed`).
@@ -2440,8 +2471,9 @@ export function assistantUsecases(deps: AssistantDeps) {
     persona: AuthenticatedContext,
     input: ConversationInput,
     observer: TurnObserver,
+    opts: ConverseOptions = {},
   ): Promise<ConversationResponse> {
-    const turn = turnFor(persona, observer);
+    const turn = turnFor(persona, observer, opts);
     try {
       return await answerTurn(persona, input, observer, turn);
     } catch (e) {
@@ -2494,6 +2526,8 @@ export function assistantUsecases(deps: AssistantDeps) {
             : 'person:' + persona.id,
         at: clock().toISOString(),
         details: {
+          // The standing task the turn carried out (D176 item 9), by its id; never its text.
+          ...(turn.standing ? { standing: { task: turn.standing.task } } : {}),
           ...(own ? { own } : {}),
           ...(turn.alone ? { alone: turn.alone } : {}),
           chips: (input.chips ?? []).map(c => c.ref),
@@ -2536,6 +2570,8 @@ export function assistantUsecases(deps: AssistantDeps) {
       !existing && input.page
         ? { subject: input.page.subject, label: input.page.label, openedAt: null, ...(asked ? { thing: asked } : {}) }
         : undefined;
+    // Why the conversation is there: the person asked, or a standing task they gave the assistant was carried out.
+    const startedBy = turn.standing ? 'Du bad Fråga AI göra det här' : 'Du ställde en fråga';
     /** A conversation this question starts, as it is stored: by the turn's write, or before a write that names it. */
     const startedConversation = (id: string, at: string, summary: string, source: string, handover?: Handover) => ({
       id,
@@ -2556,7 +2592,7 @@ export function assistantUsecases(deps: AssistantDeps) {
       actions: [],
       waitingOn: null,
       deadline: null,
-      trigger: { reason: 'Du ställde en fråga', source, at },
+      trigger: { reason: startedBy, source, at },
       createdAt: at,
       updatedAt: at,
     });
@@ -2913,7 +2949,7 @@ export function assistantUsecases(deps: AssistantDeps) {
           updatedAt: at,
           ...(handover ? { handover } : {}),
           // A conversation stored before the turn's first write in the person's own data is completed here.
-          ...(existing ? {} : { trigger: { reason: 'Du ställde en fråga', source: produced!.source, at } }),
+          ...(existing ? {} : { trigger: { reason: startedBy, source: produced!.source, at } }),
         });
       await tx.addMessage(conversationId, {
         role: 'user',
@@ -2941,6 +2977,9 @@ export function assistantUsecases(deps: AssistantDeps) {
           shape: produced!.shape,
           chips: refs,
           tools: (produced!.toolCalls ?? []).map(c => c.capability),
+          // The standing task the turn carried out for the person (D176 item 9), by its id: the question was its text,
+          // which stays in the conversation and never here.
+          ...(turn.standing ? { standing: { task: turn.standing.task } } : {}),
           // Asked in the pane beside a page (D141): that it was, never the page's subject or its words (D91).
           ...(beside ? { askedBeside: true } : {}),
           // What kind of thing stood open on the page (D136), never which: a read made of a record is among `reads`.

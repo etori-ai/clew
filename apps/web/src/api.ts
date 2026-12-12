@@ -62,6 +62,8 @@ import type {
   AddConnectorInput,
   RefreshManifestInput,
   Area,
+  AssistantActivityPage,
+  AssistantMemoryInput,
   AssistantOwn,
   AssistantReach,
   AssistantReachInput,
@@ -884,14 +886,19 @@ export const api = {
   /** What the assistant may fill in for what stands open (D138 item 7); a read, posted for the record's input. */
   assistantReach: (input: AssistantReachInput) => post<AssistantReach>('/api/assistant/reach', input),
   /**
-   * The assistant's own data in Clew, which is the person's (D176 items 8 and 9): their active reminders and their notes
-   * now, and one of either taken away by the person. A removal answers 204; one that is not there any more a 404 with
-   * the server's Swedish sentence.
+   * The assistant's own data in Clew, which is the person's (D176 items 8 and 9): their active reminders, standing tasks
+   * and notes now and whether the assistant may keep new notes, one of them taken away by the person, the switch for new
+   * notes, and what the assistant did for the person without their press, a page at a time (`after` is the page
+   * before's `next`). A removal answers 204; one that is not there any more a 404 with the server's Swedish sentence.
    */
   assistantOwn: {
     read: () => call<AssistantOwn>('/api/assistant/own'),
     removeReminder: (id: string) => del<unknown>(`/api/assistant/reminders/${encodeURIComponent(id)}`),
+    removeTask: (id: string) => del<unknown>(`/api/assistant/tasks/${encodeURIComponent(id)}`),
     removeNote: (id: string) => del<unknown>(`/api/assistant/notes/${encodeURIComponent(id)}`),
+    memory: (input: AssistantMemoryInput) => put<AssistantMemoryInput>('/api/assistant/memory', input),
+    activity: (after: string | null) =>
+      call<AssistantActivityPage>('/api/assistant/activity' + (after ? '?after=' + encodeURIComponent(after) : '')),
   },
   /** The person's own model in the composer (D24); null goes back to the default. */
   chooseModel: (modelId: string | null) => patch<AssistantStatus>('/api/assistant/model', { modelId }),

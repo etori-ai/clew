@@ -328,12 +328,20 @@ export const handoverAssistantsQuery = queryOptions({
   staleTime: 5 * 60_000,
 });
 /**
- * The person's active reminders and notes that the assistant keeps (D176 items 8 and 9): read only where an answer says
- * it set a reminder or wrote a note, so its receipt can say whether that still stands and offer Ångra while it does.
+ * The person's active reminders, standing tasks and notes that the assistant keeps, and whether it may keep new notes
+ * (D176 items 8 and 9): read where an answer says it set or wrote one, so its receipt can say whether that still stands
+ * and offer Ångra while it does, and on Min AI's Uppdrag and Minne, which list them.
  */
 export const assistantOwnQuery = queryOptions({
   queryKey: keys.assistantOwn,
   queryFn: () => api.assistantOwn.read(),
+});
+/** Aktivitet (D176 items 8 to 10): what the assistant did for the person, a page of the server's at a time. */
+export const assistantActivityQuery = infiniteQueryOptions({
+  queryKey: keys.assistantActivity,
+  queryFn: ({ pageParam }) => api.assistantOwn.activity(pageParam),
+  initialPageParam: null as string | null,
+  getNextPageParam: page => page.next,
 });
 /**
  * Whether the person may hand the assistant a file, and which (D176 item 5): null when there is no workbench for them,

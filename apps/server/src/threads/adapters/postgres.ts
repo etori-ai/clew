@@ -1,11 +1,11 @@
-import { and, count, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gt, inArray, max, or, sql } from 'drizzle-orm';
 import type { EntityKind, Subject, ThreadItem } from '@clew/contracts';
 import { database, schema, type Transaction } from '@clew/db';
 import { listConversations, listThreads, toThread, turnWritten, unresolvedThreads } from '@clew/db/threads';
 import { scheduleJob } from '@clew/db/jobs';
 import { enqueueWorkflow, type DurableQueue } from '@clew/db/durable';
 import type { AssistantNoteRow, AssistantTaskRow, ThreadPatch, ThreadStore, ThreadTx } from '../model';
-import { namedAmong, namedSubjects, withoutSubject } from '../domain';
+import { ACTIVITY_KINDS, ASSISTANT_ACTORS, namedAmong, namedSubjects, withoutSubject } from '../domain';
 import { readTimer, timerTx } from './timer-postgres';
 import { attentionTx } from './attention-postgres';
 import { logger } from '../../logging';
@@ -20,23 +20,42 @@ export interface ThreadStoreOptions {
   durable: DurableQueue;
   cancel?: (workflowId: string) => Promise<void>;
 }
-const { threads, threadMessages, proposals, audit, threadSubjects, assistantTasks, assistantNotes } = schema;
+const { threads, threadMessages, proposals, audit, threadSubjects, assistantTasks, assistantNotes, assistantMemory } =
+  schema;
+const iso = (value: Date | null) => (value ? value.toISOString() : null);
 /** The assistant's own data (D176 item 9) as the port carries it: every instant an ISO string. */
 const toTask = (row: typeof assistantTasks.$inferSelect): AssistantTaskRow => ({
   id: row.id,
   personId: row.personId,
   kind: row.kind,
   text: row.text,
-  dueAt: row.dueAt.toISOString(),
-  firstDueAt: row.firstDueAt.toISOString(),
+  dueAt: iso(row.dueAt),
+  firstDueAt: iso(row.firstDueAt),
   every: row.every,
+  on: row.onConnector,
   state: row.state,
   generation: row.generation,
   conversationId: row.conversationId,
   itemId: row.itemId,
+  pendingSince: iso(row.pendingSince),
+  waitingSince: iso(row.waitingSince),
+  seenAt: iso(row.seenAt),
+  lastAt: iso(row.lastAt),
+  lastOutcome: row.lastOutcome,
+  lastConversationId: row.lastConversationId,
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
 });
+/** An instant of a task's patch as the column takes it: absent stays absent, null clears. */
+const at = (value: string | null | undefined) =>
+  value === undefined ? undefined : value === null ? null : new Date(value);
+/**
+ * The assistant's three actors written out for `audit_assistant_owner`, whose condition names them as literals: a read
+ * whose condition is the index's lets the planner use it whatever the plan's parameters. Held to `ASSISTANT_ACTORS`.
+ */
+const assistantActors = sql.raw(ASSISTANT_ACTORS.map(a => `'${a.replace(/[^a-z:]/g, '')}'`).join(', '));
+/** An audit row's time to the microsecond, as text the cursor carries and `timestamptz` reads back exactly. */
+const auditAtText = sql<string>`to_char(${audit.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 const toNote = (row: typeof assistantNotes.$inferSelect): AssistantNoteRow => ({
   id: row.id,
   personId: row.personId,
@@ -329,18 +348,41 @@ export const threadTx = (tx: Transaction, options: ThreadStoreOptions, ended?: s
   },
   async lockOwn(personId) {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${'clew.assistant-own:' + personId}, 0))`);
-    const [reminders] = await tx
-      .select({ n: count() })
+    const active = await tx
+      .select({ kind: assistantTasks.kind, n: count() })
       .from(assistantTasks)
-      .where(and(eq(assistantTasks.personId, personId), eq(assistantTasks.state, 'active')));
+      .where(and(eq(assistantTasks.personId, personId), eq(assistantTasks.state, 'active')))
+      .groupBy(assistantTasks.kind);
     const [notes] = await tx.select({ n: count() }).from(assistantNotes).where(eq(assistantNotes.personId, personId));
-    return { reminders: reminders?.n ?? 0, notes: notes?.n ?? 0 };
+    const [memory] = await tx
+      .select({ on: assistantMemory.keepNotes })
+      .from(assistantMemory)
+      .where(eq(assistantMemory.personId, personId));
+    return {
+      reminders: active.find(a => a.kind === 'reminder')?.n ?? 0,
+      tasks: active.find(a => a.kind === 'task')?.n ?? 0,
+      notes: notes?.n ?? 0,
+      memory: memory?.on ?? true,
+    };
+  },
+  async setMemory(personId, on, when) {
+    const updatedAt = new Date(when);
+    await tx
+      .insert(assistantMemory)
+      .values({ personId, keepNotes: on, updatedAt })
+      .onConflictDoUpdate({ target: assistantMemory.personId, set: { keepNotes: on, updatedAt } });
   },
   async insertTask(task) {
+    const { on, ...rest } = task;
     await tx.insert(assistantTasks).values({
-      ...task,
-      dueAt: new Date(task.dueAt),
-      firstDueAt: new Date(task.firstDueAt),
+      ...rest,
+      onConnector: on,
+      dueAt: at(task.dueAt),
+      firstDueAt: at(task.firstDueAt),
+      pendingSince: at(task.pendingSince),
+      waitingSince: at(task.waitingSince),
+      seenAt: at(task.seenAt),
+      lastAt: at(task.lastAt),
       createdAt: new Date(task.createdAt),
       updatedAt: new Date(task.updatedAt),
     });
@@ -350,10 +392,18 @@ export const threadTx = (tx: Transaction, options: ThreadStoreOptions, ended?: s
     return row ? toTask(row) : undefined;
   },
   async updateTask(id, patch) {
-    const { dueAt, updatedAt, ...rest } = patch;
+    const { dueAt, pendingSince, waitingSince, seenAt, lastAt, updatedAt, ...rest } = patch;
     await tx
       .update(assistantTasks)
-      .set({ ...rest, ...(dueAt !== undefined ? { dueAt: new Date(dueAt) } : {}), updatedAt: new Date(updatedAt) })
+      .set({
+        ...rest,
+        ...(dueAt !== undefined ? { dueAt: at(dueAt) } : {}),
+        ...(pendingSince !== undefined ? { pendingSince: at(pendingSince) } : {}),
+        ...(waitingSince !== undefined ? { waitingSince: at(waitingSince) } : {}),
+        ...(seenAt !== undefined ? { seenAt: at(seenAt) } : {}),
+        ...(lastAt !== undefined ? { lastAt: at(lastAt) } : {}),
+        updatedAt: new Date(updatedAt),
+      })
       .where(eq(assistantTasks.id, id));
   },
   async insertNote(note) {
@@ -375,7 +425,11 @@ export const threadTx = (tx: Transaction, options: ThreadStoreOptions, ended?: s
       .delete(assistantNotes)
       .where(eq(assistantNotes.personId, personId))
       .returning({ id: assistantNotes.id });
-    return { tasks: tasks.length, notes: notes.length };
+    const memory = await tx
+      .delete(assistantMemory)
+      .where(eq(assistantMemory.personId, personId))
+      .returning({ id: assistantMemory.personId });
+    return { tasks: tasks.length, notes: notes.length, memory: memory.length };
   },
 });
 /**
@@ -454,13 +508,19 @@ export function postgresThreadStore(options: ThreadStoreOptions): ThreadStore {
       const [row] = await database().select().from(assistantTasks).where(eq(assistantTasks.id, id));
       return row ? toTask(row) : undefined;
     },
-    async activeTasks(personId) {
-      // By the index `assistant_task_person`, the soonest first.
+    async activeTasks(personId, kind) {
+      // By the index `assistant_task_person`, the soonest first; a task with no time last (`NULLS LAST`).
       const rows = await database()
         .select()
         .from(assistantTasks)
-        .where(and(eq(assistantTasks.personId, personId), eq(assistantTasks.state, 'active')))
-        .orderBy(assistantTasks.dueAt, assistantTasks.id);
+        .where(
+          and(
+            eq(assistantTasks.personId, personId),
+            eq(assistantTasks.state, 'active'),
+            kind ? eq(assistantTasks.kind, kind) : undefined,
+          ),
+        )
+        .orderBy(sql`${assistantTasks.dueAt} asc nulls last`, assistantTasks.id);
       return rows.map(toTask);
     },
     async notes(personId) {
@@ -470,6 +530,93 @@ export function postgresThreadStore(options: ThreadStoreOptions): ThreadStore {
         .where(eq(assistantNotes.personId, personId))
         .orderBy(desc(assistantNotes.createdAt), desc(assistantNotes.id));
       return rows.map(toNote);
+    },
+    async memoryOn(personId) {
+      const [row] = await database()
+        .select({ on: assistantMemory.keepNotes })
+        .from(assistantMemory)
+        .where(eq(assistantMemory.personId, personId));
+      return row?.on ?? true;
+    },
+    async newestPushed(personId, connector, after) {
+      // By `thread_person_state`: the person's open threads created after `after`.
+      const [row] = await database()
+        .select({ newest: max(threads.createdAt) })
+        .from(threads)
+        .where(
+          and(
+            eq(threads.personId, personId),
+            eq(threads.state, 'open'),
+            gt(threads.createdAt, new Date(after)),
+            eq(threads.kind, 'pushed'),
+            eq(threads.connector, connector),
+          ),
+        );
+      return row?.newest ? row.newest.toISOString() : undefined;
+    },
+    async assistantActivity(personId, { after, limit }) {
+      // By `audit_assistant_owner`: the person's rows of the assistant's actors, the newest first.
+      const rows = await database()
+        .select({
+          id: audit.id,
+          actor: audit.actor,
+          action: audit.action,
+          subject: audit.subject,
+          details: audit.details,
+          createdAt: audit.createdAt,
+          at: auditAtText,
+        })
+        .from(audit)
+        .where(
+          and(
+            sql`${audit.actor} IN (${assistantActors})`,
+            sql`(${audit.details} ->> 'owner') = ${personId}`,
+            inArray(audit.action, Object.keys(ACTIVITY_KINDS)),
+            after
+              ? sql`(${audit.createdAt}, ${audit.id}) < (${after.at}::timestamptz, ${after.id}::bigint)`
+              : undefined,
+          ),
+        )
+        .orderBy(desc(audit.createdAt), desc(audit.id))
+        .limit(limit + 1);
+      const page = rows.slice(0, limit);
+      const last = page.at(-1);
+      return {
+        rows: page.map(r => ({
+          id: String(r.id),
+          actor: r.actor,
+          action: r.action,
+          subject: r.subject,
+          at: r.createdAt.toISOString(),
+          details: r.details,
+        })),
+        next: rows.length > limit && last ? { at: last.at, id: String(last.id) } : null,
+      };
+    },
+    async ownRows(personId, ids) {
+      const [tasks, notes] = await Promise.all([
+        ids.tasks.length
+          ? database()
+              .select()
+              .from(assistantTasks)
+              .where(and(eq(assistantTasks.personId, personId), inArray(assistantTasks.id, [...ids.tasks])))
+          : [],
+        ids.notes.length
+          ? database()
+              .select()
+              .from(assistantNotes)
+              .where(and(eq(assistantNotes.personId, personId), inArray(assistantNotes.id, [...ids.notes])))
+          : [],
+      ]);
+      return { tasks: tasks.map(toTask), notes: notes.map(toNote) };
+    },
+    async conversationsHeld(personId, ids) {
+      if (!ids.length) return [];
+      const rows = await database()
+        .select({ id: threads.id })
+        .from(threads)
+        .where(and(eq(threads.personId, personId), eq(threads.kind, 'question'), inArray(threads.id, [...ids])));
+      return rows.map(r => r.id);
     },
     transaction: fn => withThreadTx(options, (_, tx) => fn(tx)),
   };

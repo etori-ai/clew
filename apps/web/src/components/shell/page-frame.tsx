@@ -434,7 +434,7 @@ function NewQuestionDoor() {
  * button starts a new question, as on a page with no subject. Hem (`plain`) has its own line and keeps the corner's.
  *
  * The pane is in the address (`ask=1`): the press pushes it, so Back closes it and a reload opens it again; ✕ and Esc in
- * the pane take it away. It holds the assistant's round mark and "Fråga AI", "Öppna som samtal" and ✕, what it is about
+ * the pane take it away. It holds the assistant's round mark and "Fråga AI", "Öppna i Min AI" and ✕, what it is about
  * in words and where the assistant cannot read (`subject.closed`), then the conversation and the box (`PageTalk`). From
  * `paneBesideQuery` it is a card at the end of the shell's column (`FrameBody`'s `aside`), which the page's own pane wins
  * while it holds something (Kalender's entry, rule 5); the page then lays itself out in the width left
@@ -605,9 +605,9 @@ export function AssistantMark() {
 
 /**
  * The pane's inside, as a card in the column and in the drawer alike (D138 item 6; canvas boards AttGora-tom and
- * Arende-tom): the round mark and "Fråga AI", the words and the mark of the button that opened it; "Öppna som samtal"
- * and ✕ at the end of its line; what it is about under it, and where the assistant cannot read; then the conversation
- * over the box (`PageTalk`). It shows no thing.
+ * Arende-tom): the round mark and "Fråga AI", the words and the mark of the button that opened it; "Öppna i Min AI"
+ * (D176 item 10) and ✕ at the end of its line; what it is about under it, and where the assistant cannot read; then
+ * the conversation over the box (`PageTalk`). It shows no thing.
  */
 function AskPane({
   talk,
@@ -636,7 +636,7 @@ function AskPane({
                   <Button
                     size="sm"
                     variant="ghost"
-                    label="Öppna som samtal"
+                    label="Öppna i Min AI"
                     icon={<Icon icon={ArrowsPointingOutIcon} size="sm" />}
                     href={whole.href}
                     {...(whole.onClick ? { onClick: whole.onClick } : {})}

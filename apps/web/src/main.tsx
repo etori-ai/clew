@@ -64,6 +64,9 @@ import { PersonPage } from './pages/person';
 import { UnitPage } from './pages/unit';
 import { UnitsPage } from './pages/units';
 import { ConversationsPage } from './pages/conversations';
+import { MinAiTasksPage } from './pages/min-ai-tasks';
+import { MinAiActivityPage } from './pages/min-ai-activity';
+import { MinAiMemoryPage } from './pages/min-ai-memory';
 import { AdminModelPage } from './pages/admin/model';
 import { AdminProviderPage } from './pages/admin/provider';
 import { AdminIndexPage, NotAdmin } from './pages/admin/shell';
@@ -376,7 +379,9 @@ const RouterLink = forwardRef<
 /**
  * Routes (D34, D50, D112): `/` is Hem, the box under one heading with what needs the person and the day under it;
  * `/conversations/:id` a conversation in the same column (`/conversations/new` while a question asked on another page
- * is being answered). `/todo` is Att göra, the queue, with the pile as `tab`, the system as `area` and the chosen work item as `item` (`work-items.ts`); Hem's addresses from before it (`/?card=`, `/?tab=`,
+ * is being answered). `/conversations` is Min AI (D176 item 10) with its pages `/conversations/tasks`, `/activity` and
+ * `/memory` (`min-ai-address.ts`).
+ * `/todo` is Att göra, the queue, with the pile as `tab`, the system as `area` and the chosen work item as `item` (`work-items.ts`); Hem's addresses from before it (`/?card=`, `/?tab=`,
  * `/?area=`) lead there. What the panel holds is in the query of whichever page it is beside (`panel-address.ts`).
  * `/items/:threadId` is a work item as a page (D112 item 4), with `from` as the way back; for an item reviewed one row
  * at a time it is the review too, with the step as `step` (D142, `review-address.ts`). `/calendar` and `/tools/:capability` are the tools, each a page of its own in the same shell
@@ -655,10 +660,23 @@ function App() {
       {/* What was a card is a work item (D112 item 4): its address leads to the item's page. */}
       <Route path="/cards/:threadId" element={<Protected>{() => <LegacyItem />}</Protected>} />
       <Route path="/" element={start} />
-      {/* Alla samtal (D126 rule 7): every conversation, where the rail's three latest end. */}
+      {/* Alla samtal (D126 rule 7): every conversation; Min AI's first page (D176 item 10). */}
       <Route
         path="/conversations"
         element={<Protected>{shell => <ConversationsPage user={shell.user} admin={shell.admin} />}</Protected>}
+      />
+      {/* Min AI's other pages (D176 items 9 and 10): static, so they rank before a conversation's own address below. */}
+      <Route
+        path="/conversations/tasks"
+        element={<Protected>{shell => <MinAiTasksPage user={shell.user} admin={shell.admin} />}</Protected>}
+      />
+      <Route
+        path="/conversations/activity"
+        element={<Protected>{shell => <MinAiActivityPage user={shell.user} admin={shell.admin} />}</Protected>}
+      />
+      <Route
+        path="/conversations/memory"
+        element={<Protected>{shell => <MinAiMemoryPage user={shell.user} admin={shell.admin} />}</Protected>}
       />
       <Route path="/conversations/:conversationId" element={start} />
       {/* Signed in first, so a link followed before signing in still lands in the review afterwards. */}

@@ -718,7 +718,7 @@ test.describe('a long person’s page scrolls as one with its tabs sticking', ()
 });
 
 /**
- * One conversation per person, not one per tab (the product owner, 2026-11-14): "Öppna som samtal" in the assistant's pane
+ * One conversation per person, not one per tab (the product owner, 2026-11-14): "Öppna i Min AI" in the assistant's pane
  * on any of a person's tabs (D136 item 9) lands on a conversation about the person, titled "Fråga om <name>" before
  * anything is written, with the person beside it drawn with the page's parts and tabs; the tab it came from is only the
  * pane's first tab. Changing the pane's tab changes its address and nothing else; Esc in the pane lets go of the person
@@ -742,7 +742,7 @@ test.describe('a conversation about a person', () => {
       await page.getByRole('button', { name: 'Fråga AI', exact: true }).click();
       await page
         .getByRole('complementary', { name: 'Fråga AI', exact: true })
-        .getByRole('link', { name: 'Öppna som samtal' })
+        .getByRole('link', { name: 'Öppna i Min AI' })
         .click();
       // The address carries the person; the tab only says what the pane shows first.
       await expect(page).toHaveURL(`/conversations/new?person=johan&section=${section}`);

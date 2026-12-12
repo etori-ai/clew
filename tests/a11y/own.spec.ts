@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import type { AssistantAct, AssistantNote, AssistantTask, Thread } from '@clew/contracts';
+import type { AssistantAct, AssistantNote, AssistantTask, StandingTask, Thread } from '@clew/contracts';
 import { NOW, conversation, thread } from './data';
 import { menuRows } from './phonebook';
 import {
@@ -42,6 +42,12 @@ const REMOVED = {
   of: 'reminder',
   id: 'paminnelse-0',
   text: 'Boka lokal till APT',
+} as const satisfies AssistantAct;
+const TASK = {
+  kind: 'task',
+  id: 'uppdrag-1',
+  text: 'Sammanfatta veckans fakturor',
+  system: 'Ekonomisystemet',
 } as const satisfies AssistantAct;
 const ACTION = {
   kind: 'action',
@@ -93,37 +99,56 @@ const kept = (act: typeof NOTE): AssistantNote => ({
   conversation: 'fraga',
 });
 
+const standing = (act: typeof TASK): StandingTask => ({
+  id: act.id,
+  kind: 'task',
+  text: act.text,
+  on: { connector: 'finance', system: act.system },
+  state: 'active',
+  createdAt: NOW,
+  conversation: 'fraga',
+});
+
 /** The person's own data as the server keeps it, what was read and taken away, and the next removal it refuses. */
 class Own {
   reminders: AssistantTask[] = [];
+  tasks: StandingTask[] = [];
   notes: AssistantNote[] = [];
   reads = 0;
   removed: string[] = [];
   refuse: { status: number; error: string } | null = null;
 }
-/** `GET /api/assistant/own` and the two removals, as Clew's server answers them: 204, or 404 with its sentence. */
+/** `GET /api/assistant/own` and the three removals, as Clew's server answers them: 204, or 404 with its sentence. */
 async function mockOwn(page: Page, own: Own) {
   await page.route('**/api/assistant/own', route => {
     own.reads++;
-    return route.fulfill({ json: { reminders: own.reminders, notes: own.notes } });
+    return route.fulfill({
+      json: { reminders: own.reminders, tasks: own.tasks, notes: own.notes, memory: { on: true } },
+    });
   });
-  await page.route(/\/api\/assistant\/(reminders|notes)\/[^/?]+$/, route => {
+  await page.route(/\/api\/assistant\/(reminders|tasks|notes)\/[^/?]+$/, route => {
     const request = route.request();
     if (request.method() !== 'DELETE') return route.fallback();
-    const [, kind, raw] = /\/api\/assistant\/(reminders|notes)\/([^/?]+)$/.exec(request.url())!;
+    const [, kind, raw] = /\/api\/assistant\/(reminders|tasks|notes)\/([^/?]+)$/.exec(request.url())!;
     const id = decodeURIComponent(raw!);
     if (own.refuse) {
       const { status, error } = own.refuse;
       own.refuse = null;
       return route.fulfill({ status, json: { error } });
     }
-    const there = kind === 'reminders' ? own.reminders.some(r => r.id === id) : own.notes.some(n => n.id === id);
+    const there =
+      kind === 'reminders'
+        ? own.reminders.some(r => r.id === id)
+        : kind === 'tasks'
+          ? own.tasks.some(t => t.id === id)
+          : own.notes.some(n => n.id === id);
     if (!there)
       return route.fulfill({
         status: 404,
         json: { error: kind === 'reminders' ? 'Påminnelsen finns inte.' : 'Anteckningen finns inte.' },
       });
     if (kind === 'reminders') own.reminders = own.reminders.filter(r => r.id !== id);
+    else if (kind === 'tasks') own.tasks = own.tasks.filter(t => t.id !== id);
     else own.notes = own.notes.filter(n => n.id !== id);
     own.removed.push(`${kind}/${id}`);
     return route.fulfill({ status: 204, body: '' });
@@ -252,6 +277,34 @@ test.describe('what the assistant carried out alone', () => {
     await expect(removeNote(page)).toHaveCount(0);
     expect(own.removed).toEqual(['reminders/paminnelse-1', 'notes/anteckning-1']);
     await expect.poll(async () => (await focused(page)).text).toContain('Anteckningen är borttagen.');
+    await expectNoAxeViolations(page);
+  });
+
+  test('a standing task it took on says its text and what sets it off; Ångra takes it away at once, with a toast, and the row says so; one taken away again is said with its text', async ({
+    page,
+    api,
+  }) => {
+    const own = new Own();
+    own.tasks = [standing(TASK)];
+    await mockOwn(page, own);
+    answeredWith(api, [TASK, { kind: 'removed', of: 'task', id: 'uppdrag-0', text: 'Bevaka nya ärenden' }]);
+    await open(page, '/conversations/fraga');
+    await expect(rows(page)).toHaveCount(2);
+    await expect(rows(page).nth(0)).toContainText(`Uppdrag: ${TASK.text}`);
+    await expect(rows(page).nth(0)).toContainText('Görs när något nytt kommer från Ekonomisystemet');
+    await expect(rows(page).nth(1)).toContainText('Borttaget:');
+    await expect(rows(page).nth(1)).toContainText('Bevaka nya ärenden');
+    await expect(rows(page).nth(1).getByRole('button')).toHaveCount(0);
+    const undo = page.getByRole('button', { name: `Ångra uppdraget: ${TASK.text}`, exact: true });
+    await expect(undo).toHaveText('Ångra');
+    await expectNoAxeViolations(page);
+    await undo.focus();
+    await page.keyboard.press('Enter');
+    await expect(notices(page).getByText('Uppdraget är borttaget.', { exact: true })).toBeVisible();
+    await expect(rows(page).nth(0)).toContainText('Uppdraget är borttaget.');
+    await expect(undo).toHaveCount(0);
+    expect(own.removed).toEqual(['tasks/uppdrag-1']);
+    await expect.poll(async () => (await focused(page)).text).toContain('Uppdraget är borttaget.');
     await expectNoAxeViolations(page);
   });
 

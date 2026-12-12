@@ -19,7 +19,7 @@ import { savedBranding } from './branding-fixtures';
  * nothing to ask about, not Hem. The installation's mark when one is saved, the greeting as the page's one level-1
  * heading, "Vad vill du ha hjälp med?" and the box with the focus; under it "Fortsätt", the person's latest
  * conversations, and "Fråga någon annan", the other systems' assistants, each only when it has something to list. The
- * floating "Fråga AI" leads here from any page (D130), and the pages' row marks Samtal; the first question continues on
+ * floating "Fråga AI" leads here from any page (D130), and the pages' row marks Min AI; the first question continues on
  * the conversation's own address, and Back leads to where the person was. Keyboard, focus, announcements, axe and reflow at 320 px.
  */
 const rail = (page: Page) => page.getByRole('navigation', { name: 'Mina sidor', exact: true });
@@ -31,7 +31,7 @@ const latest = (page: Page) => page.getByRole('region', { name: 'Fortsätt' });
 test.describe('Ny fråga is a page of its own', () => {
   test.use({ viewport: desktop });
 
-  test('Fråga AI leads to a clean page, Samtal marked among the pages, with the greeting and the box focused; Hem is another place', async ({
+  test('Fråga AI leads to a clean page, Min AI marked among the pages, with the greeting and the box focused; Hem is another place', async ({
     page,
     api,
   }) => {
@@ -44,7 +44,7 @@ test.describe('Ny fråga is a page of its own', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(greeting);
     await expect(page.getByText('Vad vill du ha hjälp med?', { exact: true })).toBeVisible();
     await expect(composer(page)).toBeFocused();
-    await expect(rail(page).locator('a[aria-current="page"]')).toHaveText('Samtal');
+    await expect(rail(page).locator('a[aria-current="page"]')).toHaveText('Min AI');
     // Nothing of Hem's: no blocks, no day line; the page's column is named in Swedish.
     await expect(page.getByRole('region', { name: 'Behöver dig' })).toHaveCount(0);
     await expect(page.getByRole('region', { name: 'I dag' })).toHaveCount(0);
@@ -96,8 +96,8 @@ test.describe('Ny fråga is a page of its own', () => {
       page.getByRole('heading', { level: 1, name: 'Fråga om Omtankesamtal med Anna Lindqvist' }),
     ).toBeVisible();
     await expect(page.getByRole('complementary', { name: 'Omtankesamtal med Anna Lindqvist' })).toBeVisible();
-    // A question about a thing is a conversation's page too: Samtal is the place.
-    await expect(rail(page).locator('a[aria-current="page"]')).toHaveText('Samtal');
+    // A question about a thing is a conversation's page too: Min AI is the place.
+    await expect(rail(page).locator('a[aria-current="page"]')).toHaveText('Min AI');
   });
 });
 

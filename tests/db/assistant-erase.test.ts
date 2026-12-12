@@ -10,9 +10,10 @@ import { forgetTestWorkflows, testDurable } from './durable';
 /**
  * The operator's erasure of a leaver's own data of the assistant's (D176 item 9), run as a script as the runbook would
  * run it, against the database the test is given: refused for an id the people table does not hold and for a person
- * who is still active, writing nothing; once the source has deactivated the person, every reminder and note of theirs
- * erased with one audit row that holds the counts alone, another person's kept. `person-erase.ts` keeps the person's
- * row, so the rows' `ON DELETE CASCADE` never takes them in an erasure: this script does. The cascade itself is what
+ * who is still active, writing nothing; once the source has deactivated the person, every reminder, standing task and
+ * note of theirs and their memory switch erased with one audit row that holds the counts alone, another person's kept.
+ * `person-erase.ts` keeps the person's row, so the rows' `ON DELETE CASCADE` never takes them in an erasure: this
+ * script does. The cascade itself is what
  * removes them when a person's row is deleted, as the store contract's clean-up does. Run with `bun run test:db`
  * inside the devcontainer.
  */
@@ -30,6 +31,8 @@ const own = ownUsecases({
   clock: () => new Date(now),
   ids: () => `${ORG}-${++n}`,
   standing: personStanding,
+  // A standing task may be set on the connection the person's work items come from.
+  sources: async () => ['finance'],
 });
 const persona = (id: string): AuthenticatedContext => ({
   id,
@@ -63,14 +66,18 @@ const held = async (personId: string) => ({
     .length,
   notes: (await database().select().from(schema.assistantNotes).where(eq(schema.assistantNotes.personId, personId)))
     .length,
+  memory: (await database().select().from(schema.assistantMemory).where(eq(schema.assistantMemory.personId, personId)))
+    .length,
 });
 
 afterAll(async () => {
   const db = database();
   await db.delete(schema.audit).where(like(schema.audit.subject, `assistant-%:${ORG}-%`));
-  await db.delete(schema.audit).where(inArray(schema.audit.subject, [`person:${leaver}`, `person:${kept}`]));
+  await db
+    .delete(schema.audit)
+    .where(inArray(schema.audit.subject, [`person:${leaver}`, `person:${kept}`, `person:${ORG}-gone`]));
   await db.delete(schema.jobs).where(like(schema.jobs.id, `assistant-task:${ORG}-%`));
-  // The reminders and notes go with their people.
+  // The reminders, standing tasks, notes and switches go with their people.
   await db.delete(schema.people).where(inArray(schema.people.id, [leaver, kept]));
   await forgetTestWorkflows();
   await closeDatabase();
@@ -85,9 +92,11 @@ describe('scripts/assistant-erase.ts on PostgreSQL (D176 item 9)', () => {
     const task = await own.remind(persona(leaver), { text: 'Ring Bo', dueAt, every: 'week' });
     await own.remind(persona(leaver), { text: 'Lämna nyckeln', dueAt });
     await own.removeReminder(persona(leaver), task.id);
+    await own.task(persona(leaver), { text: 'Säg till om nya fakturor', on: 'finance' });
     await own.note(persona(leaver), { text: 'Föredrar möten före lunch.' });
+    await own.setMemory(persona(leaver), false);
     await own.note(persona(kept), { text: 'Gillar te.' });
-    expect(await held(leaver)).toEqual({ tasks: 2, notes: 1 });
+    expect(await held(leaver)).toEqual({ tasks: 3, notes: 1, memory: 1 });
 
     expect(run('--person', `${ORG}-nobody`, '--confirm')).toEqual({
       code: 1,
@@ -99,36 +108,73 @@ describe('scripts/assistant-erase.ts on PostgreSQL (D176 item 9)', () => {
       out: '',
       err: `Person "${leaver}" is still active: only a person the source has deactivated is erased (D68 item 1). Nothing was erased and nothing was audited.`,
     });
-    expect(await auditAbout(`person:${leaver}`)).toEqual([]);
-    expect(await held(leaver)).toEqual({ tasks: 2, notes: 1 });
+    expect((await auditAbout(`person:${leaver}`)).map(a => a.action)).toEqual(['assistant.memory.set']);
+    expect(await held(leaver)).toEqual({ tasks: 3, notes: 1, memory: 1 });
 
     await database().update(schema.people).set({ enabled: false }).where(eq(schema.people.id, leaver));
     expect(run('--person', leaver, '--confirm')).toEqual({
       code: 0,
-      out: `Erased person "${leaver}" from the assistant's own data: 2 reminders and 1 notes removed. Audited as person:${leaver}.`,
+      out: `Erased person "${leaver}" from the assistant's own data: 3 reminders and standing tasks, 1 notes and 1 memory switch removed. Audited as person:${leaver}.`,
       err: '',
     });
-    expect(await held(leaver)).toEqual({ tasks: 0, notes: 0 });
-    expect(await held(kept)).toEqual({ tasks: 0, notes: 1 });
-    expect(await auditAbout(`person:${leaver}`)).toEqual([
-      { actor: 'operator:cli', action: 'assistant.person_erased', details: { tasks: 2, notes: 1 } },
+    expect(await held(leaver)).toEqual({ tasks: 0, notes: 0, memory: 0 });
+    expect(await held(kept)).toEqual({ tasks: 0, notes: 1, memory: 0 });
+    expect((await auditAbout(`person:${leaver}`)).filter(a => a.action === 'assistant.person_erased')).toEqual([
+      { actor: 'operator:cli', action: 'assistant.person_erased', details: { tasks: 3, notes: 1, memory: 1 } },
     ]);
     // Again: nothing left, still audited.
     now += 1000;
     expect(run('--person', leaver, '--confirm')).toEqual({
       code: 0,
-      out: `Person "${leaver}" has no reminder or note of the assistant's: nothing was changed. Audited as person:${leaver}.`,
+      out: `Person "${leaver}" has no reminder, standing task, note or memory switch of the assistant's: nothing was changed. Audited as person:${leaver}.`,
       err: '',
     });
   }, 60_000);
 
-  test('a person row deleted takes their reminders and notes with it (ON DELETE CASCADE)', async () => {
+  test('a person row deleted takes their reminders, standing tasks, notes and memory switch with it (ON DELETE CASCADE)', async () => {
     const gone = `${ORG}-gone`;
     await database().insert(schema.people).values({ id: gone, organisationId: ORG, name: gone });
     await own.remind(persona(gone), { text: 'Ring Bo', dueAt: '2026-12-14T08:00:00.000Z' });
+    await own.task(persona(gone), { text: 'Sammanfatta veckan', dueAt: '2026-12-14T08:00:00.000Z' });
     await own.note(persona(gone), { text: 'Gillar te.' });
-    expect(await held(gone)).toEqual({ tasks: 1, notes: 1 });
+    await own.setMemory(persona(gone), false);
+    expect(await held(gone)).toEqual({ tasks: 2, notes: 1, memory: 1 });
     await database().delete(schema.people).where(eq(schema.people.id, gone));
-    expect(await held(gone)).toEqual({ tasks: 0, notes: 0 });
+    expect(await held(gone)).toEqual({ tasks: 0, notes: 0, memory: 0 });
+  });
+  test('the table holds a task to its rule: a reminder by a connection, a standing task by both or neither, a recurrence without a time are refused', async () => {
+    const id = `${ORG}-rules`;
+    await database().insert(schema.people).values({ id, organisationId: ORG, name: id });
+    const at = new Date('2026-12-14T08:00:00.000Z');
+    const row = (n: number, values: Partial<typeof schema.assistantTasks.$inferInsert>) => ({
+      id: `${id}-${n}`,
+      personId: id,
+      kind: 'task' as const,
+      text: 'Uppdrag',
+      state: 'active' as const,
+      generation: 1,
+      createdAt: at,
+      updatedAt: at,
+      ...values,
+    });
+    for (const [n, values] of [
+      [1, { kind: 'reminder', onConnector: 'finance' }],
+      [2, { dueAt: at, firstDueAt: at, onConnector: 'finance' }],
+      [3, {}],
+      [4, { onConnector: 'finance', every: 'day' }],
+      [5, { dueAt: at, onConnector: null }],
+      [6, { onConnector: 'finance', lastOutcome: 'unknown' as never }],
+    ] as const)
+      await expect(
+        Promise.resolve(
+          database()
+            .insert(schema.assistantTasks)
+            .values(row(n, values as never)),
+        ),
+      ).rejects.toThrow();
+    await database()
+      .insert(schema.assistantTasks)
+      .values([row(7, { onConnector: 'finance' }), row(8, { dueAt: at, firstDueAt: at, every: 'week' })]);
+    await database().delete(schema.people).where(eq(schema.people.id, id));
   });
 });

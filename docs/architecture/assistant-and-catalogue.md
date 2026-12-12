@@ -39,7 +39,7 @@ flowchart TD
 | A connection | A system | The [connector protocol](connector-protocol.md), the one thing Clew speaks outward | Built |
 | The workbench | Where a file and long tables are computed on | A connector, [`workbench`](../../connectors/workbench/README.md), with Clew's own instance of the tool runtime, behind the [workbench profile](../reference/connector-protocol.md#the-workbench-profile) | Exists ([status](../reference/status/assistant.md#working-material-and-the-workbench)) |
 | The workshop | Where tools, specialists and knowledge are made | Eneo, reached through the connector it serves ([D175](../decisions/D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md)) | Tools are placed and run from an entrance. The assistant fills in a tool's form and never starts one. An assistant is consulted by Clew's assistant and talked to beside a conversation |
-| A standing task | Something the assistant does later, or again | `timer_intent` and the durable workflows ([scheduled work](scheduled-work.md)) | The timers exist behind "Påminn mig" on a card. The assistant cannot set one |
+| A standing task | Something the assistant does later, or again | A row of the person's own data and its scheduled jobs on the durable engine ([scheduled work](scheduled-work.md)) | Built in step 6: set with `clew.task`, carried out while the person is present |
 | Memory | What the assistant keeps about them, which they can read and remove | Notes owned by the person | Does not exist |
 
 ## What the assistant does with each kind
@@ -174,11 +174,11 @@ Such an act runs as the person through the same execution ledger as a person's d
 administrator's rule. The audit row says that the assistant acted, under which rule and in which model turn. The
 person sees a receipt with Ångra in the conversation, and the act under Aktivitet.
 
-**Built** in step 5 (2026-12-12), except the row under Aktivitet: reminders and notes through `clew.remind`,
+**Built** in step 5 (2026-12-12), and the row under Aktivitet in step 6: reminders and notes through `clew.remind`,
 `clew.note` and `clew.cancel`; a manifest's `undo` on an execute; the administrator's switch per action, off until it
 is turned on; and the server's decision in the turn, on the item the model's own call answered with, when its one action is
 under the rule and everything it requires is filled in. Every other write waits for a person, as before. A standing
-task is step 6. What holds and what does not is in the
+task's own turn never acts under the rule. What holds and what does not is in the
 [status](../reference/status/assistant.md#the-assistants-own-tools-and-what-it-carries-out-alone).
 
 ## Work in the background
@@ -188,13 +188,18 @@ session). What it must read as the person is read when the person is next presen
 [D103](../decisions/D103-the-session-that-asked-stands-behind-delegated-work.md), and the task says so. The result
 arrives as a work item in Att göra. Reading while a person is away is not decided.
 
+**Built** in step 6 (2026-12-12): a task is set off by its time or by a new work item of a connection, and is
+carried out as the person only while their most recently active session saw them within fifteen minutes; otherwise
+nothing is called and it waits until they next ask for their work. Its turn reads and may prepare, and nothing else
+([status](../reference/status/assistant.md#standing-tasks-activity-and-memory-and-min-ais-pages)).
+
 ## Where the assistant is met
 
 | Way in | What happens | Today |
 |---|---|---|
 | The line to ask on Start | A new conversation opens in Min AI | Opens the conversation's page |
-| "Fråga AI" on a page | The pane beside the page, which knows what stands open; "Öppna i Min AI" moves it there | Built; the button says "Öppna som samtal" |
-| Min AI | A window of its own: a new conversation, the earlier ones in a column, and the pages Uppdrag, Aktivitet and Minne | The place is named Samtal and is a register inside the ordinary frame |
+| "Fråga AI" on a page | The pane beside the page, which knows what stands open; "Öppna i Min AI" moves it there | Built |
+| Min AI | A window of its own: a new conversation, the earlier ones in a column, and the pages Uppdrag, Aktivitet and Minne | The place is named Min AI and has the four pages, inside the ordinary frame; the window and the column are not built |
 
 Placement and return rules are in [interface spaces](../reference/interface-spaces.md).
 
@@ -235,9 +240,15 @@ model endpoint the pages work and the assistant is not offered.
    [status](../reference/status/assistant.md#the-assistants-own-tools-and-what-it-carries-out-alone)): the assistant
    sets and removes a reminder and a note, prepares an action that stands by itself, and the server carries out an
    action a connector declares undoable where an administrator has switched that on, with a receipt and Ångra under
-   the answer. Left out of it: a standing task, the switch that stops new notes, a rule per unit or person or with
+   the answer. Left out of it (a standing task and the switch that stops new notes came in step 6): a rule per unit or person or with
    limits, a mechanism against instructions in what is read, and a run with an open-weight model.
-6. Standing tasks, activity and memory, with Min AI's pages.
+6. Standing tasks, activity and memory, with Min AI's pages. **Built** (2026-12-12,
+   [status](../reference/status/assistant.md#standing-tasks-activity-and-memory-and-min-ais-pages)): the assistant
+   sets a standing task by a time or by a connected system, it is carried out while the person is present and its
+   answer comes to Att göra, the person switches off new notes, and Min AI has the pages Uppdrag, Aktivitet and
+   Minne. Left out of it: Min AI's own window and the column of earlier conversations, a switch that pauses a task,
+   a link from the item to the answer's conversation, a task's turn acting under the rule, and a run with an
+   open-weight model.
 
 Each step is shown before the next, changes the status pages in the same change, and is listed with its files and
 tests in section 9 of the review.

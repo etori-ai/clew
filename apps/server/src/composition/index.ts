@@ -81,7 +81,10 @@ import { createHash } from 'node:crypto';
 import { executions } from './executions';
 import { reviewDocuments } from './documents';
 import { answeredAsRead, sentAsRead, threadAccess, visibleThread } from '../threads/access';
-import { refresh } from './refresh';
+import { refresh, scanning } from './refresh';
+import { executionStore } from './executions';
+import { standingSession } from '../auth';
+import { latestSession } from '@clew/db/auth';
 import { personKeys } from './person-keys';
 import { postgresAttention } from '../threads/adapters/attention-postgres';
 import { logPort } from '../logging';
@@ -141,7 +144,12 @@ const threadCore = threadUsecases({
 const attentionStore = postgresAttention();
 export const threads = {
   ...threadCore,
-  ensureThreads: refresh.request,
+  // The person's own ask for their work items: their sources' refresh, and whether a standing task of theirs is set off
+  // or waits for them to be here (D176 item 9, `own.present`), which never fails the ask.
+  ensureThreads: async (persona: AuthenticatedContext) => {
+    await refresh.request(persona);
+    await own.present(persona).catch(error => ownFailed('assistant: standing tasks not looked at', error));
+  },
   attentionFor: async (p: Parameters<typeof threadCore.attentionFor>[0]) => ({
     ...(await threadCore.attentionFor(p)),
     ...(await attentionStore.day(p.id, clock().toISOString())),
@@ -391,6 +399,7 @@ export const models = modelUsecases({
  * with a grant, and able to see the assistant's own work items, read fresh as a timer's authority is. An operator's
  * erasure asks whether the person is held and still active.
  */
+const ownFailed = logPort('assistant', 'warn');
 export const own = ownUsecases({
   store,
   clock,
@@ -402,6 +411,65 @@ export const own = ownUsecases({
     return registry.visible(audiencedActorOf(persona), OWN_CONNECTOR);
   },
   standing: personStanding,
+  // What a standing task may be set off by (D176 item 9): the sources the person's refresh scans, by their names.
+  sources: persona => scanning.sources(persona),
+  system: connector => scanning.system(connector),
+  // Whether the person is here (D103 item 4): their most recently active session, and the person as Clew acts for them
+  // behind it, their current grant with that session's delegate, so a delegated connector is read as them. Nothing of
+  // the session is kept with the task.
+  presence: async personId => {
+    const digest = await latestSession(personId, clock());
+    const session = digest ? await standingSession(digest) : undefined;
+    if (!session || session.personId !== personId) return undefined;
+    const persona = await systemContext(personId, 'system:assistant-task');
+    if (!persona) return undefined;
+    return { lastActiveAt: session.lastActiveAt, persona: { ...persona, delegate: session.delegate } };
+  },
+  // The assistant's answer, asked as the person in a conversation of theirs under the run's own key, so a run asked
+  // twice asks once (WD-L3). The answer's record of whom it is about is the stored answer's, found by when it was saved
+  // and what it said, as a reply's copy is; where it cannot be found, it is about more than Clew can tell (D150).
+  answer: async (persona, { task, text, key }) => {
+    const answered = await assistant.converse(persona, { text, turn: key }, {}, { standing: { task } });
+    const saved = ((await store.readThread(persona.id, answered.conversationId))?.messages ?? []).find(
+      m => m.role === 'assistant' && m.createdAt === answered.answer.at && m.body === answered.answer.body,
+    );
+    return {
+      conversation: answered.conversationId,
+      body: answered.answer.body,
+      meta: saved
+        ? saved.meta
+        : {
+            access: {
+              connectors: [],
+              capabilities: [],
+              authorizationVersion: persona.authorizationVersion,
+              aboutMore: true,
+            },
+          },
+    };
+  },
+  wait: ms =>
+    new Promise<void>(resolve => {
+      setTimeout(resolve, ms).unref();
+    }),
+  // The activity's joins (D176 items 8 and 9): a work item as the person may read it now, the item an action was
+  // decided on (the execution's own record, which its approval row names), and the rule's names as they stand.
+  item: async (persona, id) => {
+    const thread = await threads.threadFor(persona, id);
+    return thread ? { id: thread.id, title: thread.title } : undefined;
+  },
+  actionItem: async (personId, executionId) => {
+    const execution = await executionStore.read(executionId);
+    return execution?.personId === personId ? execution.presentation?.threadId : undefined;
+  },
+  rule: (connector, capability) => {
+    const found = registry.find(capability);
+    const source = registry.connector(connector);
+    return found && source && found.connector === source
+      ? { system: source.source || connector, action: found.capability.title || capability }
+      : undefined;
+  },
+  log: ownFailed,
 });
 /**
  * The actions that stand by themselves as Clew's assistant starts them for the person (D176 item 3): the same use case
@@ -534,11 +602,12 @@ registry.setRefresh(refreshConnectors);
 export const scheduler = createScheduler({
   jobs: postgresJobQueue({ durable: ledger, move: moveToRunningVersion }),
   people: postgresPeople(),
-  threads,
+  // The nightly scan is no sign that the person is here: it asks for the refresh alone, never a standing task's run.
+  threads: { ...threads, ensureThreads: refresh.request },
   calendar,
   // The nightly clean-up of sign-in machinery (D123).
   signIns: signInData,
-  // A reminder of the assistant's come due (D176 item 9).
+  // A reminder or a standing task of the assistant's come due, and a standing task's run (D176 item 9).
   own,
   clock,
   log: logPort('scheduler', 'error'),

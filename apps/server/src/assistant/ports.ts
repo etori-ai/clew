@@ -5,6 +5,7 @@ import type {
   AssistantOwn,
   AssistantTask,
   Recurrence,
+  StandingTask,
   AboutSubject,
   AssistantAsk,
   AssistantAskEvent,
@@ -404,10 +405,11 @@ export interface AssistantDeps {
     ) => Promise<{ threadId: string } | undefined>;
   };
   /**
-   * The assistant's own data in Clew, which is the person's (D176 item 9): the reminders and notes it keeps for them.
-   * Every write is the use case's (`threads/usecases/own.ts`): it checks the limits, commits the row, its audit row and
-   * a reminder's durable start together, and with `by` the audit row says that the assistant wrote it, in which
-   * conversation and with which model. Absent, and the assistant has no tools of its own and is told nothing kept.
+   * The assistant's own data in Clew, which is the person's (D176 item 9): the reminders, standing tasks and notes it
+   * keeps for them. Every write is the use case's (`threads/usecases/own.ts`): it checks the limits, commits the row,
+   * its audit row and a reminder's or a task's durable start together, and with `by` the audit row says that the
+   * assistant wrote it, in which conversation and with which model. Absent, and the assistant has no tools of its own
+   * and is told nothing kept.
    */
   own?: OwnPort;
   /**
@@ -423,7 +425,10 @@ export interface OwnBy {
   model?: string;
 }
 export interface OwnPort {
-  /** The person's active reminders, the soonest first, and their notes, the newest first. */
+  /**
+   * The person's active reminders, the soonest first, their active standing tasks, the ones that wait first, their
+   * notes, the newest first, and whether the assistant may keep new notes (`memory.on`).
+   */
   list(persona: AuthenticatedContext): Promise<AssistantOwn>;
   /** Set a reminder: `dueAt` is an instant in the future. Throws an `InputError` in Swedish when a limit refuses it. */
   remind(
@@ -431,12 +436,29 @@ export interface OwnPort {
     input: { text: string; dueAt: string; every?: Recurrence },
     by?: OwnBy,
   ): Promise<AssistantTask>;
-  /** Write a note. Throws an `InputError` in Swedish when a limit refuses it. */
+  /**
+   * Set a standing task (D176 item 9): set off by a time (`dueAt`, an instant in the future, again with `every`) or by a
+   * connection (`on`, its connector id, one of `systems`). Throws an `InputError` in Swedish when the input is wrong or
+   * a limit refuses it.
+   */
+  task(
+    persona: AuthenticatedContext,
+    input: { text: string; dueAt?: string; every?: Recurrence; on?: string },
+    by?: OwnBy,
+  ): Promise<StandingTask>;
+  /** Write a note. Throws an `InputError` in Swedish when a limit refuses it, or while the person's memory is off. */
   note(persona: AuthenticatedContext, input: { text: string }, by?: OwnBy): Promise<AssistantNote>;
   /** Take an active reminder away; undefined when the person has none by that id. */
   removeReminder(persona: AuthenticatedContext, id: string, by?: OwnBy): Promise<AssistantTask | undefined>;
+  /** Take an active standing task away; undefined when the person has none by that id. */
+  removeTask(persona: AuthenticatedContext, id: string, by?: OwnBy): Promise<StandingTask | undefined>;
   /** Remove a note; undefined when the person has none by that id. */
   removeNote(persona: AuthenticatedContext, id: string, by?: OwnBy): Promise<AssistantNote | undefined>;
+  /**
+   * The connections a standing task may be set on for the person, each by its connector id and the system's name as
+   * the person knows it. The model is told the names, never an id.
+   */
+  systems(persona: AuthenticatedContext): Promise<Array<{ connector: string; system: string }>>;
 }
 /**
  * Why the assistant did not carry an item's action out alone: the item has no single action that writes, the action is

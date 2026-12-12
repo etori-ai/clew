@@ -374,8 +374,10 @@ export function useTurns(onThreadChange: (thread: Thread) => void): Turns {
         onThreadChange(response.thread);
         await applyThread(client, response.thread);
         // What the assistant carried out alone in the turn (D176 item 8) changed the person's own data or decided a work
-        // item: the receipt under the answer reads them again, as does any other answer's that is on the page.
+        // item: the receipt under the answer reads them again, as does any other answer's that is on the page, and Min
+        // AI's Aktivitet reads what the assistant did again.
         void client.invalidateQueries({ queryKey: keys.assistantOwn });
+        void client.invalidateQueries({ queryKey: keys.assistantActivity });
         for (const act of response.thread.messages.at(-1)?.meta?.acts ?? [])
           if (act.kind === 'action') void client.invalidateQueries({ queryKey: keys.thread(act.thread) });
         if (left()) {

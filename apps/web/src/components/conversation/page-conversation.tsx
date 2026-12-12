@@ -573,9 +573,10 @@ export function usePageConversation(
 }
 
 /**
- * "Öppna som samtal" (D141 rules 6 and 10): where the conversation beside a page continues at full size, its page with
- * the subject beside it where a thing can stand there (`subject.search`); before anything is asked, a new conversation
- * about the subject. Null while an answer is on its way, since leaving the page would stop it.
+ * "Öppna i Min AI" (D141 rules 6 and 10, named for D176 item 10): where the conversation beside a page continues at
+ * full size, its page with the subject beside it where a thing can stand there (`subject.search`); before anything is
+ * asked, a new conversation about the subject. Null while an answer is on its way, since leaving the page would stop
+ * it.
  */
 export function useOpenAsConversation(
   talk: PageConversation,
@@ -647,8 +648,8 @@ function Explains({ reach }: { reach: PaneReach }) {
           <ReachList title="Det här kan jag inte läsa" mark={LockClosedIcon} rows={reach.cannotRead} />
         )}
         <Text as="p" type="supporting" color="secondary">
-          Svaret visas här bredvid sidan och finns kvar när du kommer tillbaka. Öppna som samtal ger frågan hela sidan,
-          och samtalet finns sedan under Samtal.
+          Svaret visas här bredvid sidan och finns kvar när du kommer tillbaka. Öppna i Min AI ger frågan hela sidan,
+          och samtalet finns sedan i Min AI.
         </Text>
       </VStack>
     </Card>
@@ -663,7 +664,7 @@ function Explains({ reach }: { reach: PaneReach }) {
  * and leads to the conversation: before anything is asked it says what the assistant can do here (`Explains`, D138 item
  * 7), with what it may fill in for what stands open as the server answers it (`assistantReachQuery`, the turn's own
  * rules). In a page's own pane under a picked thing (Att göra's item, Kalender's entry) there is nothing before the box:
- * the part is as low as the box until something is asked, and "Öppna som samtal" (`useOpenAsConversation`) stands at
+ * the part is as low as the box until something is asked, and "Öppna i Min AI" (`useOpenAsConversation`) stands at
  * the head of the region once there is a conversation to open. The box keeps its place in the tree from the first state
  * to the conversation, so the focus and the words in it stay. `prepared` draws what the page puts under an answer that
  * prepared one of its decisions (Kalender's "Använd tiden", D140). The region fills what its parent leaves it.
@@ -702,7 +703,7 @@ export function PageTalk({
   const opener =
     open && !headed && conversation ? (
       <Link href={open.href} type="supporting" color="secondary" {...(open.onClick ? { onClick: open.onClick } : {})}>
-        Öppna som samtal
+        Öppna i Min AI
       </Link>
     ) : null;
   return (

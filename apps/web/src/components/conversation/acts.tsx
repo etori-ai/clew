@@ -18,6 +18,7 @@ import {
   ITEM_UNREADABLE,
   NOTE_LEAD,
   REMOVED_LEAD,
+  TASK_LEAD,
   UNDO_FAILED,
   actKey,
   actionWords,
@@ -26,6 +27,7 @@ import {
   ownUnreadable,
   reminderWords,
   removedWords,
+  setOffWords,
   undoLabel,
   undoName,
   useOwnRemove,
@@ -97,10 +99,11 @@ function ActRow({
 }
 
 /**
- * A reminder the assistant set or a note it wrote (D176 items 8 and 9): when it comes, or that it was saved, and its
- * text. While the person's own data still holds it, "Ångra" (a reminder) or "Ta bort" (a note) takes it away at once;
- * afterwards the row says that it is removed, or, for a reminder no longer waiting for another reason (it has come, or
- * was taken away elsewhere), that it no longer waits. The outcome is a toast, as elsewhere.
+ * A reminder the assistant set, a standing task it took on or a note it wrote (D176 items 8 and 9): when the reminder
+ * comes and its text, the task's text and when it is set off, or that the note was saved and its text. While the
+ * person's own data still holds it, "Ångra" (a reminder, a task) or "Ta bort" (a note) takes it away at once;
+ * afterwards the row says that it is removed, or, for a reminder or a task no longer waiting for another reason (it has
+ * come or been done, or was taken away elsewhere), that it no longer waits. The outcome is a toast, as elsewhere.
  */
 function OwnRow({ act }: { act: OwnAct }) {
   const client = useQueryClient();
@@ -125,8 +128,12 @@ function OwnRow({ act }: { act: OwnAct }) {
   };
   return (
     <ActRow
-      label={<Text>{act.kind === 'reminder' ? reminderWords(act) : NOTE_LEAD}</Text>}
-      lines={[act.text, said]}
+      label={
+        <Text>
+          {act.kind === 'reminder' ? reminderWords(act) : act.kind === 'task' ? `${TASK_LEAD} ${act.text}` : NOTE_LEAD}
+        </Text>
+      }
+      lines={act.kind === 'task' ? [setOffWords(act), said] : [act.text, said]}
       words={focus.words}
       button={
         state === 'waiting' ? (
@@ -219,8 +226,8 @@ function ActionRow({ act }: { act: ActionAct }) {
 
 /**
  * What the assistant carried out alone in a turn (D176 item 8; `MessageMeta.acts`), under the answer that says it,
- * wherever the answer is drawn: one row per act, in the order it did them, in a list of their own. A reminder or a note
- * it took away again is said with its text and has no button.
+ * wherever the answer is drawn: one row per act, in the order it did them, in a list of their own. A reminder, a task
+ * or a note it took away again is said with its text and has no button.
  */
 export function AnswerActs({ acts }: { acts: readonly AssistantAct[] }) {
   return (

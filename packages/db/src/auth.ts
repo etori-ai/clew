@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import type { ConnectorAudience } from '@clew/contracts';
 import { database, type Database, type Transaction } from './index';
 import {
@@ -44,6 +44,26 @@ export function activeSession(digest: string, now = new Date()) {
 export async function readSession(digest: string) {
   const [row] = await database().select().from(sessions).where(activeSession(digest));
   return row;
+}
+/**
+ * The person's active session they were most recently active in (D103 item 4): not revoked, not past either expiry,
+ * the latest idle expiry first, since activity moves it (`touchSession`). Its digest only; undefined when they have none.
+ */
+export async function latestSession(personId: string, now = new Date()): Promise<string | undefined> {
+  const [row] = await database()
+    .select({ digest: sessions.digest })
+    .from(sessions)
+    .where(
+      and(
+        eq(sessions.personId, personId),
+        isNull(sessions.revokedAt),
+        gt(sessions.expiresAt, now),
+        gt(sessions.idleExpiresAt, now),
+      ),
+    )
+    .orderBy(desc(sessions.idleExpiresAt))
+    .limit(1);
+  return row?.digest;
 }
 /** A sign-in can read access through the same transaction as its binding. */
 type Reader = Pick<Transaction, 'select'>;

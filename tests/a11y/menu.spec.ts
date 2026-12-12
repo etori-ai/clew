@@ -20,7 +20,7 @@ import { EntranceMock, MANAGERS_PATH, managersEntrance } from './entrances';
 
 /**
  * Clew's pages and its tools (D130, D126 rule 7): under the shared header's band the row "Mina sidor" holds Start,
- * Att göra, Kalender, for a manager Personal and Läget, and Samtal; at the row's end "Verktyg" is a menu with the views
+ * Att göra, Kalender, for a manager Personal and Läget, and Min AI; at the row's end "Verktyg" is a menu with the views
  * an administrator chose as tools (D40, D112 item 1), the first four, then the audience entrances the person may read
  * under the heading "Ingångar" (D165 item 8), then "Alla verktyg", the page of every tool. A
  * tool leads to its own page (D42), as Kalender does; the page itself and Alla verktyg are tested in `tools.spec.ts`,
@@ -58,7 +58,7 @@ test.describe('Verktyg in the menu', () => {
     await expect(nav.getByRole('link', { name: 'Telefonbok' })).toHaveCount(0);
     // After Clew's pages, at the end of their row.
     expect((await button.boundingBox())!.x).toBeGreaterThan(
-      (await nav.getByRole('link', { name: 'Samtal', exact: true }).boundingBox())!.x,
+      (await nav.getByRole('link', { name: 'Min AI', exact: true }).boundingBox())!.x,
     );
     await button.focus();
     await page.keyboard.press('Enter');
@@ -93,12 +93,12 @@ test.describe('Verktyg in the menu', () => {
       'Personal',
       'Läget',
       'Organisation',
-      'Samtal',
+      'Min AI',
     ]);
     await expect(nav.getByRole('link', { name: 'Personal' })).toHaveAttribute('href', '/staff');
     // Läget is the unit the manager follows up, or the list of them when there are several or none is known.
     await expect(nav.getByRole('link', { name: 'Läget' })).toHaveAttribute('href', '/units');
-    await expect(nav.getByRole('link', { name: 'Samtal', exact: true })).toHaveAttribute('href', '/conversations');
+    await expect(nav.getByRole('link', { name: 'Min AI', exact: true })).toHaveAttribute('href', '/conversations');
     // Kompetens, Introduktion och avslut and Dialogstöd are tabs of Personal (D126), no pages of their own.
     for (const gone of ['Kompetens', 'Introduktion och avslut', 'Dialogstöd'])
       await expect(nav.getByRole('link', { name: gone, exact: true })).toHaveCount(0);
@@ -141,7 +141,7 @@ test.describe('Verktyg in the menu', () => {
     await expect(nav.getByRole('button', { name: 'Verktyg', exact: true })).toBeVisible();
   });
 
-  test('a view the administrator moved to the row is a page of the row: a link after Samtal, marked while it is open, and not in the menu (D152)', async ({
+  test('a view the administrator moved to the row is a page of the row: a link after Min AI, marked while it is open, and not in the menu (D152)', async ({
     page,
     api,
   }) => {
@@ -151,7 +151,7 @@ test.describe('Verktyg in the menu', () => {
     const link = nav.getByRole('link', { name: 'Telefonbok', exact: true });
     await expect(link).toHaveAttribute('href', '/tools/phonebook.directory');
     expect((await link.boundingBox())!.x).toBeGreaterThan(
-      (await nav.getByRole('link', { name: 'Samtal', exact: true }).boundingBox())!.x,
+      (await nav.getByRole('link', { name: 'Min AI', exact: true }).boundingBox())!.x,
     );
     // The menu keeps the tools that were not moved.
     const menu = await openTools(page);
@@ -318,10 +318,10 @@ test.describe('Verktyg in the menu', () => {
 });
 
 /**
- * Samtal among the pages (D130): the register of every conversation, where each title is the link to it. The row marks
- * Samtal on the register and on a conversation's own page.
+ * Min AI among the pages (D130, D176 item 10): its first tab, Samtal, is the register of every conversation, where each
+ * title is the link to it. The row marks Min AI on the register and on a conversation's own page.
  */
-test.describe('Samtal among the pages and the register', () => {
+test.describe('Min AI among the pages and the register', () => {
   const conversations = (base: Thread): Thread[] =>
     ['Första frågan', 'Andra frågan', 'Tredje frågan', 'Fjärde frågan'].map((title, i) => ({
       ...base,
@@ -331,7 +331,7 @@ test.describe('Samtal among the pages and the register', () => {
       updatedAt: `2026-11-0${4 - i}T07:00:00.000Z`,
     }));
 
-  test('Samtal leads to the register, which lists every conversation, each title its link, with no axe violations; a conversation’s page keeps Samtal marked', async ({
+  test('Min AI leads to the register, which lists every conversation, each title its link, with no axe violations; a conversation’s page keeps Min AI marked', async ({
     page,
     api,
   }) => {
@@ -340,14 +340,14 @@ test.describe('Samtal among the pages and the register', () => {
     api.threads = [...api.threads.filter(t => t.kind !== 'question'), ...conversations(base)];
     await open(page, '/');
     const nav = pagesNav(page);
-    const all = nav.getByRole('link', { name: 'Samtal', exact: true });
+    const all = nav.getByRole('link', { name: 'Min AI', exact: true });
     await expect(all).toHaveAttribute('href', '/conversations');
     // The conversations themselves are not pages of the row.
     await expect(nav.getByRole('link', { name: 'Första frågan' })).toHaveCount(0);
     await all.click();
     await expect(page).toHaveURL('/conversations');
-    await expect(page.getByRole('heading', { level: 1, name: 'Samtal' })).toBeVisible();
-    await expect(page).toHaveTitle(`Samtal · ${SITE}`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Min AI' })).toBeVisible();
+    await expect(page).toHaveTitle(`Min AI · ${SITE}`);
     await expect(all).toHaveAttribute('aria-current', 'page');
     const main = page.getByRole('main');
     await expect(main.getByRole('row')).toHaveCount(5);
@@ -359,7 +359,7 @@ test.describe('Samtal among the pages and the register', () => {
     await expect(all).toHaveAttribute('aria-current', 'page');
   });
 
-  test('a conversation asked beside a page and never opened as a conversation is no page of the row, and Samtal lists it with what it is about (D141 rule 6, D138 item 10)', async ({
+  test('a conversation asked beside a page and never opened as a conversation is no page of the row, and Min AI lists it with what it is about (D141 rule 6, D138 item 10)', async ({
     page,
     api,
   }) => {
@@ -375,11 +375,11 @@ test.describe('Samtal among the pages and the register', () => {
     };
     api.threads = [...api.threads.filter(t => t.kind !== 'question'), beside, first!, second!, third!, fourth!];
     await open(page, '/');
-    // The shell lists no latest conversations (D138 item 10): every one is found under Samtal.
+    // The shell lists no latest conversations (D138 item 10): every one is found under Min AI.
     const nav = pagesNav(page);
     await expect(nav.getByRole('group', { name: 'Fråga assistenten' })).toHaveCount(0);
     await expect(nav.locator('a[href^="/conversations/"]')).toHaveCount(0);
-    await nav.getByRole('link', { name: 'Samtal', exact: true }).click();
+    await nav.getByRole('link', { name: 'Min AI', exact: true }).click();
     await expect(page).toHaveURL('/conversations');
     const main = page.getByRole('main');
     await expect(main.getByRole('row')).toHaveCount(6);
@@ -420,7 +420,7 @@ test.describe('Samtal among the pages and the register', () => {
     await expect(main.getByRole('link', { name: 'Tredje frågan', exact: true })).toBeVisible();
     await expect(main.getByRole('link', { name: 'Första frågan', exact: true })).toHaveCount(0);
     // The step is taken at the foot of the list and read from its head: the head is in view, the focus where it was.
-    await expect(page.getByRole('heading', { level: 1, name: 'Samtal' })).toBeInViewport();
+    await expect(page.getByRole('heading', { level: 1, name: 'Min AI' })).toBeInViewport();
     await expect(next).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL('/conversations?page=3');
@@ -535,7 +535,7 @@ test.describe('Verktyg on a phone', () => {
       'Personal',
       'Läget',
       'Organisation',
-      'Samtal',
+      'Min AI',
       'Telefonbok',
       'Alla ingångar',
       'Alla verktyg',
@@ -567,7 +567,7 @@ test.describe('Verktyg on a phone', () => {
       'Personal',
       'Läget',
       'Organisation',
-      'Samtal',
+      'Min AI',
       'Telefonbok',
       'Chef',
       'Alla ingångar',

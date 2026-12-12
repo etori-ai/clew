@@ -7,6 +7,15 @@ import {
   type ThreadMessage,
 } from '@clew/contracts';
 import type { ConversationCursor, ThreadStore } from './model';
+import { standingTopic } from './domain';
+import { OWN_CONNECTOR } from './own-connector';
+
+/**
+ * Whether a work item is the one a standing task of the assistant's left (D176 item 9): the assistant's own, under a
+ * task's topic. Its summary repeats the assistant's answer, so it is sent only while that answer is (D150).
+ */
+export const isStandingItem = (thread: Pick<Thread, 'kind' | 'connector' | 'topic'>): boolean =>
+  thread.kind === 'pushed' && thread.connector === OWN_CONNECTOR && thread.topic.startsWith(standingTopic(''));
 
 type AuthorityRegistry = Pick<Registry, 'visible' | 'allowed' | 'connector'>;
 type AccessRegistry = AuthorityRegistry & Pick<Registry, 'stands'>;
@@ -104,7 +113,8 @@ export async function withholding<T extends Thread>(
       return withheld(message);
     });
     if (!changed) return thread;
-    const card = isAnswerCard(thread);
+    // The work item a standing task of the assistant's left repeats its answer as a card made from an answer does.
+    const card = isAnswerCard(thread) || isStandingItem(thread);
     // A work item a source pushed keeps its own summary and rows: they are the source's, not an answer's.
     if (thread.kind !== 'question' && !card) return { ...thread, messages };
     // A conversation's summary is the text of one of its answers, and a card made from an answer keeps that answer's.

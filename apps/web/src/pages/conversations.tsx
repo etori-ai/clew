@@ -27,13 +27,12 @@ import { usePageTitle } from '../page-title';
 import { conversationState } from '../work-items';
 import { aboutWords, listedAbout, talkingTo, withWords, type Recipient } from '../conversation-about';
 import { DOT } from '../dot';
-import { Shell, mobileQuery, shortQuery } from '../components/shell/shell';
-import { useNav } from '../components/shell/nav';
+import { mobileQuery } from '../components/shell/shell';
 import { titled, useConversation } from '../components/conversation/conversation-context';
 import { AsyncContent, ContentSkeleton } from '../components/shell/loading';
 import { LinkRow } from '../components/work/work-row';
-import { PageFrame } from '../components/shell/page-frame';
 import { pageSubject } from '../components/conversation/page-conversation';
+import { MinAiFrame } from './min-ai-parts';
 
 type Row = {
   id: string;
@@ -60,7 +59,8 @@ const pageIn = (params: URLSearchParams) => {
 };
 
 /**
- * Alla samtal (D126 rule 7, the `table-page` composition of board Personal): every conversation the person has had,
+ * Alla samtal (D126 rule 7, the `table-page` composition of board Personal), the page Samtal of Min AI (D176 item 10,
+ * `MinAiFrame`), at the place's own address: every conversation the person has had,
  * the latest activity first, where the rail's three latest end. The title is the row's link to the conversation (rule
  * 4), then whom it is with where that is another system's assistant (D125: its name and its system, as the
  * conversation's own header says it), when it last changed and, only where the data says something about it, its state
@@ -75,9 +75,7 @@ const pageIn = (params: URLSearchParams) => {
  */
 export function ConversationsPage({ user, admin }: { user: SessionUser; admin: boolean }) {
   const mobile = useMediaQuery(mobileQuery);
-  const short = useMediaQuery(shortQuery);
-  const nav = useNav({ current: { surface: 'conversations' }, admin, manager: user.role === 'manager' });
-  usePageTitle('Samtal');
+  usePageTitle('Min AI');
   const talk = useConversation();
   const views = useQuery(areasQuery).data?.views;
   // What the pane beside the page is about (D141 rule 4): the person's conversations, as the assistant reads them.
@@ -279,27 +277,26 @@ export function ConversationsPage({ user, admin }: { user: SessionUser; admin: b
     </VStack>
   );
   return (
-    <Shell user={user} nav={nav} height={short ? 'auto' : 'fill'}>
-      <PageFrame
-        ask={{ subject: hasConversations ? subject : null, alongsideNewQuestion: 'Fråga om listan' }}
-        cards
-        title="Samtal"
-        meta={total === null ? undefined : total === 1 ? '1 samtal' : `${total} samtal`}
-        titleRef={head}
-        actions={
-          total === 0 || read.isPending ? undefined : (
-            <Button label="Ny fråga" variant="primary" href="/conversations/new" />
-          )
-        }
-        label="Samtal"
+    <MinAiFrame
+      user={user}
+      admin={admin}
+      page="conversations"
+      ask={{ subject: hasConversations ? subject : null, alongsideNewQuestion: 'Fråga om listan' }}
+      meta={total === null ? undefined : total === 1 ? '1 samtal' : `${total} samtal`}
+      titleRef={head}
+      actions={
+        total === 0 || read.isPending ? undefined : (
+          <Button label="Ny fråga" variant="primary" href="/conversations/new" />
+        )
+      }
+      label="Samtal"
+    >
+      <AsyncContent
+        pending={read.isPending}
+        fallback={<ContentSkeleton label="Hämtar dina samtal …" rows={4} heading={false} />}
       >
-        <AsyncContent
-          pending={read.isPending}
-          fallback={<ContentSkeleton label="Hämtar dina samtal …" rows={4} heading={false} />}
-        >
-          {list}
-        </AsyncContent>
-      </PageFrame>
-    </Shell>
+        {list}
+      </AsyncContent>
+    </MinAiFrame>
   );
 }

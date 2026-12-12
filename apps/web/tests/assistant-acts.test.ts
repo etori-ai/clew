@@ -1,26 +1,44 @@
 import { describe, expect, test } from 'bun:test';
-import type { AssistantOwn, AssistantTask, ExecutionSummary, Receipt } from '@clew/contracts';
+import type {
+  AssistantActivity,
+  AssistantOwn,
+  AssistantTask,
+  ExecutionSummary,
+  Receipt,
+  StandingTask,
+} from '@clew/contracts';
 import {
   ACTS_LABEL,
   NOT_ANSWERED,
   OWN_STEPS,
+  TASK_WAITING,
   UNDONE,
   actKey,
   actionWords,
+  activityWords,
+  comesWords,
   everyWords,
+  isTaskRunning,
+  isTaskWaiting,
+  lastRunWords,
   markRemoved,
   notRemovedWords,
   ownState,
   ownStateWords,
   ownUnreadable,
   reminderWords,
+  removeName,
   removedWords,
+  setOffWords,
+  taskSetOff,
+  timeWords,
   undoLabel,
   undoName,
   wasRemovedHere,
   withoutOwn,
   type NoteAct,
   type ReminderAct,
+  type TaskAct,
 } from '../src/components/conversation/acts-state';
 
 /**
@@ -37,6 +55,24 @@ const reminder = (id: string, change: Partial<ReminderAct> = {}): ReminderAct =>
   ...change,
 });
 const note = (id: string): NoteAct => ({ kind: 'note', id, text: 'Föredrar möten på förmiddagen' });
+const taskAct = (id: string, change: Partial<TaskAct> = {}): TaskAct => ({
+  kind: 'task',
+  id,
+  text: 'Sammanfatta veckans fakturor',
+  dueAt: '2026-12-14T07:00:00.000Z',
+  every: 'week',
+  ...change,
+});
+const standing = (id: string, change: Partial<StandingTask> = {}): StandingTask => ({
+  id,
+  kind: 'task',
+  text: 'Sammanfatta veckans fakturor',
+  dueAt: '2026-12-14T07:00:00.000Z',
+  every: 'week',
+  state: 'active',
+  createdAt: AT,
+  ...change,
+});
 const task = (id: string, state: AssistantTask['state'] = 'active'): AssistantTask => ({
   id,
   kind: 'reminder',
@@ -45,9 +81,11 @@ const task = (id: string, state: AssistantTask['state'] = 'active'): AssistantTa
   state,
   createdAt: AT,
 });
-const own = (reminders: AssistantTask[], notes: string[] = []): AssistantOwn => ({
+const own = (reminders: AssistantTask[], notes: string[] = [], tasks: StandingTask[] = []): AssistantOwn => ({
   reminders,
+  tasks,
   notes: notes.map(id => ({ id, text: 'Föredrar möten på förmiddagen', createdAt: AT })),
+  memory: { on: true },
 });
 const execution = (change: Partial<ExecutionSummary> = {}): ExecutionSummary => ({
   id: 'execution:1',
@@ -139,6 +177,102 @@ describe('whether a reminder or a note still stands', () => {
   });
 });
 
+describe('a standing task in words', () => {
+  test('set off by a time: the time in the receipt’s words, after “Görs”; a reminder on Uppdrag after “Kommer”', () => {
+    expect(timeWords({ dueAt: '2026-12-14T07:00:00.000Z', every: 'week' }, '2026-12-12')).toBe(
+      'måndag 14 december kl. 08:00, sedan varje vecka',
+    );
+    expect(setOffWords(taskAct('u1'), '2026-12-12')).toBe('Görs måndag 14 december kl. 08:00, sedan varje vecka');
+    expect(setOffWords(taskAct('u1', { every: undefined }), '2026-12-12')).toBe('Görs måndag 14 december kl. 08:00');
+    expect(comesWords(task('r1'), '2026-12-12')).toBe('Kommer fredag 18 december kl. 09:00');
+  });
+  test('set off by a system: something new from it, named as the person knows it', () => {
+    const fromSystem = standing('u2', {
+      dueAt: undefined,
+      every: undefined,
+      on: { connector: 'finance', system: 'Ekonomisystemet' },
+    });
+    expect(taskSetOff(fromSystem)).toEqual({ system: 'Ekonomisystemet' });
+    expect(setOffWords(taskSetOff(fromSystem))).toBe('Görs när något nytt kommer från Ekonomisystemet');
+    expect(setOffWords({})).toBeNull();
+  });
+  test('it waits for the person while it was set off and not carried out, or set off while they were away', () => {
+    expect(isTaskWaiting(standing('u1'))).toBe(false);
+    expect(isTaskWaiting(standing('u1', { pendingSince: AT }))).toBe(false);
+    expect(isTaskRunning(standing('u1', { pendingSince: AT }))).toBe(true);
+    expect(isTaskRunning(standing('u1', { pendingSince: AT, waiting: true }))).toBe(false);
+    expect(isTaskWaiting(standing('u1', { waiting: true }))).toBe(true);
+    expect(TASK_WAITING).toBe('Väntar på att du är här');
+  });
+  test('when it last ran, and that it could not be done, beside today, at the clock the app says an instant with', () => {
+    // `whenWord`'s clock is the browser's, Stockholm's in the product; the test runs wherever it runs.
+    const clock = (at: string) => new Date(at).toLocaleTimeString('sv-SE', { timeStyle: 'short' });
+    const today = '2026-12-12T07:00:00.000Z';
+    const yesterday = '2026-12-11T07:00:00.000Z';
+    expect(lastRunWords({ at: today, outcome: 'answered' }, '2026-12-12')).toBe(`Senast gjort i dag ${clock(today)}`);
+    expect(lastRunWords({ at: yesterday, outcome: 'failed' }, '2026-12-12')).toBe(
+      `Gick inte att göra i går ${clock(yesterday)}`,
+    );
+  });
+  test('in the receipt it waits while it is among the active tasks, its button is Ångra, and it can be taken away', () => {
+    const before = own([], [], [standing('u1'), standing('u2')]);
+    expect(ownState(taskAct('u1'), before, false)).toBe('waiting');
+    expect(undoLabel('task')).toBe('Ångra');
+    expect(undoName(taskAct('u1'))).toBe('Ångra uppdraget: Sammanfatta veckans fakturor');
+    expect(ownState(taskAct('u1'), own([], [], [standing('u1', { state: 'done' })]), false)).toBe('over');
+    expect(ownStateWords('task', 'over')).toBe('Uppdraget väntar inte längre.');
+    expect(ownState(taskAct('u1'), before, true)).toBe('removed');
+    expect(ownStateWords('task', 'removed')).toBe('Uppdraget är borttaget.');
+    expect(ownUnreadable('task')).toBe('Det går inte att se just nu om uppdraget väntar.');
+    expect(removedWords('task')).toBe('Uppdraget är borttaget.');
+    expect(notRemovedWords('task')).toBe('Uppdraget kunde inte tas bort. Försök igen.');
+    expect(withoutOwn(before, { kind: 'task', id: 'u1' }).tasks.map(t => t.id)).toEqual(['u2']);
+    expect(withoutOwn(before, { kind: 'task', id: 'u1' }).memory).toEqual({ on: true });
+  });
+  test('Min AI’s Ta bort is named with what it takes away', () => {
+    expect(removeName('task', 'Sammanfatta veckans fakturor')).toBe('Ta bort uppdraget: Sammanfatta veckans fakturor');
+    expect(removeName('reminder', 'Ring Anna')).toBe('Ta bort påminnelsen: Ring Anna');
+    expect(removeName('note', 'Föredrar te')).toBe('Ta bort anteckningen: Föredrar te');
+  });
+});
+
+describe('what the assistant did, as Aktivitet says it', () => {
+  test('one phrase per kind, and an action by its rule’s action and system', () => {
+    const kinds: AssistantActivity['kind'][] = [
+      'reminder-set',
+      'reminder-came',
+      'reminder-blocked',
+      'reminder-removed',
+      'note-added',
+      'note-removed',
+      'task-set',
+      'task-removed',
+      'task-ran',
+      'task-waiting',
+      'task-failed',
+      'task-blocked',
+    ];
+    expect(kinds.map(kind => activityWords({ kind }))).toEqual([
+      'Satte en påminnelse',
+      'Påminnelsen kom',
+      'Kunde inte lämna påminnelsen',
+      'Tog bort en påminnelse',
+      'Sparade en anteckning',
+      'Tog bort en anteckning',
+      'Tog emot ett uppdrag',
+      'Tog bort ett uppdrag',
+      'Gjorde uppdraget',
+      'Uppdraget väntar på att du är här',
+      'Kunde inte göra uppdraget',
+      'Uppdraget stoppades',
+    ]);
+    expect(activityWords({ kind: 'action', rule: { system: 'Personalsystemet', action: 'Bevilja ledighet' } })).toBe(
+      'Utförde Bevilja ledighet i Personalsystemet',
+    );
+    expect(activityWords({ kind: 'action' })).toBe('Utförde en åtgärd');
+  });
+});
+
 describe('an action the assistant carried out, as its work item says it', () => {
   test('the source’s headline once it answered; that it has not answered yet before', () => {
     expect(actionWords({ execution: execution(), receipt })).toBe('Ledigheten är beviljad.');
@@ -165,10 +299,12 @@ describe('the receipt as a whole', () => {
     const keys = [
       reminder('r1'),
       note('n1'),
+      taskAct('u1'),
       { kind: 'removed' as const, of: 'reminder' as const, id: 'r1', text: 'x' },
+      { kind: 'removed' as const, of: 'task' as const, id: 'u1', text: 'x' },
       { kind: 'action' as const, thread: 't1', capability: 'hr.approveLeave', connector: 'hr' },
     ].map(actKey);
-    expect(new Set(keys).size).toBe(4);
-    expect([...OWN_STEPS].sort()).toEqual(['clew.cancel', 'clew.note', 'clew.remind']);
+    expect(new Set(keys).size).toBe(6);
+    expect([...OWN_STEPS].sort()).toEqual(['clew.cancel', 'clew.note', 'clew.remind', 'clew.task']);
   });
 });

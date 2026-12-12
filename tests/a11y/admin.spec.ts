@@ -391,7 +391,7 @@ test.describe('administration', () => {
       const sections = page.getByRole('navigation', { name: 'Administration', exact: true });
       await expect(sections.getByRole('heading', { level: 2, name: 'Administration' })).toBeVisible();
       await expect(sectionRow(page, 'Anslutna system')).toHaveAttribute('aria-current', 'true');
-      await expect(rail.getByRole('link', { name: 'Samtal', exact: true })).toBeVisible();
+      await expect(rail.getByRole('link', { name: 'Min AI', exact: true })).toBeVisible();
       await expect(rail.getByRole('link', { name: 'Kalender', exact: true })).toBeVisible();
       await expect(rail.getByRole('link', { name: 'Administration', exact: true })).toHaveAttribute(
         'aria-current',
@@ -400,7 +400,7 @@ test.describe('administration', () => {
       await sections.getByRole('link', { name: 'Modeller', exact: true }).click();
       await expect(page).toHaveURL('/admin/models');
       await expect(page.getByRole('heading', { level: 1, name: 'Modeller' })).toBeVisible();
-      await expect(rail.getByRole('link', { name: 'Samtal', exact: true })).toBeVisible();
+      await expect(rail.getByRole('link', { name: 'Min AI', exact: true })).toBeVisible();
       await expect(sectionRow(page, 'Modeller')).toHaveAttribute('aria-current', 'true');
       await expectNoAxeViolations(page);
       // A thing in a section keeps the section marked and has the way back to it above its title.

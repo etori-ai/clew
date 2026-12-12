@@ -64,6 +64,13 @@
       "when": 1797086495757,
       "tag": "0008_assistant_own_data",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797098690081,
+      "tag": "0009_assistant_standing_tasks",
+      "breakpoints": true
     }
   ]
 }

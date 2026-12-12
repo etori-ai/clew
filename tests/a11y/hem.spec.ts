@@ -438,13 +438,13 @@ test.describe('Hem’s line', () => {
     // On its way the log is busy, and the conversation has no page to open yet.
     const log = card.getByRole('log');
     await expect(log).toHaveAttribute('aria-busy', 'true');
-    await expect(card.getByRole('link', { name: 'Öppna som samtal' })).toHaveCount(0);
+    await expect(card.getByRole('link', { name: 'Öppna i Min AI' })).toHaveCount(0);
     await expect(card.getByRole('button', { name: 'Stäng' })).toBeVisible();
     release();
     await expect(log).toContainText('Tio personer är på plats i dag.');
     await expect(log).not.toHaveAttribute('aria-busy', 'true');
     await expect(page).toHaveURL('/');
-    await expect(card.getByRole('link', { name: 'Öppna som samtal' })).toHaveAttribute(
+    await expect(card.getByRole('link', { name: 'Öppna i Min AI' })).toHaveAttribute(
       'href',
       '/conversations/konversation',
     );
@@ -455,7 +455,7 @@ test.describe('Hem’s line', () => {
     await expectNoAxeViolations(page);
   });
 
-  test('with nothing written the button opens Ny fråga, where the pages mark Samtal; a question half written stays through a visit elsewhere, and the button asks it under the line', async ({
+  test('with nothing written the button opens Ny fråga, where the pages mark Min AI; a question half written stays through a visit elsewhere, and the button asks it under the line', async ({
     page,
     api,
   }) => {
@@ -467,7 +467,7 @@ test.describe('Hem’s line', () => {
     await ask.click();
     await expect(page).toHaveURL(/\/conversations\/new$/);
     await expect(page.getByRole('combobox', { name: 'Vad vill du göra' })).toBeFocused();
-    await expect(rail(page).getByRole('link', { name: 'Samtal', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(rail(page).getByRole('link', { name: 'Min AI', exact: true })).toHaveAttribute('aria-current', 'page');
     expect(api.asked).toHaveLength(0);
     await page.goBack();
     await expect(heading(page, 1, GREETING)).toBeVisible();
@@ -524,7 +524,7 @@ test.describe('Hem’s line', () => {
 /**
  * The answer under Hem's line (D138 items 2 and 9): one card directly under the line with the board below it. It shows
  * the conversation's newest exchange, with the question as its heading, the work items the answer names as the rows
- * "Behöver dig" has, "Öppna som samtal" and "Stäng". The line is the box: the next question goes on in the same
+ * "Behöver dig" has, "Öppna i Min AI" and "Stäng". The line is the box: the next question goes on in the same
  * conversation while the card stands, and the corner's "Fråga AI" still leads to the line.
  */
 test.describe('the answer under Hem’s line', () => {
@@ -555,7 +555,7 @@ test.describe('the answer under Hem’s line', () => {
     await expectNoAxeViolations(page);
   });
 
-  test('Stäng takes the card away and gives the focus to the line; the conversation is still under Samtal, and the next question starts a new one', async ({
+  test('Stäng takes the card away and gives the focus to the line; the conversation is still under Min AI, and the next question starts a new one', async ({
     page,
     api,
   }) => {
@@ -573,7 +573,7 @@ test.describe('the answer under Hem’s line', () => {
     );
     expect(api.asked[1]!.conversationId).toBeUndefined();
     // The conversation stays where conversations are found (D138 item 10).
-    await rail(page).getByRole('link', { name: 'Samtal', exact: true }).click();
+    await rail(page).getByRole('link', { name: 'Min AI', exact: true }).click();
     await expect(page.getByRole('main').locator('a[href^="/conversations/konversation"]').first()).toBeVisible();
   });
 
@@ -596,7 +596,7 @@ test.describe('the answer under Hem’s line', () => {
     await expect(answerCard(page, 'Vem är på plats?')).toHaveCount(0);
   });
 
-  test('Öppna som samtal leads to the conversation’s page with the whole conversation; Back shows the card again with the focus on the line, and a reload shows Hem without it', async ({
+  test('Öppna i Min AI leads to the conversation’s page with the whole conversation; Back shows the card again with the focus on the line, and a reload shows Hem without it', async ({
     page,
     api: _,
   }) => {
@@ -608,7 +608,7 @@ test.describe('the answer under Hem’s line', () => {
     await askOnLine(page, 'Hur många semesterdagar har jag?');
     const card = answerCard(page, 'Hur många semesterdagar har jag?');
     await expect(card.getByRole('log')).toContainText('Du har 18 semesterdagar kvar i år.');
-    const whole = card.getByRole('link', { name: 'Öppna som samtal' });
+    const whole = card.getByRole('link', { name: 'Öppna i Min AI' });
     await whole.focus();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL('/conversations/konversation');
@@ -620,7 +620,7 @@ test.describe('the answer under Hem’s line', () => {
     await expect(page).toHaveURL('/');
     await expect(card.getByRole('log')).toContainText('Du har 18 semesterdagar kvar i år.');
     await expect(hemLine(page)).toBeFocused();
-    // The card is the moment's: Hem at rest is its board, and the conversation is under Samtal.
+    // The card is the moment's: Hem at rest is its board, and the conversation is under Min AI.
     await page.reload();
     await expect(heading(page, 1, GREETING)).toBeVisible();
     await expect(needs(page)).toBeVisible();
@@ -673,7 +673,7 @@ test.describe('the answer under Hem’s line', () => {
     const card = answerCard(page, 'Attestera en faktura');
     await expect(card.getByRole('log')).toContainText('Två matchar sina beställningar');
     await expect(card.getByRole('list', { name: 'Ärenden i svaret' }).getByRole('listitem')).toHaveCount(1);
-    await expect(card.getByRole('link', { name: 'Öppna som samtal' })).toBeVisible();
+    await expect(card.getByRole('link', { name: 'Öppna i Min AI' })).toBeVisible();
     await expect(card.getByRole('button', { name: 'Stäng' })).toBeVisible();
     expect(await reflowProblems(page)).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
