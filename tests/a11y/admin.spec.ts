@@ -205,6 +205,82 @@ test.describe('administration', () => {
         (await pickSection(page, 'Funktioner')).getByRole('switch', { name: 'Svar får räknas på' }),
       ).toHaveCount(0);
     });
+    test('an action the connection says can always be undone has the switch "Får utföras av assistenten", per action: switched by keyboard, what it changed said; an action that cannot be undone says why and has none (D176 item 8)', async ({
+      page,
+      api,
+    }) => {
+      api.admin = true;
+      // The HR system's connection as the server would answer it: "Godkänn valda" declares its undo, off; "Avslå valda" does not.
+      const hr = api.connectors.find(c => c.id === 'hr')!;
+      let on = false,
+        version = hr.version,
+        sent: unknown;
+      const detail = () => {
+        const d = connectorDetail({ ...hr, version });
+        return {
+          ...d,
+          capabilities: [
+            ...d.capabilities.map(x => (x.name === 'hr.approve' ? { ...x, alone: { on, minutes: 10 } } : x)),
+            {
+              name: 'hr.reject',
+              kind: 'execute' as const,
+              title: 'Avslå valda',
+              description: 'Avslår raderna.',
+              model: false,
+              roles: ['manager' as const],
+              enabled: true,
+              tool: false,
+              menu: null,
+            },
+          ],
+        };
+      };
+      await page.route('**/api/admin/connectors/hr', async route => {
+        const method = route.request().method();
+        if (method === 'PATCH') {
+          sent = route.request().postDataJSON();
+          on = (sent as { alone: Record<string, boolean> }).alone['hr.approve']!;
+          version += 1;
+        }
+        if (method === 'GET' || method === 'PATCH') return route.fulfill({ json: detail() });
+        return route.fallback();
+      });
+      await open(page, '/admin/connectors/hr');
+      await expect(await pickSection(page, 'Funktioner')).toBeVisible();
+      // Found on the page, so the same list is found when the page narrows to a phone's layout below.
+      const actions = page.getByRole('list', { name: 'Får utföras av assistenten' });
+      const alone = actions.getByRole('switch', { name: 'Godkänn valda får utföras av assistenten' });
+      await expect(alone).not.toBeChecked();
+      await expect(actions).toContainText(
+        'På: assistenten får utföra åtgärden åt den som ber om det, utan att personen bekräftar först. Personen får ett kvitto och kan ångra i 10 minuter.',
+      );
+      // The action that cannot be undone says so, and has no switch: the list's one switch is the other action's.
+      await expect(actions).toContainText('Kan inte ångras, och utförs därför bara av en person.');
+      await expect(actions.getByRole('switch')).toHaveCount(1);
+      await expectNoAxeViolations(page);
+      await alone.focus();
+      await page.keyboard.press('Space');
+      await expect(
+        page
+          .getByRole('region', { name: 'Aviseringar' })
+          .getByText('Assistenten får nu utföra Godkänn valda utan att personen bekräftar först.'),
+      ).toBeVisible();
+      expect(sent).toEqual({ alone: { 'hr.approve': true }, version: hr.version });
+      await expect(alone).toBeChecked();
+      await expect(alone).toBeFocused();
+      await page.keyboard.press('Space');
+      await expect(
+        page
+          .getByRole('region', { name: 'Aviseringar' })
+          .getByText('Godkänn valda utförs nu bara när en person bekräftar.'),
+      ).toBeVisible();
+      expect(sent).toEqual({ alone: { 'hr.approve': false }, version: hr.version + 1 });
+      await expect(alone).not.toBeChecked();
+      await expectNoAxeViolations(page);
+      // At 320 px the list reflows.
+      await page.setViewportSize(narrow);
+      expect(await reflowProblems(page, actions)).toEqual([]);
+    });
     test('a change to a connector saved since the page was read is refused in an alert, and the page shows it as it now is (DE-M5)', async ({
       page,
       api,

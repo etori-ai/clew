@@ -40,7 +40,9 @@ import { postgresJobQueue, postgresPeople } from '../scheduler/adapters/postgres
 import { createScheduler } from '../scheduler/usecases';
 import { signInData } from './sign-ins';
 import { readInviteePhotos } from '../modules/calendar/adapters/postgres';
-import { postgresThreadStore } from '../threads/adapters/postgres';
+import { personStanding, postgresThreadStore } from '../threads/adapters/postgres';
+import { ownUsecases } from '../threads/usecases/own';
+import { OWN_CONNECTOR } from '../threads/own-connector';
 import { cancelDurable, moveToRunningVersion } from '../dbos/start';
 import { ledger } from './durable';
 import {
@@ -71,6 +73,8 @@ import { TALKS_CAPABILITY } from '../modules/talk-seam/capabilities';
 import type { AuthenticatedContext, DayView, TalksResult } from '@clew/contracts';
 import { systemContext } from '../system-context';
 import { cardDecisions } from '../threads/usecases/decisions';
+import { aloneUsecase } from '../threads/usecases/alone';
+import { entityActionUsecases } from '../modules/entities/actions';
 import { startedCards } from '../threads/usecases/started';
 import { askUsecases } from '../threads/usecases/asks';
 import { createHash } from 'node:crypto';
@@ -381,11 +385,62 @@ export const models = modelUsecases({
   health: modelHealth,
   clock,
 });
+/**
+ * The assistant's own data, which is the person's (D176 item 9): its reminders and notes, over the thread store, each
+ * reminder's scheduled job committed with it. A reminder come due is brought to a person Clew still reaches: enabled,
+ * with a grant, and able to see the assistant's own work items, read fresh as a timer's authority is. An operator's
+ * erasure asks whether the person is held and still active.
+ */
+export const own = ownUsecases({
+  store,
+  clock,
+  ids,
+  reaches: async personId => {
+    const persona = await systemContext(personId, 'system:assistant-task');
+    if (!persona) return false;
+    await refreshConnectors();
+    return registry.visible(audiencedActorOf(persona), OWN_CONNECTOR);
+  },
+  standing: personStanding,
+});
+/**
+ * The actions that stand by themselves as Clew's assistant starts them for the person (D176 item 3): the same use case
+ * and bindings as an entrance's card and the actions dialog (`entities.ts`), built here because that file reads
+ * `threads` from this one. Only the actions about nobody are used: no entity is opened from here.
+ */
+const standaloneActions = entityActionUsecases({
+  open: async () => undefined,
+  standalone: async persona => {
+    await registry.refreshGovernance();
+    return registry.standaloneActions(audiencedActorOf(persona));
+  },
+  start: (persona, capability, input, context) => threads.startCard(persona, capability, input, context),
+  effect: (persona, capability, input, connector) => threads.effectFor(persona, capability, input, connector),
+  clock,
+});
 export const assistant = assistantUsecases({
   store,
   registry,
   calendar,
   models: { resolve: models.resolve, health: modelHealth },
+  // Its reminders and notes for the person (D176 item 9), what its own tools write.
+  own,
+  // An action carried out for the person under an administrator's rule (D176 item 8): decided by the server as the
+  // person, through the human decision path and the execution ledger, never by the model.
+  alone: aloneUsecase({
+    read: threadCore.threadFor,
+    registry,
+    rule: (connector, capability) => registry.aloneRule(connector, capability),
+    act: threads.act,
+    clock,
+    pause: ms => new Promise(resolve => setTimeout(resolve, ms)),
+  }),
+  // The actions that stand by themselves the person may start (D176 item 3): found and prepared by the assistant as
+  // data, started through the person's own start with the assistant named, and nothing sent.
+  actions: {
+    list: async persona => (await standaloneActions.standalone(persona)).actions,
+    start: (persona, capability, values, by) => standaloneActions.startAlone(persona, capability, values, { by }),
+  },
   clock,
   ids,
   log: logPort('assistant', 'error'),
@@ -483,6 +538,8 @@ export const scheduler = createScheduler({
   calendar,
   // The nightly clean-up of sign-in machinery (D123).
   signIns: signInData,
+  // A reminder of the assistant's come due (D176 item 9).
+  own,
   clock,
   log: logPort('scheduler', 'error'),
 });

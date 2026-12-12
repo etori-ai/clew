@@ -1381,6 +1381,7 @@ Example:
   - **Only a propose or an execute asks.** `asks` may be declared only on a `propose` or an `execute`, and not on a follower: a follower is asked with a fact, never by a person. ([D112](../decisions/D112-the-interface-is-rebuilt-on-astryx-templates-a-queue-one-detail-shape-one-panel.md))
   - **A text ask's search is a read of this connector that takes a query.** `search` may be declared only on a `text` ask. It names a `read` of this manifest that declares `model: false`, is about nobody and takes one property, `query`, a string. It answers an `AskSearchOutput`. ([D163](../decisions/D163-a-text-the-person-writes-may-be-searched-for-at-its-source.md))
   - **The effect is a read of this connector that takes the same input.** `effect` may be declared only on an `execute`. It names a `read` of this manifest whose input schema is the execute's own and which declares `model: false`. A read writes nothing: Clew calls it before the person decides. ([D112](../decisions/D112-the-interface-is-rebuilt-on-astryx-templates-a-queue-one-detail-shape-one-panel.md))
+  - **The undo names another execute of this connector.** `undo` may be declared only on an `execute`. `undo.capability` names another `execute` of this manifest, never the execute itself, and `undo.minutes` is a whole number of minutes from 1 to 1440. ([D176](../decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md))
   - **An action about an entity becomes a card.** When the person chooses the action in an entity's menu, Clew starts it without the model, as the person, with `{ <param>: key }` and, for a propose that asks, the person's answers. A `propose` answers a `ThreadDraft`, the shape a scan pushes: its actions name capabilities of this connector, it prepares and writes nothing, and it becomes the person's card. Clew writes the card's reason itself (the person chose it), so your `reason` is not shown. Clew starts it only on someone the action admits (`person.admits`, D117); refuse a key outside the person's scope in Swedish, as any call is refused. An `execute` is not called: Clew makes a card whose button is the human decision, and the execute runs only after it, with its write safety and the answers to its asks. The same request while the card is open gives the same card. ([D97](../decisions/D97-a-source-says-what-its-rows-are-about-and-clew-places-them.md))
   - **An action about a record stands on the record's page and runs as every action does.** Clew shows the action under the title of the record's page, for a person who may call it and who can make the record's read with the page's input; Clew makes that read as the person before it lists the action and again before it starts it, so a record the source does not answer them has no actions. A list's rows get no menu. Clew fills the properties `about.params` maps from the page's input, asks the rest, and sends nothing before the dialog's last button: a `propose` is run as the person and its `ThreadDraft` becomes their work item; an `execute` becomes a work item whose button is the human decision, decided at once when it is sent from the dialog, and runs only after it, through the execution ledger with its write safety and its audit row. It is never offered to the model as a tool, whatever `model` says: the assistant may fill in what the action asks for the record that stands open beside it (`clew.draftAction`), never the record itself and never sending it. Check on your side that the person may act on the record the input names, as on any call. ([D137](../decisions/D137-an-action-says-which-record-it-is-about-and-the-assistant-fills-in-the-actions-of-what-stands-open.md))
 
@@ -2022,6 +2023,57 @@ Example:
 
 ```json
 "hr.bookTalkEffect"
+```
+
+#### `capabilities[].undo`
+
+On an `execute` (D176 item 8): the connector declares that what this execute writes can be undone, by which execute and for how long, whatever the input. Only an execute that declares it can be switched on by an administrator as "Får utföras av assistenten": Clew's assistant may then carry it out alone for the person who asked, through the same decision ledger as a person's own decision, and the person gets a receipt with Ångra. An execute whose write cannot always be taken back declares nothing, and stays a person's decision.
+
+- Type: object
+- optional
+- Pairs with:
+  - **The undo names another execute of this connector.** `undo` may be declared only on an `execute`. `undo.capability` names another `execute` of this manifest, never the execute itself, and `undo.minutes` is a whole number of minutes from 1 to 1440. ([D176](../decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md))
+  - **An action that can always be undone may be carried out by Clew's assistant, if an administrator lets it.** Declare `undo` only on an execute whose write can always be taken back, whatever the input: every result that writes names `undo.capability` as its `undoCapability` and gives an `undoMinutes` of at least `undo.minutes`. Leave it out of a write that reaches someone before it can be undone, or that is sensitive: such an action stays a person's decision. Only an execute that declares `undo` can be switched on by an administrator, per action, as "Får utföras av assistenten" on Administration › Anslutna system; Clew's assistant may then carry it out alone for the person who asked, as that person, through the same decision ledger as the person's own decision, and the person gets the receipt with Ångra. The model is never given the execute. A switch made on a declaration that a later manifest drops stops at once, and is not kept for a declaration that comes back. ([D176](../decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md))
+
+Example:
+
+```json
+{
+  "capability": "hello.undo",
+  "minutes": 10
+}
+```
+
+#### `capabilities[].undo.capability`
+
+The `execute` of this connector that takes the write back: what every result of this execute names as its `undoCapability`.
+
+- Type: string
+- required
+- Constraints: matches `^[a-z][a-z0-9-]*\.[a-zA-Z][a-zA-Z0-9]*$`; at most 80 characters
+- Pairs with:
+  - **The undo names another execute of this connector.** `undo` may be declared only on an `execute`. `undo.capability` names another `execute` of this manifest, never the execute itself, and `undo.minutes` is a whole number of minutes from 1 to 1440. ([D176](../decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md))
+
+Example:
+
+```json
+"hello.undo"
+```
+
+#### `capabilities[].undo.minutes`
+
+For how long after the write the person can undo it: what every result of this execute gives as its `undoMinutes`, or longer.
+
+- Type: integer
+- required
+- Constraints: 1 to 1440
+- Pairs with:
+  - **The undo names another execute of this connector.** `undo` may be declared only on an `execute`. `undo.capability` names another `execute` of this manifest, never the execute itself, and `undo.minutes` is a whole number of minutes from 1 to 1440. ([D176](../decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md))
+
+Example:
+
+```json
+10
 ```
 
 ### capabilities[].view
@@ -3391,6 +3443,8 @@ Where Clew applies each: when the manifest is loaded, when the connector is regi
 - **An ask's kind fits its property** (loader; `capabilities[].asks[].kind`, `capabilities[].asks[].required`, `capabilities[].asks[].options`, `capabilities[].input`) ([D112](../decisions/D112-the-interface-is-rebuilt-on-astryx-templates-a-queue-one-detail-shape-one-panel.md)): A `meeting` takes a string property without `enum` (format `date-time` when it declares one), a `date` the same with format `date`, `text` and `long-text` a string property without `enum` or `format`, and a `choice` a property with an `enum` whose every value `options` names once. A property the input requires is a required ask.
 - **A text ask's search is a read of this connector that takes a query** (loader; `capabilities[].asks[].search`, `capabilities[].kind`, `capabilities[].model`, `capabilities[].input`) ([D163](../decisions/D163-a-text-the-person-writes-may-be-searched-for-at-its-source.md)): `search` may be declared only on a `text` ask. It names a `read` of this manifest that declares `model: false`, is about nobody and takes one property, `query`, a string. It answers an `AskSearchOutput`.
 - **The effect is a read of this connector that takes the same input** (loader; `capabilities[].effect`, `capabilities[].kind`, `capabilities[].model`) ([D112](../decisions/D112-the-interface-is-rebuilt-on-astryx-templates-a-queue-one-detail-shape-one-panel.md)): `effect` may be declared only on an `execute`. It names a `read` of this manifest whose input schema is the execute's own and which declares `model: false`. A read writes nothing: Clew calls it before the person decides.
+- **The undo names another execute of this connector** (loader; `capabilities[].undo`, `capabilities[].undo.capability`, `capabilities[].undo.minutes`, `capabilities[].kind`) ([D176](../decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md)): `undo` may be declared only on an `execute`. `undo.capability` names another `execute` of this manifest, never the execute itself, and `undo.minutes` is a whole number of minutes from 1 to 1440.
+- **An action that can always be undone may be carried out by Clew's assistant, if an administrator lets it** (call; `capabilities[].undo`) ([D176](../decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md)): Declare `undo` only on an execute whose write can always be taken back, whatever the input: every result that writes names `undo.capability` as its `undoCapability` and gives an `undoMinutes` of at least `undo.minutes`. Leave it out of a write that reaches someone before it can be undone, or that is sensitive: such an action stays a person's decision. Only an execute that declares `undo` can be switched on by an administrator, per action, as "Får utföras av assistenten" on Administration › Anslutna system; Clew's assistant may then carry it out alone for the person who asked, as that person, through the same decision ledger as the person's own decision, and the person gets the receipt with Ångra. The model is never given the execute. A switch made on a declaration that a later manifest drops stops at once, and is not kept for a declaration that comes back.
 - **A follower is about no entity** (loader; `capabilities[].about`, `capabilities[].follows`) ([D97](../decisions/D97-a-source-says-what-its-rows-are-about-and-clew-places-them.md)): `follows` and `about` exclude each other: a follower is asked with a `FactEnvelope`, not with keys.
 - **A profile read and the header are about no entity** (loader; `capabilities[].about`, `capabilities[].name`, `capabilities[].kinds`, `header.capability`) ([D97](../decisions/D97-a-source-says-what-its-rows-are-about-and-clew-places-them.md)): `<id>.search`, `<id>.fetch`, `<id>.errands`, `<id>.requests`, `<id>.talks`, `<id>.commitments`, `<id>.news`, a capability with `kinds`, the read the header names and the reads `assistants`, `tools` and `workbench` name have shapes of their own and cannot declare `about`.
 - **tools names three reads of this manifest** (loader; `tools.list`, `tools.describe`, `tools.result`) ([D166](../decisions/D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md)): `tools.list`, `tools.describe` and `tools.result` name three different `read` capabilities of this manifest, each `model: false`: Clew's model starts no run and reads no result. `list` takes no input; `describe` takes `{ tool }` and `result` takes `{ run }`, each a plain string property of an object input that requires nothing else, and neither declares a view: their answers have shapes of their own (`ToolDeclaration`, `ToolResult`), which Clew checks on every call.

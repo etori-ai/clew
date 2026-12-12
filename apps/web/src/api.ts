@@ -62,6 +62,7 @@ import type {
   AddConnectorInput,
   RefreshManifestInput,
   Area,
+  AssistantOwn,
   AssistantReach,
   AssistantReachInput,
   AssistantStatus,
@@ -882,6 +883,16 @@ export const api = {
   handoverAssistants: () => call<{ assistants: HandoverAssistant[] }>('/api/assistant/handover'),
   /** What the assistant may fill in for what stands open (D138 item 7); a read, posted for the record's input. */
   assistantReach: (input: AssistantReachInput) => post<AssistantReach>('/api/assistant/reach', input),
+  /**
+   * The assistant's own data in Clew, which is the person's (D176 items 8 and 9): their active reminders and their notes
+   * now, and one of either taken away by the person. A removal answers 204; one that is not there any more a 404 with
+   * the server's Swedish sentence.
+   */
+  assistantOwn: {
+    read: () => call<AssistantOwn>('/api/assistant/own'),
+    removeReminder: (id: string) => del<unknown>(`/api/assistant/reminders/${encodeURIComponent(id)}`),
+    removeNote: (id: string) => del<unknown>(`/api/assistant/notes/${encodeURIComponent(id)}`),
+  },
   /** The person's own model in the composer (D24); null goes back to the default. */
   chooseModel: (modelId: string | null) => patch<AssistantStatus>('/api/assistant/model', { modelId }),
   today: () => call<TodayView>('/api/today'),

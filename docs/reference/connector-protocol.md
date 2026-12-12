@@ -57,6 +57,7 @@ The [manifest field reference](../generated/manifest-reference.md) covers every 
 - Scan actions belong to the scanning connector and declare the actual capability kind. An undo belongs to the same connector and is an execute.
 - A capability that declares `about` follows the rules in the next section.
 - `asks` and `effect` follow the rules in [What a write asks, and what it says it will do](#what-a-write-asks-and-what-it-says-it-will-do).
+- `undo`, on an `execute` only, declares that its write can always be taken back: `{ capability, minutes }`, the execute of the same manifest that undoes it and for how long. See [An execute that declares its undo](#an-execute-that-declares-its-undo).
 
 JSON Schema validation alone does not prove these relationships or source authorization. Use the conformance checker and targeted behavioral tests.
 
@@ -200,6 +201,25 @@ Each row says one thing the write will do; a row's `source` names another system
 When the person presses the last button, Clew merges the answers into the input, validates it against your input schema and approves it as every decision is approved: the answers are in the approved intent and the audit row, and your execute receives them in `input` with the operation id, as any approved write. An answer to anything the action does not ask is refused before anything is sent. A write without asks whose result can be undone stays one press.
 
 The loader refuses, with the field named ([validation.ts](../../packages/connectors/src/validation.ts)): `asks` on a read or on a follower; an ask asked twice, naming no property of the input, the entity's key or what the record fills; an ask whose kind does not fit its property; an optional ask for a property the input requires; and an `effect` on anything but an execute, naming anything but a `model: false` read of the same connector with the same input. The [manifest preview](#served-by-the-instance) lists, for every propose and execute, where a person can start it, which steps of the path it draws and who fills each property of its input.
+
+
+## An execute that declares its undo
+
+An execute's result has always been able to name an undo (`undoCapability`, `undoMinutes`, `undoInput`), known only once the write is done. `undo` on the capability says it beforehand, for every input ([D176](../decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) item 8):
+
+```json
+{ "name": "incidents.report", "kind": "execute",
+  "undo": { "capability": "incidents.withdraw", "minutes": 10 } }
+```
+
+| Field | Rule |
+|---|---|
+| `undo.capability` | Another `execute` of the same manifest; never the execute itself |
+| `undo.minutes` | A whole number from 1 to 1440; every result gives at least this many `undoMinutes` |
+
+The loader refuses `undo` on a read or a propose and each breach of the table, in the manifest preview as at registration. Clew does not hold a connector to the declaration at run time: a result that names no undo gives a receipt that cannot be undone, whoever decided.
+
+The declaration is what an administrator's switch "Får utföras av assistenten" needs (`ConnectorPatchInput.alone`, kept as `alone: true` in the capability's governance, audit row `connector.alone`). `Registry.aloneRule(connector, capability)` answers the rule, `{ minutes }`, only while the connection and the action are switched on, the action and its undo are open, the action is not closed to the assistant, the declaration stands in the approved manifest and the switch is on. Under the rule the server may decide a work item's action for Clew's assistant, as the person who asked, through the execution ledger; `execute` is still never a model tool. A manifest approved without the declaration takes the switch off in the same transaction.
 
 ## Document and semantic views
 

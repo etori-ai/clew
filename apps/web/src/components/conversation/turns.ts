@@ -373,6 +373,11 @@ export function useTurns(onThreadChange: (thread: Thread) => void): Turns {
       const land = async (response: ConversationResponse) => {
         onThreadChange(response.thread);
         await applyThread(client, response.thread);
+        // What the assistant carried out alone in the turn (D176 item 8) changed the person's own data or decided a work
+        // item: the receipt under the answer reads them again, as does any other answer's that is on the page.
+        void client.invalidateQueries({ queryKey: keys.assistantOwn });
+        for (const act of response.thread.messages.at(-1)?.meta?.acts ?? [])
+          if (act.kind === 'action') void client.invalidateQueries({ queryKey: keys.thread(act.thread) });
         if (left()) {
           setPending(null);
           return;

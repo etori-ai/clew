@@ -87,6 +87,8 @@ import {
 import { itemPageHref, openItemId, rowFacts, rowLine } from '../../work-items';
 import { isWebAddress } from '../../web-address';
 import { withEntry } from '../../panel-address';
+import { AnswerActs } from './acts';
+import { OWN_STEPS } from './acts-state';
 
 /** An action the assistant filled in (D112 item 8), as the transcript keeps it. */
 export type ActionDraftRef = Draft & { kind: 'action'; actionId: string };
@@ -617,6 +619,7 @@ export const addsNothing = (m: ThreadMessage): boolean =>
   !m.meta.recordDraft &&
   !m.meta.sources?.length &&
   !m.meta.cards?.length &&
+  !m.meta.acts?.length &&
   !m.meta.view;
 /** Whether a message of Clew's is drawn for a written turn: not one that consulted, added nothing and read nothing. */
 export const drawsOwn = (m: ThreadMessage): boolean => !addsNothing(m) || !!m.meta?.reads?.length;
@@ -668,9 +671,11 @@ const seconds = (ms: number) =>
 const HANDOVER_STEP = 'clew.handover';
 /**
  * A step whose title is already its whole sentence, as the server words it for each status: a question handed to
- * another system's assistant ("Frågar …") and what the turn did with its working material ("Tittar på …", D176 item 5).
+ * another system's assistant ("Frågar …"), what the turn did with its working material ("Tittar på …", D176 item 5)
+ * and what the assistant did in its own data ("Sätter en påminnelse", D176 item 8).
  */
-const saysItself = (capability: string) => capability === HANDOVER_STEP || MATERIAL_STEPS.has(capability);
+const saysItself = (capability: string) =>
+  capability === HANDOVER_STEP || MATERIAL_STEPS.has(capability) || OWN_STEPS.has(capability);
 /**
  * What a call did, in words (board SamtalVerktyg): a read is "Läser …" while it runs and "Läste …" once it has
  * answered; one that failed says so. A step that says itself (`saysItself`) is its title alone.
@@ -1228,6 +1233,9 @@ export function AssistantTurn({
           {keptWords(t)}
         </Text>
       ))}
+      {/* What the assistant carried out alone in the turn (D176 item 8): its receipt, with the way back while there is
+          one, part of the answer wherever it is drawn. */}
+      {m.meta?.acts && m.meta.acts.length > 0 && <AnswerActs acts={m.meta.acts} />}
       {pane && actionDraft}
       {pane && recordDraft}
       {!pane && m.meta?.sources && m.meta.sources.length > 0 && <Sources sources={m.meta.sources} />}

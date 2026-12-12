@@ -205,7 +205,11 @@
           "label": "Vad hände",
           "required": true
         }
-      ]
+      ],
+      "undo": {
+        "capability": "incidents.withdraw",
+        "minutes": 10
+      }
     },
     {
       "name": "incidents.withdraw",

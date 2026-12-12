@@ -17,6 +17,12 @@ import { startedDecision, takesStarted } from '../domain';
 import type { PersonKeys } from '../model';
 import { viewWithPeople } from './keys';
 
+/**
+ * A decision the server makes for Clew's assistant under an administrator's rule (D176 item 8): the rule
+ * (`<connector>/<capability>`), the conversation and the model of the turn. The approval's audit row says so; the
+ * decision is otherwise the person's, through the same checks.
+ */
+export type AssistantDecision = { rule: string; conversation: string; model?: string };
 /** The unit a work item is about (D135): its one unit subject, when it names exactly one. */
 const cardUnit = (t: Pick<Thread, 'subjects'>) => {
   const units = (t.subjects ?? []).filter(s => s.entity === 'unit');
@@ -34,7 +40,13 @@ export interface CardDecisionsDeps {
       operation: string;
       payload: unknown;
       compensates?: string;
-      presentation: { threadId: string; version: string; actionId: string; decisionRevision?: number };
+      presentation: {
+        threadId: string;
+        version: string;
+        actionId: string;
+        decisionRevision?: number;
+        by?: 'assistant';
+      };
       /** The person's answers to the asks (D112), already in `payload`; the audit row names them. */
       asked?: Record<string, string>;
       /**
@@ -44,6 +56,8 @@ export interface CardDecisionsDeps {
       subject?: { param: string; personId: string };
       /** The unit the work item is about (D135), when it names exactly one. */
       unit?: string;
+      /** Decided by the server for Clew's assistant under an administrator's rule (D176 item 8), not by the person. */
+      by?: AssistantDecision;
     },
   ): Promise<unknown>;
   clock: () => Date;
@@ -125,6 +139,8 @@ export function cardDecisions({
    * item 7): the card `startCard` made or found for the dialog the person decided in, which is the card of that action,
    * that input and those answers (its topic is their digest), so what is sent is what the dialog showed whatever version
    * the card has. A decision already made on the item is replayed whatever the version: it was bound when it was made.
+   * `by` is a decision the server makes for Clew's assistant under an administrator's rule (`threads/usecases/alone.ts`,
+   * D176 item 8): every check is the same, and only the approval's audit row says who decided.
    */
   async function act(
     persona: AuthenticatedContext,
@@ -134,6 +150,7 @@ export function cardDecisions({
     reviews?: ReviewEvidence[],
     values?: AskValues,
     version?: string,
+    by?: AssistantDecision,
   ) {
     const { t, action, found, selected, payload, asked, subject } = await decided(
       persona,
@@ -196,10 +213,17 @@ export function cardDecisions({
           `card:${id}:${actionId}:${Date.parse(t.updatedAt)}${t.decisionRevision ? `:r${t.decisionRevision}` : ''}${ended ? `:after:${t.execution!.id}` : ''}`,
         operation: action.capability,
         payload,
-        presentation: { threadId: id, version: t.updatedAt, actionId, decisionRevision: t.decisionRevision ?? 0 },
+        presentation: {
+          threadId: id,
+          version: t.updatedAt,
+          actionId,
+          decisionRevision: t.decisionRevision ?? 0,
+          ...(by ? { by: 'assistant' as const } : {}),
+        },
         ...(Object.keys(asked).length ? { asked } : {}),
         ...(subject ? { subject } : {}),
         ...(unit ? { unit } : {}),
+        ...(by ? { by } : {}),
       });
     } catch (error) {
       // An approved input the capability's schema refuses (the answers merged in, D112) is the person's to correct.

@@ -96,6 +96,8 @@ export const manifest = {
       output: { type: 'object' },
       model: false,
       scope: { roles: ['manager'] },
+      // What it marks can always be opened again, by hello.undo for ten minutes, as its result says (D176 item 8).
+      undo: { capability: 'hello.undo', minutes: 10 },
     },
     {
       name: 'hello.undo',
@@ -185,10 +187,14 @@ export function createConnector({
       };
     },
     'hello.markDone': async (actor, input) => {
+      // The undo opens again what this call marked and nothing else, so one that was done already stays done.
+      const marked = [];
       const rows = input.refs.map(ref => {
         const item = items.find(i => i.ref === ref);
         if (!item) return { ref, label: ref, outcome: 'failed', detail: 'Finns inte' };
+        if (done.has(ref)) return { ref, label: item.label, outcome: 'done', detail: 'Var redan klar' };
         done.set(ref, new Date().toISOString());
+        marked.push(ref);
         return { ref, label: item.label, outcome: 'done', detail: 'Markerad klar' };
       });
       return {
@@ -196,6 +202,7 @@ export function createConnector({
         rows,
         undoCapability: 'hello.undo',
         undoMinutes: 10,
+        undoInput: { refs: marked },
       };
     },
     'hello.undo': async (actor, input) => ({

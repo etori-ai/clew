@@ -10,6 +10,7 @@ import {
   type ToolValue,
 } from '@clew/contracts/tools';
 import { CapabilityError } from '@clew/connectors';
+import { parseActionId } from './actions';
 import { sourceLine } from './context';
 import type { ClewTool } from './model';
 
@@ -229,27 +230,43 @@ const PREPARED_NOTE =
  * form is read once per tool in a turn (`read`, the turn's); a tool the person may not run, of a system closed to the
  * assistant, or an id that is not one is one that does not exist for them, all said alike; a source that fails is said
  * in Clew's words, never the source's.
+ *
+ * An action that stands by itself (D176 item 3) is prepared with the same tool, by its id (`actionId`): `action` takes
+ * the action's capability and what the model gave as `values` (undefined without them) and answers the model, and the
+ * turn starts the work item with nothing sent. `read` absent: the person has no tools, and only actions are prepared.
  */
 export function prepareTool(
-  read: (tool: { connector: string; ref: string }) => Promise<PreparableForm>,
+  read: ((tool: { connector: string; ref: string }) => Promise<PreparableForm>) | undefined,
   prepared: (start: ToolStart) => void,
+  options: { action?: (capability: string, values: unknown) => Promise<Record<string, unknown>> } = {},
 ): ClewTool {
   const forms = new Map<string, Promise<PreparableForm>>();
   const formOf = (tool: { connector: string; ref: string }) => {
     const key = `${tool.connector}:${tool.ref}`;
     let form = forms.get(key);
     if (!form) {
-      form = read(tool);
+      form = read ? read(tool) : Promise.reject(new CapabilityError('No tools for the person.', 'not-found'));
+      // A form that is never asked for is never awaited: its refusal is the answer when it is.
+      form.catch(() => undefined);
       forms.set(key, form);
     }
     return form;
   };
+  const tools = !!read,
+    actions = !!options.action;
   return {
     name: PREPARE_TOOL,
     description:
-      'Förbered ett verktyg som personen startar själv, genom att fylla i dess formulär. Anropa först med verktygets id, ' +
-      'så som clew__find eller sidan anger det, för att få formuläret. Anropa sedan igen med values: de fält du kan fylla ' +
-      'i utifrån det personen har sagt. Inget startas: formuläret visas ifyllt för personen, som startar verktyget själv.',
+      (tools
+        ? 'Förbered ett verktyg som personen startar själv, genom att fylla i dess formulär. Anropa först med verktygets id, ' +
+          'så som clew__find eller sidan anger det, för att få formuläret. Anropa sedan igen med values: de fält du kan fylla ' +
+          'i utifrån det personen har sagt. Inget startas: formuläret visas ifyllt för personen, som startar verktyget själv.'
+        : '') +
+      (actions
+        ? (tools ? ' ' : '') +
+          'Förbered en åtgärd som clew__find har hittat, med åtgärdens id och values med det personen har sagt: åtgärden ' +
+          'blir ett ärende med svaren ifyllda, som personen granskar och skickar själv.'
+        : ''),
     input: {
       type: 'object',
       properties: {
@@ -257,7 +274,9 @@ export function prepareTool(
           type: 'string',
           minLength: 3,
           maxLength: 200,
-          description: 'Verktygets id, så som det står vid verktyget.',
+          description: actions
+            ? 'Verktygets eller åtgärdens id, så som det står vid den.'
+            : 'Verktygets id, så som det står vid verktyget.',
         },
         values: {
           type: 'object',
@@ -269,8 +288,11 @@ export function prepareTool(
       additionalProperties: false,
     },
     execute: async input => {
+      // An action that stands by itself, by its id: the turn starts its work item (D176 item 3).
+      const action = parseActionId(input.tool);
+      if (action && options.action) return options.action(action, 'values' in input ? input.values : undefined);
       const id = parseToolId(input.tool);
-      if (!id) return { prepared: false, note: MISSING };
+      if (!id || action) return { prepared: false, note: MISSING };
       let form: PreparableForm;
       try {
         form = await formOf(id);

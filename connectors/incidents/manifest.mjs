@@ -87,6 +87,9 @@ const report = {
     { kind: 'text', property: 'title', label: 'Rubrik', required: true },
     { kind: 'long-text', property: 'text', label: 'Vad hände', required: true },
   ],
+  // A report the person filed can always be taken back, by incidents.withdraw for ten minutes, as every result that
+  // files one says (D176 item 8): until then it is only in the manager's flow, which forgets it with the report.
+  undo: { capability: 'incidents.withdraw', minutes: 10 },
 };
 
 const withdraw = {

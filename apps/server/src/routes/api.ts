@@ -50,6 +50,7 @@ import {
   assistant,
   calendar,
   conversationMaterial,
+  own,
   events,
   models,
   reminders,
@@ -68,6 +69,7 @@ import { personKeys } from '../composition/person-keys';
 import { capabilityRoutes } from './capabilities';
 import { objectsRoutes } from './objects';
 import { conversationMaterialRoutes } from './conversation-material';
+import { assistantOwnRoutes } from './assistant-own';
 import { calendarRoutes } from './calendar';
 import { executionRoutes } from './executions';
 import { authenticate, AuthError } from '../auth';
@@ -564,6 +566,8 @@ api.get('/conversation/turns/:turn', async c =>
  * a conversation holds now, and an item removed (`conversation-material.ts`).
  */
 api.route('/', conversationMaterialRoutes({ material: conversationMaterial }));
+/** The assistant's reminders and notes for the person (D176 item 9): read, and taken away (`assistant-own.ts`). */
+api.route('/', assistantOwnRoutes({ own }));
 /** What `@` can point at (`POST /api/objects`), with what is typed in the body, never in the address (`objects.ts`). */
 api.route('/objects', objectsRoutes({ list: listObjects }));
 api.get('/threads/:id/verbs', async c => {

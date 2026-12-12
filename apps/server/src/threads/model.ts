@@ -1,4 +1,4 @@
-import type { MessageMeta, Subject, Thread } from '@clew/contracts';
+import type { MessageMeta, Recurrence, Subject, Thread } from '@clew/contracts';
 
 /**
  * The ports of the stream (D25): what a use case may read, and what it may write inside one transaction. The
@@ -118,6 +118,48 @@ export interface WorkflowStart {
   input: unknown;
 }
 
+/**
+ * A task of the assistant's for a person (D176 item 9), as the store keeps it: a reminder, the one kind built. It waits
+ * with no thread; each generation has one scheduled job (`assistant-task:<id>:<generation>`), written with the
+ * generation, which does nothing unless the row is `active`, has that generation and is due. Every instant is an ISO
+ * string.
+ */
+export interface AssistantTaskRow {
+  id: string;
+  personId: string;
+  kind: 'reminder';
+  text: string;
+  dueAt: string;
+  /** The first time it was due: what a recurrence keeps its local time and its day of the month from. */
+  firstDueAt: string;
+  every: Recurrence | null;
+  state: 'active' | 'done' | 'cancelled' | 'blocked';
+  generation: number;
+  /** The conversation it was set in, while that conversation exists. */
+  conversationId: string | null;
+  /** The work item its latest occurrence became, while that item exists. */
+  itemId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+export type AssistantTaskPatch = Partial<Pick<AssistantTaskRow, 'state' | 'generation' | 'dueAt' | 'itemId'>> & {
+  updatedAt: string;
+};
+/** A note the assistant keeps about a person because they asked it to remember something (D176 item 9). */
+export interface AssistantNoteRow {
+  id: string;
+  personId: string;
+  text: string;
+  /** The conversation it was written in, while that conversation exists. */
+  conversationId: string | null;
+  createdAt: string;
+}
+/** How much of the assistant's own data a person holds: their active reminders and their notes. */
+export interface OwnCounts {
+  reminders: number;
+  notes: number;
+}
+
 /** What a reminder timer carries back when it fires (D17). Declared here so the workflow, the activity and the use case share one shape. */
 export interface ReminderInput {
   personId: string;
@@ -194,6 +236,24 @@ export interface ThreadTx {
    * messages. A conversation beside a unit or a record is left, whatever its input names.
    */
   eraseConversationsBeside(personId: string): Promise<ConversationErasure>;
+  /**
+   * The assistant's own data of the person's (D176 item 9) held against every other writer of it until the transaction
+   * ends (an advisory lock in Postgres), and how much of it they hold: their active reminders and their notes. What a
+   * limit is checked against, so two writes at once cannot both pass it.
+   */
+  lockOwn(personId: string): Promise<OwnCounts>;
+  /** A new task, as it is. */
+  insertTask(task: AssistantTaskRow): Promise<void>;
+  /** A task by its id, whoever's it is, held against concurrent writers until the transaction ends. */
+  lockTask(id: string): Promise<AssistantTaskRow | undefined>;
+  /** The patch, as it is. */
+  updateTask(id: string, patch: AssistantTaskPatch): Promise<void>;
+  /** A new note, as it is. */
+  insertNote(note: AssistantNoteRow): Promise<void>;
+  /** Remove one of the person's notes: the note removed, or undefined when the person has none by that id. */
+  deleteNote(personId: string, id: string): Promise<AssistantNoteRow | undefined>;
+  /** Remove every task and every note of the person's, whatever its state (an operator's erasure). Counts only. */
+  eraseOwn(personId: string): Promise<{ tasks: number; notes: number }>;
 }
 /**
  * Whose a source's key is (D122, composition: the people module's user reads). A row or an action arrives naming a person
@@ -272,5 +332,11 @@ export interface ThreadStore {
    * "Händelser" is read from (D112 item 4). The caller has checked that the person may see the item; this reads no owner.
    */
   history(subjects: readonly string[], limit: number): Promise<AuditEntry[]>;
+  /** A task of the assistant's by its id, whoever's it is: for its scheduled job, which knows only the id. */
+  readTask(id: string): Promise<AssistantTaskRow | undefined>;
+  /** The person's active tasks, the soonest first (`dueAt`, then the id). */
+  activeTasks(personId: string): Promise<AssistantTaskRow[]>;
+  /** The person's notes, the newest first (`createdAt`, then the id, both descending). */
+  notes(personId: string): Promise<AssistantNoteRow[]>;
   transaction<T>(fn: (tx: ThreadTx) => Promise<T>): Promise<T>;
 }

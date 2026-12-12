@@ -17,6 +17,8 @@ export interface Execution {
     actionId: string;
     newTitle?: string;
     decisionRevision?: number;
+    /** Decided by the server for Clew's assistant under an administrator's rule (D176 item 8): the item's history says so. */
+    by?: 'assistant';
   } | null;
   id: string;
   decisionId: string;

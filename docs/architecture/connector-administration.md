@@ -20,6 +20,7 @@ The [database schema](../../packages/db/src/schema.ts) and [connector store](../
 | Audience | All eligible users, or selected roles/units/groups. Selected lists use any-of membership, not intersection. A unit admits every person who belongs to it or leads it, whichever unit they act as ([D160](../decisions/D160-an-audience-that-names-a-unit-reaches-everyone-who-belongs-to-it-or-leads-it.md)). Current sessions do not have a provisioned SCIM group feed. |
 | Capability switches | Disable individual operations; cannot enable an undeclared capability. |
 | Model/tool switches | Narrow which `model: true` reads/proposals the assistant receives; cannot make an execute a tool. |
+| "Får utföras av assistenten" | Per execute that declares `undo` in the manifest, off until switched on: lets the server carry the action out for the person in the assistant's turn ([D176](../decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) item 8). An execute without the declaration has no switch. Audit row `connector.alone`. |
 | Scan/figure switches | Control discovery and area figures. |
 | Menu tools | Select eligible declared reads with no required input for the tools menu. |
 

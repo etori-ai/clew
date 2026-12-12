@@ -185,7 +185,7 @@ function ToolSwitch({
       />
       {row.kind === 'execute' && (
         <InfoTip
-          content="Åtgärder utförs bara genom att en person bekräftar i ett ärende, aldrig av assistenten."
+          content="Åtgärder utförs när en person bekräftar dem. Assistenten utför bara en åtgärd som kan ångras och som har slagits på under Får utföras av assistenten."
           label="Varför kan åtgärder inte bli verktyg"
         />
       )}
@@ -278,6 +278,8 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
   const tools = c.capabilities.flatMap(x => (x.menu ? [{ ...x, menu: x.menu }] : []));
   // The reads about an entity that can be a lens or give a column on "Alla" (D97 items 3 and 4), as the server says.
   const lists = c.capabilities.filter(x => x.about && (x.lens || x.column));
+  // The actions (D176 item 8): the server gives `alone` to one that declares its undo, which is the one with a switch.
+  const executes = c.capabilities.filter(x => x.kind === 'execute');
   // Every change names the version of the connector this page shows (DE-M5). One saved since, by another administrator
   // or in another tab, is refused; the page reads the connector again, so the alert stands over what it now is.
   const save = async (patch: Omit<ConnectorPatchInput, 'version'>) => {
@@ -682,6 +684,59 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
                 ) : (
                   <Table<CapRow> data={capRows} idKey="name" columns={capColumns} density="compact" />
                 )}
+                {/* "Får utföras av assistenten" (D176 item 8): every action of the connection, the switch on one the server
+                    says the connection declares can always be undone, and on every other the reason it has none. The
+                    same list on a phone. */}
+                {executes.length > 0 && (
+                  <List
+                    aria-label="Får utföras av assistenten"
+                    header={
+                      <VStack gap={0}>
+                        <Text weight="semibold">Får utföras av assistenten</Text>
+                        <Text type="supporting">
+                          En åtgärd utförs när en person bekräftar den. En åtgärd som systemet säger alltid kan ångras
+                          kan du låta assistenten utföra själv.
+                        </Text>
+                      </VStack>
+                    }
+                  >
+                    {executes.map(x => (
+                      <ListItem
+                        key={x.name}
+                        align="start"
+                        label={<Text>{x.title}</Text>}
+                        description={
+                          <Text type="supporting">
+                            {x.alone
+                              ? `På: assistenten får utföra åtgärden åt den som ber om det, utan att personen bekräftar först. Personen får ett kvitto och kan ångra i ${x.alone.minutes} ${x.alone.minutes === 1 ? 'minut' : 'minuter'}.`
+                              : 'Kan inte ångras, och utförs därför bara av en person.'}
+                            {x.enabled ? '' : ' · funktionen är avstängd'}
+                          </Text>
+                        }
+                        endContent={
+                          x.alone && (
+                            <Switch
+                              size="sm"
+                              label={`${x.title} får utföras av assistenten`}
+                              isLabelHidden
+                              value={x.alone.on}
+                              isDisabled={busy || !x.enabled}
+                              disabledMessage="Funktionen är avstängd under Funktioner."
+                              changeAction={on =>
+                                run(async () => {
+                                  await save({ alone: { [x.name]: on } });
+                                  return on
+                                    ? `Assistenten får nu utföra ${x.title} utan att personen bekräftar först.`
+                                    : `${x.title} utförs nu bara när en person bekräftar.`;
+                                })
+                              }
+                            />
+                          )
+                        }
+                      />
+                    ))}
+                  </List>
+                )}
               </VStack>
             </div>
           )}
@@ -962,7 +1017,18 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
                       label={<Text>{historyLabel(h.action)}</Text>}
                       description={
                         <Text type="supporting">
-                          {[actorLabel(h.actor), historyWords(h.action, h.details)].filter(Boolean).join('\u00a0· ')}
+                          {[
+                            actorLabel(h.actor),
+                            // A row that names an action only by its capability (D176 item 8) is told by its title.
+                            historyWords(h.action, {
+                              ...h.details,
+                              ...(h.action === 'connector.alone'
+                                ? { title: c.capabilities.find(x => x.name === h.details.capability)?.title }
+                                : {}),
+                            }),
+                          ]
+                            .filter(Boolean)
+                            .join('\u00a0· ')}
                         </Text>
                       }
                       endContent={<Timestamp value={h.at} format="date_time" />}

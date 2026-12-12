@@ -4284,6 +4284,94 @@ export type MaterialOffer = Static<typeof MaterialOfferSchema>;
  * item asked of first), drew a chart (`chart`) or kept a read's answer too long for the model as a table (`keep`). The
  * items by their refs, named in the conversation's `material`; never a query, a column or a value.
  */
+/**
+ * The assistant's own data in Clew, which is the person's (D176 items 8 and 9): reminders it set for them and notes
+ * it keeps about them. The person reads and removes every one; nothing is kept that they cannot see.
+ */
+export const OWN_REMINDERS_MAX = 50;
+export const OWN_NOTES_MAX = 50;
+export const OWN_REMINDER_TEXT_MAX = 300;
+export const OWN_NOTE_TEXT_MAX = 300;
+/** How far ahead a reminder may be set, in days. */
+export const OWN_REMINDER_DAYS_MAX = 730;
+/** How often a reminder comes back: every day, every working day (Monday to Friday), every week or every month, at the same local time. */
+export const RecurrenceSchema = Type.Union([
+  Type.Literal('day'),
+  Type.Literal('weekday'),
+  Type.Literal('week'),
+  Type.Literal('month'),
+]);
+export type Recurrence = Static<typeof RecurrenceSchema>;
+/**
+ * A task of the assistant's for the person (D176 item 9). The one kind built is a reminder: at `dueAt` the text comes
+ * to the person as a work item in Att göra, and with `every` it is set again for the next time. `state` is `active`
+ * while it waits, `done` once a reminder without `every` has come, `cancelled` when the person or the assistant took
+ * it away and `blocked` when it could not be delivered to the person.
+ */
+export const AssistantTaskSchema = object({
+  id,
+  kind: Type.Literal('reminder'),
+  text: Type.String({ minLength: 1, maxLength: OWN_REMINDER_TEXT_MAX }),
+  dueAt: instant,
+  every: Type.Optional(RecurrenceSchema),
+  state: Type.Union([Type.Literal('active'), Type.Literal('done'), Type.Literal('cancelled'), Type.Literal('blocked')]),
+  createdAt: instant,
+  /** The conversation it was set in, while that conversation exists. */
+  conversation: Type.Optional(id),
+});
+export type AssistantTask = Static<typeof AssistantTaskSchema>;
+/** A note the assistant keeps about the person because they asked it to remember something (D176 item 9). */
+export const AssistantNoteSchema = object({
+  id,
+  text: Type.String({ minLength: 1, maxLength: OWN_NOTE_TEXT_MAX }),
+  createdAt: instant,
+  /** The conversation it was written in, while that conversation exists. */
+  conversation: Type.Optional(id),
+});
+export type AssistantNote = Static<typeof AssistantNoteSchema>;
+/** `GET /api/assistant/own`: the person's active reminders, the soonest first, and every note, the newest first. */
+export const AssistantOwnSchema = object({
+  reminders: Type.Array(AssistantTaskSchema, { maxItems: OWN_REMINDERS_MAX }),
+  notes: Type.Array(AssistantNoteSchema, { maxItems: OWN_NOTES_MAX }),
+});
+export type AssistantOwn = Static<typeof AssistantOwnSchema>;
+/**
+ * The audit actor of what the assistant did alone in a turn (D176 item 8): a reminder or a note it wrote, and a
+ * decision the server made for it under an administrator's rule. The row's details say whose turn it was (`owner`).
+ */
+export const ASSISTANT_ACTOR = 'assistant:turn';
+/** How many acts one answer keeps. */
+export const ACTS_MAX = 10;
+/**
+ * One thing the assistant carried out alone in a turn (D176 item 8), kept on its answer so the conversation read later
+ * draws the receipt: a reminder set, a note written, one of them taken away, or an action of a connected system
+ * decided under an administrator's rule (`thread` is the work item the decision was made on, whose receipt and undo
+ * are the item's own). What stands now, whether the reminder still waits or the action was undone, is read from the
+ * person's own data, never from here.
+ */
+export const AssistantActSchema = Type.Union([
+  object({
+    kind: Type.Literal('reminder'),
+    id,
+    text: Type.String({ maxLength: OWN_REMINDER_TEXT_MAX }),
+    dueAt: instant,
+    every: Type.Optional(RecurrenceSchema),
+  }),
+  object({ kind: Type.Literal('note'), id, text: Type.String({ maxLength: OWN_NOTE_TEXT_MAX }) }),
+  object({
+    kind: Type.Literal('removed'),
+    of: Type.Union([Type.Literal('reminder'), Type.Literal('note')]),
+    id,
+    text: Type.String({ maxLength: OWN_REMINDER_TEXT_MAX }),
+  }),
+  object({
+    kind: Type.Literal('action'),
+    thread: id,
+    capability: Type.String({ maxLength: 80 }),
+    connector: Type.String({ maxLength: 40 }),
+  }),
+]);
+export type AssistantAct = Static<typeof AssistantActSchema>;
 export const MaterialStepSchema = object({
   kind: Type.Union([Type.Literal('inspect'), Type.Literal('query'), Type.Literal('chart'), Type.Literal('keep')]),
   items: Type.Array(WorkbenchRefSchema, { maxItems: 1 + WORKBENCH_JOINED_MAX }),
@@ -4362,6 +4450,8 @@ export const MessageMetaSchema = object({
   material: Type.Optional(MessageMaterialSchema),
   /** What the turn did with the working material, in order (`MaterialStepSchema`, D176 item 5); on the answer. */
   materialSteps: Type.Optional(Type.Array(MaterialStepSchema, { maxItems: 20 })),
+  /** What the assistant carried out alone in this turn, in order (`AssistantActSchema`, D176 item 8); on the answer. */
+  acts: Type.Optional(Type.Array(AssistantActSchema, { minItems: 1, maxItems: ACTS_MAX })),
   toolCalls: Type.Optional(Type.Array(object({ capability: Type.String(), input: Type.Unknown() }))),
   /**
    * Every read the turn made through the registry (D122 item 8): which capability, how many rows it answered, or that
@@ -5552,6 +5642,12 @@ export const CapabilityOverrideSchema = object({
    * never a default.
    */
   compute: Type.Optional(Type.Literal(true)),
+  /**
+   * On an `execute` that declares its `undo` only: an administrator has let Clew's assistant carry it out alone for
+   * the person who asked (D176 item 8, "Får utföras av assistenten"). Switched on per action, never a default, and
+   * refused for an execute that declares no undo.
+   */
+  alone: Type.Optional(Type.Literal(true)),
 });
 export type CapabilityOverride = Static<typeof CapabilityOverrideSchema>;
 /** What is stored per area of a connector (D54): `figure: false` when the administrator switched its figure off on Hem. Narrowing only. */
@@ -5593,6 +5689,12 @@ export const ConnectorPatchInput = object({
    * false moves it back under Verktyg. At most `ROW_TOOLS_MAX` across the installation.
    */
   row: Type.Optional(Type.Record(Type.String({ maxLength: 80 }), Type.Boolean())),
+  /**
+   * "Får utföras av assistenten" (D176 item 8), by capability name: true lets Clew's assistant carry out this action
+   * alone for the person who asked, false makes it the person's own decision again. Only an `execute` that declares
+   * its `undo`; any other name is refused.
+   */
+  alone: Type.Optional(Type.Record(Type.String({ maxLength: 80 }), Type.Boolean())),
   /** Lenses on an entity's list (D97), by capability name: true offers the read under Visa, false takes it out. */
   lens: Type.Optional(Type.Record(Type.String({ maxLength: 80 }), Type.Boolean())),
   /** Columns on "Alla" (D97), by capability name: the key of the view field shown, null takes the column out. */
@@ -5667,6 +5769,12 @@ export interface ConnectorCapabilityView {
    * installation, which the server enforces.
    */
   column?: { fields: Array<{ key: string; label: string }>; on: string | null };
+  /**
+   * An `execute` that declares its `undo` (D176 item 8): whether the administrator has let the assistant carry it out
+   * alone, and for how many minutes the connector says it can be undone. Absent for every other capability, which
+   * cannot be switched on.
+   */
+  alone?: { on: boolean; minutes: number };
 }
 export interface ConnectorAreaView {
   id: string;

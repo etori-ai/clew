@@ -28,6 +28,11 @@ export const keys = {
     space: (space: string) => ['material', 'space', space] as const,
   },
   handoverAssistants: ['assistant', 'handover'] as const,
+  /**
+   * The assistant's own data in Clew, which is the person's (D176 items 8 and 9): their active reminders and their notes,
+   * read where an answer says it set or wrote one, and again after a turn and after one is taken away.
+   */
+  assistantOwn: ['assistant', 'own'] as const,
   /** What the assistant may fill in for what stands open (D138 item 7): the chip's ref and the thing as stable JSON. */
   assistantReach: (beside: string | null, thing: string | null) => ['assistant', 'reach', beside, thing] as const,
   /** The prefix of every loaded week; invalidated when a thread with proposals changes. */

@@ -91,6 +91,7 @@ export function previewManifest(document: unknown, options: PreviewOptions = {})
       ...(samples ? { samples } : {}),
       ...(c.asks ? { asks: c.asks } : {}),
       ...(c.effect ? { effect: c.effect } : {}),
+      ...(c.undo ? { undo: { capability: c.undo.capability, minutes: c.undo.minutes } } : {}),
       ...(c.kind !== 'read' ? { path: pathPreviewOf(c, manifest) } : {}),
     };
   });
@@ -427,6 +428,9 @@ const CAPABILITY_PROBLEMS: Array<[RegExp, string | undefined, string | ((match: 
   [/^: ask "([^"]*)" is a choice, whose options/, 'ask-fits-input', 'ask:options'],
   [/^: ask "([^"]*)" is (a meeting|a date|text|long-text), which takes/, 'ask-fits-input', 'ask:kind'],
   [/^: effect /, 'effect-is-a-read', '.effect'],
+  [/^: undo belongs /, 'undo-is-an-execute', '.undo'],
+  [/^: undo names /, 'undo-is-an-execute', '.undo.capability'],
+  [/^: undo gives /, 'undo-is-an-execute', '.undo.minutes'],
   [/^ input: /, undefined, '.input'],
   [/^ output: /, undefined, '.output'],
 ];

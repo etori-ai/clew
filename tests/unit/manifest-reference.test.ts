@@ -704,6 +704,13 @@ describe('the rules', () => {
       }),
       'hr',
     ],
+    // An undo (D176 item 8) on a propose, which writes nothing to take back.
+    'undo-is-an-execute': [
+      broken(aboutManifest, m => {
+        m.capabilities[1].undo = { capability: 'hr.bookTalk', minutes: 10 };
+      }),
+      'hr',
+    ],
     // The record form of `about` (D137), on a manifest whose comment is about a request.
     'about-record-on-an-action': [
       broken(recordManifest, m => {

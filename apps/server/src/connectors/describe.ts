@@ -44,6 +44,8 @@ export function describeBundled(connector: Connector): ConnectorManifest {
       ),
       ...(c.follows ? { follows: [...c.follows] } : {}),
       ...(c.creates ? { creates: c.creates } : {}),
+      // An execute whose write can always be undone (D176 item 8), as declared.
+      ...(c.undo ? { undo: { capability: c.undo.capability, minutes: c.undo.minutes } } : {}),
     })),
     ...(connector.facts ? { facts: connector.facts.map(f => ({ kind: f.kind, title: f.title, attributes: {} })) } : {}),
     scan: !!connector.scan,

@@ -84,17 +84,19 @@ the work, not on how many containers a self-hosted install needs; a component th
 and confirms. Every proposal is computed by deterministic code or drafted by the model, and nothing
 reaches a source system except through the human decision endpoint, which is never a tool. The model is an
 accelerator and optional (D8). A municipality that runs Clew without any model still gets the stream, the
-cards, the buttons and the receipts. One exception is decided and not built ([D176](decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) item 8, after
+cards, the buttons and the receipts. One exception is decided and built ([D176](decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) item 8, after
 [D104](decisions/D104-the-model-does-the-work-a-floor-holds-without-it-and-the-assistant-may-act-alone-within-limits.md)):
 the assistant may carry out alone what is its own in Clew (a reminder, a standing task, a note) and an action that
 the connector declares can be undone and an administrator has switched on. It still passes the same ledger as the
-person, the model is still handed no `execute`, and until it is built this paragraph holds as written.
+person, the model is still handed no `execute`, and the switch is off for every action until an administrator
+turns it on. Reminders, notes and the switch are built (2026-12-12); a standing task is not
+([status](reference/status/assistant.md#the-assistants-own-tools-and-what-it-carries-out-alone)).
 
 **One assistant, one catalogue, two ways in.** A person talks to one assistant, Clew's own. Everything a person may
 open or start is one catalogue: views, figures, actions, tools, other systems' assistants, links and guidance pages.
 An audience entrance sets out a selection of it for a profession, and the assistant reaches the same when the person
 asks, so nothing is reachable one way only ([D176](decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md);
-[the assistant and the catalogue](architecture/assistant-and-catalogue.md)). Decided 2026-12-11, mostly not built.
+[the assistant and the catalogue](architecture/assistant-and-catalogue.md)). Decided 2026-12-11; five of its six steps are built, and Min AI's window with its pages is not.
 
 ## What Clew is not
 

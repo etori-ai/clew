@@ -1,6 +1,6 @@
 # D176 · One assistant over one catalogue: an entrance sets out what the assistant also reaches, and Min AI is its window
 
-**Status:** provisional (product owner, 2026-12-11: the concept and its plan were approved, the boards answered with "Ja, skriv besluten"; steps 1 to 3 of the order built 2026-12-11 and step 4 on 2026-12-12, nothing else; accepted when a person in an installation has handed the assistant a file and had an answer that read at least two connected systems, and has had one tool's start prepared for them from a conversation) · **Date:** 2026-12-11 · **Area:** product, integrations, ui
+**Status:** provisional (product owner, 2026-12-11: the concept and its plan were approved, the boards answered with "Ja, skriv besluten"; steps 1 to 3 of the order built 2026-12-11 and steps 4 and 5 on 2026-12-12, nothing else; accepted when a person in an installation has handed the assistant a file and had an answer that read at least two connected systems, and has had one tool's start prepared for them from a conversation) · **Date:** 2026-12-11 · **Area:** product, integrations, ui
 
 Written under the working number D176 on the branch `entrances-step-3`; the number is taken from the index on the day
 the record lands on `main`, by
@@ -206,6 +206,40 @@ of them the product owner's yet:
 - "Svar får räknas på" is off for every connection until an administrator turns it on, and covers a connection's
   reads together.
 
+**Step 5 built, 2026-12-12.** The assistant's own tools and the rule for acting alone (items 8 and 9, and of item 3
+the `action` row). Three model tools, `clew.remind`, `clew.note` and `clew.cancel`, write in the person's own data;
+a manifest's `execute` may declare `undo: { capability, minutes }`; an administrator switches "får utföras av
+assistenten" per such action on Administration › Anslutna system; and under that rule the server decides the item's
+action in the turn, through the person's decision path and the execution ledger, with the assistant as the audit
+row's actor and the rule, the conversation and the model named in it. An action that stands by itself is found with
+`clew.find` and prepared with `clew.prepare`. An answer lists what was done, each with Ångra. What it does and what
+limits it is in the
+[implementation status](../reference/status/assistant.md#the-assistants-own-tools-and-what-it-carries-out-alone).
+Builders' choices, none of them the product owner's yet:
+
+- A reminder of the assistant's is not a `timer_intent`, which item 9 names: that is a slot on a work item, one of
+  each kind per item. It is a row of its own (`assistant_task`) and one scheduled job per time it is due, on the
+  same durable engine, fenced by the row.
+- A reminder that is due comes as a work item in Att göra, from a core connector of Clew's own (`assistant`, area
+  "Påminnelser"), not to the bell as a reminder on a card does. A recurring one has one open item at a time.
+- A note is kept only when the person asks to have something remembered, and what the person has kept is told to
+  the model on every turn. The switch that stops new notes is left for step 6 with the page that lists them.
+- A standing task is not built in this step; item 9's reminders and notes are.
+- The two questions marked "before step 5" among the open questions were not answered. The step is built with the
+  narrowest reading of each: one switch per action for the installation, off until an administrator turns it on;
+  nothing asked of the person beforehand; at most one action carried out in a turn; only an item whose actions are
+  one execute and otherwise reads, with every required ask filled in and no review of documents.
+- The server acts only on the item the model's own call in that turn answered with (a propose it called, an action
+  it prepared), never on another item that waits for the person. A standing action has one item per person, so an
+  action prepared earlier and left open is that same item, and it is sent with the values of the turn that acts.
+- That a decision was made under the rule is kept on the execution's presentation (`by: 'assistant'`), so the item's
+  events say "Clew beslutade" for it; the person's undo is the person's.
+- An action that stands by itself reaches the model as data with an id (`action:<capability>`), through the two
+  generic tools, as item 4 says of the catalogue. Its values are kept as the answer's draft, as a propose's are.
+- The limits (50 reminders, 50 notes, 300 characters, 730 days ahead, ten acts in an answer, four seconds' wait for
+  the source) are the builders' numbers.
+- "A row under Aktivitet" (item 8) is not built: the audit rows it will read are written.
+
 **Why.** The product owner, 2026-12-11, asking for the concept: "jag är rädd att det spretar". Shown the choices,
 they answered:
 
@@ -238,7 +272,7 @@ vägar in" ([design canvases](../reference/design-canvases.md)), boards 6 to 18.
 
 **Not established.**
 
-- Only steps 1 to 4 are built (the notes under "Order"), and nothing outside the repository has met any of it.
+- Only steps 1 to 5 are built (the notes under "Order"), and nothing outside the repository has met any of it.
 - How many model tools a person is handed today is counted in the connectors' declarations (about fifty in the
   development stack), not measured per person; step 1 records it per turn and nobody has read it yet. That the
   active tools can grow between the steps of one turn is built in step 1 and held in one turn tried by hand against the development stack's model (the status page
@@ -249,12 +283,13 @@ vägar in" ([design canvases](../reference/design-canvases.md)), boards 6 to 18.
   day), whether a file's name and a chart's query may be kept with the conversation, whether files that are not
   tables are taken, and how a column of long numbers written as text keeps its digits (the engine types a column
   from text; declared column types are a change in the runtime).
-- How a connector declares that an action can be undone. Today an undo is known only from an execute's result
-  (`undoCapability`), so item 8 needs a field in the manifest, which is a change to the protocol.
+- Whether a connector must prove the undo it declares. Step 5 added the manifest field (`undo` on an execute) and
+  Clew trusts it; nothing checks that every result names the undo with the declared minutes.
 - Whether the rule of item 8 is also set per unit or per person, whether a person must agree before the assistant
-  acts for them, and limits by count, rate or amount.
+  acts for them, and limits by count, rate or amount. Step 5 is built without any of them.
 - The line between what a person asked and what a document, a card or a source row says. Text found in what the
-  assistant reads is content and never an instruction; how that is held when it may act alone is not designed.
+  assistant reads is content and never an instruction; how that is held when it may act alone is not designed,
+  and step 5 is built with the prompt's rule, the undo window and the receipt only.
 - Reading as the person while they are away needs a successor to D103. It is not decided.
 - Whether a framed view of another server is ever taken (item 6).
 - The addresses of Min AI's three other pages, how a conversation asked beside a page is marked in the column (the

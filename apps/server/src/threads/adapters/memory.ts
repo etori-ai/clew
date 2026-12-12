@@ -1,6 +1,15 @@
 import { isDeepStrictEqual } from 'node:util';
 import { stockholmDate, unresolvedExecution, type Thread } from '@clew/contracts';
-import type { AuditEntry, JobInput, ThreadStore, ThreadTx, TimerIntent, WorkflowStart } from '../model';
+import type {
+  AssistantNoteRow,
+  AssistantTaskRow,
+  AuditEntry,
+  JobInput,
+  ThreadStore,
+  ThreadTx,
+  TimerIntent,
+  WorkflowStart,
+} from '../model';
 import { admitAttention, type AttentionDay } from '../attention-domain';
 import { marksRecordDraft, namedAmong, namedSubjects, reminderWorkflowId, withoutSubject } from '../domain';
 
@@ -39,6 +48,16 @@ export function memoryThreadStore(): MemoryThreadStore {
       string,
       { id: string; personId: string; threadId: string; kind: 'automatic' | 'reminder'; dueAt: string }
     >();
+  // The assistant's own data (D176 item 9). A thread's removal leaves a reference to it null, as Postgres's `set null`.
+  let taskRows = new Map<string, AssistantTaskRow>();
+  let noteRows = new Map<string, AssistantNoteRow>();
+  const forget = (threadId: string) => {
+    for (const task of taskRows.values()) {
+      if (task.conversationId === threadId) task.conversationId = null;
+      if (task.itemId === threadId) task.itemId = null;
+    }
+    for (const note of noteRows.values()) if (note.conversationId === threadId) note.conversationId = null;
+  };
   let messageSequence = 0;
   let transactions = Promise.resolve();
   const handoverTurns = new Set<string>();
@@ -261,9 +280,52 @@ export function memoryThreadStore(): MemoryThreadStore {
         const open = thread.askedBeside?.thing;
         if (thread.kind !== 'question' || open?.kind !== 'person' || open.id !== personId) continue;
         threads.delete(id);
+        forget(id);
         erased.conversations++;
         erased.messages += thread.messages.length;
       }
+      return erased;
+    },
+    // Transactions run one after the other here, so the counts alone hold the limit.
+    async lockOwn(personId) {
+      return {
+        reminders: [...taskRows.values()].filter(t => t.personId === personId && t.state === 'active').length,
+        notes: [...noteRows.values()].filter(n => n.personId === personId).length,
+      };
+    },
+    async insertTask(task) {
+      if (taskRows.has(task.id)) throw new Error(`The task ${task.id} already exists.`);
+      taskRows.set(task.id, copy(task));
+    },
+    async lockTask(id) {
+      return copy(taskRows.get(id));
+    },
+    async updateTask(id, patch) {
+      const task = taskRows.get(id);
+      if (task) taskRows.set(id, { ...task, ...copy(patch) });
+    },
+    async insertNote(note) {
+      if (noteRows.has(note.id)) throw new Error(`The note ${note.id} already exists.`);
+      noteRows.set(note.id, copy(note));
+    },
+    async deleteNote(personId, id) {
+      const note = noteRows.get(id);
+      if (!note || note.personId !== personId) return undefined;
+      noteRows.delete(id);
+      return copy(note);
+    },
+    async eraseOwn(personId) {
+      const erased = { tasks: 0, notes: 0 };
+      for (const [id, task] of taskRows)
+        if (task.personId === personId) {
+          taskRows.delete(id);
+          erased.tasks++;
+        }
+      for (const [id, note] of noteRows)
+        if (note.personId === personId) {
+          noteRows.delete(id);
+          erased.notes++;
+        }
       return erased;
     },
   };
@@ -380,6 +442,21 @@ export function memoryThreadStore(): MemoryThreadStore {
         .map(r => copy(r.entry));
       return rows.slice(Math.max(0, rows.length - limit));
     },
+    async readTask(id) {
+      return copy(taskRows.get(id));
+    },
+    async activeTasks(personId) {
+      return [...taskRows.values()]
+        .filter(t => t.personId === personId && t.state === 'active')
+        .sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+        .map(copy);
+    },
+    async notes(personId) {
+      return [...noteRows.values()]
+        .filter(n => n.personId === personId)
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
+        .map(copy);
+    },
     async transaction(fn) {
       const previous = transactions;
       let release!: () => void;
@@ -395,6 +472,8 @@ export function memoryThreadStore(): MemoryThreadStore {
         timerRows: copy(timerRows),
         days: copy(days),
         deliveries: copy(deliveries),
+        tasks: copy(taskRows),
+        notes: copy(noteRows),
       };
       ended = [];
       try {
@@ -410,6 +489,8 @@ export function memoryThreadStore(): MemoryThreadStore {
         timerRows = snapshot.timerRows;
         days = snapshot.days;
         deliveries = snapshot.deliveries;
+        taskRows = snapshot.tasks;
+        noteRows = snapshot.notes;
         throw error;
       } finally {
         release();

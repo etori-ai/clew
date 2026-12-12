@@ -59,6 +59,8 @@ export interface EntityActionDeps {
       person?: { param: string; personId: string; sourceKey: string };
       /** An execute decided in its dialog: the answers, checked with the input and never kept on the card. */
       answers?: Record<string, string>;
+      /** Clew's assistant started it for the person (D176 item 3), with which model: the item's audit row says so. */
+      by?: StartedBy;
     },
   ): Promise<EntityActionStarted>;
   /**
@@ -80,6 +82,8 @@ export interface EntityActionDeps {
   clock: () => Date;
 }
 
+/** Who started an action besides the person: Clew's assistant, for them, and the model whose call it was. */
+export type StartedBy = { assistant: true; model?: string };
 /** What an action is started with: the action as the reader may take it, and the entity it is about, if any. */
 interface Offered {
   action: Pick<EntityAction, 'capability' | 'connector' | 'title' | 'kind' | 'path'>;
@@ -141,8 +145,11 @@ export function entityActionUsecases(deps: EntityActionDeps) {
       about: entity.id ? { entity: kind, id: entity.id } : { entity: kind, key: entity.key },
     };
   }
-  /** Start the offered action: a propose with its answers becomes its draft's card, an execute a card for a decision. */
-  async function begin(persona: AuthenticatedContext, found: Offered, values?: AskValues) {
+  /**
+   * Start the offered action: a propose with its answers becomes its draft's card, an execute a card for a decision.
+   * `by`: Clew's assistant starts it for the person (D176 item 3), which the card's reason and audit row say.
+   */
+  async function begin(persona: AuthenticatedContext, found: Offered, values?: AskValues, by?: StartedBy) {
     const { action } = found;
     // An execute's asks are answered on its card, when the person decides (D112): nothing of them is taken here.
     if (action.kind === 'execute' && values && Object.keys(values).length)
@@ -155,6 +162,7 @@ export function entityActionUsecases(deps: EntityActionDeps) {
       {
         ...context(found),
         ...(Object.keys(asked).length ? { asked } : {}),
+        ...(by ? { reason: 'Du bad assistenten förbereda det', by } : {}),
       },
     );
   }
@@ -225,14 +233,18 @@ export function entityActionUsecases(deps: EntityActionDeps) {
   async function standalone(persona: AuthenticatedContext): Promise<StandaloneActions> {
     return { actions: (await deps.standalone?.(persona)) ?? [] };
   }
-  /** Start `capability`, an action that stands by itself, about nobody; undefined when the reader may not. */
+  /**
+   * Start `capability`, an action that stands by itself, about nobody; undefined when the reader may not. `by`: Clew's
+   * assistant starts it for the person (D176 item 3), through the same path and checks as the person's own start.
+   */
   async function startAlone(
     persona: AuthenticatedContext,
     capability: string,
     values?: AskValues,
+    options: { by?: StartedBy } = {},
   ): Promise<EntityActionStarted | undefined> {
     const found = await alone(persona, capability);
-    return found && begin(persona, found, values);
+    return found && begin(persona, found, values, options.by);
   }
   /** An execute that stands by itself, sent from its dialog's last button (`send`); undefined when the reader may not. */
   async function decideAlone(

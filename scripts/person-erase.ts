@@ -1,7 +1,8 @@
 /**
  * Erase a deactivated person's identity record (D123, Q7 of the 2026-11-12 users review), when the organisation's own
  * retention decision says that the record goes. For one person it runs last: after `subject-erase.ts`,
- * `talks-erase.ts`, `competence-erase.ts`, `dialogue-erase.ts`, `boarding-erase.ts` and `entrances-erase.ts`, which
+ * `talks-erase.ts`, `competence-erase.ts`, `dialogue-erase.ts`, `boarding-erase.ts`, `entrances-erase.ts` and
+ * `assistant-erase.ts`, which
  * find the person by the same id, and only once the source has stopped sending the person, or its next run creates
  * them again. Runs inside the
  * app container with the server's local settings (DATABASE_URL); no route and no `package.json` entry, never automatic

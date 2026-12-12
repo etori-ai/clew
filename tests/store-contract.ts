@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import type { ExecutionSummary, OpenThing, Subject, Thread } from '../packages/contracts/src/index';
 import type {
+  AssistantNoteRow,
+  AssistantTaskRow,
   AuditEntry,
   ConversationCursor,
   NewThread,
@@ -1299,6 +1301,185 @@ export function storeContract(name: string, make: () => Promise<StoreHarness>) {
       );
       expect(await day(a, minutes(16))).toEqual({ used: 3, bundledUntil: noon });
       expect(await day(a, '2026-11-05T06:00:00.000Z')).toEqual({ used: 0, bundledUntil: null });
+    });
+    test('the assistant’s reminders of a person (D176 item 9): written, locked, changed and counted, the soonest first, nobody else’s', async () => {
+      const {
+        store,
+        people: [a, b],
+      } = await make();
+      const run = unique();
+      const task = (id: string, personId: string, dueAt: string, overrides: Partial<AssistantTaskRow> = {}) =>
+        ({
+          id: `${id}-${run}`,
+          personId,
+          kind: 'reminder',
+          text: 'Ring Bo om budgeten',
+          dueAt,
+          firstDueAt: dueAt,
+          every: null,
+          state: 'active',
+          generation: 1,
+          conversationId: null,
+          itemId: null,
+          createdAt: T0,
+          updatedAt: T0,
+          ...overrides,
+        }) satisfies AssistantTaskRow;
+      const conversation = draft(a, { kind: 'question', topic: 'question', connector: 'clew', area: 'fragor' });
+      const later = task('later', a, plus(T0, 2 * 3600_000), { every: 'weekday', conversationId: conversation.id });
+      const sooner = task('sooner', a, plus(T0, 3600_000));
+      const same = task('same', a, plus(T0, 3600_000));
+      await store.transaction(async tx => {
+        await tx.insertThread(conversation);
+        for (const t of [later, sooner, same, task('theirs', b, T0)]) await tx.insertTask(t);
+      });
+      expect(await store.readTask(later.id)).toEqual(later);
+      expect(await store.readTask('nobody-' + run)).toBeUndefined();
+      // The soonest first, one at the same time by id; only the person's.
+      expect((await store.activeTasks(a)).map(t => t.id)).toEqual([...[sooner.id, same.id].sort(), later.id]);
+      expect(await store.transaction(tx => tx.lockOwn(a))).toEqual({ reminders: 3, notes: 0 });
+      // The same id twice is refused.
+      await expect(store.transaction(tx => tx.insertTask(sooner))).rejects.toThrow();
+      // Locked and changed: a generation raised and a work item named; another done; one in a rolled-back
+      // transaction left as it was.
+      const item = draft(a, { connector: 'assistant', area: 'paminnelser', actions: [], items: [] });
+      const moved = plus(T0, 26 * 3600_000);
+      await store.transaction(async tx => {
+        await tx.insertThread(item);
+        const locked = await tx.lockTask(later.id);
+        expect(locked).toEqual(later);
+        await tx.updateTask(later.id, { generation: 2, dueAt: moved, itemId: item.id, updatedAt: plus(T0, 1000) });
+        await tx.updateTask(same.id, { state: 'done', itemId: item.id, updatedAt: plus(T0, 1000) });
+      });
+      await expect(
+        store.transaction(async tx => {
+          await tx.updateTask(sooner.id, { state: 'cancelled', updatedAt: plus(T0, 2000) });
+          throw new Error('rolled back');
+        }),
+      ).rejects.toThrow('rolled back');
+      expect(await store.readTask(later.id)).toEqual({
+        ...later,
+        generation: 2,
+        dueAt: moved,
+        itemId: item.id,
+        updatedAt: plus(T0, 1000),
+      });
+      expect(await store.readTask(same.id)).toMatchObject({ state: 'done', itemId: item.id });
+      expect(await store.readTask(sooner.id)).toEqual(sooner);
+      expect((await store.activeTasks(a)).map(t => t.id)).toEqual([sooner.id, later.id]);
+      expect(await store.transaction(tx => tx.lockOwn(a))).toEqual({ reminders: 2, notes: 0 });
+      expect(await store.transaction(tx => tx.lockTask('nobody-' + run))).toBeUndefined();
+    });
+    test('the assistant’s notes of a person (D176 item 9): the newest first, removed only by their person, and everything of theirs erased', async () => {
+      const {
+        store,
+        people: [a, b],
+      } = await make();
+      const run = unique();
+      const note = (id: string, personId: string, createdAt: string, conversationId: string | null = null) =>
+        ({
+          id: `${id}-${run}`,
+          personId,
+          text: 'Föredrar möten före lunch.',
+          conversationId,
+          createdAt,
+        }) satisfies AssistantNoteRow;
+      const conversation = draft(a, { kind: 'question', topic: 'question', connector: 'clew', area: 'fragor' });
+      const first = note('first', a, T0, conversation.id),
+        second = note('second', a, plus(T0, 1000)),
+        twin = note('twin', a, plus(T0, 1000)),
+        theirs = note('theirs', b, plus(T0, 5000));
+      await store.transaction(async tx => {
+        await tx.insertThread(conversation);
+        for (const n of [first, second, twin, theirs]) await tx.insertNote(n);
+        await tx.insertTask({
+          id: `task-${run}`,
+          personId: a,
+          kind: 'reminder',
+          text: 'Ring Bo',
+          dueAt: plus(T0, 3600_000),
+          firstDueAt: plus(T0, 3600_000),
+          every: null,
+          state: 'cancelled',
+          generation: 1,
+          conversationId: conversation.id,
+          itemId: null,
+          createdAt: T0,
+          updatedAt: T0,
+        });
+      });
+      await expect(store.transaction(tx => tx.insertNote(first))).rejects.toThrow();
+      // The newest first; at the same time the later id first.
+      expect(await store.notes(a)).toEqual([twin, second, first]);
+      expect(await store.notes(b)).toEqual([theirs]);
+      expect(await store.transaction(tx => tx.lockOwn(a))).toEqual({ reminders: 0, notes: 3 });
+      // Removed only by its person, once.
+      expect(await store.transaction(tx => tx.deleteNote(b, second.id))).toBeUndefined();
+      expect(await store.transaction(tx => tx.deleteNote(a, second.id))).toEqual(second);
+      expect(await store.transaction(tx => tx.deleteNote(a, second.id))).toBeUndefined();
+      expect(await store.notes(a)).toEqual([twin, first]);
+      // Erased whole, every state, in a transaction that can be undone; the other person's kept.
+      await expect(
+        store.transaction(async tx => {
+          expect(await tx.eraseOwn(a)).toEqual({ tasks: 1, notes: 2 });
+          throw new Error('rolled back');
+        }),
+      ).rejects.toThrow('rolled back');
+      expect(await store.notes(a)).toHaveLength(2);
+      expect(await store.transaction(tx => tx.eraseOwn(a))).toEqual({ tasks: 1, notes: 2 });
+      expect(await store.notes(a)).toEqual([]);
+      expect(await store.readTask(`task-${run}`)).toBeUndefined();
+      expect(await store.notes(b)).toEqual([theirs]);
+      expect(await store.transaction(tx => tx.eraseOwn(a))).toEqual({ tasks: 0, notes: 0 });
+    });
+    test('a conversation erased takes itself off the reminders and notes written in it, and leaves them (D176 item 9)', async () => {
+      const {
+        store,
+        people: [a, b],
+      } = await make();
+      const run = unique();
+      const gone = `gone-${run}`;
+      const conversation = draft(a, {
+        kind: 'question',
+        topic: 'question',
+        connector: 'clew',
+        area: 'fragor',
+        askedBeside: { subject: `person:${gone}`, label: 'Anna', openedAt: null, thing: { kind: 'person', id: gone } },
+      });
+      const written: AssistantNoteRow = {
+        id: `note-${run}`,
+        personId: a,
+        text: 'Anna slutar i januari.',
+        conversationId: conversation.id,
+        createdAt: T0,
+      };
+      const reminder: AssistantTaskRow = {
+        id: `task-${run}`,
+        personId: a,
+        kind: 'reminder',
+        text: 'Fråga Anna om överlämningen',
+        dueAt: plus(T0, 3600_000),
+        firstDueAt: plus(T0, 3600_000),
+        every: 'month',
+        state: 'active',
+        generation: 1,
+        conversationId: conversation.id,
+        itemId: null,
+        createdAt: T0,
+        updatedAt: T0,
+      };
+      await store.transaction(async tx => {
+        await tx.insertThread(conversation);
+        await tx.insertNote(written);
+        await tx.insertTask(reminder);
+      });
+      expect(await store.transaction(tx => tx.eraseConversationsBeside(gone))).toEqual({
+        conversations: 1,
+        messages: 0,
+      });
+      expect(await store.notes(a)).toEqual([{ ...written, conversationId: null }]);
+      expect(await store.readTask(reminder.id)).toEqual({ ...reminder, conversationId: null });
+      expect(await store.notes(b)).toEqual([]);
     });
   });
 }

@@ -1,4 +1,5 @@
 import { receipt, type ExecuteResult } from '@clew/connectors';
+import { ASSISTANT_ACTOR } from '@clew/contracts';
 import { ExecutionError, type Execution } from '../../modules/executions/model';
 import type { CalendarCommand } from '../../modules/calendar/usecases/decisions';
 import { BOOKED, invitingSentence, mayStillBeSent } from '../../modules/calendar/usecases/booked';
@@ -155,13 +156,21 @@ export async function projectOntoCard(tx: ProjectionTx, e: Execution, stage: Pro
           details: { kind, runAt },
         });
     }
+  const byAssistant = e.presentation?.by === 'assistant';
   if (stage === 'approval' || terminal || e.state === 'unknown')
     await cards.writeAudit({
-      actor: stage === 'approval' ? e.principal : EXECUTION_ACTOR,
+      // A decision the server made for Clew's assistant under an administrator's rule (D176 item 8) is the assistant's
+      // in the item's history, never worded as the person's own press.
+      actor: stage !== 'approval' ? EXECUTION_ACTOR : byAssistant ? ASSISTANT_ACTOR : e.principal,
       action: stage === 'approval' ? 'thread.decision_approved' : 'thread.execution_' + e.state,
       subject: 'thread:' + thread.id,
       at: e.updatedAt,
-      details: { executionId: e.id, operation: e.operation, compensates: e.compensates },
+      details: {
+        executionId: e.id,
+        operation: e.operation,
+        compensates: e.compensates,
+        ...(stage === 'approval' && byAssistant ? { by: 'assistant', owner: e.personId } : {}),
+      },
     });
 }
 /**

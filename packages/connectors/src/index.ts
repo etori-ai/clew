@@ -127,9 +127,10 @@ import {
   type WorkbenchRelease,
   type WorkbenchResult,
 } from '@clew/contracts/workbench';
-import { computableReads, connectorProblems, workbenchReads, type WorkbenchRead } from './validation';
+import { computableReads, connectorProblems, undoableExecutes, workbenchReads, type WorkbenchRead } from './validation';
 export {
   computableReads,
+  undoableExecutes,
   schemaCompiler,
   WORKBENCH_READS,
   type SchemaValidator,
@@ -473,6 +474,12 @@ export interface Capability<I = unknown, O = unknown> {
   asks?: Ask[];
   /** On an execute (D112): a read of the same connector, same input, that says what the write will do where. */
   effect?: string;
+  /**
+   * On an execute (D176 item 8): the connector declares that what it writes can always be undone, by which other execute
+   * of the same connector and for how many minutes. Only such an execute may be switched on by an administrator as
+   * "Får utföras av assistenten" (`Registry.aloneRule`).
+   */
+  undo?: { capability: string; minutes: number };
   /**
    * On a read of Clew's own connectors only: Clew's own page where its rows are worked through, a path inside Clew
    * (`ViewEntry.page`). Whatever opens the read without input (a figure's `opens`, a card's read, an answer's "Visa
@@ -3122,6 +3129,31 @@ export class Registry implements HoldingsReader {
       this.governance(connectorId).capabilities[capability]?.compute === true &&
       this.forModel(connectorId, capability)
     );
+  }
+  /**
+   * The administrator's rule under which Clew's assistant may carry out one action alone for the person who asked (D176
+   * item 8, "Får utföras av assistenten"), or undefined when there is none: an `execute` of that connector, registered,
+   * the connector switched on and neither the execute nor the execute that undoes it switched off; the execute declares
+   * its `undo`; the administrator switched it on (`alone: true`); and the model is allowed what the connector holds
+   * (`forModel`). `minutes` is the undo window the connector declares. By the governance as it stands; no call. It is
+   * only an answer: it runs nothing, `execute` is never a tool of the model, and whoever acts on it still decides
+   * through the execution ledger as the person, with the person's authorization checked at that moment. A stored switch
+   * whose declaration a later manifest dropped answers undefined, since the declaration is asked for each time.
+   */
+  aloneRule(connectorId: string, capability: string): { minutes: number } | undefined {
+    const connector = this.connectors.get(connectorId);
+    const found = this.capabilities.get(capability);
+    if (!connector || found?.connector !== connector || found.capability.kind !== 'execute') return undefined;
+    const declared = undoableExecutes(connector).find(u => u.name === capability)?.undo;
+    const g = this.governance(connectorId);
+    return declared &&
+      g.state === 'enabled' &&
+      g.capabilities[capability]?.enabled !== false &&
+      g.capabilities[declared.capability]?.enabled !== false &&
+      g.capabilities[capability]?.alone === true &&
+      this.forModel(connectorId, capability)
+      ? { minutes: declared.minutes }
+      : undefined;
   }
   /** The connector that gives this person the shared header (D88), by the governance as it stands, without asking it. */
   private holderFor(actor: AudiencedActor) {

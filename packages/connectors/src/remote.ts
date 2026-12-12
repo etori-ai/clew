@@ -587,6 +587,7 @@ export function remoteConnector(manifest: ConnectorManifest, given: RemoteTransp
     ...(c.unit ? { unit: c.unit } : {}),
     ...(c.asks ? { asks: c.asks } : {}),
     ...(c.effect ? { effect: c.effect } : {}),
+    ...(c.undo ? { undo: { capability: c.undo.capability, minutes: c.undo.minutes } } : {}),
     run: async (actor, input, clew) => {
       const { status, json } = await post(
         transport,

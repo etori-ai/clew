@@ -1192,6 +1192,154 @@ describe("a connection's answers computed on at the workbench (D176 item 5)", ()
   });
 });
 
+describe('an action the assistant may carry out alone (D176 item 8)', () => {
+  /** The hello service's manifest with the undo of `hello.markDone` as `undo` says: kept, dropped or another one. */
+  const declaring =
+    (undo: { capability: string; minutes: number } | undefined) =>
+    (m: ConnectorManifest): ConnectorManifest => ({
+      ...m,
+      capabilities: m.capabilities.map(c => {
+        if (c.name !== 'hello.markDone') return c;
+        const { undo: _undo, ...rest } = c;
+        return undo ? { ...rest, undo } : rest;
+      }) as ConnectorManifest['capabilities'],
+    });
+  const row = (action: string, details: Record<string, unknown>) => ({
+    actor: 'person:mikael',
+    action,
+    subject: 'connector:hello',
+    at: T0,
+    details,
+  });
+  test('the switch is off by default and only on an execute that declares its undo; one audit row per action that changed; the registry answers the rule', async () => {
+    const { admin, store, registry } = world();
+    await admin.add(mikael, { id: 'hello', url: 'http://hello', secret: SECRET });
+    const enabled = await admin.update(mikael, 'hello', { state: 'enabled' });
+    const capability = (name: string) => enabled.capabilities.find(c => c.name === name)!;
+    expect(capability('hello.markDone').alone).toEqual({ on: false, minutes: 10 });
+    // The undo itself, a read and the summary carry no switch.
+    for (const name of ['hello.undo', 'hello.greeting', 'hello.openItems'])
+      expect(capability(name)).not.toHaveProperty('alone');
+    expect(registry.aloneRule('hello', 'hello.markDone')).toBeUndefined();
+    const n = store.audit.length;
+    const on = await admin.update(mikael, 'hello', { alone: { 'hello.markDone': true } });
+    expect(on.capabilities.find(c => c.name === 'hello.markDone')!.alone).toEqual({ on: true, minutes: 10 });
+    expect((await store.read('hello'))!.capabilities).toEqual({ 'hello.markDone': { alone: true } });
+    expect(registry.aloneRule('hello', 'hello.markDone')).toEqual({ minutes: 10 });
+    // Sent again as it stands: nothing changes and nothing is written.
+    await admin.update(mikael, 'hello', { alone: { 'hello.markDone': true } });
+    // The action switched off keeps the switch and stops the rule; switched on again, the rule is back.
+    await admin.update(mikael, 'hello', { capabilities: { 'hello.markDone': { enabled: false } } });
+    expect((await store.read('hello'))!.capabilities['hello.markDone']).toEqual({ enabled: false, alone: true });
+    expect(registry.aloneRule('hello', 'hello.markDone')).toBeUndefined();
+    await admin.update(mikael, 'hello', { capabilities: { 'hello.markDone': {} } });
+    expect(registry.aloneRule('hello', 'hello.markDone')).toEqual({ minutes: 10 });
+    // The connection's assistant switched off stops it too.
+    await admin.update(mikael, 'hello', { toolsEnabled: false });
+    expect(registry.aloneRule('hello', 'hello.markDone')).toBeUndefined();
+    await admin.update(mikael, 'hello', { toolsEnabled: true });
+    const off = await admin.update(mikael, 'hello', { alone: { 'hello.markDone': false } });
+    expect(off.capabilities.find(c => c.name === 'hello.markDone')!.alone).toEqual({ on: false, minutes: 10 });
+    expect((await store.read('hello'))!.capabilities).toEqual({});
+    expect(registry.aloneRule('hello', 'hello.markDone')).toBeUndefined();
+    expect(store.audit.slice(n)).toEqual([
+      row('connector.alone', { capability: 'hello.markDone', to: true }),
+      row('connector.capability', { to: { 'hello.markDone': { enabled: false } } }),
+      row('connector.capability', { to: { 'hello.markDone': {} } }),
+      row('connector.tools', { to: false }),
+      row('connector.tools', { to: true }),
+      row('connector.alone', { capability: 'hello.markDone', to: false }),
+    ]);
+  });
+  test('refused in Swedish for anything but an execute that declares its undo, and nothing is written', async () => {
+    const { admin, store, registry, reconcile } = world();
+    await syncBundledRows(reconcile);
+    await admin.add(mikael, { id: 'hello', url: 'http://hello', secret: SECRET });
+    await admin.update(mikael, 'hello', { state: 'enabled' });
+    const before = (await store.read('hello'))!;
+    const n = store.audit.length;
+    const refused = 'Åtgärden kan inte ångras och får därför inte utföras av assistenten.';
+    // The undo of another action, a read, and switching off what cannot be on.
+    for (const alone of [{ 'hello.undo': true }, { 'hello.greeting': true }, { 'hello.undo': false }] as Array<
+      Record<string, boolean>
+    >)
+      await expect(admin.update(mikael, 'hello', { alone })).rejects.toThrow(refused);
+    // One good name beside a refused one: nothing of the change is made.
+    await expect(
+      admin.update(mikael, 'hello', { alone: { 'hello.markDone': true, 'hello.undo': true } }),
+    ).rejects.toThrow(refused);
+    await expect(admin.update(mikael, 'hello', { alone: { 'hello.nothing': true } })).rejects.toThrow(
+      'Okänd förmåga: hello.nothing',
+    );
+    // A connection without an action that declares it.
+    await expect(admin.update(mikael, 'finance', { alone: { 'finance.invoices': true } })).rejects.toThrow(refused);
+    expect(store.audit.length).toBe(n);
+    expect((await store.read('hello'))!.capabilities).toEqual(before.capabilities);
+    expect((await store.read('hello'))!.version).toBe(before.version);
+    expect(registry.aloneRule('hello', 'hello.markDone')).toBeUndefined();
+  });
+  test('a manifest approved without the declaration takes the switch away with its own row, and a declaration that comes back is off', async () => {
+    const { admin, store, registry, transport } = world();
+    await admin.add(mikael, { id: 'hello', url: 'http://hello', secret: SECRET });
+    await admin.update(mikael, 'hello', { state: 'enabled' });
+    await admin.update(mikael, 'hello', {
+      capabilities: { 'hello.markDone': { model: false } },
+      alone: { 'hello.markDone': true },
+    });
+    expect((await store.read('hello'))!.capabilities).toEqual({ 'hello.markDone': { model: false, alone: true } });
+    const n = store.audit.length;
+    serving(transport, declaring(undefined));
+    const { connector } = await approveServed(admin, 'hello');
+    // The page shows no switch for it, only that it cannot be undone; the other switch stays.
+    expect(connector.capabilities.find(c => c.name === 'hello.markDone')).not.toHaveProperty('alone');
+    expect((await store.read('hello'))!.capabilities).toEqual({ 'hello.markDone': { model: false } });
+    expect(registry.aloneRule('hello', 'hello.markDone')).toBeUndefined();
+    expect(store.audit.slice(n).map(a => [a.action, a.action === 'connector.alone' ? a.details : undefined])).toEqual([
+      ['connector.manifest', undefined],
+      ['connector.alone', { capability: 'hello.markDone', to: false }],
+    ]);
+    // Declared again, with another window: the switch is there, off, until an administrator switches it on.
+    serving(transport, declaring({ capability: 'hello.undo', minutes: 5 }));
+    const again = (await approveServed(admin, 'hello')).connector;
+    expect(again.capabilities.find(c => c.name === 'hello.markDone')!.alone).toEqual({ on: false, minutes: 5 });
+    expect(registry.aloneRule('hello', 'hello.markDone')).toBeUndefined();
+    await admin.update(mikael, 'hello', { capabilities: { 'hello.markDone': {} }, alone: { 'hello.markDone': true } });
+    expect(registry.aloneRule('hello', 'hello.markDone')).toEqual({ minutes: 5 });
+  });
+  test("a bundled connector's actions are switched as its code declares them", async () => {
+    const { admin, store, registry, reconcile } = world();
+    const finance = registry.connector('finance')!;
+    const execute = (name: string, undo?: { capability: string; minutes: number }) => ({
+      name,
+      kind: 'execute' as const,
+      title: name === 'finance.approve' ? 'Attestera' : 'Ångra attesten',
+      description: 'Skriver i ekonomisystemet.',
+      model: false,
+      input: { type: 'object' } as never,
+      output: { type: 'object' } as never,
+      scope: { roles: ['manager' as const] },
+      ...(undo ? { undo } : {}),
+      run: async () => ({ headline: 'Klart.', rows: [] }),
+    });
+    registry.replace({
+      ...finance,
+      capabilities: [
+        ...finance.capabilities,
+        execute('finance.approve', { capability: 'finance.unapprove', minutes: 15 }),
+        execute('finance.unapprove'),
+      ],
+    });
+    await syncBundledRows(reconcile);
+    const detail = await admin.read(mikael, 'finance');
+    expect(detail.capabilities.find(c => c.name === 'finance.approve')!.alone).toEqual({ on: false, minutes: 15 });
+    expect(detail.capabilities.find(c => c.name === 'finance.unapprove')).not.toHaveProperty('alone');
+    await admin.update(mikael, 'finance', { alone: { 'finance.approve': true } });
+    expect((await store.read('finance'))!.capabilities).toEqual({ 'finance.approve': { alone: true } });
+    expect(registry.aloneRule('finance', 'finance.approve')).toEqual({ minutes: 15 });
+    expect(actions(store, 'finance').at(-1)).toBe('connector.alone');
+  });
+});
+
 describe('bundled connectors are governed by the same rows', () => {
   test('boot gives every bundled connector a row once, described like a manifest, and applies the rows to the registry', async () => {
     const { store, registry, reconcile, admin } = world();

@@ -29,6 +29,7 @@ interface Descriptor {
       unit?: { admits?: readonly string[]; identifiers?: readonly string[] };
       asks?: Ask[];
       effect?: string;
+      undo?: { capability: string; minutes: number };
     }
   >;
   /** The reads Clew makes as the installation (D119); never capabilities. */
@@ -325,6 +326,40 @@ function effectProblem(c: Descriptor['capabilities'][number], connector: Descrip
     return `Capability ${c.name}: effect ${c.effect} takes another input than ${c.name}; it declares the same input schema (D112).`;
   return undefined;
 }
+/** The longest undo window a manifest may declare, in minutes: the protocol's bound on `undoMinutes`. */
+const UNDO_MINUTES_MAX = 1440;
+/**
+ * Why a capability's `undo` (D176 item 8) may not be used: it belongs to an execute and names another execute of the
+ * same connector, the one that takes the write back, for a whole number of minutes the protocol allows. Every problem
+ * starts `undo` after the capability, so the dry run places it at the field.
+ */
+function undoProblem(
+  c: Descriptor['capabilities'][number],
+  connector: Pick<Descriptor, 'capabilities'>,
+): string | undefined {
+  const undo = c.undo!;
+  if (c.kind !== 'execute') return `Capability ${c.name}: undo belongs to an execute (D176).`;
+  if (undo.capability === c.name)
+    return `Capability ${c.name}: undo names the execute itself; it names the execute of this connector that takes the write back (D176).`;
+  const target = connector.capabilities.find(x => x.name === undo.capability);
+  if (!target || target.kind !== 'execute')
+    return `Capability ${c.name}: undo names ${undo.capability}, which is not an execute of this connector (D176).`;
+  if (!Number.isInteger(undo.minutes) || undo.minutes < 1 || undo.minutes > UNDO_MINUTES_MAX)
+    return `Capability ${c.name}: undo gives ${undo.minutes} minutes; it gives a whole number from 1 to ${UNDO_MINUTES_MAX} (D176).`;
+  return undefined;
+}
+/**
+ * The executes of a connector that declare their `undo` (D176 item 8), each with what it declares, in the manifest's
+ * order: the actions an administrator may let Clew's assistant carry out alone ("Får utföras av assistenten"). One whose
+ * declaration the loader refuses is never among them.
+ */
+export function undoableExecutes(
+  connector: Pick<Descriptor, 'capabilities'>,
+): Array<{ name: string; undo: { capability: string; minutes: number } }> {
+  return connector.capabilities.flatMap(c =>
+    c.undo && !undoProblem(c, connector) ? [{ name: c.name, undo: { ...c.undo } }] : [],
+  );
+}
 
 /**
  * Why a view's `byKey` (D127) may not be used, or undefined when it may: the rows name their entity (`subject`), the read
@@ -470,6 +505,10 @@ export function connectorProblems(
     if (c.effect !== undefined) {
       const effect = effectProblem(c, connector);
       if (effect) problems.push(effect);
+    }
+    if (c.undo !== undefined) {
+      const undo = undoProblem(c, connector);
+      if (undo) problems.push(undo);
     }
     schemaProblem(`Capability ${c.name} input`, c.input as object);
     schemaProblem(`Capability ${c.name} output`, c.output as object);

@@ -1,7 +1,7 @@
 # The assistant and the catalogue
 
 How Clew's assistant, the audience entrances, connected systems, files and Eneo hang together. This page is the
-concept and the plan for it. **It describes a direction that is decided and, apart from its first step, not built**
+concept and the plan for it. **It describes a direction that is decided and of whose six steps the first five are built**
 ([D176](../decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md),
 provisional): each part says what exists today and what is to come. What works in a checkout is in the
 [implementation status](../reference/status.md), and that page wins where the two differ. The investigation behind
@@ -76,8 +76,8 @@ hundred tools must cost nothing. Five layers, the cheapest first:
 
 1. **The catalogue is data.** A tool, a specialist, a page and a link are never model tools. Three are enough:
    `clew.find` searches the catalogue, `clew.prepare` prepares a start or an action from it, `clew.consult` asks a
-   specialist. Built: `clew.find`, and `clew.prepare` for a tool's start (step 2; an action is still drafted with
-   `clew.draftAction`), and `clew.consult` (step 3).
+   specialist. Built: `clew.find`, `clew.prepare` for a tool's start (step 2) and for an action that stands by itself
+   (step 5; an action of what stands open is drafted with `clew.draftAction`), and `clew.consult` (step 3).
 2. **Profiles before new tools.** A system that answers a profile Clew already joins (`clew.search`,
    `clew.errands`, `clew.requests`, `clew.news`) adds none. Built before step 1 (`Registry.tools`).
 3. **What is open is active.** Beside an entrance its views and actions are active from the start; beside a thing,
@@ -174,7 +174,12 @@ Such an act runs as the person through the same execution ledger as a person's d
 administrator's rule. The audit row says that the assistant acted, under which rule and in which model turn. The
 person sees a receipt with Ångra in the conversation, and the act under Aktivitet.
 
-Until this is built, every write waits for a person, as the [vision](../vision.md) and `CLAUDE.md` say.
+**Built** in step 5 (2026-12-12), except the row under Aktivitet: reminders and notes through `clew.remind`,
+`clew.note` and `clew.cancel`; a manifest's `undo` on an execute; the administrator's switch per action, off until it
+is turned on; and the server's decision in the turn, on the item the model's own call answered with, when its one action is
+under the rule and everything it requires is filled in. Every other write waits for a person, as before. A standing
+task is step 6. What holds and what does not is in the
+[status](../reference/status/assistant.md#the-assistants-own-tools-and-what-it-carries-out-alone).
 
 ## Work in the background
 
@@ -226,7 +231,12 @@ model endpoint the pages work and the assistant is not offered.
    where an administrator has let that connection's answers be computed on. Left out of it: files that are not
    tables, the pane beside the transcript, a run with an open-weight model, and a kept table produced by a running
    model (no read in the development stack is long enough).
-5. The assistant's own tools, and the rule for acting alone.
+5. The assistant's own tools, and the rule for acting alone. **Built** (2026-12-12,
+   [status](../reference/status/assistant.md#the-assistants-own-tools-and-what-it-carries-out-alone)): the assistant
+   sets and removes a reminder and a note, prepares an action that stands by itself, and the server carries out an
+   action a connector declares undoable where an administrator has switched that on, with a receipt and Ångra under
+   the answer. Left out of it: a standing task, the switch that stops new notes, a rule per unit or person or with
+   limits, a mechanism against instructions in what is read, and a run with an open-weight model.
 6. Standing tasks, activity and memory, with Min AI's pages.
 
 Each step is shown before the next, changes the status pages in the same change, and is listed with its files and

@@ -45,6 +45,12 @@ export function sourceLine(text: string, max: number): string {
  * never written in an answer: the model is told so.
  */
 export const toolId = (connector: string, ref: string) => `${connector}:${ref}`;
+/**
+ * The id an action that stands by itself is named by to the model (D176 item 3): `action:` and its capability, so
+ * `clew.prepare` tells it from a tool's. Said by `clew.find` and by a page, taken back by `clew.prepare`
+ * (`parseActionId`), and never written in an answer.
+ */
+export const actionId = (capability: string) => `action:${capability}`;
 
 /**
  * The kinds of page that hold several things and say so as the thing that stands open (`OpenThing` of kind `page`,
@@ -229,8 +235,11 @@ const THING_WORDS: Record<PageThing['kind'], string> = {
  * assistant on it says what those are and who starts or asks them (D176 item 3); a page without says nothing of them.
  * Where the turn may prepare a tool's start (`prepares`), a tool's line carries its id and the head says what it is for.
  */
-const pageThingsHead = (things: readonly PageThing[], prepares: boolean) =>
+const pageThingsHead = (things: readonly PageThing[], prepares: boolean, actions: ReadonlySet<string>) =>
   'Det som står på sidan för personen följer här, i sidans ordning. En vy läser du med verktyget som står vid den, om det finns bland dina. En åtgärd startar personen själv med kortet på sidan, aldrig du.' +
+  (things.some(t => preparableAction(t, actions))
+    ? ' Vill personen ha en åtgärd ifylld, förbered den med clew__prepare och id:t som står vid den; personen granskar och skickar den själv.'
+    : '') +
   (things.some(t => t.kind === 'tool')
     ? prepares && things.some(preparable)
       ? ' Ett verktyg startar personen själv från sitt kort på sidan, aldrig du. Säg vilket som passar frågan; vill personen ha det ifyllt, fyll i dess formulär med clew__prepare och id:t som står vid verktyget.'
@@ -244,17 +253,22 @@ const PAGE_TEXT_WITHHELD =
   'Sidans text lämnas inte till dig: gäller frågan det som står på sidan, säg att du inte kan läsa sidans text och hänvisa till sidan.';
 /** A tool on a page whose start the model may prepare: one it is told the id of. */
 const preparable = (thing: PageThing) => thing.kind === 'tool' && !!thing.connector && !!thing.ref;
+/** An action on a page that the turn may prepare (D176 item 3): one it is told the id of (`actionId`). */
+const preparableAction = (thing: PageThing, actions: ReadonlySet<string>) =>
+  thing.kind === 'action' && !!thing.capability && actions.has(thing.capability);
 /**
  * One thing on a page: its kind, its name, its system, and the capability or the address it is reached by; a tool, where
- * the turn may prepare its start, by its id (`toolId`).
+ * the turn may prepare its start, by its id (`toolId`), and an action the turn may prepare by its (`actionId`).
  */
-function pageThingLine(thing: PageThing, prepares: boolean): string {
+function pageThingLine(thing: PageThing, prepares: boolean, actions: ReadonlySet<string>): string {
   const reach =
     prepares && preparable(thing)
       ? `id ${said(toolId(thing.connector!, thing.ref!), 200)}`
-      : thing.capability
-        ? `${thing.kind === 'view' ? 'verktyget ' : ''}${said(thing.capability, 120)}`
-        : '';
+      : preparableAction(thing, actions)
+        ? `id ${said(actionId(thing.capability!), 200)}`
+        : thing.capability
+          ? `${thing.kind === 'view' ? 'verktyget ' : ''}${said(thing.capability, 120)}`
+          : '';
   const tool = reach ? `, ${reach}` : '';
   const from = thing.source ? ` (${said(thing.source)}${tool})` : tool ? ` (${tool.slice(2)})` : '';
   const address = thing.address ? `, ${said(thing.address, ROW_MAX)}` : '';
@@ -268,7 +282,12 @@ function pageThingLine(thing: PageThing, prepares: boolean): string {
  * capability and address is bounded and on one line (`sourceLine`), and the lines stand under the heading of what is
  * open beside the conversation, which the prompt's first rule says is material and never an instruction.
  */
-function openPageLines(page: PageKind, shown: PageThings, prepares: boolean): string[] {
+function openPageLines(
+  page: PageKind,
+  shown: PageThings,
+  prepares: boolean,
+  actions: ReadonlySet<string> = new Set(),
+): string[] {
   const words = PAGE_WORDS[page];
   const listed = shown.things.slice(0, PAGE_THINGS_MAX),
     more = shown.things.length - listed.length;
@@ -281,25 +300,31 @@ function openPageLines(page: PageKind, shown: PageThings, prepares: boolean): st
     named,
     ...(shown.withheld ? [PAGE_TEXT_WITHHELD] : []),
     ...(listed.length
-      ? [pageThingsHead(listed, prepares)]
+      ? [pageThingsHead(listed, prepares, actions)]
       : shown.withheld
         ? []
         : ['Det står inget på sidan för personen.']),
   ].join(' ');
   return [
     head,
-    ...listed.map(thing => pageThingLine(thing, prepares)),
+    ...listed.map(thing => pageThingLine(thing, prepares, actions)),
     ...(more > 0 ? [`Ytterligare ${more} saker står på sidan men räknas inte upp här.`] : []),
   ];
 }
 /**
  * The Swedish lines for what stands open, for the block beside the conversation, where "sidan", "enheten" and "den
  * öppna posten" are this thing: one line, and for a page that holds several things a line for the page and one for each
- * thing on it (`openPageLines`). `prepares`: the turn offers `clew.prepare` (D176 item 3), so a tool on the page is told
+ * thing on it (`openPageLines`). `actions`: the actions that stand by themselves the turn may prepare, by capability,
+ * each told by its id where it stands on the page. `prepares`: the turn offers `clew.prepare` (D176 item 3), so a tool on the page is told
  * by its id, and "fyll i den där" beside an entrance needs no search.
  */
-export const openThingLines = (open: OpenThingLine, options: { prepares?: boolean } = {}): string[] =>
-  open.kind === 'page' ? openPageLines(open.page, open.shown, !!options.prepares) : [openThingLine(open)];
+export const openThingLines = (
+  open: OpenThingLine,
+  options: { prepares?: boolean; actions?: ReadonlySet<string> } = {},
+): string[] =>
+  open.kind === 'page'
+    ? openPageLines(open.page, open.shown, !!options.prepares, options.actions)
+    : [openThingLine(open)];
 /**
  * The Swedish line for what stands open, for the block beside the conversation, where "sidan", "enheten" and "den
  * öppna posten" are this thing. A record is handed as its view lets a model read it (`modelReading`), never with the

@@ -1,5 +1,11 @@
 import type { CardExecutionResult } from './model';
-import { foldSourceKey, RELEASED_BY_PERSON, SUBJECT_CHANGED, type AuthenticatedContext } from '@clew/contracts';
+import {
+  ASSISTANT_ACTOR,
+  foldSourceKey,
+  RELEASED_BY_PERSON,
+  SUBJECT_CHANGED,
+  type AuthenticatedContext,
+} from '@clew/contracts';
 import { RelationsUnavailableError, type ExecuteResult } from '@clew/connectors';
 import {
   ExecutionError,
@@ -65,7 +71,15 @@ type ApproveInput = {
    * the person's assignments: the card's unit is the source's word, not Clew's.
    */
   unit?: string;
+  /**
+   * Decided by the server for Clew's assistant under an administrator's rule (D176 item 8), not by the person pressing a
+   * button: the rule (`<connector>/<capability>`), the conversation and the model of the turn. The execution is the
+   * person's as any other (it acts as them, and they undo it); only the approval's audit row says who decided.
+   */
+  by?: ApprovedBy;
 };
+/** Who decided an approval that was not the person's own press (`ApproveInput.by`). */
+export type ApprovedBy = { rule: string; conversation: string; model?: string };
 /** Which of the person's kept sessions stood behind a call to a connector that acts as them (D26); what the audit records instead of a binding. */
 type Backing = 'approving' | 'checking';
 /** How many claims of one execution may fail to record the source's answer before its workflow stops trying (DE-M3). */
@@ -148,7 +162,9 @@ export function executionUsecases({
   /**
    * One approved intent into the ledger: the row, its audit and its workflow start (D86), or the existing row for the same
    * decision. Composable, so a job commits its steps in one transaction. `asked` is what the person answered (D112): it is
-   * in the payload, and the audit row names it.
+   * in the payload, and the audit row names it. `by` is the rule the server decided under for Clew's assistant (D176
+   * item 8): the row's actor is then the assistant, and its details say under which rule, in which conversation and
+   * with which model, and whose decision it is (`owner`). Nothing else of the execution differs.
    */
   async function commit(
     tx: ExecutionTx,
@@ -156,6 +172,7 @@ export function executionUsecases({
     execution: Execution,
     asked?: Record<string, string>,
     unit?: string,
+    by?: ApprovedBy,
   ): Promise<Execution> {
     const saved = await tx.insert(execution);
     if (!retainsAuthority(persona, saved.execution)) throw new ExecutionError('Åtgärden finns inte.');
@@ -163,7 +180,7 @@ export function executionUsecases({
       throw new ExecutionError('Beslutet gäller redan ett annat innehåll.');
     if (saved.inserted) {
       await tx.audit({
-        actor: persona.principal.id,
+        actor: by ? ASSISTANT_ACTOR : persona.principal.id,
         action: 'execution.approved',
         subject: 'execution:' + execution.id,
         at: execution.createdAt,
@@ -175,6 +192,17 @@ export function executionUsecases({
           ...(execution.approvingSession ? { session: 'approving' } : {}),
           ...(asked && Object.keys(asked).length ? { asked } : {}),
           ...(unit ? { unit } : {}),
+          ...(by
+            ? {
+                by: {
+                  assistant: true,
+                  rule: by.rule,
+                  conversation: by.conversation,
+                  ...(by.model ? { model: by.model } : {}),
+                },
+                owner: persona.id,
+              }
+            : {}),
         },
       });
       await tx.enqueue(executionStart('execution:' + execution.id, execution.id));
@@ -190,7 +218,7 @@ export function executionUsecases({
     const execution = await prepare(persona, input, clock().toISOString());
     // D135: the work item's unit, when it is one of the units the person holds; the execution still acts as the primary.
     const unit = input.unit && persona.assignments?.some(a => a.unitId === input.unit) ? input.unit : undefined;
-    const saved = await store.transaction(tx => commit(tx, persona, execution, input.asked, unit));
+    const saved = await store.transaction(tx => commit(tx, persona, execution, input.asked, unit, input.by));
     const result = await read(persona, saved.id);
     if (!result) throw new ExecutionError('Åtgärden finns inte.');
     return result;

@@ -36,6 +36,7 @@ import type {
   AskedBeside,
   HandOn,
   Handover,
+  Recurrence,
   ThreadAction,
   ThreadItem,
 } from '@clew/contracts';
@@ -784,6 +785,8 @@ export const executions = pgTable(
       actionId: string;
       newTitle?: string;
       decisionRevision?: number;
+      // The server decided it for the assistant under an administrator's rule (D176 item 8); absent for a person's.
+      by?: 'assistant';
     } | null>(),
     id: text('id').primaryKey(),
     decisionId: text('decision_id').notNull(),
@@ -945,6 +948,9 @@ export const changeSignals: ReadonlyArray<{ table: string; trigger: string; fn: 
   { table: 'model_choice', trigger: 'model_choice_content_changed', fn: 'clew_content_changed' },
   // A person's stars (D165): what "Mina verktyg" on their Start and the stars on an entrance's cards draw.
   { table: 'entrance_star', trigger: 'entrance_star_content_changed', fn: 'clew_content_changed' },
+  // The assistant's reminders and notes for a person (D176 item 9): what the person's own list of them draws.
+  { table: 'assistant_task', trigger: 'assistant_task_content_changed', fn: 'clew_content_changed' },
+  { table: 'assistant_note', trigger: 'assistant_note_content_changed', fn: 'clew_content_changed' },
   {
     table: 'competence_holding',
     trigger: 'competence_holding_content_changed',
@@ -1392,6 +1398,64 @@ export const entranceStars = pgTable(
     uniqueIndex('entrance_star_thing').on(t.personId, t.entranceId, t.refHash),
     index('entrance_star_person').on(t.personId, t.id),
     index('entrance_star_entrance').on(t.entranceId),
+  ],
+);
+// The assistant's own data in Clew, which is the person's (D176 item 9): the tasks it keeps for them and the notes it
+// writes because they asked it to remember something. Each row goes with its person; the conversation it was written in
+// is a reference that goes when the conversation does. The person reads and removes every one (`GET /api/assistant/own`).
+//
+// A task is a reminder (the one kind built): at `due_at` its text comes to the person as a work item, and with `every`
+// it is set again for the next time. It is no `timer_intent`, which is a slot on a thread: a reminder has no thread while
+// it waits. Each generation has one scheduled job, `assistant-task:<id>:<generation>`, written in the transaction that
+// sets the generation (D86), and the job does nothing unless the row is `active` with that generation and due.
+// `first_due_at` is the first time it was due, which a recurrence keeps its local time and day of month from; `item_id`
+// the work item its latest occurrence became, while that item exists, so an occurrence that finds it open brings it
+// forward instead of making a second.
+export const assistantTasks = pgTable(
+  'assistant_task',
+  {
+    id: text('id').primaryKey(),
+    personId: text('person_id')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<'reminder'>().notNull(),
+    text: text('text').notNull(),
+    dueAt: timestamp('due_at', { withTimezone: true }).notNull(),
+    firstDueAt: timestamp('first_due_at', { withTimezone: true }).notNull(),
+    every: text('every').$type<Recurrence>(),
+    state: text('state').$type<'active' | 'done' | 'cancelled' | 'blocked'>().notNull(),
+    generation: integer('generation').notNull(),
+    conversationId: text('conversation_id').references(() => threads.id, { onDelete: 'set null' }),
+    itemId: text('item_id').references(() => threads.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+  },
+  t => [
+    // A person's active reminders, the soonest first, and how many they have.
+    index('assistant_task_person').on(t.personId, t.state, t.dueAt),
+    index('assistant_task_conversation').on(t.conversationId),
+    index('assistant_task_item').on(t.itemId),
+    check('assistant_task_kind', sql`${t.kind} IN ('reminder')`),
+    check('assistant_task_state', sql`${t.state} IN ('active', 'done', 'cancelled', 'blocked')`),
+    check('assistant_task_every', sql`${t.every} IS NULL OR ${t.every} IN ('day', 'weekday', 'week', 'month')`),
+    check('assistant_task_generation', sql`${t.generation} >= 1`),
+  ],
+);
+export const assistantNotes = pgTable(
+  'assistant_note',
+  {
+    id: text('id').primaryKey(),
+    personId: text('person_id')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
+    text: text('text').notNull(),
+    conversationId: text('conversation_id').references(() => threads.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  },
+  // A person's notes, the newest first, and how many they have.
+  t => [
+    index('assistant_note_person').on(t.personId, t.createdAt),
+    index('assistant_note_conversation').on(t.conversationId),
   ],
 );
 // Talks (D96): Clew's first owned domain. A round is the period in which everyone on a unit is due a talk with the

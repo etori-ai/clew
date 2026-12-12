@@ -95,6 +95,8 @@ Decided in [D176](../decisions/D176-one-assistant-over-one-catalogue-an-entrance
 | Consult | **Frågade …** in an answer's steps | The assistant sends the person's question to a specialist, on the person's yes, and the answer lands in the same conversation as the specialist's own. |
 | Workbench | **Räknebordet** | The connector that computes on a handed file and on long tables, with Clew's own instance of the tool runtime. Not a place a person visits. |
 | Working material | **Arbetsmaterial** | What the workbench holds for one conversation: the handed file and the tables kept from long reads. It expires by itself. Not a document store. |
+| Reminder (the assistant's) | **Påminnelse** | A text and a time the person asked the assistant to bring back, once or recurring. The person's own data in Clew; when due it is a work item in Att göra under "Påminnelser". Not the reminder on a card ("Påminn mig"), which brings that card back to the bell. |
+| Note | **Anteckning** | Something the person asked the assistant to remember, told to the model in every later conversation. The person's own data, removable; the place that lists them will be "Minne". |
 | Standing task | **Uppdrag** | Something the assistant does later or again for a person, set off by a time or by a signal from a connection. Not a job (approved steps across systems) and not a work item (its result becomes one). |
 | Activity | **Aktivitet** | What the assistant carried out alone, each with the rule that let it and the way to take it back. A reading of the audit rows, not a second log. |
 | Memory | **Minne** | Notes the assistant keeps about a person, which the person can read and remove. |

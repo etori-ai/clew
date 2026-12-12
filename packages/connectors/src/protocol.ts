@@ -438,6 +438,29 @@ export const ManifestCapabilitySchema = object({
         'On an `execute` (D112): a `read` of this connector that takes the same input and answers an `EffectOutput`, what the write will do where, without writing anything. Clew calls it as the person with the input the execute would get and draws the answer as "Det här händer", the last step before anything is sent. Without it Clew names the source and shows the capability\'s `description`.',
     }),
   ),
+  undo: Type.Optional(
+    Type.Object(
+      {
+        capability: Type.String({
+          pattern: '^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$',
+          maxLength: 80,
+          description:
+            'The `execute` of this connector that takes the write back: what every result of this execute names as its `undoCapability`.',
+        }),
+        minutes: Type.Integer({
+          minimum: 1,
+          maximum: 1440,
+          description:
+            'For how long after the write the person can undo it: what every result of this execute gives as its `undoMinutes`, or longer.',
+        }),
+      },
+      {
+        additionalProperties: false,
+        description:
+          "On an `execute` (D176 item 8): the connector declares that what this execute writes can be undone, by which execute and for how long, whatever the input. Only an execute that declares it can be switched on by an administrator as \"Får utföras av assistenten\": Clew's assistant may then carry it out alone for the person who asked, through the same decision ledger as a person's own decision, and the person gets a receipt with Ångra. An execute whose write cannot always be taken back declares nothing, and stays a person's decision.",
+      },
+    ),
+  ),
 });
 export const ManifestAreaSchema = object({
   id: Type.String({
@@ -1140,6 +1163,12 @@ export const ManifestPreviewCapabilitySchema = object({
   ),
   asks: Type.Optional(Type.Array(AskSchema, { description: 'The asks the capability declares (D112).' })),
   effect: Type.Optional(Type.String({ description: 'The read that says what the execute will do (D112).' })),
+  undo: Type.Optional(
+    object(
+      { capability: Type.String(), minutes: Type.Integer() },
+      'The execute that takes the write back and for how many minutes, as the execute declares it (D176 item 8): an administrator may let Clew\'s assistant carry such an action out alone ("Får utföras av assistenten").',
+    ),
+  ),
   path: Type.Optional(ActionPathPreviewSchema),
 });
 /** The places a problem points at (D60, D97): the field in the document, its entry in the manifest reference, the rule it breaks. */

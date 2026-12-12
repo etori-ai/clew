@@ -1962,7 +1962,7 @@
       "number": 176,
       "path": "docs/decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md",
       "title": "D176 · One assistant over one catalogue: an entrance sets out what the assistant also reaches, and Min AI is its window",
-      "status": "provisional (product owner, 2026-12-11: the concept and its plan were approved, the boards answered with \"Ja, skriv besluten\"; steps 1 to 3 of the order built 2026-12-11 and step 4 on 2026-12-12, nothing else; accepted when a person in an installation has handed the assistant a file and had an answer that read at least two connected systems, and has had one tool's start prepared for them from a conversation)",
+      "status": "provisional (product owner, 2026-12-11: the concept and its plan were approved, the boards answered with \"Ja, skriv besluten\"; steps 1 to 3 of the order built 2026-12-11 and steps 4 and 5 on 2026-12-12, nothing else; accepted when a person in an installation has handed the assistant a file and had an answer that read at least two connected systems, and has had one tool's start prepared for them from a conversation)",
       "date": "2026-12-11",
       "area": "product, integrations, ui"
     }
@@ -4130,6 +4130,7 @@
         "Reads and actions about an entity",
         "Actions about a record",
         "What a write asks, and what it says it will do",
+        "An execute that declares its undo",
         "Document and semantic views",
         "Scan observations",
         "Errors",
@@ -4241,7 +4242,8 @@
         "The catalogue as the assistant reads it",
         "A prepared tool start",
         "An assistant consulted in a turn",
-        "Working material and the workbench"
+        "Working material and the workbench",
+        "The assistant's own tools, and what it carries out alone"
       ]
     },
     {
@@ -4352,6 +4354,7 @@
       "headings": [
         "Manifest preview",
         "What a write asks and what it says it will do",
+        "An execute that declares its undo",
         "Remote connectors",
         "Served protocol",
         "Cross-connector dependencies",

@@ -1,3 +1,5 @@
+import type { StandaloneAction } from '@clew/contracts';
+import { ACTIONS_NOTE, foundAction } from './actions';
 import { sourceLine, toolId } from './context';
 import { toToolName, type ClewTool, type ToolSchemaInfo } from './model';
 import { same, tokens } from './router';
@@ -7,7 +9,8 @@ import { same, tokens } from './router';
  * turn carries a bounded list of tool definitions: Clew's own reads and what stands open first, the rest as an index in
  * the prompt, found with `clew.find` and offered in the step after. A tool of the tools profile is never a model tool:
  * it is found as data, by its name and description, its form may be filled in (`clew.prepare`, `tools.ts`), and it is
- * started by the person. Pure: no I/O, no clock.
+ * started by the person. An action that stands by itself (D176 item 3) is found the same way, as data, and prepared
+ * with `clew.prepare` (`actions.ts`); its execute is never a model tool. Pure: no I/O, no clock.
  */
 
 /** The most tool definitions one step of a turn carries; a person with fewer is handed them all, as before. */
@@ -69,32 +72,39 @@ export function toolSize(reads: readonly ToolSchemaInfo[], own: readonly ClewToo
 
 /** The longest index line the prompt carries; a system with more reads than fit says how many more it has. */
 const INDEX_LINE_MAX = 600;
+/** One index line per system: its titles, as many as fit, and how many more it has. */
+function titledLines(entries: ReadonlyArray<{ source: string; title: string }>, what: string): string[] {
+  const bySource = new Map<string, string[]>();
+  for (const r of entries) bySource.set(r.source, [...(bySource.get(r.source) ?? []), r.title]);
+  return [...bySource].map(([source, titles]) => {
+    let said = '';
+    let count = 0;
+    for (const title of titles) {
+      const next = said ? `${said}; ${title}` : title;
+      if (next.length > INDEX_LINE_MAX) break;
+      said = next;
+      count += 1;
+    }
+    const more = titles.length - count;
+    return sourceLine(`${source}, ${what}: ${said}${more > 0 ? ` och ${more} till` : ''}`, INDEX_LINE_MAX + 200);
+  });
+}
 /**
  * The indexed reads as the prompt lists them: one line per system, with the titles of its reads, so the model knows what
  * there is to search for. Titles only: what a read answers is in its description, which the search reads. A system that
  * gives the person tools to run (`toolSources`, by its label) is one line that says so: its tools are listed by the
- * search, when it is asked, and never before.
+ * search, when it is asked, and never before. The actions that stand by themselves which the assistant may prepare
+ * (`actions`, D176 item 3) are one line per system with their titles, known without asking anyone.
  */
-export function indexLines(indexed: readonly CatalogueRead[], toolSources: readonly string[] = []): string[] {
-  const bySource = new Map<string, string[]>();
-  for (const r of indexed) bySource.set(r.source, [...(bySource.get(r.source) ?? []), r.title]);
+export function indexLines(
+  indexed: readonly CatalogueRead[],
+  toolSources: readonly string[] = [],
+  actions: readonly StandaloneAction[] = [],
+): string[] {
   return [
-    ...[...bySource].map(([source, titles]) => {
-      let said = '';
-      let count = 0;
-      for (const title of titles) {
-        const next = said ? `${said}; ${title}` : title;
-        if (next.length > INDEX_LINE_MAX) break;
-        said = next;
-        count += 1;
-      }
-      const more = titles.length - count;
-      return sourceLine(
-        `${source}, uppgifter att läsa: ${said}${more > 0 ? ` och ${more} till` : ''}`,
-        INDEX_LINE_MAX + 200,
-      );
-    }),
+    ...titledLines(indexed, 'uppgifter att läsa'),
     ...[...new Set(toolSources)].map(source => sourceLine(`${source}: verktyg som personen startar själv`, 300)),
+    ...titledLines(actions, 'åtgärder som du kan förbereda åt personen'),
   ];
 }
 
@@ -161,6 +171,26 @@ export function findInCatalogue(
     ),
   };
 }
+/**
+ * Search the actions that stand by themselves the assistant may prepare (D176 item 3) by the same words: by title, then
+ * system and capability, then what it does, the best `FOUND_MAX`.
+ */
+export function findActions(query: string, actions: readonly StandaloneAction[]): StandaloneAction[] {
+  const words = tokens(query);
+  if (!words.length) return [];
+  return best(
+    actions.map(entry => ({
+      entry,
+      score: score(words, {
+        name: entry.title,
+        source: entry.source,
+        description: entry.description,
+        id: entry.capability,
+      }),
+    })),
+    FOUND_MAX,
+  );
+}
 
 const said = (text: string, max = 300) => sourceLine(text, max);
 /** What the model is told of the tools a search found: it never starts one; it may fill in its form when it can. */
@@ -172,18 +202,28 @@ const PREPARE_NOTE =
  * `found` then offers as tools in the step after (the search itself reads nothing), and the tools of the tools profile
  * that match, as data: each by its id (`toolId`, its connector and the source's key for it), its name, its system and
  * what it is for. The model says which one fits and never starts it (D176 item 3); with `prepares`, the turn offers
- * `clew.prepare`, and the model is told it may fill in the tool's form by its id. What it answers is what other systems
- * wrote, bounded and on one line each; the id is Clew's to take back, and the model is told never to write it.
+ * `clew.prepare`, and the model is told it may fill in the tool's form by its id. The actions that stand by themselves
+ * the assistant may prepare (`actions`, D176 item 3) that match are answered the same way, each by its id and with what
+ * it asks (`foundAction`), and the model is told to prepare one with `clew.prepare` and never to send it. What it
+ * answers is what other systems wrote, bounded and on one line each; the id is Clew's to take back, and the model is
+ * told never to write it.
  */
 export function findTool(
-  catalogue: { reads: readonly CatalogueRead[]; tools?: () => Promise<readonly CatalogueTool[]>; prepares?: boolean },
+  catalogue: {
+    reads: readonly CatalogueRead[];
+    tools?: () => Promise<readonly CatalogueTool[]>;
+    prepares?: boolean;
+    actions?: readonly StandaloneAction[];
+  },
   found: (reads: CatalogueRead[]) => void,
 ): ClewTool {
   return {
     name: FIND_TOOL,
     description:
       'Sök bland det personen har tillgång till men som inte finns bland dina verktyg: uppgifter att läsa i fler ' +
-      'system, och verktyg som personen själv startar. Det som finns står per system under "Mer som går att hämta". ' +
+      'system, verktyg som personen själv startar' +
+      (catalogue.actions?.length ? ' och åtgärder som du kan förbereda åt personen' : '') +
+      '. Det som finns står per system under "Mer som går att hämta". ' +
       'Skriv det du letar efter med några ord. Läsningar som passar blir verktyg du kan anropa i nästa steg.',
     input: {
       type: 'object',
@@ -196,12 +236,13 @@ export function findTool(
     execute: async input => {
       // The sources' tools are listed when a search asks for them, as the person, and never to start a turn.
       const tools = catalogue.tools ? await catalogue.tools() : [];
-      const hits = findInCatalogue(typeof input.query === 'string' ? input.query : '', {
-        reads: catalogue.reads,
-        tools,
-      });
+      const query = typeof input.query === 'string' ? input.query : '';
+      const hits = {
+        ...findInCatalogue(query, { reads: catalogue.reads, tools }),
+        actions: findActions(query, catalogue.actions ?? []),
+      };
       found(hits.reads);
-      if (!hits.reads.length && !hits.tools.length)
+      if (!hits.reads.length && !hits.tools.length && !hits.actions.length)
         return { hittade: 0, note: 'Inget passade. Pröva andra ord en gång, eller säg att uppgiften inte finns här.' };
       return {
         ...(hits.reads.length
@@ -224,9 +265,12 @@ export function findTool(
               })),
             }
           : {}),
-        note:
-          (hits.reads.length ? 'Läsningarna är nu dina verktyg: anropa den som passar. ' : '') +
-          (hits.tools.length ? (catalogue.prepares ? PREPARE_NOTE : TOOLS_NOTE) : ''),
+        ...(hits.actions.length ? { åtgärder: hits.actions.map(foundAction) } : {}),
+        note: [
+          ...(hits.reads.length ? ['Läsningarna är nu dina verktyg: anropa den som passar.'] : []),
+          ...(hits.tools.length ? [catalogue.prepares ? PREPARE_NOTE : TOOLS_NOTE] : []),
+          ...(hits.actions.length ? [ACTIONS_NOTE] : []),
+        ].join(' '),
       };
     },
   };

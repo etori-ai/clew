@@ -10,6 +10,7 @@ import {
 } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import type {
+  AssistantAct,
   ConversationInput,
   ConversationMaterial,
   ConversationResponse,
@@ -379,6 +380,8 @@ export class MockApi {
   }
   /** The work items the next answers name (`MessageMeta.cards`); none unless a test sets them. */
   answerCards: string[] | undefined;
+  /** What the next answer carried out alone (`MessageMeta.acts`, D176 item 8); none unless a test sets it. */
+  answerActs: AssistantAct[] | undefined;
   /** The key each question went with (WD-L3), in the order asked; `asked` holds the rest of what was sent. */
   turnKeys: string[] = [];
   /** What was written under a question's key, as the server keeps it on the question (WD-L3). */
@@ -2556,6 +2559,12 @@ export class MockApi {
       if (!handed && this.answerCards) {
         const written = response.thread.messages.at(-1)!;
         written.meta = { ...written.meta, cards: this.answerCards };
+      }
+      // What the next answer carried out alone (`MessageMeta.acts`, D176 item 8), when a test says what.
+      if (!handed && this.answerActs) {
+        const written = response.thread.messages.at(-1)!;
+        written.meta = { ...written.meta, acts: this.answerActs };
+        this.answerActs = undefined;
       }
       // The server keeps the chips a question went with on it (`MessageMeta.chips`): how a page finds the
       // conversation about its thing again. Kept here for a question asked in place.

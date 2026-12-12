@@ -4,7 +4,7 @@ import { database, schema, type Transaction } from '@clew/db';
 import { listConversations, listThreads, toThread, turnWritten, unresolvedThreads } from '@clew/db/threads';
 import { scheduleJob } from '@clew/db/jobs';
 import { enqueueWorkflow, type DurableQueue } from '@clew/db/durable';
-import type { ThreadPatch, ThreadStore, ThreadTx } from '../model';
+import type { AssistantNoteRow, AssistantTaskRow, ThreadPatch, ThreadStore, ThreadTx } from '../model';
 import { namedAmong, namedSubjects, withoutSubject } from '../domain';
 import { readTimer, timerTx } from './timer-postgres';
 import { attentionTx } from './attention-postgres';
@@ -20,7 +20,30 @@ export interface ThreadStoreOptions {
   durable: DurableQueue;
   cancel?: (workflowId: string) => Promise<void>;
 }
-const { threads, threadMessages, proposals, audit, threadSubjects } = schema;
+const { threads, threadMessages, proposals, audit, threadSubjects, assistantTasks, assistantNotes } = schema;
+/** The assistant's own data (D176 item 9) as the port carries it: every instant an ISO string. */
+const toTask = (row: typeof assistantTasks.$inferSelect): AssistantTaskRow => ({
+  id: row.id,
+  personId: row.personId,
+  kind: row.kind,
+  text: row.text,
+  dueAt: row.dueAt.toISOString(),
+  firstDueAt: row.firstDueAt.toISOString(),
+  every: row.every,
+  state: row.state,
+  generation: row.generation,
+  conversationId: row.conversationId,
+  itemId: row.itemId,
+  createdAt: row.createdAt.toISOString(),
+  updatedAt: row.updatedAt.toISOString(),
+});
+const toNote = (row: typeof assistantNotes.$inferSelect): AssistantNoteRow => ({
+  id: row.id,
+  personId: row.personId,
+  text: row.text,
+  conversationId: row.conversationId,
+  createdAt: row.createdAt.toISOString(),
+});
 /**
  * The index from entity to cards (D97 item 6), kept in step with a thread's items in the transaction that writes them:
  * the thread's rows are replaced by what its items and own subjects name now. A deleted thread takes its rows with it.
@@ -304,7 +327,68 @@ export const threadTx = (tx: Transaction, options: ThreadStoreOptions, ended?: s
       tx,
     );
   },
+  async lockOwn(personId) {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${'clew.assistant-own:' + personId}, 0))`);
+    const [reminders] = await tx
+      .select({ n: count() })
+      .from(assistantTasks)
+      .where(and(eq(assistantTasks.personId, personId), eq(assistantTasks.state, 'active')));
+    const [notes] = await tx.select({ n: count() }).from(assistantNotes).where(eq(assistantNotes.personId, personId));
+    return { reminders: reminders?.n ?? 0, notes: notes?.n ?? 0 };
+  },
+  async insertTask(task) {
+    await tx.insert(assistantTasks).values({
+      ...task,
+      dueAt: new Date(task.dueAt),
+      firstDueAt: new Date(task.firstDueAt),
+      createdAt: new Date(task.createdAt),
+      updatedAt: new Date(task.updatedAt),
+    });
+  },
+  async lockTask(id) {
+    const [row] = await tx.select().from(assistantTasks).where(eq(assistantTasks.id, id)).for('update');
+    return row ? toTask(row) : undefined;
+  },
+  async updateTask(id, patch) {
+    const { dueAt, updatedAt, ...rest } = patch;
+    await tx
+      .update(assistantTasks)
+      .set({ ...rest, ...(dueAt !== undefined ? { dueAt: new Date(dueAt) } : {}), updatedAt: new Date(updatedAt) })
+      .where(eq(assistantTasks.id, id));
+  },
+  async insertNote(note) {
+    await tx.insert(assistantNotes).values({ ...note, createdAt: new Date(note.createdAt) });
+  },
+  async deleteNote(personId, id) {
+    const [row] = await tx
+      .delete(assistantNotes)
+      .where(and(eq(assistantNotes.id, id), eq(assistantNotes.personId, personId)))
+      .returning();
+    return row ? toNote(row) : undefined;
+  },
+  async eraseOwn(personId) {
+    const tasks = await tx
+      .delete(assistantTasks)
+      .where(eq(assistantTasks.personId, personId))
+      .returning({ id: assistantTasks.id });
+    const notes = await tx
+      .delete(assistantNotes)
+      .where(eq(assistantNotes.personId, personId))
+      .returning({ id: assistantNotes.id });
+    return { tasks: tasks.length, notes: notes.length };
+  },
 });
+/**
+ * Whether the installation holds a person, and whether they are still active (`auth_person.enabled`): what an
+ * operator's erasure of their own data of the assistant's is refused on (D123, D176 item 9).
+ */
+export async function personStanding(personId: string): Promise<'unknown' | 'active' | 'inactive'> {
+  const [row] = await database()
+    .select({ enabled: schema.people.enabled })
+    .from(schema.people)
+    .where(eq(schema.people.id, personId));
+  return !row ? 'unknown' : row.enabled ? 'active' : 'inactive';
+}
 /** One thread transaction, then the cancels it asked for: a cancel that fails or never arrives is covered by the generation fence, so it is logged, never raised. */
 export async function withThreadTx<T>(
   options: ThreadStoreOptions,
@@ -365,6 +449,27 @@ export function postgresThreadStore(options: ThreadStoreOptions): ThreadStore {
         at: r.createdAt.toISOString(),
         details: r.details,
       }));
+    },
+    async readTask(id) {
+      const [row] = await database().select().from(assistantTasks).where(eq(assistantTasks.id, id));
+      return row ? toTask(row) : undefined;
+    },
+    async activeTasks(personId) {
+      // By the index `assistant_task_person`, the soonest first.
+      const rows = await database()
+        .select()
+        .from(assistantTasks)
+        .where(and(eq(assistantTasks.personId, personId), eq(assistantTasks.state, 'active')))
+        .orderBy(assistantTasks.dueAt, assistantTasks.id);
+      return rows.map(toTask);
+    },
+    async notes(personId) {
+      const rows = await database()
+        .select()
+        .from(assistantNotes)
+        .where(eq(assistantNotes.personId, personId))
+        .orderBy(desc(assistantNotes.createdAt), desc(assistantNotes.id));
+      return rows.map(toNote);
     },
     transaction: fn => withThreadTx(options, (_, tx) => fn(tx)),
   };

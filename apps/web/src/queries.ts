@@ -328,6 +328,14 @@ export const handoverAssistantsQuery = queryOptions({
   staleTime: 5 * 60_000,
 });
 /**
+ * The person's active reminders and notes that the assistant keeps (D176 items 8 and 9): read only where an answer says
+ * it set a reminder or wrote a note, so its receipt can say whether that still stands and offer Ångra while it does.
+ */
+export const assistantOwnQuery = queryOptions({
+  queryKey: keys.assistantOwn,
+  queryFn: () => api.assistantOwn.read(),
+});
+/**
  * Whether the person may hand the assistant a file, and which (D176 item 5): null when there is no workbench for them,
  * and then nothing about files is drawn. It changes only with the installation, so it is kept a while; a failure to
  * read it draws nothing either.

@@ -57,6 +57,13 @@
       "when": 1796380540450,
       "tag": "0007_entrance_stars",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797086495757,
+      "tag": "0008_assistant_own_data",
+      "breakpoints": true
     }
   ]
 }

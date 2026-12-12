@@ -635,6 +635,27 @@ export const RULES: Rule[] = [
     text: "`effect` may be declared only on an `execute`. It names a `read` of this manifest whose input schema is the execute's own and which declares `model: false`. A read writes nothing: Clew calls it before the person decides.",
   },
   {
+    id: 'undo-is-an-execute',
+    title: 'The undo names another execute of this connector',
+    fields: [
+      'capabilities[].undo',
+      'capabilities[].undo.capability',
+      'capabilities[].undo.minutes',
+      'capabilities[].kind',
+    ],
+    enforced: 'loader',
+    decision: 'D176',
+    text: '`undo` may be declared only on an `execute`. `undo.capability` names another `execute` of this manifest, never the execute itself, and `undo.minutes` is a whole number of minutes from 1 to 1440.',
+  },
+  {
+    id: 'undo-alone',
+    title: "An action that can always be undone may be carried out by Clew's assistant, if an administrator lets it",
+    fields: ['capabilities[].undo'],
+    enforced: 'call',
+    decision: 'D176',
+    text: "Declare `undo` only on an execute whose write can always be taken back, whatever the input: every result that writes names `undo.capability` as its `undoCapability` and gives an `undoMinutes` of at least `undo.minutes`. Leave it out of a write that reaches someone before it can be undone, or that is sensitive: such an action stays a person's decision. Only an execute that declares `undo` can be switched on by an administrator, per action, as \"Får utföras av assistenten\" on Administration › Anslutna system; Clew's assistant may then carry it out alone for the person who asked, as that person, through the same decision ledger as the person's own decision, and the person gets the receipt with Ångra. The model is never given the execute. A switch made on a declaration that a later manifest drops stops at once, and is not kept for a declaration that comes back.",
+  },
+  {
     id: 'about-not-a-follower',
     title: 'A follower is about no entity',
     fields: ['capabilities[].about', 'capabilities[].follows'],

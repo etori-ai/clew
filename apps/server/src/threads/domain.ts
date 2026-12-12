@@ -10,11 +10,16 @@ import {
   type Subject,
   type Thread,
   type ThreadAction,
+  type Recurrence,
   type ThreadItem,
 } from '@clew/contracts';
+import { Temporal } from 'temporal-polyfill';
+import { timeZone } from '@clew/calendar/dates';
 import type {
+  AssistantTaskRow,
   AuditEntry,
   ConversationCursor,
+  JobInput,
   RecordDraftSent,
   SubjectErasure,
   TimerIntent,
@@ -284,6 +289,66 @@ export const reminderStart = (timer: Pick<TimerIntent, 'id' | 'generation' | 'du
   id: reminderWorkflowId(timer),
   input: { id: timer.id, generation: timer.generation, dueAt: timer.dueAt },
 });
+
+/** The scheduled job of a generation of the assistant's task (D176 item 9): one per generation, written with it (D86). */
+export const assistantTaskJob = (task: Pick<AssistantTaskRow, 'id' | 'generation' | 'dueAt'>): JobInput => ({
+  id: `assistant-task:${task.id}:${task.generation}`,
+  kind: ASSISTANT_TASK_JOB,
+  runAt: task.dueAt,
+  payload: { taskId: task.id, generation: task.generation },
+});
+export const ASSISTANT_TASK_JOB = 'assistant-task';
+/** The audit subject of a task of the assistant's and of a note of its (D176 item 9). */
+export const taskSubject = (id: string) => 'assistant-task:' + id;
+export const noteSubject = (id: string) => 'assistant-note:' + id;
+/** The topic of a reminder's work items: one open item a reminder, however often it comes back (DE-L9). */
+export const reminderTopic = (taskId: string) => 'assistant:reminder:' + taskId;
+/** Whether a task's scheduled job fires now: the task is active, still has the job's generation, and is due. */
+export const taskFires = (
+  task: Pick<AssistantTaskRow, 'state' | 'generation' | 'dueAt'> | undefined,
+  generation: number,
+  now: string,
+): task is AssistantTaskRow =>
+  !!task && task.state === 'active' && task.generation === generation && Date.parse(task.dueAt) <= Date.parse(now);
+/** A recurrence as the person reads it beside a reminder: "varje vardag". */
+export const RECURRENCE_WORDS: Readonly<Record<Recurrence, string>> = {
+  day: 'varje dag',
+  weekday: 'varje vardag',
+  week: 'varje vecka',
+  month: 'varje månad',
+};
+/**
+ * The next time a recurring reminder is due after `after` (D176 item 9): the first occurrence of the series that began at
+ * `first` that lies strictly after it. Every occurrence is at the local wall time of `first` in the installation's time
+ * zone, so it keeps its hour across a change of daylight saving time (a time the change skips is moved on by its gap, as
+ * `Temporal` does). `day` is every day, `weekday` every Monday to Friday, `week` the same day of the week, `month` the
+ * same day of the month, the month's last day when it is shorter (31 January, then 28 February, then 31 March). One
+ * fired late is not made up for: the answer is after `after` however many occurrences lie between.
+ */
+export function nextOccurrence(first: string, every: Recurrence, after: string): string {
+  const start = Temporal.Instant.from(first).toZonedDateTimeISO(timeZone);
+  const day = start.toPlainDate(),
+    time = start.toPlainTime(),
+    limit = Temporal.Instant.from(after);
+  const at = (date: Temporal.PlainDate) => date.toZonedDateTime({ timeZone, plainTime: time }).toInstant();
+  const later = (date: Temporal.PlainDate) => Temporal.Instant.compare(at(date), limit) > 0;
+  const iso = (instant: Temporal.Instant) => new Date(instant.epochMilliseconds).toISOString();
+  const from = limit.toZonedDateTimeISO(timeZone).toPlainDate();
+  if (every === 'month') {
+    // From the month `after` falls in, never before the first: `add` keeps the day of the month, or the month's last.
+    let months = Math.max(0, (from.year - day.year) * 12 + (from.month - day.month));
+    while (!later(day.add({ months }))) months++;
+    return iso(at(day.add({ months })));
+  }
+  if (every === 'week') {
+    let weeks = Math.max(0, Math.floor(day.until(from, { largestUnit: 'days' }).days / 7));
+    while (!later(day.add({ weeks }))) weeks++;
+    return iso(at(day.add({ weeks })));
+  }
+  let date = Temporal.PlainDate.compare(from, day) > 0 ? from : day;
+  while (!later(date) || (every === 'weekday' && date.dayOfWeek > 5)) date = date.add({ days: 1 });
+  return iso(at(date));
+}
 
 /**
  * The day as one track (D28): pure functions over instants, no clock in here. The review at 06:00, the bundles and the

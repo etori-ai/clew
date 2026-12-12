@@ -179,6 +179,10 @@
         "roles": [
           "manager"
         ]
+      },
+      "undo": {
+        "capability": "hello.undo",
+        "minutes": 10
       }
     },
     {

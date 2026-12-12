@@ -1,4 +1,10 @@
 import type {
+  AskValues,
+  StandaloneAction,
+  AssistantNote,
+  AssistantOwn,
+  AssistantTask,
+  Recurrence,
   AboutSubject,
   AssistantAsk,
   AssistantAskEvent,
@@ -379,4 +385,81 @@ export interface AssistantDeps {
     input: Record<string, unknown>,
     context: { reason: string; same?: 'topic'; by: { assistant: true; model?: string } },
   ) => Promise<{ threadId: string }>;
+  /**
+   * The actions that stand by themselves which the person may start (D176 item 3, the `action` row): the same as an
+   * entrance's card and the actions dialog list and start (`EntityActions.standalone` and `startAlone`). `list` is what
+   * the registry lists for the person now, each with what it asks; the assistant keeps from the model those an
+   * administrator has closed to it (`Registry.forModel`). `start` makes the work item as the person's own start does,
+   * with `by` for its audit row: a propose runs with the answers it is given and its draft is the item; an execute is
+   * the item's one button and is given nothing, so nothing is sent. Undefined when the person may not start it; throws
+   * an `InputError` in Swedish when it is refused. Absent, the assistant reaches no such action.
+   */
+  actions?: {
+    list: (persona: AuthenticatedContext) => Promise<StandaloneAction[]>;
+    start: (
+      persona: AuthenticatedContext,
+      capability: string,
+      values: AskValues,
+      by: { assistant: true; model?: string },
+    ) => Promise<{ threadId: string } | undefined>;
+  };
+  /**
+   * The assistant's own data in Clew, which is the person's (D176 item 9): the reminders and notes it keeps for them.
+   * Every write is the use case's (`threads/usecases/own.ts`): it checks the limits, commits the row, its audit row and
+   * a reminder's durable start together, and with `by` the audit row says that the assistant wrote it, in which
+   * conversation and with which model. Absent, and the assistant has no tools of its own and is told nothing kept.
+   */
+  own?: OwnPort;
+  /**
+   * Carry out a started work item's one action for the person under an administrator's rule (D176 item 8): the server
+   * decides it through the execution ledger as the person, never the model. `acted: false` says why not, and nothing
+   * was decided: the item waits for the person as before. Absent, and every action waits for the person.
+   */
+  alone?: AlonePort;
 }
+/** Who wrote in the person's own data when it was not the person: the assistant, in a turn of this conversation. */
+export interface OwnBy {
+  conversation: string;
+  model?: string;
+}
+export interface OwnPort {
+  /** The person's active reminders, the soonest first, and their notes, the newest first. */
+  list(persona: AuthenticatedContext): Promise<AssistantOwn>;
+  /** Set a reminder: `dueAt` is an instant in the future. Throws an `InputError` in Swedish when a limit refuses it. */
+  remind(
+    persona: AuthenticatedContext,
+    input: { text: string; dueAt: string; every?: Recurrence },
+    by?: OwnBy,
+  ): Promise<AssistantTask>;
+  /** Write a note. Throws an `InputError` in Swedish when a limit refuses it. */
+  note(persona: AuthenticatedContext, input: { text: string }, by?: OwnBy): Promise<AssistantNote>;
+  /** Take an active reminder away; undefined when the person has none by that id. */
+  removeReminder(persona: AuthenticatedContext, id: string, by?: OwnBy): Promise<AssistantTask | undefined>;
+  /** Remove a note; undefined when the person has none by that id. */
+  removeNote(persona: AuthenticatedContext, id: string, by?: OwnBy): Promise<AssistantNote | undefined>;
+}
+/**
+ * Why the assistant did not carry an item's action out alone: the item has no single action that writes, the action is
+ * not under a rule (not declared undoable, not switched on, or closed to the assistant), it still asks for something,
+ * it needs the person's review of a document, or the decision was refused.
+ */
+export type AloneRefusal = 'no-single-action' | 'no-rule' | 'asks' | 'review' | 'refused';
+export type AloneOutcome =
+  | { acted: false; why: AloneRefusal }
+  | {
+      acted: true;
+      capability: string;
+      connector: string;
+      /** How the source had answered when the wait ended: `pending` when it had not yet. */
+      state: 'succeeded' | 'partial' | 'failed' | 'unknown' | 'pending';
+      /** The receipt's headline, when the source has answered. */
+      headline?: string;
+      /** Until when the person can undo it, when the source's answer says it can be undone. */
+      undoUntil?: string;
+    };
+export type AlonePort = (
+  persona: AuthenticatedContext,
+  /** The work item the assistant's propose became, and the answers it has for the action's asks. */
+  item: { threadId: string; values: Record<string, string> },
+  by: OwnBy,
+) => Promise<AloneOutcome>;
