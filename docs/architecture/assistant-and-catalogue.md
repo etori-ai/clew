@@ -37,7 +37,7 @@ flowchart TD
 | The catalogue | Everything they may open or start | The seven kinds of an entrance's item, [`entrances.ts`](../../packages/contracts/src/entrances.ts) | The kinds exist for entrances. Beside an entrance the assistant is told of every kind on the view shown, the tools the person may run and the other systems' assistants they may ask included. `clew.find` finds reads and tools; it finds no page, link or other system's assistant |
 | An entrance | A page for a profession where things are set out | [Audience entrances](entrances.md), D165 | Built |
 | A connection | A system | The [connector protocol](connector-protocol.md), the one thing Clew speaks outward | Built |
-| The workbench | Where a file and long tables are computed on | A connector, `workbench`, with Clew's own instance of the tool runtime | Does not exist |
+| The workbench | Where a file and long tables are computed on | A connector, [`workbench`](../../connectors/workbench/README.md), with Clew's own instance of the tool runtime, behind the [workbench profile](../reference/connector-protocol.md#the-workbench-profile) | Exists ([status](../reference/status/assistant.md#working-material-and-the-workbench)) |
 | The workshop | Where tools, specialists and knowledge are made | Eneo, reached through the connector it serves ([D175](../decisions/D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md)) | Tools are placed and run from an entrance. The assistant fills in a tool's form and never starts one. An assistant is consulted by Clew's assistant and talked to beside a conversation |
 | A standing task | Something the assistant does later, or again | `timer_intent` and the durable workflows ([scheduled work](scheduled-work.md)) | The timers exist behind "Påminn mig" on a card. The assistant cannot set one |
 | Memory | What the assistant keeps about them, which they can read and remove | Notes owned by the person | Does not exist |
@@ -145,6 +145,14 @@ A file is a base function and works without Eneo.
 Clew's database holds a reference that expires, never the file. The audit row carries the file's size and checksum,
 never its name or content. An administrator decides per connection whether its answers may be computed on.
 
+As built in step 4: the file is a table (CSV, TSV or Excel). The assistant reaches the working material through
+three model tools of Clew's own, `clew.inspect`, `clew.query` and `clew.chart`, which name a table by a short name
+and never by its reference; a query is one SELECT in the workbench engine's dialect. The answer's chart is the
+workbench's own read drawn by the `series` view, so the conversation read again draws it by reading it again, and a
+result table is given in the answer's text, since a query's columns are not known when a view is declared. With the
+reference Clew keeps the item's name and row count on the message that brought it, so a conversation read later can
+say which file is gone.
+
 ## MCP and views another server draws
 
 Clew speaks MCP to nothing. An MCP server that gives an assistant capabilities is registered in Eneo and reaches
@@ -211,7 +219,13 @@ model endpoint the pages work and the assistant is not offered.
    in the middle of the turn or after the person's yes; the answer is kept and drawn as the specialist's own, and
    Clew's model gets it as material. Left out of it: anything following the question, a consult where a page or a
    thing stands open, a run with an open-weight model.
-4. The workbench and working material.
+4. The workbench and working material. **Built** (2026-12-12,
+   [status](../reference/status/assistant.md#working-material-and-the-workbench)): a table file is handed in where
+   the question is written and goes to the `workbench` connector; the assistant inspects it, asks one SELECT at a
+   time and draws a chart through three tools of its own, and a read too long for the model is kept whole as a table
+   where an administrator has let that connection's answers be computed on. Left out of it: files that are not
+   tables, the pane beside the transcript, a run with an open-weight model, and a kept table produced by a running
+   model (no read in the development stack is long enough).
 5. The assistant's own tools, and the rule for acting alone.
 6. Standing tasks, activity and memory, with Min AI's pages.
 

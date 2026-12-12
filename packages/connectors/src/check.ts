@@ -364,6 +364,11 @@ export async function checkConnector(options: CheckOptions): Promise<
         fail(`tools: ${problem}`);
         return;
       }
+      // So do the workbench's (D176 item 5): the reason names the answer's shape, never a value of the material.
+      if (topic === 'workbench') {
+        fail(`workbench: ${problem}`);
+        return;
+      }
       if (topic.startsWith('figure:')) {
         fail(`${topic}: ${problem}`);
         item(
@@ -1109,14 +1114,111 @@ export async function checkConnector(options: CheckOptions): Promise<
       if (runRow.notes.length) item(runRow.level, 'surfaces', label, runRow.notes.join(' '));
     }
   }
-  /** The reads the tools profile names: reached only through the registry's tools entry points (D166), checked below. */
+  /**
+   * The workbench profile (D176 item 5), as Clew uses it, through the registry's workbench entry points, as the first
+   * of the check's people whose workbench the connector is, in a space of the check's own: a put of a CSV file of three
+   * rows and two columns, answered with an item that names the bytes sent and has them; `material` listing it, and
+   * listing nothing to the check's other person in the same space; a query that counts its rows; a release of the item;
+   * and `material` no longer listing it. The space is released in the end whatever happened. What the answers hold
+   * stays out of the administrator's rows.
+   */
+  async function probeWorkbench() {
+    const label = 'Räknebordet';
+    const holds = (actor: Actor) => registry.workbenchFor(actor)?.connector === manifest.id;
+    const actor = people.find(holds);
+    if (!actor) {
+      warn("workbench: neither of the check's people has the workbench in their scope, so it is not checked");
+      item('warn', 'surfaces', label, 'Ingen av kontrollens personer når räknebordet, så det är inte prövat.');
+      return;
+    }
+    const space = crypto.randomUUID();
+    const csv = new TextEncoder().encode('namn,antal\nA,1\nB,2\nC,3\n');
+    const row = newRow();
+    try {
+      const put = await registry.putMaterial(actor, manifest.id, {
+        space,
+        kind: 'file',
+        name: 'kontroll.csv',
+        mediaType: 'text/csv',
+        bytes: csv,
+      });
+      if (put.rows === 3 && put.columns === 2) {
+        ok(`workbench: a CSV file of three rows put as ${actor.role} was taken: 3 rows, 2 columns, its bytes named`);
+        row.note('ok', 'Tar emot en fil och räknar dess rader.');
+      } else {
+        fail(
+          `workbench: a CSV file of three rows and two columns was answered with ${put.rows} rows and ${put.columns} columns`,
+        );
+        row.note('fail', 'Räknar fel rader eller kolumner i en fil.');
+      }
+      const listed = await registry.material(actor, manifest.id, space);
+      if (listed.items.some(i => i.ref === put.ref)) ok('workbench: material lists the item put');
+      else {
+        fail('workbench: material does not list the item put');
+        row.note('fail', 'Visar inte det som lämnats in.');
+      }
+      const other = people.find(a => a !== actor && holds(a));
+      if (other) {
+        const theirs = await registry.material(other, manifest.id, space);
+        if (theirs.items.length) {
+          fail(`workbench: material lists the ${actor.role}'s item to the ${other.role} in the same space`);
+          row.note('fail', 'Visar en persons arbetsmaterial för en annan.');
+        } else ok(`workbench: the space holds nothing for the ${other.role}`);
+      }
+      const counted = await registry.queryMaterial(actor, manifest.id, {
+        space,
+        item: put.ref,
+        sql: 'SELECT count(*) AS n FROM t',
+      });
+      if ('problem' in counted) {
+        fail('workbench: a query counting the rows of the item put answered a problem');
+        row.note('fail', 'Kan inte svara på en enkel fråga om en fil.');
+      } else if (counted.rows.length === 1 && Number(counted.rows[0]![0]) === 3)
+        ok('workbench: a query counting the rows of the item put answered 3');
+      else {
+        fail('workbench: a query counting the rows of the item put did not answer one row of 3');
+        row.note('fail', 'Svarar fel på en enkel fråga om en fil.');
+      }
+      await registry.releaseMaterial(actor, manifest.id, { space, item: put.ref });
+      const after = await registry.material(actor, manifest.id, space);
+      if (after.items.some(i => i.ref === put.ref)) {
+        fail('workbench: material still lists an item that was released');
+        row.note('fail', 'Arbetsmaterial finns kvar när det har tagits bort.');
+      } else {
+        ok('workbench: a released item is no longer listed');
+        row.note('ok', 'Det som tas bort finns inte kvar.');
+      }
+    } catch (error) {
+      fail(`workbench: ${(error as Error).message}`);
+      row.note('fail', 'Räknebordet kunde inte prövas.');
+    } finally {
+      await registry.releaseMaterial(actor, manifest.id, { space }).catch(() => undefined);
+      item(row.level, 'surfaces', label, row.notes.join(' '));
+    }
+  }
+  /**
+   * The reads the tools profile names: reached only through the registry's tools entry points (D166), checked below;
+   * and the workbench's (D176 item 5), reached only through its entry points, checked with the workbench.
+   */
   const profileReads = new Set(
     manifest.tools ? [manifest.tools.list, manifest.tools.describe, manifest.tools.result] : [],
   );
+  const workbenchReads = new Set(manifest.workbench ? Object.values(manifest.workbench) : []);
   for (const c of manifest.capabilities) {
     if (profileReads.has(c.name)) {
       ok(`${c.name}: a read of the tools profile, reached only through it; checked with the tools`);
       item('ok', 'capabilities', c.title, 'Hör till verktygen och nås bara genom dem. Prövas under Verktyg.', c.name);
+      continue;
+    }
+    if (workbenchReads.has(c.name)) {
+      ok(`${c.name}: a read of the workbench, reached only through it; checked with the workbench`);
+      item(
+        'ok',
+        'capabilities',
+        c.title,
+        'Hör till räknebordet och nås bara genom det. Prövas under Räknebordet.',
+        c.name,
+      );
       continue;
     }
     if (aboutRecord(c.about)) {
@@ -1584,6 +1686,7 @@ export async function checkConnector(options: CheckOptions): Promise<
     }
   }
   if (manifest.tools) await probeTools(manifest.tools);
+  if (manifest.workbench) await probeWorkbench();
   // One row per area: the roles that see the same thing share a sentence. The figure's value is an answer and stays out
   // (D23, D44): the check says which parts of the richer shape (D54) came back, never what they say.
   const areas = new Map<string, { title: string; byRole: Map<string, Role[]> }>();

@@ -634,6 +634,25 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
                     }
                   />
                 )}
+                {/* Whether a read too long for the model may be kept as a table of the working material, so the
+                    assistant can compute on all of it (D176 item 5): only where the server says the connection has a
+                    choice, beside the switch above. */}
+                {c.computeOn !== undefined && (
+                  <Switch
+                    label="Svar får räknas på"
+                    description="På: när ett svar från systemet är för långt för assistenten sparas det tillfälligt som en tabell i räknebordet, så att assistenten kan räkna på hela svaret. Av: assistenten får bara de första raderna."
+                    value={c.computeOn}
+                    isDisabled={busy}
+                    changeAction={on =>
+                      run(async () => {
+                        await save({ computeOn: on });
+                        return on
+                          ? 'Svar från systemet får nu räknas på.'
+                          : 'Svar från systemet räknas inte längre på.';
+                      })
+                    }
+                  />
+                )}
                 {mobile ? (
                   <List aria-label="Funktioner">
                     {capRows.map(r => (

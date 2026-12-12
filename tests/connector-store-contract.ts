@@ -270,6 +270,22 @@ export function connectorStoreContract(name: string, make: () => Promise<Connect
       await store.transaction(tx => tx.update(id, { capabilities: {} }, 'person:mikael', T1));
       expect((await store.read(id))!.capabilities).toEqual({});
     });
+    test('computing on answers is kept on each read that answers rows with its other switches, and kept by an update of something else (D176 item 5)', async () => {
+      const { store, fresh } = await make();
+      const id = fresh();
+      await store.transaction(tx => tx.insert(remoteRow(id)));
+      const capabilities = {
+        'hello.openItems': { compute: true as const },
+        'hello.greeting': { model: false as const, menu: true as const, compute: true as const },
+      };
+      await store.transaction(tx => tx.update(id, { capabilities }, 'person:mikael', T1));
+      expect((await store.read(id))!.capabilities).toEqual(capabilities);
+      await store.transaction(tx => tx.update(id, { scanEnabled: false }, 'person:mikael', T1));
+      expect((await store.read(id))!.capabilities).toEqual(capabilities);
+      const off = { 'hello.greeting': { model: false as const, menu: true as const } };
+      await store.transaction(tx => tx.update(id, { capabilities: off }, 'person:mikael', T1));
+      expect((await store.read(id))!.capabilities).toEqual(off);
+    });
     test('recordCheck records the health and what the service serves, never the approved manifest, without a version bump (D144)', async () => {
       const { store, fresh } = await make();
       const id = fresh();

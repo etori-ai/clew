@@ -19,6 +19,7 @@ import type {
 } from '@clew/contracts';
 import { ENTITY_COLUMNS_MAX, ROW_TOOLS_MAX, aboutEntity, type EntityAbout, type RecordAbout } from '@clew/contracts';
 import {
+  computableReads,
   deniedGovernance,
   menuRowOf,
   type Actor,
@@ -235,6 +236,15 @@ export function connectorUsecases(deps: AdminDeps) {
    */
   const assistantsList = (row: ConnectorRecord, m = manifestOf(row)) =>
     m?.assistants?.list ?? (row.bundled ? registry.connector(row.id)?.assistants?.list : undefined);
+  /**
+   * The reads of a connection whose answers are rows (D176 item 5): what "Svar får räknas på" switches. A remote
+   * connector's as approved; a bundled one's as its code declares them, its profiles included, which a described
+   * manifest does not carry.
+   */
+  const computeReads = (row: ConnectorRecord, m = manifestOf(row)): string[] => {
+    const live = row.bundled ? registry.connector(row.id) : undefined;
+    return live ? computableReads(live) : m ? computableReads(m) : [];
+  };
   function summary(row: ConnectorRecord): ConnectorSummary {
     const m = manifestOf(row),
       live: Connector | undefined = registry.connector(row.id);
@@ -247,6 +257,7 @@ export function connectorUsecases(deps: AdminDeps) {
         row.capabilities[c.name]?.enabled !== false,
     ).length;
     const consulted = assistantsList(row, m);
+    const computed = computeReads(row, m);
     return {
       id: row.id,
       bundled: row.bundled,
@@ -261,6 +272,10 @@ export function connectorUsecases(deps: AdminDeps) {
       toolsEnabled: row.toolsEnabled,
       // "Assistenter får rådfrågas utan att fråga först" (D177 item 9): only a connection with the assistants profile.
       ...(consulted ? { consultUnasked: row.capabilities[consulted]?.consult === true } : {}),
+      // "Svar får räknas på" (D176 item 5): only a connection with reads that answer rows, and on only while every one
+      // of them has it. A manifest approved since with another such read shows the switch off until it is switched on
+      // again, so a read the administrator has not seen is never computed on by a switch made before it existed.
+      ...(computed.length ? { computeOn: computed.every(name => row.capabilities[name]?.compute === true) } : {}),
       header: row.header,
       registered: !!live,
       counts: { capabilities: caps.length, execute: caps.filter(c => c.kind === 'execute').length, tools },
@@ -464,6 +479,11 @@ export function connectorUsecases(deps: AdminDeps) {
     const consulted = assistantsList(row, m);
     if (patch.consultUnasked !== undefined && !consulted)
       throw new InputError('Anslutningen har inga assistenter att rådfråga.');
+    // Computing on answers (D176 item 5) is a switch of the reads that answer rows: a connection without one has no
+    // answer to compute on.
+    const computed = computeReads(row, m);
+    if (patch.computeOn !== undefined && !computed.length)
+      throw new InputError('Anslutningen har inga svar med rader att räkna på.');
     if (patch.state === 'enabled' && !row.bundled && !m)
       // A draft that never answered has no approved manifest, and enabling approves none (D144): the administrator
       // reads it in and approves what it declares first.
@@ -503,8 +523,8 @@ export function connectorUsecases(deps: AdminDeps) {
     if (patch.capabilities !== undefined) {
       const merged = { ...row.capabilities };
       // The two switches are replaced as sent; whether the view is in the menu, in the row under the header, offered as
-      // a lens or shown as a column (D40, D152, D97), and whether its assistants are consulted without asking (D177
-      // item 9), are their own questions (below) and stay.
+      // a lens or shown as a column (D40, D152, D97), whether its assistants are consulted without asking (D177 item 9)
+      // and whether its answers may be computed on (D176 item 5), are their own questions (below) and stay.
       for (const [name, override] of Object.entries(patch.capabilities)) {
         const kept = row.capabilities[name];
         const clean = {
@@ -515,6 +535,7 @@ export function connectorUsecases(deps: AdminDeps) {
           ...(kept?.lens ? { lens: true as const } : {}),
           ...(kept?.column ? { column: kept.column } : {}),
           ...(kept?.consult ? { consult: true as const } : {}),
+          ...(kept?.compute ? { compute: true as const } : {}),
         };
         if (Object.keys(clean).length) merged[name] = clean;
         else delete merged[name];
@@ -613,6 +634,23 @@ export function connectorUsecases(deps: AdminDeps) {
         else delete merged[consulted];
         next.capabilities = merged;
         changes.push({ action: 'connector.consult', details: { to: patch.consultUnasked } });
+      }
+    }
+    if (patch.computeOn !== undefined && computed.length) {
+      // "Svar får räknas på" (D176 item 5), kept as `compute: true` on every read of the connection that answers rows,
+      // and taken from every read when switched off, a read no longer in the manifest included: one audit row when
+      // anything changed, as the tools switch has. Off by default.
+      const merged = { ...(next.capabilities ?? row.capabilities) };
+      for (const name of patch.computeOn ? computed : Object.keys(merged)) {
+        if ((merged[name]?.compute === true) === patch.computeOn) continue;
+        const { compute: _compute, ...rest } = merged[name] ?? {};
+        const clean = { ...rest, ...(patch.computeOn ? { compute: true as const } : {}) };
+        if (Object.keys(clean).length) merged[name] = clean;
+        else delete merged[name];
+      }
+      if (JSON.stringify(merged) !== JSON.stringify(next.capabilities ?? row.capabilities)) {
+        next.capabilities = merged;
+        changes.push({ action: 'connector.compute', details: { to: patch.computeOn } });
       }
     }
     if (patch.figures !== undefined) {

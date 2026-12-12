@@ -16,6 +16,7 @@ import type {
   ConversationResponse,
   Handover,
   HandoverAssistant,
+  MaterialRef,
   OpenThing,
   ThreadMessage,
   TurnEvent,
@@ -85,6 +86,8 @@ export interface PendingTurn {
    * answer as it is written, then as it is kept. Clew's own text (`answer`) comes under them.
    */
   consulted?: ConsultOnWay[];
+  /** The files the person handed in with the question (D176 item 5), drawn over it as the written one will have them. */
+  handedIn?: MaterialRef[];
 }
 /**
  * A consulted assistant's answer in the turn on its way: as it is written (`writing`), until the stream says how it is
@@ -170,6 +173,12 @@ export interface Send {
    * the asker. Never with a question to another system's assistant.
    */
   thing?: OpenThing | undefined;
+  /**
+   * The working material handed in for this question (D176 item 5): its space goes with it, so a conversation the
+   * question starts, or one that had none, takes it; the files are drawn over the question on its way. Never with a
+   * question to another system's assistant.
+   */
+  material?: { space: string; items: MaterialRef[] } | undefined;
   /** Clew suggests another system's assistant for this question: the host hears it and asks the person. */
   onOffer?: (assistant: HandoverAssistant, held?: 'person' | 'card') => void;
   /** The question is drawn: the host puts the transcript where it belongs. */
@@ -195,6 +204,7 @@ export function turnInput({
   confirmed,
   page,
   thing,
+  material,
 }: Omit<Send, 'raw'>): ConversationInput {
   return {
     text,
@@ -207,6 +217,7 @@ export function turnInput({
     ...(handed && confirmed ? { confirmed: true as const } : {}),
     ...(page && !handed ? { page } : {}),
     ...(thing && !handed ? { thing } : {}),
+    ...(material && !handed ? { material: material.space } : {}),
   };
 }
 
@@ -348,6 +359,7 @@ export function useTurns(onThreadChange: (thread: Thread) => void): Turns {
         answer: '',
         ...(handed ? { handed } : {}),
         ...(handed && suggested ? { suggested: true as const } : {}),
+        ...(request.material?.items.length && !handed ? { handedIn: request.material.items } : {}),
       });
       setValue('');
       onStart?.();

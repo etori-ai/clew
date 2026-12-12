@@ -11,7 +11,11 @@ import {
 import AxeBuilder from '@axe-core/playwright';
 import type {
   ConversationInput,
+  ConversationMaterial,
   ConversationResponse,
+  MaterialItem,
+  MaterialOffer,
+  MaterialRef,
   EffectPreview,
   ExecutionSummary,
   ItemEvent,
@@ -320,6 +324,8 @@ export class MockApi {
     confirmed?: boolean;
     /** The page the question was asked beside (`ConversationInput.page`, D141): its subject and its words. */
     page?: { subject: string; label: string };
+    /** The working material's space the question went with (`ConversationInput.material`, D176 item 5). */
+    material?: string;
     /** The thing that stands open where the question was asked (`ConversationInput.thing`, D136 item 1). */
     thing?: {
       kind: string;
@@ -332,6 +338,45 @@ export class MockApi {
   }[] = [];
   /** The conversations the conversation's page marked as opened (`POST /conversations/:id/opened`, D141 rule 6). */
   opened: string[] = [];
+  /**
+   * Working material (D176 item 5), as the server and the workbench answer it: what the person may hand in (none
+   * unless a test offers it, and then nothing about files is drawn), the spaces and what each holds, which space is a
+   * conversation's, and what a conversation's messages refer to that is gone.
+   */
+  materialOffer: MaterialOffer | null = null;
+  spaces = new Map<string, MaterialItem[]>();
+  materialOf = new Map<string, string>();
+  materialGone = new Map<string, MaterialRef[]>();
+  /** The server refuses the next file with this sentence, as a 400 (`{ error }`). */
+  materialRefusal: string | null = null;
+  /** Reading a conversation's working material fails, as the server answers when the workbench is down. */
+  materialFails = false;
+  /** The next answer keeps this table of a read too long for the model (`MessageMeta.material` on the answer). */
+  keepTable: { name: string; rows: number } | null = null;
+  /** Every file handed in, as it was sent: the name from its header, its type, its size and the space it went to. */
+  handedIn: { name: string; type: string; size: number; space: string | null }[] = [];
+  /** Every item taken away. */
+  removedMaterial: { space: string; item: string }[] = [];
+  /**
+   * Reads their source refuses, by name, with the source's words (`POST /api/cap/:name` answers 400): a chart of the
+   * working material whose table is gone is refused "Arbetsmaterialet finns inte.".
+   */
+  refusedReads = new Map<string, string>();
+  /** A test holds a file on its way to the workbench open until it lets it go (`holdMaterial`). */
+  private materialHeld?: Promise<void>;
+  holdMaterial() {
+    let release!: () => void;
+    this.materialHeld = new Promise(resolve => (release = resolve));
+    return () => {
+      release();
+      this.materialHeld = undefined;
+    };
+  }
+  /** A conversation's or a space's working material as the server answers it. */
+  private materialIn(space: string, conversationId?: string): ConversationMaterial {
+    const gone = conversationId ? this.materialGone.get(conversationId) : undefined;
+    return { space, items: this.spaces.get(space) ?? [], ...(gone?.length ? { gone } : {}) };
+  }
   /** The work items the next answers name (`MessageMeta.cards`); none unless a test sets them. */
   answerCards: string[] | undefined;
   /** The key each question went with (WD-L3), in the order asked; `asked` holds the rest of what was sent. */
@@ -1415,11 +1460,14 @@ export class MockApi {
           rowOn = rowOn.filter(n => menuOn.includes(n));
           for (const [area, on] of Object.entries(patch.figures ?? {}))
             figuresOff = on ? figuresOff.filter(a => a !== area) : [...new Set([...figuresOff, area])];
-          const differs = (key: 'state' | 'scanEnabled' | 'toolsEnabled' | 'consultUnasked' | 'header' | 'url') =>
-            key in patch && patch[key] !== c[key];
+          const differs = (
+            key: 'state' | 'scanEnabled' | 'toolsEnabled' | 'consultUnasked' | 'computeOn' | 'header' | 'url',
+          ) => key in patch && patch[key] !== c[key];
           // A change that changes nothing writes nothing, so the version stays, as the server answers it.
           const changed =
-            (['state', 'scanEnabled', 'toolsEnabled', 'consultUnasked', 'header', 'url'] as const).some(differs) ||
+            (['state', 'scanEnabled', 'toolsEnabled', 'consultUnasked', 'computeOn', 'header', 'url'] as const).some(
+              differs,
+            ) ||
             ('audience' in patch && JSON.stringify(patch.audience) !== JSON.stringify(c.audience)) ||
             'capabilities' in patch ||
             'lens' in patch ||
@@ -1436,6 +1484,8 @@ export class MockApi {
             ...('toolsEnabled' in patch ? { toolsEnabled: patch.toolsEnabled! } : {}),
             // Only a connection with the assistants profile has the switch (D177 item 9).
             ...('consultUnasked' in patch && 'consultUnasked' in c ? { consultUnasked: patch.consultUnasked! } : {}),
+            // Only a connection whose reads can be kept as a table has its switch (D176 item 5).
+            ...('computeOn' in patch && 'computeOn' in c ? { computeOn: patch.computeOn! } : {}),
             ...('header' in patch ? { header: patch.header! } : {}),
             ...('url' in patch ? { url: patch.url! } : {}),
             updatedAt: NOW,
@@ -2274,6 +2324,9 @@ export class MockApi {
     }
     // A read a spec opens, as its connector answers it, with the view its manifest declares.
     const read = path.startsWith('/cap/') ? path.slice('/cap/'.length) : null;
+    // A read its source refuses, as `/api/cap` passes a connector's refusal on: a 400 in the source's words.
+    const refused = read ? this.refusedReads.get(read) : undefined;
+    if (refused) return route.fulfill({ status: 400, json: { error: refused } });
     const view = read && read in READS ? manifestView(read) : undefined;
     if (read && view) return json({ output: READS[read], source: view.source, view });
     // A read the person may open that declares no view (D116, `views`), drawn as it is: `hr.whoIsOn`, whose answer is
@@ -2310,6 +2363,55 @@ export class MockApi {
       const page = rest.slice(0, this.conversationPage);
       const more = rest.length > this.conversationPage;
       return json({ conversations: page, next: more ? cursor(page.at(-1)!) : null });
+    }
+    // Working material (D176 item 5): the offer, a file's bytes put into a space (a new one when none is named), what a
+    // space holds, what a conversation's holds with what is gone, and one item taken away.
+    if (path === '/conversation/material/offer' && !post)
+      return json(this.materialOffer ? { offer: this.materialOffer } : {});
+    if (path === '/conversation/material') {
+      const space = url.searchParams.get('space');
+      if (post) {
+        await this.materialHeld;
+        const bytes = request.postDataBuffer();
+        const name = decodeURIComponent(request.headers()['x-file-name'] ?? '');
+        this.handedIn.push({ name, type: request.headers()['content-type'] ?? '', size: bytes?.length ?? 0, space });
+        if (this.materialRefusal) {
+          const error = this.materialRefusal;
+          this.materialRefusal = null;
+          return route.fulfill({ status: 400, json: { error } });
+        }
+        const kept = space ?? `00000000-0000-4000-8000-${String(this.spaces.size + 1).padStart(12, '0')}`;
+        const held = this.spaces.get(kept) ?? [];
+        const item: MaterialItem = {
+          ref: `fil-${this.handedIn.length}`,
+          kind: 'file',
+          name,
+          size: bytes?.length ?? 0,
+          rows: 1840,
+          columns: 6,
+          expires: '2026-11-04T21:15:00Z',
+        };
+        this.spaces.set(kept, [...held, item]);
+        return json({ space: kept, item });
+      }
+      if (!space || !this.spaces.has(space)) return route.fulfill({ status: 404, json: { error: 'Finns inte.' } });
+      if (request.method() === 'DELETE') {
+        const ref = url.searchParams.get('item') ?? '';
+        this.removedMaterial.push({ space, item: ref });
+        this.spaces.set(
+          space,
+          this.spaces.get(space)!.filter(i => i.ref !== ref),
+        );
+        return route.fulfill({ status: 204, body: '' });
+      }
+      return json(this.materialIn(space));
+    }
+    const materialOf = path.match(/^\/conversations\/([^/]+)\/material$/);
+    if (materialOf && !post) {
+      if (this.materialFails) return route.fulfill({ status: 503, json: { error: FAILED } });
+      const at = decodeURIComponent(materialOf[1]!);
+      const space = this.materialOf.get(at);
+      return json(space ? { material: this.materialIn(space, at) } : {});
     }
     // What was written under a question's key (WD-L3): the page reads it back after a turn it stopped or lost, as the
     // server's `written` answers it.
@@ -2407,6 +2509,45 @@ export class MockApi {
         written.body = `Jag har fyllt i ${this.toolStart.name} åt dig. Kontrollera uppgifterna och tryck på Kör.`;
         written.meta = { ...written.meta, toolStart: structuredClone(this.toolStart) };
         response.answer = { ...response.answer, body: written.body };
+      }
+      // The working material (D176 item 5): a question sent with a space takes it for its conversation, and keeps the
+      // files handed in for it; an answer that kept a table of a read too long for the model says what it kept.
+      if (!handed && body.material) {
+        const files = (this.spaces.get(body.material) ?? []).filter(
+          i => !this.threads.some(t => t.messages.some(m => m.meta?.material?.items.some(r => r.ref === i.ref))),
+        );
+        if (!this.materialOf.has(response.conversationId)) this.materialOf.set(response.conversationId, body.material);
+        const asked = [...response.thread.messages].reverse().find(m => m.role === 'user');
+        if (asked && files.length)
+          asked.meta = {
+            ...asked.meta,
+            material: {
+              space: body.material,
+              items: files.map(f => ({ ref: f.ref, kind: f.kind, name: f.name, rows: f.rows })),
+            },
+          };
+      }
+      if (!handed && this.keepTable) {
+        const space =
+          this.materialOf.get(response.conversationId) ??
+          `00000000-0000-4000-8000-${String(this.spaces.size + 1).padStart(12, '0')}`;
+        const table: MaterialItem = {
+          ref: `tabell-${this.spaces.get(space)?.length ?? 0}`,
+          kind: 'table',
+          name: this.keepTable.name,
+          size: 2048,
+          rows: this.keepTable.rows,
+          columns: 4,
+          expires: '2026-11-04T21:15:00Z',
+        };
+        this.spaces.set(space, [...(this.spaces.get(space) ?? []), table]);
+        this.materialOf.set(response.conversationId, space);
+        const written = response.thread.messages.at(-1)!;
+        written.meta = {
+          ...written.meta,
+          material: { space, items: [{ ref: table.ref, kind: 'table', name: table.name, rows: table.rows }] },
+        };
+        this.keepTable = null;
       }
       // The answers of other systems' assistants Clew's assistant consulted, kept on its own answer above its words.
       const consults = handed ? undefined : this.consults;

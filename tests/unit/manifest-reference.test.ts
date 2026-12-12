@@ -630,6 +630,19 @@ describe('the rules', () => {
       }),
       'hello',
     ],
+    // The workbench profile (D176 item 5): its five names must be five reads of the manifest.
+    'workbench-reads': [
+      broken(hello, m => {
+        m.workbench = {
+          material: 'hello.greeting',
+          inspect: 'hello.nothing',
+          query: 'hello.greeting',
+          bars: 'hello.openItems',
+          lines: 'hello.dayWithMeetings',
+        };
+      }),
+      'hello',
+    ],
     'person-param': [
       broken(aboutManifest, m => {
         m.capabilities[2].person.param = 'nobody';
@@ -817,6 +830,7 @@ describe('the renderings', () => {
       'delegation',
       'assistants',
       'tools',
+      'workbench',
       'header',
     ]);
     for (const f of reference.fields) expect(f.id).toBe(anchorOf(f.path));
@@ -837,7 +851,7 @@ describe('the renderings', () => {
     expect(data.headers.get('access-control-allow-origin')).toBe('*');
     const body = await data.json();
     expect(body.fields.map((f: { path: string }) => f.path)).toEqual(paths);
-    expect(body.sections.length).toBe(10);
+    expect(body.sections.length).toBe(11);
     const redirect = await routes.request('http://clew.local/manifest-reference', { redirect: 'manual' });
     expect(redirect.status).toBe(302);
     expect(redirect.headers.get('location')).toBe('/protocol/manifest');

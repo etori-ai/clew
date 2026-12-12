@@ -70,6 +70,20 @@ import {
   ToolRunStateSchema,
   ToolValuesSchema,
 } from '@clew/contracts/tools';
+import {
+  WorkbenchChartInputSchema,
+  WorkbenchChartSchema,
+  WorkbenchInspectInputSchema,
+  WorkbenchInspectionSchema,
+  WorkbenchItemSchema,
+  WorkbenchMaterialInputSchema,
+  WorkbenchMaterialSchema,
+  WorkbenchPutAnswerSchema,
+  WorkbenchPutClaimSchema,
+  WorkbenchQueryInputSchema,
+  WorkbenchReleaseSchema,
+  WorkbenchResultSchema,
+} from '@clew/contracts/workbench';
 
 /**
  * The Clew connector protocol (D21): how a connector that is not part of this repository plugs into a running Clew.
@@ -95,6 +109,8 @@ import {
  *   POST /clew/tools/run/state          ToolRunRequest -> ToolRunState       (only for manifest.tools)
  *   POST /clew/tools/run/release        ToolRunRequest -> nothing            (only for manifest.tools)
  *   POST /clew/tools/files              the file's bytes -> ToolFileAnswer   (only for manifest.tools)
+ *   POST /clew/workbench/put            the item's bytes -> WorkbenchPutAnswer (only for manifest.workbench, D176)
+ *   POST /clew/workbench/release        WorkbenchRelease -> nothing          (only for manifest.workbench)
  * Every POST carries an installation-signed RS256 bearer assertion and X-Clew-Connector-Key (transport only).
  * Verify public keys at the configured Clew URL, issuer, audience, subject/actor and bounded lifetime (D44), and that
  * the assertion was issued for this request: its `path` claim the path of the route it was posted to, its `body` claim
@@ -597,6 +613,43 @@ export const ConnectorManifestSchema = Type.Object(
         "The tools profile (D166): this system has tools a person fills in and runs from Clew, and the connector serves `POST /clew/tools/run`, `/clew/tools/run/state`, `/clew/tools/run/release` and `/clew/tools/files`. Tools are listed per person at the time of asking, so a tool published or withdrawn in the source is no change to the manifest. Clew draws a tool's page from its declaration, a person's press is the only thing that starts a run, Clew's model starts none and reads no result, and nothing of a run is kept in Clew. The three reads and the four routes carry no `callback` grant whatever `uses` says. A manifest whose tools can answer a document also declares `documents: true`. Optional: a manifest without it is untouched.",
       ),
     ),
+    workbench: Type.Optional(
+      object(
+        {
+          material: Type.String({
+            pattern: '^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$',
+            maxLength: 80,
+            description:
+              "One of this manifest's read capabilities, `model: false` and without a view, taking a WorkbenchMaterialInput (`{ space }`) and answering a WorkbenchMaterial: the items of the space that still exist, oldest first. A space that does not exist to the person behind the call holds none.",
+          }),
+          inspect: Type.String({
+            pattern: '^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$',
+            maxLength: 80,
+            description:
+              "One of this manifest's read capabilities, `model: false` and without a view, taking a WorkbenchInspectInput (`{ space, item, sheet? }`) and answering a WorkbenchInspection: the item's columns with their types and a short profile, and its first rows.",
+          }),
+          query: Type.String({
+            pattern: '^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$',
+            maxLength: 80,
+            description:
+              "One of this manifest's read capabilities, `model: false` and without a view, taking a WorkbenchQueryInput (one SELECT over the item as the table `t`, and the items joined with it under their own names) and answering a WorkbenchResult: at most 500 rows, or `{ problem }` for a query that could not be run. Who may call it is who has the workbench: its scope, an administrator's switch on it and the connector's audience decide, and an administrator who closes it, or the connector, to the assistant closes the workbench.",
+          }),
+          bars: Type.String({
+            pattern: '^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$',
+            maxLength: 80,
+            description:
+              "One of this manifest's read capabilities, `model: false`, declaring a `series` view over the property `series` with `chart: 'bar'`, taking a WorkbenchChartInput (the query with a title and an optional unit) and answering a WorkbenchChart: `{ series }`, the result's first column the categories and every other column a series, or `{ problem }`.",
+          }),
+          lines: Type.String({
+            pattern: '^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$',
+            maxLength: 80,
+            description:
+              "One of this manifest's read capabilities, `model: false`, declaring a `series` view over the property `series` with `chart: 'line'`, and otherwise as `bars`.",
+          }),
+        },
+        "The workbench profile (D176 item 5): this connector holds short-lived working material for a person, a file they handed Clew's assistant and a table Clew kept from a read too long to hand a model, and answers questions about it with small results. It serves `POST /clew/workbench/put` and `POST /clew/workbench/release`. Every call is made as the person: an item belongs to the person who put it and to one space, Clew's key for the working material of one conversation, and a space or an item of another person does not exist to the caller. Clew's database holds a reference that expires, never the material, and the whole of a file or a table never enters a model's context. The five reads are reached only through Clew's workbench entry points, never from a menu, a search or a model's index, though a chart Clew drew under an answer is read again through `bars` or `lines` as the person. The five reads and the two routes carry no `callback` grant whatever `uses` says. Optional: a manifest without it is untouched.",
+      ),
+    ),
     header: Type.Optional(
       object(
         {
@@ -655,6 +708,16 @@ export const ToolRunRequestSchema = object(
   'The body of `POST /clew/tools/run/state` and `POST /clew/tools/run/release`: who asks, taken from the verified assertion, and the run. Answer only the person who started it; anyone else is answered `not-found`.',
 );
 export type ToolRunRequest = Static<typeof ToolRunRequestSchema>;
+/**
+ * The routes of the workbench profile (D176 item 5). Not capabilities: no model, page, card or callback names them,
+ * and only the registry's workbench entry points post to them, as the person. A put's body is the item's bytes, named
+ * by the assertion's `material` claim (`WorkbenchPutClaim`) alone; a release's body is a `WorkbenchRelease`, the actor
+ * taken from the verified assertion.
+ */
+export const WORKBENCH_PUT_ROUTE = '/clew/workbench/put';
+export const WORKBENCH_RELEASE_ROUTE = '/clew/workbench/release';
+/** How long Clew waits for a put to be taken (D176 item 5): a workbook of 20 MiB is read before it is answered. */
+export const WORKBENCH_PUT_MS = 60_000;
 /**
  * What Clew posts to `/clew/installation/{name}` (D119): the input alone. No actor and no `about`: no person is behind
  * the call, nobody is resolved, and the assertion says it is the installation's own.
@@ -873,6 +936,18 @@ export function protocolSchema() {
       ToolFileAnswer: ToolFileAnswerSchema,
       ToolFieldProblem: ToolFieldProblemSchema,
       ToolRefusal: ToolRefusalSchema,
+      WorkbenchPutClaim: WorkbenchPutClaimSchema,
+      WorkbenchPutAnswer: WorkbenchPutAnswerSchema,
+      WorkbenchItem: WorkbenchItemSchema,
+      WorkbenchRelease: WorkbenchReleaseSchema,
+      WorkbenchMaterialInput: WorkbenchMaterialInputSchema,
+      WorkbenchMaterial: WorkbenchMaterialSchema,
+      WorkbenchInspectInput: WorkbenchInspectInputSchema,
+      WorkbenchInspection: WorkbenchInspectionSchema,
+      WorkbenchQueryInput: WorkbenchQueryInputSchema,
+      WorkbenchResult: WorkbenchResultSchema,
+      WorkbenchChartInput: WorkbenchChartInputSchema,
+      WorkbenchChart: WorkbenchChartSchema,
       DocumentBundle: DocumentBundleSchema,
       ReviewEvidence: ReviewEvidenceSchema,
       Metrics: MetricsSchema,
@@ -1494,6 +1569,44 @@ export function openApiDocument(options: OpenApiOptions = {}) {
           },
         },
       },
+      [WORKBENCH_PUT_ROUTE]: {
+        servers: connector,
+        post: {
+          tags: ['Connector'],
+          operationId: 'putWorkbenchItem',
+          summary: 'Take one item of working material for the person',
+          description:
+            "Only when the manifest declares `workbench` (D176 item 5). The body is the item's bytes, `application/octet-stream`, never base64 in JSON. The assertion's `body` claim is the SHA-256 of those bytes, as for any body, and its `material` claim (`WorkbenchPutClaim`) names the space, the kind (`file`: handed in by the person, read by its name's ending, `.csv`, `.tsv` or `.xlsx`; `table`: rows of a read, JSON Lines in UTF-8, one object per row), the name the person reads and the media type: take them from the verified assertion and nowhere else. Digest the bytes as they arrived, never the body read as text. The item belongs to the person in the assertion and to the space; a space first put to by one person does not exist to anyone else. Clew sends at most 20 MiB and waits 60 seconds. Answer the item with its key, the size and the SHA-256 of the bytes you took, which Clew compares with what it sent, its rows and columns as read and when you erase it by yourself. A space holds at most 20 items. A file that cannot be read as a table is refused `invalid` with a Swedish message for the person, and nothing is kept. Never log an item's content or name. The assertion carries no `callback` grant.",
+          security: signed,
+          parameters: [delegated],
+          requestBody: {
+            required: true,
+            content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } },
+          },
+          responses: {
+            '200': json('WorkbenchPutAnswer', 'The item as taken: its key, size, SHA-256, rows, columns and expiry.'),
+            '400': json('CallResponse', 'An item that cannot be read as a table, or a space that is full: `invalid`.'),
+            ...refused,
+          },
+        },
+      },
+      [WORKBENCH_RELEASE_ROUTE]: {
+        servers: connector,
+        post: {
+          tags: ['Connector'],
+          operationId: 'releaseWorkbenchItems',
+          summary: 'Erase one item of working material, or a whole space, now',
+          description:
+            'Only when the manifest declares `workbench`. The body is a WorkbenchRelease: `space`, and `item` to erase one item, else every item of the space. The person in the assertion only: a space or an item of another person does not exist to them, and one that is gone already is no error. Answer 204 (or any 2xx; the body is not read). The assertion carries no `callback` grant.',
+          security: signed,
+          parameters: [delegated],
+          requestBody: body('WorkbenchRelease'),
+          responses: {
+            '204': { description: 'Erased, or gone already.' },
+            ...refused,
+          },
+        },
+      },
       '/clew/figure': {
         servers: connector,
         post: {
@@ -1628,7 +1741,7 @@ export function openApiDocument(options: OpenApiOptions = {}) {
           scheme: 'bearer',
           bearerFormat: 'JWT',
           description:
-            "RS256 assertion signed by the installation: who is acting (`actor`), for which connector, for at most two minutes, bound to one request (D117): `path` is the path of the route it is posted to, as the connector serves it (`/clew/scan`, `/clew/capabilities/{name}`; without the registered address's own path), `body` is the SHA-256 of the exact request body, base64url, on `/clew/capabilities/{name}` `capability` is that name, on an approved write and a tool's start `operationId` is its `X-Clew-Operation-Id`, and on `/clew/tools/files` `file` names the tool, the slot, the file's name and its media type (D166 item 11), while `body` is the SHA-256 of the file's bytes. Verify against `/api/connectors/jwks` and recompute each from the request received: an assertion holds on the one route it was signed for, so a scan's is refused on `/clew/figure`. The body's `input` and `about` (`CallAbout`) are then Clew's. Clew signs one for every request, so take each `jti` once and refuse it again until it expires.",
+            "RS256 assertion signed by the installation: who is acting (`actor`), for which connector, for at most two minutes, bound to one request (D117): `path` is the path of the route it is posted to, as the connector serves it (`/clew/scan`, `/clew/capabilities/{name}`; without the registered address's own path), `body` is the SHA-256 of the exact request body, base64url, on `/clew/capabilities/{name}` `capability` is that name, on an approved write and a tool's start `operationId` is its `X-Clew-Operation-Id`, and on `/clew/tools/files` `file` names the tool, the slot, the file's name and its media type (D166 item 11), while `body` is the SHA-256 of the file's bytes, and on `/clew/workbench/put` `material` names the space, the kind, the name and the media type of the item (D176 item 5), while `body` is the SHA-256 of its bytes. Verify against `/api/connectors/jwks` and recompute each from the request received: an assertion holds on the one route it was signed for, so a scan's is refused on `/clew/figure`. The body's `input` and `about` (`CallAbout`) are then Clew's. Clew signs one for every request, so take each `jti` once and refuse it again until it expires.",
         },
         installationAssertion: {
           type: 'http',

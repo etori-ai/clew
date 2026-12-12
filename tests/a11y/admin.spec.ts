@@ -169,6 +169,42 @@ test.describe('administration', () => {
         }),
       ).toHaveCount(0);
     });
+    test('a connection whose long answers may be kept as a table has the switch "Svar får räknas på": switched by keyboard, what it changed said, absent where the server offers no choice (D176 item 5)', async ({
+      page,
+      api,
+    }) => {
+      api.admin = true;
+      // The HR system's connection as one the server says has the choice, off.
+      api.connectors = api.connectors.map(c => (c.id === 'hr' ? { ...c, computeOn: false } : c));
+      await open(page, '/admin/connectors/hr');
+      const panel = await pickSection(page, 'Funktioner');
+      const compute = panel.getByRole('switch', { name: 'Svar får räknas på' });
+      await expect(compute).not.toBeChecked();
+      await expect(compute).toHaveAccessibleDescription(/Av: assistenten får bara de första raderna\./);
+      await expectNoAxeViolations(page);
+      let sent: unknown;
+      await page.route('**/api/admin/connectors/hr', async route => {
+        if (route.request().method() === 'PATCH') sent = route.request().postDataJSON();
+        await route.fallback();
+      });
+      await compute.focus();
+      await page.keyboard.press('Space');
+      await expect(
+        page.getByRole('region', { name: 'Aviseringar' }).getByText('Svar från systemet får nu räknas på.'),
+      ).toBeVisible();
+      expect(sent).toEqual({ computeOn: true, version: 1 });
+      await expect(compute).toBeChecked();
+      await page.keyboard.press('Space');
+      await expect(
+        page.getByRole('region', { name: 'Aviseringar' }).getByText('Svar från systemet räknas inte längre på.'),
+      ).toBeVisible();
+      await expect(compute).not.toBeChecked();
+      // A connection the server offers no choice for has no such switch.
+      await open(page, '/admin/connectors/finance');
+      await expect(
+        (await pickSection(page, 'Funktioner')).getByRole('switch', { name: 'Svar får räknas på' }),
+      ).toHaveCount(0);
+    });
     test('a change to a connector saved since the page was read is refused in an alert, and the page shows it as it now is (DE-M5)', async ({
       page,
       api,

@@ -10,7 +10,18 @@ import type {
   ModelState,
   ProviderHealth,
 } from '@clew/contracts';
-import type { Registry } from '@clew/connectors';
+import type { Registry, WorkbenchHolder, WorkbenchPut } from '@clew/connectors';
+import type {
+  WorkbenchChart,
+  WorkbenchChartInput,
+  WorkbenchInspectInput,
+  WorkbenchInspection,
+  WorkbenchItem,
+  WorkbenchMaterial,
+  WorkbenchQueryInput,
+  WorkbenchRelease,
+  WorkbenchResult,
+} from '@clew/contracts/workbench';
 import type { CalendarUsecases } from '../modules/calendar/usecases/samtal';
 import type { ThreadStore } from '../threads/model';
 import type { CatalogueTool } from './catalogue';
@@ -197,6 +208,57 @@ export interface FollowedUnit {
   name: string;
 }
 export type { PageKind, PageResolver, PageThing, PageThings } from './context';
+/**
+ * A person's workbench (D176 item 5), reached through the registry as the person, with their live authority and their
+ * own token for the source: `holder` is the connector that is their workbench now, by the governance alone and without
+ * asking it (none: no file can be handed in and no read is kept); `put` hands it one item; `material`, `inspect`,
+ * `query` and `chart` ask it the profile's reads, a query that could not be run answered as `{ problem }`; `release`
+ * erases an item or a space, at `releasable` when the workbench is no longer the holder; `mayCompute` is the administrator's switch "Svar får räknas på" on one read and that a
+ * model may have its answers; `chartRead` is the read a chart of that kind is drawn again by, by name. Every call that
+ * fails throws a `CapabilityError` with the protocol's code. A `signal` ends a call that has run out of time.
+ */
+export interface WorkbenchPort {
+  holder: (persona: AuthenticatedContext) => WorkbenchHolder | undefined;
+  put: (
+    persona: AuthenticatedContext,
+    connector: string,
+    put: WorkbenchPut,
+    signal?: AbortSignal,
+  ) => Promise<WorkbenchItem>;
+  material: (
+    persona: AuthenticatedContext,
+    connector: string,
+    space: string,
+    signal?: AbortSignal,
+  ) => Promise<WorkbenchMaterial>;
+  inspect: (
+    persona: AuthenticatedContext,
+    connector: string,
+    input: WorkbenchInspectInput,
+    signal?: AbortSignal,
+  ) => Promise<WorkbenchInspection>;
+  query: (
+    persona: AuthenticatedContext,
+    connector: string,
+    input: WorkbenchQueryInput,
+    signal?: AbortSignal,
+  ) => Promise<WorkbenchResult>;
+  chart: (
+    persona: AuthenticatedContext,
+    connector: string,
+    kind: 'bars' | 'lines',
+    input: WorkbenchChartInput,
+    signal?: AbortSignal,
+  ) => Promise<WorkbenchChart>;
+  release: (persona: AuthenticatedContext, connector: string, release: WorkbenchRelease) => Promise<void>;
+  /**
+   * The workbench a person may still erase at when it is no longer theirs to compute on (an administrator closed it to
+   * the assistant): the first by id of the connectors with a workbench profile that are there for them.
+   */
+  releasable: (persona: AuthenticatedContext) => string | undefined;
+  mayCompute: (connector: string, capability: string) => boolean;
+  chartRead: (connector: string, kind: 'bars' | 'lines') => string | undefined;
+}
 export interface AssistantDeps {
   store: ThreadStore;
   registry: Pick<
@@ -296,6 +358,13 @@ export interface AssistantDeps {
    * unless a test says otherwise.
    */
   consultMs?: number;
+  /**
+   * The person's workbench (D176 item 5): what a conversation's working material is kept at and computed on. Absent,
+   * or with no holder for the person, and no file is taken and a read too long for the model is cut as before.
+   */
+  workbench?: WorkbenchPort;
+  /** How long the turn waits for what the working material holds at its start (`MATERIAL_READ_MS` unless a test says). */
+  materialReadMs?: number;
   /**
    * Start a work item from a propose the person asked the assistant for: the stream's `startCard`, so the propose runs
    * as the person, its draft becomes the item, and the item and its audit row commit together. Nothing is sent to a

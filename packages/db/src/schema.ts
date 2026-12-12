@@ -652,10 +652,13 @@ export const connectors = pgTable(
     // partial unique index below holds as well as the use case.
     headerHolder: boolean('header_holder').notNull().default(false),
     // Per capability: the narrowing switches, `menu: true` when its view is in the menu (D40), `row: true` when that
-    // view stands in the row under the header (D152), and on the assistants profile's listing read `consult: true` when
-    // its assistants may be consulted without the person being asked first (D177 item 9).
+    // view stands in the row under the header (D152), on the assistants profile's listing read `consult: true` when
+    // its assistants may be consulted without the person being asked first (D177 item 9), and on a read that answers
+    // rows `compute: true` when its answers may be handed to the workbench to be computed on (D176 item 5).
     capabilities: jsonb('capabilities')
-      .$type<Record<string, { enabled?: false; model?: false; menu?: true; row?: true; consult?: true }>>()
+      .$type<
+        Record<string, { enabled?: false; model?: false; menu?: true; row?: true; consult?: true; compute?: true }>
+      >()
       .notNull()
       .default({}),
     // Per area: `figure: false` when the administrator switched the area's figure off on Hem (D54).

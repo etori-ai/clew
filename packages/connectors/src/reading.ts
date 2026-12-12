@@ -1,4 +1,5 @@
-import { rowsKey, valueWord, viewRows, type View, type ViewField } from '@clew/contracts';
+import { rowsKey, statusLabel, valueWord, viewRows, type View, type ViewField } from '@clew/contracts';
+import { WORKBENCH_BYTES_MAX, WORKBENCH_COLUMNS_MAX, WORKBENCH_TABLE_ROWS_MAX } from '@clew/contracts/workbench';
 import { readsSummary, viewSummary } from './views';
 
 /**
@@ -255,4 +256,142 @@ export function modelReading(view: View | undefined, title: string, output: unkn
     default:
       return fitted(output);
   }
+}
+
+/** One cell of a table Clew hands the workbench: a number, a word, a date as ISO, a yes or a no, or nothing. */
+export type TableCell = string | number | boolean | null;
+/** One row of such a table: the columns' names as its keys, every column present in every row. */
+export type TableRow = Record<string, TableCell>;
+/**
+ * A read's answer as a table for the workbench (D176 item 5): the rows the read's `table` or `list` view draws, cut at
+ * `WORKBENCH_TABLE_ROWS_MAX`. `total` is how many rows the read answered, and `cut` that only the first of them are here.
+ */
+export interface WorkbenchTable {
+  /** The columns, in the order the model reads them: the view's field labels, made unique. */
+  columns: string[];
+  rows: TableRow[];
+  total: number;
+  cut?: true;
+}
+/** The longest text one cell holds: what the workbench answers of a cell at most. */
+const CELL_MAX = 4_000;
+/** The string properties a person or a reference is named by, when a value is a record of its own. */
+const DISPLAY_KEYS = ['name', 'displayName', 'label', 'title', 'text', 'value'];
+/** The calendar day of a moment in Swedish time, as `YYYY-MM-DD`. */
+const swedishDay = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Europe/Stockholm',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+/**
+ * A number written as text, as a number: digits grouped by spaces (an ordinary, a non-breaking or a narrow one), a
+ * comma or a point before the decimals, a minus of either kind. Anything else is nothing, never text.
+ */
+function numberOf(text: string): number | null {
+  const plain = text.replace(/[\s\u00a0\u202f]/g, '').replace('\u2212', '-');
+  if (!/^-?\d+([.,]\d+)?$/.test(plain)) return null;
+  const n = Number(plain.replace(',', '.'));
+  return Number.isFinite(n) ? n : null;
+}
+/**
+ * One value as a cell, by its field's format: a number as a number (in a `number` field a number written as text too,
+ * and any other text as nothing), a day or a moment as the ISO string it was given in (in a `date` field a moment as
+ * its day in Swedish time, in an `instant` field a day as its midnight), a status as the word the page shows (a yes or a no of a status
+ * field too), any other yes or no as one, a person or a reference as the text it is named by, a list as its texts
+ * joined, and nothing as null. Never more than `CELL_MAX` characters.
+ */
+function cellOf(field: ViewField, value: unknown): TableCell {
+  if (empty(value)) return null;
+  if (Array.isArray(value)) {
+    const texts = value.map(v => cellOf(field, v)).filter((v): v is string | number | boolean => v !== null);
+    return texts.length ? clip(texts.map(String).join(', '), CELL_MAX) : null;
+  }
+  if (typeof value === 'boolean')
+    return field.format === 'status' ? (value ? field.label : `Inte ${lower(field.label)}`) : value;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (isRecord(value)) {
+    const named = DISPLAY_KEYS.map(key => value[key]).find((v): v is string => typeof v === 'string' && v !== '');
+    return clip(named ?? fieldWords(field, value) ?? '', CELL_MAX) || null;
+  }
+  if (typeof value !== 'string') return null;
+  // A column is typed by the workbench from every value in it, so one value of another kind would make a column of
+  // numbers or dates a column of text: a `number` field holds numbers or nothing, a `date` field days, an `instant`
+  // field moments.
+  if (field.format === 'number') return numberOf(value);
+  if (DAY.test(value)) return field.format === 'instant' ? `${value}T00:00:00Z` : value;
+  if (INSTANT.test(value) && !Number.isNaN(Date.parse(value)))
+    return field.format === 'date' ? swedishDay.format(Date.parse(value)) : value;
+  if (field.format === 'phone' || field.format === 'email') return clip(value, CELL_MAX);
+  if (field.format === 'status') return clip(statusLabel(value), CELL_MAX);
+  return clip(valueWord(value), CELL_MAX);
+}
+/**
+ * A read's rows as a table for the workbench (D176 item 5), from a read whose view is a `table` or a `list`, and
+ * nothing for any other: one flat row per record, its columns the fields the view draws under their Swedish labels,
+ * made unique as the model reads them (`recordWords`): the field that names a row first, as "Namn" when the view
+ * declares no field for it, and the key of the person or unit a row names, which another read takes. A link, a ref and
+ * every property the view does not draw are never in it: a read's hidden properties stay hidden. Every row has every
+ * column. At most `WORKBENCH_TABLE_ROWS_MAX` rows, and `cut` when the read answered more.
+ */
+export function tableOf(view: View | undefined, output: unknown): WorkbenchTable | undefined {
+  if (!view || (view.kind !== 'table' && view.kind !== 'list')) return undefined;
+  const records = viewRows(view, output);
+  if (!records) return undefined;
+  const titled = view.title ? view.fields.find(f => f.key === view.title) : undefined;
+  const fields = (titled ? [titled, ...view.fields.filter(f => f !== titled)] : view.fields).filter(
+    f => f.format !== 'link',
+  );
+  const columns: Array<{ name: string; cell: (record: Row) => TableCell }> = [];
+  const add = (label: string, cell: (record: Row) => TableCell) => {
+    let name = label;
+    for (let n = 2; columns.some(c => c.name === name); n++) name = `${label} (${n})`;
+    columns.push({ name, cell });
+  };
+  if (view.title && !titled) {
+    const key = view.title;
+    add('Namn', record => cellOf({ key, label: 'Namn' }, record[key]));
+  }
+  for (const field of fields) add(field.label, record => cellOf(field, record[field.key]));
+  const subject = view.subject;
+  if (subject && !view.fields.some(f => f.key === subject.key))
+    add(subjectLabel(subject.entity), record => {
+      const key = record[subject.key];
+      return typeof key === 'string' && key ? clip(key, 256) : null;
+    });
+  const kept = columns.slice(0, WORKBENCH_COLUMNS_MAX);
+  const rows = records
+    .slice(0, WORKBENCH_TABLE_ROWS_MAX)
+    .map(record => Object.fromEntries(kept.map(c => [c.name, c.cell(record)])) as TableRow);
+  return {
+    columns: kept.map(c => c.name),
+    rows,
+    total: records.length,
+    ...(records.length > WORKBENCH_TABLE_ROWS_MAX ? { cut: true as const } : {}),
+  };
+}
+/**
+ * A table's rows as JSON Lines in UTF-8, one row an object on a line (`WORKBENCH_TABLE_MEDIA`): as many whole rows as fit
+ * in `maxBytes` (`WORKBENCH_BYTES_MAX`), `rows` how many that is and `cut` that some were left out.
+ */
+export function tableLines(
+  rows: readonly TableRow[],
+  maxBytes: number = WORKBENCH_BYTES_MAX,
+): { bytes: Uint8Array; rows: number; cut?: true } {
+  const encoder = new TextEncoder();
+  const lines: Uint8Array[] = [];
+  let size = 0;
+  for (const row of rows) {
+    const line = encoder.encode(JSON.stringify(row) + '\n');
+    if (size + line.byteLength > maxBytes) break;
+    lines.push(line);
+    size += line.byteLength;
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const line of lines) {
+    bytes.set(line, at);
+    at += line.byteLength;
+  }
+  return { bytes, rows: lines.length, ...(lines.length < rows.length ? { cut: true as const } : {}) };
 }

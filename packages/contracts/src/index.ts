@@ -5,6 +5,14 @@ import { Value } from 'typebox/value';
 import { DocumentReviewSchema, ReviewEvidenceSchema } from './presentation';
 import { ASK_SOURCES_MAX, AssistantAskSourceSchema, HandoverAssistantSchema, HandoverSchema } from './handover';
 import {
+  WORKBENCH_ITEMS_MAX,
+  WORKBENCH_JOINED_MAX,
+  WorkbenchItemSchema,
+  WorkbenchKindSchema,
+  WorkbenchRefSchema,
+  WorkbenchSpaceSchema,
+} from './workbench';
+import {
   COMPETENCE_CATALOGUE_MAX,
   COMPETENCE_IMPORT_FORMATS,
   COMPETENCE_IMPORT_REQUEST_MAX,
@@ -4208,9 +4216,80 @@ export const ModelCallSchema = object({
   tools: Type.Optional(Type.Integer({ minimum: 0 })),
   toolChars: Type.Optional(Type.Integer({ minimum: 0 })),
   indexed: Type.Optional(Type.Integer({ minimum: 0 })),
+  /**
+   * The bounds of a turn that computed on working material (D176 item 5), present only then: how many steps the model
+   * could call tools in and how long the turn could take, in milliseconds.
+   */
+  toolSteps: Type.Optional(Type.Integer({ minimum: 0 })),
+  turnMs: Type.Optional(Type.Integer({ minimum: 0 })),
 });
 export type ModelCall = Static<typeof ModelCallSchema>;
 /** Per-message memory of a conversation: what was pointed at, what came back, and how it was produced. */
+/**
+ * One item of a conversation's working material as Clew keeps it with a message (D176 item 5): the reference, which
+ * expires, and what the person reads of it, so a conversation read again can say which item is gone. Never the
+ * material, its size or its checksum.
+ */
+export const MaterialRefSchema = object({
+  ref: WorkbenchRefSchema,
+  kind: WorkbenchKindSchema,
+  name: WorkbenchItemSchema.properties.name,
+  rows: Type.Optional(Type.Integer({ minimum: 0 })),
+});
+export type MaterialRef = Static<typeof MaterialRefSchema>;
+/**
+ * The working material a message brought to its conversation: on the person's message the files they handed in with
+ * it, on the assistant's the tables the turn kept from reads too long to hand a model. `space` is the conversation's
+ * key at the workbench; a conversation has one, the first its messages name.
+ */
+export const MessageMaterialSchema = object({
+  space: WorkbenchSpaceSchema,
+  items: Type.Array(MaterialRefSchema, { minItems: 1, maxItems: WORKBENCH_ITEMS_MAX }),
+});
+export type MessageMaterial = Static<typeof MessageMaterialSchema>;
+/**
+ * One item of working material as the browser gets it: what the workbench answers of it without its checksum, which
+ * is the audit row's.
+ */
+export const MaterialItemSchema = object({
+  ref: WorkbenchRefSchema,
+  kind: WorkbenchKindSchema,
+  name: WorkbenchItemSchema.properties.name,
+  size: WorkbenchItemSchema.properties.size,
+  rows: WorkbenchItemSchema.properties.rows,
+  columns: WorkbenchItemSchema.properties.columns,
+  sheets: WorkbenchItemSchema.properties.sheets,
+  expires: WorkbenchItemSchema.properties.expires,
+});
+export type MaterialItem = Static<typeof MaterialItemSchema>;
+/**
+ * A conversation's working material as the browser reads it: the space and what it holds now. `gone` names the items
+ * the conversation's messages refer to that the workbench no longer has (expired or removed), so the page can say so.
+ */
+export const ConversationMaterialSchema = object({
+  space: WorkbenchSpaceSchema,
+  items: Type.Array(MaterialItemSchema, { maxItems: WORKBENCH_ITEMS_MAX }),
+  gone: Type.Optional(Type.Array(MaterialRefSchema, { maxItems: WORKBENCH_ITEMS_MAX })),
+});
+export type ConversationMaterial = Static<typeof ConversationMaterialSchema>;
+/** Whether, and what, the person may hand the assistant: the file names by their endings and the largest file. Absent, nothing. */
+export const MaterialOfferSchema = object({
+  endings: Type.Array(Type.String({ maxLength: 12 }), { minItems: 1, maxItems: 12 }),
+  maxBytes: Type.Integer({ minimum: 1 }),
+});
+export type MaterialOffer = Static<typeof MaterialOfferSchema>;
+/**
+ * One thing a turn did with its conversation's working material (D176 item 5), for the step its answer shows when the
+ * conversation is read again, as the live turn showed it: looked at an item (`inspect`), counted on items (`query`, the
+ * item asked of first), drew a chart (`chart`) or kept a read's answer too long for the model as a table (`keep`). The
+ * items by their refs, named in the conversation's `material`; never a query, a column or a value.
+ */
+export const MaterialStepSchema = object({
+  kind: Type.Union([Type.Literal('inspect'), Type.Literal('query'), Type.Literal('chart'), Type.Literal('keep')]),
+  items: Type.Array(WorkbenchRefSchema, { maxItems: 1 + WORKBENCH_JOINED_MAX }),
+  failed: Type.Optional(Type.Literal(true)),
+});
+export type MaterialStep = Static<typeof MaterialStepSchema>;
 export const MessageMetaSchema = object({
   access: Type.Optional(
     object({
@@ -4279,6 +4358,10 @@ export const MessageMetaSchema = object({
    * the order they were asked: each drawn as that assistant's own above Clew's own words, which may be empty.
    */
   consulted: Type.Optional(Type.Array(ConsultedAnswerSchema, { minItems: 1, maxItems: CONSULTS_MAX })),
+  /** The working material this message brought to the conversation (`MessageMaterialSchema`, D176 item 5). */
+  material: Type.Optional(MessageMaterialSchema),
+  /** What the turn did with the working material, in order (`MaterialStepSchema`, D176 item 5); on the answer. */
+  materialSteps: Type.Optional(Type.Array(MaterialStepSchema, { maxItems: 20 })),
   toolCalls: Type.Optional(Type.Array(object({ capability: Type.String(), input: Type.Unknown() }))),
   /**
    * Every read the turn made through the registry (D122 item 8): which capability, how many rows it answered, or that
@@ -5463,6 +5546,12 @@ export const CapabilityOverrideSchema = object({
    * this connection's assistants without the person being asked first. Switched on, never a default.
    */
   consult: Type.Optional(Type.Literal(true)),
+  /**
+   * On a read that answers rows: an administrator has let its answer be handed to the workbench as a table when it is
+   * too long to hand a model (D176 item 5, "Svar får räknas på"). Switched on for a connection's reads together,
+   * never a default.
+   */
+  compute: Type.Optional(Type.Literal(true)),
 });
 export type CapabilityOverride = Static<typeof CapabilityOverrideSchema>;
 /** What is stored per area of a connector (D54): `figure: false` when the administrator switched its figure off on Hem. Narrowing only. */
@@ -5491,6 +5580,8 @@ export const ConnectorPatchInput = object({
    * lets Clew's assistant consult its assistants in the middle of a turn, false asks the person first again.
    */
   consultUnasked: Type.Optional(Type.Boolean()),
+  /** Whether the connection's answers may be handed to the workbench to be computed on (D176 item 5). */
+  computeOn: Type.Optional(Type.Boolean()),
   /** The shared header (D88): true makes this connector the one that gives it, taking it from the previous holder; false gives it up. */
   header: Type.Optional(Type.Boolean()),
   capabilities: Type.Optional(Type.Record(Type.String({ maxLength: 80 }), CapabilitySwitchSchema)),
@@ -5607,6 +5698,8 @@ export interface ConnectorSummary {
    * assistants without the person being asked first.
    */
   consultUnasked?: boolean;
+  /** Present for a connection that has reads answering rows: whether their answers may be computed on (D176 item 5). */
+  computeOn?: boolean;
   /** The connector that gives Clew its shared header (D88): at most one row holds it. */
   header: boolean;
   /** Registered in the live registry right now (a remote draft with no manifest is not). */
@@ -6051,6 +6144,12 @@ export const ConversationInput = object({
    * written. Unique per question, never reused for other words.
    */
   turn: Type.Optional(TurnKey),
+  /**
+   * The space of the working material the person handed in for this question before a conversation existed (D176
+   * item 5), as the upload answered it. A conversation that has a space keeps its own and this says nothing. Never
+   * trusted for access: a space of another person holds nothing for the asker.
+   */
+  material: Type.Optional(WorkbenchSpaceSchema),
 });
 export type ConversationInput = Static<typeof ConversationInput>;
 /**

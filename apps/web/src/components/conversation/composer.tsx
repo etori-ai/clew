@@ -23,11 +23,12 @@ import {
   type SearchableItem,
 } from '@clew/ui';
 import { api } from '../../api';
-import { assistantQuery } from '../../queries';
+import { assistantQuery, materialOfferQuery } from '../../queries';
 import { keys } from '../../query-keys';
 import { errorMessage } from '../../query-policy';
 import { tokenValue, useClaimBox, useConversation, type AskFrom, type ChipRef } from './conversation-context';
 import { useObjectMark } from '../../marks';
+import { MaterialHandIn, MaterialSection, drawerLabel, materialCount, materialShown } from './material';
 
 /**
  * The model choice (D24), in the composer's footer slot that Astryx keeps for a model selector: the person's models
@@ -231,7 +232,28 @@ export function Composer({
   // held back through the input's own key seam). Acting on a card's verbs still rests the whole box. While the panel's
   // question starts the conversation (WD-L5) the box waits the same way, its send button resting, and its warning says
   // why; what is typed stays.
-  const holds = !!talk.pending || !!talk.waiting;
+  // Working material (D176 item 5) is handed in on Ny fråga and in a conversation's own box; Hem's line and the box
+  // beside a page take no files. Without an offer nothing about files is drawn. A file on its way holds the question
+  // the same way, so it goes with the file.
+  const takesFiles = place === 'landing' || place === 'conversation';
+  useQuery({ ...materialOfferQuery, enabled: takesFiles });
+  const material = talk.material;
+  const files = takesFiles && !!material.offer;
+  // Files handed in for a question not sent belong to this box: leaving it lets them go (they expire at the workbench),
+  // so no other box's question takes them along. A question already sent keeps its own.
+  const dropMaterial = material.drop;
+  useEffect(() => (takesFiles ? dropMaterial : undefined), [takesFiles, dropMaterial]);
+  const sending = files && !!material.sending;
+  const filesShown = files && materialShown(material);
+  // The drawer opens and closes at the person's press only, or when they hand in a file: nothing else moves it.
+  const [collapsed, setCollapsed] = useState(false);
+  const chipCount = pane ? 0 : talk.chips.length;
+  const count = chipCount + (files ? materialCount(material) : 0);
+  const handIn = async (dropped: File[]) => {
+    for (const file of dropped) if (!(await material.handIn(file))) return;
+    setCollapsed(false);
+  };
+  const holds = !!talk.pending || !!talk.waiting || sending;
   const waits = !!talk.waiting && !talk.pending;
   return (
     <ChatComposer
@@ -245,8 +267,11 @@ export function Composer({
       {...(pane ? { elevation: 'none' as const } : { density: 'compact' as const })}
       placeholder={placeholder}
       drawer={
-        !pane && talk.chips.length > 0 ? (
-          <Drawer count={talk.chips.length} label="Objekt i samtalet">
+        chipCount > 0 || filesShown ? (
+          <Drawer
+            label={drawerLabel(chipCount, filesShown)}
+            {...(count > 0 ? { count, isCollapsed: collapsed, onCollapsedChange: setCollapsed } : {})}
+          >
             {talk.chips.map(c => (
               <Chip
                 key={c.ref}
@@ -256,9 +281,17 @@ export function Composer({
                 data-chip-remove=""
               />
             ))}
+            {filesShown && <MaterialSection material={material} />}
           </Drawer>
         ) : undefined
       }
+      {...(files
+        ? {
+            headerActions: (
+              <MaterialHandIn material={material} turnRuns={!!talk.pending} onAdded={() => setCollapsed(false)} />
+            ),
+          }
+        : {})}
       input={
         <ChatComposerInput
           handleRef={talk.input}
@@ -271,6 +304,8 @@ export function Composer({
           onKeyDown={e => {
             if (holds && e.key === 'Enter' && !e.shiftKey) e.preventDefault();
           }}
+          // A file dropped or pasted into the box is handed in as one chosen with "Lägg till fil" (D176 item 5).
+          {...(files && !talk.pending && !material.unreachable ? { onFiles: (f: File[]) => void handIn(f) } : {})}
         />
       }
       footerActions={
@@ -297,7 +332,7 @@ export function Composer({
         )
       }
       sendActions={pane ? undefined : <Dictation onResult={text => talk.setValue((talk.value + ' ' + text).trim())} />}
-      {...(waits ? { sendButton: <ChatSendButton isDisabled /> } : {})}
+      {...(waits || sending ? { sendButton: <ChatSendButton isDisabled /> } : {})}
       {...(talk.error
         ? { status: { type: 'error' as const, message: talk.error } }
         : waits

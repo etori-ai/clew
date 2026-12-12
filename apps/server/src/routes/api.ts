@@ -49,6 +49,7 @@ import {
   asks,
   assistant,
   calendar,
+  conversationMaterial,
   events,
   models,
   reminders,
@@ -66,6 +67,7 @@ import { changesFor } from '../composition/changes';
 import { personKeys } from '../composition/person-keys';
 import { capabilityRoutes } from './capabilities';
 import { objectsRoutes } from './objects';
+import { conversationMaterialRoutes } from './conversation-material';
 import { calendarRoutes } from './calendar';
 import { executionRoutes } from './executions';
 import { authenticate, AuthError } from '../auth';
@@ -557,6 +559,11 @@ api.post('/conversations/:id/opened', async c => {
 api.get('/conversation/turns/:turn', async c =>
   c.json(await writtenTurn(c.get('session').context, c.req.param('turn'))),
 );
+/**
+ * A conversation's working material (D176 item 5): what may be handed the assistant, a file handed in, what a space or
+ * a conversation holds now, and an item removed (`conversation-material.ts`).
+ */
+api.route('/', conversationMaterialRoutes({ material: conversationMaterial }));
 /** What `@` can point at (`POST /api/objects`), with what is typed in the body, never in the address (`objects.ts`). */
 api.route('/objects', objectsRoutes({ list: listObjects }));
 api.get('/threads/:id/verbs', async c => {

@@ -3,7 +3,7 @@
 Every folder here is one connector: an independent service that speaks the
 [connector protocol](../docs/reference/connector-protocol.md) and depends on nothing else in the repository. Nothing in
 `apps/` or `packages/` imports a connector, except the route that serves the protocol's examples
-(`apps/server/src/routes/protocol.ts`). They are here for four different reasons, and this page says which is
+(`apps/server/src/routes/protocol.ts`). They are here for five different reasons, and this page says which is
 which. To write one, start with [Create a connector](../docs/guides/creating-a-connector.md).
 
 All of them use protocol 1. "Reads", "writes" and "proposes" count the capabilities in the manifest (`read`,
@@ -26,6 +26,15 @@ The project review of 2026-11-10 found that none of these had met its system. Ea
 | [billing](billing/README.md) | `billing` | Lön och pension | Invoices to attest in BillingPreprocessor, Lön och pension's category by default: one work item named as Draken lists the records, each reviewed as a page before attest, attest and reject written as Draken writes them and read back (D143). Who may attest is the audience. On made-up records by default; the adapter for BillingPreprocessor through the gateway has met no installation. | 4 reads, 3 writes, scan; with an errand link 5 reads | Its own `compose.yaml`, and the development stack's service `billing` in the `billing` profile. Registered by hand. |
 | [qlik](qlik/README.md) | `qlik` | Qlik | Sick leave, economy and HME per unit for managers, aggregates only (D82). Economy and HME are made up by its fixture until their source is settled. | 10 reads | Its own `compose.yaml`, and the development stack's service `qlik` on the fixture, registered by `bun run dev:connectors`. |
 | [eneo](eneo/README.md) | `eneo` | Eneo | Eneo's retrieval over the person's knowledge bases as a search source (D14, D26), and the assistants an owner in Eneo made available to other clients, which a person can hand a conversation to (D125). An adapter, to be retired when Eneo serves the protocol itself (D125 item 9). | 4 reads, assistants | Its own `compose.yaml`. Not in the development stack. |
+
+## Part of Clew, served as a connector
+
+A function of Clew's own that D176 puts behind the connector protocol, so that what it holds never enters Clew's
+database.
+
+| Folder | Id | Source | What it does | Capabilities | Where it runs |
+|---|---|---|---|---|---|
+| [workbench](workbench/README.md) | `workbench` | Räknebordet | A person's working material (D176 item 5): a CSV, TSV or Excel file handed to the assistant and a read too long for the model kept as a table, held a few hours in memory and a directory of its own, and asked small questions of in SQL through its own instance of Eneo's tool runtime. Every call is the person's; a restart erases everything. | 5 reads, the put and release routes | Its own `compose.yaml` with the runtime beside it, and the development stack's services `workbench` (port 4057) and `tool-runtime` in the `workbench` profile. Registered by hand. |
 
 ## Examples for people who write connectors
 

@@ -32,7 +32,8 @@ import { memoryModelHealth } from '../assistant/adapters/memory';
 import { modelUsecases } from '../assistant/usecases/models';
 import type { KeySealer } from '../assistant/ports';
 import { assistantUsecases } from '../assistant';
-import { assistantFunctions } from '../assistant/functions';
+import { assistantFunctions, workbenchPort } from '../assistant/functions';
+import { workingSet } from '../assistant/workingset';
 import { assistantUnits, personKey } from '../modules/entities/domain';
 import { staff } from './people';
 import { postgresJobQueue, postgresPeople } from '../scheduler/adapters/postgres';
@@ -406,6 +407,11 @@ export const assistant = assistantUsecases({
     start: (persona, capability, input, context) => threads.startCard(persona, capability, input, context),
   }),
 });
+/**
+ * A conversation's working material outside a turn (D176 item 5): a file handed in, what a space or a conversation
+ * holds, an item removed, through the person's workbench as the assistant reaches it.
+ */
+export const conversationMaterial = workingSet({ store, registry, workbench: workbenchPort(registry), clock, ids });
 /** The models' health probe (D8), started by main.ts beside the server: once at boot, then every minute. */
 export const startAssistantProbe = (intervalMs = 60_000) => {
   const probeFailed = logPort('models', 'error');

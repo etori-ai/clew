@@ -327,6 +327,29 @@ export const handoverAssistantsQuery = queryOptions({
   retry: false,
   staleTime: 5 * 60_000,
 });
+/**
+ * Whether the person may hand the assistant a file, and which (D176 item 5): null when there is no workbench for them,
+ * and then nothing about files is drawn. It changes only with the installation, so it is kept a while; a failure to
+ * read it draws nothing either.
+ */
+export const materialOfferQuery = queryOptions({
+  queryKey: keys.material.offer,
+  queryFn: async () => (await api.material.offer()).offer ?? null,
+  staleTime: 5 * 60_000,
+});
+/**
+ * A conversation's working material now (D176 item 5), with what its messages refer to that is gone: null when it has
+ * none. Read again after a turn, a file handed in and an item taken away; a failure is said in the box's drawer and
+ * never stops the conversation.
+ */
+export const conversationMaterialQuery = (id: string) =>
+  queryOptions({
+    queryKey: keys.material.conversation(id),
+    queryFn: async () => (await api.material.ofConversation(id)).material ?? null,
+  });
+/** What a space holds before a conversation knows it: the files handed in for a question not sent yet. */
+export const spaceMaterialQuery = (space: string) =>
+  queryOptions({ queryKey: keys.material.space(space), queryFn: () => api.material.space(space) });
 export const calendarWeekQuery = (week: string) =>
   queryOptions({ queryKey: keys.calendar(week), queryFn: () => api.calendar(week) });
 export const membersQuery = queryOptions({

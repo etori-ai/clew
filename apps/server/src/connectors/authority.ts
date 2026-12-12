@@ -1,8 +1,15 @@
 import { createHash, createPrivateKey, createPublicKey, randomUUID } from 'node:crypto';
 import { importPKCS8, SignJWT, jwtVerify, createLocalJWKSet, type JSONWebKeySet } from 'jose';
 import { Value } from 'typebox/value';
-import { ActorSchema, INSTALLATION_CALLER, INSTALLATION_SUBJECT, TOOLS_FILES_ROUTE } from '@clew/connectors/protocol';
+import {
+  ActorSchema,
+  INSTALLATION_CALLER,
+  INSTALLATION_SUBJECT,
+  TOOLS_FILES_ROUTE,
+  WORKBENCH_PUT_ROUTE,
+} from '@clew/connectors/protocol';
 import { ToolFileClaimSchema } from '@clew/contracts/tools';
+import { WorkbenchPutClaimSchema } from '@clew/contracts/workbench';
 import type { Actor } from '@clew/connectors';
 import type { AssertionBinding } from '@clew/connectors/remote';
 
@@ -20,7 +27,8 @@ export interface CallbackGrant {
 }
 /**
  * What a connector's verifier recomputes from the body it received (D117): SHA-256 of the exact bytes, base64url. A
- * JSON body is its UTF-8 text; a file handed in for a tool's run is its bytes (D166 item 11).
+ * JSON body is its UTF-8 text; a file handed in for a tool's run (D166 item 11) and an item put to the workbench (D176
+ * item 5) are their bytes.
  */
 export const bodyDigest = (body: string | Uint8Array) =>
   (typeof body === 'string' ? createHash('sha256').update(body, 'utf8') : createHash('sha256').update(body)).digest(
@@ -31,11 +39,13 @@ const NAMED_ROUTE = /^\/clew\/(capabilities|installation)\/([^/]+)$/;
 /**
  * The claims that bind an assertion to its request (D117): `path`, the route it is posted to; `body`, the digest of the
  * exact body; on `/clew/capabilities/{name}` and `/clew/installation/{name}` the name as `capability`, read from the
- * path so the two never disagree; an approved write's and a tool start's `operationId`; and on `/clew/tools/files`
+ * path so the two never disagree; an approved write's and a tool start's `operationId`; on `/clew/tools/files`
  * the `file` claim, which names the tool, the slot, the file's name and its media type, while the body is the file's
- * bytes (D166 item 11). Refused for a path that is not absolute (an address with its host, say), a name that does not
- * decode, bytes or a `file` claim anywhere but the files route, a files route without them, and a claim out of shape:
- * none is what a connector's verifier reads.
+ * bytes (D166 item 11); and on `/clew/workbench/put` the `material` claim, which names the space, the kind, the name
+ * and the media type of the item, while the body is its bytes (D176 item 5). Refused for a path that is not absolute
+ * (an address with its host, say), a name that does not decode, bytes anywhere but those two routes, a `file` claim
+ * anywhere but the files route and a `material` claim anywhere but a put, either route without its bytes and its
+ * claim, and a claim out of shape: none is what a connector's verifier reads.
  */
 function boundClaims(binding: AssertionBinding) {
   const bytes = binding?.body instanceof Uint8Array;
@@ -46,12 +56,17 @@ function boundClaims(binding: AssertionBinding) {
   )
     throw new AssertionError('An assertion is bound to the route and the body of its request.');
   const files = binding.path === TOOLS_FILES_ROUTE;
+  const put = binding.path === WORKBENCH_PUT_ROUTE;
   if (
-    files !== bytes ||
+    (files || put) !== bytes ||
     files !== (binding.file !== undefined) ||
-    (files && !Value.Check(ToolFileClaimSchema, binding.file))
+    put !== (binding.material !== undefined) ||
+    (files && !Value.Check(ToolFileClaimSchema, binding.file)) ||
+    (put && !Value.Check(WorkbenchPutClaimSchema, binding.material))
   )
-    throw new AssertionError("A file's bytes and its claim are bound on the files route, and only there.");
+    throw new AssertionError(
+      "Bytes and the claim that names them are bound on the files route and the workbench's put, and only there.",
+    );
   const named = NAMED_ROUTE.exec(binding.path);
   let capability: string | undefined;
   try {
@@ -67,6 +82,7 @@ function boundClaims(binding: AssertionBinding) {
       ...(capability ? { capability } : {}),
       ...(binding.operationId ? { operationId: binding.operationId } : {}),
       ...(binding.file ? { file: binding.file } : {}),
+      ...(binding.material ? { material: binding.material } : {}),
     },
   };
 }

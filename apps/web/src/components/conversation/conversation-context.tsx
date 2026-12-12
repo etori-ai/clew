@@ -40,6 +40,7 @@ import {
   type Handed,
   type PendingTurn,
 } from './turns';
+import { INERT_MATERIAL, useMaterial, type MaterialState } from './material-state';
 
 /** A chip as the page hands it to the composer (D12): the object's ref, kind and label, plus its card when it has one. */
 export interface ChipRef {
@@ -167,6 +168,12 @@ export interface ConversationState {
   acceptOffer(): void;
   /** No to it: Clew answers the question itself. */
   declineOffer(): void;
+  /**
+   * The conversation's working material (D176 item 5): what the person may hand in, what it holds now, the files handed
+   * in for the next question, and the verbs to hand one in and take one away. The box on Ny fråga and on a
+   * conversation's page draws it; Hem's line and the pane beside a page take no files.
+   */
+  material: MaterialState;
 }
 /** A question asked in the panel while it is answered, or held before it left Clew (D125 item 13). */
 export interface AsideTurn {
@@ -225,6 +232,7 @@ export const INERT_CONVERSATION: ConversationState = {
   askClew: noop,
   acceptOffer: noop,
   declineOffer: noop,
+  material: INERT_MATERIAL,
 };
 export const ConversationContext = createContext<ConversationState>(INERT_CONVERSATION);
 export const useConversation = () => useContext(ConversationContext);
@@ -352,6 +360,11 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
   // The conversation on the page now, for an answer that comes back after the person may have moved on.
   const openNow = useRef<string | null>(null);
   openNow.current = openId;
+  // The working material (D176 item 5): read by the question as it leaves, so a file handed in a moment ago goes with it.
+  const material = useMaterial(openId);
+  const materialNow = useRef(material);
+  materialNow.current = material;
+  const dropMaterial = material.drop;
   // How many conversation boxes are mounted (`useClaimBox`): state, not the input's ref, so the controls that add to the
   // box are drawn again when one comes or goes.
   const [boxes, setBoxes] = useState(0);
@@ -456,13 +469,15 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
       setError(null);
       setValue('');
       setChips([]);
+      // Nor files handed in for another conversation's next question: they expire at the workbench by themselves.
+      dropMaterial();
       setShown(false);
       setInPlace(false);
       origin.current = options?.from ?? null;
       if (where.current.onRoute && !options?.stay) navigate('/');
       input.current?.focus();
     },
-    [navigate, abortTurn, stopAside, setOpenId, setLatest, setDone, setError, setValue, input],
+    [navigate, abortTurn, stopAside, setOpenId, setLatest, setDone, setError, setValue, input, dropMaterial],
   );
   const client = useQueryClient();
   // The conversation asked for last: one that is read after a later one was asked for is not drawn under its address,
@@ -481,6 +496,7 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
       setLatest(null);
       setDone(null);
       setError(null);
+      dropMaterial();
       setShown(true);
       try {
         await client.query(threadQuery(threadId));
@@ -491,7 +507,7 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
         if (opening.current === threadId) setError(errorMessage(e, 'Samtalet kunde inte öppnas.'));
       }
     },
-    [client, abortTurn, stopAside, setOpenId, setLatest, setDone, setError, input],
+    [client, abortTurn, stopAside, setOpenId, setLatest, setDone, setError, input, dropMaterial],
   );
   // The route names the conversation: arriving at /conversations/:id (a link, the back button, a reload) puts the
   // transcript on the page. Arriving at /conversations/new is a conversation not asked yet: whatever conversation was
@@ -505,6 +521,7 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
       setOpenId(null);
       setLatest(null);
       setDone(null);
+      dropMaterial();
     }
     // Leaving the conversation's page by the back button brings Hem back; the conversation stays under Samtal.
     if (!onRoute && wasOnRoute.current && shown) setShown(false);
@@ -561,10 +578,15 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
       how: { to?: Handed | null; suggested?: boolean; own?: boolean; confirmed?: boolean },
     ) => {
       if (waitingRef.current) return;
+      // A file on its way to the workbench goes with this question: the box holds the question until it is in.
+      if (materialNow.current.sending) return;
       const { raw, text, chips: used, current, from } = question;
       // Answered under Hem's line (D138 item 9): decided when the question leaves, so closing the card while the answer
       // is on its way never turns it into a question that takes the person to the conversation's page.
       const inPlace = !!from?.inPlace;
+      // The files handed in for this conversation's next question (D176 item 5), to Clew only: Hem's line takes none.
+      const handed = materialNow.current.handed;
+      const material = !how.to && !inPlace && handed && handed.at === current ? handed : null;
       offered.current = null;
       await send({
         raw,
@@ -573,6 +595,7 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
         chips: how.to ? [] : used,
         beside: how.to ? undefined : question.beside,
         thing: how.to ? undefined : question.thing,
+        ...(material ? { material: { space: material.space, items: material.items } } : {}),
         current,
         handed: how.to ?? undefined,
         ...(how.suggested ? { suggested: true } : {}),
@@ -609,6 +632,8 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
           }
         },
         onAnswered: response => {
+          // The files went with the question and are the conversation's now; a turn may have kept a table as well.
+          if (!how.to) materialNow.current.answered(response.conversationId, material?.space ?? null);
           if (!current && !inPlace) onConversation(response.conversationId);
           const to = response.thread.handover;
           if (response.assistant === 'handover' && to) {
@@ -814,6 +839,7 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
       askClew,
       acceptOffer,
       declineOffer,
+      material,
     }),
     [
       chips,
@@ -856,6 +882,7 @@ export function ConversationProvider({ children }: { children: ReactNode }) {
       askClew,
       acceptOffer,
       declineOffer,
+      material,
     ],
   );
   return <ConversationContext.Provider value={state}>{children}</ConversationContext.Provider>;

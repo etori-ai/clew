@@ -35,6 +35,9 @@ import {
   TOOLS_RELEASE_ROUTE,
   TOOLS_RUN_ROUTE,
   TOOLS_STATE_ROUTE,
+  WORKBENCH_PUT_MS,
+  WORKBENCH_PUT_ROUTE,
+  WORKBENCH_RELEASE_ROUTE,
   type ConnectorManifest,
   type ProtocolErrorCode,
 } from './protocol';
@@ -49,6 +52,8 @@ import {
   type ToolRunState,
   type ToolFileClaim,
 } from '@clew/contracts/tools';
+import type { WorkbenchPutClaim } from '@clew/contracts/workbench';
+import { workbenchReads } from './validation';
 
 /**
  * The transport adapter for a connector that runs as its own service (D21). Turns a manifest into a `Connector`
@@ -83,6 +88,8 @@ export interface RemoteTransport {
   /** For a tool's run (D166): how long a start, a state and a release, and a file, may take; `TOOL_CALL_MS` and `TOOL_FILE_CALL_MS` unless a test says otherwise. */
   toolCallMs?: number;
   toolFileMs?: number;
+  /** For the workbench (D176 item 5): how long a put may take; `WORKBENCH_PUT_MS` unless a test says otherwise. A release takes `toolCallMs`. */
+  workbenchPutMs?: number;
 }
 /**
  * What an assertion is bound to (D117): `path`, the route the request is posted to as the connector serves it (the
@@ -95,14 +102,18 @@ export interface RemoteTransport {
  */
 export interface AssertionBinding {
   path: string;
-  /** The exact body: the JSON text, or on `POST /clew/tools/files` the file's bytes (D166 item 11). */
+  /**
+   * The exact body: the JSON text, or the bytes on `POST /clew/tools/files` (a file's, D166 item 11) and on
+   * `POST /clew/workbench/put` (an item's, D176 item 5).
+   */
   body: string | Uint8Array;
   /** The operation id the request carries in `X-Clew-Operation-Id`, when it carries one. */
   operationId?: string;
   /**
    * `false`: the assertion carries no callback grant, whatever the connector's `uses` say. A question to a source's
    * assistant, and the read that lists the assistants, are sent so: only the person's text leaves Clew, and nothing is
-   * read back while it is answered (D125 item 4, D144). So are the tools profile's reads and a run's routes (D166).
+   * read back while it is answered (D125 item 4, D144). So are the tools profile's reads and a run's routes (D166),
+   * and the workbench's reads and routes (D176 item 5).
    */
   callback?: false;
   /**
@@ -110,6 +121,11 @@ export interface AssertionBinding {
    * which the connector takes from the assertion and nowhere else (D166 item 11).
    */
   file?: ToolFileClaim;
+  /**
+   * On `POST /clew/workbench/put` only: the `material` claim, naming the space, the kind, the name and the media type
+   * of the item whose bytes are the body, which the connector takes from the assertion and nowhere else (D176 item 5).
+   */
+  material?: WorkbenchPutClaim;
 }
 export class ManifestError extends Error {
   constructor(message: string) {
@@ -473,26 +489,34 @@ export function remoteConnector(manifest: ConnectorManifest, given: RemoteTransp
     ...given,
     assert: (actor, chain, binding) => given.assert(published(actor), chain, binding),
   };
-  /** The reads whose assertion carries no callback grant, whatever `uses` says (D144, D166 item 2). */
+  /** The reads whose assertion carries no callback grant, whatever `uses` says (D144, D166 item 2, D176 item 5). */
   const uncalled = new Set<string>([
     ...(manifest.assistants ? [manifest.assistants.list] : []),
     ...(manifest.tools ? [manifest.tools.list, manifest.tools.describe, manifest.tools.result] : []),
+    ...(manifest.workbench ? workbenchReads(manifest.workbench) : []),
   ]);
   /**
-   * One request of a tool's run (D166 items 6, 7 and 11), as the person: JSON, or a file's bytes on the files route,
-   * sent once and bound by the assertion to the route, the exact body, the operation id of a start and the `file`
-   * claim of a file, with no callback grant, and the person's own token when the manifest delegates. Answers the
-   * parsed JSON of a success, or nothing when `empty` (a release reads no body). A refusal keeps the protocol's code
-   * as its status bears it out (`failWith`'s rule), and a start's or a file's `invalid` the fields it names
-   * (`ToolRunError`). Nothing of the request or the answer is logged, traced or kept here: the route's path names no
-   * value, and neither does any error this throws but the connector's own Swedish words for the person.
+   * One request of a tool's run (D166 items 6, 7 and 11) or of the workbench (D176 item 5), as the person: JSON, or
+   * bytes on the files route and on a put, sent once and bound by the assertion to the route, the exact body, the
+   * operation id of a start, the `file` claim of a file and the `material` claim of a put, with no callback grant, and
+   * the person's own token when the manifest delegates. Answers the parsed JSON of a success, or nothing when `empty`
+   * (a release reads no body). A refusal keeps the protocol's code as its status bears it out (`failWith`'s rule), and
+   * a start's or a file's `invalid` the fields it names (`ToolRunError`). Nothing of the request or the answer is
+   * logged, traced or kept here: the route's path names no value, and neither does any error this throws but the
+   * connector's own Swedish words for the person.
    */
-  const toolCall = async (
+  const profileCall = async (
     path: string,
     actor: Actor,
     body: string | Uint8Array,
     clew: Clew,
-    options: { operationId?: string; file?: ToolFileClaim; timeoutMs: number; empty?: true },
+    options: {
+      operationId?: string;
+      file?: ToolFileClaim;
+      material?: WorkbenchPutClaim;
+      timeoutMs: number;
+      empty?: true;
+    },
   ): Promise<unknown> => {
     const token = await delegated(manifest, clew, source);
     let response: Response;
@@ -505,6 +529,7 @@ export function remoteConnector(manifest: ConnectorManifest, given: RemoteTransp
           callback: false,
           ...(options.operationId ? { operationId: options.operationId } : {}),
           ...(options.file ? { file: options.file } : {}),
+          ...(options.material ? { material: options.material } : {}),
         }));
       response = await (transport.fetch ?? fetch)(transport.url + path, {
         method: 'POST',
@@ -729,7 +754,7 @@ export function remoteConnector(manifest: ConnectorManifest, given: RemoteTransp
             describe: manifest.tools.describe,
             result: manifest.tools.result,
             start: async (actor: Actor, run, operationId, clew) => {
-              const answer = await toolCall(
+              const answer = await profileCall(
                 TOOLS_RUN_ROUTE,
                 actor,
                 JSON.stringify({ actor: published(actor), run }),
@@ -747,7 +772,7 @@ export function remoteConnector(manifest: ConnectorManifest, given: RemoteTransp
               return answer as ToolRunAnswer;
             },
             state: async (actor: Actor, run, clew) => {
-              const answer = await toolCall(
+              const answer = await profileCall(
                 TOOLS_STATE_ROUTE,
                 actor,
                 JSON.stringify({ actor: published(actor), run }),
@@ -759,13 +784,13 @@ export function remoteConnector(manifest: ConnectorManifest, given: RemoteTransp
               return answer as ToolRunState;
             },
             release: async (actor: Actor, run, clew) => {
-              await toolCall(TOOLS_RELEASE_ROUTE, actor, JSON.stringify({ actor: published(actor), run }), clew, {
+              await profileCall(TOOLS_RELEASE_ROUTE, actor, JSON.stringify({ actor: published(actor), run }), clew, {
                 timeoutMs: transport.toolCallMs ?? TOOL_CALL_MS,
                 empty: true,
               });
             },
             file: async (actor: Actor, claim, bytes, clew) => {
-              const answer = await toolCall(TOOLS_FILES_ROUTE, actor, bytes, clew, {
+              const answer = await profileCall(TOOLS_FILES_ROUTE, actor, bytes, clew, {
                 file: claim,
                 timeoutMs: transport.toolFileMs ?? TOOL_FILE_CALL_MS,
               });
@@ -773,6 +798,31 @@ export function remoteConnector(manifest: ConnectorManifest, given: RemoteTransp
               return answer.file;
             },
           } satisfies NonNullable<Connector['tools']>,
+        }
+      : {}),
+    ...(manifest.workbench
+      ? {
+          // The workbench profile (D176 item 5): the five reads are capabilities above; a put and a release are these.
+          // What a put answers goes back as the source answered it: the registry checks it against the profile and
+          // against the bytes it sent, and reports one out of shape.
+          workbench: {
+            material: manifest.workbench.material,
+            inspect: manifest.workbench.inspect,
+            query: manifest.workbench.query,
+            bars: manifest.workbench.bars,
+            lines: manifest.workbench.lines,
+            put: (actor: Actor, claim, bytes, clew) =>
+              profileCall(WORKBENCH_PUT_ROUTE, actor, bytes, clew, {
+                material: claim,
+                timeoutMs: transport.workbenchPutMs ?? WORKBENCH_PUT_MS,
+              }),
+            release: async (actor: Actor, release, clew) => {
+              await profileCall(WORKBENCH_RELEASE_ROUTE, actor, JSON.stringify(release), clew, {
+                timeoutMs: transport.toolCallMs ?? TOOL_CALL_MS,
+                empty: true,
+              });
+            },
+          } satisfies NonNullable<Connector['workbench']>,
         }
       : {}),
     uses: manifest.uses ?? [],

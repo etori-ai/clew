@@ -507,6 +507,9 @@ function locate(problem: string, document: Manifestish): Located {
   // The tools profile (D166): each problem names which of the three reads it is about.
   const tools = /^Tools (list|describe|result) /.exec(problem);
   if (tools) return { rule: 'tools-reads', path: `tools.${tools[1]}` };
+  // The workbench profile (D176 item 5): each problem names which of the five reads it is about.
+  const workbench = /^Workbench (material|inspect|query|bars|lines) /.exec(problem);
+  if (workbench) return { rule: 'workbench-reads', path: `workbench.${workbench[1]}` };
   return { path: '' };
 }
 /** The manifest reference's entries by path, built once: the reference walks the schema the loader validates with. */

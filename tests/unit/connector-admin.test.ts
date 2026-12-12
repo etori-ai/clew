@@ -1068,6 +1068,130 @@ describe("a connection's assistants consulted without asking the person first (D
   });
 });
 
+describe("a connection's answers computed on at the workbench (D176 item 5)", () => {
+  const rows = { type: 'object', properties: { rows: { type: 'array', items: { type: 'object' } } } };
+  /** Two reads that answer rows, a table and a list: what "Svar får räknas på" switches. */
+  const tableRead = (name: string, kind: 'table' | 'list') => ({
+    name,
+    kind: 'read' as const,
+    title: 'Rader',
+    description: 'Rader att räkna på.',
+    input: { type: 'object', properties: {}, additionalProperties: false },
+    output: rows,
+    model: true,
+    scope: {},
+    view: { kind, title: 'namn', fields: [{ key: 'namn', label: 'Namn' }] },
+  });
+  const withRows =
+    (...names: string[]) =>
+    (m: ConnectorManifest): ConnectorManifest => ({
+      ...m,
+      capabilities: [
+        ...m.capabilities,
+        ...names.map((name, i) => tableRead(name, i % 2 ? 'list' : 'table')),
+      ] as ConnectorManifest['capabilities'],
+    });
+  test('the switch is off by default, kept on every read that answers rows, one audit row per change; the registry computes only on a read open to the model', async () => {
+    const { admin, store, registry, transport } = world();
+    serving(transport, withRows('hello.rows', 'hello.lines'));
+    await admin.add(mikael, { id: 'hello', url: 'http://hello', secret: SECRET });
+    const enabled = await admin.update(mikael, 'hello', { state: 'enabled' });
+    expect(enabled.computeOn).toBe(false);
+    expect(registry.mayCompute('hello', 'hello.rows')).toBe(false);
+    const n = store.audit.length;
+    const on = await admin.update(mikael, 'hello', { computeOn: true });
+    expect(on.computeOn).toBe(true);
+    // Only the reads that answer rows: a read without a view, an action and the assistants' listing are untouched.
+    expect((await store.read('hello'))!.capabilities).toEqual({
+      'hello.rows': { compute: true },
+      'hello.lines': { compute: true },
+    });
+    expect(registry.mayCompute('hello', 'hello.rows')).toBe(true);
+    expect(registry.mayCompute('hello', 'hello.lines')).toBe(true);
+    expect(registry.mayCompute('hello', 'hello.greeting')).toBe(false);
+    expect(registry.mayCompute('hello', 'hello.assistants')).toBe(false);
+    expect(registry.mayCompute('finance', 'hello.rows')).toBe(false);
+    expect(registry.mayCompute('missing', 'hello.rows')).toBe(false);
+    // Sent again as it stands: nothing changes and nothing is written.
+    await admin.update(mikael, 'hello', { computeOn: true });
+    // A read closed to the model keeps the switch and is not computed on; the connection's assistant switch too.
+    await admin.update(mikael, 'hello', { capabilities: { 'hello.rows': { model: false } } });
+    expect((await store.read('hello'))!.capabilities['hello.rows']).toEqual({ model: false, compute: true });
+    expect(registry.mayCompute('hello', 'hello.rows')).toBe(false);
+    expect(registry.mayCompute('hello', 'hello.lines')).toBe(true);
+    await admin.update(mikael, 'hello', { toolsEnabled: false });
+    expect(registry.mayCompute('hello', 'hello.lines')).toBe(false);
+    await admin.update(mikael, 'hello', { toolsEnabled: true });
+    const off = await admin.update(mikael, 'hello', { computeOn: false });
+    expect(off.computeOn).toBe(false);
+    expect((await store.read('hello'))!.capabilities).toEqual({ 'hello.rows': { model: false } });
+    expect(registry.mayCompute('hello', 'hello.lines')).toBe(false);
+    const row = (action: string, details: Record<string, unknown>) => ({
+      actor: 'person:mikael',
+      action,
+      subject: 'connector:hello',
+      at: T0,
+      details,
+    });
+    expect(store.audit.slice(n)).toEqual([
+      row('connector.compute', { to: true }),
+      row('connector.capability', { to: { 'hello.rows': { model: false } } }),
+      row('connector.tools', { to: false }),
+      row('connector.tools', { to: true }),
+      row('connector.compute', { to: false }),
+    ]);
+  });
+  test('a manifest approved since with another read that answers rows shows the switch off until it is switched on again', async () => {
+    const { admin, store, registry, transport } = world();
+    serving(transport, withRows('hello.rows'));
+    await admin.add(mikael, { id: 'hello', url: 'http://hello', secret: SECRET });
+    await admin.update(mikael, 'hello', { state: 'enabled' });
+    await admin.update(mikael, 'hello', { computeOn: true });
+    serving(transport, withRows('hello.lines'));
+    await approveServed(admin, 'hello');
+    const [hello] = (await admin.list(mikael)).filter(c => c.id === 'hello');
+    expect(hello!.computeOn).toBe(false);
+    expect(registry.mayCompute('hello', 'hello.rows')).toBe(true);
+    expect(registry.mayCompute('hello', 'hello.lines')).toBe(false);
+    const n = store.audit.length;
+    expect((await admin.update(mikael, 'hello', { computeOn: true })).computeOn).toBe(true);
+    expect(registry.mayCompute('hello', 'hello.lines')).toBe(true);
+    expect(actions(store, 'hello').slice(n)).toEqual(['connector.compute']);
+  });
+  test('a connection without a read that answers rows has no switch, refuses it and writes nothing', async () => {
+    const { admin, store, registry, reconcile } = world();
+    await syncBundledRows(reconcile);
+    await admin.add(mikael, { id: 'hello', url: 'http://hello', secret: SECRET });
+    const listed = await admin.list(mikael);
+    for (const c of listed) expect(c).not.toHaveProperty('computeOn');
+    const n = store.audit.length;
+    for (const id of ['finance', 'hello'])
+      await expect(admin.update(mikael, id, { computeOn: true })).rejects.toThrow(
+        'Anslutningen har inga svar med rader att räkna på.',
+      );
+    expect(store.audit.length).toBe(n);
+    expect(registry.mayCompute('finance', 'finance.invoices')).toBe(false);
+  });
+  test("a bundled connector's reads that answer rows are switched as its code declares them", async () => {
+    const { admin, store, registry, reconcile } = world();
+    const finance = registry.connector('finance')!;
+    registry.replace({
+      ...finance,
+      capabilities: finance.capabilities.map(c => ({
+        ...c,
+        view: { kind: 'table' as const, title: 'namn', fields: [{ key: 'namn', label: 'Namn' }] },
+      })),
+    });
+    await syncBundledRows(reconcile);
+    const [listed] = await admin.list(mikael);
+    expect(listed).toMatchObject({ id: 'finance', computeOn: false });
+    await admin.update(mikael, 'finance', { computeOn: true });
+    expect((await store.read('finance'))!.capabilities).toEqual({ 'finance.invoices': { compute: true } });
+    expect(registry.mayCompute('finance', 'finance.invoices')).toBe(true);
+    expect(actions(store, 'finance').at(-1)).toBe('connector.compute');
+  });
+});
+
 describe('bundled connectors are governed by the same rows', () => {
   test('boot gives every bundled connector a row once, described like a manifest, and applies the rows to the registry', async () => {
     const { store, registry, reconcile, admin } = world();

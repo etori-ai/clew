@@ -100,8 +100,41 @@ import {
   type ToolValues,
   type ToolFiles,
 } from '@clew/contracts/tools';
-import { connectorProblems } from './validation';
-export { schemaCompiler, type SchemaValidator } from './validation';
+import {
+  WORKBENCH_BYTES_MAX,
+  WORKBENCH_TABLE_MEDIA,
+  WorkbenchChartInputSchema,
+  WorkbenchChartSchema,
+  WorkbenchInspectInputSchema,
+  WorkbenchInspectionSchema,
+  WorkbenchMaterialInputSchema,
+  WorkbenchMaterialSchema,
+  WorkbenchPutAnswerSchema,
+  WorkbenchPutClaimSchema,
+  WorkbenchQueryInputSchema,
+  WorkbenchReleaseSchema,
+  WorkbenchResultSchema,
+  workbenchFileProblem,
+  type WorkbenchChart,
+  type WorkbenchChartInput,
+  type WorkbenchInspectInput,
+  type WorkbenchInspection,
+  type WorkbenchItem,
+  type WorkbenchKind,
+  type WorkbenchMaterial,
+  type WorkbenchPutClaim,
+  type WorkbenchQueryInput,
+  type WorkbenchRelease,
+  type WorkbenchResult,
+} from '@clew/contracts/workbench';
+import { computableReads, connectorProblems, workbenchReads, type WorkbenchRead } from './validation';
+export {
+  computableReads,
+  schemaCompiler,
+  WORKBENCH_READS,
+  type SchemaValidator,
+  type WorkbenchRead,
+} from './validation';
 import { namedInputs, type NamedInputs } from './named';
 import { asksFor, givenBy, pathOf, standsAlone, unfilledInput } from './asks';
 export {
@@ -132,7 +165,18 @@ export {
   viewRows,
   viewSummary,
 } from './views';
-export { READING_CHARS, READING_ROWS, dateWords, fieldWords, modelReading } from './reading';
+export {
+  READING_CHARS,
+  READING_ROWS,
+  dateWords,
+  fieldWords,
+  modelReading,
+  tableLines,
+  tableOf,
+  type TableCell,
+  type TableRow,
+  type WorkbenchTable,
+} from './reading';
 
 /**
  * The capability layer (D1, D3). A connector owns a Clew contract: capabilities with a kind, a scope and an
@@ -668,6 +712,14 @@ export interface Connector {
    * document (D176 item 3). Unrelated to `Registry.tools`, the model's tools.
    */
   tools?: ToolsProfile;
+  /**
+   * The workbench profile (D176 item 5): the five reads the manifest names, and the routes of a put and a release as
+   * the person. Only the registry's workbench entry points (`workbenchFor`, `putMaterial`, `material`,
+   * `inspectMaterial`, `queryMaterial`, `chartMaterial`, `releaseMaterial`) reach them, apart from a chart Clew drew
+   * under an answer, which is read again through `bars` or `lines` by name as the person: none is ever in a menu, a
+   * catalogue, a search, `Registry.tools` or a model's index, and no connector's callback reaches one.
+   */
+  workbench?: WorkbenchProfile;
   /** The protocol a remote connector's manifest is written to (D60); absent for Clew's own, which follow the current one. */
   protocol?: number;
   /**
@@ -712,6 +764,70 @@ export interface ToolsProfile {
   release: (actor: Actor, run: string, clew: Clew) => Promise<void>;
   /** `POST /clew/tools/files`: the bytes as the body, the file named in the assertion's `file` claim alone. */
   file: (actor: Actor, claim: ToolFileClaim, bytes: Uint8Array, clew: Clew) => Promise<ToolFileReference>;
+}
+/**
+ * A connector's workbench (D176 item 5): the five reads its manifest names under `workbench`, and the routes of a put
+ * and a release, each called as the person, its assertion bound to the route and the body and carrying no callback
+ * grant. A put answers what the source answered, as it answered it: the registry checks it against the profile and
+ * against the bytes it sent (`Registry.putMaterial`). A refusal throws a `CapabilityError` with the protocol's code,
+ * its message the source's Swedish words for the person.
+ */
+export interface WorkbenchProfile {
+  /** The read that answers what a space holds now (`WorkbenchMaterial`), taking `{ space }`. */
+  material: string;
+  /** The read that answers what one item's table looks like (`WorkbenchInspection`). */
+  inspect: string;
+  /** The read that answers one SELECT over an item (`WorkbenchResult`). */
+  query: string;
+  /** The reads that draw a query as bars and as lines (`WorkbenchChart`), each with its `series` view. */
+  bars: string;
+  lines: string;
+  /** `POST /clew/workbench/put`: the bytes as the body, the item named in the assertion's `material` claim alone. */
+  put: (actor: Actor, claim: WorkbenchPutClaim, bytes: Uint8Array, clew: Clew) => Promise<unknown>;
+  /** `POST /clew/workbench/release`: one item, or every item of the space. */
+  release: (actor: Actor, release: WorkbenchRelease, clew: Clew) => Promise<void>;
+}
+/** What a caller hands the workbench (D176 item 5): the space, what kind of item it is, its name, its media type and its bytes. */
+export interface WorkbenchPut {
+  space: string;
+  kind: WorkbenchKind;
+  /** What the person reads: a file's name as they handed it in, or for a table the title of the read and its system. */
+  name: string;
+  /** A file's media type as the browser gave it; a table's is `WORKBENCH_TABLE_MEDIA`. */
+  mediaType: string;
+  bytes: Uint8Array;
+}
+/** The connector that is a person's workbench (`Registry.workbenchFor`): its id and its system's label. */
+export interface WorkbenchHolder {
+  connector: string;
+  source: string;
+}
+/** How each of the workbench's reads is asked and answered (D176 item 5), and the name of its answer in a report. */
+const WORKBENCH_SHAPES = {
+  material: { input: WorkbenchMaterialInputSchema, output: WorkbenchMaterialSchema, answer: 'WorkbenchMaterial' },
+  inspect: { input: WorkbenchInspectInputSchema, output: WorkbenchInspectionSchema, answer: 'WorkbenchInspection' },
+  query: { input: WorkbenchQueryInputSchema, output: WorkbenchResultSchema, answer: 'WorkbenchResult' },
+  bars: { input: WorkbenchChartInputSchema, output: WorkbenchChartSchema, answer: 'WorkbenchChart' },
+  lines: { input: WorkbenchChartInputSchema, output: WorkbenchChartSchema, answer: 'WorkbenchChart' },
+} satisfies Record<WorkbenchRead, { input: TSchema; output: TSchema; answer: string }>;
+/**
+ * Why an item may not be handed to the workbench (D176 item 5), in Swedish for the person, or nothing: a file by
+ * `workbenchFileProblem`, which the browser checks alike; a table empty, over the bound or not JSON Lines; and then
+ * the claim it is named by, out of the profile's shape (a space that is not one, a name that is a path).
+ */
+function workbenchPutProblem(put: WorkbenchPut, claim: WorkbenchPutClaim): string | undefined {
+  const size = put.bytes.byteLength;
+  if (put.kind === 'file') {
+    const problem = workbenchFileProblem({ name: put.name, size });
+    if (problem) return problem;
+  } else if (put.kind === 'table') {
+    if (size < 1) return 'Tabellen är tom.';
+    if (size > WORKBENCH_BYTES_MAX) return 'Tabellen är för stor för att räknas på.';
+    if (claim.mediaType !== WORKBENCH_TABLE_MEDIA) return 'Tabellen går inte att lämna över.';
+  }
+  if (!Value.Check(WorkbenchPutClaimSchema, claim))
+    return put.kind === 'file' ? 'Filen går inte att lämna över.' : 'Arbetsmaterialet går inte att lämna över.';
+  return undefined;
 }
 
 /**
@@ -974,10 +1090,29 @@ export const UNKNOWN = 'Okänd förmåga.';
  * read only where Clew checks them against the profile.
  */
 const profileRead = ({ connector, capability }: { connector: Connector; capability: Capability }) =>
-  !!connector.tools &&
-  (capability.name === connector.tools.list ||
-    capability.name === connector.tools.describe ||
-    capability.name === connector.tools.result);
+  (!!connector.tools &&
+    (capability.name === connector.tools.list ||
+      capability.name === connector.tools.describe ||
+      capability.name === connector.tools.result)) ||
+  // The workbench's three reads that are not drawn (D176 item 5): what a space holds, an inspection and a query.
+  (!!connector.workbench &&
+    (capability.name === connector.workbench.material ||
+      capability.name === connector.workbench.inspect ||
+      capability.name === connector.workbench.query));
+/**
+ * Whether a capability is one of the five reads its connector's workbench profile names (D176 item 5): never listed
+ * where a person or a model finds reads (`capabilitiesFor`, `catalogueFor` and all that is drawn from them: the menu,
+ * the views, the entrances' catalogue, a search, `Registry.tools`), and never reached by a connector's callback. Of
+ * them `bars` and `lines` stay readable by name as the person, so a chart Clew drew under an answer is drawn again.
+ */
+const workbenchRead = ({ connector, capability }: { connector: Connector; capability: Capability }) =>
+  !!connector.workbench && workbenchReads(connector.workbench).includes(capability.name);
+/** A `bars` or `lines` answer that says the query could not be drawn (D176 item 5): `{ problem }`, which has no series. */
+const chartProblem = ({ connector, capability }: { connector: Connector; capability: Capability }, output: unknown) =>
+  !!connector.workbench &&
+  (capability.name === connector.workbench.bars || capability.name === connector.workbench.lines) &&
+  Value.Check(WorkbenchChartSchema, output) &&
+  'problem' in output;
 /** The refusal of a capability the person may not know of, the same as of one nobody registered: `not-found`. */
 const unknownCapability = () => new CapabilityError(UNKNOWN, 'not-found');
 /**
@@ -1278,8 +1413,8 @@ export class Registry implements HoldingsReader {
   }
   /**
    * Lookup by name without any check, for validation and routing; `findFor` and `allowed` check it for a person. The
-   * reads a connector's tools profile names are not found here (`profileRead`): they are reached only through the
-   * tools entry points.
+   * reads a connector's tools profile names, and its workbench's `material`, `inspect` and `query`, are not found here
+   * (`profileRead`): they are reached only through the tools and the workbench entry points.
    */
   find(name: string) {
     const found = this.capabilities.get(name);
@@ -1313,10 +1448,10 @@ export class Registry implements HoldingsReader {
     return this.callable(actor, name, false);
   }
   /**
-   * `findFor`, with `profile` saying whether the reads a connector's tools profile names are reachable (D166): only the
-   * tools entry points pass it. Every other path, a person's own read, a view, the menu, the model, a connector's
-   * callback and a nested call, finds them as it finds a name nobody registered. An administrator's switch on one of
-   * them still holds.
+   * `findFor`, with `profile` saying whether the reads a connector's tools profile names, and the three reads of its
+   * workbench that are not drawn, are reachable (D166, D176 item 5): only the tools and the workbench entry points pass
+   * it. Every other path, a person's own read, a view, the menu, the model, a connector's callback and a nested call,
+   * finds them as it finds a name nobody registered. An administrator's switch on one of them still holds.
    */
   private lookup(actor: AudiencedActor, name: string, profile: boolean) {
     const found = this.capabilities.get(name);
@@ -1349,18 +1484,24 @@ export class Registry implements HoldingsReader {
   /**
    * The registry as a person may know it (`GET /api/connectors`, D23): every connector they can see, with the
    * capabilities that exist for them (`findFor`, so one switched off is left out, as from the tools, the menu and
-   * `/api/cap`), each marked with whether its scope lets them call it.
+   * `/api/cap`), each marked with whether its scope lets them call it. The reads of a workbench are not listed (D176
+   * item 5): they are the workbench's own.
    */
   catalogueFor(actor: AudiencedActor) {
     return this.listFor(actor).map(connector => ({
       connector,
       capabilities: connector.capabilities
-        .filter(c => this.findFor(actor, c.name))
+        .filter(c => this.findFor(actor, c.name) && !workbenchRead({ connector, capability: c }))
         .map(capability => ({ capability, inScope: !!this.allowed(actor, capability.name) })),
     }));
   }
+  /**
+   * The capabilities a person may call, as every list of them is drawn: the menu, the views, the actions that stand
+   * alone, a search's sources, `tools` and the entrances' catalogue. The five reads of a workbench are left out (D176
+   * item 5): a chart's read is still callable by name (`allowed`), so a chart drawn under an answer is read again.
+   */
   capabilitiesFor(actor: Actor) {
-    return [...this.capabilities.values()].filter(c => this.allowed(actor, c.capability.name));
+    return [...this.capabilities.values()].filter(c => !workbenchRead(c) && this.allowed(actor, c.capability.name));
   }
   /**
    * The handle a connector gets to reach the rest of Clew as one actor: reads and proposals only, scope re-checked. The
@@ -1438,6 +1579,9 @@ export class Registry implements HoldingsReader {
     // unknown above, and one they can see is refused here, whenever it came into view.
     if (nested && found.capability.kind === 'execute')
       throw new CapabilityError('En anslutning kan inte utföra åtgärder i en annan anslutning.', 'denied');
+    // A person's working material is theirs and the assistant's (D176 item 5): no other connector reads it, a drawn
+    // chart's read included, which the person's own path still reaches by name.
+    if (nested && workbenchRead(found)) throw unknownCapability();
     if (!inScope(found.capability.scope, actor))
       throw new CapabilityError('Du saknar behörighet för åtgärden.', 'denied');
     if (!this.validator(found.capability.input)(input))
@@ -1460,7 +1604,10 @@ export class Registry implements HoldingsReader {
     // An answer Clew cannot verify is the source's failure, as if it had not answered.
     if (!this.validator(found.capability.output)(output))
       throw new CapabilityError('Källans svar kunde inte verifieras.', 'unavailable');
-    const viewError = viewOutputProblem(found.capability.view, output);
+    // A chart the workbench could not draw says why instead (D176 item 5): its `{ problem }` reaches the workbench's
+    // entry point, which hands it back to whoever wrote the query. Read by name it is a view that cannot be drawn.
+    const viewError =
+      profile && chartProblem(found, output) ? undefined : viewOutputProblem(found.capability.view, output);
     if (viewError) throw new CapabilityError(viewError, 'unavailable');
     // Permission can change while a source is answering. Do not release the result under the old policy.
     await this.refresh();
@@ -1579,8 +1726,11 @@ export class Registry implements HoldingsReader {
           figure:
             figure?.opens && !this.allowed(actor, figure.opens.capability) ? { ...figure, opens: undefined } : figure,
           standing: area.standing.flatMap(name => {
+            // A read of the workbench stands in no area (D176 item 5): it is the workbench's own.
             const found = this.allowed(actor, name);
-            return found ? [{ capability: name, label: found.capability.title, kind: found.capability.kind }] : [];
+            return found && !workbenchRead(found)
+              ? [{ capability: name, label: found.capability.title, kind: found.capability.kind }]
+              : [];
           }),
           schedules: area.schedules,
         },
@@ -2773,6 +2923,205 @@ export class Registry implements HoldingsReader {
     await verifiedContent(content, descriptor);
     await this.toolsStill(actor, holder, context);
     return { ...content, filename: descriptor.filename };
+  }
+  /**
+   * A connector that is this person's workbench (D176 item 5): one with the profile, switched on, the person in its
+   * audience, its `query` read switched on and in their scope, and a model allowed its answers (`forModel` on the
+   * `query` read). An administrator who closes the connector or that read to the assistant closes the workbench: what
+   * is kept there is kept for the assistant to compute on.
+   */
+  private workbenchHolder(actor: AudiencedActor, connectorId: string) {
+    const connector = this.connectors.get(connectorId);
+    return connector?.workbench &&
+      this.visible(actor, connectorId) &&
+      this.callable(actor, connector.workbench.query, true) &&
+      this.forModel(connectorId, connector.workbench.query)
+      ? (connector as Connector & { workbench: WorkbenchProfile })
+      : undefined;
+  }
+  /**
+   * The connector that is this person's workbench now (D176 item 5), by the governance as it stands and without asking
+   * it: of the connectors that are (`workbenchHolder`), the first by id, so two give one answer. Undefined when none
+   * is: the person then has nothing to hand a file to, and a read too long for a model is cut as before.
+   */
+  workbenchFor(actor: AudiencedActor): WorkbenchHolder | undefined {
+    const holder = this.list()
+      .filter(c => this.workbenchHolder(actor, c.id))
+      .sort((a, b) => compare(a.id, b.id))[0];
+    return holder ? { connector: holder.id, source: holder.source } : undefined;
+  }
+  /**
+   * The holder of one workbench call, with the governance and the person's live authority read first: a connector
+   * that is not the person's workbench answers as a name nobody registered does (D23).
+   */
+  private async workbenchCall(actor: AudiencedActor, connectorId: string, context: RunContext) {
+    await this.refresh();
+    if (context.authorize) await context.authorize();
+    const holder = this.workbenchHolder(actor, connectorId);
+    if (!holder) throw unknownCapability();
+    const { resolution: _resolution, direct: _direct, subjects: _subjects, ...carried } = context;
+    return { holder, carried, clew: this.clewFor(actor, carried, holder.id) };
+  }
+  /** Permission can change while the workbench answers: nothing is handed on under the old policy. */
+  private async workbenchStill(actor: AudiencedActor, holder: Connector, context: RunContext) {
+    await this.refresh();
+    if (context.authorize) await context.authorize();
+    if (this.workbenchHolder(actor, holder.id) !== holder) throw unknownCapability();
+  }
+  /** An answer of the workbench out of the profile's shape: reported by its name alone, never with a value. */
+  private refusedMaterial(holder: Connector, problem: string): never {
+    this.options.onRefused?.(holder.id, 'workbench', problem);
+    throw new CapabilityError('Källans svar kunde inte verifieras.', 'unavailable');
+  }
+  /**
+   * Hand one item of working material to the workbench (D176 item 5), as the person: a file they handed in, or the
+   * rows of a read as a table in JSON Lines. The item is checked first, a refusal in Swedish for the person (`invalid`):
+   * a file by `workbenchFileProblem`, a table at most `WORKBENCH_BYTES_MAX` of `WORKBENCH_TABLE_MEDIA`, and the claim
+   * it is named by in the profile's shape (`WorkbenchPutClaim`). The bytes are sent as the body with the assertion's
+   * `material` claim naming the space, the kind, the name and the media type. The answer must be a
+   * `WorkbenchPutAnswer` whose item names exactly the bytes sent, by size and SHA-256, and the kind and the name sent:
+   * anything else is the source failing (`unavailable`), reported through `onRefused` without a word of the item. The
+   * source's own refusal (a file it cannot read as a table, a full space) is thrown with its code and its words. The
+   * bytes are held for the call and kept nowhere.
+   */
+  async putMaterial(
+    actor: AudiencedActor,
+    connectorId: string,
+    put: WorkbenchPut,
+    context: RunContext = {},
+  ): Promise<WorkbenchItem> {
+    const { holder, clew } = await this.workbenchCall(actor, connectorId, context);
+    const claim: WorkbenchPutClaim = {
+      space: put.space,
+      kind: put.kind,
+      name: put.name,
+      mediaType: put.mediaType.toLowerCase(),
+    };
+    const misfit = workbenchPutProblem(put, claim);
+    if (misfit) throw new CapabilityError(misfit, 'invalid');
+    const answer = await holder.workbench.put(actor, claim, put.bytes, clew);
+    if (!Value.Check(WorkbenchPutAnswerSchema, answer))
+      this.refusedMaterial(holder, 'a put answer is not a WorkbenchPutAnswer');
+    const { item } = answer as { item: WorkbenchItem };
+    if (item.size !== put.bytes.byteLength || item.sha256 !== (await sha256Hex(put.bytes)))
+      this.refusedMaterial(holder, 'an item does not name the bytes sent');
+    if (item.kind !== put.kind || item.name !== put.name)
+      this.refusedMaterial(holder, 'an item names another kind or name than the one sent');
+    await this.workbenchStill(actor, holder, context);
+    return item;
+  }
+  /**
+   * One of the workbench's reads, as the person (D176 item 5), through the path a profile's read takes
+   * (`profileRun`): the input checked against the profile's before the source is asked (`invalid` otherwise, nothing
+   * sent), the answer against the profile's after (`unavailable` otherwise, reported through `onRefused` by its shape's
+   * name alone). Unlike a run of the tools profile, the assistant may ask it for a model (`caller`, `forModel`): what it
+   * answers is small, and the person's own.
+   */
+  private async workbenchRun<O>(
+    actor: AudiencedActor,
+    connectorId: string,
+    which: WorkbenchRead,
+    input: unknown,
+    context: RunContext,
+  ): Promise<O> {
+    const { holder, carried } = await this.workbenchCall(actor, connectorId, context);
+    const shape = WORKBENCH_SHAPES[which];
+    if (!Value.Check(shape.input, input))
+      throw new CapabilityError('Frågan om arbetsmaterialet går inte att ställa.', 'invalid');
+    const { output } = await this.profileRun<unknown>(actor, holder.workbench[which], input, carried);
+    if (!Value.Check(shape.output, output)) this.refusedMaterial(holder, `${which} answer is not a ${shape.answer}`);
+    await this.workbenchStill(actor, holder, context);
+    return output as O;
+  }
+  /** What a space holds now (D176 item 5): its items that still exist, oldest first. Another person's space holds none. */
+  async material(
+    actor: AudiencedActor,
+    connectorId: string,
+    space: string,
+    context: RunContext = {},
+  ): Promise<WorkbenchMaterial> {
+    return this.workbenchRun<WorkbenchMaterial>(actor, connectorId, 'material', { space }, context);
+  }
+  /** What one item's table looks like (D176 item 5): its columns, their types and a short profile, and its first rows. */
+  async inspectMaterial(
+    actor: AudiencedActor,
+    connectorId: string,
+    input: WorkbenchInspectInput,
+    context: RunContext = {},
+  ): Promise<WorkbenchInspection> {
+    return this.workbenchRun<WorkbenchInspection>(actor, connectorId, 'inspect', input, context);
+  }
+  /**
+   * One SELECT over an item (D176 item 5), as the table `t`, with the items joined to it under their own names: at most
+   * `WORKBENCH_ROWS_MAX` rows, or `{ problem }` in the engine's words for whoever wrote the query to mend it. A problem
+   * may quote a value of the table: it is material, never logged and never in an audit row.
+   */
+  async queryMaterial(
+    actor: AudiencedActor,
+    connectorId: string,
+    input: WorkbenchQueryInput,
+    context: RunContext = {},
+  ): Promise<WorkbenchResult> {
+    return this.workbenchRun<WorkbenchResult>(actor, connectorId, 'query', input, context);
+  }
+  /**
+   * The same query drawn as bars or as lines (D176 item 5): `{ series }`, which the read's own `series` view draws, or
+   * `{ problem }`. What is drawn under an answer is read again by its read's name as the person (`run`, `/api/cap`).
+   */
+  async chartMaterial(
+    actor: AudiencedActor,
+    connectorId: string,
+    chart: 'bars' | 'lines',
+    input: WorkbenchChartInput,
+    context: RunContext = {},
+  ): Promise<WorkbenchChart> {
+    if (chart !== 'bars' && chart !== 'lines') throw unknownCapability();
+    return this.workbenchRun<WorkbenchChart>(actor, connectorId, chart, input, context);
+  }
+  /**
+   * Erase one item now, or with no `item` the whole space (D176 item 5), as the person. Erasing is never closed to
+   * them while the connector is there for them (switched on, in its audience): an administrator who closed the
+   * workbench to the assistant has not taken the person's way to remove what they handed in. A space or an item that
+   * is gone already, or that is not one, is what was asked, and no error.
+   */
+  async releaseMaterial(
+    actor: AudiencedActor,
+    connectorId: string,
+    release: WorkbenchRelease,
+    context: RunContext = {},
+  ): Promise<void> {
+    await this.refresh();
+    if (context.authorize) await context.authorize();
+    const holder = this.connectors.get(connectorId);
+    if (!holder?.workbench || !this.visible(actor, connectorId)) throw unknownCapability();
+    if (!Value.Check(WorkbenchReleaseSchema, release)) return;
+    const { resolution: _resolution, direct: _direct, subjects: _subjects, ...carried } = context;
+    try {
+      await holder.workbench.release(
+        actor,
+        { space: release.space, ...(release.item !== undefined ? { item: release.item } : {}) },
+        this.clewFor(actor, carried, holder.id),
+      );
+    } catch (error) {
+      if (error instanceof CapabilityError && error.code === 'not-found') return;
+      throw error;
+    }
+  }
+  /**
+   * Whether the answer of one read may be handed to the workbench as a table when it is too long to hand a model (D176
+   * item 5): a read of that connector that answers rows, by a `table` or a `list` view and not one a profile gives a
+   * shape of its own (`computableReads`), the administrator's switch "Svar får räknas på" on it (`compute: true`), and a
+   * model allowed its answers (`forModel`). By the governance as it stands; no call.
+   */
+  mayCompute(connectorId: string, capability: string): boolean {
+    const connector = this.connectors.get(connectorId);
+    return (
+      !!connector &&
+      this.capabilities.get(capability)?.connector === connector &&
+      computableReads(connector).includes(capability) &&
+      this.governance(connectorId).capabilities[capability]?.compute === true &&
+      this.forModel(connectorId, capability)
+    );
   }
   /** The connector that gives this person the shared header (D88), by the governance as it stands, without asking it. */
   private holderFor(actor: AudiencedActor) {

@@ -18,6 +18,15 @@ export const keys = {
   today: ['today'] as const,
   attention: ['attention'] as const,
   assistant: ['assistant'] as const,
+  /**
+   * Working material (D176 item 5): whether the person may hand in a file, what one conversation's holds now, and what a
+   * space holds before a conversation knows it (a question not sent yet).
+   */
+  material: {
+    offer: ['material', 'offer'] as const,
+    conversation: (id: string) => ['material', 'conversation', id] as const,
+    space: (space: string) => ['material', 'space', space] as const,
+  },
   handoverAssistants: ['assistant', 'handover'] as const,
   /** What the assistant may fill in for what stands open (D138 item 7): the chip's ref and the thing as stable JSON. */
   assistantReach: (beside: string | null, thing: string | null) => ['assistant', 'reach', beside, thing] as const,

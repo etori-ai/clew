@@ -37,6 +37,9 @@ import type {
   MeetingTimes,
   ConversationPage,
   WrittenTurn,
+  ConversationMaterial,
+  MaterialItem,
+  MaterialOffer,
 } from '@clew/contracts';
 import type {
   AddModelInput,
@@ -841,6 +844,35 @@ export const api = {
    * then on it is among Ny fråga's latest. Answers the conversation as it stands; another person's is a 404.
    */
   conversationOpened: (id: string) => post<Thread>(`/api/conversations/${encodeURIComponent(id)}/opened`),
+  /**
+   * A conversation's working material (D176 item 5): what the person may hand the assistant (no `offer`, nothing), a
+   * file's bytes as the body with its name in a header, what a space holds before a conversation knows it, what a
+   * conversation's holds now with what it no longer has, and one item taken away. The space is a random key, never the
+   * material; a refusal carries the server's Swedish sentence as any other call's.
+   */
+  material: {
+    offer: () => call<{ offer?: MaterialOffer }>('/api/conversation/material/offer'),
+    put: (file: File, space?: string) =>
+      call<{ space: string; item: MaterialItem }>(
+        '/api/conversation/material' + (space ? '?space=' + encodeURIComponent(space) : ''),
+        {
+          method: 'POST',
+          body: file,
+          headers: {
+            'Content-Type': file.type || 'application/octet-stream',
+            'X-File-Name': encodeURIComponent(file.name),
+          },
+        },
+      ),
+    space: (space: string) =>
+      call<ConversationMaterial>('/api/conversation/material?space=' + encodeURIComponent(space)),
+    ofConversation: (id: string) =>
+      call<{ material?: ConversationMaterial }>(`/api/conversations/${encodeURIComponent(id)}/material`),
+    remove: (space: string, item: string) =>
+      call<unknown>(`/api/conversation/material?space=${encodeURIComponent(space)}&item=${encodeURIComponent(item)}`, {
+        method: 'DELETE',
+      }),
+  },
   /** What `@` can point at: the words typed after it and the refs in view, in the body (what is typed is often a name). */
   objects: (q: string, near: string[] = []) => post<{ objects: ClewObject[] }>('/api/objects', { q, near }),
   verbs: (id: string) => call<{ verbs: Verb[] }>(`/api/threads/${id}/verbs`),

@@ -301,25 +301,40 @@ export function consultation(
 
 /**
  * The model's own time in a turn (`TURN_MS`), which a consult holds (D177 item 9): `signal` fires once the model has had
- * `ms` of the turn outside its consults; `paused` runs a consult with that time standing still; `end` clears it.
+ * `ms` of the turn outside its consults; `paused` runs a consult with that time standing still; `extend` gives the
+ * model more of it (a turn that computes on working material, D176 item 5); `end` clears it.
  */
 export function modelTime(ms: number, now: () => number) {
   const controller = new AbortController();
   let left = ms;
   let since = now();
   let ended = false;
+  let ticking = true;
   let timer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => controller.abort(), left);
   return {
     signal: controller.signal,
     async paused<T>(work: () => Promise<T>): Promise<T> {
       clearTimeout(timer);
+      ticking = false;
       left -= now() - since;
       try {
         return await work();
       } finally {
         since = now();
-        if (!ended && !controller.signal.aborted) timer = setTimeout(() => controller.abort(), Math.max(0, left));
+        if (!ended && !controller.signal.aborted) {
+          timer = setTimeout(() => controller.abort(), Math.max(0, left));
+          ticking = true;
+        }
       }
+    },
+    extend(more: number) {
+      if (ended || controller.signal.aborted) return;
+      left += more;
+      if (!ticking) return;
+      clearTimeout(timer);
+      left -= now() - since;
+      since = now();
+      timer = setTimeout(() => controller.abort(), Math.max(0, left));
     },
     end() {
       ended = true;

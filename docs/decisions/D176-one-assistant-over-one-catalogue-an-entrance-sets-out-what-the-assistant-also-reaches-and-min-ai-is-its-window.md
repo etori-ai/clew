@@ -1,6 +1,6 @@
 # D176 · One assistant over one catalogue: an entrance sets out what the assistant also reaches, and Min AI is its window
 
-**Status:** provisional (product owner, 2026-12-11: the concept and its plan were approved, the boards answered with "Ja, skriv besluten"; steps 1 to 3 of the order built 2026-12-11, nothing else; accepted when a person in an installation has handed the assistant a file and had an answer that read at least two connected systems, and has had one tool's start prepared for them from a conversation) · **Date:** 2026-12-11 · **Area:** product, integrations, ui
+**Status:** provisional (product owner, 2026-12-11: the concept and its plan were approved, the boards answered with "Ja, skriv besluten"; steps 1 to 3 of the order built 2026-12-11 and step 4 on 2026-12-12, nothing else; accepted when a person in an installation has handed the assistant a file and had an answer that read at least two connected systems, and has had one tool's start prepared for them from a conversation) · **Date:** 2026-12-11 · **Area:** product, integrations, ui
 
 Written under the working number D176 on the branch `entrances-step-3`; the number is taken from the index on the day
 the record lands on `main`, by
@@ -178,6 +178,34 @@ form filled in whenever it is pressed.
 [D166](D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md)
 has the same note. What is kept is what the assistant filled in, not what the person then sent.
 
+**Step 4 built, 2026-12-12.** The workbench and working material (item 5). The connector protocol gets a new
+profile, `workbench`: five reads (`material`, `inspect`, `query`, `bars`, `lines`) and two routes of its own, a put
+whose body is the bytes and whose assertion names the item, and a release. `connectors/workbench` serves it with its
+own instance of the tool runtime, pinned by digest, as a separate container. A person hands a table file (CSV, TSV,
+Excel, at most 20 MiB) where the question is written; Clew's assistant reaches the working material through three
+model tools of its own, `clew.inspect`, `clew.query` and `clew.chart`; a read too long for the model is kept as a
+table where an administrator has switched on "Svar får räknas på" for the connection; an item expires eight hours
+after it was put and is removed at once on the person's press. What it does and what limits it is in the
+[implementation status](../reference/status/assistant.md#working-material-and-the-workbench). Builders' choices, none
+of them the product owner's yet:
+
+- No change was needed in the tool runtime. The plan expected one, since the runtime takes a file only as a link in
+  the form of its own project's attachment links; with an instance of its own, the connector serves its items at
+  links of that form and signs them itself.
+- The model asks in SQL, one SELECT at a time, in the engine's dialect. That ties the three tools' descriptions to
+  the engine behind the profile.
+- A chart is the workbench's own read drawn by the existing `series` view; a result table is given in the answer's
+  text, because a declared view names its columns and a query's are not known beforehand. No view kind is added
+  (D100's closed catalogue stands).
+- The runtime's code execution and its document and chart tools are not reached: the profile is tables only.
+- With the reference, Clew keeps an item's name and row count on the message that brought it, and a chart's query in
+  the answer's stored view. Item 5's "a reference that expires" is therefore not the whole of what Clew keeps; the
+  audit rows hold neither.
+- The working material is listed in the composer's drawer; the pane beside the transcript that the interface spaces
+  decide is left for when the conversation's page is redrawn.
+- "Svar får räknas på" is off for every connection until an administrator turns it on, and covers a connection's
+  reads together.
+
 **Why.** The product owner, 2026-12-11, asking for the concept: "jag är rädd att det spretar". Shown the choices,
 they answered:
 
@@ -210,16 +238,17 @@ vägar in" ([design canvases](../reference/design-canvases.md)), boards 6 to 18.
 
 **Not established.**
 
-- Only steps 1 and 2 are built (the notes under "Order"), and nothing outside the repository has met any of it.
+- Only steps 1 to 4 are built (the notes under "Order"), and nothing outside the repository has met any of it.
 - How many model tools a person is handed today is counted in the connectors' declarations (about fifty in the
   development stack), not measured per person; step 1 records it per turn and nobody has read it yet. That the
   active tools can grow between the steps of one turn is built in step 1 and held in one turn tried by hand against the development stack's model (the status page
   says which), not with an open-weight one; if
   they cannot, one generic read that the server validates against the chosen read's schema takes its
   place.
-- The workbench: which version of the tool runtime is pinned, its licence record, how a file reaches it from the
-  composer, how long working material lives (the boards say a day), and the limits on a file's size and kind. The
-  runtime takes only Eneo's own attachment links today; that is changed in the runtime.
+- The workbench, after step 4: how long working material should live (eight hours as built, the boards say a
+  day), whether a file's name and a chart's query may be kept with the conversation, whether files that are not
+  tables are taken, and how a column of long numbers written as text keeps its digits (the engine types a column
+  from text; declared column types are a change in the runtime).
 - How a connector declares that an action can be undone. Today an undo is known only from an execute's result
   (`undoCapability`), so item 8 needs a field in the manifest, which is a change to the protocol.
 - Whether the rule of item 8 is also set per unit or per person, whether a person must agree before the assistant

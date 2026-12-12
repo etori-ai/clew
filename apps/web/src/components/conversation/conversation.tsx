@@ -6,6 +6,7 @@ import type {
   HandoverAssistant,
   CalendarEvent,
   Draft,
+  MaterialRef,
   MessageMeta,
   Prepared,
   RecordDraft,
@@ -24,6 +25,7 @@ import {
   Button,
   Card,
   Collapsible,
+  DocumentTextIcon,
   ChatMessage,
   ChatMessageBubble,
   ChatMessageList,
@@ -74,6 +76,14 @@ import { executionStatus } from '../../execution-status';
 import { answerCard, figureBelongs, rowsSummary, type AnswerCard, type ViewRows } from '../../answer-card';
 import { consultedWords, isSide, sentWords, shownLatest, sideCount, suggestedWords } from '../../conversation-about';
 import { DOT } from '../../dot';
+import {
+  CHART_GONE,
+  MATERIAL_STEPS,
+  chartTableGone,
+  keptWords,
+  materialNames,
+  materialStepWords,
+} from '../../working-material';
 import { itemPageHref, openItemId, rowFacts, rowLine } from '../../work-items';
 import { isWebAddress } from '../../web-address';
 import { withEntry } from '../../panel-address';
@@ -657,12 +667,16 @@ const seconds = (ms: number) =>
 /** The step a handed-over turn shows (`HANDOVER_STEP` on the server): no capability of that name exists. */
 const HANDOVER_STEP = 'clew.handover';
 /**
- * What a call did, in words (board SamtalVerktyg): a read is "Läser …" while it runs and "Läste …" once it has
- * answered; one that failed says so. A question handed to another system's assistant is already said as a verb
- * ("Frågar …").
+ * A step whose title is already its whole sentence, as the server words it for each status: a question handed to
+ * another system's assistant ("Frågar …") and what the turn did with its working material ("Tittar på …", D176 item 5).
  */
-const callWords = (title: string, status: TurnStep['status'], handover = false) =>
-  handover
+const saysItself = (capability: string) => capability === HANDOVER_STEP || MATERIAL_STEPS.has(capability);
+/**
+ * What a call did, in words (board SamtalVerktyg): a read is "Läser …" while it runs and "Läste …" once it has
+ * answered; one that failed says so. A step that says itself (`saysItself`) is its title alone.
+ */
+const callWords = (title: string, status: TurnStep['status'], own = false) =>
+  own
     ? title
     : status === 'running'
       ? `Läser ${title}`
@@ -676,7 +690,7 @@ const callWords = (title: string, status: TurnStep['status'], handover = false) 
  */
 const stepCall = (s: TurnStep): ChatToolCallItem => ({
   key: s.id,
-  name: callWords(s.title, s.status, s.capability === HANDOVER_STEP),
+  name: callWords(s.title, s.status, saysItself(s.capability)),
   target: s.source,
   status: s.status,
   ...(s.ms !== undefined && s.status !== 'running' ? { duration: seconds(s.ms) } : {}),
@@ -800,7 +814,8 @@ function TurnCard({ id, render }: { id: string; render: (thread: Thread) => Reac
  * names, every one of them; or, where the answer is about the read as a whole, its first few. The rows come from the
  * source in the order it gives them, which is the order the answer's sentence implies; the web never sorts them again.
  * They never come from the model's text or the stored conversation. A read that fails leaves the button alone, so the
- * whole view can still be opened. A figure is drawn above it only where the figure belongs to this read (`opens`) and
+ * whole view can still be opened, except a chart whose table is gone (`chartTableGone`), which says so in its place. A
+ * figure is drawn above it only where the figure belongs to this read (`opens`) and
  * the card is the read as a whole (D54).
  */
 /**
@@ -879,6 +894,14 @@ function ViewEmbed({
   // repeats the rows, so the card is where all of them are read.
   const [whole, setWhole] = useState(false);
   if (read.isPending) return null;
+  // A chart of the working material whose table has expired or was taken away (D176 item 5) cannot be drawn again, and
+  // its whole read would be refused too: the answer says so in a line of its own, as it says a table it kept.
+  if (chartTableGone(view.capability, read.error))
+    return (
+      <Text type="supporting" as="p">
+        {CHART_GONE}
+      </Text>
+    );
   if (!read.data?.view)
     return (
       <HStack>
@@ -989,15 +1012,20 @@ function AnswerView({
 /**
  * What a written turn read (D122 item 8, `MessageMeta.reads`), as the calls its pending turn showed (D126 item 5): the
  * read's title, the system it went to and whether it answered. What the read held is never kept, so nothing more is
- * said. A turn from before the reads were kept names its view, when it had one.
+ * said. A turn from before the reads were kept names its view, when it had one. After the reads, what the turn did with
+ * its working material (`MessageMeta.materialSteps`, D176 item 5), in the words its steps ended with, each item named
+ * as the conversation names it (`nameOf`); the answer keeps no system for them, so they name none.
  */
 function readCalls(
   m: ThreadMessage,
   titleOf: (capability: string) => string | undefined,
   systemOf: (capability: string) => string | undefined,
+  nameOf: Parameters<typeof materialStepWords>[1],
 ): ChatToolCallItem[] {
-  const reads = m.meta?.reads ?? (m.meta?.view ? [{ capability: m.meta.view.capability }] : []);
-  return reads.map((r, i) => {
+  // A turn that kept its material steps kept its reads too: its chart is a step of the material, never a read.
+  const reads =
+    m.meta?.reads ?? (m.meta?.view && !m.meta.materialSteps ? [{ capability: m.meta.view.capability }] : []);
+  const calls = reads.map((r, i) => {
     const status = 'failed' in r && r.failed ? ('error' as const) : ('complete' as const);
     const title = titleOf(r.capability) ?? (m.meta?.view?.capability === r.capability ? m.meta.view.title : undefined);
     const target = systemOf(r.capability);
@@ -1008,6 +1036,12 @@ function readCalls(
       status,
     };
   });
+  const material = (m.meta?.materialSteps ?? []).map((s, i) => ({
+    key: `${m.id}:material:${i}`,
+    name: materialStepWords(s, nameOf),
+    status: s.failed ? ('error' as const) : ('complete' as const),
+  }));
+  return [...calls, ...material];
 }
 /** Clew's own turn names itself (boards Samtal and SamtalVerktyg); what it read is said by its calls. */
 const CLEW = 'Assistenten';
@@ -1136,7 +1170,9 @@ export function AssistantTurn({
   // D150: an answer the server no longer sends is a line in its place, wherever an answer is drawn.
   if (m.meta?.withheld === 'about') return <ChatSystemMessage>{WITHHELD_ANSWER}</ChatSystemMessage>;
   const pane = room !== 'page';
-  const calls = readCalls(m, titleOf, systemOf);
+  // The items a step of the working material names, by the names the conversation gave them (D176 item 5).
+  const nameOf = materialNames([...(talk.conversation?.messages ?? []), m], talk.material.listed);
+  const calls = readCalls(m, titleOf, systemOf, nameOf);
   // Clew's assistant may add nothing under the answers it consulted (D177 item 9): what it read, and no empty bubble.
   if (addsNothing(m)) return <>{calls.length > 0 && <ChatToolCalls calls={calls} />}</>;
   const card = answerCard(m.meta, latest);
@@ -1169,6 +1205,7 @@ export function AssistantTurn({
   // A tool's start the answer prepared (D176 item 3): one card in the answer wherever it stands, with what was filled in
   // as the message keeps it, live and read again alike (`preparedToolOf`).
   const tool = preparedToolOf(m);
+  const kept = (m.meta?.material?.items ?? []).filter(i => i.kind === 'table');
   // Beside a page, what needs room is said in one row that leads to the conversation's page (D141 rule 7).
   const roomy = pane
     ? [...(card && card.kind !== 'button' ? [viewWords(card)] : []), ...(sources.length ? [sourceWords(sources)] : [])]
@@ -1185,6 +1222,12 @@ export function AssistantTurn({
       </UntrustedMarkdown>
       {m.meta?.prepared && (prepared ? prepared(m.meta.prepared) : <PreparedRow prepared={m.meta.prepared} />)}
       {tool && <PreparedTool start={tool} animatedLayout={animatedLayout} />}
+      {/* A read too long for the model that the turn kept as a table of the working material (D176 item 5): facts only. */}
+      {kept.map(t => (
+        <Text key={t.ref} type="supporting" as="p">
+          {keptWords(t)}
+        </Text>
+      ))}
       {pane && actionDraft}
       {pane && recordDraft}
       {!pane && m.meta?.sources && m.meta.sources.length > 0 && <Sources sources={m.meta.sources} />}
@@ -1502,14 +1545,19 @@ export function Transcript({
   // So is a draft of the same action about the same record (D137).
   const recordReplaced = (i: number, draft: RecordDraft) =>
     messages.slice(i + 1).some(m => !!m.meta?.recordDraft && sameDraft(m.meta.recordDraft, draft));
-  const chipRow = (chips: { ref: string; label: string }[] | undefined) =>
-    tokens(chips).length > 0 && (
+  // What the question pointed at, and the files the person handed in with it (D176 item 5), one quiet token each.
+  const chipRow = (chips: { ref: string; label: string }[] | undefined, files: MaterialRef[] = []) =>
+    tokens(chips).length + files.length > 0 && (
       <HStack gap={1} wrap="wrap">
         {tokens(chips).map(c => (
           <Token key={c.ref} size="sm" label={c.label} icon={glyph(c.ref)} />
         ))}
+        {files.map(f => (
+          <Token key={f.ref} size="sm" label={f.name} icon={<DocumentTextIcon />} />
+        ))}
       </HStack>
     );
+  const filesOf = (m: ThreadMessage) => (m.meta?.material?.items ?? []).filter(i => i.kind === 'file');
   // The first question of the conversation says whom it is about; every later one is under it.
   const firstAsked = messages.findIndex(m => m.role === 'user');
   const isFirst = (key: string) => key === `turn-${firstAsked === -1 ? n : firstAsked}`;
@@ -1520,11 +1568,12 @@ export function Transcript({
     at: string,
     chips: { ref: string; label: string }[] | undefined,
     sent?: string,
+    files?: MaterialRef[],
   ) => {
     const footer = [isFirst(key) ? firstLine : undefined, sent].filter(Boolean).join(DOT);
     return (
       <ChatMessage key={key} sender="user" name={<VisuallyHidden>Du</VisuallyHidden>}>
-        {chipRow(chips)}
+        {chipRow(chips, files)}
         <ChatMessageBubble
           variant="filled"
           metadata={
@@ -1561,7 +1610,7 @@ export function Transcript({
       const handed = m.meta?.handed;
       // In the panel a question says only that Clew sent it on from the conversation; one asked there says nothing.
       const sent = aside ? (handed?.side ? undefined : FROM_CONVERSATION) : handed ? sentWords(handed) : undefined;
-      return question(`turn-${i}`, m.body, m.createdAt, m.meta?.chips, sent);
+      return question(`turn-${i}`, m.body, m.createdAt, m.meta?.chips, sent, filesOf(m));
     }
     const other = answeredBy(m);
     if (other)
@@ -1642,6 +1691,7 @@ export function Transcript({
                   pending.at,
                   pending.chips,
                   !aside && pending.handed ? sentWords({ ...pending.handed, routed: pending.suggested }) : undefined,
+                  pending.handedIn,
                 ),
                 ...(pending.handed && pending.suggested
                   ? [<SuggestedLine key={`suggested-${n}`} name={pending.handed.name} source={pending.handed.source} />]

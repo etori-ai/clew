@@ -2547,6 +2547,50 @@
           "additionalProperties": false,
           "description": "The tools profile (D166): this system has tools a person fills in and runs from Clew, and the connector serves `POST /clew/tools/run`, `/clew/tools/run/state`, `/clew/tools/run/release` and `/clew/tools/files`. Tools are listed per person at the time of asking, so a tool published or withdrawn in the source is no change to the manifest. Clew draws a tool's page from its declaration, a person's press is the only thing that starts a run, Clew's model starts none and reads no result, and nothing of a run is kept in Clew. The three reads and the four routes carry no `callback` grant whatever `uses` says. A manifest whose tools can answer a document also declares `documents: true`. Optional: a manifest without it is untouched."
         },
+        "workbench": {
+          "type": "object",
+          "required": [
+            "material",
+            "inspect",
+            "query",
+            "bars",
+            "lines"
+          ],
+          "properties": {
+            "material": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$",
+              "maxLength": 80,
+              "description": "One of this manifest's read capabilities, `model: false` and without a view, taking a WorkbenchMaterialInput (`{ space }`) and answering a WorkbenchMaterial: the items of the space that still exist, oldest first. A space that does not exist to the person behind the call holds none."
+            },
+            "inspect": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$",
+              "maxLength": 80,
+              "description": "One of this manifest's read capabilities, `model: false` and without a view, taking a WorkbenchInspectInput (`{ space, item, sheet? }`) and answering a WorkbenchInspection: the item's columns with their types and a short profile, and its first rows."
+            },
+            "query": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$",
+              "maxLength": 80,
+              "description": "One of this manifest's read capabilities, `model: false` and without a view, taking a WorkbenchQueryInput (one SELECT over the item as the table `t`, and the items joined with it under their own names) and answering a WorkbenchResult: at most 500 rows, or `{ problem }` for a query that could not be run. Who may call it is who has the workbench: its scope, an administrator's switch on it and the connector's audience decide, and an administrator who closes it, or the connector, to the assistant closes the workbench."
+            },
+            "bars": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$",
+              "maxLength": 80,
+              "description": "One of this manifest's read capabilities, `model: false`, declaring a `series` view over the property `series` with `chart: 'bar'`, taking a WorkbenchChartInput (the query with a title and an optional unit) and answering a WorkbenchChart: `{ series }`, the result's first column the categories and every other column a series, or `{ problem }`."
+            },
+            "lines": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$",
+              "maxLength": 80,
+              "description": "One of this manifest's read capabilities, `model: false`, declaring a `series` view over the property `series` with `chart: 'line'`, and otherwise as `bars`."
+            }
+          },
+          "additionalProperties": false,
+          "description": "The workbench profile (D176 item 5): this connector holds short-lived working material for a person, a file they handed Clew's assistant and a table Clew kept from a read too long to hand a model, and answers questions about it with small results. It serves `POST /clew/workbench/put` and `POST /clew/workbench/release`. Every call is made as the person: an item belongs to the person who put it and to one space, Clew's key for the working material of one conversation, and a space or an item of another person does not exist to the caller. Clew's database holds a reference that expires, never the material, and the whole of a file or a table never enters a model's context. The five reads are reached only through Clew's workbench entry points, never from a menu, a search or a model's index, though a chart Clew drew under an answer is read again through `bars` or `lines` as the person. The five reads and the two routes carry no `callback` grant whatever `uses` says. Optional: a manifest without it is untouched."
+        },
         "header": {
           "type": "object",
           "required": [
@@ -6716,6 +6760,885 @@
       },
       "additionalProperties": false,
       "description": "An error answer of the tools routes: the protocol's error, and on a start's `invalid` optionally the fields it is about. A stale version is `invalid` without fields."
+    },
+    "WorkbenchPutClaim": {
+      "type": "object",
+      "required": [
+        "space",
+        "kind",
+        "name",
+        "mediaType"
+      ],
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "description": "Clew's key for the working material of one conversation: a random UUID Clew makes before the first put. It is bound to the person of that first put; to anyone else it does not exist."
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "file"
+            },
+            {
+              "type": "string",
+              "const": "table"
+            }
+          ],
+          "description": "`file`: handed in by the person. `table`: rows of a read, put by Clew as JSON Lines."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\u0000-\\u001f\\u007f/\\\\]+$",
+          "description": "What the person reads: a file's name as they handed it in, or for a table the title of the read and its system."
+        },
+        "mediaType": {
+          "type": "string",
+          "maxLength": 191,
+          "description": "The item's media type as Clew has it."
+        }
+      },
+      "additionalProperties": false,
+      "description": "The assertion's `material` claim on `POST /clew/workbench/put`. Take it from the verified assertion and nowhere else; the body is the bytes alone. A `file` is read by its name's ending (`.csv`, `.tsv`, `.xlsx`); a `table` is JSON Lines in UTF-8."
+    },
+    "WorkbenchPutAnswer": {
+      "type": "object",
+      "required": [
+        "item"
+      ],
+      "properties": {
+        "item": {
+          "type": "object",
+          "required": [
+            "ref",
+            "kind",
+            "name",
+            "size",
+            "sha256",
+            "rows",
+            "columns",
+            "expires"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+              "description": "The connector's own key for one item. It holds within its space until the item expires or is released."
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "file"
+                },
+                {
+                  "type": "string",
+                  "const": "table"
+                }
+              ],
+              "description": "`file`: handed in by the person. `table`: rows of a read, put by Clew as JSON Lines."
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[^\\u0000-\\u001f\\u007f/\\\\]+$",
+              "description": "What the person reads: a file's name as they handed it in, or for a table the title of the read and its system."
+            },
+            "size": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20971520,
+              "description": "The bytes taken."
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$",
+              "description": "The SHA-256 of the bytes taken, lower-case hex."
+            },
+            "rows": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "The rows read, of the first sheet for a workbook."
+            },
+            "columns": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 200,
+              "description": "How many columns."
+            },
+            "sheets": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "description": "One sheet of a workbook, by its exact name. Without it the first sheet is meant."
+              },
+              "minItems": 1,
+              "maxItems": 20,
+              "description": "A workbook's sheets, in its order."
+            },
+            "expires": {
+              "type": "string",
+              "format": "date-time",
+              "description": "When the connector erases the item by itself."
+            }
+          },
+          "additionalProperties": false,
+          "description": "One item of working material: its key, what the person reads of it, the bytes taken by size and SHA-256 (which Clew compares with what it sent), its rows and columns as read, and when it expires."
+        }
+      },
+      "additionalProperties": false,
+      "description": "What `POST /clew/workbench/put` answers. A file that cannot be read as a table is refused with a Swedish message for the person, and nothing is kept."
+    },
+    "WorkbenchItem": {
+      "type": "object",
+      "required": [
+        "ref",
+        "kind",
+        "name",
+        "size",
+        "sha256",
+        "rows",
+        "columns",
+        "expires"
+      ],
+      "properties": {
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "description": "The connector's own key for one item. It holds within its space until the item expires or is released."
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "file"
+            },
+            {
+              "type": "string",
+              "const": "table"
+            }
+          ],
+          "description": "`file`: handed in by the person. `table`: rows of a read, put by Clew as JSON Lines."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\u0000-\\u001f\\u007f/\\\\]+$",
+          "description": "What the person reads: a file's name as they handed it in, or for a table the title of the read and its system."
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20971520,
+          "description": "The bytes taken."
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "description": "The SHA-256 of the bytes taken, lower-case hex."
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The rows read, of the first sheet for a workbook."
+        },
+        "columns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 200,
+          "description": "How many columns."
+        },
+        "sheets": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "One sheet of a workbook, by its exact name. Without it the first sheet is meant."
+          },
+          "minItems": 1,
+          "maxItems": 20,
+          "description": "A workbook's sheets, in its order."
+        },
+        "expires": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the connector erases the item by itself."
+        }
+      },
+      "additionalProperties": false,
+      "description": "One item of working material: its key, what the person reads of it, the bytes taken by size and SHA-256 (which Clew compares with what it sent), its rows and columns as read, and when it expires."
+    },
+    "WorkbenchRelease": {
+      "type": "object",
+      "required": [
+        "space"
+      ],
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "description": "Clew's key for the working material of one conversation: a random UUID Clew makes before the first put. It is bound to the person of that first put; to anyone else it does not exist."
+        },
+        "item": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "description": "The connector's own key for one item. It holds within its space until the item expires or is released."
+        }
+      },
+      "additionalProperties": false,
+      "description": "Erase one item now, or the whole space. An item or a space that is gone already is no error."
+    },
+    "WorkbenchMaterialInput": {
+      "type": "object",
+      "required": [
+        "space"
+      ],
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "description": "Clew's key for the working material of one conversation: a random UUID Clew makes before the first put. It is bound to the person of that first put; to anyone else it does not exist."
+        }
+      },
+      "additionalProperties": false
+    },
+    "WorkbenchMaterial": {
+      "type": "object",
+      "required": [
+        "items"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "ref",
+              "kind",
+              "name",
+              "size",
+              "sha256",
+              "rows",
+              "columns",
+              "expires"
+            ],
+            "properties": {
+              "ref": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+                "description": "The connector's own key for one item. It holds within its space until the item expires or is released."
+              },
+              "kind": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "file"
+                  },
+                  {
+                    "type": "string",
+                    "const": "table"
+                  }
+                ],
+                "description": "`file`: handed in by the person. `table`: rows of a read, put by Clew as JSON Lines."
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "^[^\\u0000-\\u001f\\u007f/\\\\]+$",
+                "description": "What the person reads: a file's name as they handed it in, or for a table the title of the read and its system."
+              },
+              "size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20971520,
+                "description": "The bytes taken."
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$",
+                "description": "The SHA-256 of the bytes taken, lower-case hex."
+              },
+              "rows": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The rows read, of the first sheet for a workbook."
+              },
+              "columns": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 200,
+                "description": "How many columns."
+              },
+              "sheets": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120,
+                  "description": "One sheet of a workbook, by its exact name. Without it the first sheet is meant."
+                },
+                "minItems": 1,
+                "maxItems": 20,
+                "description": "A workbook's sheets, in its order."
+              },
+              "expires": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the connector erases the item by itself."
+              }
+            },
+            "additionalProperties": false,
+            "description": "One item of working material: its key, what the person reads of it, the bytes taken by size and SHA-256 (which Clew compares with what it sent), its rows and columns as read, and when it expires."
+          },
+          "maxItems": 20
+        }
+      },
+      "additionalProperties": false,
+      "description": "The items of the space that still exist, oldest first. A space that does not exist to the caller holds none."
+    },
+    "WorkbenchInspectInput": {
+      "type": "object",
+      "required": [
+        "space",
+        "item"
+      ],
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "description": "Clew's key for the working material of one conversation: a random UUID Clew makes before the first put. It is bound to the person of that first put; to anyone else it does not exist."
+        },
+        "item": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "description": "The connector's own key for one item. It holds within its space until the item expires or is released."
+        },
+        "sheet": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "One sheet of a workbook, by its exact name. Without it the first sheet is meant."
+        }
+      },
+      "additionalProperties": false
+    },
+    "WorkbenchInspection": {
+      "type": "object",
+      "required": [
+        "name",
+        "rows",
+        "columns",
+        "sample"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\u0000-\\u001f\\u007f/\\\\]+$",
+          "description": "What the person reads: a file's name as they handed it in, or for a table the title of the read and its system."
+        },
+        "sheet": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "One sheet of a workbook, by its exact name. Without it the first sheet is meant."
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rejected": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Rows that could not be read."
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "type"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "type": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40,
+                "description": "The engine's type, such as VARCHAR or DOUBLE."
+              },
+              "distinct": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "maxItems": 20,
+                "description": "Every distinct value, when there are few."
+              },
+              "min": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "max": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "examples": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "maxItems": 3
+              },
+              "hint": {
+                "type": "string",
+                "maxLength": 300,
+                "description": "How to read the column as a number or a date in a query."
+              }
+            },
+            "additionalProperties": false
+          },
+          "maxItems": 200
+        },
+        "sample": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "maxItems": 200
+          },
+          "maxItems": 5,
+          "description": "The first rows, each aligned with `columns`."
+        }
+      },
+      "additionalProperties": false,
+      "description": "One table as read: its columns with their types and a short profile, and its first rows. In a query the item asked of is the table `t`."
+    },
+    "WorkbenchQueryInput": {
+      "type": "object",
+      "required": [
+        "space",
+        "item",
+        "sql"
+      ],
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "description": "Clew's key for the working material of one conversation: a random UUID Clew makes before the first put. It is bound to the person of that first put; to anyone else it does not exist."
+        },
+        "item": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "description": "The connector's own key for one item. It holds within its space until the item expires or is released."
+        },
+        "sheet": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "One sheet of a workbook, by its exact name. Without it the first sheet is meant."
+        },
+        "with": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "item",
+              "as"
+            ],
+            "properties": {
+              "item": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+                "description": "The connector's own key for one item. It holds within its space until the item expires or is released."
+              },
+              "sheet": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "description": "One sheet of a workbook, by its exact name. Without it the first sheet is meant."
+              },
+              "as": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,30}$",
+                "description": "The name the item has in the query. Never `t`."
+              }
+            },
+            "additionalProperties": false
+          },
+          "maxItems": 4
+        },
+        "sql": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10000,
+          "description": "One SELECT statement. Nothing else is run: no change, no second statement, no outside access."
+        }
+      },
+      "additionalProperties": false
+    },
+    "WorkbenchResult": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "columns",
+            "rows"
+          ],
+          "properties": {
+            "columns": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "maxItems": 200
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "maxItems": 200
+              },
+              "maxItems": 500
+            },
+            "truncated": {
+              "type": "boolean",
+              "const": true,
+              "description": "More rows matched than are answered."
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "problem"
+          ],
+          "properties": {
+            "problem": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 600
+            }
+          },
+          "additionalProperties": false
+        }
+      ],
+      "description": "What the `query` read answers: the result's columns and rows, each row aligned with `columns`, or `{ problem }` for a query that could not be run."
+    },
+    "WorkbenchChartInput": {
+      "type": "object",
+      "required": [
+        "space",
+        "item",
+        "sql",
+        "title"
+      ],
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "description": "Clew's key for the working material of one conversation: a random UUID Clew makes before the first put. It is bound to the person of that first put; to anyone else it does not exist."
+        },
+        "item": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "description": "The connector's own key for one item. It holds within its space until the item expires or is released."
+        },
+        "sheet": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "One sheet of a workbook, by its exact name. Without it the first sheet is meant."
+        },
+        "with": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "item",
+              "as"
+            ],
+            "properties": {
+              "item": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+                "description": "The connector's own key for one item. It holds within its space until the item expires or is released."
+              },
+              "sheet": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "description": "One sheet of a workbook, by its exact name. Without it the first sheet is meant."
+              },
+              "as": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,30}$",
+                "description": "The name the item has in the query. Never `t`."
+              }
+            },
+            "additionalProperties": false
+          },
+          "maxItems": 4
+        },
+        "sql": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10000,
+          "description": "One SELECT statement. Nothing else is run: no change, no second statement, no outside access."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 24
+        }
+      },
+      "additionalProperties": false
+    },
+    "WorkbenchChart": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "series"
+          ],
+          "properties": {
+            "series": {
+              "type": "object",
+              "required": [
+                "title",
+                "unit",
+                "period",
+                "dataAt",
+                "axis",
+                "categories",
+                "series"
+              ],
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "unit": {
+                  "type": "string",
+                  "maxLength": 24
+                },
+                "period": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "dataAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "axis": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "const": "time"
+                    },
+                    {
+                      "type": "string",
+                      "const": "category"
+                    }
+                  ]
+                },
+                "categories": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "minItems": 1,
+                  "maxItems": 100
+                },
+                "series": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "label",
+                      "role",
+                      "values"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "label": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "role": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "const": "actual"
+                          },
+                          {
+                            "type": "string",
+                            "const": "forecast"
+                          },
+                          {
+                            "type": "string",
+                            "const": "target"
+                          }
+                        ]
+                      },
+                      "values": {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "minItems": 1,
+                        "maxItems": 100
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "minItems": 1,
+                  "maxItems": 6
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "problem"
+          ],
+          "properties": {
+            "problem": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 600
+            }
+          },
+          "additionalProperties": false
+        }
+      ],
+      "description": "What the `bars` and `lines` reads answer: `{ series }`, drawn by the read's `series` view over the property `series`, or `{ problem }` for a query that could not be run or drawn."
     },
     "DocumentBundle": {
       "type": "object",

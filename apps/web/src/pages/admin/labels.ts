@@ -164,6 +164,7 @@ export const actionLabel: Record<string, string> = {
   'connector.scan': 'Kortutskick ändrat',
   'connector.tools': 'Assistentens verktyg ändrade',
   'connector.consult': 'Rådfrågan utan att fråga först ändrad',
+  'connector.compute': 'Svar får räknas på ändrat',
   'connector.header': 'Sidhuvudet ändrat',
   'connector.menu': 'Verktyg i menyn ändrat',
   'connector.row': 'Flik under sidhuvudet ändrad',

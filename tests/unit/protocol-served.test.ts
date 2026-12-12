@@ -1230,6 +1230,19 @@ describe('a capability about an entity (D97)', () => {
         }),
         { path: 'tools.describe', anchor: 'rule-tools-reads' },
       ],
+      [
+        'a workbench that names a read the manifest does not have (D176)',
+        edited(talks, m => {
+          m.workbench = {
+            material: 'appraisals.nothing',
+            inspect: 'appraisals.nothing',
+            query: 'appraisals.nothing',
+            bars: 'appraisals.nothing',
+            lines: 'appraisals.nothing',
+          };
+        }),
+        { path: 'workbench.material', anchor: 'rule-workbench-reads' },
+      ],
     ];
     const placed = new Set<string>();
     for (const [what, document, expected, id] of cases) {

@@ -42,6 +42,8 @@ interface Descriptor {
   assistants?: { list: string };
   /** The tools profile (D166): the manifest names three of its reads in an object; a Connector carries them beside the run's routes. */
   tools?: { list: string; describe: string; result: string };
+  /** The workbench profile (D176 item 5): five of its reads, named in an object; a Connector carries them beside the two routes. */
+  workbench?: { material: string; inspect: string; query: string; bars: string; lines: string };
   /** The protocol a remote connector's manifest is written to (D60); absent for Clew's own, which follow the current one. */
   protocol?: number;
 }
@@ -124,7 +126,10 @@ function aboutProblem(
   const about = c.about!;
   if (c.follows)
     return `Capability ${c.name}: follows and about exclude each other; a follower answers for a fact (D97).`;
-  const tools = connector.tools ? [connector.tools.list, connector.tools.describe, connector.tools.result] : [];
+  const tools = [
+    ...(connector.tools ? [connector.tools.list, connector.tools.describe, connector.tools.result] : []),
+    ...(connector.workbench ? workbenchReads(connector.workbench) : []),
+  ];
   if (
     c.kinds ||
     PROFILES.some(p => c.name === `${connector.id}.${p}`) ||
@@ -531,6 +536,7 @@ export function connectorProblems(
     }
   }
   problems.push(...toolsProblems(connector));
+  problems.push(...workbenchProblems(connector, header));
   return problems;
 }
 
@@ -575,4 +581,86 @@ function toolsProblems(connector: Descriptor): string[] {
     if (c.view) problems.push(`Tools ${which} capability ${name} has a shape of its own and declares no view (D166).`);
   }
   return problems;
+}
+
+/** The five reads of the workbench profile (D176 item 5), in the order a manifest names them. */
+export const WORKBENCH_READS = ['material', 'inspect', 'query', 'bars', 'lines'] as const;
+export type WorkbenchRead = (typeof WORKBENCH_READS)[number];
+/** The names of a workbench profile's five reads. */
+export const workbenchReads = (workbench: Record<WorkbenchRead, string>) =>
+  WORKBENCH_READS.map(which => workbench[which]);
+/** The chart each of the profile's two drawn reads declares (D176 item 5): the same query drawn as bars or as lines. */
+const WORKBENCH_CHARTS = { bars: 'bar', lines: 'line' } as const;
+/**
+ * Why a manifest's `workbench` (D176 item 5) may not be used: it names five different reads of this manifest, none of
+ * them a read with a shape of its own elsewhere (a profile's name, the header, the assistants' or the tools' reads) and
+ * none of them a tool of the model, since Clew's assistant reaches them through its own tools and never shows a
+ * reference. `material`, `inspect` and `query` declare no view, since their answers have shapes of their own that Clew
+ * checks on every call; `bars` and `lines` declare a `series` view over the property `series`, with `chart: 'bar'` and
+ * `chart: 'line'`, so a chart Clew drew under an answer is drawn again from the read.
+ */
+function workbenchProblems(connector: Descriptor, header: string | undefined): string[] {
+  const workbench = connector.workbench;
+  if (!workbench) return [];
+  const problems: string[] = [];
+  const named = new Map<string, string>();
+  const elsewhere = new Set<string>([
+    ...PROFILES.map(p => `${connector.id}.${p}`),
+    ...(header ? [header] : []),
+    ...(connector.assistants ? [connector.assistants.list] : []),
+    ...(connector.tools ? [connector.tools.list, connector.tools.describe, connector.tools.result] : []),
+  ]);
+  for (const which of WORKBENCH_READS) {
+    const name = workbench[which];
+    const c = connector.capabilities.find(x => x.name === name);
+    if (!c || c.kind !== 'read') {
+      problems.push(`Workbench ${which} names ${name}, which is not a read of this manifest (D176).`);
+      continue;
+    }
+    if (named.has(name)) {
+      problems.push(
+        `Workbench ${which} names ${name}, which workbench.${named.get(name)} names too; name five reads (D176).`,
+      );
+      continue;
+    }
+    named.set(name, which);
+    if (elsewhere.has(name))
+      problems.push(
+        `Workbench ${which} names ${name}, which has a shape of its own elsewhere (a profile, the header, assistants or tools); name a read of the workbench's own (D176).`,
+      );
+    if (c.model)
+      problems.push(
+        `Workbench ${which} capability ${name} is reached only through Clew's workbench entry points; declare model: false (D176).`,
+      );
+    if (which === 'bars' || which === 'lines') {
+      const chart = WORKBENCH_CHARTS[which];
+      const view = c.view;
+      if (view?.kind !== 'series' || view.body !== 'series' || view.chart !== chart)
+        problems.push(
+          `Workbench ${which} capability ${name} declares a series view over the property series with chart: '${chart}' (D176).`,
+        );
+    } else if (c.view)
+      problems.push(`Workbench ${which} capability ${name} has a shape of its own and declares no view (D176).`);
+  }
+  return problems;
+}
+/**
+ * The reads of a connector whose answers are rows, a `table` or a `list` view (D176 item 5): what an administrator may
+ * let be handed to the workbench as a table when an answer is too long for a model ("Svar får räknas på"). A read a
+ * profile gives a shape of its own and reaches only through its entry points is not one: the tools' three, the
+ * workbench's five, the assistants' listing and the header's read. In the manifest's order.
+ */
+export function computableReads(
+  connector: Pick<Descriptor, 'capabilities' | 'tools' | 'workbench' | 'assistants' | 'header'>,
+): string[] {
+  const header = typeof connector.header === 'string' ? connector.header : connector.header?.capability;
+  const own = new Set<string>([
+    ...(connector.tools ? [connector.tools.list, connector.tools.describe, connector.tools.result] : []),
+    ...(connector.workbench ? workbenchReads(connector.workbench) : []),
+    ...(connector.assistants ? [connector.assistants.list] : []),
+    ...(header ? [header] : []),
+  ]);
+  return connector.capabilities
+    .filter(c => c.kind === 'read' && (c.view?.kind === 'table' || c.view?.kind === 'list') && !own.has(c.name))
+    .map(c => c.name);
 }

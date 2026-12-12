@@ -2,7 +2,7 @@ import type { AuthenticatedContext } from '@clew/contracts';
 import { audiencedActorOf, type Registry } from '@clew/connectors';
 import { capabilityRunner } from '../connectors/run';
 import { managedPeople } from './people';
-import type { AssistantDeps } from './ports';
+import type { AssistantDeps, WorkbenchPort } from './ports';
 
 /** What the `people` port is built from: the people module's reach and the user name a read takes. */
 export interface PeopleSource<P extends { id: string; name: string }> {
@@ -14,6 +14,65 @@ export interface PeopleSource<P extends { id: string; name: string }> {
   userNameOf: (person: P) => string | undefined;
 }
 
+/** The registry's workbench entry points (D176 item 5), as `workbenchPort` binds them. */
+export type WorkbenchRegistry = Pick<
+  Registry,
+  | 'workbenchFor'
+  | 'putMaterial'
+  | 'material'
+  | 'inspectMaterial'
+  | 'queryMaterial'
+  | 'chartMaterial'
+  | 'releaseMaterial'
+  | 'mayCompute'
+  | 'connector'
+  | 'list'
+  | 'visible'
+>;
+/**
+ * The workbench port (D176 item 5) over the registry: every call as the person, with their live authority read before
+ * and after it and their own token for the source, and a signal that ends a call out of time; what the model asks
+ * (`inspect`, `query`, `chart`) as the assistant's call for a model (D122). The read a chart is drawn again by is the
+ * profile's `bars` or `lines`, named by the connector's manifest.
+ */
+export function workbenchPort(registry: WorkbenchRegistry): WorkbenchPort {
+  const context = (persona: AuthenticatedContext, signal?: AbortSignal) => ({
+    authorize: () => persona.authorize(),
+    delegate: persona.delegate,
+    ...(signal ? { signal } : {}),
+  });
+  // What the model asks of the material: the assistant's call, for a model (D122).
+  const forModel = (persona: AuthenticatedContext, signal?: AbortSignal) => ({
+    ...context(persona, signal),
+    caller: 'assistant' as const,
+    forModel: true,
+  });
+  return {
+    holder: persona => registry.workbenchFor(audiencedActorOf(persona)),
+    put: (persona, connector, put, signal) =>
+      registry.putMaterial(audiencedActorOf(persona), connector, put, context(persona, signal)),
+    material: (persona, connector, space, signal) =>
+      registry.material(audiencedActorOf(persona), connector, space, context(persona, signal)),
+    inspect: (persona, connector, input, signal) =>
+      registry.inspectMaterial(audiencedActorOf(persona), connector, input, forModel(persona, signal)),
+    query: (persona, connector, input, signal) =>
+      registry.queryMaterial(audiencedActorOf(persona), connector, input, forModel(persona, signal)),
+    chart: (persona, connector, kind, input, signal) =>
+      registry.chartMaterial(audiencedActorOf(persona), connector, kind, input, forModel(persona, signal)),
+    release: (persona, connector, release) =>
+      registry.releaseMaterial(audiencedActorOf(persona), connector, release, context(persona)),
+    releasable: persona => {
+      const actor = audiencedActorOf(persona);
+      return registry
+        .list()
+        .filter(c => !!registry.connector(c.id)?.workbench && registry.visible(actor, c.id))
+        .map(c => c.id)
+        .sort()[0];
+    },
+    mayCompute: (connector, capability) => registry.mayCompute(connector, capability),
+    chartRead: (connector, kind) => registry.connector(connector)?.workbench?.[kind],
+  };
+}
 /**
  * The assistant's function ports as the server binds them (AM-13 of the 2026-11-23 assistant review): `run` and
  * `handover` through the connector registry as the person, with their live authority and their own token for a source;
@@ -24,10 +83,11 @@ export interface PeopleSource<P extends { id: string; name: string }> {
  */
 export function assistantFunctions<P extends { id: string; name: string }>(sources: {
   registry: Pick<Registry, 'find' | 'run' | 'assistantsFor' | 'ask'> &
-    Partial<Pick<Registry, 'toolSources' | 'toolsForModel' | 'toolFormForModel'>>;
+    Partial<Pick<Registry, 'toolSources' | 'toolsForModel' | 'toolFormForModel'>> &
+    Partial<WorkbenchRegistry>;
   people?: PeopleSource<P>;
   start?: AssistantDeps['start'];
-}): Pick<AssistantDeps, 'run' | 'handover' | 'people' | 'start' | 'catalogue'> {
+}): Pick<AssistantDeps, 'run' | 'handover' | 'people' | 'start' | 'catalogue' | 'workbench'> {
   const { registry, people, start } = sources;
   const toolSources = registry.toolSources?.bind(registry),
     toolsForModel = registry.toolsForModel?.bind(registry),
@@ -82,5 +142,12 @@ export function assistantFunctions<P extends { id: string; name: string }>(sourc
           },
         }
       : {}),
+    // The person's workbench (D176 item 5): a file they hand the assistant, and a read too long for a model kept as a
+    // table, computed on as the person.
+    ...(hasWorkbench(registry) ? { workbench: workbenchPort(registry) } : {}),
   };
 }
+const hasWorkbench = (registry: Partial<WorkbenchRegistry>): registry is WorkbenchRegistry =>
+  typeof registry.workbenchFor === 'function' &&
+  typeof registry.putMaterial === 'function' &&
+  typeof registry.connector === 'function';

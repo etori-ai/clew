@@ -85,7 +85,9 @@ import {
   modelAnswer,
   ModelUnavailable,
   systemPrompt,
+  TOOL_STEPS,
   TURN_MS,
+  type AfterRead,
   type ModelUsage,
   type ReadRecord,
   type ToolCallRecord,
@@ -123,6 +125,7 @@ import { draftSelection, parseVerb, verbsFor } from './verbs';
 import { sentAsRead, threadAccess } from '../threads/access';
 import { HandoverHeld, HandoverOffered, TurnStopped } from './domain';
 import { assistantLine, handoverPath, ROUTABLE_MAX } from './handover';
+import { MATERIAL_STEPS, MATERIAL_TOOLS, MATERIAL_TURN_MS, openMaterial, type MaterialSession } from './material';
 import {
   consultation,
   consultAudit,
@@ -177,6 +180,8 @@ type Produced = {
    */
   about?: AboutSubject[];
   aboutMore?: true;
+  /** The view is a chart the model drew of the working material (D176 item 5), read again by its name. */
+  chart?: true;
 };
 /** `MessageMeta.basis`: the work items whose text, and the connectors whose data, an answer was written from. */
 type Basis = NonNullable<MessageMeta['basis']>;
@@ -296,6 +301,12 @@ interface Turn {
   assistantHeld?: HeldFor;
   /** The turn's next step id (`steg-<n>`): the reads and the consults of a turn are numbered in one sequence. */
   step: () => string;
+  /**
+   * The conversation's working material as the turn opened it (D176 item 5), on a turn Clew's own model answers with
+   * tools for a person with a workbench: what the question brought, what the turn kept and did with it, for the
+   * messages and the audit row whatever path answered.
+   */
+  material?: MaterialSession;
 }
 /** How many rows an output holds: its declared view's rows, else a top-level `rows`; undefined when it has none. */
 const rowCount = (view: View | undefined, output: unknown): number | undefined => {
@@ -541,7 +552,7 @@ export function assistantUsecases(deps: AssistantDeps) {
   }
   const handOver = handoverPath(deps, written);
   /** Clew's own tools of a turn (D112 item 8, D115, D176 item 4): never a read of the registry, never switched off. */
-  const OWN_TOOLS = new Set([PERSON_TOOL, DRAFT_TOOL, CONSULT_TOOL, ...PREPARE_TOOLS, PREPARE_TOOL]);
+  const OWN_TOOLS = new Set([PERSON_TOOL, DRAFT_TOOL, CONSULT_TOOL, ...PREPARE_TOOLS, PREPARE_TOOL, ...MATERIAL_TOOLS]);
   /**
    * Whether the model may still have what a connector's assistants answered (D122 item 4): its assistant switch and its
    * listing read's own, as consulting asks them (`Registry.consultsUnasked`).
@@ -685,6 +696,27 @@ export function assistantUsecases(deps: AssistantDeps) {
       })
       .slice(-EARLIER_MAX);
   }
+  /**
+   * What a read the model made reads with the working material (D176 item 5): kept as a table when it is too long for
+   * the model and its connector lets it be computed on (`MaterialSession.keep`).
+   */
+  const keepRead =
+    (material: MaterialSession): AfterRead =>
+    async (tool, input, output, reading) => {
+      const found = registry.find(tool.name);
+      return found
+        ? material.keep({
+            capability: tool.name,
+            connector: found.connector.id,
+            view: tool.view,
+            title: tool.title,
+            source: tool.source,
+            input,
+            output,
+            reading,
+          })
+        : reading;
+    };
   /** The turn's runner (D36): every capability it reads is a step, running and then complete with its time, named by the registry's title and source. */
   function turnFor(persona: AuthenticatedContext, observer: TurnObserver): Turn {
     const emit = (event: TurnEvent) => {
@@ -1374,10 +1406,45 @@ export function assistantUsecases(deps: AssistantDeps) {
      * an exchange with, and the turn's key.
      */
     consulting: { held?: HeldFor; kept?: Handover | null; key?: string } = {},
+    /** The space of working material the question brings for a conversation that has none yet (D176 item 5). */
+    materialSpace?: string,
   ): Promise<Produced | ModelUnavailableOutcome | HandedOutcome> {
     if (!models.health.available(model.providerId)) return { unavailable: 'provider marked down' };
     const tools: CatalogueRead[] = model.tools ? registry.tools(audiencedActorOf(persona)) : [];
     const now = clock();
+    // The conversation's working material (D176 item 5), on a turn the model answers with tools for a person who has a
+    // workbench: what its space holds, read once, the tables the model may ask by name, and a read too long for the
+    // model kept as one. The model's tools and bounds for it are there only with material, or once a read is kept.
+    const workbench = deps.workbench;
+    const holder = model.tools && workbench ? workbench.holder(persona) : undefined;
+    const material =
+      holder && workbench
+        ? await openMaterial({
+            persona,
+            port: workbench,
+            holder,
+            history,
+            ...(materialSpace ? { asked: materialSpace } : {}),
+            usable: m => !answerClosed(m.meta),
+            mayKeep: (connector, capability) => workbench.mayCompute(connector, capability),
+            keeps: tools.some(
+              t =>
+                !!t.connector &&
+                (t.view?.kind === 'table' || t.view?.kind === 'list') &&
+                !readsSummary(t.view) &&
+                workbench.mayCompute(t.connector, t.name),
+            ),
+            ids,
+            now: () => clock().getTime(),
+            emit: turn.emit,
+            step: turn.step,
+            ...(turn.signal ? { signal: turn.signal } : {}),
+            ...(deps.materialReadMs !== undefined ? { readMs: deps.materialReadMs } : {}),
+            onActive: () => time?.extend(MATERIAL_TURN_MS - TURN_MS),
+          })
+        : undefined;
+    turn.material = material;
+    const computes = !!material?.tools.length;
     // The systems that give the person tools to run and whose tools the model may know of (D176 item 4), by the
     // governance alone; with one, a tool's start may be prepared (`clew.prepare`, D176 item 3).
     const catalogue = deps.catalogue;
@@ -1479,7 +1546,8 @@ export function assistantUsecases(deps: AssistantDeps) {
     // (D125 item 11). The model's own time (`TURN_MS`) stands still while one answers, which has a limit of its own.
     const direct = model.tools ? routable.filter(a => registry.consultsUnasked(a.id.slice(0, a.id.indexOf(':')))) : [];
     const consultMs = deps.consultMs ?? CONSULT_MS;
-    const time = direct.length ? modelTime(TURN_MS, () => clock().getTime()) : undefined;
+    const time = direct.length || computes ? modelTime(TURN_MS, () => clock().getTime()) : undefined;
+    if (material?.active()) time?.extend(MATERIAL_TURN_MS - TURN_MS);
     const consults =
       direct.length && deps.handover
         ? consultation(
@@ -1532,6 +1600,9 @@ export function assistantUsecases(deps: AssistantDeps) {
           },
         ),
       );
+    // The tools that compute on the working material (D176 item 5): Clew's own, counted in the budget below, carried from
+    // the first step with material and from the step after a read was kept without.
+    if (material) own.push(...material.tools);
     // The tool budget (D176 item 4): a step carries Clew's own reads and the reads of what stands open; the person's
     // other reads stand in the prompt's index, and `clew.find` offers the ones it finds in the step after. The systems
     // that give the person tools to run are named there too, and their tools are listed when a search asks. Under the
@@ -1571,7 +1642,11 @@ export function assistantUsecases(deps: AssistantDeps) {
         ),
       );
     const index = indexLines(plan.indexed, toolSources);
-    const carried = toolSize(plan.active, own);
+    // What the first step carries: the tools of the working material only when there is material to ask.
+    const carried = toolSize(
+      plan.active,
+      own.filter(t => !MATERIAL_TOOLS.includes(t.name) || material?.active()),
+    );
     // What the model is given of the conversation so far: the last twenty messages' text, each earlier answer checked
     // (`heardHistory`), and which reads each earlier answer made, when and how many rows each answered. Never what a
     // read held: a question about facts reads again.
@@ -1605,6 +1680,8 @@ export function assistantUsecases(deps: AssistantDeps) {
       ...(direct.length && consults ? { direct: direct.map(assistantLine) } : {}),
       ...(index.length ? { index } : {}),
       ...(prepares ? { toolStarts: true } : {}),
+      ...(model.tools ? { tools: true } : {}),
+      ...(material?.prompt() ? { material: material.prompt()! } : {}),
     });
     let sent = '';
     const onText = (step: string) => {
@@ -1632,11 +1709,14 @@ export function assistantUsecases(deps: AssistantDeps) {
           ...(traceId ? { traceId } : {}),
           // What the first step carried of tool definitions, and what stood in the index (D176 item 4).
           ...(model.tools ? { tools: carried.tools, toolChars: carried.chars, indexed: plan.indexed.length } : {}),
+          // The bounds of a turn that computed on working material (D176 item 5).
+          ...(material?.active() ? { toolSteps: MATERIAL_STEPS, turnMs: MATERIAL_TURN_MS } : {}),
         },
       };
     };
     // With an assistant to consult the model's time is `time`, which stands still while one answers, under a ceiling of
-    // its own time and every consult's together; without one the turn has `TURN_MS`, as before.
+    // its own time and every consult's together; without one the turn has `TURN_MS`, as before. A turn that computes on
+    // working material has `MATERIAL_TURN_MS` once it does.
     const signal = time ? AbortSignal.any([...(turn.signal ? [turn.signal] : []), time.signal]) : turn.signal;
     try {
       const answer = await modelAnswer({
@@ -1646,7 +1726,7 @@ export function assistantUsecases(deps: AssistantDeps) {
         tools,
         run: (name, input) => turn.run(name, input, { model: model.id }),
         generate: model.generate,
-        timeoutMs: time ? TURN_MS + CONSULTS_MAX * consultMs : TURN_MS,
+        timeoutMs: (computes ? MATERIAL_TURN_MS : TURN_MS) + (direct.length ? CONSULTS_MAX * consultMs : 0),
         onText,
         ...(signal ? { signal } : {}),
         // What another system's assistant answered stands with the person: a model that adds nothing has answered.
@@ -1662,6 +1742,18 @@ export function assistantUsecases(deps: AssistantDeps) {
           : {}),
         // Whenever the search is offered, a step spent on it is not one of the turn's tool steps.
         ...(searching ? { search: FIND_TOOL } : {}),
+        // The working material's tools are carried once there is material, its steps are the turn's then, and a read
+        // too long for the model may be kept as a table (D176 item 5).
+        ...(material && computes
+          ? {
+              stepOwn: () => [
+                ...own.filter(t => !MATERIAL_TOOLS.includes(t.name)).map(t => t.name),
+                ...material.stepOwn(),
+              ],
+              toolSteps: () => (material.active() ? MATERIAL_STEPS : TOOL_STEPS),
+              afterRead: keepRead(material),
+            }
+          : {}),
         pointed: chips.objects.flatMap(o => (o.kind === 'capability' && objectOpen(o) ? [o.name] : [])),
       });
       called(answer.usage);
@@ -1687,6 +1779,8 @@ export function assistantUsecases(deps: AssistantDeps) {
           c.capability !== PREPARE_TOOL &&
           c.capability !== CONSULT_TOOL &&
           !PREPARE_TOOLS.includes(c.capability) &&
+          // What the model asked of the working material (D176 item 5) is no read: its query is the model's alone.
+          !MATERIAL_TOOLS.includes(c.capability) &&
           c.capability !== turn.started?.capability,
       );
       const begun: Awaited<ReturnType<typeof startedDraft>> = turn.started
@@ -1712,8 +1806,11 @@ export function assistantUsecases(deps: AssistantDeps) {
       const parsed = parseAnswer(answer.body, [...registry.list().map(c => c.source), CLEW_SOURCE, 'Assistenten']);
       const sources = searched ? citationsOf(searched.output as SearchResult) : undefined;
       // A document answer's view is its sources, named so; follow-ups come from the model's trailer, else the document's headings, else the nearest capabilities.
+      // A chart the model drew of the working material (D176 item 5) is the answer's view: the last one stands.
+      const chart = material?.chart();
       const view =
-        answer.view && answer.view.capability === SEARCH_TOOL ? { ...answer.view, title: 'Källor' } : answer.view;
+        chart ??
+        (answer.view && answer.view.capability === SEARCH_TOOL ? { ...answer.view, title: 'Källor' } : answer.view);
       // The card draws the rows of its read that the answer is about (`cardRows`), worked out from the output as the
       // registry answered it and the answer as the person reads it.
       const declaredView = view?.declared ? tools.find(t => t.name === view.capability)?.view : undefined;
@@ -1790,6 +1887,7 @@ export function assistantUsecases(deps: AssistantDeps) {
       // pointed at, of the work about the people the turn named or looked up and of the rows its reads answered (a
       // composite's hits and rows, the person's work items), and what the earlier answers it heard were written from.
       const pointedAt = chips.objects.filter(objectOpen);
+      const kept = material?.about() ?? { about: [], more: false };
       const basis = basisOf(
         // What this turn pointed at comes last: the list keeps its newest hundred.
         [
@@ -1802,6 +1900,8 @@ export function assistantUsecases(deps: AssistantDeps) {
           ...answered.flatMap(r => rowConnectors(registry.find(r.capability)?.capability.view, r.output)),
           // The systems whose tool forms the model was given (`clew.prepare`).
           ...formsRead,
+          // The workbench, when the model computed on the working material (D176 item 5).
+          ...(holder && material?.asked() ? [holder.connector] : []),
           ...inherited.connectors,
         ],
         [...inherited.capabilities, ...(standing.record ? [standing.record.capability] : [])],
@@ -1844,10 +1944,12 @@ export function assistantUsecases(deps: AssistantDeps) {
         model: { id: model.id, title: model.title },
         ...(found.length ? { cards: found } : {}),
         basis,
-        ...(inherited.about.length || begun.about?.length
-          ? { about: [...(begun.about ?? []), ...inherited.about] }
+        // D150: whom the answers that kept the tables it computed on were about, too.
+        ...(inherited.about.length || begun.about?.length || kept.about.length
+          ? { about: [...(begun.about ?? []), ...inherited.about, ...kept.about] }
           : {}),
-        ...(inherited.aboutMore || begun.aboutMore ? { aboutMore: true as const } : {}),
+        ...(inherited.aboutMore || begun.aboutMore || kept.more ? { aboutMore: true as const } : {}),
+        ...(chart && card === chart ? { chart: true as const } : {}),
       };
     } catch (e) {
       if (!turn.called) called(e instanceof ModelUnavailable ? e.usage : undefined);
@@ -2052,6 +2154,7 @@ export function assistantUsecases(deps: AssistantDeps) {
           // no conversation is written, and is on record as each consult's row would have it.
           ...(turn.consulted.length ? { consulted: turn.consulted.map(consultAudit) } : {}),
           ...(turn.assistantHeld ? { assistantHeld: turn.assistantHeld } : {}),
+          ...(turn.material?.audit() ? { material: turn.material.audit() } : {}),
           ...(action === 'conversation.failed'
             ? { failure: (ended instanceof Error ? ended.name : typeof ended).slice(0, 40) }
             : {}),
@@ -2143,11 +2246,23 @@ export function assistantUsecases(deps: AssistantDeps) {
       const held: HeldFor | undefined = people.named.length ? 'person' : named.length ? 'card' : undefined;
       let outcome: Awaited<ReturnType<typeof modelPath>> | undefined;
       try {
-        outcome = await modelPath(persona, input.text, history, context, model, turn, people, thing, routable, {
-          ...(held ? { held } : {}),
-          kept: existing?.handover ?? null,
-          ...(input.turn ? { key: input.turn } : {}),
-        });
+        outcome = await modelPath(
+          persona,
+          input.text,
+          history,
+          context,
+          model,
+          turn,
+          people,
+          thing,
+          routable,
+          {
+            ...(held ? { held } : {}),
+            kept: existing?.handover ?? null,
+            ...(input.turn ? { key: input.turn } : {}),
+          },
+          input.material,
+        );
       } catch (e) {
         // Stopped after its propose had become a work item (WD-L3): the turn is written with the item as its answer
         // below, so the conversation never leaves an item unsaid. Stopped before that, nothing is written.
@@ -2259,6 +2374,11 @@ export function assistantUsecases(deps: AssistantDeps) {
     const handover = turn.consulted.length ? exchanges : undefined;
     // A conversation whose answer is another assistant's alone is summed up by that answer.
     const summary = produced.body || consulted.find(c => !c.failed)?.body || produced.body;
+    // What the question brought to the working material and what the turn kept (D176 item 5), whatever path answered.
+    const broughtMaterial = turn.material?.brought();
+    const keptMaterial = turn.material?.kept();
+    const materialSteps = turn.material?.steps() ?? [];
+    const materialAudit = turn.material?.audit();
     const assistantMeta: MessageMeta = {
       shape: produced.shape,
       assistant: produced.assistant,
@@ -2276,7 +2396,13 @@ export function assistantUsecases(deps: AssistantDeps) {
           ]),
         ],
         capabilities: [
-          ...new Set([...registry.capabilitiesFor(persona).map(c => c.capability.name), ...consultedReads]),
+          ...new Set([
+            ...registry.capabilitiesFor(persona).map(c => c.capability.name),
+            ...consultedReads,
+            // A chart of the working material (D176 item 5) is read again by its read, which no list of the person's
+            // capabilities names: the answer stays readable while that read is theirs.
+            ...(produced.chart && produced.view ? [produced.view.capability] : []),
+          ]),
         ],
         authorizationVersion: persona.authorizationVersion,
         // D150: whom the answer is about, from the reads of the turn, the answers it heard, the people the turn
@@ -2340,12 +2466,18 @@ export function assistantUsecases(deps: AssistantDeps) {
       ...(fallbackReason ? { fallbackReason } : {}),
       ...(basis && Object.keys(basis).length ? { basis } : {}),
       ...(consulted.length ? { consulted } : {}),
+      // The tables the turn kept from reads too long for the model, and what it did with the working material, for the
+      // steps the answer shows (D176 item 5): items by their refs, never a query or a value.
+      ...(keptMaterial ? { material: keptMaterial } : {}),
+      ...(materialSteps.length ? { materialSteps } : {}),
     };
     const pageHash = input.turn ? await turnPageHash(input) : null;
     const askedMeta: MessageMeta = {
       ...(pageHash ? { turnPageHash: pageHash } : {}),
       ...(chips.length ? { chips, refs } : {}),
       ...(input.turn ? { turn: input.turn, turnBeside: resolved.beside ?? null } : {}),
+      // The files the person handed in with the question (D176 item 5), by their names and refs in the space.
+      ...(broughtMaterial ? { material: broughtMaterial } : {}),
     };
     // Only a conversation this question starts is kept as asked beside the page; on one that exists `page` says nothing
     // (D141). It keeps the thing the page showed (D136 item 1): which thing, never what the browser said about it.
@@ -2472,6 +2604,9 @@ export function assistantUsecases(deps: AssistantDeps) {
           // The model chose another system's assistant for a question that names someone or something of the person's
           // here (D125 item 13), and nothing left Clew: what kind of thing, never which.
           ...(turn.assistantHeld ? { assistantHeld: turn.assistantHeld } : {}),
+          // The working material (D176 item 5): how many files the question brought, which reads were kept and with
+          // how many rows, and how many times the model looked, counted and drew. Never a name, a query or a value.
+          ...(materialAudit ? { material: materialAudit } : {}),
         },
       });
     });
