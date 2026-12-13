@@ -25,7 +25,7 @@ const PHONE = new Map([
 ]);
 
 /**
- * A contact person (D165 items 3 and 9; board 12's "Behöver du stöd?"), the holder of the block's role for this reader as
+ * A contact person (D178 items 3 and 9; board 12's "Behöver du stöd?"), the holder of the block's role for this reader as
  * the directory gives them: their portrait (through the person's photo route, initials without one), the name as the
  * way to their page as a colleague's name is everywhere (`personHref`; the name alone where there is none), what they
  * are called and their unit, the editor's line, and "Visa kontaktuppgifter", Astryx's fold-out (gliding open as every

@@ -20,7 +20,7 @@ import { capabilityRunner } from '../../apps/server/src/connectors/run';
 import type { AuthenticatedContext } from '../../packages/contracts/src/index';
 
 /**
- * The tools profile (D166) end to end inside the process: a manifest that declares it, the transport that lists,
+ * The tools profile (D179) end to end inside the process: a manifest that declares it, the transport that lists,
  * describes, starts, asks about, reads and releases a run and hands a file in as the person, the registry's
  * governance around each, and the conformance check's cases (item 12). The service below verifies every assertion as
  * a connector must: the route, the digest of the exact body (a file's bytes on the files route), the operation id of a
@@ -323,7 +323,7 @@ function service(options: Options = {}) {
         if (options.malformedStart) return Response.json({ run: 'r', state: 'done' });
         const known = byOperation.get(operationId!);
         if (known && !options.newRunOnRepeat) {
-          // The same id gives the same run only for the same person, tool and values (D166 item 7).
+          // The same id gives the same run only for the same person, tool and values (D179 item 7).
           const first = runs.get(known)!;
           if (
             !options.looseOperations &&
@@ -402,7 +402,7 @@ function world(options: Options = {}, change?: (m: any) => void) {
 }
 const values = { rubrik: 'Hemlig rubrik', mall: 'brev' };
 
-describe('the tools profile in a manifest (D166 item 1)', () => {
+describe('the tools profile in a manifest (D179 item 1)', () => {
   test('loads, and the connector carries the three reads beside the routes of a run', () => {
     const m = parseManifest(manifestOf(), 'flows');
     expect(m.tools).toEqual({ list: 'flows.tools', describe: 'flows.tool', result: 'flows.toolResult' });
@@ -424,23 +424,23 @@ describe('the tools profile in a manifest (D166 item 1)', () => {
   test('refuses names that are not three reads of the manifest, a model tool, input where none is taken and a view', () => {
     const problems = (change: (m: any) => void) => manifestProblems(manifestOf(change), 'flows');
     expect(problems(m => (m.tools.describe = 'flows.nothing'))).toEqual([
-      'Tools describe names flows.nothing, which is not a read of this manifest (D166).',
+      'Tools describe names flows.nothing, which is not a read of this manifest (D179).',
     ]);
     expect(problems(m => (m.tools.result = 'flows.tool'))[0]).toMatch(
       /^Tools result names flows.tool, which tools.describe names too/,
     );
     expect(problems(m => (m.capabilities[2].model = true))).toEqual([
-      'Tools result capability flows.toolResult is never a tool of the model; declare model: false (D166).',
+      'Tools result capability flows.toolResult is never a tool of the model; declare model: false (D179).',
     ]);
     expect(problems(m => (m.capabilities[0].input = reads({ q: { type: 'string' } }, ['q'])))).toEqual([
-      'Tools list capability flows.tools must take no input (D166).',
+      'Tools list capability flows.tools must take no input (D179).',
     ]);
     expect(problems(m => (m.capabilities[1].input = reads({ id: { type: 'string' } }, ['id'])))[0]).toMatch(
       /^Tools describe capability flows.tool takes \{ tool \}/,
     );
     expect(problems(m => m.capabilities[2].input.required.push('more'))[0]).toMatch(/^Tools result capability/);
     expect(problems(m => (m.capabilities[2].view = { kind: 'text', body: 'text' }))).toContain(
-      'Tools result capability flows.toolResult has a shape of its own and declares no view (D166).',
+      'Tools result capability flows.toolResult has a shape of its own and declares no view (D179).',
     );
     expect(problems(m => (m.capabilities[1].about = { entity: 'person' }))[0]).toMatch(/a profile read or the header/);
     expect(
@@ -452,7 +452,7 @@ describe('the tools profile in a manifest (D166 item 1)', () => {
   });
 });
 
-describe('the transport and the registry (D166 items 2 to 11)', () => {
+describe('the transport and the registry (D179 items 2 to 11)', () => {
   test('lists and describes as the person, with no callback grant on any of the reads', async () => {
     const { registry, calls } = world();
     const listed = await registry.toolsListed(hillevi);
@@ -699,7 +699,7 @@ describe('the transport and the registry (D166 items 2 to 11)', () => {
   });
 });
 
-describe('the profile reads are reached only through the tools entry points (D166 item 6)', () => {
+describe('the profile reads are reached only through the tools entry points (D179 item 6)', () => {
   const persona = (actor: Actor): AuthenticatedContext => ({
     ...actor,
     organisationId: 'test',
@@ -947,7 +947,7 @@ describe('a start the source took carries its run on every refusal after it; one
   });
 });
 
-describe('a running run says how far it has come (D166, amended 2026-12-03)', () => {
+describe('a running run says how far it has come (D179, amended 2026-12-03)', () => {
   const steps = (states: number) => ({ done: Math.min(states, 2), of: 3, label: `Steg ${Math.min(states, 2) + 1}` });
   test('a progress in shape passes through the start and the state unchanged, and nothing of it is reported', async () => {
     const { registry, refused } = world({ startState: 'running', progress: steps });
@@ -1007,7 +1007,7 @@ describe('a running run says how far it has come (D166, amended 2026-12-03)', ()
   });
 });
 
-describe("the installation's assertion on the files route (D166 item 11)", () => {
+describe("the installation's assertion on the files route (D179 item 11)", () => {
   test('binds the bytes and the file claim there, and refuses either anywhere else or the route without them', async () => {
     const authority = await testAuthority(secret);
     const claim = { tool: 'mailing', slot: 'bilaga', name: 'brev.pdf', mediaType: 'application/pdf' };
@@ -1034,7 +1034,7 @@ describe("the installation's assertion on the files route (D166 item 11)", () =>
   });
 });
 
-describe('the conformance check of the tools profile (D166 item 12)', () => {
+describe('the conformance check of the tools profile (D179 item 12)', () => {
   const check = (options: Options = {}) => {
     const source = service(options);
     const fetch: FetchLike = (input, init) => source.handle(new Request(input, init));

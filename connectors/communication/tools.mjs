@@ -1,4 +1,4 @@
-// The communication fixture's tools (D166): what the tools profile lists, declares and runs, so that Clew's tool page
+// The communication fixture's tools (D179): what the tools profile lists, declares and runs, so that Clew's tool page
 // has something real to list, run and read. Two tools: "Utskick", a letter to households answered at once as a PDF,
 // not kept; and "Sammanfatta en text", which stands for a tool with a model in it: it goes to a queue, answers Markdown
 // about eight seconds later, saying meanwhile which of its three steps it is at, and is kept, and takes a file besides its text. Runs and the files handed in live in this
@@ -12,21 +12,21 @@ import { pdf } from './pdf.mjs';
  * refused. The summary is at 2 since it took a file.
  */
 export const TOOL_VERSIONS = { mailing: '1', summary: '2' };
-/** How long a run that is not kept stays readable after it ended, at the latest (D166 item 9). */
+/** How long a run that is not kept stays readable after it ended, at the latest (D179 item 9). */
 export const ERASE_AFTER_MS = 15 * 60 * 1000;
-/** How long a start of a tool without a model is waited for before it answers `running` (D166 item 8). */
+/** How long a start of a tool without a model is waited for before it answers `running` (D179 item 8). */
 export const START_WAIT_MS = 8000;
 /** How long an operation id is remembered, as a pointer to its run and nothing of what the run holds. */
 const OPERATION_MS = 24 * 60 * 60 * 1000;
 /**
- * The steps the summary says it is at while it runs (D166, amended 2026-12-03: how far a running run has come): the
+ * The steps the summary says it is at while it runs (D179, amended 2026-12-03: how far a running run has come): the
  * author's own names of them, never anything of the text. Before the first, the run is waiting to start.
  */
 export const SUMMARY_STEPS = ['Läser texten', 'Väljer det viktigaste', 'Skriver sammanfattningen'];
-/** How long a file handed in waits for a start to take it, at the latest (D166 item 11). */
+/** How long a file handed in waits for a start to take it, at the latest (D179 item 11). */
 export const FILE_WAIT_MS = 15 * 60 * 1000;
 
-// The profile's own bounds (D166 item 3): a source never lists a form that goes over them, and checks every value.
+// The profile's own bounds (D179 item 3): a source never lists a form that goes over them, and checks every value.
 const TEXT_MAX = { text: 4000, 'long-text': 20000 };
 const LIST_MAX = 50;
 const LIST_ENTRY_MAX = 400;
@@ -132,13 +132,13 @@ const summary = {
   answer: { kind: 'text' },
 };
 
-/** Every tool, with whether it is the person's own (`personal`, D166 item 2), which the listing says and a declaration does not. */
+/** Every tool, with whether it is the person's own (`personal`, D179 item 2), which the listing says and a declaration does not. */
 const TOOLS = [
   { declaration: mailing, personal: false },
   { declaration: summary, personal: true },
 ];
 
-/** A refusal with the protocol's error code, its HTTP status and, for values, the fields it is about (D166 item 7). */
+/** A refusal with the protocol's error code, its HTTP status and, for values, the fields it is about (D179 item 7). */
 export class ToolError extends Error {
   constructor(code, status, message, fields) {
     super(message);
@@ -225,7 +225,7 @@ function fieldProblem(field, value) {
  * Every field a start's answers do not fit, each with a Swedish line, in the form's order, then the first name the
  * form does not have among the values, as one line however many there are; then each slot the files do not fit, and
  * the first slot the form does not have. An optional field or slot left out is no problem. Clew has checked the
- * answers before it sent them; the source checks them again (D166 items 3 and 4). `known(slot, ref)` says whether a
+ * answers before it sent them; the source checks them again (D179 items 3 and 4). `known(slot, ref)` says whether a
  * reference is to a file this person handed in for this tool and slot and no start has taken.
  */
 export function valueProblems(declaration, values, files = {}, known = () => false) {
@@ -336,7 +336,7 @@ export function createTools({ now = () => Date.now(), summaryMs = 8000 } = {}) {
   const files = new Map();
   const timers = new Set();
 
-  /** Erases every run that is not kept and ended 15 minutes ago or more, with everything it holds (D166 item 9). */
+  /** Erases every run that is not kept and ended 15 minutes ago or more, with everything it holds (D179 item 9). */
   function sweep() {
     const at = now();
     for (const [id, run] of runs)
@@ -488,7 +488,7 @@ export function createTools({ now = () => Date.now(), summaryMs = 8000 } = {}) {
       }
       const tool = TOOLS.find(t => t.declaration.ref === request.tool)?.declaration;
       if (!tool) throw notFound('Verktyget finns inte.');
-      // A form drawn from another version runs nothing (D166 item 7): `invalid` without fields, and Clew reads the
+      // A form drawn from another version runs nothing (D179 item 7): `invalid` without fields, and Clew reads the
       // declaration again.
       if (request.version !== tool.version)
         throw invalid('Verktyget har ändrats sedan formuläret lästes in. Läs in det igen.');
@@ -524,7 +524,7 @@ export function createTools({ now = () => Date.now(), summaryMs = 8000 } = {}) {
       return answer(run);
     },
     /**
-     * `POST /clew/tools/files` (D166 item 11): one file, its bytes the body, named by the assertion's `file` claim alone
+     * `POST /clew/tools/files` (D179 item 11): one file, its bytes the body, named by the assertion's `file` claim alone
      * (`claim`: tool, slot, name, media type). Checked against the slot, held in memory for this person and tool until a
      * start takes its reference or 15 minutes pass, and answered with its reference, size and SHA-256.
      */

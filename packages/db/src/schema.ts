@@ -958,7 +958,7 @@ export const changeSignals: ReadonlyArray<{ table: string; trigger: string; fn: 
   { table: 'attention_delivery', trigger: 'delivery_content_changed', fn: 'clew_content_changed' },
   { table: 'followup_policy', trigger: 'followup_content_changed', fn: 'clew_content_changed' },
   { table: 'model_choice', trigger: 'model_choice_content_changed', fn: 'clew_content_changed' },
-  // A person's stars (D165): what "Mina verktyg" on their Start and the stars on an entrance's cards draw.
+  // A person's stars (D178): what "Mina verktyg" on their Start and the stars on an entrance's cards draw.
   { table: 'entrance_star', trigger: 'entrance_star_content_changed', fn: 'clew_content_changed' },
   // The assistant's reminders and notes for a person (D176 item 9): what the person's own list of them draws.
   { table: 'assistant_task', trigger: 'assistant_task_content_changed', fn: 'clew_content_changed' },
@@ -1100,7 +1100,7 @@ export const changeSignals: ReadonlyArray<{ table: string; trigger: string; fn: 
     fn: 'clew_shared_changed',
     args: ['appearance'],
   },
-  // Everyone (D165): an entrance made, published, given other editors or removed changes what a reader's page and the
+  // Everyone (D178): an entrance made, published, given other editors or removed changes what a reader's page and the
   // places entrances are reached from draw. A change of the draft alone draws nothing for a reader, so it moves nothing;
   // its editors' pages read the draft again when opened, and a stale change is refused by its revision.
   {
@@ -1354,7 +1354,7 @@ export const installationAppearance = pgTable(
     ),
   ],
 );
-// Audience entrances (D165): one row per entrance, installation-wide as the appearance is, with its document twice, the
+// Audience entrances (D178): one row per entrance, installation-wide as the appearance is, with its document twice, the
 // draft its editors change and the published one its readers get (`EntranceDocument` in `@clew/contracts/entrances`),
 // and a revision of each: the published revision is the draft revision that was published, so the draft differs from
 // what is published unless the two are equal. Editors are an audience of units, groups and roles; nothing about a person
@@ -1370,7 +1370,7 @@ export const entrances = pgTable(
     published: jsonb('published').$type<EntranceDocument>(),
     publishedRevision: integer('published_revision'),
     editors: jsonb('editors').$type<ConnectorAudience>().notNull(),
-    // Publishing is kept to those who hold `admin.entrances` (D165 item 6).
+    // Publishing is kept to those who hold `admin.entrances` (D178 item 6).
     publishKept: boolean('publish_kept').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),

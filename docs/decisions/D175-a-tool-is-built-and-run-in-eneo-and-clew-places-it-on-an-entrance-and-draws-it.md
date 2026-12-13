@@ -41,7 +41,7 @@ where the result is seen, among the rest of a person's work.
    tools the person may run now, what each takes in and gives, a run, and its result. Clew draws the page from that
    declaration with no code for any one tool. Tools are listed per person at the time of asking, as assistants are,
    so a new tool is no change to the manifest. The profile is designed in a record of its own,
-   [D166](D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md) (provisional).
+   [D179](D179-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md) (provisional).
 5. **An editor places a tool on an entrance** as any thing of a connected system is placed. Who may run it is
    decided in Eneo; Clew does not draw it for a reader who may not, and never widens access.
 6. **"Mina verktyg" lists the person's own Flows**, from their personal space in Eneo, for that one reader. Nothing
@@ -59,7 +59,7 @@ where the result is seen, among the rest of a person's work.
    has it, no tool is offered with that line on its page. Amended 2026-12-03 (product owner): told that Eneo would
    build it as an ordinary run erased when its result has been read, at the latest 15 minutes after it ended, so that
    the content is in Eneo's database until then, the product owner answered "erased after read is fine". The page
-   then says that nothing is saved after the answer has been given, not that nothing is ever saved; D166 item 9 says
+   then says that nothing is saved after the answer has been given, not that nothing is ever saved; D179 item 9 says
    how.
 10. **An installation without Eneo has no tools**, and says so where one would stand
     ([D172](D172-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md) item 3). A function
@@ -120,7 +120,7 @@ skriv beslutet". The reasoning is section 9 of
 
 **Not established.**
 
-- A run that is not kept was settled on 2026-12-03 (item 9 as amended, D166 item 9): the Flow's author decides, Eneo's
+- A run that is not kept was settled on 2026-12-03 (item 9 as amended, D179 item 9): the Flow's author decides, Eneo's
   audit holds no content, and the files handed in are erased with the run. It is not built. The canvas's review tool
   says that nothing is saved, which is more than the page may now say.
 - How long a first run takes for a person who waits on the page, since a run is queued.

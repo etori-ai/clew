@@ -45,7 +45,7 @@ import { EDITORS_PARAM, NEW_ENTRANCE_PATH, editorsHref, holdsWords } from './ent
 const MADE_HERE = 'entrance';
 
 /**
- * Administration › Ingångar (D165; the canvas's board 9): one row per entrance the person keeps, every one for whoever
+ * Administration › Ingångar (D178; the canvas's board 9): one row per entrance the person keeps, every one for whoever
  * holds `admin.entrances`. The name is the link to the workspace where the entrance is edited, with what it holds under
  * it; then who reads it, who keeps it, whether it is published and when it changed. "Hantera" at the row's end holds what only an
  * administrator does with an entrance, "Ändra redaktörer" (a dialog with the editors and whether an administrator

@@ -19,7 +19,7 @@ import {
 import { NOW } from './data';
 
 /**
- * Administration › Ingångar (D165) as the browser sees it, answered over the mock's own state as the server would
+ * Administration › Ingångar (D178) as the browser sees it, answered over the mock's own state as the server would
  * (`apps/server/src/routes/entrances-admin.ts`, `modules/entrances/usecases.ts`): the list of the entrances the person
  * keeps, every one for whoever holds `admin.entrances`; one draft with each item's check; what the editor may place,
  * with "Erbjuds" counted; a change made against the draft's revision, refused with the 409 when another editor saved

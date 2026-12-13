@@ -5,7 +5,7 @@ import { postgresToolStore } from '../../apps/server/src/modules/tools/adapters/
 import { toolStoreContract } from '../tool-store-contract';
 
 /**
- * The tools store contract against Postgres (D25, D166). `bun run test:db` inside the devcontainer. Each case writes its
+ * The tools store contract against Postgres (D25, D179). `bun run test:db` inside the devcontainer. Each case writes its
  * rows under a subject of its own (`tool:test-…:letter`), and they are removed after.
  */
 if (!process.env.DATABASE_URL)

@@ -16,7 +16,7 @@ import { toolPagePath } from './tool-run';
 import { DOT } from './dot';
 
 /**
- * Where an audience entrance is and what its page draws (D165 items 2, 5 and 8; the system design for entrances,
+ * Where an audience entrance is and what its page draws (D178 items 2, 5 and 8; the system design for entrances,
  * sections 4 and 6). An entrance is a page of its own, `/entrances/<slug>`, a board as Start is; the view the reader
  * looks at is in the address (`view`, D43), so a reload and the way back from what a card opened show the same view.
  * Pure: no React, no request.
@@ -64,7 +64,7 @@ export function entranceOf(path: string | null | undefined): string | null {
 
 /**
  * The view the page shows: the one the address names when the entrance has it, else the one the server says opens first
- * for the reader (by the views' audiences, D165 item 5), else the first. A view the address names that is gone (the
+ * for the reader (by the views' audiences, D178 item 5), else the first. A view the address names that is gone (the
  * entrance was changed since the link was made) is no error: the page opens as it would without it.
  */
 export function shownView(reading: Pick<EntranceReading, 'views' | 'opensFirst'>, named: string | null) {
@@ -145,7 +145,7 @@ export function withFrom(path: string, from: string, title?: string): string | n
 }
 
 /**
- * The guidance page an address is (`/entrances/<entrance>/<page>`, D165 item 8: a page of its own under its entrance),
+ * The guidance page an address is (`/entrances/<entrance>/<page>`, D178 item 8: a page of its own under its entrance),
  * by the entrance's and the page's address names, or null for any other address.
  */
 export function entrancePageOf(path: string | null | undefined): { entrance: string; page: string } | null {
@@ -200,7 +200,7 @@ export function guidanceOrigin(
 /** An entrance among Clew's pages in the header (`ShellNav.pages`), so the one that is open is the one marked. */
 export const entrancePageId = (slug: string) => 'entrance:' + slug;
 /**
- * The entrances the person may read as pages of the header under Verktyg (D165 item 8 as amended by the product owner,
+ * The entrances the person may read as pages of the header under Verktyg (D178 item 8 as amended by the product owner,
  * 2026-12-02), in the listing's order, each by its name and leading to its page. They are `more`: on a wide window the
  * Verktyg menu holds them, and on a phone the header's "Meny" lists them with the other pages. None for a person with
  * no entrance.
@@ -223,12 +223,12 @@ export function entranceOrigin(
 
 /**
  * One card of a section: an item resolved for the reader, or what arrives later because its source is asked for the
- * reader: an assistant they may ask, a tool they may run (D166 item 2).
+ * reader: an assistant they may ask, a tool they may run (D179 item 2).
  */
 export type EntranceCard = EntranceReadItem | EntranceReadAssistant | EntranceReadTool;
 /** What arrives after the entrance's first answer, each with the view, the section and the place it is drawn at. */
 export type EntranceArrived = EntranceReadAssistant | EntranceReadTool;
-/** A tool's page (D166), as its card leads to it: the connector and the tool's key, which the tool's read gives. */
+/** A tool's page (D179), as its card leads to it: the connector and the tool's key, which the tool's read gives. */
 export const entranceToolPath = (tool: Pick<EntranceReadTool, 'connector' | 'tool'>) =>
   toolPagePath(tool.connector, tool.tool);
 /**

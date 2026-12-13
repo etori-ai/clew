@@ -18,7 +18,7 @@ import {
 import { draftProblems, drawKey, isAddress, isSlug, lineOf, type ProblemAt } from './entrance-draft';
 
 /**
- * A guidance page's draft as its editor changes it (D165 items 3 and 8; boards 17 and 17b): a page is part of the
+ * A guidance page's draft as its editor changes it (D178 items 3 and 8; boards 17 and 17b): a page is part of the
  * entrance's one document, so each change here is a function from one document to the next and never changes the one
  * it is given, as `entrance-draft.ts` is for views, sections and items. Here too are the words the editor reads (what
  * each kind of block is called and is for), the problems the browser finds before a change is sent, in the server's own
@@ -30,7 +30,7 @@ export type EntryKind = EntrancePageEntry['kind'];
 export type Entry<K extends EntryKind = EntryKind> = Extract<EntrancePageEntry, { kind: K }>;
 /**
  * What the editor may add, in board 17b's order: a new part, and the nine kinds of block a draft may hold. Files and an
- * assistant are in the format and refused in a draft (D165, "Not established"), so they are not offered.
+ * assistant are in the format and refused in a draft (D178, "Not established"), so they are not offered.
  */
 export const ADDABLE = [
   'part',

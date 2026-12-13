@@ -74,7 +74,7 @@ describe('the verifier every connector carries', () => {
     expect(await verify.installation(installation, secret, request(installation, at, read))).toBe(false);
   });
 
-  test('digests the body as bytes, so a body that is not UTF-8 verifies, and only as itself (D166 item 11)', async () => {
+  test('digests the body as bytes, so a body that is not UTF-8 verifies, and only as itself (D179 item 11)', async () => {
     const at = '/clew/tools/files';
     const file = { tool: 'summary', slot: 'source', name: 'Bilaga.txt', mediaType: 'text/plain' };
     // Bytes that are not UTF-8: read as text they would turn into replacement characters and another digest.

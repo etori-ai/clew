@@ -4,7 +4,7 @@ import { isSlug } from './entrance-draft';
 import { countsWords } from './entrance-words';
 
 /**
- * What Administration › Ingångar's list and the page an entrance is made on say and where they lead (D165; canvas
+ * What Administration › Ingångar's list and the page an entrance is made on say and where they lead (D178; canvas
  * boards 7 and 9). Pure, so a unit test reads it.
  */
 
@@ -53,7 +53,7 @@ type Chosen = Extract<ConnectorAudience, { mode: 'selected' }>;
 export const NOBODY: Chosen = { mode: 'selected', roles: [], units: [], groups: [] };
 
 /**
- * Editors are always chosen (the server refuses everyone, D165 item 6): an entrance kept by everyone from before is
+ * Editors are always chosen (the server refuses everyone, D178 item 6): an entrance kept by everyone from before is
  * offered as nobody chosen yet, and every list is present, so two audiences that name the same people compare equal.
  */
 export function chosenEditors(editors: ConnectorAudience): Chosen {

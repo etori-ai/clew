@@ -14,7 +14,7 @@ import { ComputerDesktopIcon, DevicePhoneMobileIcon, DeviceTabletIcon, XMarkIcon
 import { READING_COLUMN } from './measures';
 
 /**
- * The workspace a guidance page is written in (D165 step 2; canvas boards 17 and 17b), after Astryx's page template
+ * The workspace a guidance page is written in (D178 step 2; canvas boards 17 and 17b), after Astryx's page template
  * `editor` (`astryx template editor`, Astryx 0.7.17): a side panel with two tabs, Block and Egenskaper, beside a live
  * canvas. A block is added from the first tab, selected on the canvas, and edited in the second, where it is seen at
  * once; its order is changed by buttons, never by dragging alone. On a phone the panel folds as the template folds it:

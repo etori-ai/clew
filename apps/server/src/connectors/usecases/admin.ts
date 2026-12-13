@@ -78,14 +78,14 @@ export interface AdminDeps {
   groups: Groups;
   clock: () => Date;
   /**
-   * The items of audience entrances (D165) that what an offered manifest takes away would break, for the warning beside
+   * The items of audience entrances (D178) that what an offered manifest takes away would break, for the warning beside
    * the offered change (the system design for entrances, section 4). Bound in composition to the entrances, which this
    * administration does not import; without it the offer names no item.
    */
   placements?: (connector: string, losses: readonly ManifestLoss[]) => Promise<ManifestBreak[]>;
   /**
    * Whether someone without `admin.connectors` may read the units and groups an audience names: whoever keeps an audience
-   * entrance (D165 item 6), to choose its audience and editors. Without it only `admin.connectors` reads them.
+   * entrance (D178 item 6), to choose its audience and editors. Without it only `admin.connectors` reads them.
    */
   readsAudiences?: (persona: AuthenticatedContext) => Promise<boolean>;
 }
@@ -981,7 +981,7 @@ export function connectorUsecases(deps: AdminDeps) {
     };
   }
   /**
-   * The audience editor's lists may be read by `admin.connectors`, and by whoever keeps an audience entrance (D165 item
+   * The audience editor's lists may be read by `admin.connectors`, and by whoever keeps an audience entrance (D178 item
    * 6), who chooses its audience and its editors from them; nothing else of this administration is opened to them.
    */
   const requireAudienceReader = async (persona: AuthenticatedContext) => {

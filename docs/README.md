@@ -45,7 +45,7 @@ Clew's integration contract is the connector protocol. A connector can use an MC
 
 ## Audience entrances
 
-An audience entrance ("ingång") is a page per profession or task that gathers what that group needs from every connected system, with guidance pages written for it, kept by its department ([D165](decisions/D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md)). Read in this order:
+An audience entrance ("ingång") is a page per profession or task that gathers what that group needs from every connected system, with guidance pages written for it, kept by its department ([D178](decisions/D178-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md)). Read in this order:
 
 | Your next step | Read |
 |---|---|

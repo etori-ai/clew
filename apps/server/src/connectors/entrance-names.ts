@@ -2,7 +2,7 @@ import { audiencedActorOf, menuRowOf, type Registry } from '@clew/connectors';
 import type { EntranceCatalogue } from '../modules/entrances/ports';
 
 /**
- * What an editor's check names an item by that does not resolve for them (D165; the system design, section 4): a
+ * What an editor's check names an item by that does not resolve for them (D178; the system design, section 4): a
  * view, an action or a figure of a connector they may know of, `Registry.visible` (D23: registered, switched on and they
  * in its audience), whose manifest still has the capability or the area. A view by its menu row or its title, an
  * action by its title, a figure by its area's title, each with the connector's system. Anything else names nothing: a

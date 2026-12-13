@@ -3,7 +3,7 @@ import { Button, Card, HStack, Icon, Text, TextArea, VStack, useClipboard } from
 import { copyRows, type BlockOf } from '../../entrance-page';
 
 /**
- * A text to copy (D165 item 3): Astryx's copy pattern (its `useClipboard` example), the text in a read-only field named
+ * A text to copy (D178 item 3): Astryx's copy pattern (its `useClipboard` example), the text in a read-only field named
  * by the block's title and "Kopiera" beside it, which reads "Kopierad" for a moment once it has copied and says so to a
  * screen reader. Where the browser refuses the clipboard, it says that the text can be marked and copied by hand, and
  * the field holds it to mark.

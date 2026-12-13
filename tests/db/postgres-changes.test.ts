@@ -639,7 +639,7 @@ test("a requirement of one person reaches that person alone, and a model's admin
   }
 });
 
-test("an entrance made, published, given editors or removed moves everyone's revision; a change of its draft moves nothing (D165)", async () => {
+test("an entrance made, published, given editors or removed moves everyone's revision; a change of its draft moves nothing (D178)", async () => {
   const id = 'changes-entrance-' + randomUUID(),
     person = { id: id + '-person', capabilities: [] as string[] };
   const where = eq(schema.entrances.id, id);

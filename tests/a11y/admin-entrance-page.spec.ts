@@ -4,7 +4,7 @@ import { EntrancesAdminMock, MANAGERS } from './entrances-admin';
 import { expect, expectNoAxeViolations, narrow, open, reflowProblems, test, type MockApi } from './support';
 
 /**
- * A guidance page's editor (D165 step 2; canvas boards 17 and 17b), on Astryx's `editor` template: the panel with its
+ * A guidance page's editor (D178 step 2; canvas boards 17 and 17b), on Astryx's `editor` template: the panel with its
  * two tabs beside the canvas, the page drawn as its reader will meet it, every entry a selectable card that the
  * keyboard reaches and that says its kind, its place and whether it is the one selected; entries added, filled, moved
  * and removed by keyboard with each move said and the focus kept; the browser's check and the server's refusal on the

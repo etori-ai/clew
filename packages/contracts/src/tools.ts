@@ -4,7 +4,7 @@ import { contractProblems, literals } from './index';
 import { DocumentBundleSchema, MAX_DOCUMENT_BYTES, type DocumentBundle } from './presentation';
 
 /**
- * The tools profile of the connector protocol (D166, D175 item 4): a connector lists the tools a person may run now,
+ * The tools profile of the connector protocol (D179, D175 item 4): a connector lists the tools a person may run now,
  * declares what one takes in and gives back, runs it as the person and answers its result, and Clew keeps nothing of a
  * run. A manifest declares it with the root field `tools: { list, describe, result }`, three of its own reads; a run
  * has routes of its own (`/clew/tools/run`, `/clew/tools/run/state`, `/clew/tools/run/release`, `/clew/tools/files`),
@@ -20,24 +20,24 @@ import { DocumentBundleSchema, MAX_DOCUMENT_BYTES, type DocumentBundle } from '.
 const object = <T extends Record<string, TSchema>>(properties: T, description?: string) =>
   Type.Object(properties, { additionalProperties: false, ...(description ? { description } : {}) });
 
-/** The most tools one listing holds (D166 item 2). A tool placed on an entrance is checked with `describe`, never looked for here. */
+/** The most tools one listing holds (D179 item 2). A tool placed on an entrance is checked with `describe`, never looked for here. */
 export const TOOLS_LISTED_MAX = 100;
-/** The most fields one declaration holds (D166 item 3). */
+/** The most fields one declaration holds (D179 item 3). */
 export const TOOL_FIELDS_MAX = 30;
-/** The most file slots one declaration holds (D166 item 4). */
+/** The most file slots one declaration holds (D179 item 4). */
 export const TOOL_SLOTS_MAX = 5;
-/** The most files one slot takes (D166 item 4). */
+/** The most files one slot takes (D179 item 4). */
 export const TOOL_SLOT_FILES_MAX = 10;
-/** The largest file one slot may take, as for every document (D166 items 10 and 11). */
+/** The largest file one slot may take, as for every document (D179 items 10 and 11). */
 export const TOOL_FILE_BYTES_MAX = MAX_DOCUMENT_BYTES;
-/** The longest value of a `text` field (D166 item 3), the bound of an ask. */
+/** The longest value of a `text` field (D179 item 3), the bound of an ask. */
 export const TOOL_TEXT_MAX = 4000;
-/** The longest value of a `long-text` field (D166 item 3). */
+/** The longest value of a `long-text` field (D179 item 3). */
 export const TOOL_LONG_TEXT_MAX = 20_000;
-/** The fewest and the most options of a `choice` or a `choices` field (D166 item 3). */
+/** The fewest and the most options of a `choice` or a `choices` field (D179 item 3). */
 export const TOOL_OPTIONS_MIN = 2;
 export const TOOL_OPTIONS_MAX = 50;
-/** The most entries of a `list` field, and the longest entry (D166 item 3). */
+/** The most entries of a `list` field, and the longest entry (D179 item 3). */
 export const TOOL_LIST_ENTRIES_MAX = 50;
 export const TOOL_LIST_ENTRY_MAX = 400;
 /** The longest name of a field, a slot or a property of a value. */
@@ -66,38 +66,38 @@ export const TOOL_VALUE_TEXT_MAX = 20_000;
  * `toolFilesProblems` together never give more.
  */
 export const TOOL_REFUSAL_FIELDS_MAX = TOOL_FIELDS_MAX + TOOL_SLOTS_MAX + 2;
-/** How long a source waits for a run to end before it answers a start (D166 item 8), inside Clew's limit. */
+/** How long a source waits for a run to end before it answers a start (D179 item 8), inside Clew's limit. */
 export const TOOL_START_WAIT_MS = 8000;
-/** How long Clew waits for a start, a state and a release (D166 item 8). */
+/** How long Clew waits for a start, a state and a release (D179 item 8). */
 export const TOOL_CALL_MS = 10_000;
-/** How long Clew waits for a file to be taken (D166 item 11). */
+/** How long Clew waits for a file to be taken (D179 item 11). */
 export const TOOL_FILE_CALL_MS = 60_000;
-/** How often Clew asks for the state of a run at most, and for how long from the start (D166 item 8). */
+/** How often Clew asks for the state of a run at most, and for how long from the start (D179 item 8). */
 export const TOOL_POLL_MS = 2000;
 export const TOOL_RUN_LIMIT_MS = 10 * 60_000;
-/** When a source erases a run that is not kept and was not released, from `done` (D166 item 9). */
+/** When a source erases a run that is not kept and was not released, from `done` (D179 item 9). */
 export const TOOL_UNKEPT_ERASE_MS = 15 * 60_000;
 
-/** The most steps a running run may say it has (D166, amended 2026-12-03: how far a running run has come). */
+/** The most steps a running run may say it has (D179, amended 2026-12-03: how far a running run has come). */
 export const TOOL_PROGRESS_STEPS_MAX = 50;
 /** The longest name of the step a running run is at: the tool's author's own words. */
 export const TOOL_PROGRESS_LABEL_MAX = 120;
 
-/** The kinds of field a form is declared in (D166 item 3), a closed list. */
+/** The kinds of field a form is declared in (D179 item 3), a closed list. */
 export const TOOL_FIELD_KINDS = ['text', 'long-text', 'date', 'number', 'choice', 'choices', 'list'] as const;
 export type ToolFieldKind = (typeof TOOL_FIELD_KINDS)[number];
-/** What a document answer may be (D166 item 5): PDF and Word only. */
+/** What a document answer may be (D179 item 5): PDF and Word only. */
 export const TOOL_DOCUMENT_MEDIA = [
   'application/pdf',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 ] as const;
-/** The two views of Clew's closed catalogue a value answer is drawn in (D166 item 5, D100). */
+/** The two views of Clew's closed catalogue a value answer is drawn in (D179 item 5, D100). */
 export const TOOL_VALUE_VIEWS = ['detail', 'table'] as const;
 export type ToolValueView = (typeof TOOL_VALUE_VIEWS)[number];
-/** What a run is (D166 item 8): a source's queue is `running`, a cancelled run `failed`. */
+/** What a run is (D179 item 8): a source's queue is `running`, a cancelled run `failed`. */
 export const TOOL_RUN_STATES = ['running', 'done', 'failed'] as const;
 export type ToolRunStateName = (typeof TOOL_RUN_STATES)[number];
-/** The protocol's error codes a failed run carries (D166 item 8). */
+/** The protocol's error codes a failed run carries (D179 item 8). */
 export const TOOL_FAILURE_CODES = ['invalid', 'denied', 'unavailable', 'unknown'] as const;
 export type ToolFailureCode = (typeof TOOL_FAILURE_CODES)[number];
 
@@ -159,10 +159,10 @@ const personal = Type.Boolean({
 const model = Type.Boolean({ description: 'Some step of the tool calls a model.' });
 const kept = Type.Boolean({
   description:
-    "Whether the source keeps the tool's runs: the tool's own property, set by its author and part of its published version (D166 item 9). `false`: the source erases the values, every step's result, the result's files and the files handed in when Clew releases the run, and at the latest 15 minutes after it ended.",
+    "Whether the source keeps the tool's runs: the tool's own property, set by its author and part of its published version (D179 item 9). `false`: the source erases the values, every step's result, the result's files and the files handed in when Clew releases the run, and at the latest 15 minutes after it ended.",
 });
 
-/** One tool the person may run now, as the `list` read answers it (D166 item 2). */
+/** One tool the person may run now, as the `list` read answers it (D179 item 2). */
 export const SourceToolSchema = object(
   {
     ref: ToolRefSchema,
@@ -255,7 +255,7 @@ export const ToolListFieldSchema = object(
   'A list: an array of at most 50 strings of at most 400 characters each.',
 );
 /**
- * One field of a tool's form (D166 item 3), of seven kinds. No field depends on another's value and none is prefilled
+ * One field of a tool's form (D179 item 3), of seven kinds. No field depends on another's value and none is prefilled
  * in this version.
  */
 export const ToolFieldSchema = Type.Union(
@@ -275,7 +275,7 @@ export const ToolFieldSchema = Type.Union(
 );
 export type ToolField = Static<typeof ToolFieldSchema>;
 
-/** A slot a file is handed in through (D166 item 4). */
+/** A slot a file is handed in through (D179 item 4). */
 export const ToolFileSlotSchema = object(
   {
     name: ToolKeySchema,
@@ -300,7 +300,7 @@ export const ToolFileSlotSchema = object(
 );
 export type ToolFileSlot = Static<typeof ToolFileSlotSchema>;
 
-/** What a run answers (D166 item 5): text, a document, or a value drawn in one of two views. */
+/** What a run answers (D179 item 5): text, a document, or a value drawn in one of two views. */
 export const ToolAnswerSchema = Type.Union(
   [
     object({ kind: Type.Literal('text') }, "Text, which Clew draws as Markdown, as it draws an assistant's answer."),
@@ -334,7 +334,7 @@ export const ToolAnswerSchema = Type.Union(
 );
 export type ToolAnswer = Static<typeof ToolAnswerSchema>;
 
-/** What the `tools.describe` read answers (D166 items 2 to 5). */
+/** What the `tools.describe` read answers (D179 items 2 to 5). */
 export const ToolDeclarationSchema = object(
   {
     ref: ToolRefSchema,
@@ -391,7 +391,7 @@ export const ToolValueRecordSchema = Type.Record(ToolKeySchema, plain, {
     'An object of plain values: strings, numbers and booleans, each of the type its schema declares. A property the schema does not require may be left out or be null, which says there is nothing to say.',
 });
 export type ToolValueRecord = Static<typeof ToolValueRecordSchema>;
-/** What a run gives back (D166 item 2): text, a value, or a DocumentBundle whose `ref` is the run. */
+/** What a run gives back (D179 item 2): text, a value, or a DocumentBundle whose `ref` is the run. */
 export const ToolResultSchema = Type.Union(
   [
     object({ text: Type.String({ maxLength: TOOL_RESULT_TEXT_MAX, description: 'Markdown.' }) }, 'A text answer.'),
@@ -418,7 +418,7 @@ export type ToolResult = Static<typeof ToolResultSchema>;
  */
 const HIDDEN = '\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff';
 /**
- * How far a running run has come (D166, amended 2026-12-03): `done` of `of` steps, and the step now running by the
+ * How far a running run has come (D179, amended 2026-12-03): `done` of `of` steps, and the step now running by the
  * name its author gave it. Never anything of the run's content.
  */
 export const ToolProgressSchema = object(
@@ -443,7 +443,7 @@ export const ToolProgressSchema = object(
       }),
     ),
   },
-  'How far a running run has come (D166, amended 2026-12-03): legal only while the state is `running`. Clew draws it as one line and a progress indicator and keeps none of it. A source that cannot say sends none.',
+  'How far a running run has come (D179, amended 2026-12-03): legal only while the state is `running`. Clew draws it as one line and a progress indicator and keeps none of it. A source that cannot say sends none.',
 );
 export type ToolProgress = Static<typeof ToolProgressSchema>;
 
@@ -451,7 +451,7 @@ const failureCode = literals(TOOL_FAILURE_CODES, {
   description:
     "Why the run failed, one of the protocol's codes: `invalid`, `denied`, `unavailable` or `unknown`. A cancelled run is `failed`.",
 });
-/** What a start answers (D166 items 6 and 8). */
+/** What a start answers (D179 items 6 and 8). */
 export const ToolRunAnswerSchema = Type.Union(
   [
     object({ run: ToolRunRefSchema, state: Type.Literal('running'), progress: Type.Optional(ToolProgressSchema) }),
@@ -464,7 +464,7 @@ export const ToolRunAnswerSchema = Type.Union(
   },
 );
 export type ToolRunAnswer = Static<typeof ToolRunAnswerSchema>;
-/** What a question about a run answers (D166 item 8). */
+/** What a question about a run answers (D179 item 8). */
 export const ToolRunStateSchema = Type.Union(
   [
     object({ state: Type.Literal('running'), progress: Type.Optional(ToolProgressSchema) }),
@@ -477,7 +477,7 @@ export const ToolRunStateSchema = Type.Union(
   },
 );
 export type ToolRunState = Static<typeof ToolRunStateSchema>;
-/** Why a progress is not one Clew takes beyond its schema (D166, amended 2026-12-03): more steps done than it has. */
+/** Why a progress is not one Clew takes beyond its schema (D179, amended 2026-12-03): more steps done than it has. */
 export function toolProgressProblem(progress: ToolProgress): string | undefined {
   return progress.done > progress.of ? 'a progress says more steps are done than it has' : undefined;
 }
@@ -505,7 +505,7 @@ export function toolRunAnswerProblem(kind: 'start' | 'state', answer: unknown): 
   return progress ? toolProgressProblem(progress) : undefined;
 }
 
-/** The `file` claim of the assertion on `POST /clew/tools/files` (D166 item 11): the only place the file is named. */
+/** The `file` claim of the assertion on `POST /clew/tools/files` (D179 item 11): the only place the file is named. */
 export const ToolFileClaimSchema = object(
   {
     tool: ToolRefSchema,
@@ -534,7 +534,7 @@ export const ToolFileAnswerSchema = object(
 export type ToolFileAnswer = Static<typeof ToolFileAnswerSchema>;
 export type ToolFileReference = ToolFileAnswer['file'];
 
-/** One field a refusal of the values is about, with a Swedish line Clew draws at the field (D166 item 7). */
+/** One field a refusal of the values is about, with a Swedish line Clew draws at the field (D179 item 7). */
 export const ToolFieldProblemSchema = object({
   name: ToolKeySchema,
   message: Type.String({ minLength: 1, maxLength: 200, description: 'Swedish. Drawn at the field.' }),
@@ -543,7 +543,7 @@ export interface ToolFieldProblem {
   name: string;
   message: string;
 }
-/** A start's refusal: the protocol's error, which may name the fields it is about (D166 item 7). */
+/** A start's refusal: the protocol's error, which may name the fields it is about (D179 item 7). */
 export const ToolRefusalSchema = object(
   {
     error: object({
@@ -644,7 +644,7 @@ const missing: Record<ToolFieldKind, string> = {
   list: 'Fyll i minst en rad.',
 };
 /**
- * Every way the person's answers do not fit a declaration's form (D166 items 3 and 7), one Swedish line per field, in
+ * Every way the person's answers do not fit a declaration's form (D179 items 3 and 7), one Swedish line per field, in
  * the form's order: a required field left out or empty, an answer of the wrong kind, a text over its length, a date
  * that is not one of the calendar written `YYYY-MM-DD`, a number outside its bounds or not whole where it must be, a
  * choice that is not one of the options, a list over its bounds; then one line for the names the form does not have,
@@ -666,7 +666,7 @@ export function toolValueProblems(declaration: Pick<ToolDeclaration, 'fields'>, 
   return [...problems, ...unknownNames(values, new Set(declaration.fields.map(f => f.name)))];
 }
 /**
- * Every way the files handed in do not fit a declaration's slots (D166 item 4), one Swedish line per slot: a required
+ * Every way the files handed in do not fit a declaration's slots (D179 item 4), one Swedish line per slot: a required
  * slot with no file, more files than the slot takes, a file named twice, anything but a list of references; then one
  * line for the slots the form does not have, at the first of them. Whether each file fits its slot is
  * `toolFileFitProblem`, checked before the file is sent.
@@ -698,7 +698,7 @@ export function toolSizeWords(bytes: number): string {
   return `${bytes} byte`;
 }
 /**
- * Why one file does not fit its slot (D166 item 11), in Swedish; undefined when it does: an empty file, one over the
+ * Why one file does not fit its slot (D179 item 11), in Swedish; undefined when it does: an empty file, one over the
  * slot's size or 25 MiB, a media type the slot does not accept, or a name Clew cannot pass on. Clew checks it before
  * the file is sent; the browser may check it before the file is chosen.
  */
@@ -714,11 +714,11 @@ export function toolFileFitProblem(
   return undefined;
 }
 
-/** The types a property of a value answer may have (D166 item 5). */
+/** The types a property of a value answer may have (D179 item 5). */
 export const TOOL_VALUE_TYPES = ['string', 'number', 'integer', 'boolean'] as const;
 export type ToolValueType = (typeof TOOL_VALUE_TYPES)[number];
 /**
- * The keywords a value answer's schema may use, at each of its levels (D166 item 5): an object (`detail`'s schema, or
+ * The keywords a value answer's schema may use, at each of its levels (D179 item 5): an object (`detail`'s schema, or
  * `table`'s `items`), a table, and a property. Anything else is refused, at any depth: Clew checks a value itself and
  * never compiles a source's schema, so nothing in it can make the check slow or reach elsewhere.
  */
@@ -784,7 +784,7 @@ function objectShape(value: unknown, at: string): Omit<ToolValueShape, 'rows'> |
   return { properties, required: required as string[] };
 }
 /**
- * What a value answer's schema says (D166 item 5), when it stays inside the allowlist (`TOOL_VALUE_SCHEMA_KEYWORDS`)
+ * What a value answer's schema says (D179 item 5), when it stays inside the allowlist (`TOOL_VALUE_SCHEMA_KEYWORDS`)
  * and fits its view; otherwise why not, in English and naming no value. For the server and the browser alike.
  */
 export function toolValueShape(view: ToolValueView, schema: unknown): ToolValueShape | string {
@@ -809,7 +809,7 @@ const fitsType = (type: ToolValueType, value: unknown) =>
       ? typeof value === 'boolean'
       : typeof value === 'number' && Number.isFinite(value) && (type === 'number' || Number.isInteger(value));
 /**
- * Why a value does not follow its schema's shape (D166 item 5), in English and naming no value; undefined when it
+ * Why a value does not follow its schema's shape (D179 item 5), in English and naming no value; undefined when it
  * does: one object for `detail` and a list of at most `rows` objects for `table`, each naming only declared
  * properties, each of its declared type or, when it is not required, null, and every required one there. A walk over the value once, in time linear in
  * its size, with no expression of the source's run anywhere.
@@ -838,7 +838,7 @@ export function toolValueProblem(view: ToolValueView, shape: ToolValueShape, val
   return undefined;
 }
 /**
- * Every problem with a declaration as the `describe` read answered it (D166 items 3 to 5), in English and naming no
+ * Every problem with a declaration as the `describe` read answered it (D179 items 3 to 5), in English and naming no
  * value: first every way it does not fit the profile's schema (a bound gone over is one), then a name used twice among
  * fields and slots, an option value declared twice, a number field whose bounds admit nothing, a document answer that
  * names a media type twice, and a value answer whose schema does not fit its view. None means Clew would take it.
@@ -876,7 +876,7 @@ export function toolDeclarationProblems(declaration: unknown): string[] {
 /** Whether a result is documents: a DocumentBundle. */
 export const isToolDocuments = (result: ToolResult): result is DocumentBundle => 'documents' in result;
 /**
- * Why a result does not answer what its declaration says it answers (D166 items 5 and 10), in English and naming no
+ * Why a result does not answer what its declaration says it answers (D179 items 5 and 10), in English and naming no
  * value; undefined when it does: a text for a text answer; a DocumentBundle for a document answer, every document of a
  * declared media type, and its `ref` the run when `run` is given; a value for a value answer that follows its
  * schema (`toolValueProblem`): an object for `detail` and a list for `table`, each property declared, of its type, and

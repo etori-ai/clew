@@ -40,7 +40,7 @@ The job API, per-system execution ledger and bounded watches are implemented and
 | Search and conversation | Find objects across eligible sources; optionally ask a model to explain results or prepare a proposal. |
 | Views | Inspect source data as a table, list, detail or text, on a tool page or beside the current conversation/page. |
 | Receipts and reminders | Understand confirmed outcomes, revisit unresolved work and bring work back at the agreed time. |
-| Audience entrances | Open a page made for one's profession or task: what that group needs from every connected system, and guidance its department writes ([D165](decisions/D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md), [how it works](architecture/entrances.md)). |
+| Audience entrances | Open a page made for one's profession or task: what that group needs from every connected system, and guidance its department writes ([D178](decisions/D178-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md), [how it works](architecture/entrances.md)). |
 
 Clew owns these surfaces. A connector declares the meaning of its data and the supported view to use; it does not send frontend code or choose the application's layout.
 

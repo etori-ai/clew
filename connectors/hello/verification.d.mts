@@ -1,7 +1,7 @@
 /**
  * What a request binds an assertion to (D117, D119): the path it was posted to, the digest of its exact body's bytes,
  * its `X-Clew-Operation-Id` when it carries one, and, on a capability's route or an installation read's, its name and
- * which route it is; `route` is `files` on the route a file is handed in on (D166). `capability` is undefined on a route
+ * which route it is; `route` is `files` on the route a file is handed in on (D179). `capability` is undefined on a route
  * that names none, and null when the name cannot be decoded.
  */
 export interface AssertionBinding {
@@ -11,7 +11,7 @@ export interface AssertionBinding {
   capability?: string | null;
   route?: 'capabilities' | 'installation' | 'files';
 }
-/** The `file` claim on `/clew/tools/files` (D166 item 11): the only place the file handed in is named. */
+/** The `file` claim on `/clew/tools/files` (D179 item 11): the only place the file handed in is named. */
 export interface FileClaim {
   tool: string;
   slot: string;
@@ -43,7 +43,7 @@ export declare function verifyAssertion(
   role: 'manager' | 'employee';
   /** The units the person leads, on every manager's assertion and empty for one who leads none; absent for anyone else. */
   leads?: Array<{ unitId: string; unitLabel: string }>;
-  /** On `/clew/tools/files` only, and always there: the file the bytes are (D166 item 11). */
+  /** On `/clew/tools/files` only, and always there: the file the bytes are (D179 item 11). */
   file?: FileClaim;
 } | null;
 /** Whether the assertion is the installation's own for exactly this request (D119); `binding` is required. */

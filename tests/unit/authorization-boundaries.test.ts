@@ -361,7 +361,7 @@ describe('authorization and invocation boundaries', () => {
       relations: [],
       keepsEntrance: false,
     });
-    // An editor of an audience entrance who holds no capability is drawn Ingångar, and is not `admin` (D165 item 6).
+    // An editor of an audience entrance who holds no capability is drawn Ingångar, and is not `admin` (D178 item 6).
     expect(sessionEntryPoints({ capabilities: [] }, true)).toMatchObject({ admin: false, keepsEntrance: true });
   });
 });

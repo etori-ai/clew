@@ -1,9 +1,10 @@
-# D166 · The tools profile: a connector lists, declares and runs tools as the person, and Clew keeps nothing of a run
+# D179 · The tools profile: a connector lists, declares and runs tools as the person, and Clew keeps nothing of a run
 
 **Status:** provisional (product owner, 2026-12-03: "yes, set it to provisional"; drafted the same day from the proposal of the session that builds Eneo's side, which accepted it as drafted, with its notes written into items 3, 5, 8 and 9; nothing is built in Clew or in Eneo; amended 2026-12-11 by [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md): a tool's listing and declaration may be read for the model, a run never; accepted when a tool of a real installation has been listed, run and read through it) · **Date:** 2026-12-03 · **Area:** integrations
 
-Written under the working number D166, since `entrances-step-1` already held D164 (now D175) and D165; the number is taken from
-the index on the day the record lands on `main`, by
+Written on 2026-12-03 under the working number D166, since `entrances-step-1` already held D164 (now D175) and D165
+(now D178). Renumbered D179 on 2026-12-13, when `main` had come to hold another D166; the number is taken from the
+index on the day the record lands on `main`, by
 [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)'s rule.
 
 **Amended 2026-12-11 by [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md).** Clew's assistant prepares a tool's start (D176 item 3), so two of the profile's three

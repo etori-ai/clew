@@ -11,7 +11,7 @@ import { EntranceConflictError, entranceUsecases } from '../../apps/server/src/m
 import { compiledChecks } from '../../apps/server/src/modules/entrances/adapters/checks';
 
 /**
- * Two editors at once on PostgreSQL, through the use cases (D165): changes and a publish made against one revision of
+ * Two editors at once on PostgreSQL, through the use cases (D178): changes and a publish made against one revision of
  * the draft run one after the other under the row's lock, so exactly one of them is written with its audit row and
  * every other is refused as made against a draft saved since; nothing is half written and no revision is reused.
  */

@@ -1,7 +1,7 @@
 import type { ToolEndedEntry, ToolSentEntry, ToolStore } from '../ports';
 
 /**
- * The tools module's store in memory (D25, D166): the unit tests' adapter, held to Postgres by
+ * The tools module's store in memory (D25, D179): the unit tests' adapter, held to Postgres by
  * `tests/tool-store-contract.ts`. It keeps the audit rows it is given, in order, and nothing else. A check and its write
  * run with nothing between them, as the advisory lock gives in Postgres. `failing` makes the next write of that row
  * throw, as a store that does not answer would.

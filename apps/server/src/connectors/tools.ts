@@ -4,7 +4,7 @@ import type { CatalogueTool, EntranceCatalogue } from '../modules/entrances/port
 import type { ToolSources } from '../modules/tools/ports';
 
 /**
- * The tools module's sources over a connector registry (D166): each of the registry's tools entry points called as the
+ * The tools module's sources over a connector registry (D179): each of the registry's tools entry points called as the
  * person, with their live authority read before and after (`authorize`) and their own token for a connector that
  * delegates (`delegate`, D175 item 3: the person's own token decides in the source what they may list and run). Never
  * `caller` or `forModel`: these are a person's own calls, and the registry refuses any other. A factory over the
@@ -46,7 +46,7 @@ export function registryToolSources(
   };
 }
 
-/** How long a reader's page waits for the declarations of its tools, together: the budget of a listing (D166 item 2). */
+/** How long a reader's page waits for the declarations of its tools, together: the budget of a listing (D179 item 2). */
 export const TOOL_DESCRIBE_MS = 4000;
 /** A connector's id and a tool's ref out of `<connector>:<ref>`; the connector's id holds no `:`. */
 const splitTool = (id: string) => {
@@ -54,9 +54,9 @@ const splitTool = (id: string) => {
   return at > 0 ? { connector: id.slice(0, at), tool: id.slice(at + 1) } : undefined;
 };
 /**
- * The tools of an audience entrance over a connector registry (D165, D166): what an editor is offered, from the sources'
+ * The tools of an audience entrance over a connector registry (D178, D179): what an editor is offered, from the sources'
  * listing for them (`Registry.toolsListed`), and which placed tools a reader may run, each checked by its declaration as
- * the reader (`Registry.toolDeclaration`), never looked for in a listing (D166 item 2). `not-found`, `denied` and
+ * the reader (`Registry.toolDeclaration`), never looked for in a listing (D179 item 2). `not-found`, `denied` and
  * `invalid` say the person may not run a tool; a source that failed, answered out of shape or did not answer within
  * `TOOL_DESCRIBE_MS` makes the answer not complete, so it is not kept, and its tool is said to be `silent`. A failed live authority check is the caller's and
  * is thrown. Each call carries the person's live authority and their own token (D175 item 3).

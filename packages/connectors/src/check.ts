@@ -87,7 +87,7 @@ export interface CheckOptions {
    */
   about?: { keys?: string[]; as?: Actor; relations?: RelationResolver };
   /**
-   * How the check waits for its own run of a tool to end (D166 item 12): how often it asks for the state and for how
+   * How the check waits for its own run of a tool to end (D179 item 12): how often it asks for the state and for how
    * long at most. `TOOL_POLL_MS` and `TOOL_CHECK_WAIT_MS` unless a test says otherwise.
    */
   toolWait?: { pollMs?: number; limitMs?: number };
@@ -165,14 +165,14 @@ export const asInProduction = (actor: Actor): AuthenticatedContext => ({
   expiresAt: '2099-01-01T00:00:00.000Z',
   authorize: async () => ({ version: 'check' }),
 });
-/** The most listed tools the check reads the declaration of (D166 item 12): enough to find one out of bounds. */
+/** The most listed tools the check reads the declaration of (D179 item 12): enough to find one out of bounds. */
 export const TOOLS_DESCRIBED_MAX = 20;
 /** How long the check waits for its own run of a tool to end, asking for its state as Clew does. */
 export const TOOL_CHECK_WAIT_MS = 30_000;
-/** A version no source publishes: a start with it must be refused `invalid`, and nothing run (D166 item 7). */
+/** A version no source publishes: a start with it must be refused `invalid`, and nothing run (D179 item 7). */
 export const STALE_TOOL_VERSION = 'clew-check-stale-version';
 /**
- * What the check answers a tool's required field with, to start one run of it (D166 item 12): a line, a date, the
+ * What the check answers a tool's required field with, to start one run of it (D179 item 12): a line, a date, the
  * smallest number the field takes, the first option. Optional fields are left out. A source that refuses these is
  * not failed for it; the runs are then not checked.
  */
@@ -350,7 +350,7 @@ export async function checkConnector(options: CheckOptions): Promise<
   });
   /** While the header is asked below, why it failed for that role: the header reports it, not as a refused draft. */
   let header: { problem?: string } | undefined;
-  /** How many answers of the tools profile the registry refused (D166), each reported as a failure with its reason. */
+  /** How many answers of the tools profile the registry refused (D179), each reported as a failure with its reason. */
   let toolsRefused = 0;
   const registry = new Registry({
     onRefused: (_id, topic, problem) => {
@@ -358,7 +358,7 @@ export async function checkConnector(options: CheckOptions): Promise<
         header.problem = problem;
         return;
       }
-      // The tools profile's own rows say what failed (D166 item 12); this is why, for the builder.
+      // The tools profile's own rows say what failed (D179 item 12); this is why, for the builder.
       if (topic === 'tools') {
         toolsRefused++;
         fail(`tools: ${problem}`);
@@ -673,7 +673,7 @@ export async function checkConnector(options: CheckOptions): Promise<
     offeredToModel(c, head, "an action on a record's page", row);
   };
   /**
-   * The tools profile (D166 item 12), as Clew uses it, through the registry's tools entry points: the listing for each
+   * The tools profile (D179 item 12), as Clew uses it, through the registry's tools entry points: the listing for each
    * of the check's people in the profile's shape; the declaration of each tool listed, at most `TOOLS_DESCRIBED_MAX`,
    * inside the profile's bounds; and one run of one tool that takes no file, its required fields answered with the
    * check's samples. The tool is one that is not kept when one is listed, else one that is kept, either way preferring
@@ -858,7 +858,7 @@ export async function checkConnector(options: CheckOptions): Promise<
         fail(`tools: a start repeated with the same operation id: ${(error as Error).message}`);
         runRow.note('fail', 'En start som upprepas med samma id gav fel.');
       }
-      // The same id from someone else, or with other values, is refused and never answers the run (D166 item 7).
+      // The same id from someone else, or with other values, is refused and never answers the run (D179 item 7).
       const repeats: Array<[string, Actor, () => Promise<{ run: string }>]> = [
         [
           "from the check's other person",
@@ -934,7 +934,7 @@ export async function checkConnector(options: CheckOptions): Promise<
       const pollMs = options.toolWait?.pollMs ?? TOOL_POLL_MS;
       const limitMs = options.toolWait?.limitMs ?? TOOL_CHECK_WAIT_MS;
       let state = first.state;
-      // How far the run said it had come (D166, amended 2026-12-03), answer by answer while it ran: each in shape and
+      // How far the run said it had come (D179, amended 2026-12-03), answer by answer while it ran: each in shape and
       // only beside `running` (the transport refuses anything else), `done` never going down and `of` never changing.
       const progress: ToolProgress[] = [];
       let running = first.state === 'running' ? 1 : 0;
@@ -1054,7 +1054,7 @@ export async function checkConnector(options: CheckOptions): Promise<
         );
       }
       if (kept) {
-        // A kept run stays in the source by design (D166 item 9): the release is sent and must be taken, but nothing
+        // A kept run stays in the source by design (D179 item 9): the release is sent and must be taken, but nothing
         // says the run is gone afterwards, so that case is not checked, and the check's run is left there.
         try {
           await profile.release(runner, first.run, direct);
@@ -1197,7 +1197,7 @@ export async function checkConnector(options: CheckOptions): Promise<
     }
   }
   /**
-   * The reads the tools profile names: reached only through the registry's tools entry points (D166), checked below;
+   * The reads the tools profile names: reached only through the registry's tools entry points (D179), checked below;
    * and the workbench's (D176 item 5), reached only through its entry points, checked with the workbench.
    */
   const profileReads = new Set(

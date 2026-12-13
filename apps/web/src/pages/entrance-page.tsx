@@ -27,7 +27,7 @@ const FAILED_TITLE = 'Sidan kunde inte läsas';
 const MISSING_TITLE = 'Sidan finns inte';
 
 /**
- * A guidance page as its reader meets it (D165 items 3, 8 and 9; canvas boards 12, 12b and 29): a page of its own under
+ * A guidance page as its reader meets it (D178 items 3, 8 and 9; canvas boards 12, 12b and 29): a page of its own under
  * its entrance, `/entrances/<entrance>/<page>`. The way back names the entrance, at the view the page was opened from
  * (`from`), or the entrance's other page it was opened from; the title and its line; "Fråga AI" about the page, as on
  * every page; the page's own menu of its parts, Astryx's `Outline` in a panel before the column that marks the part in
@@ -48,7 +48,7 @@ export function EntrancePagePage({ user, admin = false }: { user: SessionUser; a
 
 function GuidancePage({ user, admin, slug, page }: { user: SessionUser; admin: boolean; slug: string; page: string }) {
   const short = useMediaQuery(shortQuery);
-  // An entrance's page is a row under Verktyg (D165 item 8): marked while one of its pages is open, as on its own.
+  // An entrance's page is a row under Verktyg (D178 item 8): marked while one of its pages is open, as on its own.
   const nav = useNav({
     current: { surface: 'verktyg', view: null, entrance: slug },
     admin,
@@ -121,7 +121,7 @@ function Guidance({ reading }: { reading: EntrancePageReading }) {
   const actions = useStandaloneAction();
   // What the assistant's pane beside the page is about (D141): this page, by its title. It stands open as itself (D136
   // item 1), and the server tells the assistant its title and its entrance's name; its text is not given to the
-  // assistant (D165, "Not established").
+  // assistant (D178, "Not established").
   const subject = withPageThing(
     pageSubject({
       key: `entrance-page:${reading.entrance.slug}/${reading.slug}`,

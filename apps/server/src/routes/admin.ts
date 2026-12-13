@@ -144,7 +144,7 @@ adminRoutes.get('/organisation/units/:id', async c =>
 // Utseende (D98): the installation's name, theme file and logo, behind `admin.appearance` and the guard above:
 // `routes/appearance-admin.ts`.
 adminRoutes.route('/appearance', appearanceAdminRoutes(appearance));
-// Ingångar (D165): the entrances, behind `admin.entrances` or each entrance's editors: `routes/entrances-admin.ts`.
+// Ingångar (D178): the entrances, behind `admin.entrances` or each entrance's editors: `routes/entrances-admin.ts`.
 adminRoutes.route('/entrances', entranceAdminRoutes(entrances));
 adminRoutes.get('/connectors', async c => c.json({ connectors: await connectorAdmin.list(c.get('session').context) }));
 adminRoutes.post('/connectors', async c =>

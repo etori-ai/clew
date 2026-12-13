@@ -702,13 +702,13 @@ export class MockApi {
    */
   boarding: BoardingMock | null = null;
   /**
-   * Administration › Ingångar (D165): the entrances and what the person keeps of them (`entrances-admin.ts`). None by
+   * Administration › Ingångar (D178): the entrances and what the person keeps of them (`entrances-admin.ts`). None by
    * default, so the list every page asks for an editor without a capability answers empty.
    */
   entrancesAdmin = new EntrancesAdminMock({ empty: true });
-  /** Audience entrances (D165) and the actions that stand by themselves (`entrances.ts`). Null: a spec has none. */
+  /** Audience entrances (D178) and the actions that stand by themselves (`entrances.ts`). Null: a spec has none. */
   entrances: EntranceMock | null = null;
-  /** Tools of connected systems (D166, `source-tools.ts`). Null: a spec has none, and any read of one fails it. */
+  /** Tools of connected systems (D179, `source-tools.ts`). Null: a spec has none, and any read of one fails it. */
   tools: ToolMock | null = null;
   /**
    * A tool's start Clew's assistant prepares in every answer of its own from here on (D176 item 3), kept on the answer's
@@ -947,7 +947,7 @@ export class MockApi {
     await this.notify();
   }
   /**
-   * The audience entrances changed (D165): one was made, published, given other editors or removed. The stream's shared
+   * The audience entrances changed (D178): one was made, published, given other editors or removed. The stream's shared
    * counter for them moves, the sixth part of the revision as the server folds the counters in (`SHARED_CONTENT`).
    */
   async entrancesChanged() {
@@ -1097,7 +1097,7 @@ export class MockApi {
             },
             admin: this.admin && this.capabilities.length > 0,
             capabilities: this.admin ? this.capabilities : [],
-            // D165 item 6: whether the person keeps an audience entrance, with the capability or as an editor.
+            // D178 item 6: whether the person keeps an audience entrance, with the capability or as an editor.
             keepsEntrance: this.entrancesAdmin.keepsAny(this.admin && this.capabilities.includes('admin.entrances')),
             // D121: a relation to people by grant is never an admin flag; it only draws Kompetenssökning.
             relations: this.relations,
@@ -1135,7 +1135,7 @@ export class MockApi {
             json: { error: 'Sidan Personal är för den som är chef.', code: 'denied' },
           })
         : json(this.staff);
-    // Ingångar (D165) answers an entrance's editor too, who holds no capability: the routes decide who may do what.
+    // Ingångar (D178) answers an entrance's editor too, who holds no capability: the routes decide who may do what.
     if (path === '/admin/entrances' || path.startsWith('/admin/entrances/'))
       return this.entrancesAdmin.handle(route, path, this.admin && this.capabilities.includes('admin.entrances'));
     if (path.startsWith('/admin/')) {
@@ -2252,7 +2252,7 @@ export class MockApi {
       return this.competenceTypes
         ? json({ output: this.competenceHoldings, source: 'Kompetens', view: holdingsSpec })
         : route.fulfill({ status: 404, json: { error: 'Okänd förmåga.' } });
-    // Audience entrances (D165) and the actions that stand by themselves (`entrances.ts`), when a spec gives the reader
+    // Audience entrances (D178) and the actions that stand by themselves (`entrances.ts`), when a spec gives the reader
     // them. With none, the list the header's Verktyg reads on every page is empty, and any other such read fails the
     // test as unmocked.
     if (this.entrances) {
@@ -2263,7 +2263,7 @@ export class MockApi {
     else if (path === '/entrances/overview' && !post) return json({ entrances: [], makes: false });
     // Start reads the person's stars on every visit ("Mina verktyg"): with no entrance, none.
     else if (path === '/favourites' && request.method() === 'GET') return json({ items: [] });
-    // Tools of connected systems (D166, `source-tools.ts`), when a spec gives the person some.
+    // Tools of connected systems (D179, `source-tools.ts`), when a spec gives the person some.
     if (this.tools) {
       const answered = await this.tools.handle(route, path);
       if (answered !== null) return answered;

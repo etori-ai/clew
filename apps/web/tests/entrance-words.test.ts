@@ -11,7 +11,7 @@ import {
 } from '../src/pages/admin/entrance-words';
 
 /**
- * What Administration › Ingångar says (D165): how much an entrance holds, whom an audience names, how many of its
+ * What Administration › Ingångar says (D178): how much an entrance holds, whom an audience names, how many of its
  * readers a thing is offered to (item 7: a sum that names nobody, or the source's own word), and its state.
  */
 const names = { units: { 'u-it': 'IT och digitalisering' }, groups: { rektorer: 'Rektorer' } };
@@ -33,7 +33,7 @@ describe('what an entrance holds', () => {
       '24 sidor, 4 verktyg',
     );
     expect(countsWords({ view: 0, figure: 0, assistant: 0, action: 0, link: 0, page: 1, tool: 0 })).toBe('1 sida');
-    // A tool of a connected system (D166) is a tool on the reader's page too.
+    // A tool of a connected system (D179) is a tool on the reader's page too.
     expect(countsWords({ view: 1, figure: 0, assistant: 0, action: 0, link: 0, page: 0, tool: 2 })).toBe('3 verktyg');
   });
   test("the list's facts line counts the entrances and those published", () => {

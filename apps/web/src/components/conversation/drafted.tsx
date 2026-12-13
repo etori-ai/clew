@@ -171,7 +171,7 @@ function FilledList({ filled }: { filled: readonly ToolStart['filled'][number][]
  * was asked on or the conversation, which is the tool page's way back; the router's state holds only a token. A press
  * that opens the page elsewhere (a new tab) hands nothing over. A message from before the values were kept holds the
  * tool alone: the card has the name and the system, and the name opens the tool with an empty form. Nothing runs from
- * here: the person presses Kör on the tool's page (D166 item 6).
+ * here: the person presses Kör on the tool's page (D179 item 6).
  */
 export function PreparedTool({
   start,

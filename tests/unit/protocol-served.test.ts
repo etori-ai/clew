@@ -1229,7 +1229,7 @@ describe('a capability about an entity (D97)', () => {
         { path: 'installation[0].output', anchor: 'rule-installation-holdings-output' },
       ],
       [
-        'tools that name a read the manifest does not have (D166)',
+        'tools that name a read the manifest does not have (D179)',
         edited(talks, m => {
           m.tools = { list: 'appraisals.nothing', describe: 'appraisals.nothing', result: 'appraisals.nothing' };
         }),

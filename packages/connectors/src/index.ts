@@ -711,7 +711,7 @@ export interface Connector {
     ask: (actor: Actor, ask: AssistantAsk, clew: Clew) => AsyncIterable<AssistantAskEvent>;
   };
   /**
-   * The tools profile (D166): the three reads the manifest names, and a run's four routes as the person. Not
+   * The tools profile (D179): the three reads the manifest names, and a run's four routes as the person. Not
    * capabilities: only the registry's tools entry points (`toolsListed`, `toolDeclaration`, `startTool`, `toolState`,
    * `toolResult`, `releaseTool`, `sendToolFile`, `toolDocument`, and for a model `toolsForModel` and
    * `toolFormForModel`) call them, so a run is never a model tool, a view, a card's action or a callback's target. A
@@ -751,7 +751,7 @@ export interface InstallationRead<I = unknown, O = unknown> {
   run: (input: I, context: { signal?: AbortSignal }) => Promise<O>;
 }
 /**
- * A connector's tools (D166): the reads its manifest names under `tools`, and a run's routes, each called as the
+ * A connector's tools (D179): the reads its manifest names under `tools`, and a run's routes, each called as the
  * person, its assertion bound to the route and the body and carrying no callback grant. Each answers in the profile's
  * shape or throws a `CapabilityError` with the protocol's code (`ToolRunError` with the fields a refusal names), and an
  * answer out of shape is `unavailable`: nothing malformed is passed on.
@@ -853,7 +853,7 @@ export class CapabilityError extends Error {
   }
 }
 /**
- * A start or a file refused (D166 item 7): the protocol's code, the Swedish message, and the fields or slots the
+ * A start or a file refused (D179 item 7): the protocol's code, the Swedish message, and the fields or slots the
  * refusal is about, each with a Swedish line drawn at it. Clew's own check of the answers before anything is sent
  * refuses with it too, as `invalid`.
  */
@@ -868,7 +868,7 @@ export class ToolRunError extends CapabilityError {
   }
 }
 /**
- * A run's answer Clew withheld (D166 items 5 and 10): out of the profile's shape, or not what its declaration says. It
+ * A run's answer Clew withheld (D179 items 5 and 10): out of the profile's shape, or not what its declaration says. It
  * carries the run when its reference is known, so a caller can still release it; the reason went to `onRefused`.
  */
 export class ToolAnswerRefusedError extends CapabilityError {
@@ -884,7 +884,7 @@ export class ToolAnswerRefusedError extends CapabilityError {
   }
 }
 /**
- * An error of a start the source has already taken (D166 items 6 to 9), with the run's reference set on it as its own
+ * An error of a start the source has already taken (D179 items 6 to 9), with the run's reference set on it as its own
  * `run`: whatever withheld the answer after dispatch (the person's authority or the governance read again, a result
  * Clew does not take), the caller can still record the run and release one that is not kept. Only the reference, never
  * a value or a result. A thrown value that is not an object is wrapped first. `run` already set is kept.
@@ -896,7 +896,7 @@ export function withToolRun(error: unknown, run: string): Error & { run: string 
   return thrown as Error & { run: string };
 }
 /**
- * The tool has been published again since its form was drawn (D166 item 7): the source refused the start as `invalid`
+ * The tool has been published again since its form was drawn (D179 item 7): the source refused the start as `invalid`
  * and ran nothing, and the declaration read again names another version; or a run's result does not fit the declaration
  * as it is now, which names another version than the run was started from (`toolResult` with `version`). It carries
  * that declaration, so the page can say that the tool has changed and that it is run again.
@@ -1063,10 +1063,10 @@ async function verifiedContent(content: DocumentContent, document: DocumentDescr
   )
     throw new CapabilityError('Dokumentet kunde inte verifieras.', 'unavailable');
 }
-/** An operation id a tool's start may carry (D166 item 7): what a header holds and the assertion's claim repeats. */
+/** An operation id a tool's start may carry (D179 item 7): what a header holds and the assertion's claim repeats. */
 const OPERATION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
 /**
- * What a caller starts a run with (D166 items 6 and 7): the declaration the form was drawn from (`toolDeclaration`,
+ * What a caller starts a run with (D179 items 6 and 7): the declaration the form was drawn from (`toolDeclaration`,
  * read on the server), the person's answers, the files handed in by slot, and the id of this start, which the caller
  * keeps for a repeat: the same id gives the same run.
  */
@@ -1081,7 +1081,7 @@ export interface ToolStart {
    */
   beforeDispatch?: () => Promise<void>;
 }
-/** One file a person hands in for a run (D166 item 11): its slot, its name and media type as given, and its bytes. */
+/** One file a person hands in for a run (D179 item 11): its slot, its name and media type as given, and its bytes. */
 export interface ToolUpload {
   tool: string;
   slot: string;
@@ -1092,7 +1092,7 @@ export interface ToolUpload {
 /** Everything the person may not reach reads like "unknown", so a hidden connector cannot be probed (D23). */
 export const UNKNOWN = 'Okänd förmåga.';
 /**
- * Whether a capability is one of the three reads its connector's tools profile names (D166): kept apart from every
+ * Whether a capability is one of the three reads its connector's tools profile names (D179): kept apart from every
  * other capability as the installation's reads are (D119), so that a run's result, a declaration and a listing are
  * read only where Clew checks them against the profile.
  */
@@ -1456,7 +1456,7 @@ export class Registry implements HoldingsReader {
   }
   /**
    * `findFor`, with `profile` saying whether the reads a connector's tools profile names, and the three reads of its
-   * workbench that are not drawn, are reachable (D166, D176 item 5): only the tools and the workbench entry points pass
+   * workbench that are not drawn, are reachable (D179, D176 item 5): only the tools and the workbench entry points pass
    * it. Every other path, a person's own read, a view, the menu, the model, a connector's callback and a nested call,
    * finds them as it finds a name nobody registered. An administrator's switch on one of them still holds.
    */
@@ -1623,7 +1623,7 @@ export class Registry implements HoldingsReader {
     if (context.forModel && !this.forModel(found.connector.id, name)) throw unknownCapability();
     return { output: output as O, narrowed };
   }
-  /** One of a holder's tools reads (D166 item 2), made as the person by a tools entry point: the one way to reach it. */
+  /** One of a holder's tools reads (D179 item 2), made as the person by a tools entry point: the one way to reach it. */
   private async profileRun<O>(actor: Actor, name: string, input: unknown, context: RunContext) {
     return this.invoke<O>(actor, name, input, context, false, true);
   }
@@ -1752,7 +1752,7 @@ export class Registry implements HoldingsReader {
   }
   /**
    * One area of a connector when it exists for this person, by the rule `areas` lists them by, without reading a figure
-   * or the governance again: for a count over many people (an audience entrance's "Erbjuds", D165 item 7).
+   * or the governance again: for a count over many people (an audience entrance's "Erbjuds", D178 item 7).
    */
   areaFor(actor: Actor, connectorId: string, areaId: string): AreaDefinition | undefined {
     const area = this.connectors.get(connectorId)?.areas.find(a => a.id === areaId);
@@ -2416,7 +2416,7 @@ export class Registry implements HoldingsReader {
     throw new CapabilityError(`${holder.source} svarade inte färdigt.`, 'unavailable');
   }
   /**
-   * A connector whose tools this person may list and run (D166 item 1): the connector visible to them and its listing
+   * A connector whose tools this person may list and run (D179 item 1): the connector visible to them and its listing
    * read switched on and in their scope. Who may call the `list` read is who has tools.
    */
   private toolsHolder(actor: AudiencedActor, connectorId: string) {
@@ -2426,7 +2426,7 @@ export class Registry implements HoldingsReader {
       : undefined;
   }
   /**
-   * The systems that give this person tools now (D166 item 1), by the governance as it stands, without asking them:
+   * The systems that give this person tools now (D179 item 1), by the governance as it stands, without asking them:
    * an installation where none does has no tools and says so where one would stand (D175 item 10). `forModel`: only
    * those whose tools a model may know of (`toolsOpenToModel`), as the assistant's index names them (D176 item 4).
    */
@@ -2465,7 +2465,7 @@ export class Registry implements HoldingsReader {
   }
   /**
    * A run, its state, its result, a release, a file, a document and a declaration with its version are never the
-   * model's (D166 item 6, as amended by D176), whoever calls: what a model is given of a tool's form is
+   * model's (D179 item 6, as amended by D176), whoever calls: what a model is given of a tool's form is
    * `toolFormForModel`'s, and of the listing `toolsForModel`'s.
    */
   private notForModel(context: RunContext) {
@@ -2504,7 +2504,7 @@ export class Registry implements HoldingsReader {
     return answer.tools;
   }
   /**
-   * The tools a person may run now (D166 items 1 and 2): every connector with the tools profile that is visible to
+   * The tools a person may run now (D179 items 1 and 2): every connector with the tools profile that is visible to
    * them and whose listing read they may call, asked as the person, each within `budgetMs`. A source that refuses,
    * fails or does not answer in time contributes nothing and makes `complete` false, so a caller that keeps the answer
    * for a while knows not to; a failed live authority check is the caller's and is thrown. A tool placed somewhere is
@@ -2557,7 +2557,7 @@ export class Registry implements HoldingsReader {
     return { tools: lists.flat(), complete };
   }
   /**
-   * The tools a person may run as a model is told of them (D176 items 3 and 4, D166 as amended 2026-12-11): each by its
+   * The tools a person may run as a model is told of them (D176 items 3 and 4, D179 as amended 2026-12-11): each by its
    * connector, its system's label, its `ref`, its name and its description, and nothing else of its listing. Only from
    * connectors the administrator has not closed to the assistant, which are the only ones asked. Of the tools profile a
    * model is given this and one tool's form for a prepared start (`toolFormForModel`); a declaration as the person's
@@ -2598,7 +2598,7 @@ export class Registry implements HoldingsReader {
     return !!tools && this.toolsOpenToModel(connectorId) && this.forModel(connectorId, tools.describe);
   }
   /**
-   * One tool's form as a model is given it to prepare a start (D176 item 3, D166 as amended 2026-12-11): the tool by
+   * One tool's form as a model is given it to prepare a start (D176 item 3, D179 as amended 2026-12-11): the tool by
    * its connector, its system's label, its `ref`, its name and its description, the form's fields, the file slots by
    * name, label and whether one is required, and the kind of its answer. Not its version, which only a start sends
    * back: the person's page reads the declaration again, as the person, and the person presses Kör. Read as the
@@ -2632,7 +2632,7 @@ export class Registry implements HoldingsReader {
     };
   }
   /**
-   * What one connector lists for the person now (D166 item 2), read as the person and checked against the profile;
+   * What one connector lists for the person now (D179 item 2), read as the person and checked against the profile;
    * unlike `toolsListed`, a refusal or a failure is thrown with the protocol's code, so a caller can say which.
    */
   async toolListing(actor: AudiencedActor, connectorId: string, context: RunContext = {}): Promise<SourceTool[]> {
@@ -2665,7 +2665,7 @@ export class Registry implements HoldingsReader {
     return declaration;
   }
   /**
-   * One tool's declaration as the person may run it (D166 items 2 to 5), read now: the published version, the form,
+   * One tool's declaration as the person may run it (D179 items 2 to 5), read now: the published version, the form,
    * the file slots and the answer. A declaration over the profile's bounds, one that names another tool, or one that
    * answers documents from a connector without the documents route is refused as the source failing (`unavailable`)
    * and reported through `onRefused`, never passed on.
@@ -2692,7 +2692,7 @@ export class Registry implements HoldingsReader {
   }
   /**
    * Why documents of a run's result may not be served: not the run's bundle, a document that is neither PDF nor Word,
-   * or, with the declaration, of a media type it does not declare (D166 items 5 and 10). In English, naming no value.
+   * or, with the declaration, of a media type it does not declare (D179 items 5 and 10). In English, naming no value.
    */
   private documentsProblem(result: ToolResult, run: string, declaration?: ToolDeclaration): string | undefined {
     if (!isToolDocuments(result)) return undefined;
@@ -2702,7 +2702,7 @@ export class Registry implements HoldingsReader {
     return declaration ? toolResultProblem(declaration, result, run) : undefined;
   }
   /**
-   * Start a run as the person who pressed the button (D166 items 6 and 7): no approval step, never for the model. The
+   * Start a run as the person who pressed the button (D179 items 6 and 7): no approval step, never for the model. The
    * answers are checked against the declaration the form was drawn from first, and a refusal names the fields
    * (`ToolRunError`, `invalid`); then the start is sent with `operationId` as `X-Clew-Operation-Id` and the
    * assertion's claim, so the same id gives the same run. A source that answers `invalid` has its declaration read
@@ -2756,7 +2756,7 @@ export class Registry implements HoldingsReader {
     }
     return answer;
   }
-  /** The state of a run, asked as the person who started it (D166 item 8); anyone else is answered `not-found`. */
+  /** The state of a run, asked as the person who started it (D179 item 8); anyone else is answered `not-found`. */
   async toolState(
     actor: AudiencedActor,
     connectorId: string,
@@ -2770,7 +2770,7 @@ export class Registry implements HoldingsReader {
     try {
       state = await holder.tools.state(actor, run, clew);
     } catch (error) {
-      // Out of shape, its progress included (D166, amended 2026-12-03): reported without a word of the run.
+      // Out of shape, its progress included (D179, amended 2026-12-03): reported without a word of the run.
       if (error instanceof ToolAnswerRefusedError)
         this.options.onRefused?.(
           holder.id,
@@ -2783,7 +2783,7 @@ export class Registry implements HoldingsReader {
     return state;
   }
   /**
-   * A run's result, read as the person who started it through the `result` read (D166 items 2 and 10): checked
+   * A run's result, read as the person who started it through the `result` read (D179 items 2 and 10): checked
    * against the profile, a DocumentBundle's `ref` the run and its documents PDF or Word, and, with the declaration as
    * it is now, against what it declares. A result that does not fit the declaration is `ToolAnswerRefusedError`; when
    * `version`, the version the run was started from, is given and the declaration names another, it is
@@ -2820,7 +2820,7 @@ export class Registry implements HoldingsReader {
     return result;
   }
   /**
-   * Release a run (D166 item 9): Clew has what it needs of its result, and the source erases a run that is not kept.
+   * Release a run (D179 item 9): Clew has what it needs of its result, and the source erases a run that is not kept.
    * Sent as the person who started it. A run that answers `not-found` is erased already, which is what was asked, so it
    * is no error. Whether a run is kept, and so whether to release it at all, is the caller's: Clew sends no release for
    * a kept run.
@@ -2837,7 +2837,7 @@ export class Registry implements HoldingsReader {
     }
   }
   /**
-   * Hand one file in for a run of a tool (D166 items 4 and 11), as the person: the declaration is read again, the
+   * Hand one file in for a run of a tool (D179 items 4 and 11), as the person: the declaration is read again, the
    * file is checked against its slot (size, type, name; a refusal names the slot, `ToolRunError`), and the bytes are
    * sent as the body with the assertion's `file` claim naming the tool, the slot, the file's name and its media type.
    * The answer must name exactly the bytes sent, by size and SHA-256. The bytes are held for the call and kept nowhere.
@@ -2881,7 +2881,7 @@ export class Registry implements HoldingsReader {
     return file;
   }
   /**
-   * The bytes of one document of a run's result (D166 item 10), through the document route that exists (D79): the
+   * The bytes of one document of a run's result (D179 item 10), through the document route that exists (D79): the
    * `result` read is made again as the same read, its DocumentBundle must have the run as its `ref`, its documents be
    * PDF or Word and, with the declaration, of the media types it declares, and hold the document at the revisions
    * asked; the bytes are fetched with that read as the request's capability and checked against the descriptor (size,
@@ -3315,7 +3315,7 @@ export class Registry implements HoldingsReader {
   }
   /**
    * Whether one capability is among `standaloneActions` for this person, by the same rule, without listing the rest: for
-   * a count over many people (an audience entrance's "Erbjuds", D165 item 7).
+   * a count over many people (an audience entrance's "Erbjuds", D178 item 7).
    */
   standaloneAction(actor: Actor, name: string): boolean {
     const found = this.allowed(actor, name);

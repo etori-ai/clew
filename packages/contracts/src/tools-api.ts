@@ -13,10 +13,10 @@ import {
 } from './tools';
 
 /**
- * What the browser reads and sends about tools (D166, D175): Clew's own routes under `/api/tools`, as the signed-in
+ * What the browser reads and sends about tools (D179, D175): Clew's own routes under `/api/tools`, as the signed-in
  * person, over the registry's tools entry points. A tool, a run or a connector the person may not reach answers 404
  * exactly as an address nobody made. Only a person's press starts a run: none of these is a tool of Clew's model.
- * Nothing of a run is kept in Clew (D166 item 9): every answer that holds a declaration, values or a result carries
+ * Nothing of a run is kept in Clew (D179 item 9): every answer that holds a declaration, values or a result carries
  * `Cache-Control: no-store`.
  *
  * - `GET /api/tools` → `ToolsListing`
@@ -42,7 +42,7 @@ const swedish = (description: string) => Type.String({ minLength: 1, maxLength: 
  */
 export const TOOL_RUN_BODY_MAX = 4 * 1024 * 1024;
 
-/** `GET /api/tools`: every tool the person may run now, across connectors (D166 items 1 and 2). */
+/** `GET /api/tools`: every tool the person may run now, across connectors (D179 items 1 and 2). */
 export const ToolsListingSchema = object(
   {
     tools: Type.Array(ListedToolSchema),
@@ -67,7 +67,7 @@ export type ToolPage = Static<typeof ToolPageSchema>;
 
 /**
  * `POST /api/tools/:connector/:tool/runs`: the version the form was drawn from, the person's answers, and the id of
- * this press, a UUID the browser makes and keeps for a retry, so a retried press is the same run (D166 item 7).
+ * this press, a UUID the browser makes and keeps for a retry, so a retried press is the same run (D179 item 7).
  */
 export const ToolRunInputSchema = object({
   version: ToolVersionSchema,
@@ -83,7 +83,7 @@ export type ToolRunInput = Static<typeof ToolRunInputSchema>;
 
 /**
  * The 200 of a start: the run and its state, `running`, `done` with the `result` (checked against the declaration),
- * or `failed` with its `code` (D166 item 8).
+ * or `failed` with its `code` (D179 item 8).
  */
 export const ToolRunStartedSchema = ToolRunAnswerSchema;
 export type ToolRunStarted = Static<typeof ToolRunStartedSchema>;
@@ -99,7 +99,7 @@ export const ToolRunRefusedSchema = object({
 export type ToolRunRefused = Static<typeof ToolRunRefusedSchema>;
 
 /**
- * The 409 of a start: the tool was published again since the form was drawn (D166 item 7). The source ran nothing;
+ * The 409 of a start: the tool was published again since the form was drawn (D179 item 7). The source ran nothing;
  * `declaration` is the new one, to draw the form anew from.
  */
 export const ToolRunChangedSchema = object({
@@ -109,7 +109,7 @@ export const ToolRunChangedSchema = object({
 });
 export type ToolRunChanged = Static<typeof ToolRunChangedSchema>;
 
-/** `GET /api/tools/:connector/runs/:run`: the run's state, asked as the person who started it (D166 item 8). */
+/** `GET /api/tools/:connector/runs/:run`: the run's state, asked as the person who started it (D179 item 8). */
 export const ToolRunStateAnswerSchema = ToolRunStateSchema;
 export type ToolRunStateAnswer = Static<typeof ToolRunStateAnswerSchema>;
 

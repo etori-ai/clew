@@ -1,5 +1,5 @@
 // The communication fixture's handlers and HTTP boundary. manifest.mjs owns the contract, fixture.mjs the generated
-// records, state.mjs the store, tools.mjs the tools and their runs (D166). Independently runnable with Node; imports
+// records, state.mjs the store, tools.mjs the tools and their runs (D179). Independently runnable with Node; imports
 // nothing from the rest of the repository (D21).
 import { createHash } from 'node:crypto';
 import { createVerifier } from './verification.mjs';
@@ -226,7 +226,7 @@ export function createConnector({
     const token = (request.headers.get('authorization') ?? '').replace(/^Bearer /, '');
     const actor = await verify(token, request.headers.get('x-clew-connector-key'), request);
     if (!actor) return fail('denied', 'Ogiltigt behörighetsbevis.', 401);
-    // A file for a tool's run (D166 item 11): the body is its bytes, and what it is comes from the verified
+    // A file for a tool's run (D179 item 11): the body is its bytes, and what it is comes from the verified
     // assertion's `file` claim alone, which the verifier hands back with the actor on this route.
     if (url.pathname === '/clew/tools/files')
       try {
@@ -260,7 +260,7 @@ export function createConnector({
         });
       }
       if (url.pathname === '/clew/figure') return json({ figure: figure(actor, body.area) });
-      // A run of a tool (D166 items 6 to 10), as the verified person, never as the body's actor.
+      // A run of a tool (D179 items 6 to 10), as the verified person, never as the body's actor.
       if (url.pathname === '/clew/tools/run')
         return json(await tools.start(personOf(actor), body, request.headers.get('x-clew-operation-id') ?? undefined));
       if (url.pathname === '/clew/tools/run/state') return json(tools.state(personOf(actor), body));

@@ -60,7 +60,7 @@ import {
 } from '../src/pages/admin/entrance-words';
 
 /**
- * An entrance's draft as Administration › Ingångar changes it (D165 item 4): each change is a new document, the one it
+ * An entrance's draft as Administration › Ingångar changes it (D178 item 4): each change is a new document, the one it
  * was given untouched, and what it gives is still a document the contract takes. A new key is made from bytes the
  * caller draws, so a test names it and a render never draws one by chance.
  */

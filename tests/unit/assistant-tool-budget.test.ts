@@ -74,7 +74,7 @@ const remote = (id: string, source: string, capabilities: Capability[]): Connect
   protocol: 1,
 });
 /**
- * A source of the tools profile (D166) in the process: its three reads and a run's routes, which are never reached
+ * A source of the tools profile (D179) in the process: its three reads and a run's routes, which are never reached
  * here. What its listing read is asked is kept, with whether the assistant asked it for a model.
  */
 function toolsSource(id: string, source: string, tool: { ref: string; name: string; description: string }) {
@@ -536,7 +536,7 @@ describe('tools the administrator has closed to the assistant (D122 item 4, D176
     expect(await registry.toolsForModel(actor)).toEqual({ tools: [], complete: false });
   });
 
-  test('a model never reaches a declaration or a run, whoever asks for it (D166 item 6)', async () => {
+  test('a model never reaches a declaration or a run, whoever asks for it (D179 item 6)', async () => {
     const { registry, open } = setup();
     for (const context of [{ caller: 'assistant' as const }, { forModel: true }])
       await expect(registry.toolDeclaration(actor, 'flowsys', MAILING.ref, context)).rejects.toMatchObject({

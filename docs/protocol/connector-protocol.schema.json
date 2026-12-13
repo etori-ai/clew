@@ -2552,7 +2552,7 @@
               "type": "string",
               "pattern": "^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$",
               "maxLength": 80,
-              "description": "One of this manifest's read capabilities, taking no input, `model: false`, and answering a SourceToolsOutput: the tools the person behind the call may run now, at most 100. Who may call it is who has tools: its scope, an administrator's switch on it and the connector's audience decide (D166 item 1)."
+              "description": "One of this manifest's read capabilities, taking no input, `model: false`, and answering a SourceToolsOutput: the tools the person behind the call may run now, at most 100. Who may call it is who has tools: its scope, an administrator's switch on it and the connector's audience decide (D179 item 1)."
             },
             "describe": {
               "type": "string",
@@ -2568,7 +2568,7 @@
             }
           },
           "additionalProperties": false,
-          "description": "The tools profile (D166): this system has tools a person fills in and runs from Clew, and the connector serves `POST /clew/tools/run`, `/clew/tools/run/state`, `/clew/tools/run/release` and `/clew/tools/files`. Tools are listed per person at the time of asking, so a tool published or withdrawn in the source is no change to the manifest. Clew draws a tool's page from its declaration, a person's press is the only thing that starts a run, Clew's model starts none and reads no result, and nothing of a run is kept in Clew. The three reads and the four routes carry no `callback` grant whatever `uses` says. A manifest whose tools can answer a document also declares `documents: true`. Optional: a manifest without it is untouched."
+          "description": "The tools profile (D179): this system has tools a person fills in and runs from Clew, and the connector serves `POST /clew/tools/run`, `/clew/tools/run/state`, `/clew/tools/run/release` and `/clew/tools/files`. Tools are listed per person at the time of asking, so a tool published or withdrawn in the source is no change to the manifest. Clew draws a tool's page from its declaration, a person's press is the only thing that starts a run, Clew's model starts none and reads no result, and nothing of a run is kept in Clew. The three reads and the four routes carry no `callback` grant whatever `uses` says. A manifest whose tools can answer a document also declares `documents: true`. Optional: a manifest without it is untouched."
         },
         "workbench": {
           "type": "object",
@@ -4410,7 +4410,7 @@
         },
         "kept": {
           "type": "boolean",
-          "description": "Whether the source keeps the tool's runs: the tool's own property, set by its author and part of its published version (D166 item 9). `false`: the source erases the values, every step's result, the result's files and the files handed in when Clew releases the run, and at the latest 15 minutes after it ended."
+          "description": "Whether the source keeps the tool's runs: the tool's own property, set by its author and part of its published version (D179 item 9). `false`: the source erases the values, every step's result, the result's files and the files handed in when Clew releases the run, and at the latest 15 minutes after it ended."
         }
       },
       "additionalProperties": false,
@@ -4463,7 +4463,7 @@
               },
               "kept": {
                 "type": "boolean",
-                "description": "Whether the source keeps the tool's runs: the tool's own property, set by its author and part of its published version (D166 item 9). `false`: the source erases the values, every step's result, the result's files and the files handed in when Clew releases the run, and at the latest 15 minutes after it ended."
+                "description": "Whether the source keeps the tool's runs: the tool's own property, set by its author and part of its published version (D179 item 9). `false`: the source erases the values, every step's result, the result's files and the files handed in when Clew releases the run, and at the latest 15 minutes after it ended."
               }
             },
             "additionalProperties": false,
@@ -4537,7 +4537,7 @@
         },
         "kept": {
           "type": "boolean",
-          "description": "Whether the source keeps the tool's runs: the tool's own property, set by its author and part of its published version (D166 item 9). `false`: the source erases the values, every step's result, the result's files and the files handed in when Clew releases the run, and at the latest 15 minutes after it ended."
+          "description": "Whether the source keeps the tool's runs: the tool's own property, set by its author and part of its published version (D179 item 9). `false`: the source erases the values, every step's result, the result's files and the files handed in when Clew releases the run, and at the latest 15 minutes after it ended."
         },
         "fields": {
           "type": "array",
@@ -5995,7 +5995,7 @@
                 }
               },
               "additionalProperties": false,
-              "description": "How far a running run has come (D166, amended 2026-12-03): legal only while the state is `running`. Clew draws it as one line and a progress indicator and keeps none of it. A source that cannot say sends none."
+              "description": "How far a running run has come (D179, amended 2026-12-03): legal only while the state is `running`. Clew draws it as one line and a progress indicator and keeps none of it. A source that cannot say sends none."
             }
           },
           "additionalProperties": false
@@ -6304,7 +6304,7 @@
                 }
               },
               "additionalProperties": false,
-              "description": "How far a running run has come (D166, amended 2026-12-03): legal only while the state is `running`. Clew draws it as one line and a progress indicator and keeps none of it. A source that cannot say sends none."
+              "description": "How far a running run has come (D179, amended 2026-12-03): legal only while the state is `running`. Clew draws it as one line and a progress indicator and keeps none of it. A source that cannot say sends none."
             }
           },
           "additionalProperties": false
@@ -6388,7 +6388,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "How far a running run has come (D166, amended 2026-12-03): legal only while the state is `running`. Clew draws it as one line and a progress indicator and keeps none of it. A source that cannot say sends none."
+      "description": "How far a running run has come (D179, amended 2026-12-03): legal only while the state is `running`. Clew draws it as one line and a progress indicator and keeps none of it. A source that cannot say sends none."
     },
     "ToolResultInput": {
       "type": "object",

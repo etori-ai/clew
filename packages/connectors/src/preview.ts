@@ -508,7 +508,7 @@ function locate(problem: string, document: Manifestish): Located {
       )}.id`,
     };
   if (problem.startsWith('Header ')) return { path: 'header.capability' };
-  // The tools profile (D166): each problem names which of the three reads it is about.
+  // The tools profile (D179): each problem names which of the three reads it is about.
   const tools = /^Tools (list|describe|result) /.exec(problem);
   if (tools) return { rule: 'tools-reads', path: `tools.${tools[1]}` };
   // The workbench profile (D176 item 5): each problem names which of the five reads it is about.

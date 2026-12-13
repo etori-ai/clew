@@ -13,7 +13,7 @@ import { UnknownEntranceError, entranceUsecases } from '../../apps/server/src/mo
 import { entranceStoreContract } from '../entrance-store-contract';
 
 /**
- * The entrance store contract against Postgres (D25, D165). `bun run test:db` inside the devcontainer. Every id and
+ * The entrance store contract against Postgres (D25, D178). `bun run test:db` inside the devcontainer. Every id and
  * address name this run writes carries a prefix of its own, and so does every person it makes for a star, so an entrance
  * or a person a developer has made is never touched.
  */

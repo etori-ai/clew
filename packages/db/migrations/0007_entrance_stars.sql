@@ -1,4 +1,4 @@
--- D165: a person's stars on things of entrances ("Mina verktyg" on Start). One row per star: the person, the entrance
+-- D178: a person's stars on things of entrances ("Mina verktyg" on Start). One row per star: the person, the entrance
 -- and the thing's reference in it with the SHA-256 of the reference it is compared by, nothing of the thing. A row goes
 -- with its person and with its entrance. Generated from the schema, with the change signal below written by hand as
 -- every one is (D46).

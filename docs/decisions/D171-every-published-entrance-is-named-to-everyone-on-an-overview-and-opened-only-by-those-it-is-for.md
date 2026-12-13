@@ -5,7 +5,7 @@
 Written under the working number D171; the number is taken from the index on the day the record lands on `main`, by
 [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)'s rule.
 
-**Context.** Since [D165](D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md)
+**Context.** Since [D178](D178-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md)
 an entrance was reached from the menu "Verktyg", under the heading "Ingångar", which listed the entrances whose
 audience the person is in ([D169](D169-an-entrance-is-edited-where-it-is-read-in-the-workspace-its-guidance-pages-have.md)
 item 5 as amended), and from nowhere else. Someone outside an entrance's audience did not learn that it existed: its
@@ -78,7 +78,7 @@ while some may not be usable because of a person's role and the like.
   an entrance named on the overview is told "Ingången finns inte".
 - The browser scenarios run on a mocked API; no manual pass with a screen reader has been made.
 
-**Replaces.** In [D165](D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md):
+**Replaces.** In [D178](D178-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md):
 the rule of the design it adopts that an entrance the person is outside the audience of is unknown to them
 ([the system design](../reviews/2026-12-02-a-system-design-for-entrances-of-connected-systems.md), section 6: "An
 entrance the actor is outside the audience of reads as unknown"), by which someone outside an entrance never learned

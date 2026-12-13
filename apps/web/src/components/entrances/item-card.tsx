@@ -28,7 +28,7 @@ export const NEW_TAB = '(öppnas i ny flik)';
  * One item as a card (the canvas's `ItemCard`, boards 10, 12 and 18): what it leads to and where it is from in small
  * capitals, its name, and the editor's line under it; the whole card is its one target, named by the name. A view is a
  * link to its page with `from` as the way back, and so are a guidance page of the entrance ("Vägledning") and a tool of
- * a connected system (D166, its own page); a link leaves in a new tab and says so, in its name and with the mark of a link out; an action and another
+ * a connected system (D179, its own page); a link leaves in a new tab and says so, in its name and with the mark of a link out; an action and another
  * system's assistant are buttons, which open the action dialog and a conversation with the assistant. The entrance's
  * page, Start's "Mina verktyg" and a guidance page's cards that lead somewhere draw it alike. With `star` the card
  * carries the person's star at the end of the kind's line, after a link's mark (board 10); a guidance page's cards and

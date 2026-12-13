@@ -39,7 +39,7 @@ export interface ToolOfResult {
 }
 
 /**
- * A run's result as its declaration says it answers (D166 item 5): a text drawn as Markdown, as an assistant's answer is
+ * A run's result as its declaration says it answers (D179 item 5): a text drawn as Markdown, as an assistant's answer is
  * (`UntrustedMarkdown`: no raw HTML, an image as its words), its first headings right under the result's own
  * (`markdownHeadingStart`); a value in one of the
  * two views of Clew's closed catalogue, by the one renderer (`DeclaredView`: a detail's facts, a table's rows); and
@@ -85,7 +85,7 @@ export function ToolResultBody({
 const kilobytes = (bytes: number) => `${(bytes / 1024).toLocaleString('sv-SE', { maximumFractionDigits: 0 })} kB`;
 
 /**
- * A run's documents (D166 item 10) in Clew's own reader (`DocumentSurface`, D79): a choice among them where there are
+ * A run's documents (D179 item 10) in Clew's own reader (`DocumentSurface`, D79): a choice among them where there are
  * several, and "Hämta" that saves the chosen one. Every document's bytes are read when the result arrives and held while
  * it is on the page (`toolDocumentQuery`, within the profile's bounds: at most 20 of at most 25 MiB), since a run that is
  * not kept is erased 15 minutes from `done`: a document chosen later is never one the source has erased meanwhile, and
@@ -172,7 +172,7 @@ function ToolDocuments({ bundle, tool }: { bundle: DocumentBundle; tool: ToolOfR
 }
 
 /**
- * How far a running run has come (D166, amended 2026-12-03), as the source says it: Astryx's `ProgressBar`, the one
+ * How far a running run has come (D179, amended 2026-12-03), as the source says it: Astryx's `ProgressBar`, the one
  * documented progress indicator for a task whose amount of work is known, determinate at `done` of `of`, named by the
  * tool that runs, its value said in words and never as a percentage the page would invent (`progressCount`); and one
  * line of plain text under it, the step's name as the source's author wrote it, with the count. The name is another

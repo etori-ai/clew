@@ -15,7 +15,7 @@ import {
 } from './support';
 
 /**
- * Administration › Ingångar (D165, D169): the list of the entrances the person keeps, making one, and the workspace one
+ * Administration › Ingångar (D178, D169): the list of the entrances the person keeps, making one, and the workspace one
  * entrance is edited in (canvas boards 2 to 6 and 8): the entrance drawn as its reader meets it, its cards selected,
  * written, moved and removed by keyboard with the focus kept, its sections and views, the offers of connected systems
  * in the panel with "Erbjuds", publishing, a draft saved by someone else since (the 409), which is never overwritten,

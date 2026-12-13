@@ -4,8 +4,8 @@ import { writeAudit } from '@clew/db/threads';
 import type { ToolEndedEntry, ToolSentEntry, ToolStore } from '../ports';
 
 /**
- * The tools module's store the server runs (D25, D166): a start's two audit rows in Clew's audit table, each in a
- * transaction of its own, the one thing Clew keeps of a run (D166 item 9). Held to the memory adapter by
+ * The tools module's store the server runs (D25, D179): a start's two audit rows in Clew's audit table, each in a
+ * transaction of its own, the one thing Clew keeps of a run (D179 item 9). Held to the memory adapter by
  * `tests/tool-store-contract.ts`. Each transaction holds an advisory lock of the person, the tool and the operation id
  * while it looks for the row it would write and writes it, so repeats of one press sent at once write it once; the
  * look-up is by subject, which the audit table's index leads with. No table and no migration of its own.

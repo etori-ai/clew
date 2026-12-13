@@ -15,7 +15,7 @@ import {
 } from './support';
 
 /**
- * Making an entrance (D165; canvas board 7) on a page of its own at `/admin/entrances/new`, and "Ändra redaktörer"
+ * Making an entrance (D178; canvas board 7) on a page of its own at `/admin/entrances/new`, and "Ändra redaktörer"
  * (board 9), the dialog over Administration › Ingångar that an entrance's Hantera opens: what each asks, by keyboard,
  * where the focus goes, what is said, a refusal at the field it concerns, a file taken in, axe in every state, and
  * reflow at 320 px.

@@ -146,11 +146,11 @@ app.route('/api/dialogue', dialogueRoutes({ dialogue, writable: dialogueWritable
 app.route('/api/competence', competenceRoutes({ competence, writable: competenceWritable }));
 // Introduction and leaving plans (D124), only while the built-in module is switched on for the person.
 app.route('/api/boarding', boardingRoutes({ boarding, writable: boardingWritable }));
-// Audience entrances (D165): the published entrances a reader may read, and one resolved for them.
+// Audience entrances (D178): the published entrances a reader may read, and one resolved for them.
 app.route('/api/entrances', entranceRoutes({ entrances }));
 // A person's stars on things of entrances, "Mina verktyg" on their Start: resolved for them whenever they are read.
 app.route('/api/favourites', favouriteRoutes({ entrances }));
-// Tools of connected systems (D166): what the person may run, a tool's form, a run started by their press, its state,
+// Tools of connected systems (D179): what the person may run, a tool's form, a run started by their press, its state,
 // result, documents and release. Nothing of a run is kept but its audit row.
 app.route('/api/tools', toolRoutes({ tools }));
 // The shared header (D88): what the person's header connector lists for them.

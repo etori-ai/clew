@@ -48,7 +48,7 @@ export function readScimGroupKey(key: string | null | undefined): ScimGroupKey |
  * `admin.users` the users page and the group-to-capability mapping (D85), `admin.appearance` the installation's theme
  * and logo (D98), `admin.competence` the catalogue of competence types (D108 item 8), `admin.boarding` the layers that
  * introduction and leaving plans are assembled from (D124), `admin.entrances` makes and removes an audience entrance
- * and sets who keeps it (D165 item 6).
+ * and sets who keeps it (D178 item 6).
  */
 export const CAPABILITIES = [
   'admin.connectors',

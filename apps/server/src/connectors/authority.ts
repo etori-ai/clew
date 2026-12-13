@@ -27,7 +27,7 @@ export interface CallbackGrant {
 }
 /**
  * What a connector's verifier recomputes from the body it received (D117): SHA-256 of the exact bytes, base64url. A
- * JSON body is its UTF-8 text; a file handed in for a tool's run (D166 item 11) and an item put to the workbench (D176
+ * JSON body is its UTF-8 text; a file handed in for a tool's run (D179 item 11) and an item put to the workbench (D176
  * item 5) are their bytes.
  */
 export const bodyDigest = (body: string | Uint8Array) =>
@@ -41,7 +41,7 @@ const NAMED_ROUTE = /^\/clew\/(capabilities|installation)\/([^/]+)$/;
  * exact body; on `/clew/capabilities/{name}` and `/clew/installation/{name}` the name as `capability`, read from the
  * path so the two never disagree; an approved write's and a tool start's `operationId`; on `/clew/tools/files`
  * the `file` claim, which names the tool, the slot, the file's name and its media type, while the body is the file's
- * bytes (D166 item 11); and on `/clew/workbench/put` the `material` claim, which names the space, the kind, the name
+ * bytes (D179 item 11); and on `/clew/workbench/put` the `material` claim, which names the space, the kind, the name
  * and the media type of the item, while the body is its bytes (D176 item 5). Refused for a path that is not absolute
  * (an address with its host, say), a name that does not decode, bytes anywhere but those two routes, a `file` claim
  * anywhere but the files route and a `material` claim anywhere but a put, either route without its bytes and its

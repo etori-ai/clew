@@ -56,7 +56,7 @@ function focusFile() {
 }
 
 /**
- * Making an entrance (D165; the canvas's board 7), for whoever holds `admin.entrances`: a page of its own at
+ * Making an entrance (D178; the canvas's board 7), for whoever holds `admin.entrances`: a page of its own at
  * `/admin/entrances/new`, which "Ny ingång" leads to. It asks what the entrance is called and its address (offered from
  * the name until the administrator writes one of their own, and fixed once it is made), who reads it (the audience
  * fields of Anslutna system), who keeps it (optional: nobody chosen is an administrator alone), and optionally an

@@ -89,7 +89,7 @@ type Shell = {
   session: BrowserSession;
   user: SessionUser;
   admin: boolean;
-  /** D165 item 6: the person keeps an audience entrance, as its editor or with `admin.entrances`. */
+  /** D178 item 6: the person keeps an audience entrance, as its editor or with `admin.entrances`. */
   keepsEntrance: boolean;
   capabilities: Capability[];
   /** D121: the relations to people held by grant: whether Kompetens offers its search. Never an admin flag. */
@@ -287,7 +287,7 @@ function Protected({ children }: { children: (shell: Shell) => React.ReactNode }
         if (revoked) readAgain();
         else {
           notices.arrived(change.revision);
-          // Whether the person keeps an entrance is the session's to say (D165 item 6), and it moves with the
+          // Whether the person keeps an entrance is the session's to say (D178 item 6), and it moves with the
           // entrances' counter, not with the policy: the session is read again for it alone, and nothing else is.
           if (entrances) void keepsAgain();
         }
@@ -385,7 +385,7 @@ const RouterLink = forwardRef<
  * `/?area=`) lead there. What the panel holds is in the query of whichever page it is beside (`panel-address.ts`).
  * `/items/:threadId` is a work item as a page (D112 item 4), with `from` as the way back; for an item reviewed one row
  * at a time it is the review too, with the step as `step` (D142, `review-address.ts`). `/calendar` and `/tools/:capability` are the tools, each a page of its own in the same shell
- * (D42), and `/tools/:connector/:tool` a tool of a connected system (D166). The review's addresses from before are cold links only: `?review=<threadId>&step=n` over any page and
+ * (D42), and `/tools/:connector/:tool` a tool of a connected system (D179). The review's addresses from before are cold links only: `?review=<threadId>&step=n` over any page and
  * `/cards/:threadId/review` and `/items/:threadId/review` lead to the item's page at the step they named; `/cards/:threadId` leads to the item's page.
  */
 function App() {
@@ -396,7 +396,7 @@ function App() {
   const admin = (page: (shell: Shell) => React.ReactNode) => (
     <Protected>{shell => (shell.admin ? page(shell) : <NotAdmin />)}</Protected>
   );
-  // `/admin` and Ingångar also for an entrance's editor, who holds no capability: the session says so (D165 item 6).
+  // `/admin` and Ingångar also for an entrance's editor, who holds no capability: the session says so (D178 item 6).
   const keeper = (page: (shell: Shell) => React.ReactNode) => (
     <Protected>{shell => (shell.admin || shell.keepsEntrance ? page(shell) : <NotAdmin />)}</Protected>
   );
@@ -440,7 +440,7 @@ function App() {
           </Protected>
         }
       />
-      {/* A tool of a connected system (D166): its own page, drawn from its declaration; `from` is the way back. A view's
+      {/* A tool of a connected system (D179): its own page, drawn from its declaration; `from` is the way back. A view's
           page above has one segment, a capability's name with its dot, so the two never meet. */}
       <Route
         path="/tools/:connector/:tool"
@@ -451,12 +451,12 @@ function App() {
         path="/entrances"
         element={<Protected>{shell => <EntrancesPage user={shell.user} admin={shell.admin} />}</Protected>}
       />
-      {/* An audience entrance (D165 item 8): a board as Start is, at its address name; `view` is the view shown. */}
+      {/* An audience entrance (D178 item 8): a board as Start is, at its address name; `view` is the view shown. */}
       <Route
         path="/entrances/:slug"
         element={<Protected>{shell => <EntrancePage user={shell.user} admin={shell.admin} />}</Protected>}
       />
-      {/* A guidance page (D165 item 8): a page of its own under its entrance, at its address name inside it. */}
+      {/* A guidance page (D178 item 8): a page of its own under its entrance, at its address name inside it. */}
       <Route
         path="/entrances/:slug/:page"
         element={<Protected>{shell => <EntrancePagePage user={shell.user} admin={shell.admin} />}</Protected>}
@@ -518,7 +518,7 @@ function App() {
           <AdminIndexPage user={shell.user} />
         ))}
       />
-      {/* Ingångar (D165): the entrances, and the workspace one entrance is edited in (D169). */}
+      {/* Ingångar (D178): the entrances, and the workspace one entrance is edited in (D169). */}
       <Route
         path="/admin/entrances"
         element={keeper(shell => (
@@ -551,7 +551,7 @@ function App() {
           <AdminEntranceFormerPage user={shell.user} kind="add" />
         ))}
       />
-      {/* A guidance page's editor (D165 step 2), on Astryx's `editor` template. */}
+      {/* A guidance page's editor (D178 step 2), on Astryx's `editor` template. */}
       <Route
         path="/admin/entrances/:slug/pages/:page"
         element={keeper(shell => (

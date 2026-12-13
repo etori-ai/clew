@@ -4,7 +4,7 @@ import { CAPABILITIES, relationGrantsOf, type AuthenticatedContext, type Capabil
  * What `GET /api/auth/session` tells the browser to draw, never what the person may do (D23, D85): `admin` and
  * `capabilities` decide which rows under Administration the rail draws, `relations` (D121) whether the Kompetens place
  * offers its search, and `keepsEntrance` whether Administration › Ingångar is drawn for someone who holds no
- * capability (D165 item 6). A relation to people is no capability (D118), so it never turns `admin` on. Every admin
+ * capability (D178 item 6). A relation to people is no capability (D118), so it never turns `admin` on. Every admin
  * call and every read is checked again on the server.
  */
 export function sessionEntryPoints(

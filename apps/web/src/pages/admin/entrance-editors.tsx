@@ -16,7 +16,7 @@ import { NOBODY, chosenEditors, sameEditors } from './entrance-making';
 export type EditorsOf = Pick<EntranceAdminRow, 'id' | 'slug' | 'name' | 'editors' | 'publishKept'>;
 
 /**
- * The editors' fields (D165 item 6, slice 1f), as Inställningar had them: the roles, units and groups that keep the
+ * The editors' fields (D178 item 6, slice 1f), as Inställningar had them: the roles, units and groups that keep the
  * entrance, chosen with the editor Anslutna system has, and nobody chosen said in words. `units` and `groups` are the
  * page's reads of the directory.
  */

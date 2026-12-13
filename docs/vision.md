@@ -105,12 +105,12 @@ asks, so nothing is reachable one way only ([D176](decisions/D176-one-assistant-
   a connector (D88); it authors and hosts none of that content. One thing is authored here: the guidance of an
   audience entrance, a page per profession that its department keeps. A guidance page exists only inside an
   entrance and is made of a closed list of blocks; there is no news, no feed and no page outside an entrance
-  (D165).
+  (D178).
 - Not a page builder. There is no operator-composed layout; the page is the stream, the areas and the
   composer. A connector says what its data is from a closed catalogue of view kinds and Clew draws it; an
   administrator chooses which declared reads appear in Clew's fixed places (a menu row or a page of the row
   under the header, a figure, a lens, a column), never a block or a layout. An entrance's editors place a
-  closed list of kinds of item under headings, and choose no layout either (D165). The catalogue is closed (D100): a read without a declared view is to
+  closed list of kinds of item under headings, and choose no layout either (D178). The catalogue is closed (D100): a read without a declared view is to
   be drawn from its output schema, and a new view kind or presentation field needs two sources that were
   not written for Clew to need it, and a numbered decision.
 - Not a search index over other systems' content. Clew is the place you search from; the index stays in
@@ -175,7 +175,7 @@ that. Recorded as D14.
 | Search across systems: people, cases, documents by where they live, rooms; merged results as objects | **Clew**, through each connector's search capability; people through the directory pass-through connector (Metakatalogen in Sundsvall) | Eneo's retrieval is one more source in the fan-out when installed |
 | Knowledge bases, retrieval over documents and sites, citations | **Eneo** | `eneo.search` and `eneo.fetch` as `read` capabilities in the `eneo` connector, as the person, one source behind Clew's composite search (D26) |
 | Operator-built assistants with prompts, knowledge and sharing | **Eneo** | A person talks to one in the panel beside a conversation (D128); Clew's assistant consults one on the person's yes, and its answer lands in the same conversation as its own (D176, not built); or it answers inside Eneo with Clew's tools |
-| Tools: a published Flow with a form, files and an answer or a document | **Eneo** | Listed, declared and run as the person through the tools profile of the connector Eneo serves; an editor places one on an entrance and a person starts it (D175, D166). Clew's assistant prepares the start and never runs one (D176, not built) |
+| Tools: a published Flow with a form, files and an answer or a document | **Eneo** | Listed, declared and run as the person through the tools profile of the connector Eneo serves; an editor places one on an entrance and a person starts it (D175, D179). Clew's assistant prepares the start and never runs one (D176, not built) |
 | MCP servers that give an assistant capabilities | **Eneo** | Inside a specialist or a tool. Clew speaks MCP to nothing; a source system that speaks MCP gets a connector (D4) |
 | Computing on a file a person hands the assistant | **Clew**, on a workbench of its own behind a connector (D176, not built) | Works without Eneo. The tool runtime is a component of Eneo's project that Clew pins and runs itself (D172 item 5) |
 | Model and provider administration, keys, quotas, security classifications | **Eneo** as a product; Clew administers only which OpenAI-compatible endpoints and models its composer may use, with an audience per model (D24) | The `eneo` connector imports classifications as inputs to Clew's own rule about which data may leave |

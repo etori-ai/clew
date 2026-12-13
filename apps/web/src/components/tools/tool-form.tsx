@@ -46,7 +46,7 @@ export function focusToolField(root: HTMLElement | null, name: string) {
 const status = (problem: string | undefined) => (problem ? { type: 'error' as const, message: problem } : undefined);
 
 /**
- * A tool's form (D166 item 3), drawn from its declaration alone with no code for any one tool: one Astryx input per kind
+ * A tool's form (D179 item 3), drawn from its declaration alone with no code for any one tool: one Astryx input per kind
  * of field, in the declaration's order, each with its label, the help line its author wrote and what the profile bounds
  * (`fieldLine`), the required ones marked the form's way, and a problem at the field it is about. A line is a
  * `TextInput`, a paragraph a `TextArea` that counts its characters, a date a `DateInput`, a number a `NumberInput` held
@@ -216,7 +216,7 @@ function FieldOf({
 }
 
 /**
- * A list (D166 item 3: at most 50 entries of at most 400 characters): Astryx's `Field` names the group, says its line and
+ * A list (D179 item 3: at most 50 entries of at most 400 characters): Astryx's `Field` names the group, says its line and
  * its problem, and holds one `TextInput` per entry, each named by the list and its place in it, with a button that takes
  * it away; "Lägg till rad" under them adds one. Enter in an entry adds the next one after it. Every move is the
  * keyboard's as well as the pointer's, and the focus follows it: to the new entry, or after a removal to the entry that

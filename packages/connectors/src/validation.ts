@@ -41,7 +41,7 @@ interface Descriptor {
   header?: string | { capability: string };
   /** The assistants profile: the manifest names the listing read in an object; a Connector carries it beside `ask`. */
   assistants?: { list: string };
-  /** The tools profile (D166): the manifest names three of its reads in an object; a Connector carries them beside the run's routes. */
+  /** The tools profile (D179): the manifest names three of its reads in an object; a Connector carries them beside the run's routes. */
   tools?: { list: string; describe: string; result: string };
   /** The workbench profile (D176 item 5): five of its reads, named in an object; a Connector carries them beside the two routes. */
   workbench?: { material: string; inspect: string; query: string; bars: string; lines: string };
@@ -579,11 +579,11 @@ export function connectorProblems(
   return problems;
 }
 
-/** The one input each of the tools profile's reads takes besides nothing (D166 item 2). */
+/** The one input each of the tools profile's reads takes besides nothing (D179 item 2). */
 const TOOLS_INPUT = { describe: 'tool', result: 'run' } as const;
 /**
- * Why a manifest's `tools` (D166) may not be used: it names three different reads of this manifest, none of them ever
- * a tool of the model (Clew's model starts no run and reads no result, D166 item 6); `list` takes no input, and
+ * Why a manifest's `tools` (D179) may not be used: it names three different reads of this manifest, none of them ever
+ * a tool of the model (Clew's model starts no run and reads no result, D179 item 6); `list` takes no input, and
  * `describe` and `result` take `{ tool }` and `{ run }`, a plain string each and nothing else required, and declare no
  * view, since their answers have shapes of their own that Clew checks against the profile.
  */
@@ -596,28 +596,28 @@ function toolsProblems(connector: Descriptor): string[] {
     const name = tools[which];
     const c = connector.capabilities.find(x => x.name === name);
     if (!c || c.kind !== 'read') {
-      problems.push(`Tools ${which} names ${name}, which is not a read of this manifest (D166).`);
+      problems.push(`Tools ${which} names ${name}, which is not a read of this manifest (D179).`);
       continue;
     }
     if (named.has(name)) {
-      problems.push(`Tools ${which} names ${name}, which tools.${named.get(name)} names too; name three reads (D166).`);
+      problems.push(`Tools ${which} names ${name}, which tools.${named.get(name)} names too; name three reads (D179).`);
       continue;
     }
     named.set(name, which);
     if (c.model)
-      problems.push(`Tools ${which} capability ${name} is never a tool of the model; declare model: false (D166).`);
+      problems.push(`Tools ${which} capability ${name} is never a tool of the model; declare model: false (D179).`);
     if (which === 'list') {
       if (menuProblem({ ...c, menu: { label: 'x', icon: 'link' }, view: c.view ?? { kind: 'text', body: 'x' } }))
-        problems.push(`Tools list capability ${name} must take no input (D166).`);
+        problems.push(`Tools list capability ${name} must take no input (D179).`);
       continue;
     }
     const property = TOOLS_INPUT[which];
     const required = asSchema(c.input)?.required;
     if (!plainStringProperty(c.input, property) || (Array.isArray(required) && required.some(r => r !== property)))
       problems.push(
-        `Tools ${which} capability ${name} takes { ${property} }: a plain string property ${property} of an object input that requires nothing else (D166).`,
+        `Tools ${which} capability ${name} takes { ${property} }: a plain string property ${property} of an object input that requires nothing else (D179).`,
       );
-    if (c.view) problems.push(`Tools ${which} capability ${name} has a shape of its own and declares no view (D166).`);
+    if (c.view) problems.push(`Tools ${which} capability ${name} has a shape of its own and declares no view (D179).`);
   }
   return problems;
 }

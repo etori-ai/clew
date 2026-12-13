@@ -168,7 +168,7 @@ export function AdminFrame({
   /** What the content is named while it scrolls: the page's title. */
   label: string;
   /**
-   * A page's own panel in place of the sections' (the page editor's, D165 step 2, Astryx's `editor` template, and its
+   * A page's own panel in place of the sections' (the page editor's, D178 step 2, Astryx's `editor` template, and its
    * preview's menu of parts). `pinned`: the page's header stays and the panel and the content each scroll by
    * themselves, where the screen is tall enough (1.4.10); otherwise the page scrolls as one.
    */

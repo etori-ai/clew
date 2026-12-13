@@ -1,9 +1,10 @@
-# D165 · An entrance is a page per profession that its department keeps, made of closed kinds of item and of block
+# D178 · An entrance is a page per profession that its department keeps, made of closed kinds of item and of block
 
 **Status:** provisional (product owner, 2026-12-02; nothing is built; accepted when two entrances are published in an installation by their own departments: one for managers, made of things of connected systems, and the communication department's guide moved in with its pages; amended 2026-12-04: an entrance is edited where it is read and Administration › Ingångar holds less, [D169](D169-an-entrance-is-edited-where-it-is-read-in-the-workspace-its-guidance-pages-have.md), and items 8 and 9 no longer say that nothing of an entrance stands on Start and that nothing about a person is kept, since a person's starred things do and are, [D170](D170-a-person-stars-single-things-of-entrances-and-they-stand-on-start.md); amended 2026-12-05: someone outside an entrance's audience no longer fails to learn that it exists, since every published entrance is named by its name and line to everyone signed in on an overview at `/entrances`, which item 8's places gain, while its address still answers them as unknown, [D171](D171-every-published-entrance-is-named-to-everyone-on-an-overview-and-opened-only-by-those-it-is-for.md)) · **Date:** 2026-12-02 · **Area:** product, ui
 
-Written on 2026-12-02 under the working number D165, since branches not yet on `main` used the numbers before it; the number
-is taken from the index on the day the record lands on `main`, by
+Written on 2026-12-02 under the working number D165, since branches not yet on `main` used the numbers before it.
+Renumbered D178 on 2026-12-13, when `main` had come to hold another D165 and the numbers up to D177 were taken on the
+branches stacked on this one; the number is taken from the index on the day the record lands on `main`, by
 [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)'s rule.
 
 **Decision.** Clew gets audience entrances ("ingångar"): a page per profession or task that gathers what that group

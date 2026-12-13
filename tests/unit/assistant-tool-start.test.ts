@@ -35,7 +35,7 @@ import { Registry } from '../registry';
 /**
  * A prepared tool start (D176 item 3, step 2): the assistant reads one tool's form through `clew.prepare`, fills in
  * what the person said, and the person presses Kör on the tool's page. The model is given a form and nothing else of
- * a tool: never a declaration with its version, a run, a result or a file (D166 item 6). What it filled in is kept with
+ * a tool: never a declaration with its version, a run, a result or a file (D179 item 6). What it filled in is kept with
  * the answer that prepared it, as the product owner decided on 2026-12-11, and nowhere else: never in an audit row or a
  * log line. The pure tool over a form; the line a later turn hears it by; the registry's form for a model; and turns
  * over the real generator at an endpoint the test plays, with a tools source in the process.
@@ -454,7 +454,7 @@ describe('a prepared start as a later turn hears it (heardStart)', () => {
 /** Every read of a tools source, with whom for and whether the assistant asked it for a model (D122 items 4 and 6). */
 type Asked = { name: string; actor: string; tool?: string; caller?: string; forModel?: boolean };
 /**
- * A source of the tools profile (D166) in the process, `flows`: its listing, its `describe` read, which answers the
+ * A source of the tools profile (D179) in the process, `flows`: its listing, its `describe` read, which answers the
  * declaration above for `mailing`, and a run's routes, which record that they were reached and refuse.
  */
 function toolsSource() {
@@ -589,7 +589,7 @@ describe('a tool’s form for a model (Registry.toolFormForModel, D176 item 3)',
     await expect(registry.toolFormForModel(actor, 'flows', 'mailing')).rejects.toMatchObject({ code: 'not-found' });
   });
 
-  test('a declaration, a run, its state, its result and its release stay refused to a model, whoever asks (D166 item 6)', async () => {
+  test('a declaration, a run, its state, its result and its release stay refused to a model, whoever asks (D179 item 6)', async () => {
     const { registry, source } = setup();
     for (const context of [{ caller: 'assistant' as const }, { forModel: true }]) {
       await expect(registry.toolDeclaration(actor, 'flows', 'mailing', context)).rejects.toMatchObject({

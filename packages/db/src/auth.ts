@@ -89,7 +89,7 @@ export async function readGroups(personId: string): Promise<string[]> {
 /**
  * Every enabled person with an access grant, with the external ids of their provisioned groups in order: what each one's
  * session would be built from (`readAccess`, `readGroups`), in two reads whatever the number of people. For a sum over
- * the directory that names nobody (an audience entrance's "Erbjuds", D165 item 7). By person id.
+ * the directory that names nobody (an audience entrance's "Erbjuds", D178 item 7). By person id.
  */
 export async function readEveryAccess(): Promise<Array<{ access: Access; groups: string[] }>> {
   const granted = await database()
