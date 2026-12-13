@@ -191,6 +191,14 @@ up under the person's pointer; with the person scrolled up to it, the browser's 
 container by hand; nothing custom is built against it. (Att göra's reading pane, which was a `ChatLayout` that opened
 past the item's title, is no longer one since D126: its head stands still and the read scrolls under it.)
 
+A call above an answer is one line that never wraps (2026-12-13): Astryx's `ChatToolCalls` ends the system's name,
+and then the read's, in an ellipsis where the row does not fit, which at 320 px is a loss of text under 1.4.10 for a
+person who reads enlarged (a screen reader is given the whole). The system is left out where the answer's card says
+it, which made room in the case the suite caught ("Läste Krav som inte uppfylls · Kompetens", two pixels over); a
+long title, or a call that keeps its system, can still be cut. The component has no prop that lets a row wrap, and
+nothing custom is built against it. For the product owner: is the ellipsis accepted there, or is the row to be drawn
+another way?
+
 For the product owner: should a theme file be held to Clew's error and warning colours? A saved theme
 ([D98](../decisions/D98-the-installations-theme-and-logo-are-saved-in-clew-by-an-administrator.md)) may set
 `background-surface`, and `THEME_CONTRAST_PAIRS` in `packages/contracts/src/theme-file.ts` holds the success text

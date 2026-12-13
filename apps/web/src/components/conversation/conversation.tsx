@@ -83,7 +83,14 @@ import { entityHref } from '../../person-address';
 import { useSubjectNames } from '../../subject-names';
 import { preparedToolOf } from '../../tool-prefill';
 import { executionStatus } from '../../execution-status';
-import { answerCard, figureBelongs, rowsSummary, type AnswerCard, type ViewRows } from '../../answer-card';
+import {
+  answerCard,
+  figureBelongs,
+  rowsSummary,
+  systemSaidBy,
+  type AnswerCard,
+  type ViewRows,
+} from '../../answer-card';
 import { consultedWords, isSide, sentWords, shownLatest, sideCount, suggestedWords } from '../../conversation-about';
 import { DOT } from '../../dot';
 import {
@@ -900,6 +907,11 @@ function TurnCardRows({ ids, hrefFor }: { ids: string[]; hrefFor: (id: string) =
   );
 }
 const EMBED_ROWS = 5;
+/** The read an answer's open card makes, once: the card and the answer's calls ask for it by the same key. */
+const embedRead = (view: Pick<ViewRef, 'capability' | 'input'>) => ({
+  ...viewQuery(view.capability, Object.keys(view.input).length ? JSON.stringify(view.input) : null),
+  retry: false as const,
+});
 function ViewEmbed({
   view,
   rows,
@@ -918,10 +930,7 @@ function ViewEmbed({
   hrefFor?: ((view: ViewRef) => string) | undefined;
   onShowAll: () => void;
 }) {
-  const read = useQuery({
-    ...viewQuery(view.capability, Object.keys(view.input).length ? JSON.stringify(view.input) : null),
-    retry: false,
-  });
+  const read = useQuery(embedRead(view));
   const figure = figureBelongs(view, rows);
   // A cut list unfolds in the card on the person's own press (the product owner, 2026-11-16): the answer no longer
   // repeats the rows, so the card is where all of them are read.
@@ -1045,7 +1054,7 @@ function AnswerView({
 /**
  * What a written turn read (D122 item 8, `MessageMeta.reads`), as the calls its pending turn showed (D126 item 5): the
  * read's title, the system it went to and whether it answered. What the read held is never kept, so nothing more is
- * said. A turn from before the reads were kept names its view, when it had one. After the reads, what the turn did with
+ * said. The read the answer's card is (`said`, `systemSaidBy`) names no system here: the card under it does. A turn from before the reads were kept names its view, when it had one. After the reads, what the turn did with
  * its working material (`MessageMeta.materialSteps`, D176 item 5), in the words its steps ended with, each item named
  * as the conversation names it (`nameOf`); the answer keeps no system for them, so they name none.
  */
@@ -1054,6 +1063,7 @@ function readCalls(
   titleOf: (capability: string) => string | undefined,
   systemOf: (capability: string) => string | undefined,
   nameOf: Parameters<typeof materialStepWords>[1],
+  said?: string,
 ): ChatToolCallItem[] {
   // A turn that kept its material steps kept its reads too: its chart is a step of the material, never a read.
   const reads =
@@ -1061,7 +1071,7 @@ function readCalls(
   const calls = reads.map((r, i) => {
     const status = 'failed' in r && r.failed ? ('error' as const) : ('complete' as const);
     const title = titleOf(r.capability) ?? (m.meta?.view?.capability === r.capability ? m.meta.view.title : undefined);
-    const target = systemOf(r.capability);
+    const target = r.capability === said ? undefined : systemOf(r.capability);
     return {
       key: `${m.id}:${i}`,
       name: title ? callWords(title, status) : status === 'error' ? 'Kunde inte läsa' : 'Läste',
@@ -1162,6 +1172,14 @@ export function AssistantTurn({
   const views = useQuery(areasQuery).data?.views;
   const titleOf = (capability: string) => views?.find(v => v.capability === capability)?.title;
   const systemOf = (capability: string) => marks.system(capability.slice(0, capability.indexOf('.')))?.source;
+  // The card is drawn under a written answer on the conversation's own page. Its read is the card's own, asked for by
+  // the same key, so the calls know whether the card came back with its head, which says the system.
+  const card = answerCard(m?.meta, latest);
+  const drawsCard = !!m && room === 'page' && m.meta?.withheld !== 'about' && !addsNothing(m);
+  const opened = useQuery({
+    ...embedRead(card?.view ?? { capability: '', input: {} }),
+    enabled: drawsCard && card?.kind === 'open',
+  });
   if (pending)
     return (
       <>
@@ -1205,10 +1223,11 @@ export function AssistantTurn({
   const pane = room !== 'page';
   // The items a step of the working material names, by the names the conversation gave them (D176 item 5).
   const nameOf = materialNames([...(talk.conversation?.messages ?? []), m], talk.material.listed);
-  const calls = readCalls(m, titleOf, systemOf, nameOf);
+  // An answer that adds nothing draws no card, and beside a page the card is not drawn: there the calls keep their systems.
+  const unread = opened.isError || (opened.isSuccess && !opened.data?.view);
+  const calls = readCalls(m, titleOf, systemOf, nameOf, drawsCard ? systemSaidBy(card, unread) : undefined);
   // Clew's assistant may add nothing under the answers it consulted (D177 item 9): what it read, and no empty bubble.
   if (addsNothing(m)) return <>{calls.length > 0 && <ChatToolCalls calls={calls} />}</>;
-  const card = answerCard(m.meta, latest);
   // The item a turn's draft belongs to is not drawn whole above the draft (the product owner, 2026-11-16): the draft
   // names it and opens the action's dialog itself.
   const drafted = isActionDraft(m.meta?.draft) ? m.meta!.draft!.threadId : null;

@@ -39,6 +39,18 @@ export function answerCard(meta: MessageMeta | undefined, latest: boolean): Answ
 }
 
 /**
+ * The read whose system an answer's card already says (the product owner, 2026-12-13): a card drawn open has the system
+ * in its head and a folded one in its line, so the call above the answer names the read alone and the system is said
+ * once. A button says no system, and neither does an open card whose read came back with nothing to draw (`unread`),
+ * so their calls keep it. The call's row is one line that ends in an ellipsis where it does not fit (Astryx's
+ * `ChatToolCalls`), and the system was the first thing a narrow window cut.
+ */
+export function systemSaidBy(card: AnswerCard | undefined, unread = false): string | undefined {
+  if (card?.kind === 'folded') return card.view.source ? card.view.capability : undefined;
+  return card?.kind === 'open' && !unread ? card.view.capability : undefined;
+}
+
+/**
  * Which areas' figures are drawn as lines under a card (D54): only a figure that belongs to the read the card is, by the
  * figure's own declaration (`opens`, the read it opens), and only while the card is the read as a whole; a card of the
  * rows an answer names is not about the totals. A connector's figure is never drawn because another of its reads was.

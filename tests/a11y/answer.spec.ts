@@ -278,6 +278,8 @@ test.describe('the cards in a conversation', () => {
     await expect(log.getByText('Läste Krav som inte uppfylls', { exact: true })).toBeVisible();
     await expect(log.getByText('Maria Källströms brandskydd går ut 20 januari 2027.', { exact: true })).toBeVisible();
     await expect(log.getByText(/Kompetens \d\d:\d\d/)).toHaveCount(0);
+    // The system is said once: by the card under the answer, open or folded, and not by the call of the same read.
+    await expect(log.getByText('Kompetens', { exact: true })).toHaveCount(0);
     // The older answer's card, folded in its place: its title, its system and its count as the turn recorded them.
     const folded = log.getByRole('button', { name: 'Mina kompetenser · Kompetens · 1 av 6 rader', exact: true });
     await expect(folded).toHaveAttribute('aria-expanded', 'false');
