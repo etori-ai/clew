@@ -26,6 +26,23 @@ const OFFER = { endings: ['.csv', '.tsv', '.xlsx'], maxBytes: 20 * 1024 * 1024 }
 const SPACE = '00000000-0000-4000-8000-000000000001';
 const handIn = (page: Page) => page.getByRole('button', { name: /^Lägg till fil/ });
 const listed = (page: Page) => page.getByRole('list', { name: 'Arbetsmaterial' });
+/** The drawer's button, named by what the folded drawer shows: what it holds and how many. */
+const drawerToggle = (page: Page, does: 'Expandera' | 'Komprimera', count: number) =>
+  page.getByRole('button', { name: `${does} Arbetsmaterial (${count})`, exact: true });
+/**
+ * A conversation that has material draws its drawer folded (product owner, 2026-12-13): one line that says what it
+ * holds and how many, the rows out of reach. The person opens it from the keyboard.
+ */
+async function unfold(page: Page, count: number) {
+  const folded = drawerToggle(page, 'Expandera', count);
+  await expect(folded).toHaveAttribute('aria-expanded', 'false');
+  await expect(folded).toHaveText(`Arbetsmaterial (${count})`);
+  await expect(page.locator(`[id="${await folded.getAttribute('aria-controls')}"]`)).toHaveAttribute('inert', '');
+  await folded.focus();
+  await page.keyboard.press('Enter');
+  await expect(drawerToggle(page, 'Komprimera', count)).toBeFocused();
+  await expect(listed(page)).toBeVisible();
+}
 /** What is said at the field: the page's own words, not their copy in the live region. */
 const atField = (page: Page, words: string) => page.getByRole('main').getByText(words, { exact: true });
 const csv = (name: string, text = 'enhet,dagar\nSkönsmon,12\n') => ({
@@ -177,7 +194,12 @@ test.describe('working material', () => {
     const log = page.getByRole('log');
     await expect(log).toContainText('sjukfranvaro.csv');
     await expect(log).toContainText('personal.csv');
-    // The conversation's material now: the same two, read from the conversation.
+    // A file's row over the question: its icon at the size of its text, so the name has the row's width.
+    const fileIcon = log.getByText('sjukfranvaro.csv', { exact: true }).locator('xpath=..').locator('svg');
+    expect((await fileIcon.boundingBox())?.width).toBeLessThanOrEqual(20);
+    // The conversation's material now: the same two, read from the conversation, folded now the question is sent.
+    await expectNoAxeViolations(page);
+    await unfold(page, 2);
     await expect(listed(page).getByRole('listitem')).toHaveCount(2);
     await expectNoAxeViolations(page);
   });
@@ -251,6 +273,9 @@ test.describe('working material', () => {
     await expect(
       log.getByText('Sparat som arbetsmaterial: Sjukfrånvaro per enhet, 220 rader', { exact: true }),
     ).toBeVisible();
+    // Read again, the drawer is folded: its one line, and the transcript has the room.
+    await expectNoAxeViolations(page);
+    await unfold(page, 2);
     await expect(listed(page).getByRole('listitem')).toHaveCount(2);
     await expect(listed(page)).toContainText('Sparad av assistenten · 220 rader');
     await expect(
@@ -259,16 +284,40 @@ test.describe('working material', () => {
       }),
     ).toBeVisible();
     // The drawer is the person's: it folds at their press and stays folded.
-    const toggle = page.getByRole('button', { name: 'Komprimera Arbetsmaterial', exact: true });
+    const toggle = drawerToggle(page, 'Komprimera', 2);
     await toggle.focus();
     await page.keyboard.press('Enter');
     // Folded, the rows are out of reach (Astryx's drawer makes them inert); the toggle keeps the focus.
-    const folded = page.getByRole('button', { name: 'Expandera Arbetsmaterial', exact: true });
+    const folded = drawerToggle(page, 'Expandera', 2);
     await expect(folded).toBeFocused();
     await expect(folded).toHaveAttribute('aria-expanded', 'false');
     await expect(page.locator(`[id="${await folded.getAttribute('aria-controls')}"]`)).toHaveAttribute('inert', '');
     await page.keyboard.press('Enter');
     await expect(listed(page)).toBeVisible();
+    await expectNoAxeViolations(page);
+  });
+
+  test('the drawer opens when a file is handed in and folds when the question is sent, the focus staying in the box', async ({
+    page,
+    api,
+  }) => {
+    withMaterial(api, [item('fil-1', 'budget.xlsx')]);
+    await open(page, '/conversations/fraga');
+    // Drawn folded: the conversation already has its material.
+    await expect(drawerToggle(page, 'Expandera', 1)).toHaveAttribute('aria-expanded', 'false');
+    // A file handed in opens it, so the person sees what the next question goes with.
+    await choose(page, csv('ny.csv'));
+    await expect(drawerToggle(page, 'Komprimera', 2)).toHaveAttribute('aria-expanded', 'true');
+    await expect(listed(page).getByRole('listitem')).toHaveCount(2);
+    await expect(listed(page)).toBeVisible();
+    // Sent, the drawer folds to its line and the box keeps the focus.
+    await composer(page).fill('Vad kostar varje enhet?');
+    await composer(page).press('Enter');
+    await expect(page.getByRole('button', { name: /^Expandera Arbetsmaterial \(\d+\)$/ })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    await expect(composer(page)).toBeFocused();
     await expectNoAxeViolations(page);
   });
 
@@ -464,6 +513,7 @@ test.describe('working material', () => {
   }) => {
     withMaterial(api, [item('fil-1', 'budget.xlsx'), item('fil-2', 'personal.csv')]);
     await open(page, '/conversations/fraga');
+    await unfold(page, 2);
     await expect(listed(page).getByRole('listitem')).toHaveCount(2);
     await page.getByRole('button', { name: 'Ta bort budget.xlsx', exact: true }).focus();
     await page.keyboard.press('Enter');
@@ -512,8 +562,12 @@ test.describe('working material at 320 px', () => {
   test('the field and the list reflow', async ({ page, api }) => {
     withMaterial(api, [item('fil-1', 'sjukfranvaro-per-enhet-och-manad-2026.xlsx'), item('fil-2', 'personal.csv')]);
     await open(page, '/conversations/fraga');
-    await expect(listed(page).getByRole('listitem')).toHaveCount(2);
     await expect(handIn(page)).toBeAttached();
+    // Folded, as the conversation is drawn, and then opened.
+    expect(await reflowProblems(page)).toEqual([]);
+    await expectNoAxeViolations(page);
+    await unfold(page, 2);
+    await expect(listed(page).getByRole('listitem')).toHaveCount(2);
     expect(await reflowProblems(page)).toEqual([]);
     await expectNoAxeViolations(page);
   });

@@ -144,6 +144,13 @@ export const materialCount = (material: MaterialState) => (material.offer ? (mat
 export const materialShown = (material: MaterialState) =>
   !!material.offer &&
   ((material.listed?.items.length ?? 0) > 0 || (material.listed?.gone?.length ?? 0) > 0 || material.unreachable);
-/** The drawer's name: what it holds. */
-export const drawerLabel = (chips: number, material: boolean) =>
-  chips && material ? 'Objekt och arbetsmaterial' : material ? 'Arbetsmaterial' : 'Objekt i samtalet';
+/**
+ * The drawer's name: what it holds and, when it can be folded, how many (`count`), as one text. Folded, the drawer shows
+ * these words and its button is named by them ("Expandera Arbetsmaterial (2)"), so what is seen is in the name a screen
+ * reader and a voice command go by (WCAG 2.5.3): Astryx's own folded line is a count beside the label, which its name
+ * leaves out.
+ */
+export const drawerLabel = (chips: number, material: boolean, count = 0) => {
+  const holds = chips && material ? 'Objekt och arbetsmaterial' : material ? 'Arbetsmaterial' : 'Objekt i samtalet';
+  return count > 0 ? `${holds} (${count})` : holds;
+};

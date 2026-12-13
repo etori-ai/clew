@@ -13,6 +13,7 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   HStack,
+  Text,
   Token,
   TypeaheadItem,
   VisuallyHidden,
@@ -245,8 +246,17 @@ export function Composer({
   useEffect(() => (takesFiles ? dropMaterial : undefined), [takesFiles, dropMaterial]);
   const sending = files && !!material.sending;
   const filesShown = files && materialShown(material);
-  // The drawer opens and closes at the person's press only, or when they hand in a file: nothing else moves it.
-  const [collapsed, setCollapsed] = useState(false);
+  // The drawer opens and closes at the person's press, and opens when they hand in a file. With working material in it,
+  // it also folds to its one line when the question is sent, and is drawn folded in a conversation that already has
+  // material (product owner, 2026-12-13: open, it took the room the answer needs); with chips alone nothing but the
+  // person moves it. What was last set is kept with the conversation it was set in, so another one starts from its own.
+  const conversationId = talk.conversation?.id ?? null;
+  const [drawer, setDrawer] = useState<{ of: string | null; collapsed: boolean } | null>(null);
+  const collapsed =
+    drawer && drawer.of === conversationId
+      ? drawer.collapsed
+      : filesShown && place === 'conversation' && !!conversationId;
+  const setCollapsed = (to: boolean) => setDrawer({ of: conversationId, collapsed: to });
   const chipCount = pane ? 0 : talk.chips.length;
   const count = chipCount + (files ? materialCount(material) : 0);
   const handIn = async (dropped: File[]) => {
@@ -259,7 +269,10 @@ export function Composer({
     <ChatComposer
       value={talk.value}
       onChange={talk.setValue}
-      onSubmit={text => void talk.submit(text, from, about, thing)}
+      onSubmit={text => {
+        if (filesShown) setCollapsed(true);
+        void talk.submit(text, from, about, thing);
+      }}
       isDisabled={talk.busy && (!stoppable || !talk.pending)}
       /* While a turn runs the send button is Stop (D126 item 5); a suggestion waiting for the person's answer is no turn to stop. */
       isStopShown={stoppable && !!talk.pending && !talk.pending.offer}
@@ -269,8 +282,16 @@ export function Composer({
       drawer={
         chipCount > 0 || filesShown ? (
           <Drawer
-            label={drawerLabel(chipCount, filesShown)}
-            {...(count > 0 ? { count, isCollapsed: collapsed, onCollapsedChange: setCollapsed } : {})}
+            label={drawerLabel(chipCount, filesShown, count)}
+            {...(count > 0
+              ? {
+                  count,
+                  isCollapsed: collapsed,
+                  onCollapsedChange: setCollapsed,
+                  // The folded line says the name the button has (`drawerLabel`).
+                  collapsedSummary: <Text>{drawerLabel(chipCount, filesShown, count)}</Text>,
+                }
+              : {})}
           >
             {talk.chips.map(c => (
               <Chip

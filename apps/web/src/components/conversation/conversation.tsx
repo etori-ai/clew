@@ -1611,7 +1611,13 @@ export function Transcript({
           <Token key={c.ref} size="sm" label={c.label} icon={glyph(c.ref)} />
         ))}
         {files.map(f => (
-          <Token key={f.ref} size="sm" label={f.name} icon={<DocumentTextIcon />} />
+          // The icon at Astryx's own small size: a bare one grows to the row's width and leaves the name no room.
+          <Token
+            key={f.ref}
+            size="sm"
+            label={f.name}
+            icon={<Icon icon={DocumentTextIcon} color="secondary" size="sm" />}
+          />
         ))}
       </HStack>
     );
