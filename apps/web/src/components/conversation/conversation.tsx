@@ -106,6 +106,7 @@ import { isWebAddress } from '../../web-address';
 import { withEntry } from '../../panel-address';
 import { AnswerActs } from './acts';
 import { OWN_STEPS } from './acts-state';
+import { actedItems } from '../../receipt-state';
 
 /** An action the assistant filled in (D112 item 8), as the transcript keeps it. */
 export type ActionDraftRef = Draft & { kind: 'action'; actionId: string };
@@ -1233,7 +1234,9 @@ export function AssistantTurn({
   const drafted = isActionDraft(m.meta?.draft) ? m.meta!.draft!.threadId : null;
   // Beside a work item, the item itself is no row of the answer: the row would lead to the page the person is on.
   const here = pane ? openItemId(window.location.pathname, window.location.search) : null;
-  const cards = (m.meta?.cards ?? []).filter(id => id !== drafted && id !== here);
+  // Nor is an item the assistant carried an action out on: the receipt's row is that item (`actedItems`).
+  const acted = actedItems(m.meta?.acts);
+  const cards = (m.meta?.cards ?? []).filter(id => id !== drafted && id !== here && !acted.has(id));
   const sources = m.meta?.sources ?? [];
   const time = (
     <ChatMessageMetadata

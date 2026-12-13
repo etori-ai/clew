@@ -1,4 +1,4 @@
-import type { Receipt, Thread } from '@clew/contracts';
+import type { AssistantAct, Receipt, Thread } from '@clew/contracts';
 
 /** A partial or uncertain answer is not a completed flow. Skipped rows were never submitted. */
 export const receiptComplete = (receipt: Receipt | null | undefined): boolean =>
@@ -19,3 +19,11 @@ export const canUndoReceipt = (thread: Thread, now = Date.now()): boolean =>
   ['succeeded', 'partial'].includes(thread.execution.state) &&
   thread.receipt.rows.some(row => row.outcome === 'done') &&
   !thread.receipt.rows.some(row => row.outcome === 'unknown');
+
+/**
+ * The work items an answer's receipt already says: those an action the assistant carried out alone was decided on
+ * (D176 item 8). Its row is the item's name, where it stands and its Ångra, so the item is not drawn under the same
+ * answer once more as a card or a row.
+ */
+export const actedItems = (acts: readonly AssistantAct[] | undefined): ReadonlySet<string> =>
+  new Set((acts ?? []).flatMap(act => (act.kind === 'action' ? [act.thread] : [])));

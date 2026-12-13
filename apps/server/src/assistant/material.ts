@@ -245,19 +245,41 @@ export async function openMaterial(turn: MaterialTurn) {
     charts = 0;
   let chart: ViewRef | undefined;
 
-  /** One step the person sees, running and then done or failed, named in full words (`TurnStep.title`). */
-  const shown = (capability: string, words: { running: string; done: string; failed: string }) => {
-    const step: Omit<TurnStep, 'status' | 'title'> = { id: turn.step(), capability, source: holder.source };
+  /** A step of the material by what it is: its kind and the items it is of, in the order asked. */
+  const stepKey = (step: Pick<MaterialStep, 'kind' | 'items'>) => `${step.kind}:${step.items.join(',')}`;
+  // The steps that failed and were not made good, by what they are, with the id each was shown under.
+  const failedShown = new Map<string, string>();
+  /**
+   * One step the person sees, running and then done or failed, named in full words (`TurnStep.title`). The same step
+   * tried again after it failed (`of`: the model mends its question and asks again) is that step running again, under
+   * the id it had: the person sees one step that ended well, or one that did not, never the attempts.
+   */
+  const shown = (
+    capability: string,
+    of: Pick<MaterialStep, 'kind' | 'items'>,
+    words: { running: string; done: string; failed: string },
+  ) => {
+    const key = stepKey(of);
+    // Taken by this attempt alone: of two asked at once after a failure, the second is a step of its own.
+    const again = failedShown.get(key);
+    failedShown.delete(key);
+    const step: Omit<TurnStep, 'status' | 'title'> = { id: again ?? turn.step(), capability, source: holder.source };
     const started = turn.now();
     const ms = () => Math.max(0, turn.now() - started);
     turn.emit({ type: 'step', step: { ...step, title: words.running, status: 'running' } });
     return {
       done: () => turn.emit({ type: 'step', step: { ...step, title: words.done, status: 'complete', ms: ms() } }),
-      failed: () => turn.emit({ type: 'step', step: { ...step, title: words.failed, status: 'error', ms: ms() } }),
+      failed: () => {
+        failedShown.set(key, step.id);
+        turn.emit({ type: 'step', step: { ...step, title: words.failed, status: 'error', ms: ms() } });
+      },
     };
   };
+  /** Kept with the answer as it was shown: a step tried again takes the place of its attempt that failed. */
   const noted = (step: MaterialStep) => {
-    if (steps.length < 20) steps.push(step);
+    const attempt = steps.findIndex(s => s.failed && stepKey(s) === stepKey(step));
+    if (attempt >= 0) steps[attempt] = step;
+    else if (steps.length < 20) steps.push(step);
   };
   /** The table the model named, or the words that say which names there are. */
   const resolve = (handle: unknown): Held | { problem: string } => {
@@ -338,11 +360,15 @@ export async function openMaterial(turn: MaterialTurn) {
           execute: async input => {
             const table = resolve(input.table);
             if ('problem' in table) return table;
-            const step = shown(INSPECT_TOOL, {
-              running: `Tittar på ${table.item.name}`,
-              done: `Tittade på ${table.item.name}`,
-              failed: `Kunde inte titta på ${table.item.name}`,
-            });
+            const step = shown(
+              INSPECT_TOOL,
+              { kind: 'inspect', items: [table.item.ref] },
+              {
+                running: `Tittar på ${table.item.name}`,
+                done: `Tittade på ${table.item.name}`,
+                failed: `Kunde inte titta på ${table.item.name}`,
+              },
+            );
             try {
               const inspection = await port.inspect(
                 persona,
@@ -379,12 +405,16 @@ export async function openMaterial(turn: MaterialTurn) {
           execute: async input => {
             const asked = query(input, WORKBENCH_SQL_MAX);
             if ('problem' in asked) return asked;
-            const step = shown(QUERY_TOOL, {
-              running: `Räknar på ${names(asked.tables)}`,
-              done: `Räknade på ${names(asked.tables)}`,
-              failed: `Kunde inte räkna på ${names(asked.tables)}`,
-            });
             const refs = asked.tables.map(t => t.item.ref);
+            const step = shown(
+              QUERY_TOOL,
+              { kind: 'query', items: refs },
+              {
+                running: `Räknar på ${names(asked.tables)}`,
+                done: `Räknade på ${names(asked.tables)}`,
+                failed: `Kunde inte räkna på ${names(asked.tables)}`,
+              },
+            );
             try {
               const result = await port.query(persona, connector, asked.asked, turn.signal);
               if ('problem' in result) {
@@ -436,12 +466,16 @@ export async function openMaterial(turn: MaterialTurn) {
             // is not drawn at all.
             if (new TextEncoder().encode(JSON.stringify({ input: chartInput })).byteLength > CHART_INPUT_BYTES_MAX)
               return { problem: 'Frågan är för lång för ett diagram. Skriv den kortare.' };
-            const step = shown(CHART_TOOL, {
-              running: 'Ritar ett diagram',
-              done: 'Ritade ett diagram',
-              failed: 'Kunde inte rita diagrammet',
-            });
             const refs = asked.tables.map(t => t.item.ref);
+            const step = shown(
+              CHART_TOOL,
+              { kind: 'chart', items: refs },
+              {
+                running: 'Ritar ett diagram',
+                done: 'Ritade ett diagram',
+                failed: 'Kunde inte rita diagrammet',
+              },
+            );
             try {
               const drawn = await port.chart(persona, connector, kind, chartInput, turn.signal);
               if ('problem' in drawn) {

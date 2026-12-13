@@ -374,6 +374,28 @@ test.describe('what the assistant carried out alone', () => {
     await expectNoAxeViolations(page);
   });
 
+  test('the work item an action was carried out on is the receipt’s row alone, never a card under the same answer', async ({
+    page,
+    api,
+  }) => {
+    await mockOwn(page, new Own());
+    answeredWith(api, [ACTION]);
+    // The turn that started the item names it among its cards too (`MessageMeta.cards`).
+    api.threads = api.threads.map(t =>
+      t.id === 'fraga'
+        ? {
+            ...t,
+            messages: [t.messages[0]!, { ...t.messages[1]!, meta: { ...t.messages[1]!.meta, cards: [LEAVE.id] } }],
+          }
+        : t,
+    );
+    await open(page, '/conversations/fraga');
+    await expect(rows(page)).toHaveCount(1);
+    await expect(undoAction(page)).toBeVisible();
+    await expect(page.getByRole('log').getByText(LEAVE.title, { exact: true })).toHaveCount(1);
+    await expectNoAxeViolations(page);
+  });
+
   test('an action whose undo window has closed has no button, and one whose work item is gone is one line', async ({
     page,
     api,

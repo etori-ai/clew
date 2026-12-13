@@ -383,6 +383,40 @@ describe('a turn with the files a question brings (D176 item 5)', () => {
     expect(auditOf(w, 'conversation.asked')[0]!.details!.material).toEqual({ files: 1, queries: 1 });
     expect(JSON.stringify(w.store.audit) + JSON.stringify(w.logs)).not.toContain('hemlig');
   });
+  test('a question mended and asked again is one step, in the place of the attempt that failed', async () => {
+    const s = seen();
+    const w = world({
+      compute: false,
+      generate: model(
+        [
+          ['clew__query', { table: 'budget_2026', sql: 'SELECT hemlig FROM t' }],
+          ['clew__query', { table: 'budget_2026', sql: 'SELECT sum(belopp) FROM t' }],
+        ],
+        'Klart.',
+        s,
+      ),
+    });
+    const { space } = await handIn(w);
+    const events: TurnEvent[] = [];
+    const turn = await w.assistant.converse(
+      hillevi,
+      { text: 'Summera', material: space },
+      { emit: e => events.push(e) },
+    );
+    expect(s.outputs[0]!.output.problem).toBe('Kolumnen "hemlig" finns inte i tabellen t.');
+    // The person saw one step: it failed, ran again under the same id and ended well.
+    const shown = events.flatMap(e => (e.type === 'step' && e.step.capability === 'clew.query' ? [e.step] : []));
+    expect(new Set(shown.map(step => step.id)).size).toBe(1);
+    expect(shown.map(step => `${step.status}: ${step.title}`)).toEqual([
+      'running: Räknar på Budget 2026.csv',
+      'error: Kunde inte räkna på Budget 2026.csv',
+      'running: Räknar på Budget 2026.csv',
+      'complete: Räknade på Budget 2026.csv',
+    ]);
+    // The answer read again says the step once, as it ended; the audit row counts the question that was answered.
+    expect(turn.thread.messages[1]!.meta!.materialSteps).toEqual([{ kind: 'query', items: ['item-1'] }]);
+    expect(auditOf(w, 'conversation.asked')[0]!.details!.material).toEqual({ files: 1, queries: 1 });
+  });
   test('a name the material does not hold is answered with the names it does, and nothing is asked', async () => {
     const s = seen();
     const w = world({ compute: false, generate: model([['clew__inspect', { table: 'okand' }]], 'Ingen sådan.', s) });
