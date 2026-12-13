@@ -5,6 +5,8 @@
 /** The source did not answer, or answered something that cannot be read. Nothing is known about a write. */
 export class SourceUnavailable extends Error {
   name = 'SourceUnavailable';
+  /** False when the source knows that nothing reached it: the call failed before it was sent. */
+  sent;
 }
 /** The record does not exist in the configured category, or the gateway hides it. */
 export class SourceNotFound extends Error {
@@ -13,6 +15,8 @@ export class SourceNotFound extends Error {
 /** The source answered and refused the change. Nothing was changed. */
 export class SourceRefused extends Error {
   name = 'SourceRefused';
+  /** True when the record takes no change any more: it is invoiced, or its transfer date is reached. */
+  closed;
 }
 
 /** The made-up customers' names, per type, as Draken's table names them; the API adapter is given its own table. */
@@ -171,16 +175,22 @@ export function createFixtureRecords({ category = 'SALARY_AND_PENSION', today = 
       check(userName, 'put');
       const current = find(record.id);
       if (!current) throw new SourceNotFound('No such record.');
-      if (current.status === 'INVOICED') throw new SourceRefused('The record is invoiced and cannot be changed.');
+      if (current.status === 'INVOICED')
+        throw Object.assign(new SourceRefused('The record is invoiced and cannot be changed.'), { closed: true });
       if (!STATUSES.includes(record.status)) throw new SourceRefused('Unknown status.');
       const at = new Date().toISOString();
+      // As the API: who attested and when are set the first time a record is attested, and after that neither
+      // cleared (a record put back to `NEW` keeps them) nor written again.
       const next = structuredClone({
         ...record,
         category,
         modified: at,
-        ...(record.status === 'APPROVED' && current.status !== 'APPROVED' ? { approved: at } : {}),
+        ...(current.approved
+          ? { approved: current.approved, approvedBy: current.approvedBy }
+          : record.status === 'APPROVED'
+            ? { approved: at }
+            : {}),
       });
-      if (next.status === 'NEW') delete next.approved;
       records = records.map(r => (r.id === record.id ? next : r));
       return structuredClone(next);
     },

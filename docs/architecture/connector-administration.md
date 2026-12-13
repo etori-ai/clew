@@ -41,6 +41,8 @@ A service that does not answer, or answers with an error status, is recorded as 
 
 A change on a connector's page is made on the connector as the page showed it: the page sends the row's `version`, and the server writes only while the row is still that version, compared in the write itself. A change saved in between, by another administrator, another tab or a script, refuses it with "Anslutningen har ändrats sedan du öppnade den. Se över den och gör ändringen igen."; the page says so in an alert and shows the connector as it now is, and nothing is merged unseen. What spans connectors is decided on rows read under one lock in the same transaction: the shared header, which one connector at most holds (taking it releases the previous holder, with an audit row on both, and a unique index refuses a second holder), and the number of columns under Alla.
 
+A connector whose manifest declares `settings` ([D167](../decisions/D167-a-connector-declares-the-settings-an-administrator-fills-in-and-clew-hands-them-over.md)) has the tab Inställningar on its page and a step of the same name in "Anslut system": one field per setting, under the connector's own labels. Clew keeps the values on the connector's row, a secret sealed and never returned to the browser, and hands them to the connector, which answers whether they will do; its answer stands at the field it is about. The health `settings-missing` means a required value is not given, `settings-refused` that the connector refused the set. A connector that restarts asks for its settings again by itself (428), so nothing is done by hand after a deploy. A secret is forgotten when the address it belongs to, or the connector's own address, moves to another host; the audit row `connector.settings` names the keys and never a value. What the connector's deployment gives is not shown on the page. See [the protocol](../reference/connector-protocol.md#settings-an-administrator-fills-in).
+
 The checker uses synthetic actors, skips required-input reads and cannot supply delegated user tokens. A green manifest or probe result is not proof of source identity mapping or safe writes. [Testing and deployment](../guides/testing-and-deployment.md) explains these limits.
 
 Cross-system follower bindings currently use [job-bind.ts](../../scripts/job-bind.ts); they have no administration UI yet.
@@ -54,6 +56,7 @@ Cross-system follower bindings currently use [job-bind.ts](../../scripts/job-bin
 | Store/transport/live-registry ports | [Connector model](../../apps/server/src/connectors/model.ts) |
 | Manifest read and conformance check against the service | [Service transport](../../apps/server/src/connectors/adapters/transport.ts) |
 | Apply stored configuration | [Reconciliation](../../apps/server/src/connectors/reconcile.ts) |
+| Settings a connector declares (D167) | [settings.ts](../../apps/server/src/connectors/settings.ts), [the tab and the step](../../apps/web/src/pages/admin/connector-settings.tsx), [scenarios](../../tests/unit/connector-settings.test.ts) |
 | Conformance probes | [Shared checker](../../packages/connectors/src/check.ts) |
 | Screens | [Web administration](../../apps/web/src/pages/admin/) |
 | Behavior | [Administration tests](../../tests/unit/connector-admin.test.ts), [browser tests](../../tests/a11y/admin.spec.ts) |

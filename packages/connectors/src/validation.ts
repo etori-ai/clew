@@ -33,6 +33,8 @@ interface Descriptor {
   >;
   /** The reads Clew makes as the installation (D119); never capabilities. */
   installation?: Array<{ name: string; input: unknown; output: unknown }>;
+  /** The settings an administrator fills in for the connector (D167). */
+  settings?: Array<{ key: string; kind: string; belongsTo?: string }>;
   facts?: Array<{ kind: string; attributes: object }>;
   areas: Array<{ id: string; standing: string[] }>;
   documents?: unknown;
@@ -499,6 +501,20 @@ export function connectorProblems(
     areas.add(a.id);
     for (const s of a.standing)
       if (!names.has(s)) problems.push(`Area ${a.id} lists unknown standing capability ${s}.`);
+  }
+  // The settings an administrator fills in (D167): each key once, and a secret's address one of the manifest's own.
+  const settings = new Map<string, string>();
+  for (const setting of connector.settings ?? []) {
+    if (settings.has(setting.key)) problems.push(`Setting ${setting.key} is declared twice (D167).`);
+    settings.set(setting.key, setting.kind);
+  }
+  for (const setting of connector.settings ?? []) {
+    if (setting.belongsTo === undefined) continue;
+    if (setting.kind !== 'secret') problems.push(`Setting ${setting.key}: only a secret belongs to an address (D167).`);
+    else if (settings.get(setting.belongsTo) !== 'url')
+      problems.push(
+        `Setting ${setting.key}: belongsTo names ${setting.belongsTo}, which is not a url setting of this manifest (D167).`,
+      );
   }
   // The shared header (D88): the capability it names must be one of the connector's reads that opens without a question.
   if (header) {

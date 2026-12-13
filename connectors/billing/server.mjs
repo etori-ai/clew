@@ -6,17 +6,19 @@
 //   BILLING_ERRAND_LINK      optional: an https address with {errandNumber} in it, the errand a record comes from
 //   BILLING_CUSTOMERS        optional: JSON, customer number to name per type (customers.mjs); the fixture has its own
 // For api:
-//   BILLING_URL              BillingPreprocessor at the gateway, with its version
 //   BILLING_MUNICIPALITY_ID  the municipality id
+//   BILLING_URL              BillingPreprocessor at the gateway, with its version
 //   BILLING_TOKEN_URL, BILLING_CLIENT_ID, BILLING_CLIENT_SECRET   the gateway's client credentials
+// Any of the last four may be left out: the connector then declares it as a setting and waits for Clew to hand it
+// over, given by an administrator on Clew's page (D167, gateway.mjs).
 // For fixture:
 //   BILLING_FIXTURE_FAULT    "" or "unavailable"
 import { createServer } from 'node:http';
-import { createConnector } from './connector.mjs';
 import { FIXTURE_CUSTOMERS, createFixtureRecords } from './records.mjs';
 import { customersFrom } from './customers.mjs';
-import { createBillingPreprocessor } from './billingpreprocessor.mjs';
+import { overGateway } from './gateway.mjs';
 import { listener } from './http.mjs';
+import { createService } from './service.mjs';
 import { keysAddress } from './verification.mjs';
 
 // CLEW_URL is where Clew's public keys are fetched on the first call: one they cannot be fetched from is refused here.
@@ -49,22 +51,30 @@ const category = env.BILLING_CATEGORY || 'SALARY_AND_PENSION';
 const fault = env.BILLING_FIXTURE_FAULT || '';
 if (!['', 'unavailable'].includes(fault)) throw new Error('BILLING_FIXTURE_FAULT must be empty or "unavailable".');
 
-const source =
+const stated = name => env[name]?.trim() || undefined;
+// The gateway's address and client credentials: what the environment states, and the rest left for an administrator.
+const gateway =
   adapter === 'api'
-    ? createBillingPreprocessor({
-        url: env.BILLING_URL,
-        tokenUrl: env.BILLING_TOKEN_URL,
-        clientId: env.BILLING_CLIENT_ID,
-        clientSecret: env.BILLING_CLIENT_SECRET,
+    ? overGateway({
+        given: {
+          url: stated('BILLING_URL'),
+          tokenUrl: stated('BILLING_TOKEN_URL'),
+          clientId: stated('BILLING_CLIENT_ID'),
+          clientSecret: stated('BILLING_CLIENT_SECRET'),
+        },
         municipalityId: env.BILLING_MUNICIPALITY_ID,
         category,
       })
-    : createFixtureRecords({ category, today: () => new Date().toISOString().slice(0, 10), fault });
+    : undefined;
+const source =
+  gateway?.source ?? createFixtureRecords({ category, today: () => new Date().toISOString().slice(0, 10), fault });
+const waits = !!gateway?.declared.length;
 
 // One line per decision and per scan that failed: what happened, never a record's text or a person's name.
 const log = entry => console.log(JSON.stringify({ connector: 'billing', ...entry }));
 
-const { handle } = createConnector({
+// With settings left to give, the connector listens and answers 428 until Clew has handed them over (service.mjs).
+const { handle } = createService({
   secret: env.CLEW_CONNECTOR_SECRET,
   clewUrl: env.CLEW_URL,
   source,
@@ -72,6 +82,7 @@ const { handle } = createConnector({
   errandLink: env.BILLING_ERRAND_LINK || undefined,
   customers: env.BILLING_CUSTOMERS || adapter === 'api' ? customersFrom(env.BILLING_CUSTOMERS) : FIXTURE_CUSTOMERS,
   log,
+  ...(gateway ? { settings: gateway } : {}),
 });
 
 /**
@@ -88,6 +99,13 @@ async function serve(request) {
 }
 
 const port = Number(env.PORT ?? 4056);
-createServer(listener(serve)).listen(port, () =>
-  console.log(`billing connector listening on :${port} (${adapter} adapter, ${category})`),
-);
+createServer(listener(serve)).listen(port, () => {
+  console.log(`billing connector listening on :${port} (${adapter} adapter, ${category})`);
+  // Said as a warning: a deployment that meant to state everything, and lost a variable, starts and waits like this
+  // where it once refused to start.
+  if (waits)
+    console.warn(
+      `billing connector: ${gateway.declared.map(s => s.key).join(', ')} not stated in the environment; ` +
+        'answering nobody until an administrator has given them in Clew.',
+    );
+});

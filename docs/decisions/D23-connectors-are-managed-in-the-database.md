@@ -1,6 +1,6 @@
 # D23 · Connectors are registered and governed in the database by an administrator, not by environment variables
 
-**Status:** accepted, admin API and screens not built yet; a manifest change amended by [D144](D144-a-connectors-manifest-goes-live-only-when-an-administrator-approves-it.md) (2026-11-23: it goes live only when an administrator approves it) · **Date:** 2026-11-04 · **Area:** integrations
+**Status:** accepted, admin API and screens not built yet; a manifest change amended by [D144](D144-a-connectors-manifest-goes-live-only-when-an-administrator-approves-it.md) (2026-11-23: it goes live only when an administrator approves it); the row also holds the settings a connector declares, amended by [D167](D167-a-connector-declares-the-settings-an-administrator-fills-in-and-clew-hands-them-over.md) (2026-12-08) · **Date:** 2026-11-04 · **Area:** integrations
 
 **Decision.** A running Clew learns about a connector from its own Postgres, never from the environment.
 An administrator adds a connector in the product (address, shared secret, who sees it), Clew fetches the

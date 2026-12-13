@@ -69,10 +69,11 @@ async function stack() {
   const connectors = connectorUsecases({
     store: memoryConnectorStore(),
     registry: new Registry(),
-    secrets: { seal: v => v, open: v => v },
+    secrets: { seal: v => v, open: v => v, sealSetting: v => v, openSetting: v => v },
     transport: {
       fetchManifest: () => Promise.reject(new Error('not asked')),
       check: () => Promise.reject(new Error('not asked')),
+      handOver: () => Promise.reject(new Error('not asked')),
     },
     live: { register: () => undefined, unregister: () => undefined },
     units: { list: async () => UNITS },

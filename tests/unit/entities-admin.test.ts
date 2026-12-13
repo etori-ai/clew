@@ -132,12 +132,15 @@ async function world(options: { store?: (store: ConnectorStore) => ConnectorStor
     live: { register() {}, unregister() {} },
     units: { list: async () => [] },
     groups: { list: async () => [] },
-    secrets: { seal: v => v, open: v => v },
+    secrets: { seal: v => v, open: v => v, sealSetting: v => v, openSetting: v => v },
     transport: {
       fetchManifest: async () => {
         throw new Error('not used');
       },
       check: async () => {
+        throw new Error('not used');
+      },
+      handOver: async () => {
         throw new Error('not used');
       },
     },

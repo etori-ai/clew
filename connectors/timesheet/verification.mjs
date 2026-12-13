@@ -10,6 +10,11 @@ export const bodyDigest = text => createHash('sha256').update(text, 'utf8').dige
  * verifier a request whose URL has the prefix taken off.
  */
 const ROUTE = /^\/clew\/(capabilities|installation)\/([^/]+)$/;
+/**
+ * The route Clew hands a connector the settings an administrator gave for it on (D167): the installation's own call, as
+ * a read it makes is, and never a person's.
+ */
+export const SETTINGS_PATH = '/clew/settings';
 /** The subject and the `caller` claim of the installation's own assertion (D119): never a person's. */
 export const INSTALLATION_SUBJECT = 'clew:installation';
 export const INSTALLATION_CALLER = 'installation';
@@ -50,6 +55,7 @@ export async function bindingOf(request) {
     } catch {
       return { path, body, operationId, capability: null };
     }
+  if (path === SETTINGS_PATH) return { path, body, operationId, route: 'settings' };
   return { path, body, operationId };
 }
 /** The claims of an assertion Clew signed for this audience and that is still valid at `now`, or null. */
@@ -119,8 +125,8 @@ export function verifyAssertion(token, jwks, audience, now, binding) {
       !['manager', 'employee'].includes(actor.role)
     )
       return null;
-    // A person's assertion is never valid on the installation's route, whatever it names (D119).
-    if (!boundTo(claims, binding) || binding.route === 'installation') return null;
+    // A person's assertion is never valid on the installation's routes, whatever it names (D119, D167).
+    if (!boundTo(claims, binding) || binding.route === 'installation' || binding.route === 'settings') return null;
     return actor;
   } catch {
     return null;
@@ -150,8 +156,30 @@ export function verifyInstallationAssertion(token, jwks, audience, now, binding)
   }
 }
 /**
+ * Whether the assertion is the installation's own, handing the connector its settings (D167): as on the installation's
+ * route for a read, on `/clew/settings` only, bound to that route and the body, with no capability and no operation id.
+ * A person's assertion is never valid here, and this one is valid nowhere else.
+ */
+export function verifySettingsAssertion(token, jwks, audience, now, binding) {
+  try {
+    if (binding?.route !== 'settings' || binding.path !== SETTINGS_PATH) return false;
+    const claims = verifiedClaims(token, jwks, audience, now ?? Date.now());
+    return (
+      !!claims &&
+      claims.caller === INSTALLATION_CALLER &&
+      claims.sub === INSTALLATION_SUBJECT &&
+      claims.actor === undefined &&
+      claims.callback === undefined &&
+      boundTo(claims, binding)
+    );
+  } catch {
+    return false;
+  }
+}
+/**
  * The verifier a connector calls on every request: `verify(token, key, request)` is the person behind it, or null;
- * `verify.installation(token, key, request)` is whether the installation itself sent it (D119). Each refuses the other,
+ * `verify.installation(token, key, request)` is whether the installation itself sent it (D119), and
+ * `verify.settings(token, key, request)` whether it is the installation handing over settings (D167). Each refuses the other,
  * and each refuses a call without the request, since there is then nothing to bind the assertion to. An assertion
  * verifies once: Clew signs one for every request it sends, so the same `jti` again is a copy, refused for as long as
  * the assertion would otherwise hold. The record is this process's: a connector that runs as several processes takes a
@@ -233,6 +261,18 @@ export function createVerifier(
       const keys = await keysFor(token);
       const now = Date.now();
       return !!keys && verifyInstallationAssertion(token, keys, audience, now, binding) && once(token, now);
+    } catch {
+      return false;
+    }
+  };
+  // The installation handing over the settings an administrator gave (D167), on `/clew/settings` only.
+  verifier.settings = async (token, suppliedKey, request) => {
+    try {
+      if (!request || !transport(suppliedKey)) return false;
+      const binding = await bindingOf(request);
+      const keys = await keysFor(token);
+      const now = Date.now();
+      return !!keys && verifySettingsAssertion(token, keys, audience, now, binding) && once(token, now);
     } catch {
       return false;
     }

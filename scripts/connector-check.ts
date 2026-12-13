@@ -15,6 +15,11 @@
  * the installation (D119) is read as Clew reads it, its first two pages at most, and a person's assertion on its route
  * must be refused.
  *
+ * A connector that declares settings (D167) answers nothing before it has them: `--settings <file>` names a JSON file of
+ * their values by key (`{ "pob.url": "…", "pob.key": "…" }`), which the check hands over as Clew does, signed as the
+ * installation. A file, so that a credential is in no command line; keep it outside the repository and remove it
+ * afterwards. Without it, or while a required one has no value, such a connector is checked no further than its manifest.
+ *
  * Every assertion is signed for the id the served manifest names (with `--id`, that id). When this installation has a
  * connector registered under it, the address checked must be the one it is registered at, and one of Clew's own is
  * never signed for: the script refuses with exit code 2 before it signs anything, so a service cannot have the check
@@ -35,6 +40,7 @@
 import Ajv from 'ajv';
 import addFormats from 'ajv-formats';
 import { SignJWT } from 'jose';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { sql } from 'drizzle-orm';
 import type { AuthenticatedContext } from '@clew/contracts';
@@ -58,14 +64,14 @@ const option = (name: string) => {
   const i = args.indexOf('--' + name);
   return i >= 0 ? args[i + 1] : undefined;
 };
-const VALUED = ['secret', 'id', 'keys', 'as'];
+const VALUED = ['secret', 'id', 'keys', 'as', 'settings'];
 const url = args
   .find((a, i) => !a.startsWith('--') && !VALUED.includes(args[i - 1]?.slice(2) ?? ''))
   ?.replace(/\/+$/, '');
 const secret = option('secret') ?? process.env.CLEW_CONNECTOR_SECRET;
 if (!url || !secret) {
   console.error(
-    'Usage: bun scripts/connector-check.ts <url> --secret <shared secret> [--id <connector id>] [--keys a,b,c] [--as <user name> with --id]',
+    'Usage: bun scripts/connector-check.ts <url> --secret <shared secret> [--id <connector id>] [--keys a,b,c] [--as <user name> with --id] [--settings <file.json>]',
   );
   process.exit(2);
 }
@@ -75,6 +81,24 @@ const keys = (option('keys') ?? '')
   .map(k => k.trim())
   .filter(Boolean);
 const asUser = args.includes('--as') ? (option('as') ?? '') : undefined;
+/** The values of the connector's settings (D167), from the file `--settings` names: a JSON object of strings by key. */
+let settingValues: Record<string, string> | undefined;
+if (option('settings')) {
+  try {
+    const read: unknown = JSON.parse(readFileSync(option('settings')!, 'utf8'));
+    if (
+      !read ||
+      typeof read !== 'object' ||
+      Array.isArray(read) ||
+      !Object.values(read).every(v => typeof v === 'string')
+    )
+      throw new Error('not an object of strings');
+    settingValues = read as Record<string, string>;
+  } catch {
+    console.error('--settings must name a JSON file with one object: the value of each setting, a string, by its key.');
+    process.exit(2);
+  }
+}
 // Refused before anything is fetched or signed: `--as` signs a real person, so it is bound to a registered connector.
 const problem = asProblem({ as: asUser, id });
 if (problem) {
@@ -164,6 +188,19 @@ const report = await checkConnector({
   assertForeign: signer('wrong-secret-wrong-secret'),
   // The reads the manifest declares for the installation (D119): their first pages, read as Clew reads them.
   assertInstallation: binding => authority.installation(audience, binding),
+  // The settings the manifest declares (D167), handed over as Clew hands them, under a revision of the check's own.
+  ...(manifest.settings?.length && settingValues
+    ? {
+        settings: {
+          revision: 'clew-check.' + Date.now(),
+          complete: manifest.settings.every(s => !s.required || !!settingValues[s.key]),
+          values: () =>
+            Object.fromEntries(
+              manifest.settings!.filter(s => settingValues[s.key]).map(s => [s.key, settingValues[s.key]!]),
+            ),
+        },
+      }
+    : {}),
   acceptsEmptyInput: schema => !!ajv.compile(schema)({}),
   about: { keys, ...(as ? { as, relations: relations.relate } : {}) },
 });

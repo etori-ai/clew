@@ -16,6 +16,8 @@
 /** How long a POB that did not answer is left alone, at the least: fifteen seconds. */
 const STALL_PAUSE = 15_000;
 export class SourceUnavailable extends Error {}
+/** POB answered 401 or 403: it was reached and does not take the credential. Unavailable to a person, as any outage is. */
+export class CredentialRefused extends SourceUnavailable {}
 /** More than one of the desk's records carries the person's account: who they are cannot be told. */
 export class Ambiguous extends Error {}
 
@@ -38,6 +40,9 @@ export const DEFAULT_FIELDS = {
   type: 'ServiceType',
   item: 'ConfigurationItem',
   price: 'Price',
+  // How many of the service one agreement is for: its price is for one of them (seen 2026-12-04, D166), so what the
+  // agreement costs is the price times this.
+  quantity: 'Quantity',
   period: 'Virtual.PricePeriodWebLabelFromServiceCalc',
   agreementPeriod: 'PricePeriod',
   start: 'StartDate',
@@ -339,7 +344,7 @@ export function createPobServices({
         const pause = Math.min(30_000 * 2 ** (refusals - 1), 600_000);
         blockedUntil = now() + pause;
         log(`POB refused the credential (${response.status}); it is not asked again for ${pause / 1000} s.`);
-        throw new SourceUnavailable('POB refused the credential.');
+        throw new CredentialRefused('POB refused the credential.');
       }
       refusals = 0;
       // One record asked for by its id: POB having none is an answer, not an outage.
@@ -395,6 +400,15 @@ export function createPobServices({
     // group. An agreement on another first group, a longer one included, is not the unit's.
     if (account !== undefined && refId(data[fields.costCentre])?.trim().split(/\s+/)[0] !== account)
       throw new SourceUnavailable('An agreement that is not on the cost centre asked for.');
+    // How many the agreement is for: none written is one, and anything but a whole number from one up is a row that
+    // cannot be read.
+    const written = data[fields.quantity];
+    const quantity =
+      written === undefined || written === null || (typeof written === 'string' && !written.trim())
+        ? 1
+        : amount(written);
+    if (!Number.isInteger(quantity) || quantity < 1)
+      throw new SourceUnavailable('An agreement whose quantity could not be read.');
     const item = data[fields.item];
     const period = PERIODS[scalar(data[fields.period])] ?? PERIODS[scalar(data[fields.agreementPeriod])];
     const who = data[fields.customer]?.Data;
@@ -405,6 +419,7 @@ export function createPobServices({
       type: refLabel(data[fields.type]),
       ...(refId(item) ? { item: refId(item) } : {}),
       price,
+      quantity,
       ...(period ? { period } : {}),
       since,
       ends: dayOf(data[fields.end]),
@@ -728,6 +743,7 @@ export function createPobServices({
           fields.type,
           fields.item,
           fields.price,
+          fields.quantity,
           fields.period,
           fields.agreementPeriod,
           fields.start,
@@ -802,6 +818,7 @@ export function createPobServices({
               fields.type,
               fields.item,
               fields.price,
+              fields.quantity,
               fields.period,
               fields.agreementPeriod,
               fields.start,
@@ -843,7 +860,10 @@ export function createPobServices({
           fields.customer,
           fields.service,
           fields.type,
+          // The item an agreement is for: its number stands on the page of one service (D166).
+          fields.item,
           fields.price,
+          fields.quantity,
           fields.period,
           fields.agreementPeriod,
           fields.start,

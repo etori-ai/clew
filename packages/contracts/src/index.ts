@@ -98,6 +98,13 @@ export interface AuthenticatedContext extends SessionUser {
    */
   userName?: string;
   /**
+   * The person's work address and phone number as the directory holds them (D165): what a form may be filled in with
+   * for them, signed into a connector's actor only where its manifest takes them (`contact`). Absent where the
+   * directory has none. Never in `SessionUser`.
+   */
+  email?: string;
+  phone?: string;
+  /**
    * The relations to people the person holds by grant (D121, `RELATION_GRANTS`), from their current access record.
    * Absent means none. Never a capability: no route consults it to decide what administration a person may do (D118).
    */
@@ -714,6 +721,40 @@ export const needsPerson = (tone: ViewTone) => tone === 'warn' || tone === 'aler
 export const VIEW_CHOICES_MAX = 50;
 export const VIEW_CHOICE_VALUE_MAX = 200;
 /** What the person may type or choose above the rows: each control is bound to one property of the capability's input, and a change reads the capability again. */
+/** A choice bound to one property of a capability's input (D38, D156): drawn above the rows or under a record's title. */
+export const ViewFilterSchema = object(
+  {
+    key: { ...viewKey, description: 'The input property the chosen value is sent as.' },
+    label: viewLabel,
+    options: Type.Optional(
+      Type.Array(
+        object({
+          value: Type.String({ minLength: 1, maxLength: 40, description: 'What is sent.' }),
+          label: { ...viewLabel, description: 'Swedish. What the person reads.' },
+        }),
+        {
+          minItems: 2,
+          maxItems: 6,
+          description: 'Two to six choices that are the same for everyone. Either this or `optionsFrom`.',
+        },
+      ),
+    ),
+    optionsFrom: Type.Optional({
+      ...viewKey,
+      description: `The output property holding the choices, for choices only the answer knows, such as the reader's own units (D156): an array of at most ${VIEW_CHOICES_MAX} \`{ value, label }\`, each value a string of at most ${VIEW_CHOICE_VALUE_MAX} characters. Fewer than two choices draw no control. Either this or \`options\`.`,
+    }),
+    all: Type.Optional({
+      ...viewLabel,
+      description:
+        'Swedish. A first choice that sends nothing: the input property is left out, and the read answers everything ("Alla enheter"). It is the choice when the input names none (D156).',
+    }),
+  },
+  "A choice above the rows, or under a record's title, bound to one property of the capability's input.",
+);
+export type ViewFilter = Static<typeof ViewFilterSchema>;
+/** The most choices a view declares side by side (`filters`, D166). */
+export const VIEW_FILTERS_MAX = 3;
+/** What the person may type or choose above the rows: each control is bound to one property of the capability's input, and a change reads the capability again. */
 export const ViewInputSchema = object(
   {
     query: Type.Optional(
@@ -726,40 +767,20 @@ export const ViewInputSchema = object(
         "A free-text box above the rows, bound to one property of the capability's input; typing reads the capability again.",
       ),
     ),
-    filter: Type.Optional(
-      object(
-        {
-          key: { ...viewKey, description: 'The input property the chosen value is sent as.' },
-          label: viewLabel,
-          options: Type.Optional(
-            Type.Array(
-              object({
-                value: Type.String({ minLength: 1, maxLength: 40, description: 'What is sent.' }),
-                label: { ...viewLabel, description: 'Swedish. What the person reads.' },
-              }),
-              {
-                minItems: 2,
-                maxItems: 6,
-                description: 'Two to six choices that are the same for everyone. Either this or `optionsFrom`.',
-              },
-            ),
-          ),
-          optionsFrom: Type.Optional({
-            ...viewKey,
-            description: `The output property holding the choices, for choices only the answer knows, such as the reader's own units (D156): an array of at most ${VIEW_CHOICES_MAX} \`{ value, label }\`, each value a string of at most ${VIEW_CHOICE_VALUE_MAX} characters. Fewer than two choices draw no control. Either this or \`options\`.`,
-          }),
-          all: Type.Optional({
-            ...viewLabel,
-            description:
-              'Swedish. A first choice that sends nothing: the input property is left out, and the read answers everything ("Alla enheter"). It is the choice when the input names none (D156).',
-          }),
-        },
-        "A choice above the rows, or under a record's title, bound to one property of the capability's input.",
-      ),
+    filter: Type.Optional(ViewFilterSchema),
+    filters: Type.Optional(
+      Type.Array(ViewFilterSchema, {
+        minItems: 2,
+        maxItems: VIEW_FILTERS_MAX,
+        description: `Two or three choices side by side, in this order, each bound to its own input property (D166): a cost centre and a type of service, say. Either this or \`filter\`. Each is drawn only when it has two or more choices, and a change to one keeps the others.`,
+      }),
     ),
   },
-  "What the person may type or choose above the rows. Each control binds to one property of the capability's input, and a change reads the capability again. A record may declare a choice, never a text box (D156).",
+  "What the person may type or choose above the rows. Each control binds to one property of the capability's input, and a change reads the capability again. A record may declare choices, never a text box (D156).",
 );
+/** The choices a view declares, in order: its one `filter`, or its `filters` (D166). */
+export const viewFilters = (input: ViewInput | undefined): ViewFilter[] =>
+  input?.filters ?? (input?.filter ? [input.filter] : []);
 /** A choice the answer carries for a view's filter (`optionsFrom`, D156): what is sent and what the person reads. */
 export const ViewChoiceSchema = object({
   value: Type.String({ minLength: 1, maxLength: VIEW_CHOICE_VALUE_MAX }),
@@ -770,7 +791,7 @@ export type ViewChoice = Static<typeof ViewChoiceSchema>;
  * The choices of a view's filter as the browser draws them: the declared ones, or the ones the answer carries, read as
  * what they must be and no more than the most there may be. Anything else in the answer is no choice.
  */
-export function viewChoices(filter: NonNullable<ViewInput['filter']>, output: unknown): ViewChoice[] {
+export function viewChoices(filter: ViewFilter, output: unknown): ViewChoice[] {
   if (filter.options) return filter.options;
   const carried =
     filter.optionsFrom && output && typeof output === 'object'
@@ -936,6 +957,16 @@ export const ViewSchema = Type.Union(
               maxItems: 12,
               description: 'The item fields in display order.',
             }),
+            open: Type.Optional({
+              ...ViewOpenSchema,
+              description:
+                "An item opens another read of the same connector (D166), as a table's row does: `params` maps that read's input to the item's properties, and an item lacking one does not open.",
+            }),
+            subject: Type.Optional({
+              ...RecordSubjectSchema,
+              description:
+                "The entity an item names (D166), as a table's `subject` does (D97 item 6): the item's title leads to it, and the item's own read (`open`) is then a link of its own.",
+            }),
           },
           'One flat item table, with at most 500 rows.',
         ),
@@ -1053,9 +1084,25 @@ export const statusLabel = (value: string): string => {
  * which Clew resolves to the person's id before a name links to their page (D122, `PanelViewSpec.people`).
  */
 export function subjectKeys(view: View, output: unknown): string[] {
-  const subject = view.kind === 'table' || view.kind === 'list' || view.kind === 'detail' ? view.subject : undefined;
+  const subject =
+    view.kind === 'table' || view.kind === 'list' || view.kind === 'detail'
+      ? view.subject
+      : view.kind === 'record'
+        ? view.items?.subject
+        : undefined;
   if (subject?.entity !== 'person') return [];
-  const records = view.kind === 'detail' ? (isViewRecord(output) ? [output] : []) : (viewRows(view, output) ?? []);
+  const items =
+    view.kind === 'record' && view.items && isViewRecord(output) && Array.isArray(output[view.items.rows])
+      ? (output[view.items.rows] as unknown[]).filter(isViewRecord)
+      : [];
+  const records =
+    view.kind === 'detail'
+      ? isViewRecord(output)
+        ? [output]
+        : []
+      : view.kind === 'record'
+        ? items
+        : (viewRows(view, output) ?? []);
   return [
     ...new Set(
       records.flatMap(r => {
@@ -5344,6 +5391,9 @@ export const ConnectorHealthSchema = object({
     Type.Literal('unreachable'),
     Type.Literal('manifest-invalid'),
     Type.Literal('secret-rejected'),
+    // D167: a required setting has no value, or the connector refused the values it was handed.
+    Type.Literal('settings-missing'),
+    Type.Literal('settings-refused'),
     Type.Literal('untested'),
   ]),
   at: Type.String(),
@@ -5414,6 +5464,24 @@ export const ConnectorPatchInput = object({
 export type ConnectorPatchInput = Static<typeof ConnectorPatchInput>;
 export const RotateSecretInput = object({ secret: connectorSecret });
 export type RotateSecretInput = Static<typeof RotateSecretInput>;
+/** The kinds of setting a connector may declare (D167), as the protocol lists them. */
+export const CONNECTOR_SETTING_KINDS = ['text', 'url', 'secret'] as const;
+export type ConnectorSettingKind = (typeof CONNECTOR_SETTING_KINDS)[number];
+/** The most characters of one setting's value, as the protocol bounds it. */
+export const CONNECTOR_SETTING_MAX = 4000;
+/**
+ * The values an administrator gives for a connector's settings (D167). A key left out is unchanged; `null` or an empty
+ * string takes the value away. A secret is given only to replace it: it never comes back out.
+ */
+export const SaveConnectorSettingsInput = object({
+  version: Type.Integer({ minimum: 1 }),
+  values: Type.Record(
+    Type.String({ pattern: '^[a-z][a-z0-9-]*(\\.[a-z][a-zA-Z0-9-]*)*$', maxLength: 60 }),
+    Type.Union([Type.String({ maxLength: CONNECTOR_SETTING_MAX }), Type.Null()]),
+    { maxProperties: 20 },
+  ),
+});
+export type SaveConnectorSettingsInput = Static<typeof SaveConnectorSettingsInput>;
 export const RefreshManifestInput = object({
   apply: Type.Optional(Type.Boolean()),
   /** With `apply`: the revision of the offer the administrator reviewed, so another offer is never applied in its place (D144). */
@@ -5522,6 +5590,29 @@ export interface AuditEntryView {
   action: string;
   details: Record<string, unknown>;
 }
+/** One setting the connector leaves for an administrator (D167), as the page shows it. A secret's value is never here. */
+export interface ConnectorSettingView {
+  key: string;
+  kind: ConnectorSettingKind;
+  label: string;
+  description?: string;
+  required: boolean;
+  /** The value of a `text` or `url` setting, or null when it has none; always null for a secret. */
+  value: string | null;
+  /** Whether the setting has a value: the only thing said about a secret. */
+  set: boolean;
+  /** When the value was last given, or null when it has none. */
+  changedAt: string | null;
+}
+/**
+ * What came of saving a connector's settings (D167): the connector `applied` them, with what it could not check as
+ * problems; it `refused` them, with why per setting in its own Swedish; a required one is still `missing`, so nothing was handed over; it `rejected` Clew's key;
+ * or it did not answer (`unreachable`).
+ */
+export interface ConnectorSettingsOutcome {
+  state: 'applied' | 'refused' | 'missing' | 'rejected' | 'unreachable';
+  problems: Array<{ key?: string; message: string }>;
+}
 export interface ConnectorDetail extends ConnectorSummary {
   /** Stable for this registration even when its connector ID is later reused. */
   registrationId: string;
@@ -5543,6 +5634,8 @@ export interface ConnectorDetail extends ConnectorSummary {
   updatedBy: string;
   capabilities: ConnectorCapabilityView[];
   areas: ConnectorAreaView[];
+  /** The settings the approved manifest declares (D167), in its order; empty when it declares none. */
+  settings: ConnectorSettingView[];
   history: AuditEntryView[];
 }
 /** The structural preview: what a person with this role and unit would get from one connector. No data, no call to the service. */

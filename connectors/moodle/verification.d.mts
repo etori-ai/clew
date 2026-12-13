@@ -8,11 +8,13 @@ export interface AssertionBinding {
   body: string;
   operationId?: string;
   capability?: string | null;
-  route?: 'capabilities' | 'installation';
+  route?: 'capabilities' | 'installation' | 'settings';
 }
 /** The subject and the `caller` claim of the installation's own assertion (D119). */
 export declare const INSTALLATION_SUBJECT: 'clew:installation';
 export declare const INSTALLATION_CALLER: 'installation';
+/** The route Clew hands a connector its settings over on (D167). */
+export declare const SETTINGS_PATH: '/clew/settings';
 export declare function bodyDigest(text: string): string;
 /** Where Clew's public keys are fetched from the configured Clew URL, or null when no key may be fetched there. */
 export declare function keysAddress(clewUrl: string | undefined): string | null;
@@ -43,11 +45,20 @@ export declare function verifyInstallationAssertion(
   now: number,
   binding: AssertionBinding,
 ): boolean;
+/** Whether the assertion is the installation's own, handing over settings on `/clew/settings` (D167). */
+export declare function verifySettingsAssertion(
+  token: string,
+  jwks: object,
+  audience: string,
+  now: number,
+  binding: AssertionBinding,
+): boolean;
 export declare function b64(value: string): Buffer;
 export declare function callbackFor(token: string): string;
 /**
- * The person behind a request, or null; `.installation` says whether the installation itself sent it (D119). The
- * request is required: the assertion is bound to it, and each `jti` is taken once.
+ * The person behind a request, or null; `.installation` says whether the installation itself sent it (D119), and
+ * `.settings` whether it is the installation handing over settings (D167). The request is required: the assertion is
+ * bound to it, and each `jti` is taken once.
  */
 export interface Verifier {
   (
@@ -56,6 +67,7 @@ export interface Verifier {
     request: Request,
   ): Promise<ReturnType<typeof verifyAssertion>>;
   installation(token: string, suppliedKey: string | null | undefined, request: Request): Promise<boolean>;
+  settings(token: string, suppliedKey: string | null | undefined, request: Request): Promise<boolean>;
 }
 export declare function createVerifier(
   options: { secret?: string; jwks?: object | (() => Promise<object>); clewUrl?: string; fetch?: typeof fetch },

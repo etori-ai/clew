@@ -16,6 +16,15 @@ import type { ConnectorManifest } from '@clew/connectors/protocol';
  * `adapters/postgres.ts` is what the server runs; `adapters/memory.ts` is what the unit tests run, held to the same
  * behaviour by `tests/connector-store-contract.ts`.
  */
+/**
+ * One setting's value as the store keeps it (D167): plain, or with `sealed` a sealed envelope the use case never
+ * opens itself, and the instant it was given.
+ */
+export interface StoredSetting {
+  value: string;
+  sealed?: true;
+  at: string;
+}
 export interface ConnectorRecord {
   id: string;
   registrationId: string;
@@ -40,6 +49,10 @@ export interface ConnectorRecord {
   offered: unknown | null;
   offeredAt: string | null;
   health: ConnectorHealth;
+  /** What an administrator gave for the settings the manifest declares (D167), by the setting's key. */
+  settings: Record<string, StoredSetting>;
+  /** Names the set of values as it stands; null until the first save. Sent on every call to the connector. */
+  settingsRevision: string | null;
   createdBy: string;
   updatedBy: string;
   createdAt: string;
@@ -73,6 +86,8 @@ export type ConnectorPatch = Partial<
     | 'capabilities'
     | 'areas'
     | 'health'
+    | 'settings'
+    | 'settingsRevision'
   >
 > & {
   /**
@@ -164,7 +179,12 @@ export interface ConnectorStore {
 export interface Secrets {
   seal(value: string, connectorId: string): string;
   open(sealed: string, connectorId: string): string;
+  /** A secret setting's value (D167), sealed for that connector and that key and for nothing else. */
+  sealSetting(value: string, connectorId: string, key: string): string;
+  openSetting(sealed: string, connectorId: string, key: string): string;
 }
+/** The settings a connector is handed (D167), with what to do when it answers a hand-over it asked for. */
+export type LiveSettings = import('@clew/connectors/remote').TransportSettings;
 /**
  * The service side: fetching a manifest and running the conformance check, with the secret the use case opened. A check
  * of a service that serves no manifest Clew can load resolves with the check's own report of it, never rejects (CB-9),
@@ -172,17 +192,29 @@ export interface Secrets {
  */
 export interface Transport {
   fetchManifest(url: string, id: string): Promise<ConnectorManifest>;
-  check(input: { url: string; id: string; secret: string }): Promise<
+  check(input: { url: string; id: string; secret: string; settings?: LiveSettings }): Promise<
     CheckReport & {
       findings: CheckFinding[];
       manifest?: ConnectorManifest;
       failure?: Extract<ConnectorHealth['status'], 'unreachable' | 'manifest-invalid'>;
+      /** Why a connector that declares settings was not checked further (D167): one is missing, or it refused them. */
+      settings?: 'missing' | 'refused';
     }
   >;
+  /** Hand a connector its settings (D167). Never rejects: the answer says what came of it. */
+  handOver(input: {
+    url: string;
+    id: string;
+    secret: string;
+    settings: LiveSettings;
+  }): Promise<import('@clew/connectors/remote').SettingsAnswer>;
 }
 /** The live registry's remote side (`remote.ts`): put a connector in with its signer, or take it out. */
 export interface LiveRegistration {
-  register(source: { id: string; url: string; secret: string; manifest: unknown }, manifest: ConnectorManifest): void;
+  register(
+    source: { id: string; url: string; secret: string; manifest: unknown; settings?: LiveSettings },
+    manifest: ConnectorManifest,
+  ): void;
   unregister(id: string): void;
 }
 /** The organisation's units as provisioned (D68), for the audience editor. */

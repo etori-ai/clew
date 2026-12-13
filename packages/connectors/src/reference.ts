@@ -307,6 +307,31 @@ export const HOLDINGS_EXAMPLE = {
   },
 };
 HANDWRITTEN_EXAMPLES['installation'] = [HOLDINGS_EXAMPLE];
+/** The settings of a connector whose source has an address and a key (D167). */
+const SETTINGS_EXAMPLE = [
+  {
+    key: 'pob.url',
+    kind: 'url',
+    label: 'POB:s adress',
+    description: 'Adressen till POB:s API med installationens sökväg och version.',
+    required: true,
+  },
+  {
+    key: 'pob.key',
+    kind: 'secret',
+    label: 'POB:s API-nyckel',
+    description: 'Nyckeln som anslutningen anropar POB med.',
+    required: true,
+    belongsTo: 'pob.url',
+  },
+];
+HANDWRITTEN_EXAMPLES['settings'] = SETTINGS_EXAMPLE;
+HANDWRITTEN_EXAMPLES['settings[].key'] = 'pob.key';
+HANDWRITTEN_EXAMPLES['settings[].kind'] = 'secret';
+HANDWRITTEN_EXAMPLES['settings[].label'] = 'POB:s API-nyckel';
+HANDWRITTEN_EXAMPLES['settings[].description'] = 'Nyckeln som anslutningen anropar POB med.';
+HANDWRITTEN_EXAMPLES['settings[].required'] = true;
+HANDWRITTEN_EXAMPLES['settings[].belongsTo'] = 'pob.url';
 HANDWRITTEN_EXAMPLES['installation[].output'] = HOLDINGS_EXAMPLE.output;
 
 /** The records behind rules whose number names two records since 2026-11-13: the file name says which (`Rule.record`). */
@@ -669,6 +694,22 @@ export const RULES: Rule[] = [
     decision: 'D119',
     record: D119_INSTALLATION,
     text: "Clew posts an installation read to `/clew/installation/{name}` with `{ input }` and an assertion whose subject is `clew:installation` and whose `caller` claim is `installation`, with no `actor`, bound to the route, the body and the name. Answer it to that assertion only, and answer a person's assertion there with 401: the verifier of 3 tells them apart (`verify.installation`). The read is not a capability: no page, card, tool, job or other connector's callback can name it, whoever the person is. A page of `<id>.holdings` answers every account it reaches, a row without holdings for one that holds nothing; with `withdrawalsReported: false` Clew never reads a missing holding as revoked. Answer a cursor you no longer know as `invalid`; Clew then starts again from the first page.",
+  },
+  {
+    id: 'settings-keys',
+    title: 'Each setting is declared once, and a secret belongs to an address of the same manifest',
+    fields: ['settings', 'settings[].key', 'settings[].kind', 'settings[].belongsTo'],
+    enforced: 'loader',
+    decision: 'D167',
+    text: 'No two entries of `settings` have the same `key`. `belongsTo` stands on a `secret` only and names the `key` of a `url` setting of the same manifest: the address the credential is for. Clew forgets the secret when that address is changed to another host, and when the connector itself is moved to another host.',
+  },
+  {
+    id: 'settings-call',
+    title: 'Clew hands the settings over; the connector keeps them in memory and asks again with 428',
+    fields: ['settings', 'settings[].key', 'settings[].required'],
+    enforced: 'call',
+    decision: 'D167',
+    text: "A connector that declares `settings` serves `POST /clew/settings`. Clew posts `{ revision, values }` there with the installation's own assertion (`caller: installation`, no `actor`), bound to the route and the body: answer it to that assertion only (`verify.settings` in the verifier of 3), and a person's assertion with 401. Answer `{ revision, state, problems }`: `applied` when the connector now answers with the values, `refused` with what is wrong per setting, in Swedish and never with a value in it. Keep the values in memory only. Every other call from Clew names the revision it holds in `X-Clew-Settings-Revision`: after checking the transport key, answer 428 when that is not the revision applied, or none is; Clew hands the settings over and sends the call again, once. Nothing is handed over while a `required` setting has no value. What the connector uses to decide whether to trust Clew or the person (its Clew address, its transport secret, its identity provider) is never a setting, and a value the connector's own environment gives is not declared.",
   },
   {
     id: 'scan-route',
@@ -1085,7 +1126,7 @@ const SECTIONS: Array<{ id: string; title: string; holds: (path: string) => bool
     title: 'The document',
     holds: p =>
       !p.includes('.') &&
-      !['areas', 'capabilities', 'installation', 'facts', 'delegation', 'assistants', 'header'].includes(p),
+      !['areas', 'capabilities', 'installation', 'facts', 'delegation', 'assistants', 'header', 'settings'].includes(p),
   },
   { id: 'areas', title: 'areas[]', holds: p => p.startsWith('areas') },
   {
@@ -1099,6 +1140,7 @@ const SECTIONS: Array<{ id: string; title: string; holds: (path: string) => bool
   { id: 'delegation', title: 'delegation', holds: p => p.startsWith('delegation') },
   { id: 'assistants', title: 'assistants', holds: p => p.startsWith('assistants') },
   { id: 'header', title: 'header', holds: p => p.startsWith('header') },
+  { id: 'settings', title: 'settings[]', holds: p => p.startsWith('settings') },
 ];
 export const anchorOf = (path: string) =>
   'field-' +
