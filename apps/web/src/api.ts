@@ -295,7 +295,7 @@ async function converseStream(
   throw new ApiError(502, 'Svaret bröts innan det var klart. Försök igen.');
 }
 const post = <T>(path: string, body?: unknown) => call<T>(path, { method: 'POST', body: JSON.stringify(body ?? {}) });
-/** A tool's own address under `/api/tools` (D166): the connector that has it and the source's key for it. */
+/** A tool's own address under `/api/tools` (D179): the connector that has it and the source's key for it. */
 const toolPath = (connector: string, tool: string) =>
   `/api/tools/${encodeURIComponent(connector)}/${encodeURIComponent(tool)}`;
 /** What a press of a tool's button answers that the page draws: the run, a refusal of the values, or a changed tool. */
@@ -484,7 +484,7 @@ export const api = {
       post<EffectPreview>('/api/actions/effect', { capability, values } satisfies StandaloneActionInput),
   },
   /**
-   * Audience entrances as a reader has them (D165): the published ones the reader may read, one resolved for them (an
+   * Audience entrances as a reader has them (D178): the published ones the reader may read, one resolved for them (an
    * entrance outside their audience, unpublished or unknown is the same 404), and what is read after its first answer,
    * one figure's value at a time and the assistants the reader may ask.
    */
@@ -503,10 +503,10 @@ export const api = {
         `/api/entrances/${encodeURIComponent(slug)}/assistants`,
         signal ? { signal } : undefined,
       ),
-    /** The entrance's tools the reader may run, each where it is drawn (D166 item 2), read after the first answer. */
+    /** The entrance's tools the reader may run, each where it is drawn (D179 item 2), read after the first answer. */
     tools: (slug: string, signal?: AbortSignal) =>
       call<EntranceTools>(`/api/entrances/${encodeURIComponent(slug)}/tools`, signal ? { signal } : undefined),
-    /** One guidance page of the entrance, resolved for the reader (D165 item 8). */
+    /** One guidance page of the entrance, resolved for the reader (D178 item 8). */
     page: (slug: string, page: string) =>
       call<EntrancePageReading>(`/api/entrances/${encodeURIComponent(slug)}/pages/${encodeURIComponent(page)}`),
   },
@@ -521,7 +521,7 @@ export const api = {
     star: (input: FavouriteInputType) => put<FavouriteStarred>('/api/favourites', input),
   },
   /**
-   * Tools of connected systems (D166), as the person: the declaration a tool's page is drawn from, a run started by a
+   * Tools of connected systems (D179), as the person: the declaration a tool's page is drawn from, a run started by a
    * press and asked about until it ends, its result, a document's bytes and the release that lets the source erase it.
    * Nothing of a run is kept in the browser beyond the page (`queries.ts`).
    */
@@ -588,7 +588,7 @@ export const api = {
       const failure = data as { error?: string; code?: string } | null;
       throw new ApiError(response.status, failure?.error ?? 'Något gick fel.', failure?.code);
     },
-    /** A document of a run's result, its bytes (D166 item 10): 404 once the run is erased. */
+    /** A document of a run's result, its bytes (D179 item 10): 404 once the run is erased. */
     document: async (request: ToolDocumentRequest, signal: AbortSignal): Promise<ArrayBuffer> => {
       const q = new URLSearchParams({ revision: request.revision, documentRevision: request.documentRevision });
       const response = await sessionFetch(
@@ -607,7 +607,7 @@ export const api = {
       return response.arrayBuffer();
     },
     /**
-     * Lets the source erase a run that is not kept (D166 item 9). Sent with `keepalive`, so it is still sent when the
+     * Lets the source erase a run that is not kept (D179 item 9). Sent with `keepalive`, so it is still sent when the
      * page is left; nothing waits for it, and a failure is the source's 15 minutes' to catch.
      */
     release: (connector: string, run: string) => {
@@ -987,7 +987,7 @@ export const api = {
     setLogo: (input: AppearanceLogoInputType) =>
       call<AppearanceAdminView>('/api/admin/appearance/logo', { method: 'PUT', body: JSON.stringify(input) }),
     clearLogo: () => del<AppearanceAdminView>('/api/admin/appearance/logo'),
-    // Ingångar (D165): the entrances the person keeps, one draft, what they may place, and its changes.
+    // Ingångar (D178): the entrances the person keeps, one draft, what they may place, and its changes.
     entrances: () => call<EntranceAdminList>('/api/admin/entrances'),
     createEntrance: (input: EntranceCreateInputType) => post<EntranceAdminView>('/api/admin/entrances', input),
     entrance: (slug: string) => call<EntranceAdminView>(`/api/admin/entrances/${encodeURIComponent(slug)}`),

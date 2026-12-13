@@ -39,7 +39,7 @@ import {
 } from '../../packages/contracts/src/tools';
 
 /**
- * The tools profile's contract (D166 items 2 to 5, 7 and 8): the shapes both sides read and the checks the server and
+ * The tools profile's contract (D179 items 2 to 5, 7 and 8): the shapes both sides read and the checks the server and
  * the browser run alike, the person's answers against the form and a declaration against the profile's bounds.
  */
 const options = [
@@ -410,7 +410,7 @@ describe('a result against its declaration (toolResultProblem)', () => {
   });
 });
 
-describe("a value answer's schema is a closed allowlist, and its value is walked, never compiled (D166 item 5)", () => {
+describe("a value answer's schema is a closed allowlist, and its value is walked, never compiled (D179 item 5)", () => {
   const detail = (property: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
     toolDeclarationProblems(valueDeclaration('detail', { type: 'object', properties: { a: property }, ...extra }));
   test("the reviewer's expression is refused at the declaration, before any value is read", () => {
@@ -508,7 +508,7 @@ describe("a value answer's schema is a closed allowlist, and its value is walked
   });
 });
 
-describe('how far a running run has come (D166, amended 2026-12-03)', () => {
+describe('how far a running run has come (D179, amended 2026-12-03)', () => {
   const progress = (value: unknown) => checkContract(ToolProgressSchema, value);
   test("done of of steps, with an optional label of the step: the author's plain words, trimmed", () => {
     expect(progress({ done: 0, of: 3 })).toBe(true);

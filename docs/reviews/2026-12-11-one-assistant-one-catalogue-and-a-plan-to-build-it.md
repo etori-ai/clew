@@ -74,7 +74,7 @@ that the assistant may create one, without a card, beyond thirty days, and recur
 **Entrances.** An item is one of seven closed kinds (`ENTRANCE_ITEM_KINDS` in `packages/contracts/src/entrances.ts`):
 view, figure, action, tool, assistant, link, page. A tool is a published Flow of Eneo's that Clew places and draws
 ([D175](../decisions/D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md),
-[D166](../decisions/D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md)).
+[D179](../decisions/D179-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md)).
 The registry's calls to the tools profile throw for a model's context, and what the assistant is told of an open
 entrance (`shownOfReading`) leaves tools and assistants out.
 
@@ -106,7 +106,7 @@ The records: [D04](../decisions/D04-foreign-mcp-servers-are-wrapped.md),
 | --- | --- | --- |
 | The helper ("Fråga AI") | The only one a person talks to. It reads as the person, prepares for them, and does the harmless by itself | Clew's own turn loop |
 | The catalogue | Everything the person may open or start | The entrance's seven kinds of item |
-| An entrance | A page for a profession where things of the catalogue are set out | [D165](../decisions/D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md), unchanged |
+| An entrance | A page for a profession where things of the catalogue are set out | [D178](../decisions/D178-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md), unchanged |
 | A connection | A system | The connector protocol, the only thing Clew speaks outward |
 | The workbench | Where files and tables are computed on | An instance of the tool runtime of Clew's own, behind a connector |
 | The workshop (Eneo) | Where tools, specialists, knowledge and MCP servers are made | Eneo's own connector; Eneo is the MCP host, Clew is not |

@@ -8,7 +8,7 @@ import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { FIGURES_STACK_QUERY, sectionMeasure } from './measures';
 
 /**
- * A board of sections of cards on the ground (D165; canvas boards 10, 11 and 18, an audience entrance), with the
+ * A board of sections of cards on the ground (D178; canvas boards 10, 11 and 18, an audience entrance), with the
  * measures those boards draw, so no page sets them itself (`docs/reference/layout-measures.md`): the sections one under
  * the other 32 px apart (`BoardSections`); a section's heading at level 2 with its line 2 px under it and what it holds
  * 12 px under that (`BoardSection`), a named region, with what is done to the section at the end of the heading's line

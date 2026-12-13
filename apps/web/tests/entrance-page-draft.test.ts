@@ -47,7 +47,7 @@ import {
 import { cardOffersHref, exportHref, pageEditorHref } from '../src/pages/admin/entrance-address';
 
 /**
- * A guidance page's draft as its editor changes it (D165 step 2): each change a new document that the contract takes,
+ * A guidance page's draft as its editor changes it (D178 step 2): each change a new document that the contract takes,
  * the one given untouched; ids unique within the page and keys across the document; the browser's check in the
  * server's own words; and the page as the reader's page will get it, which the editor's canvas draws.
  */

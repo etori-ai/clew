@@ -253,7 +253,7 @@ dig.
   No stylesheet comes with them. The facts' panel does not stick. They go the day Astryx ships a
   sticky for a row and a panel in a scrolling `Layout`.
 - Astryx's page template `editor` is the workspace a guidance page is edited in
-  ([D165](D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md),
+  ([D178](D178-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md),
   step 2). The template writes inline styles of its own for what it says "Astryx has no prop for": a ring on the
   selected block, the canvas's width, the side panel's width, the workspace's height and a circle behind an icon.
   The product owner allowed them on 2026-12-02 ("record the gap in D130 and build the editor"), and when the

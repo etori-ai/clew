@@ -28,7 +28,7 @@ import {
 } from './source-tools';
 
 /**
- * A tool of a connected system as its own page (D166; canvas boards 1 to 5 and 20): `/tools/<connector>/<ref>`, drawn
+ * A tool of a connected system as its own page (D179; canvas boards 1 to 5 and 20): `/tools/<connector>/<ref>`, drawn
  * from the tool's declaration alone. The form: a field of every kind with its label, its line and its mark; a press with
  * problems puts each at its field, tied to it, with the focus on the first, and says how many; a date or a number holding
  * text it did not take is one of them, so the value from before is never sent; an optional choice can be taken back. A
@@ -132,7 +132,7 @@ test.describe("a tool's page: the form", () => {
     for (const name of ['title', 'body', 'template', 'channels', 'copies', 'areas'])
       await expect(fieldOf(m, name).getByText('Obligatoriskt')).toHaveCount(1);
     await expect(fieldOf(m, 'replyBy').getByText('Obligatoriskt')).toHaveCount(0);
-    // What the tool answers and what is saved of a run (D166 item 9).
+    // What the tool answers and what is saved of a run (D179 item 9).
     const about = m.getByRole('region', { name: 'Om verktyget' });
     await expect(about.getByText('Ett dokument, PDF')).toBeVisible();
     await expect(

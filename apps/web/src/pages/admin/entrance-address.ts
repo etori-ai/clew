@@ -1,5 +1,5 @@
 /**
- * Where Administration › Ingångar is (D165, D43, D83 rule 8): `/admin/entrances` is the list, and
+ * Where Administration › Ingångar is (D178, D43, D83 rule 8): `/admin/entrances` is the list, and
  * `/admin/entrances/new` the page that makes an entrance. `/admin/entrances/<slug>` is the workspace an entrance is
  * edited in (D169), with
  * `view` the view drawn on its canvas, `item` the card selected on it, `add` the section the panel adds to from
@@ -86,7 +86,7 @@ export const cardOffersHref = (
 /** The editor of one guidance page, by its address name, with an entry selected on its canvas. */
 export const pageEditorHref = (slug: string, page: string, params: { block?: string | null } = {}) =>
   address(`${base(slug)}/pages/${encodeURIComponent(page)}`, { [BLOCK_PARAM]: params.block });
-/** The entrance's draft as a file, which `POST /api/admin/entrances` takes in as `document` (D165, answer 8). */
+/** The entrance's draft as a file, which `POST /api/admin/entrances` takes in as `document` (D178, answer 8). */
 export const exportHref = (slug: string) => `/api${base(slug)}/export`;
 /** The entrance as its readers get it. */
 export const readerHref = (slug: string) => `/entrances/${encodeURIComponent(slug)}`;

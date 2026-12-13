@@ -7,7 +7,7 @@ import { writeAudit } from '@clew/db/threads';
 import type { EntranceRecord, EntranceStarRead, EntranceStore, PublishedOutline } from '../ports';
 
 /**
- * The entrance store the server runs (D25, D165): one row per entrance over Drizzle, its documents as JSON, and one row
+ * The entrance store the server runs (D25, D178): one row per entrance over Drizzle, its documents as JSON, and one row
  * per star a person keeps on a thing of one. Held to the memory adapter by `tests/entrance-store-contract.ts`. A
  * transaction reads an entrance with its row locked, so two changes of one entrance run one after the other and a
  * revision is never reused; a new one is inserted unless its address name is taken, which the unique index decides. A

@@ -47,7 +47,7 @@ import type {
 } from './ports';
 
 /**
- * The entrances module's pure rules (D165): what a document must be, how it is resolved for one reader against what
+ * The entrances module's pure rules (D178): what a document must be, how it is resolved for one reader against what
  * the catalogue answers for them, which view opens first, and what an audit row says of a change. No I/O, no clock.
  */
 
@@ -61,7 +61,7 @@ export interface PlacedItem {
 /**
  * What the catalogue answered for one person, as the resolution reads it. Assistants and tools only where they were
  * asked: the assistants the sources list for them, and of the tools placed those whose declaration the source answered
- * for them (D166 item 2).
+ * for them (D179 item 2).
  */
 export interface CatalogueAnswer {
   views: readonly CatalogueView[];
@@ -363,7 +363,7 @@ function documentRules(document: EntranceDocument, parse: MarkdownParse): string
 }
 const SAME_KEY = 'Två delar av ingången har samma nyckel.';
 const SAME_ID = 'Två delar av en sida har samma nyckel.';
-/** Why a kind of block cannot be used yet (D165, "Not established"), in Swedish for the editor. */
+/** Why a kind of block cannot be used yet (D178, "Not established"), in Swedish for the editor. */
 export const NOT_YET: Readonly<Partial<Record<EntranceBlockKind, string>>> = {
   files: 'Filer kan inte läggas på en sida ännu: var filer och bilder ska sparas är inte bestämt.',
   assistant:
@@ -728,7 +728,7 @@ export function treeProblem(root: MarkdownNode): string | undefined {
 export const publishProblem = (document: EntranceDocument): string | undefined =>
   document.views.length ? undefined : 'Ingången behöver minst en vy för att kunna publiceras.';
 /**
- * The view that opens first for a reader (D165 item 5): of the views whose audience names people, the first in order
+ * The view that opens first for a reader (D178 item 5): of the views whose audience names people, the first in order
  * the reader is in; otherwise the first view for everyone; otherwise the first view. A view for a group is therefore
  * found before a view for everyone, wherever the editor put it.
  */
@@ -784,7 +784,7 @@ export function resolveReading(
     })),
   };
 }
-/** A guidance page's address in Clew: under its entrance (D165 item 8). */
+/** A guidance page's address in Clew: under its entrance (D178 item 8). */
 export const pagePath = (entrance: string, page: string) => `/entrances/${entrance}/${page}`;
 /**
  * What a reader has open in an entrance, told beyond its page by name only: to the assistant beside the page (the
@@ -844,7 +844,7 @@ export function shownOfReading(reading: EntranceReading, view: string | undefine
 /**
  * A guidance page as it is told beyond itself (`EntranceShown`): by its title and its entrance's name, and that it holds
  * text that is not told. Whether a published page's text may be given to Clew's assistant is the product owner's open
- * question (D165, "Not established"), so nothing of its blocks is.
+ * question (D178, "Not established"), so nothing of its blocks is.
  */
 export const shownOfPage = (entrance: string, title: string): EntranceShown => ({
   name: title,
@@ -1069,7 +1069,7 @@ export function resolveAssistants(
   });
 }
 /**
- * The document's tools the reader may run, each where it is drawn (D166 item 2): those whose declaration the source
+ * The document's tools the reader may run, each where it is drawn (D179 item 2): those whose declaration the source
  * answered for them (`answered`, by id), with what it says of the tool now; one it did not answer is left out (D175
  * item 5).
  */
@@ -1265,14 +1265,14 @@ export function auditRef(item: EntranceItem): string {
 }
 const sorted = (values: Iterable<string>) => [...new Set(values)].sort();
 /**
- * What an audit row of a change or a publish says (D165 item 4): the kinds and references touched and which parts of
+ * What an audit row of a change or a publish says (D178 item 4): the kinds and references touched and which parts of
  * the document changed, never a text. By placement: `added` names the reference of every item whose key is new or now
  * points at something else, and `removed` of every item whose key is gone or pointed at something else, once per
  * placement, so a second placement of a thing is recorded; `changed` the references of items that stayed and moved or
  * got another line; `parts` which of the entrance's own parts changed (its name, its line, its audience, its views,
  * its sections). When an audience changes, the entrance's or a view's, the row carries it as it is now (`audience`,
  * `opensFirstFor` by view): roles, unit ids and group external ids, never a name, so that what an editor's counts were
- * taken over can be read back (D165 item 7).
+ * taken over can be read back (D178 item 7).
  */
 export function changeSummary(before: EntranceDocument | null, after: EntranceDocument) {
   const was = new Map((before ? placements(before) : []).map(p => [p.item.key, p]));
@@ -1340,7 +1340,7 @@ export function changeSummary(before: EntranceDocument | null, after: EntranceDo
   };
 }
 /**
- * What an audit row says of the guidance pages (D165 item 4), when they changed: the keys of the pages added, removed
+ * What an audit row says of the guidance pages (D178 item 4), when they changed: the keys of the pages added, removed
  * and changed, and the kinds of the blocks and parts added, removed or changed in them, by their ids. Never a title or
  * a text. Nothing when no page changed, so a row of an entrance without pages says what it said before pages were.
  */
@@ -1392,7 +1392,7 @@ export const documentAudiences = (document: EntranceDocument): ConnectorAudience
 ];
 /**
  * The fewest people an audience must hold for Clew to say how many of them a thing is offered to, or that it is offered
- * to nobody (D165 item 7): under it an editor who sets the draft's audience to a small group would learn what one or two
+ * to nobody (D178 item 7): under it an editor who sets the draft's audience to a small group would learn what one or two
  * people may use. Five, chosen by the builders; the product owner has not chosen the number. The audit row of every
  * change of an audience names it, so a probe can be read back.
  */
@@ -1400,7 +1400,7 @@ export const ENTRANCE_REACH_FLOOR = 5;
 /** Whether a count over an audience of `of` people may be said: at or above the floor. */
 export const sayable = (of: number) => of >= ENTRANCE_REACH_FLOOR;
 /**
- * What a count asks about an item or an offer (D165 item 7): a view, an action or a figure, which Clew narrows by what
+ * What a count asks about an item or an offer (D178 item 7): a view, an action or a figure, which Clew narrows by what
  * it holds. An assistant and a tool are for their source to decide and a link points at nothing of Clew's, so none of
  * them is counted.
  */
@@ -1473,7 +1473,7 @@ export function unitChain(tree: ReadonlyMap<string, string | null>, unit: string
 const byName = (a: { id: string; name: string }, b: { id: string; name: string }) =>
   a.name.localeCompare(b.name, 'sv') || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 /**
- * Who holds a position nearest a reader (a contact block's `position` role, D165 item 9): of the people who hold it,
+ * Who holds a position nearest a reader (a contact block's `position` role, D178 item 9): of the people who hold it,
  * the one whose unit lies closest above the reader's own in the organisation's tree. The reader's own unit first, then
  * the unit above it, and so on to the top; at each step a holder of any unit at or below that unit counts. Two at the
  * same distance are taken by name, then id. The reader is never their own contact. Nobody when no holder shares a unit

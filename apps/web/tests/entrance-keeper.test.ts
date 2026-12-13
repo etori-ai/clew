@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { ENTRANCES_PART, entrancesCounterOf, entrancesMoved } from '../src/entrance-keeper';
 
 /**
- * Whether the change stream says the audience entrances moved (D165 item 6), so the browser reads the session again
+ * Whether the change stream says the audience entrances moved (D178 item 6), so the browser reads the session again
  * for `keepsEntrance`: only the entrances' counter, the sixth part of the revision as the server folds the shared
  * counters in, and never on the first revision a connection says.
  */

@@ -58,7 +58,7 @@ export interface PageEntriesProps {
 }
 
 /**
- * A guidance page's entries, in order (D165 items 3 and 8; canvas boards 12 and 29): what stands before the first part,
+ * A guidance page's entries, in order (D178 items 3 and 8; canvas boards 12 and 29): what stands before the first part,
  * then each part, its heading at the second level (the page's title is the first) with its blocks under it, the blocks'
  * own headings, and those in their texts, at the third (at the second before the first part, so no level is skipped). Each kind of block is one file beside this one and drawn with the Astryx component the
  * guide's review names. The reader's page draws it with what a card, an action and a person lead to; the page's editor
@@ -81,7 +81,7 @@ export function PageEntries({
   const leads: CardLeads = { from, site, onAction, actionReading, actionRefusals };
   const ids = partIds ?? entries.flatMap(entry => (entry.kind === 'part' ? [entry.id] : []));
   const parts = useMemo(() => new Set(ids), [ids.join('\n')]);
-  // Ticks of a checklist item the page no longer has are forgotten once the page is read (D165 item 9: what the reader's
+  // Ticks of a checklist item the page no longer has are forgotten once the page is read (D178 item 9: what the reader's
   // browser keeps is the page's, and no more of it).
   const keptKey = ticks ? ticksKey(ticks.entrance, ticks.page) : null;
   useEffect(() => {

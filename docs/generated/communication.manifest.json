@@ -475,7 +475,7 @@
         "required": [
           "tools"
         ],
-        "description": "A SourceToolsOutput (D166)."
+        "description": "A SourceToolsOutput (D179)."
       }
     },
     {
@@ -511,7 +511,7 @@
           "files",
           "answer"
         ],
-        "description": "A ToolDeclaration (D166)."
+        "description": "A ToolDeclaration (D179)."
       }
     },
     {
@@ -552,7 +552,7 @@
             ]
           }
         ],
-        "description": "A ToolResult (D166): `{ text }` or a DocumentBundle."
+        "description": "A ToolResult (D179): `{ text }` or a DocumentBundle."
       }
     }
   ],

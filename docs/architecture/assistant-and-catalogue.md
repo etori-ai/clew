@@ -35,7 +35,7 @@ flowchart TD
 |---|---|---|---|
 | The assistant | The one they talk to. It reads as them, prepares for them, and does a few harmless things itself | Clew's own turn loop, [`apps/server/src/assistant/`](../../apps/server/src/assistant/) | Reads only: every read the person may call is a model tool. Drafts an action of what stands open. Takes no file, sets no reminder of its own, remembers nothing |
 | The catalogue | Everything they may open or start | The seven kinds of an entrance's item, [`entrances.ts`](../../packages/contracts/src/entrances.ts) | The kinds exist for entrances. The assistant is told of views and actions, never of a tool or an assistant |
-| An entrance | A page for a profession where things are set out | [Audience entrances](entrances.md), D165 | Built |
+| An entrance | A page for a profession where things are set out | [Audience entrances](entrances.md), D178 | Built |
 | A connection | A system | The [connector protocol](connector-protocol.md), the one thing Clew speaks outward | Built |
 | The workbench | Where a file and long tables are computed on | A connector, `workbench`, with Clew's own instance of the tool runtime | Does not exist |
 | The workshop | Where tools, specialists and knowledge are made | Eneo, reached through the connector it serves ([D175](../decisions/D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md)) | Tools are placed and run from an entrance; an assistant is talked to beside a conversation |

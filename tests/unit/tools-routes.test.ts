@@ -30,7 +30,7 @@ import { FIXTURE_SECRET, fixtureConnectors } from '../fixture-connectors';
 import { Registry } from '../registry';
 
 /**
- * Tools over HTTP (D166), as the browser reaches them at `/api/tools`: the routes over the use cases over the registry,
+ * Tools over HTTP (D179), as the browser reaches them at `/api/tools`: the routes over the use cases over the registry,
  * with the communication fixture run in-process behind the protocol, as the development stack runs it. What the person
  * may list and run, a tool's form, a start that is done at once and one that runs on, a repeated press, a stale form,
  * refused values, a run that is another person's, its result, its document and its release; that only a person's press
@@ -141,7 +141,7 @@ function stack() {
 const press = () => crypto.randomUUID();
 const noStore = (response: Response) => expect(response.headers.get('cache-control')).toContain('no-store');
 
-describe('the tools routes (D166) over the communication fixture', () => {
+describe('the tools routes (D179) over the communication fixture', () => {
   test('the listing has the tools the person may run now, across connectors, and holds nothing for a cache', async () => {
     const s = stack();
     const response = await s.get('/');
@@ -285,7 +285,7 @@ describe('the tools routes (D166) over the communication fixture', () => {
         operationId: press(),
       })
     ).json();
-    // How far it has come passes through as the source said it (D166, amended 2026-12-03): waiting to start.
+    // How far it has come passes through as the source said it (D179, amended 2026-12-03): waiting to start.
     expect(started).toEqual({ run: expect.any(String), state: 'running', progress: { done: 0, of: 3 } });
     expect(s.store.rows.map(r => r.action)).toEqual(['tool.sent', 'tool.ended']);
     expect(s.store.rows[1]!.details).toMatchObject({ tool: 'summary', outcome: 'running', run: started.run });
@@ -558,7 +558,7 @@ const done =
     result: { text },
   });
 
-describe('a start is recorded as sent before it leaves Clew, and how it ended after (D166 item 9, D45/D47)', () => {
+describe('a start is recorded as sent before it leaves Clew, and how it ended after (D179 item 9, D45/D47)', () => {
   test("the sent row is written in the registry's last step before the start is sent, so a process that dies then leaves it", async () => {
     const s = stubbed(done());
     expect((await s.post({ title: 'Hemlig rubrik' })).status).toBe(200);
@@ -757,7 +757,7 @@ describe('how a start that was sent ended, in its second row', () => {
   });
 });
 
-describe('a result read with the version the run was started from (D166 item 7)', () => {
+describe('a result read with the version the run was started from (D179 item 7)', () => {
   test('of a tool published again since, whose result no longer fits, is the 409 of a start with the new declaration', async () => {
     const s = stubbed(done());
     // Published again: it now answers documents, and the run's text no longer fits.

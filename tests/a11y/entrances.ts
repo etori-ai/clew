@@ -20,7 +20,7 @@ import type {
 import { NOW, thread } from './data';
 
 /**
- * Audience entrances (D165) as a reader's browser sees them, answered over the mock's own state as the server's reader
+ * Audience entrances (D178) as a reader's browser sees them, answered over the mock's own state as the server's reader
  * routes would (`apps/server/src/routes/entrances.ts`): the published entrances the reader may read, one resolved for
  * them (anything else the one 404, "Okänd adress."), a placed figure's value one request at a time, and the assistants
  * the reader may ask; and the actions that stand by themselves (`/api/actions`), which an entrance's card starts. The
@@ -356,7 +356,7 @@ export class EntranceMock {
   private releaseActions?: () => void;
   /** The assistants' read answers 503, as the route does when its sources cannot be asked. */
   assistantsFail = false;
-  /** The tools of connected systems the reader may run (D166), each where it is drawn; none unless a spec places one. */
+  /** The tools of connected systems the reader may run (D179), each where it is drawn; none unless a spec places one. */
   tools: EntranceReadTool[] = [];
   /** The tools' read answers 503, as the route does when their sources cannot be asked. */
   toolsFail = false;

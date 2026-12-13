@@ -70,7 +70,7 @@ import { STOPPED } from './entrance-save';
 import { KIND_WORD } from './entrance-words';
 
 /**
- * The second tab of the page editor, Egenskaper (D165 step 2; canvas board 17): the selected entry's fields, written per
+ * The second tab of the page editor, Egenskaper (D178 step 2; canvas board 17): the selected entry's fields, written per
  * kind with Astryx inputs, and the page's own when nothing is selected. A field changes the entry in the entrance's
  * held draft as it is written (`edit`), and a choice as it is made (a tone, a layout, a right answer, a move of a row:
  * `set`, which may send the focus on), as the workspace's fields do; the canvas draws it at once and nothing is sent
@@ -989,7 +989,7 @@ function CopyFields(props: FieldsProps<Entry<'copy'>>) {
 }
 
 /**
- * A contact person by role (D165 item 9): the reader's manager, or the holder of a position the directory pushes, named
+ * A contact person by role (D178 item 9): the reader's manager, or the holder of a position the directory pushes, named
  * as the directory names it (`GET /api/admin/groups`, its `position:` groups). A position the draft names that the
  * directory no longer has stays chosen and says so.
  */

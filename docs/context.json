@@ -1143,7 +1143,7 @@
       "number": 95,
       "path": "docs/decisions/D95-clew-may-own-a-domain-by-choice-decided-with-the-core-or-connector-checklist.md",
       "title": "D95 · Clew may own a domain by choice, decided per domain with the core-or-connector checklist",
-      "status": "accepted, nothing built; refined by [D165](D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md) (2026-12-02, provisional: an owned thing may be the installation's own content and not a workflow, and Part 1 of the checklist names the audience entrance as its one exception)",
+      "status": "accepted, nothing built; refined by [D178](D178-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md) (2026-12-02, provisional: an owned thing may be the installation's own content and not a workflow, and Part 1 of the checklist names the audience entrance as its one exception)",
       "date": "2026-11-10",
       "area": "product, integrations"
     },
@@ -1877,24 +1877,6 @@
       "area": "ui, integrations"
     },
     {
-      "key": "D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block",
-      "number": 165,
-      "path": "docs/decisions/D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md",
-      "title": "D165 · An entrance is a page per profession that its department keeps, made of closed kinds of item and of block",
-      "status": "provisional (product owner, 2026-12-02; nothing is built; accepted when two entrances are published in an installation by their own departments: one for managers, made of things of connected systems, and the communication department's guide moved in with its pages; amended 2026-12-04: an entrance is edited where it is read and Administration › Ingångar holds less, [D169](D169-an-entrance-is-edited-where-it-is-read-in-the-workspace-its-guidance-pages-have.md), and items 8 and 9 no longer say that nothing of an entrance stands on Start and that nothing about a person is kept, since a person's starred things do and are, [D170](D170-a-person-stars-single-things-of-entrances-and-they-stand-on-start.md); amended 2026-12-05: someone outside an entrance's audience no longer fails to learn that it exists, since every published entrance is named by its name and line to everyone signed in on an overview at `/entrances`, which item 8's places gain, while its address still answers them as unknown, [D171](D171-every-published-entrance-is-named-to-everyone-on-an-overview-and-opened-only-by-those-it-is-for.md))",
-      "date": "2026-12-02",
-      "area": "product, ui"
-    },
-    {
-      "key": "D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run",
-      "number": 166,
-      "path": "docs/decisions/D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md",
-      "title": "D166 · The tools profile: a connector lists, declares and runs tools as the person, and Clew keeps nothing of a run",
-      "status": "provisional (product owner, 2026-12-03: \"yes, set it to provisional\"; drafted the same day from the proposal of the session that builds Eneo's side, which accepted it as drafted, with its notes written into items 3, 5, 8 and 9; nothing is built in Clew or in Eneo; amended 2026-12-11 by [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md): a tool's listing and declaration may be read for the model, a run never; accepted when a tool of a real installation has been listed, run and read through it)",
-      "date": "2026-12-03",
-      "area": "integrations"
-    },
-    {
       "key": "D169-an-entrance-is-edited-where-it-is-read-in-the-workspace-its-guidance-pages-have",
       "number": 169,
       "path": "docs/decisions/D169-an-entrance-is-edited-where-it-is-read-in-the-workspace-its-guidance-pages-have.md",
@@ -1965,6 +1947,24 @@
       "status": "provisional (product owner, 2026-12-11: the concept and its plan were approved, the boards answered with \"Ja, skriv besluten\"; nothing is built; accepted when a person in an installation has handed the assistant a file and had an answer that read at least two connected systems, and has had one tool's start prepared for them from a conversation)",
       "date": "2026-12-11",
       "area": "product, integrations, ui"
+    },
+    {
+      "key": "D178-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block",
+      "number": 178,
+      "path": "docs/decisions/D178-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md",
+      "title": "D178 · An entrance is a page per profession that its department keeps, made of closed kinds of item and of block",
+      "status": "provisional (product owner, 2026-12-02; nothing is built; accepted when two entrances are published in an installation by their own departments: one for managers, made of things of connected systems, and the communication department's guide moved in with its pages; amended 2026-12-04: an entrance is edited where it is read and Administration › Ingångar holds less, [D169](D169-an-entrance-is-edited-where-it-is-read-in-the-workspace-its-guidance-pages-have.md), and items 8 and 9 no longer say that nothing of an entrance stands on Start and that nothing about a person is kept, since a person's starred things do and are, [D170](D170-a-person-stars-single-things-of-entrances-and-they-stand-on-start.md); amended 2026-12-05: someone outside an entrance's audience no longer fails to learn that it exists, since every published entrance is named by its name and line to everyone signed in on an overview at `/entrances`, which item 8's places gain, while its address still answers them as unknown, [D171](D171-every-published-entrance-is-named-to-everyone-on-an-overview-and-opened-only-by-those-it-is-for.md))",
+      "date": "2026-12-02",
+      "area": "product, ui"
+    },
+    {
+      "key": "D179-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run",
+      "number": 179,
+      "path": "docs/decisions/D179-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md",
+      "title": "D179 · The tools profile: a connector lists, declares and runs tools as the person, and Clew keeps nothing of a run",
+      "status": "provisional (product owner, 2026-12-03: \"yes, set it to provisional\"; drafted the same day from the proposal of the session that builds Eneo's side, which accepted it as drafted, with its notes written into items 3, 5, 8 and 9; nothing is built in Clew or in Eneo; amended 2026-12-11 by [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md): a tool's listing and declaration may be read for the model, a run never; accepted when a tool of a real installation has been listed, run and read through it)",
+      "date": "2026-12-03",
+      "area": "integrations"
     }
   ],
   "documents": [
@@ -2033,7 +2033,7 @@
       "title": "communication: a generic internal communication system, as a fixture connector",
       "category": "integrator-guide",
       "headings": [
-        "Tools (D166)"
+        "Tools (D179)"
       ]
     },
     {
@@ -3064,18 +3064,6 @@
       "headings": []
     },
     {
-      "path": "docs/decisions/D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md",
-      "title": "D165 · An entrance is a page per profession that its department keeps, made of closed kinds of item and of block",
-      "category": "decision-history",
-      "headings": []
-    },
-    {
-      "path": "docs/decisions/D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md",
-      "title": "D166 · The tools profile: a connector lists, declares and runs tools as the person, and Clew keeps nothing of a run",
-      "category": "decision-history",
-      "headings": []
-    },
-    {
       "path": "docs/decisions/D169-an-entrance-is-edited-where-it-is-read-in-the-workspace-its-guidance-pages-have.md",
       "title": "D169 · An entrance is edited where it is read, in the workspace its guidance pages have",
       "category": "decision-history",
@@ -3126,6 +3114,18 @@
     {
       "path": "docs/decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md",
       "title": "D176 · One assistant over one catalogue: an entrance sets out what the assistant also reaches, and Min AI is its window",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D178-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md",
+      "title": "D178 · An entrance is a page per profession that its department keeps, made of closed kinds of item and of block",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D179-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md",
+      "title": "D179 · The tools profile: a connector lists, declares and runs tools as the person, and Clew keeps nothing of a run",
       "category": "decision-history",
       "headings": []
     },

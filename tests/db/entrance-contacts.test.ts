@@ -12,7 +12,7 @@ import {
 import { staff } from '../../apps/server/src/composition/people';
 
 /**
- * Who holds a guidance page's contact role for a reader, as the server binds it (D165 item 9): the organisation's tree
+ * Who holds a guidance page's contact role for a reader, as the server binds it (D178 item 9): the organisation's tree
  * of `unit:` groups, the holders of a position (`position:<code>`) with their units, and who leads which unit, read
  * from Postgres; the person then read as their page gives them to the reader. Every row is the test's own, under an
  * organisation of its own, and removed afterwards. `bun run test:db` inside the devcontainer.

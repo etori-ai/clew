@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { ToolEndedEntry, ToolSentEntry, ToolStore } from '../apps/server/src/modules/tools/ports';
 
 /**
- * The tools store contract (D25, D166): one suite, two adapters. `tests/unit/tool-store.test.ts` runs it against the
+ * The tools store contract (D25, D179): one suite, two adapters. `tests/unit/tool-store.test.ts` runs it against the
  * memory adapter, `tests/db/postgres-tool-store.test.ts` against Postgres. A start's two audit rows: `tool.sent` once per
  * person, tool and operation id, and `tool.ended` once per way that start ended, however many repeats of the press are
  * written at once; each row as it was given and nothing else.

@@ -80,7 +80,7 @@ export interface RemoteTransport {
   /** For a question to a source's assistant: the longest silence and the longest whole answer; `ASK_IDLE_MS` and `ASK_TOTAL_MS` unless a test says otherwise. */
   askIdleMs?: number;
   askTotalMs?: number;
-  /** For a tool's run (D166): how long a start, a state and a release, and a file, may take; `TOOL_CALL_MS` and `TOOL_FILE_CALL_MS` unless a test says otherwise. */
+  /** For a tool's run (D179): how long a start, a state and a release, and a file, may take; `TOOL_CALL_MS` and `TOOL_FILE_CALL_MS` unless a test says otherwise. */
   toolCallMs?: number;
   toolFileMs?: number;
 }
@@ -95,19 +95,19 @@ export interface RemoteTransport {
  */
 export interface AssertionBinding {
   path: string;
-  /** The exact body: the JSON text, or on `POST /clew/tools/files` the file's bytes (D166 item 11). */
+  /** The exact body: the JSON text, or on `POST /clew/tools/files` the file's bytes (D179 item 11). */
   body: string | Uint8Array;
   /** The operation id the request carries in `X-Clew-Operation-Id`, when it carries one. */
   operationId?: string;
   /**
    * `false`: the assertion carries no callback grant, whatever the connector's `uses` say. A question to a source's
    * assistant, and the read that lists the assistants, are sent so: only the person's text leaves Clew, and nothing is
-   * read back while it is answered (D125 item 4, D144). So are the tools profile's reads and a run's routes (D166).
+   * read back while it is answered (D125 item 4, D144). So are the tools profile's reads and a run's routes (D179).
    */
   callback?: false;
   /**
    * On `POST /clew/tools/files` only: the `file` claim, naming the tool, the slot, the file's name and its media type,
-   * which the connector takes from the assertion and nowhere else (D166 item 11).
+   * which the connector takes from the assertion and nowhere else (D179 item 11).
    */
   file?: ToolFileClaim;
 }
@@ -473,13 +473,13 @@ export function remoteConnector(manifest: ConnectorManifest, given: RemoteTransp
     ...given,
     assert: (actor, chain, binding) => given.assert(published(actor), chain, binding),
   };
-  /** The reads whose assertion carries no callback grant, whatever `uses` says (D144, D166 item 2). */
+  /** The reads whose assertion carries no callback grant, whatever `uses` says (D144, D179 item 2). */
   const uncalled = new Set<string>([
     ...(manifest.assistants ? [manifest.assistants.list] : []),
     ...(manifest.tools ? [manifest.tools.list, manifest.tools.describe, manifest.tools.result] : []),
   ]);
   /**
-   * One request of a tool's run (D166 items 6, 7 and 11), as the person: JSON, or a file's bytes on the files route,
+   * One request of a tool's run (D179 items 6, 7 and 11), as the person: JSON, or a file's bytes on the files route,
    * sent once and bound by the assertion to the route, the exact body, the operation id of a start and the `file`
    * claim of a file, with no callback grant, and the person's own token when the manifest delegates. Answers the
    * parsed JSON of a success, or nothing when `empty` (a release reads no body). A refusal keeps the protocol's code
@@ -539,7 +539,7 @@ export function remoteConnector(manifest: ConnectorManifest, given: RemoteTransp
       throw new ToolRunError(json.error.message, 'invalid', json.error.fields);
     failWith(json, response.status, source);
   };
-  /** An answer of a run's route out of the profile's shape: the source failing, and never passed on (D166). */
+  /** An answer of a run's route out of the profile's shape: the source failing, and never passed on (D179). */
   const unverified = () => new CapabilityError('Källans svar kunde inte verifieras.', 'unavailable');
   const capabilities: Capability<any, any>[] = manifest.capabilities.map(c => ({
     name: c.name,
@@ -575,7 +575,7 @@ export function remoteConnector(manifest: ConnectorManifest, given: RemoteTransp
         clew.operationId,
         clew.signal,
         // The assistants listing is read before and while a question is answered: it reads nothing back (D125 item 4,
-        // D144). Nor do the tools profile's reads (D166 item 2).
+        // D144). Nor do the tools profile's reads (D179 item 2).
         uncalled.has(c.name) ? false : undefined,
       );
       if (status >= 500 || !Value.Check(CallResponseSchema, json)) throw unavailable(source);
@@ -722,7 +722,7 @@ export function remoteConnector(manifest: ConnectorManifest, given: RemoteTransp
       : {}),
     ...(manifest.tools
       ? {
-          // The tools profile (D166): the three reads are capabilities above; a run's routes are these, each checked
+          // The tools profile (D179): the three reads are capabilities above; a run's routes are these, each checked
           // against the profile's shape before anything is handed on.
           tools: {
             list: manifest.tools.list,
@@ -736,7 +736,7 @@ export function remoteConnector(manifest: ConnectorManifest, given: RemoteTransp
                 clew,
                 { operationId, timeoutMs: transport.toolCallMs ?? TOOL_CALL_MS },
               );
-              // Its progress too (D166, amended 2026-12-03): only beside `running`, and no more steps done than it has.
+              // Its progress too (D179, amended 2026-12-03): only beside `running`, and no more steps done than it has.
               const problem = toolRunAnswerProblem('start', answer);
               if (problem) {
                 // An answer out of shape that still names a run: the source has started it, so its reference goes

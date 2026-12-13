@@ -5533,7 +5533,7 @@ export interface ConnectorDetail extends ConnectorSummary {
   delegation: string | null;
   /**
    * The manifest the service offers when it differs from the approved one: since when, and what it would change. Never
-   * live until approved. `breaks` names the items of audience entrances it would break (D165), and is absent when it
+   * live until approved. `breaks` names the items of audience entrances it would break (D178), and is absent when it
    * would break none.
    */
   offered: { at: string; revision: string; diff: ManifestDiff; breaks?: ManifestBreak[] } | null;
@@ -5574,17 +5574,17 @@ export interface ManifestDiff {
   same: boolean;
 }
 /**
- * Why a thing an audience entrance places (D165) would stop resolving once an offered manifest is accepted (the system
+ * Why a thing an audience entrance places (D178) would stop resolving once an offered manifest is accepted (the system
  * design for entrances, section 4): what it points at goes (`removed`), a view would no longer open without input
  * (`not-a-view`), an action would no longer stand by itself (`not-standalone`), an area would lose its figure
- * (`no-figure`), or a connector that keeps its tools would no longer serve documents (`no-documents`, D166 item 10), so a
+ * (`no-figure`), or a connector that keeps its tools would no longer serve documents (`no-documents`, D179 item 10), so a
  * tool of it that answers a document stops working; which of its tools do, only the source knows, per person.
  */
 export type ManifestBreakReason = 'removed' | 'not-a-view' | 'not-standalone' | 'no-figure' | 'no-documents';
 /**
  * What of a connector an offered manifest takes away that something placed elsewhere may point at: a view or an action by
  * its capability, an area's figure by the area, every assistant of the connector when its assistants' list goes, and
- * every tool of it when its tools profile goes (D166). Only what qualifies under the approved manifest and would not
+ * every tool of it when its tools profile goes (D179). Only what qualifies under the approved manifest and would not
  * under the offered one.
  */
 export type ManifestLoss =
@@ -5592,7 +5592,7 @@ export type ManifestLoss =
   | { kind: 'figure'; area: string; reason: ManifestBreakReason }
   | { kind: 'assistant' | 'tool'; reason: ManifestBreakReason };
 /**
- * An item of an audience entrance (D165) that an offered manifest would break: the entrance by its address name and its
+ * An item of an audience entrance (D178) that an offered manifest would break: the entrance by its address name and its
  * draft's name, the documents it is placed in, what it points at (`entranceItemRef`: `view:<capability>`,
  * `figure:<connector>/<area>`, `action:<capability>`, `assistant:<connector>:<ref>`, `tool:<connector>:<ref>`) and why.
  * Names no person. Accepting the offer is still allowed and nothing repairs the item: the administrator tells the

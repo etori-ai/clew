@@ -643,7 +643,7 @@ export const RULES: Rule[] = [
     title: 'tools names three reads of this manifest',
     fields: ['tools.list', 'tools.describe', 'tools.result'],
     enforced: 'loader',
-    decision: 'D166',
+    decision: 'D179',
     text: "`tools.list`, `tools.describe` and `tools.result` name three different `read` capabilities of this manifest, each `model: false`: Clew's model starts no run and reads no result. `list` takes no input; `describe` takes `{ tool }` and `result` takes `{ run }`, each a plain string property of an object input that requires nothing else, and neither declares a view: their answers have shapes of their own (`ToolDeclaration`, `ToolResult`), which Clew checks on every call.",
   },
   {
@@ -651,7 +651,7 @@ export const RULES: Rule[] = [
     title: "A run is the person's own press, and nothing of it is kept in Clew",
     fields: ['tools', 'documents'],
     enforced: 'call',
-    decision: 'D166',
+    decision: 'D179',
     text: "With `tools` you serve `POST /clew/tools/run`, `/clew/tools/run/state`, `/clew/tools/run/release` and `/clew/tools/files`, called as the person with no callback grant. Clew lists tools per person, reads a placed tool's declaration with `describe` and refuses one over the profile's bounds (30 fields of seven kinds, 5 file slots of at most 10 files and 25 MiB each, an answer of text, PDF or Word documents, or a value drawn as `detail` or `table`). A value's schema is a closed allowlist (`type`, `properties`, `required`, `items`, `maxItems`, `title`, `description`; each property a `type` of `string`, `number`, `integer` or `boolean`), which Clew checks itself and never compiles. A start carries `X-Clew-Operation-Id` and the same id in the assertion, and the same id gives the same run only for the same person, tool and values: a repeat by another person or with other values is refused (`invalid` or `not-found`) and never carries the first run. A `version` that is no longer the published one is answered `invalid` and runs nothing. Wait at most 8 seconds before answering a start; Clew then asks for the state at most every 2 seconds for 10 minutes. While a run is `running` its answers may say how far it has come, `progress: { done, of, label? }`, never beside `done` or `failed`; the label is the author's name of the step, never the run's content. Answer anyone but the person who started a run `not-found`. A file's bytes are the body of `/clew/tools/files`, digested as bytes, its name and type in the assertion's `file` claim. The three reads answer only through Clew's tools entry points: a person's own read, the model and another connector's callback find them as a capability that does not exist. A tool that is not `kept` has its run erased on Clew's release and at the latest 15 minutes after it ended. A tool whose answer is documents needs `documents: true`: Clew fetches them through `POST /clew/documents` with the `result` read as the capability.",
   },
   {

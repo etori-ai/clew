@@ -15,7 +15,7 @@ const TONES: Record<Tone, { status: 'info' | 'success' | 'warning'; word: string
 };
 
 /**
- * A notice (D165 item 3; board 12 draws one of each of two tones): Astryx's `Banner`, open, its title and the text under
+ * A notice (D178 item 3; board 12 draws one of each of two tones): Astryx's `Banner`, open, its title and the text under
  * it. Nothing in it moves or can be put away: it is part of the page.
  */
 export function NoticeBlock({ block, level }: { block: BlockOf<'notice'>; level: 2 | 3 }) {

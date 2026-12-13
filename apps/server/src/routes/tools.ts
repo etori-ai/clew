@@ -22,14 +22,14 @@ import {
 } from '../modules/tools/usecases';
 
 /**
- * Tools of connected systems (D166), mounted at `/api/tools` behind the session guard, as the signed-in person: every
+ * Tools of connected systems (D179), mounted at `/api/tools` behind the session guard, as the signed-in person: every
  * tool they may run now, one tool's form, a start, a run's state, its result, a document of it, and its release. The
  * shapes are `@clew/contracts/tools-api`. Thin: parse, validate, call one use case, and map its refusals: a tool, a run or
  * a connector the person may not reach is the 404 of an address nobody made, refused values are 400 with the fields
  * they are about, a tool published again since its form was drawn is 409 with the new declaration, and a source that
  * did not answer is 503. Only a person's press starts a run: none of these is a tool of Clew's model.
  *
- * Nothing of a run is kept or told (D166 item 9): every answer carries `Cache-Control: no-store`, a document's bytes are
+ * Nothing of a run is kept or told (D179 item 9): every answer carries `Cache-Control: no-store`, a document's bytes are
  * served as the document route serves them (D79), and neither the body of a start nor a document's query reaches a log
  * line or a span: a failure is logged by its route's template, and a request's span records the path alone.
  */

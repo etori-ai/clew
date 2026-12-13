@@ -1372,7 +1372,7 @@ describe('the shared header is given by one chosen connector (D88)', () => {
   });
 });
 
-describe('what an offered manifest would break of what audience entrances place (D165)', () => {
+describe('what an offered manifest would break of what audience entrances place (D178)', () => {
   const object = (properties: Record<string, unknown> = {}, required: string[] = []) => ({
     type: 'object',
     properties,

@@ -1,6 +1,6 @@
 /**
  * A document's file name in a download's `Content-Disposition`, for every route that serves a document's bytes to the
- * browser: `/api/documents/content` (D79) and a tool's document (D166 item 10). The name is the source's, read from a
+ * browser: `/api/documents/content` (D79) and a tool's document (D179 item 10). The name is the source's, read from a
  * descriptor, so it is held to what a header can carry before it is encoded: `encodeURIComponent` throws on a lone
  * surrogate, which would turn a download into a failure.
  */

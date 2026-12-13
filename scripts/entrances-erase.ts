@@ -1,5 +1,5 @@
 /**
- * Erase one person's stars on things of entrances, "Mina verktyg" on their Start (D165): every star they hold, in every
+ * Erase one person's stars on things of entrances, "Mina verktyg" on their Start (D178): every star they hold, in every
  * entrance. The entrances and what they place stay. Runs inside the app container with the server's local settings
  * (DATABASE_URL); no route and no `package.json` entry. Audited (`entrances.person_erased`, the count alone, never a
  * reference or an address) with the actor `operator:cli`. It cannot be undone, so it needs `--confirm`.

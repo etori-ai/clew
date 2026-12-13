@@ -29,7 +29,7 @@ import {
 } from '../src/tool-run';
 
 /**
- * What a tool's page reads and sends (D166): its address, the values a press sends from what the form holds, the form
+ * What a tool's page reads and sends (D179): its address, the values a press sends from what the form holds, the form
  * kept across a changed tool, and the words it says about bounds, failures, the answer and what is saved.
  */
 const declaration: ToolDeclaration = {
@@ -341,7 +341,7 @@ describe('the name a document is saved under', () => {
   });
 });
 
-describe('how far a running run has come (D166, amended 2026-12-03)', () => {
+describe('how far a running run has come (D179, amended 2026-12-03)', () => {
   test('is read from an answer only within the profile’s bounds, its name as plain text held to 120 code points', () => {
     expect(progressOf({ state: 'running' })).toBeUndefined();
     expect(progressOf({ progress: { done: 1, of: 3, label: '  Läser texten ' } })).toEqual({

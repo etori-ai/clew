@@ -4,7 +4,7 @@ import type { ToolDeclaration, ToolFailureCode, ToolResult } from '@clew/contrac
 import type { ToolPage, ToolRunInput } from '@clew/contracts/tools-api';
 
 /**
- * Tools of connected systems (D166) as a person's browser sees them, answered as the server's routes under
+ * Tools of connected systems (D179) as a person's browser sees them, answered as the server's routes under
  * `/api/tools` would: a tool's declaration, a run started by a press and asked about until it ends, its result, a
  * document's bytes and the release. The tools are the communication fixture's two (`connectors/communication`), a
  * mailing whose form has a field of every kind and answers a PDF, and a summary that is queued and answers Markdown;
@@ -104,7 +104,7 @@ export const summary = (): ToolDeclaration => ({
   answer: { kind: 'text' },
 });
 
-/** "Räkna svaren": a value answer, a table of plain values (D166 item 5), drawn by the one renderer. */
+/** "Räkna svaren": a value answer, a table of plain values (D179 item 5), drawn by the one renderer. */
 export const tally = (): ToolDeclaration => ({
   ref: 'tally',
   version: '1',
@@ -164,7 +164,7 @@ const fiftyOptions = Array.from({ length: 50 }, (_, i) => ({
   value: `o${i}`,
   label: `${longLabel(i).slice(0, 60)} ${i}`,
 }));
-/** A form at the profile's bounds (D166 item 3): 30 fields of every kind, 50 options, labels and help of full length. */
+/** A form at the profile's bounds (D179 item 3): 30 fields of every kind, 50 options, labels and help of full length. */
 export const atBounds = (): ToolDeclaration => ({
   ref: 'bounds',
   version: '1',
@@ -270,7 +270,7 @@ export class ToolMock {
   /** How many questions about a queued run answer `running` before it is `done`. */
   runningFor = 1;
   /**
-   * How far a queued run has come (D166, amended 2026-12-03): the start answers the first, the n-th question about it
+   * How far a queued run has come (D179, amended 2026-12-03): the start answers the first, the n-th question about it
    * the n-th after that (the last again once they run out). None: the source says nothing of it.
    */
   progress: Array<{ done: number; of: number; label?: string }> | null = null;
@@ -400,7 +400,7 @@ export class ToolMock {
           ? route.fulfill({ status: next.status, contentType: 'text/html', body: next.text })
           : json(next.body, next.status);
       }
-      // The same operation id is the same run (D166 item 7).
+      // The same operation id is the same run (D179 item 7).
       const again = this.starts.findIndex(s => s.operationId === body.operationId);
       const run = `run-${again + 1}`;
       this.runs.set(run, { tool: second, values: body.values });

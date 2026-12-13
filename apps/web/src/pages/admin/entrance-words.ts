@@ -13,13 +13,13 @@ import type {
 import { roleLabel } from './labels';
 
 /**
- * The words Administration › Ingångar says (D165): what a kind of item is called, how much an entrance holds, whom an
+ * The words Administration › Ingångar says (D178): what a kind of item is called, how much an entrance holds, whom an
  * audience names, how many readers a thing is offered to, and an entrance's state. Pure, so a unit test reads it.
  */
 
 /**
  * A kind of item, as the reader's page and board 15 say it over an item's name and the offers' column "Sort" says it:
- * a view of a connected system, an action and a tool of the tools profile (D166) are all a tool there ("Verktyg"), so
+ * a view of a connected system, an action and a tool of the tools profile (D179) are all a tool there ("Verktyg"), so
  * "Vy" is only ever the entrance's own view.
  */
 export const KIND_WORD: Record<EntranceItemKind, string> = {
@@ -31,7 +31,7 @@ export const KIND_WORD: Record<EntranceItemKind, string> = {
   page: 'Sida',
   tool: 'Verktyg',
 };
-/** The kinds as the offers' filter "Sort" chooses among them: a tool is a view, an action or a tool (D166). */
+/** The kinds as the offers' filter "Sort" chooses among them: a tool is a view, an action or a tool (D179). */
 export const SORTS = [
   { value: 'tool', label: 'Verktyg', kinds: ['view', 'action', 'tool'] },
   { value: 'figure', label: 'Siffra', kinds: ['figure'] },
@@ -114,11 +114,11 @@ export function readersWords(audience: ConnectorAudience, names: EntranceNames):
 
 /**
  * What the column says where the server leaves the count out: the entrance's audience is too small for a count to be
- * said without telling what one or two people may use (the server's floor, D165 item 7).
+ * said without telling what one or two people may use (the server's floor, D178 item 7).
  */
 export const TOO_FEW = 'För få läsare för att räknas';
 /**
- * How many of the entrance's readers Clew would offer a thing (D165 item 7, the column "Erbjuds ingångens läsare"):
+ * How many of the entrance's readers Clew would offer a thing (D178 item 7, the column "Erbjuds ingångens läsare"):
  * "312 av 340", "Alla 212" when it is every one of them, and for what only its source can answer, "Avgörs i Eneo"
  * with the source's own name. Where the server leaves the count out, that the audience is too few to count (`TOO_FEW`).
  */

@@ -41,7 +41,7 @@ import { compiledChecks } from '../../apps/server/src/modules/entrances/adapters
 import { everyBlockPage, largestDocument, usablePage } from '../entrance-page-fixture';
 
 /**
- * Guidance pages (D165 items 3, 8 and 9; build plan, step 2) on the memory store, a catalogue and a directory of the
+ * Guidance pages (D178 items 3, 8 and 9; build plan, step 2) on the memory store, a catalogue and a directory of the
  * test's own: a page is kept in the entrance's one document and published with it, its blocks are a closed list of
  * eleven kinds of which two are not usable yet, its text keeps the Markdown rule, its cards that lead somewhere are
  * placements as an entrance's items are, and a contact person is a role the directory answers for each reader. An

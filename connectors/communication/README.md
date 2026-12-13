@@ -1,7 +1,7 @@
 # communication: a generic internal communication system, as a fixture connector
 
 The municipality's notices and the person's read receipts ("Viktigt nu"), as the development stack and the unit suite
-meet them, and two tools, a mailing and a summary, for the tools profile (D166). A kind of system, not a product (D52);
+meet them, and two tools, a mailing and a summary, for the tools profile (D179). A kind of system, not a product (D52);
 the notices are made up. An independent Node service behind the connector protocol that imports nothing from the rest
 of the repository (D21); the shape is [hr](../hr/README.md)'s, with the same files, store, switches and environment
 (`PORT` is 4043, `FIXTURE_DB` defaults to `./communication.sqlite`, there is no feed).
@@ -27,7 +27,7 @@ every other news source as `clew.news`, "Nyheter" on Hem and "Alla nyheter". A n
 existed carries the system's name and no link until the fixture is reseeded (`bun run fixtures:reset`, or the
 service's own state removed).
 
-## Tools (D166)
+## Tools (D179)
 
 The connector serves the tools profile, so that Clew's tool page has something real to list, run and read. The
 manifest's `tools` names three reads, none offered to the model: `communication.tools` (no input; the listing),
@@ -48,7 +48,7 @@ and a page added when the letter is longer than one. "Sammanfatta en text" has n
 declaration says: it answers the text's first sentences as a list under a heading, and with a file a section of its own,
 a text file's first sentences the same way and a PDF acknowledged by its name and size. It stands for a tool with a model in
 it, so it is put in a queue: its start answers `running` at once and the run is `done` about eight seconds later
-(`summaryMs`), which makes Clew ask for the state. Meanwhile it says how far it has come (D166, amended 2026-12-03),
+(`summaryMs`), which makes Clew ask for the state. Meanwhile it says how far it has come (D179, amended 2026-12-03),
 from the tool clock alone: its time in four parts, first `{ done: 0, of: 3 }` (waiting to start), then
 `{ done: 0, of: 3, label: "Läser texten" }`, `{ done: 1, of: 3, label: "Väljer det viktigaste" }` and
 `{ done: 2, of: 3, label: "Skriver sammanfattningen" }`, on its start's answer and on every state answer while it is
@@ -56,7 +56,7 @@ from the tool clock alone: its time in four parts, first `{ done: 0, of: 3 }` (w
 test that moves the clock sees every step. The mailing says nothing of progress: it is done within its start. A tool
 without a model is waited for, at most 8 seconds.
 
-The routes, as D166 items 6 to 11 give them, for the verified person and never the body's `actor`:
+The routes, as D179 items 6 to 11 give them, for the verified person and never the body's `actor`:
 
 - `POST /clew/tools/run` requires `X-Clew-Operation-Id`; the same id gives the same run, and the id with other values
   or from another person is refused as `invalid`. A `version` that is not the declaration's is `invalid` (400) without

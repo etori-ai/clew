@@ -3,7 +3,7 @@ import { Button, CheckboxList, CheckboxListItem, HStack, Text, VStack, useAnnoun
 import { browserStorage, readTicks, ticksAfter, ticksKey, writeTicks, type BlockOf } from '../../entrance-page';
 
 /**
- * A checklist in groups (D165 items 3 and 9; board 12's "Före evenemanget" and "Efter evenemanget"): how many are ticked
+ * A checklist in groups (D178 items 3 and 9; board 12's "Före evenemanget" and "Efter evenemanget"): how many are ticked
  * of all, with "Nollställ" beside it, then a list of checkboxes per group under the group's title. The ticks stay in the
  * reader's browser (`ticksKey`, by the entrance, the page and the item's id) and come back on a reload; nothing of them
  * reaches Clew. Where the browser keeps nothing (a private window, blocked site data) they last while the page is open,

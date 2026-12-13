@@ -16,7 +16,7 @@ import {
 import { DOT } from './dot';
 
 /**
- * What a tool's page reads and sends (D166), from the declaration alone: its address, the form's state before it is
+ * What a tool's page reads and sends (D179), from the declaration alone: its address, the form's state before it is
  * values, the values a press sends, what is kept of a form when the tool has changed, and the words the page says about
  * a field's bounds, a run's failure, what the tool answers and what is saved of a run. Pure: no React, no request.
  */
@@ -36,7 +36,7 @@ export const toolPagePath = (connector: string, ref: string) =>
 export type ToolDraft = string | number | null | readonly string[];
 export type ToolDrafts = Readonly<Record<string, ToolDraft>>;
 
-/** A field as the form starts: empty, and a list with one empty entry to type in. Nothing is prefilled (D166 item 3). */
+/** A field as the form starts: empty, and a list with one empty entry to type in. Nothing is prefilled (D179 item 3). */
 export function emptyDraft(field: ToolField): ToolDraft {
   switch (field.kind) {
     case 'number':
@@ -55,7 +55,7 @@ export const emptyDrafts = (declaration: Pick<ToolDeclaration, 'fields'>): Recor
 const blank = (text: string) => text.trim() === '';
 
 /**
- * The values a press sends (D166 item 3 and `ToolValuesSchema`): a field left empty is not sent, whether or not it is
+ * The values a press sends (D179 item 3 and `ToolValuesSchema`): a field left empty is not sent, whether or not it is
  * required (`toolValueProblems` says a required one is missing), a text as it was typed, a number as committed, the
  * options chosen, and a list's entries that hold anything, in their order.
  */
@@ -83,7 +83,7 @@ export function toolValues(declaration: Pick<ToolDeclaration, 'fields'>, drafts:
 }
 
 /**
- * The form drawn anew from a changed declaration (D166 item 7: the tool was published again since the form was drawn):
+ * The form drawn anew from a changed declaration (D179 item 7: the tool was published again since the form was drawn):
  * a field that is still there with the same name and kind keeps what the person filled in, less any option the field no
  * longer has; every other field starts empty.
  */
@@ -141,10 +141,10 @@ export function fieldLine(field: ToolField): string | undefined {
   return line || undefined;
 }
 
-/** How many minutes a source keeps a run that is not kept, at the latest, from when it ended (D166 item 9). */
+/** How many minutes a source keeps a run that is not kept, at the latest, from when it ended (D179 item 9). */
 export const ERASED_WITHIN_MINUTES = Math.round(TOOL_UNKEPT_ERASE_MS / 60_000);
 /**
- * What is saved of a run, as the tool's page says it (D175 item 9, D166 item 9): for a tool its source does not keep,
+ * What is saved of a run, as the tool's page says it (D175 item 9, D179 item 9): for a tool its source does not keep,
  * that what is filled in and the result are not saved after the answer has been given, and for a document that it is
  * erased when the person leaves the page and at the latest after 15 minutes; for a tool it keeps, that the run is saved
  * in the source, by its name. Never that nothing is ever saved: until the release the content is in the source.
@@ -171,7 +171,7 @@ export function answerWords(answer: ToolAnswer): string {
   }
 }
 
-/** Why a run failed, by the protocol's code (D166 item 8), in plain Swedish. */
+/** Why a run failed, by the protocol's code (D179 item 8), in plain Swedish. */
 export function failureWords(code: ToolFailureCode, source: string): string {
   switch (code) {
     case 'invalid':
@@ -228,7 +228,7 @@ const asRecord = (value: unknown): Record<string, unknown> | undefined =>
 /** The object a value answer's schema declares: the detail's own, a table's items. */
 const objectSchema = (answer: Extract<ToolAnswer, { kind: 'value' }>) =>
   answer.view === 'table' ? asRecord(asRecord(answer.schema)?.items) : asRecord(answer.schema);
-/** How a property is drawn, by its type in the schema's closed allowlist (D166 item 5): a number as one, the rest as text. */
+/** How a property is drawn, by its type in the schema's closed allowlist (D179 item 5): a number as one, the rest as text. */
 function formatOf(property: Record<string, unknown> | undefined): ViewFormat {
   return property?.type === 'number' || property?.type === 'integer' ? 'number' : 'text';
 }
@@ -242,7 +242,7 @@ function valueFields(answer: Extract<ToolAnswer, { kind: 'value' }>): ViewField[
   });
 }
 /**
- * A value answer as one of the two views of Clew's closed catalogue (D166 item 5, D100), drawn by the one renderer:
+ * A value answer as one of the two views of Clew's closed catalogue (D179 item 5, D100), drawn by the one renderer:
  * `detail` a record's facts, named by no property of its own (the result's heading names it), `table` its rows named by
  * the first property. The rows live in the source (`external`), so the view says that nothing of it is stored in Clew.
  */
@@ -284,7 +284,7 @@ export const problemsWords = (count: number) =>
 
 /**
  * Why a date or a number field holds typed text it did not take (Astryx's `onEntryErrorChange`), in the page's words: a
- * field with such text holds no value a press may send, whatever it held before (D166 item 7).
+ * field with such text holds no value a press may send, whatever it held before (D179 item 7).
  */
 export function entryErrorWords(
   kind: 'number' | 'date',
@@ -304,7 +304,7 @@ export function entryErrorWords(
 }
 
 /**
- * Whether a tool needs a file to run (D166 item 4): a required slot. Files are not handed in on the tool's page yet, so
+ * Whether a tool needs a file to run (D179 item 4): a required slot. Files are not handed in on the tool's page yet, so
  * such a tool is drawn without its form or its button.
  */
 export const needsFile = (declaration: Pick<ToolDeclaration, 'files'>) => declaration.files.some(slot => slot.required);
@@ -317,7 +317,7 @@ export function filesLine(declaration: Pick<ToolDeclaration, 'files'>, source: s
 }
 
 /**
- * A refusal's fields (D166 item 7) split by where the page draws them: those that are fields of the form at the field,
+ * A refusal's fields (D179 item 7) split by where the page draws them: those that are fields of the form at the field,
  * and every other one, a file slot by its label and a name the declaration does not have by that name, as a line of the
  * refusal's notice. None is left out.
  */
@@ -338,7 +338,7 @@ export function refusalPlaces(
 const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
 /** What no file system takes in a name: the separators of paths, and Windows's reserved characters. */
 const SEPARATING = /[\\/:*?"<>|]/g;
-/** The extension a document of a media type is saved with (D166 item 5: PDF and Word). */
+/** The extension a document of a media type is saved with (D179 item 5: PDF and Word). */
 const EXTENSIONS: Readonly<Record<string, string>> = {
   'application/pdf': 'pdf',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
@@ -346,7 +346,7 @@ const EXTENSIONS: Readonly<Record<string, string>> = {
 /** The longest name, before its extension, in code points. */
 export const FILE_NAME_MAX = 120;
 /**
- * The name a document of a run is saved under (D166 item 10): the source's name made safe in the browser, since the
+ * The name a document of a run is saved under (D179 item 10): the source's name made safe in the browser, since the
  * source chooses it. No control, direction or zero-width character; no path separator or character a file system
  * refuses; no leading dot or trailing dot or space; at most `FILE_NAME_MAX` code points; and the extension its declared
  * media type has, whatever the name said: "Kallelse.pdf.exe" is saved as "Kallelse.pdf", "x.html" as "x.pdf". Empty,
@@ -372,7 +372,7 @@ export function documentFileName(name: string, mediaType: string): string {
 export const PROGRESS_SAID_MS = 5000;
 
 /**
- * The progress an answer of a running run carries (its start, or a question about it; `ToolProgress`, D166 amended
+ * The progress an answer of a running run carries (its start, or a question about it; `ToolProgress`, D179 amended
  * 2026-12-03), or undefined: none sent, or one outside the profile's bounds, which the server refuses already and the
  * page draws as no progress rather than as something it cannot be. A label is plain text, trimmed and held to its bound;
  * an empty one is none.

@@ -11,7 +11,7 @@ import { EntranceWorkspace } from './entrance-workspace';
 import { AdminEntranceOffersPage } from './entrance-offers';
 
 /**
- * One entrance in Administration › Ingångar (D165, D169): the workspace it is edited in (`entrance-workspace.tsx`),
+ * One entrance in Administration › Ingångar (D178, D169): the workspace it is edited in (`entrance-workspace.tsx`),
  * once its draft is read. An entrance the person does not keep answers as an address nobody made; a draft that cannot be
  * read says so, with a way to try again.
  */

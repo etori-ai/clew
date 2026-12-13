@@ -107,7 +107,7 @@ export function changeNotices(client: QueryClient): { arrived(revision?: string)
   let held = false,
     seen: string | undefined;
   // A read the server logs (`logged-reads.ts`) is read again only when the reader asks, never because of a notice; nor
-  // is a tool's page (D166): its form is what the person fills in, and its document is a run's, gone when released.
+  // is a tool's page (D179): its form is what the person fills in, and its document is a run's, gone when released.
   const refresh = () =>
     client.invalidateQueries({
       predicate: q =>

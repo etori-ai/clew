@@ -56,7 +56,7 @@ import { changeEntry, idsOf, pageByKey } from './entrance-page-draft';
 
 /**
  * What the connected systems declare that the editor may use themselves, and nothing else, so an entrance cannot be
- * used to learn what exists (the system design, section 7), offered to place (D165 items 6 and 7).
+ * used to learn what exists (the system design, section 7), offered to place (D178 items 6 and 7).
  *
  * In the entrance's workspace (D169, board 5) the offers stand in the panel, for the section they go in: searched by
  * name and system and narrowed by the system, each row the thing's name, its kind and system, and how many of the

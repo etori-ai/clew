@@ -11,7 +11,7 @@ import { adminRoutes } from '../../apps/server/src/routes/admin';
 import { authRoutes } from '../../apps/server/src/routes/auth';
 
 /**
- * Who keeps an audience entrance (D165 item 6), through the server's own routes on PostgreSQL with real sessions: the
+ * Who keeps an audience entrance (D178 item 6), through the server's own routes on PostgreSQL with real sessions: the
  * session answer says `keepsEntrance` of whoever holds `admin.entrances` and of an editor who holds no capability, and
  * not of a person who keeps none; and the administration as `routes/admin.ts` mounts it, behind its one session guard,
  * lets that editor read the units and groups an audience names and their entrances, and nothing else of it.

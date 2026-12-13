@@ -9,7 +9,7 @@ import type { EntranceDirectory } from '../modules/entrances/ports';
 import type { StaffUsecases } from '../modules/people/usecases';
 
 /**
- * Who holds a contact block's role for one reader (D165 item 9; `EntranceContactRoleSchema`), from the directory Clew
+ * Who holds a contact block's role for one reader (D178 item 9; `EntranceContactRoleSchema`), from the directory Clew
  * has been pushed, asked when a page is read and kept nowhere: the organisation's tree of `unit:` groups (D99), who
  * holds a position (`position:<code>`, D108 item 5) and on which units they are, and who leads which unit (D149). The
  * choice is the module's (`nearestHolder`, `nearestLead`); the person is then read as the directory gives a colleague

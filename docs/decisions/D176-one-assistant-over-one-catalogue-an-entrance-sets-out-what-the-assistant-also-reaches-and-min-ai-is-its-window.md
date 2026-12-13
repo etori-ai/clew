@@ -27,11 +27,11 @@ made.
    person, and carries out alone only what item 8 allows. The button is "Fråga AI" and the place is "Min AI"
    (item 10). It has no name of its own.
 2. **The catalogue is the entrance's kinds of item.** What a person may use is of the seven kinds an entrance places
-   ([D165](D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md),
+   ([D178](D178-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md),
    `ENTRANCE_ITEM_KINDS` in `packages/contracts/src/entrances.ts`): `view`, `figure`, `action`, `tool`, `assistant`,
    `link` and `page`. The rule that ties the two ways in together: **what an entrance can set out is what the
    assistant can reach**, resolved for the same person by the same rule, so the assistant never reaches what the
-   person could not open, and nothing can be placed that the assistant has no way to. A new kind is still D165's
+   person could not open, and nothing can be placed that the assistant has no way to. A new kind is still D178's
    numbered decision.
 3. **What the assistant does with each kind.**
 
@@ -44,7 +44,7 @@ made.
    | `link`, `page` | Names it and gives the way there | The person opens it |
 
    What the assistant filled into a tool's form is kept nowhere
-   ([D166](D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md)
+   ([D179](D179-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md)
    item 9). The panel beside a conversation, where a person talks to a named assistant themselves
    ([D128](D128-another-systems-assistant-is-talked-to-beside-the-conversation-and-the-box-only-goes-to-clew.md)),
    stays, and a consulted answer leads to it ("Fortsätt med …").
@@ -205,7 +205,7 @@ vägar in" ([design canvases](../reference/design-canvases.md)), boards 6 to 18.
   item 8 answers who decides that an action is sensitive, how the level is set and how it shows.
   [D8](D08-every-action-works-without-the-model.md) and [D4](D04-foreign-mcp-servers-are-wrapped.md) get a line in
   their status.
-- [D166](D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md):
+- [D179](D179-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md):
   a tool's listing and declaration may be read for the model; a run, its status, its result and its files stay
   refused to it.
 - [D122](D122-the-assistant-may-read-and-propose-whatever-the-person-who-asks-may-and-adding-a-model-is-answering-for-it.md)

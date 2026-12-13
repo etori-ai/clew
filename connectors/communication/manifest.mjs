@@ -147,7 +147,7 @@ const open = {
   output: object({ url: string }),
 };
 
-// The tools profile (D166): three reads, named in the manifest's `tools`. The tools themselves are listed per person at
+// The tools profile (D179): three reads, named in the manifest's `tools`. The tools themselves are listed per person at
 // the time of asking (tools.mjs), so a tool added or changed here is no change to the manifest. None is offered to the
 // model: Clew's model knows a tool by its name and description from the listing, and never starts or reads one.
 export const TOOL_READS = {
@@ -167,7 +167,7 @@ const toolsList = {
   model: false,
   scope: everyone,
   input: empty,
-  output: { type: 'object', required: ['tools'], description: 'A SourceToolsOutput (D166).' },
+  output: { type: 'object', required: ['tools'], description: 'A SourceToolsOutput (D179).' },
 };
 const toolDescribe = {
   name: TOOL_READS.describe,
@@ -180,7 +180,7 @@ const toolDescribe = {
   output: {
     type: 'object',
     required: ['ref', 'version', 'name', 'model', 'kept', 'fields', 'files', 'answer'],
-    description: 'A ToolDeclaration (D166).',
+    description: 'A ToolDeclaration (D179).',
   },
 };
 const toolResult = {
@@ -195,7 +195,7 @@ const toolResult = {
   output: {
     type: 'object',
     anyOf: [{ required: ['text'] }, { required: ['ref', 'revision', 'title', 'documents'] }],
-    description: 'A ToolResult (D166): `{ text }` or a DocumentBundle.',
+    description: 'A ToolResult (D179): `{ text }` or a DocumentBundle.',
   },
 };
 
@@ -229,7 +229,7 @@ export const manifest = {
     },
   ],
   capabilities: [notices, acknowledge, news, newsItem, open, lookup, toolsList, toolDescribe, toolResult],
-  // A tool's document comes back through the document route (D79, D166 item 10).
+  // A tool's document comes back through the document route (D79, D179 item 10).
   documents: true,
   tools: { ...TOOL_READS },
 };

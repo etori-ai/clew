@@ -10,7 +10,7 @@ import {
 import { everyBlockPage } from '../entrance-page-fixture';
 
 /**
- * The Markdown rule of a guidance page's text (D165 item 3; `ENTRANCE_MARKDOWN_RULE`), as the server holds a draft to
+ * The Markdown rule of a guidance page's text (D178 item 3; `ENTRANCE_MARKDOWN_RULE`), as the server holds a draft to
  * it: the text parsed as CommonMark with GitHub's extensions by the module's text adapter, and the tree judged, however
  * a thing was written. Every spelling the review of 2026-12-02 found to slip past the earlier check by spelling is a
  * case here by name, beside what the rule keeps. The parser's fast path, which leaves a text unparsed when its

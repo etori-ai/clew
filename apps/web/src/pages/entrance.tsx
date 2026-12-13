@@ -77,7 +77,7 @@ type Catalogue = Parameters<typeof figureOpensHref>[1];
 const NO_ARRIVED: readonly EntranceArrived[] = [];
 
 /**
- * An audience entrance as its reader meets it (D165 items 2, 5 and 8; canvas boards 10, 11 and 13, and 18 and 19 for
+ * An audience entrance as its reader meets it (D178 items 2, 5 and 8; canvas boards 10, 11 and 13, and 18 and 19 for
  * the managers' entrance): a page per profession at `/entrances/<slug>`, a board as Start is, its cards standing on the
  * ground under the title. The entrance's name is the page's one level-1 heading with its line under it, and "Visa som"
  * at the end of the title's line (under the title on a phone) lets the reader look at another of its views; the view
@@ -87,7 +87,7 @@ const NO_ARRIVED: readonly EntranceArrived[] = [];
  * card that is one target named by its name (the canvas's `ItemCard`). A view opens on its own page with the entrance at this view as
  * the way back (D116, D126 rule 1); a link leaves for its site in a new tab, as every link out does (D111 rule 8);
  * another system's assistant opens a new conversation with that assistant beside it (D128), with this page as where it
- * closes to; a tool of a connected system opens on its own page with the entrance as the way back (D166); an action
+ * closes to; a tool of a connected system opens on its own page with the entrance as the way back (D179); an action
  * that stands by itself opens the action dialog (`useStandaloneAction`), whose last button makes the work item and opens
  * it on its page. Every card and figure carries the reader's star at the end of its kind's line (the canvas's board 10,
  * the product owner 2026-12-04): a starred thing stands on their Start under "Mina verktyg" (`favourites.ts`). Whoever
@@ -101,7 +101,7 @@ const NO_ARRIVED: readonly EntranceArrived[] = [];
  * After that nothing is put in or taken away under the reader: a later answer is applied when the page is next drawn
  * (another view, or the page opened again); a figure's value updates in place. The one movement left is a row whose
  * figures all answer nothing: it is not drawn, nor a section left with nothing. An item that resolves to nothing for the
- * reader is not drawn (D165 item 2).
+ * reader is not drawn (D178 item 2).
  *
  * An entrance the reader may not read, one not published and an address nobody made are the same page, "Ingången finns
  * inte", as a work item or a tool the reader may not see is (D23): the overview names every published entrance (D171), but
@@ -113,7 +113,7 @@ const NO_ARRIVED: readonly EntranceArrived[] = [];
 export function EntrancePage({ user, admin = false }: { user: SessionUser; admin?: boolean }) {
   const short = useMediaQuery(shortQuery);
   const { slug = '' } = useParams<{ slug: string }>();
-  // The entrance is a row under Verktyg (D165 item 8 as amended 2026-12-02), marked while its page is open.
+  // The entrance is a row under Verktyg (D178 item 8 as amended 2026-12-02), marked while its page is open.
   const nav = useNav({
     current: { surface: 'verktyg', view: null, entrance: slug },
     admin,
@@ -190,7 +190,7 @@ function Entrance({ reading }: { reading: EntranceReading }) {
   useQuery(entrancesQuery);
   const placesActions = reading.views.some(v => v.sections.some(s => s.items.some(i => i.kind === 'action')));
   useQuery({ ...standaloneActionsQuery, enabled: placesActions });
-  // Read after the first answer: the assistants and the tools (D166 item 2), and each of the view's figures on its own.
+  // Read after the first answer: the assistants and the tools (D179 item 2), and each of the view's figures on its own.
   const assistantsQ = useQuery(entranceAssistantsQuery(reading.slug));
   const toolsQ = useQuery(entranceToolsQuery(reading.slug));
   // The page draws once and stays put (the product owner, 2026-12-02). Its sections are drawn when the assistants and

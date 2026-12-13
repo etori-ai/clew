@@ -20,7 +20,7 @@ import { entranceUsecases } from '../../apps/server/src/modules/entrances/usecas
 import { compiledChecks } from '../../apps/server/src/modules/entrances/adapters/checks';
 
 /**
- * The count under "Erbjuds" as the server binds it (D165 item 7; the system design for entrances, section 6), over a
+ * The count under "Erbjuds" as the server binds it (D178 item 7; the system design for entrances, section 6), over a
  * registry of the test's own with in-process connectors: of the people in an audience, how many Clew would offer a
  * view, a figure and an action, by the checks that resolve an item for each of them as a reader (the connector's
  * audience and state, the capability's switch and scope, an area's roles and its figure). People are asked about by the

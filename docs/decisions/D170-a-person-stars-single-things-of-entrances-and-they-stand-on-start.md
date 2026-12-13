@@ -15,7 +15,7 @@ things and not whole entrances.
 from `.claude/canvas-apps/app/boards/Favoriter.tsx`.
 
 1. **Nobody makes an entrance of their own.** An entrance is kept by a department for a group
-   ([D165](D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md)).
+   ([D178](D178-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md)).
    The personal entrance D175 set aside is not taken up again.
 2. **A star on a thing.** Every card of an entrance (a view, a tool, a figure, an assistant, an action, a guidance
    page, a link) carries a star, a button of its own inside the card. A person stars at most 24 things.
@@ -121,7 +121,7 @@ not allow.
   set in the running stack, but what was looked at there, and against which boards, is not recorded.
 - No manual pass with a screen reader has been made.
 
-**Replaces.** Two lines of D165: item 8's "nothing on Start" (a starred thing of an entrance stands on the person's
+**Replaces.** Two lines of D178: item 8's "nothing on Start" (a starred thing of an entrance stands on the person's
 Start; the entrance itself still does not) and item 9's "It holds nothing about people" (it holds a person's stars,
 and nothing else). Settles the personal entrance of D175's set-aside list. The plan of 2026-12-03 for the design
 proposal puts "Mina verktyg" on Start with the places of the menu's row; where the stars and those places stand

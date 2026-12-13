@@ -7,7 +7,7 @@ from the index on the day the record lands on `main`, by
 [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)'s rule.
 
 **Context.** The product owner walked through the entrances as built
-([D165](D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md),
+([D178](D178-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md),
 steps 1 to 3) in the running app on 2026-12-04 and said that editing should be closer to WYSIWYG. What the walk
 showed:
 
@@ -215,6 +215,6 @@ many things may need the page back, which is noted below.
 - Whether a guidance page's group of cards should also be filled from the panel, as a section is.
 - No manual pass with a screen reader has been made.
 
-**Replaces.** The administration pages of D165 item 8's "Administration gets one section", as built in its steps 1
-and 2: the section stays and holds less. Nothing else of D165 changes with this record;
+**Replaces.** The administration pages of D178 item 8's "Administration gets one section", as built in its steps 1
+and 2: the section stays and holds less. Nothing else of D178 changes with this record;
 [D170](D170-a-person-stars-single-things-of-entrances-and-they-stand-on-start.md) changes two of its lines.

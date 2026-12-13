@@ -15,7 +15,7 @@ import { staff } from './people';
 import { entranceKeeping } from '../session-entry-points';
 
 /**
- * Audience entrances (D165): their documents in Postgres, what they point at answered by the connector registry for each
+ * Audience entrances (D178): their documents in Postgres, what they point at answered by the connector registry for each
  * person (`registryCatalogue`), how many of an audience Clew would offer a thing counted over the people the directory
  * has pushed (`registryReach`), the names of the units and groups their audiences name from the directory Clew has
  * been pushed (D68), which the editors' pages show, and who holds a page's contact role for a reader

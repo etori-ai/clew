@@ -11,7 +11,7 @@ import { registryEntranceTools } from '../connectors/tools';
 import { registryItemNames } from '../connectors/entrance-names';
 
 /**
- * The entrances' catalogue over the connector registry (D165, the system design for entrances, sections 3 and 6): what
+ * The entrances' catalogue over the connector registry (D178, the system design for entrances, sections 3 and 6): what
  * connected systems declare, answered for one person by the registry's own checks, so an item resolves exactly where
  * the thing would be offered anywhere else in Clew. A file of its own, over a registry it is handed, so the binding is
  * tested on a registry of the test's own (`tests/db/entrance-catalogue.test.ts`) and the server's is bound in
@@ -24,8 +24,8 @@ import { registryItemNames } from '../connectors/entrance-names';
  * - An action is one that stands by itself (`Registry.standaloneActions`).
  * - An assistant is one the sources list for the person, each asked within the registry's budget, with whether every
  *   source answered (`Registry.assistantsListed`), so an answer missing a failed source is not kept.
- * - A tool (D166) is offered from the sources' listing for the person (`Registry.toolsListed`), and a placed one is
- *   checked by its declaration as the person (`Registry.toolDeclaration`), never looked for in a listing (D166 item 2):
+ * - A tool (D179) is offered from the sources' listing for the person (`Registry.toolsListed`), and a placed one is
+ *   checked by its declaration as the person (`Registry.toolDeclaration`), never looked for in a listing (D179 item 2):
  *   `not-found`, `denied` and `invalid` say they may not run it; a source that failed or did not answer in time makes
  *   the answer not complete (`registryEntranceTools`).
  * - An item that does not resolve for an editor is still named when its connector is one they may know of (D23),

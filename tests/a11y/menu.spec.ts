@@ -22,7 +22,7 @@ import { EntranceMock, MANAGERS_PATH, managersEntrance } from './entrances';
  * Clew's pages and its tools (D130, D126 rule 7): under the shared header's band the row "Mina sidor" holds Start,
  * Att göra, Kalender, for a manager Personal and Läget, and Samtal; at the row's end "Verktyg" is a menu with the views
  * an administrator chose as tools (D40, D112 item 1), the first four, then the audience entrances the person may read
- * under the heading "Ingångar" (D165 item 8), then "Alla verktyg", the page of every tool. A
+ * under the heading "Ingångar" (D178 item 8), then "Alla verktyg", the page of every tool. A
  * tool leads to its own page (D42), as Kalender does; the page itself and Alla verktyg are tested in `tools.spec.ts`,
  * the row's order and its keyboard in `shell.spec.ts`. The test person is a manager; `staff.spec.ts` owns Personal.
  * While a tool's page is open the menu's button is named by that tool, so the row still says where the person is. On a
@@ -207,7 +207,7 @@ test.describe('Verktyg in the menu', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Telefonbok' })).toBeVisible();
   });
 
-  test('the entrances the person may read are a named group under Verktyg, after the tools and before Alla verktyg; one opens by keyboard and names the menu’s button while it is open (D165 item 8)', async ({
+  test('the entrances the person may read are a named group under Verktyg, after the tools and before Alla verktyg; one opens by keyboard and names the menu’s button while it is open (D178 item 8)', async ({
     page,
     api,
   }) => {
@@ -551,7 +551,7 @@ test.describe('Verktyg on a phone', () => {
       'page',
     );
   });
-  test('the entrances the person may read are rows of the drawer after the tools, and the one open is marked (D165 item 8)', async ({
+  test('the entrances the person may read are rows of the drawer after the tools, and the one open is marked (D178 item 8)', async ({
     page,
     api,
   }) => {

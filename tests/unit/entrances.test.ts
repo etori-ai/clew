@@ -39,7 +39,7 @@ import { fixtureConnectors } from '../fixture-connectors';
 import { Registry } from '../registry';
 
 /**
- * Audience entrances (D165) on the memory store and a catalogue of the test's own: who may make, keep, publish and read
+ * Audience entrances (D178) on the memory store and a catalogue of the test's own: who may make, keep, publish and read
  * an entrance, what a reader is answered, and the audit row each change writes in its transaction, which names the
  * entrance, the revision and the kinds and references touched, never a text. Audiences are tested by the real rule
  * (`inAudience`, D160), so a second assignment counts as it does everywhere else.

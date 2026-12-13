@@ -39,7 +39,7 @@ export interface CardLeads {
 const WRITTEN_MIN = 240;
 
 /**
- * A group of cards (D165 item 3; board 12): written on the page (a title, the figure drawn large where it has one, and
+ * A group of cards (D178 item 3; board 12): written on the page (a title, the figure drawn large where it has one, and
  * its text) or leading somewhere, drawn as the entrance's own cards are (`ItemCard`) and resolved for the reader by the
  * server. `grid` (the default) sets them side by side; `steps` numbers them as one ordered list, a step under the one
  * before; `folds` makes each written card's title the button that opens its text (Astryx's `Collapsible`, gliding open

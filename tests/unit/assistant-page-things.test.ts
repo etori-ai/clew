@@ -26,7 +26,7 @@ import { usablePage } from '../entrance-page-fixture';
  * A page that holds several things stands open beside the question (D136 item 1 as extended to pages; the system design
  * for entrances, section 8): the browser names the page by its subject's key and the part of it shown, and the server
  * tells the model what is on it, read for the asker by the page's own module on every turn. Here an audience entrance
- * (D165) at its view and one of its guidance pages, on the memory adapters, with the entrances' use cases bound as
+ * (D178) at its view and one of its guidance pages, on the memory adapters, with the entrances' use cases bound as
  * composition binds them and a model the test plays, which keeps everything it is handed. What is asserted is what the
  * model receives, the turn's audit row and the log; never the prose of an answer.
  */
@@ -314,7 +314,7 @@ const HEAD =
 const WITHHELD =
   'Sidans text lämnas inte till dig: gäller frågan det som står på sidan, säg att du inte kan läsa sidans text och hänvisa till sidan.';
 
-describe('an entrance that stands open is told by what it shows the asker (D136 item 1, D165)', () => {
+describe('an entrance that stands open is told by what it shows the asker (D136 item 1, D178)', () => {
   test('a reader on an entrance gets the view’s items that resolve for them, by name, system and capability, in the page’s order; never a line an editor wrote, a heading or a figure’s value', async () => {
     const w = await world();
     const page = { subject: 'entrance:chef', label: 'Om Chef' };
@@ -431,7 +431,7 @@ describe('an entrance that stands open is told by what it shows the asker (D136 
   });
 });
 
-describe('a guidance page that stands open is told by its title alone (D136 item 1, D165)', () => {
+describe('a guidance page that stands open is told by its title alone (D136 item 1, D178)', () => {
   test('its title and its entrance’s name, and that its text is not given; nothing of its blocks reaches the model, the log or the audit row', async () => {
     const w = await world();
     const { turn, audit } = await w.ask(people.hillevi, 'Vad står det om tidplanen?', {

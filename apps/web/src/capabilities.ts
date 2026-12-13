@@ -21,7 +21,7 @@ export const useHeldRelations = () => useContext(HeldRelations);
 export const relationsOf = (value: unknown): RelationGrant[] =>
   Array.isArray(value) ? relationGrantsOf(value.filter((r): r is string => typeof r === 'string')) : [];
 /**
- * Whether the person keeps an audience entrance (D165 item 6): holds `admin.entrances`, or is among an entrance's
+ * Whether the person keeps an audience entrance (D178 item 6): holds `admin.entrances`, or is among an entrance's
  * editors, which is an audience and no capability. The session says it (`keepsEntrance`), so the shell asks nothing
  * more to draw Administration's Ingångar for an editor; every call is checked again on the server.
  */

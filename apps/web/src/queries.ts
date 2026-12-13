@@ -158,7 +158,7 @@ export const standaloneActionsQuery = queryOptions({
   queryFn: () => api.actions.list(),
 });
 /**
- * Audience entrances (D165): the published ones the reader may read, by name (what a page opened from one names its way
+ * Audience entrances (D178): the published ones the reader may read, by name (what a page opened from one names its way
  * back by), and one entrance resolved for the reader. An entrance the reader may not read answers 404, the page's own
  * "finns inte", the same for one outside its audience, one not published and one nobody made.
  */
@@ -171,7 +171,7 @@ export const entrancesOverviewQuery = queryOptions({
 export const entranceQuery = (slug: string) =>
   queryOptions({ queryKey: keys.entrances.one(slug), queryFn: () => api.entrances.read(slug) });
 /**
- * One guidance page of an entrance (D165 item 8), the published page resolved for the reader: its blocks, the entrance
+ * One guidance page of an entrance (D178 item 8), the published page resolved for the reader: its blocks, the entrance
  * as its way back and the entrance's pages. The same 404 as the entrance's for a page the reader may not read.
  */
 export const entrancePageQuery = (slug: string, page: string) =>
@@ -229,7 +229,7 @@ export const entranceAssistantsQuery = (slug: string) =>
     retry: false,
   });
 /**
- * The entrance's tools the reader may run (D166 item 2), each checked with its declaration as the reader after the first
+ * The entrance's tools the reader may run (D179 item 2), each checked with its declaration as the reader after the first
  * answer, as the assistants are and within the same bound: a tool that cannot be checked now is simply not drawn.
  */
 export const entranceToolsQuery = (slug: string) =>
@@ -239,7 +239,7 @@ export const entranceToolsQuery = (slug: string) =>
     retry: false,
   });
 /**
- * What a tool's page reads (D166, D175 item 9): kept for the page and no longer. Each is let go of the moment its page
+ * What a tool's page reads (D179, D175 item 9): kept for the page and no longer. Each is let go of the moment its page
  * is (`gcTime: 0`), is never read again behind the person's back (no window focus, no reconnection, no change notice:
  * `thread-cache` leaves the `tool` keys alone), and is not retried. The declaration is the form the person fills in, so
  * it does not change under them: a tool published again since is said by the start's 409. A run's state and result are
@@ -259,7 +259,7 @@ export const toolPageQuery = (connector: string, tool: string) =>
     queryFn: () => api.tools.page(connector, tool),
     ...TOOL_READ,
   });
-/** A document of a run's result, its bytes, held only while the result is on the page (D166 items 9 and 10). */
+/** A document of a run's result, its bytes, held only while the result is on the page (D179 items 9 and 10). */
 export const toolDocumentQuery = (request: ToolDocumentRequest) =>
   queryOptions({
     queryKey: keys.tools.document(request),
@@ -616,7 +616,7 @@ export const adminQueries = {
   usersPage: (query: UsersAdminQueryType) =>
     queryOptions({ queryKey: keys.admin.usersPage(query), queryFn: () => api.admin.usersPage(query) }),
   appearance: queryOptions({ queryKey: keys.admin.appearance, queryFn: () => api.admin.appearance() }),
-  /** Ingångar (D165): the entrances the person keeps, one draft, and what they may place in it. */
+  /** Ingångar (D178): the entrances the person keeps, one draft, and what they may place in it. */
   entrances: queryOptions({ queryKey: keys.admin.entranceList, queryFn: () => api.admin.entrances() }),
   entrance: (slug: string) =>
     queryOptions({ queryKey: keys.admin.entrance(slug), queryFn: () => api.admin.entrance(slug) }),

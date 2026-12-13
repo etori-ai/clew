@@ -9,7 +9,7 @@ import type {
 } from '@clew/contracts/tools';
 
 /**
- * The ports of the tools module (D166, D25): the connected systems' tools as the person reaches them, and the store of
+ * The ports of the tools module (D179, D25): the connected systems' tools as the person reaches them, and the store of
  * the one thing Clew keeps of a run, its audit row. The module never imports the registry: `connectors/tools.ts` binds
  * the sources to it and `composition/tools.ts` pairs them with the store.
  */
@@ -74,7 +74,7 @@ export interface ToolSources {
 }
 
 /**
- * How a start that was sent ended, as its second audit row says it (D166 item 9): the run's state when the source
+ * How a start that was sent ended, as its second audit row says it (D179 item 9): the run's state when the source
  * answered one; `refused` when the source refused the values, `changed` when the tool had been published again,
  * `not-found` when the person may not run it, `unavailable` when the source failed, did not answer or answered what Clew
  * does not pass on, and `error` for anything else.
@@ -89,7 +89,7 @@ export type ToolStartNames = {
   operation: string;
 };
 /**
- * The first audit row of a start (D166 item 9; written as a decision is recorded before it is dispatched, D45/D47):
+ * The first audit row of a start (D179 item 9; written as a decision is recorded before it is dispatched, D45/D47):
  * the start is being sent. Written before anything leaves Clew, and once per person, tool and operation id, so a repeat
  * of a press finds it and writes none. Never a value or a file name.
  */

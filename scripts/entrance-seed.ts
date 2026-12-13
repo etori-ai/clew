@@ -1,10 +1,10 @@
 /**
- * Seed the development stack's audience entrance for managers (D165; boards 18 and 19 of the canvas "Clew · audience
+ * Seed the development stack's audience entrance for managers (D178; boards 18 and 19 of the canvas "Clew · audience
  * entrances and their tools"): "Chef", read by managers, kept by HR-avdelningen, with a view that opens first for
  * managers and one for everyone, made only of what the fixture connectors declare (the figures of the statistics, time
  * reporting and deviations, views of the HR, finance, time, communication and statistics fixtures, the standalone
  * action `incidents.report`, and the communication fixture's two tools, "Utskick" and "Sammanfatta en text", under
- * "Verktyg" (build plan, step 3; D166)) and two links to the intranet stand-in's places
+ * "Verktyg" (build plan, step 3; D179)) and two links to the intranet stand-in's places
  * (`connectors/intranet/menu.json`), and one guidance page (build plan, step 2), "Rehabilitering steg för steg", placed
  * in "Ny som chef": written in Clew of the kinds of block that are usable, with cards to the entrance's own tools and
  * the reader's manager as its contact person. What the board draws that no fixture declares (a Flow of Eneo's, its
@@ -75,7 +75,7 @@ const action = (key: string, capability: string, line: string): EntranceItem => 
   capability,
   line,
 });
-/** A tool of a connected system (D166), `<connector>:<ref>`. */
+/** A tool of a connected system (D179), `<connector>:<ref>`. */
 const tool = (key: string, id: string, line: string): EntranceItem => ({ kind: 'tool', key, id, line });
 /** A place of the intranet stand-in by its id in the fixture's menu, on Clew's own address; none without one. */
 function intranetLink(key: string, place: string, line: string): EntranceItem[] {

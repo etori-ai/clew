@@ -16,7 +16,7 @@ function Holds({ option, level }: { option: Option; level: 2 | 3 }) {
 }
 
 /**
- * A chooser (D165 item 3; board 12's "Hur stort är evenemanget?"): the reader picks the situation they are in and reads
+ * A chooser (D178 item 3; board 12's "Hur stort är evenemanget?"): the reader picks the situation they are in and reads
  * what holds for it. As a list (the default) it is Astryx's radio list with nothing chosen at first and, once one is,
  * what holds for it under the list in a muted card, as the board draws it. As tabs, Astryx's tab strip in the tabs
  * pattern with the first situation chosen, and what holds for the chosen one as the panel under it. A choice changes

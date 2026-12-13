@@ -98,7 +98,7 @@ function within<T>(promise: Promise<T>, ms: number): Promise<T> {
   ]).finally(() => window.clearTimeout(timer));
 }
 /**
- * Whether a start that failed may be sent again as the same press (D166 item 7): only when it may have reached the
+ * Whether a start that failed may be sent again as the same press (D179 item 7): only when it may have reached the
  * source without its answer reaching the page (no answer, or the server's 5xx). A refusal by Clew or the source (a 4xx:
  * a 403, a 409 that is no changed tool, a 400 that could not be read) is an answer, and the same press would get it
  * again.
@@ -108,7 +108,7 @@ const sentAgain = (error: unknown) => !(error instanceof ApiError) || error.stat
 /** What "Försök igen" does: the same press again, or the result read again. */
 type Retry = { kind: 'start' | 'read'; again: () => void };
 /**
- * Where a run is (D166 item 8): nothing pressed yet; the press on its way; `running` in the source, asked about every
+ * Where a run is (D179 item 8): nothing pressed yet; the press on its way; `running` in the source, asked about every
  * two seconds until the contract's limit; ended `done` and its result being read; its result on the page; `failed` by
  * the protocol's code; not answered within the limit (`silent`); its result erased before it was read; or a start or a
  * read that failed, with "Försök igen" where the same request may be made again.
@@ -128,11 +128,11 @@ type Press = { values: ToolValues; version: string; operationId: string };
 const busy = (run: RunState) => run.phase === 'starting' || run.phase === 'running' || run.phase === 'reading';
 
 /**
- * A tool of a connected system as its own page (D175, D166; canvas boards 1 to 5 and 20), at `/tools/<connector>/<ref>`
+ * A tool of a connected system as its own page (D175, D179; canvas boards 1 to 5 and 20), at `/tools/<connector>/<ref>`
  * (`toolPagePath`), with `from` the page it was opened from as its way back (an entrance, a guidance page), whose row
  * under Verktyg the rail marks. The page is drawn from the tool's declaration alone, with no code for any one tool.
  * A tool the person may not run and one that does not exist are the same page, "Verktyget finns inte", and are never
- * told apart (D23). The assistant reads nothing on it (D166 item 6): "Fråga AI" starts a new question.
+ * told apart (D23). The assistant reads nothing on it (D179 item 6): "Fråga AI" starts a new question.
  */
 export function SourceToolPage({ user, admin = false }: { user: SessionUser; admin?: boolean }) {
   const short = useMediaQuery(shortQuery);
@@ -155,7 +155,7 @@ export function SourceToolPage({ user, admin = false }: { user: SessionUser; adm
       entranceOrigin(from, entrances) ??
       guidanceOrigin(from, guidance) ?? { label: 'Tillbaka', href: from })
     : null;
-  // A tool is a row under Verktyg as an entrance is (D165 item 8): the entrance it was opened from is marked.
+  // A tool is a row under Verktyg as an entrance is (D178 item 8): the entrance it was opened from is marked.
   const entrance = entranceOf(from) ?? guided?.entrance ?? null;
   const nav = useNav({
     current: entrance ? { surface: 'verktyg', view: null, entrance } : { surface: 'verktyg', view: null },
@@ -217,18 +217,18 @@ export function SourceToolPage({ user, admin = false }: { user: SessionUser; adm
  *   shows. Each problem stands at its field, the focus goes to the first, and every press with problems says how many.
  *   A refusal by the source is drawn at the fields it names; what it names that is no field of the form (a file slot,
  *   by its label, or a name the form does not have) stands in its notice under the title, never left out.
- * - A press is one run (D166 item 7): its operation id is made for the press, and "Försök igen" sends the same press
+ * - A press is one run (D179 item 7): its operation id is made for the press, and "Försök igen" sends the same press
  *   only after a start that may have reached the source without its answer reaching the page, and only while the form
  *   is unchanged. A tool published again since the form was drawn answers 409 with its new declaration: the page says so
  *   under the title and draws the new form, keeping what the person filled in where a field is the same.
  * - A run that does not end within the start is asked about every `TOOL_POLL_MS`, said once while it runs, until
  *   `TOOL_RUN_LIMIT_MS` on a timer of its own; then the page says that the tool did not answer. Each request is bounded
- *   (`REQUEST_MS`). A failed run says why by its code. Where the source says how far a run has come (D166, amended
+ *   (`REQUEST_MS`). A failed run says why by its code. Where the source says how far a run has come (D179, amended
  *   2026-12-03), the notice holds a progress indicator and one line (`RunProgress`), and a new step is said politely, at
  *   most once every five seconds; nothing of it is kept.
  * - The result's heading takes the focus when it arrives, if the focus is still on "Kör" or nowhere; otherwise the
  *   result's arrival is said and the focus stays where the person put it.
- * - A run that is not kept is released (D166 item 9): a text or a value once drawn; a document when "Kör" or "Börja om"
+ * - A run that is not kept is released (D179 item 9): a text or a value once drawn; a document when "Kör" or "Börja om"
  *   is pressed again or the page is left; a failed or unanswered run at once; and, once the page is gone, a run whose
  *   start or result answers then, unsaid. Never for a kept tool.
  * - A tool that needs a file is drawn with its facts and no form: files are not handed in here yet. One whose files are
@@ -288,7 +288,7 @@ function ToolRun({
   // Read by what answers after a render: whether the tool keeps its runs, as the declaration says now.
   const kept = useRef(declaration.kept);
   kept.current = declaration.kept;
-  // The page's run that is not released yet (D166 item 9), and whether it is a document on the page.
+  // The page's run that is not released yet (D179 item 9), and whether it is a document on the page.
   const open = useRef<{ run: string; document: boolean } | null>(null);
   const released = useRef(new Set<string>());
   /** Lets the source erase a run that is not kept, once. */
@@ -300,7 +300,7 @@ function ToolRun({
   };
   // Each press and each read of a result is numbered: an answer to one that is no longer the latest is not drawn.
   const turn = useRef(0);
-  // The version of the form each run was started from, which a read of its result sends (D166 item 7).
+  // The version of the form each run was started from, which a read of its result sends (D179 item 7).
   const startedFrom = useRef(new Map<string, string>());
   useEffect(() => {
     alive.current = true;
@@ -329,7 +329,7 @@ function ToolRun({
   }, [run]);
 
   // A run in the source is asked about until it ends, every `TOOL_POLL_MS`. The limit has a timer of its own, so a
-  // question that hangs cannot hold the page past it (D166 item 8).
+  // question that hangs cannot hold the page past it (D179 item 8).
   const running = run.phase === 'running' ? run.run : null;
   useEffect(() => {
     if (!running) return;
@@ -338,7 +338,7 @@ function ToolRun({
     const limit = window.setTimeout(() => {
       controller.abort();
       window.clearTimeout(timer);
-      // Not read after this: the source erases a run that is not kept (D166 item 8), and is told it may now.
+      // Not read after this: the source erases a run that is not kept (D179 item 8), and is told it may now.
       release(running);
       setRun({ phase: 'silent' });
       announce(`${source} svarade inte inom ${LIMIT_MINUTES} minuter.`, 'assertive');
@@ -433,7 +433,7 @@ function ToolRun({
       announce(message, 'assertive');
     }
   };
-  /** What a start answered with the run (D166 item 8). */
+  /** What a start answered with the run (D179 item 8). */
   const started = (answer: ToolRunStarted) => {
     open.current = { run: answer.run, document: false };
     if (answer.state === 'done') setRun({ phase: 'done', run: answer.run, result: answer.result });
@@ -464,7 +464,7 @@ function ToolRun({
   };
   /**
    * A start of one press. "Försök igen" after a start that got no answer sends the same press, so the source runs it
-   * once (D166 item 7). An answer that comes after the page is gone, or after a newer press, is not drawn: its run is
+   * once (D179 item 7). An answer that comes after the page is gone, or after a newer press, is not drawn: its run is
    * released when it is not kept, and nothing is said.
    */
   const send = async (press: Press) => {

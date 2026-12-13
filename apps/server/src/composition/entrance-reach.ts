@@ -5,7 +5,7 @@ import type { EntranceReach, ReachTarget } from '../modules/entrances/ports';
 import { figureShown, placeableView } from './entrance-catalogue';
 
 /**
- * The count under "Erbjuds" (D165 item 7; the system design for entrances, section 6) over the connector registry: of the
+ * The count under "Erbjuds" (D178 item 7; the system design for entrances, section 6) over the connector registry: of the
  * people the directory has pushed who are in an audience, how many Clew would offer each view, figure and action to. A
  * person is asked about exactly as the entrances' catalogue asks for them when they read an entrance
  * (`registryCatalogue`): a view is a read they may call (`Registry.allowed`) that can be placed as a view, an action one

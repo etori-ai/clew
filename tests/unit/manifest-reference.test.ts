@@ -623,7 +623,7 @@ describe('the rules', () => {
       }),
       'hr',
     ],
-    // The tools profile (D166): its three names must be three reads of the manifest.
+    // The tools profile (D179): its three names must be three reads of the manifest.
     'tools-reads': [
       broken(hello, m => {
         m.tools = { list: 'hello.greeting', describe: 'hello.nothing', result: 'hello.greeting' };

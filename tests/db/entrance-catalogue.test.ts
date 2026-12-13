@@ -4,7 +4,7 @@ import { Registry, openGovernance, type Capability, type Connector } from '../..
 import { registryCatalogue } from '../../apps/server/src/composition/entrance-catalogue';
 
 /**
- * The entrances' catalogue as the server binds it (D165; the system design for entrances, sections 3 and 6), over a
+ * The entrances' catalogue as the server binds it (D178; the system design for entrances, sections 3 and 6), over a
  * registry of the test's own with in-process connectors: what a person is answered is what the registry answers for
  * them anywhere else. A view is a read with a view that opens without input, named by its menu row; a figure is an
  * area's figure the person would be shown on Hem, not one an administrator switched off; an action is one that stands

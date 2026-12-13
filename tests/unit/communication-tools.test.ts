@@ -21,7 +21,7 @@ import { memoryState } from '../../connectors/communication/state.mjs';
 import { signedRequest, testAuthority, testJwks } from '../connector-authority';
 
 /**
- * The communication fixture's tools (D166), over its HTTP handler as Clew calls it: the listing and the two
+ * The communication fixture's tools (D179), over its HTTP handler as Clew calls it: the listing and the two
  * declarations, a start that answers at once with a document and one that runs on, the values checked at their fields,
  * a stale form, a repeated start, runs that are one person's, released and erased.
  */
@@ -172,7 +172,7 @@ function pdfStructure(bytes: Uint8Array) {
   return text;
 }
 
-describe('the communication fixture serves the tools profile (D166)', () => {
+describe('the communication fixture serves the tools profile (D179)', () => {
   test('the manifest names three of its own reads, none offered to the model, and the document route', () => {
     expect(manifest.tools).toEqual({
       list: 'communication.tools',
@@ -190,7 +190,7 @@ describe('the communication fixture serves the tools profile (D166)', () => {
   });
 
   test('Clew loads the manifest with its tools field', () => {
-    // Needs the `tools` root field in the protocol's manifest schema (D166 item 1).
+    // Needs the `tools` root field in the protocol's manifest schema (D179 item 1).
     expect(manifestProblems(communicationManifest, 'communication')).toEqual([]);
   });
 
@@ -228,7 +228,7 @@ describe('the communication fixture serves the tools profile (D166)', () => {
     for (const { ref, model, kept, name } of listing.tools as Array<Declaration>) {
       const declaration = await output<Declaration>(await s.read(hassan, 'communication.tool', { tool: ref }));
       expect(compile(declared('communication.tool'))(declaration)).toBe(true);
-      // Clew's own check of a declaration (D166 items 3 to 5) finds nothing.
+      // Clew's own check of a declaration (D179 items 3 to 5) finds nothing.
       expect(toolDeclarationProblems(declaration)).toEqual([]);
       expect(declaration).toMatchObject({ ref, version: ref === 'summary' ? '2' : '1', name, model, kept });
       expect(declaration.fields.length).toBeLessThanOrEqual(30);
@@ -261,7 +261,7 @@ describe('the communication fixture serves the tools profile (D166)', () => {
     const sammanfatta = await output<Declaration>(await s.read(hassan, 'communication.tool', { tool: 'summary' }));
     expect(sammanfatta.fields.map(f => f.kind)).toEqual(['long-text', 'choice']);
     expect(sammanfatta.answer).toEqual({ kind: 'text' });
-    // The summary takes one file besides its text (D166 item 4): a text file or a PDF of at most 5 MiB.
+    // The summary takes one file besides its text (D179 item 4): a text file or a PDF of at most 5 MiB.
     expect(utskick.files).toEqual([]);
     expect(sammanfatta.files).toEqual([
       {
@@ -500,7 +500,7 @@ describe('the communication fixture serves the tools profile (D166)', () => {
     const started = await json<Started>(response);
     expect(checkContract(ToolRunAnswerSchema, started)).toBe(true);
     expect(started.state).toBe('running');
-    // Waiting to start: how far it has come, and nothing of the text (D166, amended 2026-12-03).
+    // Waiting to start: how far it has come, and nothing of the text (D179, amended 2026-12-03).
     expect(started as unknown).toEqual({ run: expect.any(String), state: 'running', progress: { done: 0, of: 3 } });
     const state = await json(await s.state(hassan, started.run));
     expect(checkContract(ToolRunStateSchema, state)).toBe(true);
@@ -608,7 +608,7 @@ describe('the communication fixture serves the tools profile (D166)', () => {
     expect((await s.connector.handle(swapped)).status).toBe(401);
   });
 
-  /** A file handed in as Clew hands it in (D166 item 11): its bytes the body, and the `file` claim the only thing naming it. */
+  /** A file handed in as Clew hands it in (D179 item 11): its bytes the body, and the `file` claim the only thing naming it. */
   const handIn = async (
     s: ReturnType<typeof service>,
     actor: Actor,

@@ -19,19 +19,19 @@ import { InputError } from '../../context';
 import type { ToolEndedEntry, ToolDeps, ToolStartNames, ToolStartOutcome } from './ports';
 
 /**
- * Tools of connected systems (D166, D175), as the signed-in person reaches them: what they may run, a tool's form,
+ * Tools of connected systems (D179, D175), as the signed-in person reaches them: what they may run, a tool's form,
  * a start, a run's state, its result and its documents, and the release of a run. Every use case takes the person
  * first; what they may reach is the source's and the registry's to say, asked as them on every call, so nothing here
  * widens access. A tool, a run or a connector the person may not reach is `UnknownToolError`, which the route answers
  * as an address nobody made.
  *
- * - Only a person's press starts a run (D166 item 6): these are never tools of Clew's model, and the registry refuses a
+ * - Only a person's press starts a run (D179 item 6): these are never tools of Clew's model, and the registry refuses a
  *   model's call to any of them whoever makes it.
  * - A start reads the declaration now. When it is of another version than the form was drawn from, nothing is started
  *   and the new declaration is answered (`ToolChangedAnswer`); the person's answers are checked against it, and a
  *   refusal names the fields (`ToolRefusedError`), with nothing sent. Then the start goes to the source with the press's
  *   operation id, so a repeated press is the same run.
- * - Nothing of a run is kept in Clew (D166 item 9). What is written are a start's two audit rows, never a value, a file
+ * - Nothing of a run is kept in Clew (D179 item 9). What is written are a start's two audit rows, never a value, a file
  *   name or anything of the result. As a decision is recorded before it is dispatched (D45/D47) and a question to
  *   another system's assistant is reserved before the call (`claimHandover`), `tool.sent` (who, the connector, the
  *   tool, its version, the operation id) is written in a transaction of its own in the registry's `beforeDispatch`,
@@ -45,7 +45,7 @@ import type { ToolEndedEntry, ToolDeps, ToolStartNames, ToolStartOutcome } from 
  *   throw before `beforeDispatch` is reached.
  * - A run the source started that Clew does not pass on (its result out of the declaration's shape, or the person's
  *   access gone while it answered) reaches nobody, so for a tool that is not kept Clew releases it, by the run the
- *   registry's error names; the browser releases every other run (D166 item 9).
+ *   registry's error names; the browser releases every other run (D179 item 9).
  * - A result read with the version the run was started from, of a tool published again since, whose result no longer
  *   fits, is `ToolChangedAnswer` with the new declaration, as a stale form's start is.
  */
@@ -69,7 +69,7 @@ export class ToolRefusedError extends Error {
     this.fields = fields.slice(0, TOOL_REFUSAL_FIELDS_MAX);
   }
 }
-/** The tool was published again since the form was drawn (D166 item 7): nothing ran, and this is the new form. Route: 409. */
+/** The tool was published again since the form was drawn (D179 item 7): nothing ran, and this is the new form. Route: 409. */
 export class ToolChangedAnswer extends Error {
   constructor(readonly declaration: ToolDeclaration) {
     super('Verktyget har ändrats sedan formuläret öppnades. Formuläret har lästs in på nytt.');
@@ -167,7 +167,7 @@ export function toolUsecases(deps: ToolDeps) {
       return { declaration: found, source };
     },
     /**
-     * Start a run as the person who pressed the button (D166 items 6 to 8). Read the declaration now: another version
+     * Start a run as the person who pressed the button (D179 items 6 to 8). Read the declaration now: another version
      * than the form's is `ToolChangedAnswer`, and nothing is sent or written. Otherwise the start goes to the registry,
      * whose checks refuse answers or files that do not fit with the fields, before anything is sent or written; once
      * they pass, `tool.sent` is written immediately before the start is sent (and nothing is sent when it cannot be),
@@ -249,13 +249,13 @@ export function toolUsecases(deps: ToolDeps) {
       });
       return answer;
     },
-    /** The state of a run, asked as the person who started it (D166 item 8); anyone else is answered unknown. */
+    /** The state of a run, asked as the person who started it (D179 item 8); anyone else is answered unknown. */
     async state(persona: AuthenticatedContext, connector: string, run: string): Promise<ToolRunStateAnswer> {
       named(connector, undefined, run);
       return reached(connector, () => sources.state(persona, connector, run));
     },
     /**
-     * A run's result, checked against the tool's declaration as it is now (D166 items 5 and 10). With `version`, the
+     * A run's result, checked against the tool's declaration as it is now (D179 items 5 and 10). With `version`, the
      * version the run was started from, a result that no longer fits a tool published again since is
      * `ToolChangedAnswer` with the new declaration.
      */
@@ -273,7 +273,7 @@ export function toolUsecases(deps: ToolDeps) {
       );
     },
     /**
-     * The bytes of one document of a run's result (D166 item 10), through the document route that exists (D79): only
+     * The bytes of one document of a run's result (D179 item 10), through the document route that exists (D79): only
      * for a tool the person may run now whose declaration answers documents. A run erased meanwhile is unknown, which
      * the page says as erased; a result that changed since the person read it is a refusal.
      */
@@ -291,7 +291,7 @@ export function toolUsecases(deps: ToolDeps) {
       return reached(connector, () => sources.document(persona, connector, { ...request, declaration: found }, signal));
     },
     /**
-     * Release a run (D166 item 9): the person has what they need of its result, and the source erases a run that is not
+     * Release a run (D179 item 9): the person has what they need of its result, and the source erases a run that is not
      * kept. Asked again, or of a run erased already, it is still done.
      */
     async release(persona: AuthenticatedContext, connector: string, run: string): Promise<void> {
