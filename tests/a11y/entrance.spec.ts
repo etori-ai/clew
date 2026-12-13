@@ -30,7 +30,7 @@ import {
 } from './entrances';
 
 /**
- * An audience entrance as its reader meets it (D165 items 2, 5 and 8; canvas boards 10, 11 and 13, and 18 and 19 for
+ * An audience entrance as its reader meets it (D178 items 2, 5 and 8; canvas boards 10, 11 and 13, and 18 and 19 for
  * the managers' entrance, whose assumed content the mock holds): `/entrances/<slug>`, a board as Start is. The name and
  * its line, "Visa som" with the view that opens first for the reader chosen and the chosen view in the address, the
  * view's sections under their headings, and an item per card: a key figure read after the page's first answer, one
@@ -128,7 +128,7 @@ test.describe('an audience entrance', () => {
     await expect(out).toHaveAttribute('href', 'https://kompetens.example.se/ny-som-chef');
     await expect(out).toHaveAttribute('target', '_blank');
     await expect(main(page).getByText('Länk · kompetens.example.se')).toBeVisible();
-    // The menu under Verktyg is unchanged (D165 item 8), and nothing is marked in the row.
+    // The menu under Verktyg is unchanged (D178 item 8), and nothing is marked in the row.
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(desktop.width);
     await expectNoAxeViolations(page);
   });

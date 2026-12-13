@@ -10,7 +10,7 @@ import type {
 import { NOW, thread } from './data';
 
 /**
- * Audience entrances (D165) as a reader's browser sees them, answered over the mock's own state as the server's reader
+ * Audience entrances (D178) as a reader's browser sees them, answered over the mock's own state as the server's reader
  * routes would (`apps/server/src/routes/entrances.ts`): the published entrances the reader may read, one resolved for
  * them (anything else the one 404, "Okänd adress."), a placed figure's value one request at a time, and the assistants
  * the reader may ask; and the actions that stand by themselves (`/api/actions`), which an entrance's card starts. The

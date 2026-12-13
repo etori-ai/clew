@@ -1,5 +1,5 @@
 /**
- * Whether the change stream's revision says the audience entrances moved (D165, D46): an entrance made, published,
+ * Whether the change stream's revision says the audience entrances moved (D178, D46): an entrance made, published,
  * given other editors or removed. The revision is the person's own counter, then each shared counter they may see, in
  * the order the server's `SHARED_CONTENT` folds them in (`apps/server/src/shared-content.ts`). The first five shared
  * counters need no capability, so every person's revision holds them, and `entrances` is always the sixth part.

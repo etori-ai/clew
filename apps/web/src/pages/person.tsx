@@ -576,7 +576,7 @@ export function PersonPage({ user, admin }: { user: SessionUser; admin: boolean 
   const areas = useQuery(areasQuery).data;
   // The person's own plans, for their own page's tab (D124): a plan the server lists as theirs.
   const plans = useQuery({ ...boardingPlansQuery, enabled: own }).data;
-  // A guidance page's contact person (D165 item 9) has the page as the way back, named by its title from its own read.
+  // A guidance page's contact person (D178 item 9) has the page as the way back, named by its title from its own read.
   const guided = entrancePageOf(from);
   const guidance = useQuery({
     ...entrancePageQuery(guided?.entrance ?? '', guided?.page ?? ''),

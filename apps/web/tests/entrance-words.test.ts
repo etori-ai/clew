@@ -17,7 +17,7 @@ import {
 } from '../src/pages/admin/entrance-words';
 
 /**
- * What Administration › Ingångar says (D165): how much an entrance holds, whom an audience names, how many of its
+ * What Administration › Ingångar says (D178): how much an entrance holds, whom an audience names, how many of its
  * readers a thing is offered to (item 7: a sum that names nobody, or the source's own word), and its state.
  */
 const names = { units: { 'u-it': 'IT och digitalisering' }, groups: { rektorer: 'Rektorer' } };

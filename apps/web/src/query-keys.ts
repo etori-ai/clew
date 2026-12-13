@@ -47,7 +47,7 @@ export const keys = {
   /** The actions that stand by themselves, about nobody, which the reader may start (`GET /api/actions`). */
   standaloneActions: ['actions', 'standalone'] as const,
   /**
-   * Audience entrances as a reader has them (D165): the published ones the reader may read, and one entrance with what is
+   * Audience entrances as a reader has them (D178): the published ones the reader may read, and one entrance with what is
    * read after its first answer under it, one figure's value at a time and the assistants the reader may ask.
    */
   entrances: {
@@ -172,7 +172,7 @@ export const keys = {
     organisationUnit: (unitId: string) => ['admin', 'organisation', 'unit', unitId] as const,
     appearance: ['admin', 'appearance'] as const,
     /**
-     * Ingångar (D165): the list of the entrances the person keeps (which the rail's row is drawn from for an editor who
+     * Ingångar (D178): the list of the entrances the person keeps (which the rail's row is drawn from for an editor who
      * holds no capability), one entrance's draft by its address name, and what the editor may place in it.
      */
     entrances: ['admin', 'entrances'] as const,

@@ -36,7 +36,7 @@ export { ProgressBar } from '@astryxdesign/core/ProgressBar';
 export { Token } from '@astryxdesign/core/Token';
 export { ToggleButton, ToggleButtonGroup } from '@astryxdesign/core/ToggleButton';
 export { List, ListItem } from '@astryxdesign/core/List';
-// A List's rows moved by their handle, by the keys in its reorder mode or by a drag (Ingångar, D165): never by drag alone.
+// A List's rows moved by their handle, by the keys in its reorder mode or by a drag (Ingångar, D178): never by drag alone.
 export { createReorderable } from '@astryxdesign/core';
 export { CheckboxList, CheckboxListItem } from '@astryxdesign/core/CheckboxList';
 export { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
@@ -100,7 +100,7 @@ export {
   type ChatToolCallItem,
 } from '@astryxdesign/core/Chat';
 export { Markdown } from '@astryxdesign/core/Markdown';
-// A guidance page's Markdown rule as one transform of the parsed text (D165), so Astryx still draws every part itself.
+// A guidance page's Markdown rule as one transform of the parsed text (D178), so Astryx still draws every part itself.
 export { createMarkdownPlugin } from '@astryxdesign/core/Markdown/plugins';
 export { Typeahead, TypeaheadItem, createStaticSource } from '@astryxdesign/core/Typeahead';
 export { CommandPalette, CommandPaletteInput } from '@astryxdesign/core/CommandPalette';
@@ -165,7 +165,7 @@ export { Section } from '@astryxdesign/core/Section';
 export {
   useAnimatedLayout,
   useAnnounce,
-  // A text to copy on a guidance page (D165): the copy, its moment of "Kopierad" and what a screen reader is told.
+  // A text to copy on a guidance page (D178): the copy, its moment of "Kopierad" and what a screen reader is told.
   useClipboard,
   useEntryAnimation,
   // The WAI-ARIA grid's keys and its one tab stop (Medarbetarnas kompetens, the matrix).
@@ -246,7 +246,7 @@ export { DayStrip, EventList, DatePicker } from './calendar-embeds';
 export { agendaItems, CHOSEN_ID, entryOf, inviteeName, PROPOSAL_MARK } from './agenda-items';
 export { FigureLine, FigureTile, FigureTileSkeleton } from './components/figure';
 export { BoardCard } from './components/board-card';
-// The page editor's workspace (D165 step 2), after Astryx's page template `editor`.
+// The page editor's workspace (D178 step 2), after Astryx's page template `editor`.
 export {
   EDITOR_VIEWPORTS,
   EditorBlock,

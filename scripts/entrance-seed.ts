@@ -1,5 +1,5 @@
 /**
- * Seed the development stack's audience entrance for managers (D165; boards 18 and 19 of the canvas "Clew · audience
+ * Seed the development stack's audience entrance for managers (D178; boards 18 and 19 of the canvas "Clew · audience
  * entrances and their tools"): "Chef", read by managers, kept by HR-avdelningen, with a view that opens first for
  * managers and one for everyone, made only of what the fixture connectors declare (the figures of the statistics, time
  * reporting and deviations, views of the HR, finance, time, communication and statistics fixtures, and the standalone

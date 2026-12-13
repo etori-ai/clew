@@ -15,7 +15,7 @@ import { entranceUsecases } from '../../apps/server/src/modules/entrances/usecas
 import { compiledChecks } from '../../apps/server/src/modules/entrances/adapters/checks';
 
 /**
- * Who an entrance's things are offered to (D165 item 7) and what an editor is told (the system design for entrances,
+ * Who an entrance's things are offered to (D178 item 7) and what an editor is told (the system design for entrances,
  * section 4), on the memory store with a catalogue and a reach of the test's own: the reach answers sums, as the
  * server's does over the directory (`composition/entrance-reach.ts`, tested with the registry in
  * `tests/db/entrance-reach.test.ts`, where the people counted are real and the answers are searched for them). The

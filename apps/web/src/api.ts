@@ -450,7 +450,7 @@ export const api = {
       post<EffectPreview>('/api/actions/effect', { capability, values } satisfies StandaloneActionInput),
   },
   /**
-   * Audience entrances as a reader has them (D165): the published ones the reader may read, one resolved for them (an
+   * Audience entrances as a reader has them (D178): the published ones the reader may read, one resolved for them (an
    * entrance outside their audience, unpublished or unknown is the same 404), and what is read after its first answer,
    * one figure's value at a time and the assistants the reader may ask.
    */
@@ -467,7 +467,7 @@ export const api = {
         `/api/entrances/${encodeURIComponent(slug)}/assistants`,
         signal ? { signal } : undefined,
       ),
-    /** One guidance page of the entrance, resolved for the reader (D165 item 8). */
+    /** One guidance page of the entrance, resolved for the reader (D178 item 8). */
     page: (slug: string, page: string) =>
       call<EntrancePageReading>(`/api/entrances/${encodeURIComponent(slug)}/pages/${encodeURIComponent(page)}`),
   },
@@ -841,7 +841,7 @@ export const api = {
     setLogo: (input: AppearanceLogoInputType) =>
       call<AppearanceAdminView>('/api/admin/appearance/logo', { method: 'PUT', body: JSON.stringify(input) }),
     clearLogo: () => del<AppearanceAdminView>('/api/admin/appearance/logo'),
-    // Ingångar (D165): the entrances the person keeps, one draft, what they may place, and its changes.
+    // Ingångar (D178): the entrances the person keeps, one draft, what they may place, and its changes.
     entrances: () => call<EntranceAdminList>('/api/admin/entrances'),
     createEntrance: (input: EntranceCreateInputType) => post<EntranceAdminView>('/api/admin/entrances', input),
     entrance: (slug: string) => call<EntranceAdminView>(`/api/admin/entrances/${encodeURIComponent(slug)}`),

@@ -1,7 +1,7 @@
 import type { EntranceAuditEntry, EntranceRecord, EntranceStore } from '../ports';
 
 /**
- * The entrance store in memory (D25, D165): the unit tests' adapter, held to Postgres by
+ * The entrance store in memory (D25, D178): the unit tests' adapter, held to Postgres by
  * `tests/entrance-store-contract.ts`. Transactions run one at a time, as the row lock gives in Postgres, and a throw
  * rolls the records and their audit rows back.
  */

@@ -19,7 +19,7 @@ import {
 import type { ConnectorAudience } from '@clew/contracts';
 
 /**
- * An entrance's draft as Administration › Ingångar changes it (D165 item 4): the whole document is what the page sends,
+ * An entrance's draft as Administration › Ingångar changes it (D178 item 4): the whole document is what the page sends,
  * so each change here is a function from one document to the next, and never changes the one it is given. The keys of
  * new views, sections and items are made here too, from bytes the caller draws, so nothing random is hidden in a render
  * and a test can name them. This file imports no React and no query, so a unit test loads it on its own.

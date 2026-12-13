@@ -45,7 +45,7 @@ const assistant = (key: string, section: string, order: number, at = 'chef'): En
   source: 'Eneo',
 });
 
-describe('an entrance has an address, with the view shown in it (D165 item 8, D43)', () => {
+describe('an entrance has an address, with the view shown in it (D178 item 8, D43)', () => {
   test('the page at a view, and without one at the view that opens first', () => {
     expect(entranceHref('chef')).toBe('/entrances/chef');
     expect(entranceHref('chef', 'ny-som-chef')).toBe('/entrances/chef?view=ny-som-chef');
@@ -71,7 +71,7 @@ describe('an entrance has an address, with the view shown in it (D165 item 8, D4
   });
 });
 
-describe('the entrances under Verktyg in the header (D165 item 8 as amended 2026-12-02)', () => {
+describe('the entrances under Verktyg in the header (D178 item 8 as amended 2026-12-02)', () => {
   test('each the person may read is a page of the header by its name, kept under Verktyg, in the listing’s order', () => {
     expect(
       entrancePages([

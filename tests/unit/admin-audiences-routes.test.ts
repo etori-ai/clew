@@ -13,7 +13,7 @@ import { audienceListRoutes } from '../../apps/server/src/routes/admin-audiences
 import { entranceAdminRoutes } from '../../apps/server/src/routes/entrances-admin';
 
 /**
- * Who may read the units and groups an audience names, over HTTP (D165 item 6): `GET /api/admin/units` and `/groups`
+ * Who may read the units and groups an audience names, over HTTP (D178 item 6): `GET /api/admin/units` and `/groups`
  * answer whoever holds `admin.connectors`, whoever holds `admin.entrances`, and an editor of at least one entrance, who
  * holds no administration capability at all; anyone else is refused in Swedish. Each behind the guard `routes/admin.ts`
  * puts over the whole administration (`protectedRoute`), which asks nothing but a session, beside Ingångar, which

@@ -660,7 +660,7 @@ test.describe('administration', () => {
         .poll(() => announcements(page))
         .toContainEqual(expect.stringContaining('Systemet erbjuder en ändring som väntar på ditt godkännande'));
     });
-    /** A connector whose offered change would break two cards of the managers' entrance (D165), routed; what was applied. */
+    /** A connector whose offered change would break two cards of the managers' entrance (D178), routed; what was applied. */
     async function breaking(
       page: import('@playwright/test').Page,
       api: { connectors: Array<Parameters<typeof connectorDetail>[0]> },
@@ -714,7 +714,7 @@ test.describe('administration', () => {
         revision: offered.revision,
       };
     }
-    test('an offered change that would break cards of audience entrances says which, in words, before it is used (D165)', async ({
+    test('an offered change that would break cards of audience entrances says which, in words, before it is used (D178)', async ({
       page,
       api,
     }) => {
@@ -738,7 +738,7 @@ test.describe('administration', () => {
       await expect(dialog.getByRole('list', { name: 'Ändringar' }).getByRole('listitem')).toHaveCount(2);
       await expectNoAxeViolations(page);
     });
-    test('the warning reflows at 320 px, both choices stay on screen, and the new may still be used (D165)', async ({
+    test('the warning reflows at 320 px, both choices stay on screen, and the new may still be used (D178)', async ({
       page,
       api,
     }) => {

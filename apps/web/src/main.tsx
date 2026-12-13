@@ -84,7 +84,7 @@ type Shell = {
   session: BrowserSession;
   user: SessionUser;
   admin: boolean;
-  /** D165 item 6: the person keeps an audience entrance, as its editor or with `admin.entrances`. */
+  /** D178 item 6: the person keeps an audience entrance, as its editor or with `admin.entrances`. */
   keepsEntrance: boolean;
   capabilities: Capability[];
   /** D121: the relations to people held by grant: whether Kompetens offers its search. Never an admin flag. */
@@ -282,7 +282,7 @@ function Protected({ children }: { children: (shell: Shell) => React.ReactNode }
         if (revoked) readAgain();
         else {
           notices.arrived(change.revision);
-          // Whether the person keeps an entrance is the session's to say (D165 item 6), and it moves with the
+          // Whether the person keeps an entrance is the session's to say (D178 item 6), and it moves with the
           // entrances' counter, not with the policy: the session is read again for it alone, and nothing else is.
           if (entrances) void keepsAgain();
         }
@@ -389,7 +389,7 @@ function App() {
   const admin = (page: (shell: Shell) => React.ReactNode) => (
     <Protected>{shell => (shell.admin ? page(shell) : <NotAdmin />)}</Protected>
   );
-  // `/admin` and Ingångar also for an entrance's editor, who holds no capability: the session says so (D165 item 6).
+  // `/admin` and Ingångar also for an entrance's editor, who holds no capability: the session says so (D178 item 6).
   const keeper = (page: (shell: Shell) => React.ReactNode) => (
     <Protected>{shell => (shell.admin || shell.keepsEntrance ? page(shell) : <NotAdmin />)}</Protected>
   );
@@ -433,12 +433,12 @@ function App() {
           </Protected>
         }
       />
-      {/* An audience entrance (D165 item 8): a board as Start is, at its address name; `view` is the view shown. */}
+      {/* An audience entrance (D178 item 8): a board as Start is, at its address name; `view` is the view shown. */}
       <Route
         path="/entrances/:slug"
         element={<Protected>{shell => <EntrancePage user={shell.user} admin={shell.admin} />}</Protected>}
       />
-      {/* A guidance page (D165 item 8): a page of its own under its entrance, at its address name inside it. */}
+      {/* A guidance page (D178 item 8): a page of its own under its entrance, at its address name inside it. */}
       <Route
         path="/entrances/:slug/:page"
         element={<Protected>{shell => <EntrancePagePage user={shell.user} admin={shell.admin} />}</Protected>}
@@ -500,7 +500,7 @@ function App() {
           <AdminIndexPage user={shell.user} />
         ))}
       />
-      {/* Ingångar (D165): the entrances, one entrance's views and sections with its settings as its second tab, and
+      {/* Ingångar (D178): the entrances, one entrance's views and sections with its settings as its second tab, and
           what an editor may place from connected systems, a page of its own since that list grows with every system. */}
       <Route
         path="/admin/entrances"
@@ -526,7 +526,7 @@ function App() {
           <AdminEntranceOffersPage user={shell.user} />
         ))}
       />
-      {/* A guidance page's editor (D165 step 2), on Astryx's `editor` template. */}
+      {/* A guidance page's editor (D178 step 2), on Astryx's `editor` template. */}
       <Route
         path="/admin/entrances/:slug/pages/:page"
         element={keeper(shell => (

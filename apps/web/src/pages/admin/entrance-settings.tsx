@@ -60,7 +60,7 @@ import { PART_WORD, audienceParts, opensFirstWords, viewHoldsWords, withoutPart 
 import { useFocusLater, useSaidWhenSaved } from './entrance-parts';
 
 /**
- * Inställningar, an entrance's second tab (D165, board 16): the entrance itself (its name, the line under it, its
+ * Inställningar, an entrance's second tab (D178, board 16): the entrance itself (its name, the line under it, its
  * address, fixed since it was made, and who may read it), its views in order with whom each opens first for (added,
  * renamed, moved by its handle and removed), and, for whoever holds `admin.entrances`, its editors and whether
  * publishing is kept to an administrator (slice 1f). The assistant with the entrance's knowledge and where the entrance
@@ -422,7 +422,7 @@ function ViewDialog({
 }
 
 /**
- * "Redaktörer" (D165 item 6, slice 1f), for whoever holds `admin.entrances`: the roles, units and groups that keep the
+ * "Redaktörer" (D178 item 6, slice 1f), for whoever holds `admin.entrances`: the roles, units and groups that keep the
  * entrance, each removed by its own button, "Lägg till" for the editor that chooses them, and whether publishing is
  * kept to an administrator, applied at once.
  */

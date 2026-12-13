@@ -26,7 +26,7 @@ import {
 } from './entrance-pages';
 
 /**
- * A guidance page as its reader meets it (D165 items 3, 8 and 9; canvas boards 12, 12b and 29): a page of its own under
+ * A guidance page as its reader meets it (D178 items 3, 8 and 9; canvas boards 12, 12b and 29): a page of its own under
  * its entrance, `/entrances/<entrance>/<page>`, the way back to the entrance at the view it was opened from, the title
  * and its line, the page's own menu of its parts (Astryx's `Outline`, and on a phone a button that opens the list), and
  * every kind of block a reader can be given. The mock's page (`entrance-pages.ts`) holds them all. Axe, keyboard,

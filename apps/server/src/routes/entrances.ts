@@ -3,7 +3,7 @@ import { failure, privateHeaders, protectedRoute, type Env } from '../context';
 import { UnknownEntranceError, type EntranceUsecases } from '../modules/entrances/usecases';
 
 /**
- * A reader's audience entrances (D165), mounted at `/api/entrances` behind the session guard: the published entrances
+ * A reader's audience entrances (D178), mounted at `/api/entrances` behind the session guard: the published entrances
  * the reader may read, one entrance's page resolved for them, and what is read after its first answer, one figure's
  * value at a time and the entrance's assistants, and its guidance pages, one at a time. Thin: each route calls one use case, which decides what the reader
  * may see. An entrance the reader is outside the audience of, a draft, and a name nobody made all answer the same 404.

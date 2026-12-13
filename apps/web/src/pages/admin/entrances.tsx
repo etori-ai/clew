@@ -49,11 +49,11 @@ import { ENTRANCES_PATH, NEW, NEW_ENTRANCE_PARAM, entranceHref, entrancesHref } 
 import { countsWords, editorsWords, entrancesMeta, stateOf } from './entrance-words';
 
 /**
- * Administration › Ingångar (D165, board 14): one row per entrance the person keeps, every one for whoever holds
+ * Administration › Ingångar (D178, board 14): one row per entrance the person keeps, every one for whoever holds
  * `admin.entrances`. The name is the link to the entrance; the row says its views, what it holds, who keeps it and
  * whether it is published, and whether its draft has changes not yet published. "Ny ingång" (only for
  * `admin.entrances`) asks for a name and the address name its page is reached at, which is fixed once it is made, and
- * may take in an entrance exported from this installation or another (D165, answer 8): the file is read in the browser
+ * may take in an entrance exported from this installation or another (D178, answer 8): the file is read in the browser
  * and the server holds it to every rule of a draft, saying what it refuses; what it points at that this installation
  * does not have is kept and marked on the entrance's page. The dialog lies over the list at `?entrance=new` (D83 rule
  * 8), opened by the button, a link.

@@ -93,7 +93,7 @@ import { PageEntries } from '../../components/entrances/page-entries';
 import { PageMenuButton, PageMenuPanel } from '../../components/entrances/page-menu';
 
 /**
- * The editor of one guidance page (D165 items 3 and 8, step 2; canvas boards 17 and 17b), at
+ * The editor of one guidance page (D178 items 3 and 8, step 2; canvas boards 17 and 17b), at
  * `/admin/entrances/<entrance>/pages/<page>`, for whoever keeps the entrance: Astryx's page template `editor` in the
  * administration's frame (`editor-workspace.tsx`). The head is the page's: the way back to its entrance, its title, the
  * entrance's state, "Förhandsvisa". Beside the canvas stands the panel, whose first tab, Block, adds a part or one of

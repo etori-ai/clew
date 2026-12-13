@@ -74,7 +74,7 @@ const rule = (floor: 2 | 3) =>
 const RULES = { 2: [rule(2)], 3: [rule(3)] } as const;
 
 /**
- * A guidance page's Markdown (D165 item 3; the contract's rule beside `markdownProblem`), drawn by Astryx's `Markdown`
+ * A guidance page's Markdown (D178 item 3; the contract's rule beside `markdownProblem`), drawn by Astryx's `Markdown`
  * with its own spacing for every part: raw HTML is drawn as the text it is (Astryx's parser keeps no HTML); the rule's
  * transform (`pageMarkdownRule`) takes pictures away, with a link that held only one, sets the headings' levels under
  * the block's (`level`: 2 before the page's first part, 3 after one) and draws a task list as an ordinary list; an

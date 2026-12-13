@@ -7,7 +7,7 @@ import type {
 } from '@clew/contracts/entrances';
 
 /**
- * The ports of the entrances module (D165, D25): the store of the documents, the catalogue of what connected systems
+ * The ports of the entrances module (D178, D25): the store of the documents, the catalogue of what connected systems
  * declare, answered for one person, and the reach of a thing over the people of an audience, answered as sums. The
  * module never imports the registry: `composition/entrances.ts` binds the catalogue and the reach to it, and the unit
  * tests to ones of their own.
@@ -15,7 +15,7 @@ import type {
 
 /**
  * One entrance as stored: its address name, the draft and the published document, a revision of each, and who keeps
- * it. Nothing about a person (D165 item 9): editors are an audience of units, groups and roles, and no name of who
+ * it. Nothing about a person (D178 item 9): editors are an audience of units, groups and roles, and no name of who
  * changed what is kept beside the audit rows.
  */
 export interface EntranceRecord {
@@ -29,7 +29,7 @@ export interface EntranceRecord {
   /** The draft revision that was published, or null while nothing is: the draft differs from it unless the two match. */
   publishedRevision: number | null;
   editors: ConnectorAudience;
-  /** Publishing is kept to those who hold `admin.entrances` (D165 item 6). */
+  /** Publishing is kept to those who hold `admin.entrances` (D178 item 6). */
   publishKept: boolean;
   createdAt: string;
   updatedAt: string;
@@ -196,7 +196,7 @@ export interface EntranceCatalogue {
 export type ReachTarget =
   { kind: 'view' | 'action'; capability: string } | { kind: 'figure'; connector: string; area: string };
 /**
- * How many people Clew would offer a thing (D165 item 7; the system design, section 6): of the enabled people the
+ * How many people Clew would offer a thing (D178 item 7; the system design, section 6): of the enabled people the
  * directory has pushed who are in an audience (the one rule for audiences, D160), how many there are and how many of
  * them each thing would be offered to, by the checks that resolve an item for a reader (the connector's audience and
  * state, the capability's switch and scope, an area's roles). It says who may be offered a thing, not who has access in
@@ -220,7 +220,7 @@ export interface EntranceNamesPort {
   }>;
 }
 /**
- * The directory as a contact block reads it (D165 item 9): who holds a role for one reader now, as the directory gives
+ * The directory as a contact block reads it (D178 item 9): who holds a role for one reader now, as the directory gives
  * a colleague to them (name, title, unit, photo, how to reach them), or undefined when nobody does. Asked when a page is
  * read; nothing of the answer is kept in the entrance.
  */

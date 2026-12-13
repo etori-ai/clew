@@ -3,14 +3,14 @@ import { AreaFigureSchema, ConnectorAudienceSchema } from './index';
 import { HandoverAssistantSchema } from './handover';
 
 /**
- * Audience entrances ("ingångar", D165): a page per profession or task that gathers what that group needs from every
+ * Audience entrances ("ingångar", D178): a page per profession or task that gathers what that group needs from every
  * connected system, kept by its department. One document per entrance, held twice, as a draft its editors change and
  * as the published one its readers get; this file is that document's contract and the shapes of what is read and
  * written about it.
  *
  * An entrance has views, each naming the audience it opens first for; a view has sections with headings; a section
  * has items in order. The kinds of item are a closed list (`ENTRANCE_ITEM_KINDS`); a new kind is a numbered decision
- * (D165 item 3). An item stores what it points at and nothing of it: the name is the source's, read when the entrance
+ * (D178 item 3). An item stores what it points at and nothing of it: the name is the source's, read when the entrance
  * is, and the line under it is the editor's (a link has no source, so it stores its name too). An item that resolves to
  * nothing for a reader is not drawn, and placing a thing gives nobody access to it.
  *
@@ -21,7 +21,7 @@ const object = <T extends Record<string, TSchema>>(properties: T, description?: 
   Type.Object(properties, { additionalProperties: false, ...(description ? { description } : {}) });
 
 /**
- * The kinds of item an entrance holds (D165 items 2 and 10): those of connected systems, a link, and since step 2 a
+ * The kinds of item an entrance holds (D178 items 2 and 10): those of connected systems, a link, and since step 2 a
  * guidance page of the entrance's own. A tool comes with step 3.
  */
 export const ENTRANCE_ITEM_KINDS = ['view', 'figure', 'assistant', 'action', 'link', 'page'] as const;
@@ -145,9 +145,9 @@ export const EntrancePageItemSchema = object(
     page: { ...key, description: "The `key` of a guidance page of the same document. Named by the page's title." },
     line,
   },
-  "A guidance page of the entrance's own (D165 item 8). Resolves for every reader of the entrance while the page is in the published document.",
+  "A guidance page of the entrance's own (D178 item 8). Resolves for every reader of the entrance while the page is in the published document.",
 );
-/** One item of a section: a closed union by `kind` (D165 item 2). */
+/** One item of a section: a closed union by `kind` (D178 item 2). */
 export const EntranceItemSchema = Type.Union([
   EntranceViewItemSchema,
   EntranceFigureItemSchema,
@@ -176,10 +176,10 @@ export const EntranceViewSchema = object({
 });
 export type EntranceView = Static<typeof EntranceViewSchema>;
 
-// --- Guidance pages (D165 items 3 and 8; the system design, section 16) ---------------------------------------------
+// --- Guidance pages (D178 items 3 and 8; the system design, section 16) ---------------------------------------------
 
 /**
- * The kinds of block a guidance page is made of (D165 item 3): the eleven the communication department's guide was found
+ * The kinds of block a guidance page is made of (D178 item 3): the eleven the communication department's guide was found
  * to need, page by page (the review of 2026-12-01). A new kind is a numbered decision. A figure, steps and a fold-out
  * are options of a block, not kinds: a card may show a figure, and a group of cards may be drawn as steps or as
  * fold-outs. A page's division into parts (`part`) is no block: it is the page's own menu, drawn by the page frame.
@@ -199,7 +199,7 @@ export const ENTRANCE_BLOCK_KINDS = [
 ] as const;
 export type EntranceBlockKind = (typeof ENTRANCE_BLOCK_KINDS)[number];
 /**
- * Kinds of block the format holds and no draft may use yet, each for a question not settled (D165, "Not established"):
+ * Kinds of block the format holds and no draft may use yet, each for a question not settled (D178, "Not established"):
  * where a file or a picture is kept, and whether a published page's text may be given to an assistant.
  */
 export const ENTRANCE_BLOCKS_NOT_YET: readonly EntranceBlockKind[] = ['files', 'assistant'];
@@ -228,7 +228,7 @@ export const ENTRANCE_MARKDOWN_UNPARSED_DEPTH_MAX = Math.floor((ENTRANCE_MARKDOW
 export const ENTRANCE_MARKDOWN_PARSED_MAX = 150_000;
 export const ENTRANCE_MARKDOWN_PARSED_LINES_MAX = 5_000;
 /**
- * The Markdown rule (D165 item 3), as the schema says it and the server holds every text to when a draft is saved:
+ * The Markdown rule (D178 item 3), as the schema says it and the server holds every text to when a draft is saved:
  * the text is parsed as CommonMark with the extensions of GitHub's that the page draws (tables, strikethrough, autolinks,
  * task lists; not footnotes) and the tree it parses to is judged, however a thing in it was written. The counts bound
  * what a text costs to parse: the parser's work grows with each of them times the text's length.
@@ -365,7 +365,7 @@ export const EntranceChecklistBlockSchema = object(
       { minItems: 1, maxItems: ENTRANCE_CHECKLIST_GROUPS_MAX },
     ),
   },
-  "A checklist in groups under headings, with a count and a reset. The ticks stay in the reader's browser (D165 item 9).",
+  "A checklist in groups under headings, with a count and a reset. The ticks stay in the reader's browser (D178 item 9).",
 );
 export const EntranceChooserBlockSchema = object(
   {
@@ -480,7 +480,7 @@ export const EntranceFilesBlockSchema = object(
           minLength: 1,
           maxLength: 200,
           description:
-            'Where the file is kept. Not settled (D165, "Not established"), so no draft may hold this block yet.',
+            'Where the file is kept. Not settled (D178, "Not established"), so no draft may hold this block yet.',
         }),
       }),
       { minItems: 1, maxItems: ENTRANCE_FILES_MAX },
@@ -489,7 +489,7 @@ export const EntranceFilesBlockSchema = object(
   'Files to take: templates and documents. Not usable yet.',
 );
 /**
- * Who a contact person is, as a role read from the directory when the page is read, never a person (D165 item 9):
+ * Who a contact person is, as a role read from the directory when the page is read, never a person (D178 item 9):
  * `position`, the holder of a position the directory pushes (`position:<code>`, D108 item 5) nearest the reader in the
  * organisation's tree; `manager`, whoever leads the reader's own unit, or the nearest unit above it that someone other
  * than the reader leads.
@@ -517,7 +517,7 @@ export const EntranceAssistantBlockSchema = object(
   { kind: Type.Literal('assistant'), id, assistant: assistantId, line },
   "An assistant with the page's knowledge. Not usable yet.",
 );
-/** One block of a page: a closed union by `kind` (D165 item 3). */
+/** One block of a page: a closed union by `kind` (D178 item 3). */
 export const EntranceBlockSchema = Type.Union([
   EntranceTextBlockSchema,
   EntranceNoticeBlockSchema,
@@ -534,7 +534,7 @@ export const EntranceBlockSchema = Type.Union([
 export type EntranceBlock = Static<typeof EntranceBlockSchema>;
 export type EntrancePart = Static<typeof EntrancePartSchema>;
 /**
- * A guidance page (D165 item 8): one JSON document of blocks inside the entrance's document, written in Clew. Its
+ * A guidance page (D178 item 8): one JSON document of blocks inside the entrance's document, written in Clew. Its
  * entries are in the order drawn: blocks, and the parts that divide them, every block after a part being that part's.
  */
 export const EntrancePageSchema = object({
@@ -566,7 +566,7 @@ export const EntrancePageSchema = object({
 export type EntrancePage = Static<typeof EntrancePageSchema>;
 export type EntrancePageEntry = EntrancePage['blocks'][number];
 /**
- * The entrance's document (D165 item 4): what the draft and the published entrance each are. Views, sections and items
+ * The entrance's document (D178 item 4): what the draft and the published entrance each are. Views, sections and items
  * are in the order they are drawn. A draft may have no view yet; one is needed to publish. Its guidance pages are in
  * it, so publishing is still one write and an export is one file.
  */
@@ -605,7 +605,7 @@ export const ENTRANCE_DOCUMENT_RULES: readonly string[] = [
 ];
 /**
  * The entrance's document as JSON Schema (draft 2020-12): what an export is and an import must be, and what one
- * installation hands another (D165, answer 8). Published as `docs/protocol/entrance-document.schema.json`, generated
+ * installation hands another (D178, answer 8). Published as `docs/protocol/entrance-document.schema.json`, generated
  * from this contract by `bun run docs:generate`; its description says every rule of `ENTRANCE_DOCUMENT_RULES`.
  */
 export function entranceDocumentSchema(): Record<string, unknown> {
@@ -614,7 +614,7 @@ export function entranceDocumentSchema(): Record<string, unknown> {
     $id: 'https://clew.dev/entrances/1/entrance-document.schema.json',
     title: 'Clew entrance document',
     description: [
-      'An audience entrance of Clew (D165): its name, who reads it, its views with sections of items, and its guidance pages made of blocks. Text is Swedish. An item stores what it points at and nothing of it: in another installation a reference that does not resolve is kept and not drawn. Beyond this schema, the server holds a document to these rules when it is saved or taken in:',
+      'An audience entrance of Clew (D178): its name, who reads it, its views with sections of items, and its guidance pages made of blocks. Text is Swedish. An item stores what it points at and nothing of it: in another installation a reference that does not resolve is kept and not drawn. Beyond this schema, the server holds a document to these rules when it is saved or taken in:',
       ...ENTRANCE_DOCUMENT_RULES.map(rule => `- ${rule}`),
     ].join('\n'),
     ...EntranceDocumentSchema,
@@ -899,7 +899,7 @@ const record = {
   editors: {
     ...ConnectorAudienceSchema,
     description:
-      'Who keeps the entrance: units, groups or roles (D165 item 6). They change the draft, and publish unless `publishKept`.',
+      'Who keeps the entrance: units, groups or roles (D178 item 6). They change the draft, and publish unless `publishKept`.',
   },
   publishKept: Type.Boolean({ description: 'Publishing is kept to those who hold `admin.entrances`.' }),
   published: Type.Boolean({ description: 'A published document exists, so readers in its audience have a page.' }),
@@ -938,7 +938,7 @@ export const EntranceItemCheckSchema = object({
   nobody: Type.Optional(
     Type.Literal(true, {
       description:
-        "The item resolves for the editor and for none of the people in the draft's audience: Clew would offer it to nobody who reads the entrance (D165 item 7, a count of 0). Said only of a view, a figure or an action that resolves for the editor, so it tells nothing of a thing the editor may not know of.",
+        "The item resolves for the editor and for none of the people in the draft's audience: Clew would offer it to nobody who reads the entrance (D178 item 7, a count of 0). Said only of a view, a figure or an action that resolves for the editor, so it tells nothing of a thing the editor may not know of.",
     }),
   ),
 });
@@ -961,7 +961,7 @@ export const EntranceAdminViewSchema = object({
 });
 export type EntranceAdminView = Static<typeof EntranceAdminViewSchema>;
 /**
- * How many of the entrance's readers Clew would offer a thing (D165 item 7), or that only the source can say: for an
+ * How many of the entrance's readers Clew would offer a thing (D178 item 7), or that only the source can say: for an
  * assistant, "Avgörs i Eneo". A sum, never who. Left out where it is not yet counted.
  */
 export const EntranceOfferedSchema = Type.Union([
@@ -1000,7 +1000,7 @@ export type EntranceOffers = Static<typeof EntranceOffersSchema>;
 /**
  * `POST /api/admin/entrances`: a new entrance, kept by nobody but `admin.entrances` until its editors are set. Without a
  * document it has no view yet; with one it is that document taken in, as `GET /api/admin/entrances/<slug>/export` gives
- * it (D165, answer 8), under `name`, as a draft.
+ * it (D178, answer 8), under `name`, as a draft.
  */
 export const EntranceCreateInput = object({
   slug: EntranceSlugSchema,

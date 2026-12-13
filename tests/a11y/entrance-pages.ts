@@ -4,7 +4,7 @@ import type { EntrancePageReading, EntranceReadItem } from '@clew/contracts/entr
 import { EntranceMock, MANAGERS, NEW_MANAGER_VIEW, ORDER, UNKNOWN } from './entrances';
 
 /**
- * A guidance page of an audience entrance (D165 items 3, 8 and 9; canvas boards 12, 12b and 29) as a reader's browser
+ * A guidance page of an audience entrance (D178 items 3, 8 and 9; canvas boards 12, 12b and 29) as a reader's browser
  * sees it, answered as the server's reader route would (`GET /api/entrances/<name>/pages/<page>`): the managers'
  * entrance of `entrances.ts` with a page placed in its view "Ny som chef", and the page holding every kind of block a
  * reader can be given, each drawn once or more. Its content is the seeded page's ("Rehabilitering steg för steg",

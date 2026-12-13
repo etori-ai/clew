@@ -28,7 +28,7 @@ function deeperThan(root: TreeNode, max: number): boolean {
 }
 
 /**
- * The checks a document is held to, compiled once (D165; the module's `EntranceChecks` port). Pure computation with no
+ * The checks a document is held to, compiled once (D178; the module's `EntranceChecks` port). Pure computation with no
  * I/O, so the server (`composition/entrances.ts`) and the tests bind this one adapter:
  *
  * - `fits`: the document's contract as a validator Ajv compiles from `EntranceDocumentSchema`, as the routes compile

@@ -4,7 +4,7 @@ import { NO_OUTCOME, questionsResult, resultWords, rightAnswer, type BlockOf } f
 import { PageMarkdown } from './page-markdown';
 
 /**
- * Questions with an outcome (D165 item 3): a test with right answers, a level guide by points, or a decision path. No
+ * Questions with an outcome (D178 item 3): a test with right answers, a level guide by points, or a decision path. No
  * board draws the block, so it is drawn as the guide's test reads: every question at once, each Astryx's radio list,
  * then "Visa resultat" and "Börja om". The result is computed in the reader's browser by the contract's rule
  * (`questionsResult`) and sent nowhere: the number right and each question marked right or wrong with the right answer

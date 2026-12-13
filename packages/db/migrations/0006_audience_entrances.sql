@@ -1,4 +1,4 @@
--- D165: audience entrances. One row per entrance, its document as a draft and as published, a revision of each, and
+-- D178: audience entrances. One row per entrance, its document as a draft and as published, a revision of each, and
 -- who keeps it. Generated from the schema, with the change signal below written by hand as every one is (D46).
 CREATE TABLE "entrance" (
 	"id" text PRIMARY KEY NOT NULL,

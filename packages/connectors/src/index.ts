@@ -1413,7 +1413,7 @@ export class Registry implements HoldingsReader {
   }
   /**
    * One area of a connector when it exists for this person, by the rule `areas` lists them by, without reading a figure
-   * or the governance again: for a count over many people (an audience entrance's "Erbjuds", D165 item 7).
+   * or the governance again: for a count over many people (an audience entrance's "Erbjuds", D178 item 7).
    */
   areaFor(actor: Actor, connectorId: string, areaId: string): AreaDefinition | undefined {
     const area = this.connectors.get(connectorId)?.areas.find(a => a.id === areaId);
@@ -2230,7 +2230,7 @@ export class Registry implements HoldingsReader {
   }
   /**
    * Whether one capability is among `standaloneActions` for this person, by the same rule, without listing the rest: for
-   * a count over many people (an audience entrance's "Erbjuds", D165 item 7).
+   * a count over many people (an audience entrance's "Erbjuds", D178 item 7).
    */
   standaloneAction(actor: Actor, name: string): boolean {
     const found = this.allowed(actor, name);

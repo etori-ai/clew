@@ -138,7 +138,7 @@ export function manifestDiff(approved: ConnectorManifest | undefined, offered: C
 }
 
 /**
- * What of a connector the offered manifest takes away that an audience entrance may point at (D165; the system design
+ * What of a connector the offered manifest takes away that an audience entrance may point at (D178; the system design
  * for entrances, section 4), as the warning beside the offered change names it: a view that goes or would no longer
  * open without input, an action that goes or would no longer stand by itself, an area's figure whose area goes or that
  * is no longer declared, and the connector's assistants when its assistants' list goes. Only what qualifies under the

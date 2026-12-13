@@ -20,14 +20,14 @@ import { EntranceContent } from './entrance-content';
 import { EntranceSettings } from './entrance-settings';
 
 /**
- * One entrance in Administration › Ingångar (D165, boards 15 and 16): its head with its state, publishing and the way
+ * One entrance in Administration › Ingångar (D178, boards 15 and 16): its head with its state, publishing and the way
  * to the reader's page, and two tabs, each a link with its own address (D126 rule 9): Innehåll, what a view holds, and
  * Inställningar, the entrance's name, line and readers, its views, and for whoever holds `admin.entrances` its editors.
  * The draft is one document, changed in place and saved after each change (`entrance-save.ts`); what readers get is
  * only what was last published, so the head says when the draft has changes that are not. What a person may not do is
  * not drawn: "Publicera" for an editor of an entrance whose publishing an administrator keeps, the editors and "Ta
  * bort" for anyone without `admin.entrances`. "Exportera" downloads the draft as its JSON document, for whoever keeps
- * the entrance (D165, answer 8), which "Ny ingång" takes in. An entrance the person does not keep answers as an address
+ * the entrance (D178, answer 8), which "Ny ingång" takes in. An entrance the person does not keep answers as an address
  * nobody made.
  */
 export type EntranceTab = 'content' | 'settings';

@@ -98,7 +98,7 @@ import { itemKindLine, itemName } from './entrance-words';
 import { useFocusLater, useSaidWhenSaved } from './entrance-parts';
 
 /**
- * Innehåll, an entrance's first tab (D165, board 15): one view at a time, chosen under "Vy" (`view`), its sections in
+ * Innehåll, an entrance's first tab (D178, board 15): one view at a time, chosen under "Vy" (`view`), its sections in
  * order, each a card with its heading, and in each the items in order. A section is added, renamed, moved and removed
  * by the buttons on its heading's line; an item is moved by its handle (Astryx's reorderable list: the handle, then
  * the arrow keys or the buttons its hint shows, or a drag, never a drag alone) and removed by its button. "Lägg till"

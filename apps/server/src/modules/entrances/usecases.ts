@@ -53,7 +53,7 @@ import {
 import type { CatalogueAssistant, EntranceDeps, EntranceRecord, EntranceSummary, ReachTarget } from './ports';
 
 /**
- * Audience entrances (D165): a page per profession that its department keeps, from items that point at what connected
+ * Audience entrances (D178): a page per profession that its department keeps, from items that point at what connected
  * systems declare. Every use case takes the person first and decides what they may do here, from the capability
  * `admin.entrances` and the entrance's editors, an audience tested by the one rule for audiences (D160).
  *
@@ -63,19 +63,19 @@ import type { CatalogueAssistant, EntranceDeps, EntranceRecord, EntranceSummary,
  *   drawn. Placing a thing gives no access: nothing here widens an audience or a scope.
  * - `admin.entrances` makes and removes an entrance and sets its editors, who are named (roles, units, groups), never
  *   everyone. Its editors, and whoever holds the capability, change the draft and publish it, unless publishing is kept
- *   to the capability (D165 item 6).
+ *   to the capability (D178 item 6).
  * - An editor is offered only what they may use themselves (`offers` is the catalogue's answer for them), and may place
  *   only that, placement by placement: an item placed by someone else that the editor may not use stays where it is,
  *   and cannot be placed again by them (the system design, section 7). Each offer says how many of the draft's
- *   audience Clew would offer it to (D165 item 7), and an item that resolves for the editor and for nobody in the
+ *   audience Clew would offer it to (D178 item 7), and an item that resolves for the editor and for nobody in the
  *   audience says so, both from the reach port, as sums that name nobody, and only over an audience of at least
  *   `ENTRANCE_REACH_FLOOR` people.
- * - A guidance page is the entrance's own (D165 item 8): it is kept in the entrance's document, read only from the
+ * - A guidance page is the entrance's own (D178 item 8): it is kept in the entrance's document, read only from the
  *   published one by a reader in its audience, and a `page` item or a card that names it resolves for every such
  *   reader. Its cards that lead somewhere are placements like an entrance's items, resolved and checked as they are. A
  *   contact person is a role the directory is asked about when the page is read, never a person kept (item 9). Two kinds
  *   of block are not usable yet, files and an assistant, and no draft holds them.
- * - An entrance is exported as its draft document and taken in as a new one by `admin.entrances` (D165, answer 8). Its
+ * - An entrance is exported as its draft document and taken in as a new one by `admin.entrances` (D178, answer 8). Its
  *   references are kept as they are, those that do not resolve there marked so, as one placed by another editor is: the
  *   check that an editor places only what they may use is for an editor's own placements, not a document handed over.
  * - A document is checked by the module's checks (`EntranceChecks`): its contract by a compiled validator and its
@@ -88,7 +88,7 @@ import type { CatalogueAssistant, EntranceDeps, EntranceRecord, EntranceSummary,
  *   person, their authority's version and their groups, and never when a source failed.
  * - Every change is one transaction with its audit row (`entrance.create`, `entrance.change`, `entrance.publish`,
  *   `entrance.editors`, `entrance.remove`), naming the entrance, the revision, the kinds and references touched, one per
- *   placement, and every audience changed, by ids, never a text (D165 item 4). A change that changes nothing writes
+ *   placement, and every audience changed, by ids, never a text (D178 item 4). A change that changes nothing writes
  *   nothing. A change of the draft or a publish is made against the draft's revision and refused when another was
  *   saved since; a publish reads the draft as stored and refuses one that no longer fits. Once a write has committed,
  *   a read for its answer that fails leaves out what it would add and is logged, so the editor is not sent to retry.
@@ -452,7 +452,7 @@ export function entranceUsecases(deps: EntranceDeps) {
       return { assistants: resolveAssistants(found.published, await assistantsOf(persona)) };
     },
     /**
-     * One guidance page of the published entrance, resolved for the reader (D165 item 8): its cards that lead somewhere
+     * One guidance page of the published entrance, resolved for the reader (D178 item 8): its cards that lead somewhere
      * resolved as items are, its contact people asked of the directory for this reader, and every page of the entrance
      * for its menu. Undefined, as for a name nobody made, outside the audience, before it is published, and for a page
      * the published document does not hold.
@@ -514,7 +514,7 @@ export function entranceUsecases(deps: EntranceDeps) {
     /**
      * What the editor may place: the catalogue's answer for them as the person they are, so an entrance cannot be used
      * to learn what exists. Each view, figure and action says how many of the people in the draft's audience Clew would
-     * offer it to (D165 item 7, "Erbjuds"), a sum over the directory that names nobody; an assistant says that its
+     * offer it to (D178 item 7, "Erbjuds"), a sum over the directory that names nobody; an assistant says that its
      * source decides, since only the source can tell, asked as each reader.
      */
     async offers(persona: AuthenticatedContext, slug: string): Promise<EntranceOffers> {
@@ -570,7 +570,7 @@ export function entranceUsecases(deps: EntranceDeps) {
     },
     /**
      * Whether the person keeps any entrance: holds `admin.entrances`, or is among the editors of at least one. What lets
-     * them read the units and groups of the directory, to choose an audience and editors (D165 item 6), and what the
+     * them read the units and groups of the directory, to choose an audience and editors (D178 item 6), and what the
      * session answer tells the browser (`keepsEntrance`). Reads who keeps each entrance, never a document.
      */
     async keeps(persona: AuthenticatedContext): Promise<boolean> {
@@ -582,7 +582,7 @@ export function entranceUsecases(deps: EntranceDeps) {
       const name = input.name.trim();
       if (!isSlug(input.slug)) throw new InputError('Adressen får bara ha små bokstäver a–z, siffror och bindestreck.');
       if (!name) throw new InputError('Ge ingången ett namn.');
-      // A document taken in (D165, answer 8) is held to every rule a saved draft is, under the name given. What it
+      // A document taken in (D178, answer 8) is held to every rule a saved draft is, under the name given. What it
       // points at is not asked: an entrance handed over keeps its references, and those that do not resolve here are
       // marked so on the draft, as one placed by another editor is.
       const imported = input.document === undefined ? undefined : keepable({ ...input.document, name });
@@ -619,7 +619,7 @@ export function entranceUsecases(deps: EntranceDeps) {
       return adminView(persona, record, true);
     },
     /**
-     * The draft as a document (D165, answer 8): what one installation hands another, and what `create` takes in. Its
+     * The draft as a document (D178, answer 8): what one installation hands another, and what `create` takes in. Its
      * references are kept as they are. For whoever keeps the entrance; unknown to anyone else.
      */
     async exported(persona: AuthenticatedContext, slug: string): Promise<EntranceDocument> {
@@ -721,7 +721,7 @@ export function entranceUsecases(deps: EntranceDeps) {
       input: EntranceEditorsInputType,
     ): Promise<EntranceAdminView> {
       await manageable(persona, slug);
-      // Editors are named, never everyone: a department keeps its entrance (D165 item 6).
+      // Editors are named, never everyone: a department keeps its entrance (D178 item 6).
       if (input.editors.mode === 'all') throw new InputError(EDITORS_NAMED);
       const saved = await change(
         persona,

@@ -22,7 +22,7 @@ test('the counters the change signals move are the counters the stream folds in,
 
 /**
  * The browser finds the entrances' counter by its place in a revision (`apps/web/src/entrance-keeper.ts`), to read the
- * session again for `keepsEntrance` (D165 item 6). That place is this list's order: the person's own counter first,
+ * session again for `keepsEntrance` (D178 item 6). That place is this list's order: the person's own counter first,
  * then every counter that needs no capability, which everybody's revision holds. A counter moved in front of it, or a
  * capability put on one before it, would make the browser listen to the wrong part and say nothing.
  */

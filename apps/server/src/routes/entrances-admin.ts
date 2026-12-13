@@ -22,7 +22,7 @@ import { textOfAtMost } from '../bounded-body';
 import { UNKNOWN_ADDRESS } from './entrances';
 
 /**
- * Administration › Ingångar (D165), mounted under `/api/admin/entrances` behind the administration's session guard,
+ * Administration › Ingångar (D178), mounted under `/api/admin/entrances` behind the administration's session guard,
  * which asks a change for the session's origin and CSRF token. Thin: parse, validate, call one use case, which decides
  * who may do what (`admin.entrances`, or being among an entrance's editors), asks the step-up and writes the audit row,
  * and map its refusals: an entrance the person does not keep is the 404 of a name nobody made, and a change made
@@ -76,7 +76,7 @@ export function entranceAdminRoutes(
     return failure(c, error);
   });
   routes.get('/', async c => c.json(await entrances.list(c.get('session').context)));
-  // A new entrance, or one taken in from a document (D165, answer 8), which may be as large as a draft: only whoever
+  // A new entrance, or one taken in from a document (D178, answer 8), which may be as large as a draft: only whoever
   // holds `admin.entrances` may make one, so anyone else is refused before a body that large is read.
   routes.post('/', async c => {
     const persona = c.get('session').context;

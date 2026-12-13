@@ -53,7 +53,7 @@ export type AdminSection =
  * Each section of the administration with the capability its page is behind on the server (D85), so a section is
  * offered only to a person who holds it and none leads to a refusal. Kompetens and Introduktion och avslut also need
  * their module switched on and visible to the person (D108 item 13, D124 item 9), which `/api/areas` says by listing the
- * system. Ingångar is also offered to whoever keeps an entrance (`keepers`, D165 item 6): an entrance's editors are an
+ * system. Ingångar is also offered to whoever keeps an entrance (`keepers`, D178 item 6): an entrance's editors are an
  * audience and hold no capability (`useEntranceKeeper`). The rail's one Administration row is drawn when the person
  * may open any of them (D126); the administration's own panel lists the sections from here.
  */
@@ -93,7 +93,7 @@ export const ADMIN_ROWS: ReadonlyArray<{
   },
 ];
 /**
- * Whether the person keeps an entrance (D165 item 6), so Ingångar is theirs under Administration: they hold
+ * Whether the person keeps an entrance (D178 item 6), so Ingångar is theirs under Administration: they hold
  * `admin.entrances`, or they are among an entrance's editors, which the session says (`keepsEntrance`) since it is an
  * audience and no capability. Known with the session, so the row is there from the first frame.
  */
@@ -128,7 +128,7 @@ export interface NavCurrent {
    */
   view?: string | null;
   /**
-   * The audience entrance whose page is open, or that a view's page or a work item was opened from (D165 item 8), so
+   * The audience entrance whose page is open, or that a view's page or a work item was opened from (D178 item 8), so
    * its row under Verktyg is marked as a tool's is; on an entrance's own page the address says it too.
    */
   entrance?: string | null;
@@ -177,7 +177,7 @@ type Found = ({ href: string } | { card: string }) & { detail: string; group: st
  * conversations, and Administration for a person who holds any of its sections (`ADMIN_ROWS`). At the row's end
  * "Verktyg", a menu with the views an administrator placed as tools (D40, each a page of its own, D42) and Clew's own
  * lists the person has (`toolsOf`), the first few, then the audience entrances the person may read under the heading
- * "Ingångar" (D165 item 8, none for a person without one), and "Alla verktyg", the page that lists every tool. A view the
+ * "Ingångar" (D178 item 8, none for a person without one), and "Alla verktyg", the page that lists every tool. A view the
  * administrator moved to the row (D152) is a page of the row instead, after Samtal, and is marked there. Hem is the
  * header's own Start and the logo. On a phone the header's "Meny" lists every page, the tools among them. Sök stands on
  * the band beside the reminders (`search`) and opens Astryx's `CommandPalette` over the page, which finds
@@ -264,7 +264,7 @@ export function useNav({
     current.surface === 'verktyg' ? (current.view ?? (current.entrance ? null : toolOf(pathname))) : null;
   const openMenuTool = menuTools.find(e => e.capability === openCapability);
   const shownTools = menuTools.slice(0, TOOLS_SHOWN);
-  // The audience entrances the person may read (D165 item 8 as amended 2026-12-02), under Verktyg after the tools; the
+  // The audience entrances the person may read (D178 item 8 as amended 2026-12-02), under Verktyg after the tools; the
   // one open, or the one a page was opened from, is marked as a tool is.
   const entrances = useQuery(entrancesQuery).data?.entrances ?? EMPTY_ENTRANCES;
   const openEntrance =

@@ -33,7 +33,7 @@ const wording = {
     all: 'Alla kan välja modellen i frågerutan när den är på.',
     selected: 'En person som inte är med ser inte modellen och får standardmodellen i stället.',
   },
-  // Ingångar (D165): who may read an entrance, whom one of its views opens first for, and who keeps it.
+  // Ingångar (D178): who may read an entrance, whom one of its views opens first for, and who keeps it.
   entrance: {
     label: 'Vem får läsa ingången',
     all: 'Alla som är inloggade kan öppna ingången när den är publicerad.',
@@ -45,7 +45,7 @@ const wording = {
     selected:
       'Vyn öppnas först för den som är med, om ingen vy ovanför den gör det. Alla som får läsa ingången kan välja vyn.',
   },
-  // Editors are always chosen (the server refuses everyone, D165 item 6): no "Alla som är inloggade" is offered.
+  // Editors are always chosen (the server refuses everyone, D178 item 6): no "Alla som är inloggade" is offered.
   editors: {
     label: 'Vilka får ändra ingången',
     all: null,

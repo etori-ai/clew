@@ -204,7 +204,7 @@ describe('the Markdown rule as the page holds it', () => {
   });
 });
 
-describe('a checklist’s ticks in the reader’s browser (D165 item 9)', () => {
+describe('a checklist’s ticks in the reader’s browser (D178 item 9)', () => {
   const memory = () => {
     const kept = new Map<string, string>();
     const storage: TickStorage = {

@@ -1,9 +1,10 @@
-# D166 · The tools profile: a connector lists, declares and runs tools as the person, and Clew keeps nothing of a run
+# D179 · The tools profile: a connector lists, declares and runs tools as the person, and Clew keeps nothing of a run
 
 **Status:** provisional (product owner, 2026-12-03: "yes, set it to provisional"; drafted the same day from the proposal of the session that builds Eneo's side, which accepted it as drafted, with its notes written into items 3, 5, 8 and 9; nothing is built in Clew or in Eneo; accepted when a tool of a real installation has been listed, run and read through it) · **Date:** 2026-12-03 · **Area:** integrations
 
-Written under the working number D166, since `entrances-step-1` already held D164 (now D175) and D165; the number is taken from
-the index on the day the record lands on `main`, by
+Written on 2026-12-03 under the working number D166, since `entrances-step-1` already held D164 (now D175) and D165
+(now D178). Renumbered D179 on 2026-12-13, when `main` had come to hold another D166; the number is taken from the
+index on the day the record lands on `main`, by
 [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)'s rule.
 
 **Context.** [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md) item 4

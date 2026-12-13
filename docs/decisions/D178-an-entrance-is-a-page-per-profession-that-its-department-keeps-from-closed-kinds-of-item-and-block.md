@@ -1,9 +1,10 @@
-# D165 · An entrance is a page per profession that its department keeps, made of closed kinds of item and of block
+# D178 · An entrance is a page per profession that its department keeps, made of closed kinds of item and of block
 
 **Status:** provisional (product owner, 2026-12-02; nothing is built; accepted when two entrances are published in an installation by their own departments: one for managers, made of things of connected systems, and the communication department's guide moved in with its pages) · **Date:** 2026-12-02 · **Area:** product, ui
 
-Written on 2026-12-02 under the working number D165, since branches not yet on `main` used the numbers before it; the number
-is taken from the index on the day the record lands on `main`, by
+Written on 2026-12-02 under the working number D165, since branches not yet on `main` used the numbers before it.
+Renumbered D178 on 2026-12-13, when `main` had come to hold another D165 and the numbers up to D177 were taken on the
+branches stacked on this one; the number is taken from the index on the day the record lands on `main`, by
 [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)'s rule.
 
 **Decision.** Clew gets audience entrances ("ingångar"): a page per profession or task that gathers what that group

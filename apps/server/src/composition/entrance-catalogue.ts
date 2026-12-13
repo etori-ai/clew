@@ -9,7 +9,7 @@ import {
 import type { EntranceCatalogue } from '../modules/entrances/ports';
 
 /**
- * The entrances' catalogue over the connector registry (D165, the system design for entrances, sections 3 and 6): what
+ * The entrances' catalogue over the connector registry (D178, the system design for entrances, sections 3 and 6): what
  * connected systems declare, answered for one person by the registry's own checks, so an item resolves exactly where
  * the thing would be offered anywhere else in Clew. A file of its own, over a registry it is handed, so the binding is
  * tested on a registry of the test's own (`tests/db/entrance-catalogue.test.ts`) and the server's is bound in

@@ -72,7 +72,7 @@ type Catalogue = Parameters<typeof figureOpensHref>[1];
 const NO_ASSISTANTS: readonly EntranceReadAssistant[] = [];
 
 /**
- * An audience entrance as its reader meets it (D165 items 2, 5 and 8; canvas boards 10, 11 and 13, and 18 and 19 for
+ * An audience entrance as its reader meets it (D178 items 2, 5 and 8; canvas boards 10, 11 and 13, and 18 and 19 for
  * the managers' entrance): a page per profession at `/entrances/<slug>`, a board as Start is, its cards standing on the
  * ground under the title. The entrance's name is the page's one level-1 heading with its line under it, and "Visa som"
  * at the end of the title's line (under the title on a phone) lets the reader look at another of its views; the view
@@ -93,7 +93,7 @@ const NO_ASSISTANTS: readonly EntranceReadAssistant[] = [];
  * After that nothing is put in or taken away under the reader: a later answer is applied when the page is next drawn
  * (another view, or the page opened again); a figure's value updates in place. The one movement left is a row whose
  * figures all answer nothing: it is not drawn, nor a section left with nothing. An item that resolves to nothing for the
- * reader is not drawn (D165 item 2).
+ * reader is not drawn (D178 item 2).
  *
  * An entrance the reader may not read, one not published and an address nobody made are the same page, "Ingången finns
  * inte", as a work item or a tool the reader may not see is (D23): it never tells that an entrance exists. "Fråga AI" at
@@ -104,7 +104,7 @@ const NO_ASSISTANTS: readonly EntranceReadAssistant[] = [];
 export function EntrancePage({ user, admin = false }: { user: SessionUser; admin?: boolean }) {
   const short = useMediaQuery(shortQuery);
   const { slug = '' } = useParams<{ slug: string }>();
-  // The entrance is a row under Verktyg (D165 item 8 as amended 2026-12-02), marked while its page is open.
+  // The entrance is a row under Verktyg (D178 item 8 as amended 2026-12-02), marked while its page is open.
   const nav = useNav({
     current: { surface: 'verktyg', view: null, entrance: slug },
     admin,

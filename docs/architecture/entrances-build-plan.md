@@ -19,7 +19,7 @@ what they may use. Tools, anything a model or a template touches, are built and 
 
 ## Read first, in this order
 
-1. [D165](../decisions/D165-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md):
+1. [D178](../decisions/D178-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md):
    what an entrance is, its bounds, who may do what. It binds the build.
 2. [The system design](../reviews/2026-12-02-a-system-design-for-entrances-of-connected-systems.md), sections 1 to
    12: the kinds of item, a reference and what happens when it breaks, the module and its data, reading an entrance,
@@ -40,8 +40,8 @@ change.
 ## Before the first step
 
 Settled. The pull request [etori-ai/clew#177](https://github.com/etori-ai/clew/pull/177) is on `main`, so an audience
-that names a unit reaches everyone who belongs to it or leads it (D160), the rule D165 item 5 builds on. Step 1 is
-built on `entrances-step-1`, a branch cut from `audience-entrances`; D172, D175 and D165 take their numbers from the
+that names a unit reaches everyone who belongs to it or leads it (D160), the rule D178 item 5 builds on. Step 1 is
+built on `entrances-step-1`, a branch cut from `audience-entrances`; D172, D175 and D178 take their numbers from the
 index when that branch lands on `main`. Step 1 needs nothing from Eneo.
 
 ## The three steps
@@ -59,7 +59,7 @@ The menu under Verktyg lists a person's entrances, which the product owner asked
 page had no way in.
 
 Left before the step is finished: it is shown to the product owner; the pages are compared with the boards side by
-side in the running stack; a manual pass with a screen reader. It is accepted, in D165's sense, when a real
+side in the running stack; a manual pass with a screen reader. It is accepted, in D178's sense, when a real
 administration has published one.
 
 ### Step 2 · Guidance pages
@@ -96,15 +96,15 @@ It begins when Eneo has what D175 lists, which is work in Eneo's repository:
 |---|---|
 | Flows on `develop` | Still on `feat/flows-core-integration`; `develop` has no Flows package |
 | Eneo served as a connector | The draft [eneo-ai/eneo#1438](https://github.com/eneo-ai/eneo/pull/1438) is to be closed and its code carried to a branch off the Flows branch (`feat/connector-on-flows`, not pushed). It names protocol 1, verifies the assertion's path and operation, accepts each assertion once, and has no hand-back. Clew's conformance check and Eneo's full backend suite are not run. Assistants only |
-| The tools profile on the connector routes, a file in and a document out through the connector | Not built; Eneo builds it to D166 |
+| The tools profile on the connector routes, a file in and a document out through the connector | Not built; Eneo builds it to D179 |
 | A run that is not kept (D175 item 9) | Proposed: an ordinary run, erased when its result has been read and at the latest 15 minutes after it ended. Set by the Flow's author on the Flow, never by the caller. Eneo's audit keeps who, which Flow, when and the outcome, without content |
 
 Eneo's proposal for the profile was handed over on 2026-12-03, and the product owner answered the same day that a
 run erased after its result is read keeps D175 item 9. The profile is drafted from both as
-[D166](../decisions/D166-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md),
+[D179](../decisions/D179-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md),
 which Eneo's builder accepted as drafted and the product owner took as provisional the same day.
 
-And in Clew, in this order: the profile of D166 in
+And in Clew, in this order: the profile of D179 in
 `packages/connectors/src/protocol.ts` (a form's fields, a file's bytes sent to a connector, a run that is started and
 then asked about); the page that draws a tool from its declaration; then Mina verktyg and the conversation.
 
@@ -112,12 +112,12 @@ The mailing is the first tool, since it has no model in it.
 
 ## What no step builds
 
-Set aside by D175 and D165. A session that finds itself building one of these has left the plan.
+Set aside by D175 and D178. A session that finds itself building one of these has left the plan.
 
 - An editor of a tool in Clew, instructions written in Clew, or a file given to Clew's own assistant.
 - A module for documents or a tool runtime in Clew's stack.
 - A page outside an entrance, news, a feed, or a layout an editor chooses.
-- A kind of item or of block that D165 does not list.
+- A kind of item or of block that D178 does not list.
 
 ## Open, and who it waits for
 
@@ -128,5 +128,5 @@ settles it.
 |---|---|---|
 | Where a file or a picture on a guidance page is kept | The product owner | Step 2 |
 | May a published page's text be given to Clew's own assistant, which answers beside the page? | The product owner | The assistant on a guidance page |
-| Are two views enough for a tool whose answer is findings beside a document (D166) | The product owner | The second tool |
+| Are two views enough for a tool whose answer is findings beside a document (D179) | The product owner | The second tool |
 | No manual pass with a screen reader has been made | Whoever builds each step | Acceptance of each step |

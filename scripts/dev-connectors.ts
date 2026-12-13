@@ -7,7 +7,7 @@
  * Last it makes the administrator's choice for Personal (D97) that the canvas draws, while nobody has chosen any:
  * `ENTITY_CHOICE`, through the same use case as Administration › Anslutna system. When it first adds the Qlik connector it
  * switches off the figures that connector replaces on Hem (`FIGURES_OFF`), by the same use case. Then the managers'
- * audience entrance (D165, `entrance-seed.ts`), through the entrances' own use cases.
+ * audience entrance (D178, `entrance-seed.ts`), through the entrances' own use cases.
  *
  *   bun scripts/dev-connectors.ts [--within PT3M] [--host <name or address, default: the service names>]
  */
@@ -256,7 +256,7 @@ try {
     }`,
   );
   await chooseForPersonal();
-  // The managers' audience entrance (D165), made of what the fixtures declare and published by one of its editors,
+  // The managers' audience entrance (D178), made of what the fixtures declare and published by one of its editors,
   // unless an entrance at its address is published or changed since it was made (`entrance-seed.ts`).
   console.log(describeSeededEntrance(await seedEntrances()));
 } finally {

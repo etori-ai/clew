@@ -5,7 +5,7 @@ import { VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@astryxdesign/core/Text';
 
 /**
- * A board of sections of cards on the ground (D165; canvas boards 10, 11 and 18, an audience entrance), with the
+ * A board of sections of cards on the ground (D178; canvas boards 10, 11 and 18, an audience entrance), with the
  * measures those boards draw, so no page sets them itself (`docs/reference/layout-measures.md`): the sections one under
  * the other 32 px apart (`BoardSections`); a section's heading at level 2 with its line 2 px under it and what it holds
  * 12 px under that (`BoardSection`), a named region; and its cards in columns of at least 340 px, 12 px apart, one

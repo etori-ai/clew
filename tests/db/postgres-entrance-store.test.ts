@@ -5,7 +5,7 @@ import { postgresEntranceStore } from '../../apps/server/src/modules/entrances/a
 import { entranceStoreContract } from '../entrance-store-contract';
 
 /**
- * The entrance store contract against Postgres (D25, D165). `bun run test:db` inside the devcontainer. Every id and
+ * The entrance store contract against Postgres (D25, D178). `bun run test:db` inside the devcontainer. Every id and
  * address name this run writes carries a prefix of its own, so an entrance a developer has made is never touched.
  */
 if (!process.env.DATABASE_URL)

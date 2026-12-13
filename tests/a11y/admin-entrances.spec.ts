@@ -15,7 +15,7 @@ import {
 } from './support';
 
 /**
- * Administration › Ingångar (D165, boards 14, 15, 16 and 30; slices 1c and 1f): the list of the entrances the person
+ * Administration › Ingångar (D178, boards 14, 15, 16 and 30; slices 1c and 1f): the list of the entrances the person
  * keeps; one entrance's Innehåll, its sections and items in order, moved by keyboard and removed with the focus kept;
  * its Inställningar, its name, readers, views and, for whoever holds `admin.entrances`, its editors and whether
  * publishing is kept; "Lägg till från anslutna system" on a page of its own with "Erbjuds"; publishing; a draft saved

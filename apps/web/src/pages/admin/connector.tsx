@@ -99,7 +99,7 @@ const PLACE_TOOLS = 'tools';
 const PLACE_ROW = 'row';
 
 /**
- * What an item of an audience entrance that an offered manifest breaks is (D165), as its row names it: a view and an
+ * What an item of an audience entrance that an offered manifest breaks is (D178), as its row names it: a view and an
  * action are tools on the entrance's page, and an area's figure is its key figure, the word this page uses for it.
  */
 const breakKindWord: Record<ManifestBreak['kind'], string> = {
@@ -206,7 +206,7 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
   const [tab, setTab] = useState<TabId>('oversikt');
   const [report, setReport] = useState<CheckReport | null>(null);
   // The change under review and its revision, which approving names so nothing else goes live (D144), and the items of
-  // audience entrances it would break (D165).
+  // audience entrances it would break (D178).
   const [review, setReview] = useState<{ diff: ManifestDiff; offered: string; breaks: ManifestBreak[] } | null>(null);
   const [secretOpen, setSecretOpen] = useState(false);
   const [secret, setSecret] = useState('');
@@ -1025,7 +1025,7 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
           {review && (
             <VStack gap={4}>
               {review.breaks.length > 0 && (
-                // What the change would break of what audience entrances place (D165): said before it is used, and nothing
+                // What the change would break of what audience entrances place (D178): said before it is used, and nothing
                 // more. Nothing repairs an item, and the new may still be used; the administrator tells the entrances' editors.
                 <Banner
                   status="warning"

@@ -7,7 +7,7 @@ import {
 } from '@clew/contracts/entrances';
 
 /**
- * A guidance page with every kind of block the format holds (D165 item 3), every option and every optional field set,
+ * A guidance page with every kind of block the format holds (D178 item 3), every option and every optional field set,
  * after "Kommunicera evenemang" of board 12: what the store keeps and an export carries. Two of its kinds, files and an
  * assistant, are not usable yet, so a draft may not hold this page as it is (`usablePage` leaves them out). Synthetic.
  */

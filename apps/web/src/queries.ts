@@ -158,7 +158,7 @@ export const standaloneActionsQuery = queryOptions({
   queryFn: () => api.actions.list(),
 });
 /**
- * Audience entrances (D165): the published ones the reader may read, by name (what a page opened from one names its way
+ * Audience entrances (D178): the published ones the reader may read, by name (what a page opened from one names its way
  * back by), and one entrance resolved for the reader. An entrance the reader may not read answers 404, the page's own
  * "finns inte", the same for one outside its audience, one not published and one nobody made.
  */
@@ -166,7 +166,7 @@ export const entrancesQuery = queryOptions({ queryKey: keys.entrances.list, quer
 export const entranceQuery = (slug: string) =>
   queryOptions({ queryKey: keys.entrances.one(slug), queryFn: () => api.entrances.read(slug) });
 /**
- * One guidance page of an entrance (D165 item 8), the published page resolved for the reader: its blocks, the entrance
+ * One guidance page of an entrance (D178 item 8), the published page resolved for the reader: its blocks, the entrance
  * as its way back and the entrance's pages. The same 404 as the entrance's for a page the reader may not read.
  */
 export const entrancePageQuery = (slug: string, page: string) =>
@@ -557,7 +557,7 @@ export const adminQueries = {
   usersPage: (query: UsersAdminQueryType) =>
     queryOptions({ queryKey: keys.admin.usersPage(query), queryFn: () => api.admin.usersPage(query) }),
   appearance: queryOptions({ queryKey: keys.admin.appearance, queryFn: () => api.admin.appearance() }),
-  /** Ingångar (D165): the entrances the person keeps, one draft, and what they may place in it. */
+  /** Ingångar (D178): the entrances the person keeps, one draft, and what they may place in it. */
   entrances: queryOptions({ queryKey: keys.admin.entranceList, queryFn: () => api.admin.entrances() }),
   entrance: (slug: string) =>
     queryOptions({ queryKey: keys.admin.entrance(slug), queryFn: () => api.admin.entrance(slug) }),

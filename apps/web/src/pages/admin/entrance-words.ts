@@ -11,7 +11,7 @@ import type {
 import { roleLabel } from './labels';
 
 /**
- * The words Administration › Ingångar says (D165): what a kind of item is called, how much an entrance holds, whom an
+ * The words Administration › Ingångar says (D178): what a kind of item is called, how much an entrance holds, whom an
  * audience names, how many readers a thing is offered to, and an entrance's state. Pure, so a unit test reads it.
  */
 
@@ -119,11 +119,11 @@ export const PART_WORD: Record<AudiencePart['kind'], string> = { role: 'Roll', u
 
 /**
  * What the column says where the server leaves the count out: the entrance's audience is too small for a count to be
- * said without telling what one or two people may use (the server's floor, D165 item 7).
+ * said without telling what one or two people may use (the server's floor, D178 item 7).
  */
 export const TOO_FEW = 'För få läsare för att räknas';
 /**
- * How many of the entrance's readers Clew would offer a thing (D165 item 7, the column "Erbjuds ingångens läsare"):
+ * How many of the entrance's readers Clew would offer a thing (D178 item 7, the column "Erbjuds ingångens läsare"):
  * "312 av 340", "Alla 212" when it is every one of them, and for what only its source can answer, "Avgörs i Eneo"
  * with the source's own name. Where the server leaves the count out, that the audience is too few to count (`TOO_FEW`).
  */

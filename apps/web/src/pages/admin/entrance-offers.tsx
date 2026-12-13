@@ -62,7 +62,7 @@ import { changeEntry, idsOf, pageByKey } from './entrance-page-draft';
 import { drawKey } from './entrance-draft';
 
 /**
- * "Lägg till från anslutna system" (D165 items 6 and 7, board 30): everything the connected systems declare that the
+ * "Lägg till från anslutna system" (D178 items 6 and 7, board 30): everything the connected systems declare that the
  * editor may use themselves, and nothing else, so an entrance cannot be used to learn what exists (the system design,
  * section 7). A page of its own, since the list grows with every connected system, reached from a section's "Lägg
  * till" and placing into that section (`view`, `section`). Searched by its words, and narrowed by the system it is from

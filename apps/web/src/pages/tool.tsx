@@ -93,7 +93,7 @@ function placeOf(from: string | null): NavCurrent {
   if (from?.startsWith('/calendar')) return { surface: 'calendar' };
   if (from?.startsWith('/competence')) return { surface: 'competence' };
   if (tool) return { surface: 'verktyg', view: tool };
-  // An audience entrance is a row under Verktyg, as a tool is (D165 item 8), and so is one of its guidance pages.
+  // An audience entrance is a row under Verktyg, as a tool is (D178 item 8), and so is one of its guidance pages.
   const entrance = entranceOf(from) ?? entrancePageOf(from)?.entrance;
   if (entrance) return { surface: 'verktyg', view: null, entrance };
   if (from?.startsWith('/todo') || from?.startsWith('/items/')) return { surface: 'todo' };
@@ -167,7 +167,7 @@ export function ToolPage({ user, admin = false }: { user: SessionUser; admin?: b
   const missing = unlisted || (!!main.failed && refused(main.failed));
   const ready = areasQ.data !== undefined && !missing;
   const from = insideClew(search.get('from'));
-  // An audience entrance is named by its name (D165): read only when the page was opened from one.
+  // An audience entrance is named by its name (D178): read only when the page was opened from one.
   const entrances = useQuery({ ...entrancesQuery, enabled: !!entranceOf(from) }).data;
   // A guidance page is named by its title, from its own read (the reader has just read it, so it is at hand).
   const guided = entrancePageOf(from);

@@ -442,7 +442,7 @@ export const connectorAdmin = connectorUsecases({
   units: postgresUnits(),
   groups: postgresGroups(),
   clock,
-  // Audience entrances (D165): what an offered manifest would break of their items, and who keeps one, who may read the
+  // Audience entrances (D178): what an offered manifest would break of their items, and who keeps one, who may read the
   // units and groups to choose an audience and editors. The connectors' administration imports no module.
   placements: entrancePlacements,
   readsAudiences: persona => entrances.keeps(persona),

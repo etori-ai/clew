@@ -4,7 +4,7 @@ import type { EntranceRecord, EntranceStore } from '../apps/server/src/modules/e
 import { everyBlockPage } from './entrance-page-fixture';
 
 /**
- * The entrance store contract (D25, D165): one suite, two adapters. `tests/unit/entrance-store.test.ts` runs it against
+ * The entrance store contract (D25, D178): one suite, two adapters. `tests/unit/entrance-store.test.ts` runs it against
  * the memory adapter, `tests/db/postgres-entrance-store.test.ts` against Postgres.
  */
 export interface EntranceStoreHarness {

@@ -18,7 +18,7 @@ import { entranceAdminRoutes } from '../../apps/server/src/routes/entrances-admi
 import { usablePage } from '../entrance-page-fixture';
 
 /**
- * Guidance pages over HTTP (D165 items 8 and 9, answer 8): `GET /api/entrances/<slug>/pages/<page>` for a reader, and
+ * Guidance pages over HTTP (D178 items 8 and 9, answer 8): `GET /api/entrances/<slug>/pages/<page>` for a reader, and
  * under `/api/admin/entrances` the draft exported as a file and a document taken in by `POST`. Over the use cases on
  * the memory store, behind a session guard read by a stub, one cookie per person.
  */

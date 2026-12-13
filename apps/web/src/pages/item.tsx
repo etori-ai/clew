@@ -57,7 +57,7 @@ export function ItemPage({ user, admin }: { user: SessionUser; admin: boolean })
   const listFailed = listQ.isError && !listQ.data;
   const oneFailed = oneQ.isError && !missing;
   const failed = listFailed || oneFailed;
-  // An audience entrance is named by its name (D165): read only when the item was opened from one.
+  // An audience entrance is named by its name (D178): read only when the item was opened from one.
   const entrances = useQuery({ ...entrancesQuery, enabled: !!entranceOf(from) }).data;
   // A guidance page is named by its title, from its own read (the reader has just read it, so it is at hand).
   const guided = entrancePageOf(from);
@@ -73,7 +73,7 @@ export function ItemPage({ user, admin }: { user: SessionUser; admin: boolean })
   const back = origin ?? (from ? { label: 'Tillbaka', href: from } : { label: 'Att göra', href: todoHref({}) });
   // The rail marks the place the item was opened from; without one, Att göra.
   const tool = toolOf(from);
-  // An audience entrance is a row under Verktyg, as a tool is (D165 item 8).
+  // An audience entrance is a row under Verktyg, as a tool is (D178 item 8).
   const entrance = entranceOf(from) ?? entrancePageOf(from)?.entrance;
   const current: NavCurrent = from?.startsWith('/staff')
     ? { surface: 'staff' }

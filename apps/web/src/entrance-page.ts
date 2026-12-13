@@ -1,7 +1,7 @@
 import type { EntrancePageReading, EntrancePart, EntranceReadBlock } from '@clew/contracts/entrances';
 
 /**
- * What a guidance page draws (D165 items 3, 8 and 9; canvas boards 12, 12b and 29): its parts and the page's own menu of
+ * What a guidance page draws (D178 items 3, 8 and 9; canvas boards 12, 12b and 29): its parts and the page's own menu of
  * them, the rule its Markdown's links are held to, where a checklist keeps its ticks in the reader's browser, and the
  * outcome of questions. Pure: no React, no request, no storage of its own (the storage is passed in).
  */
@@ -115,7 +115,7 @@ export function pageMarkdownRule<T extends MarkdownNode>(root: T, floor: 2 | 3):
 }
 
 /**
- * Where a checklist's ticks are kept in the reader's browser (D165 item 9: nothing about a person is kept in Clew): one
+ * Where a checklist's ticks are kept in the reader's browser (D178 item 9: nothing about a person is kept in Clew): one
  * entry per guidance page, by the entrance's address name and the page's key (which outlives a change of its address),
  * holding the ids of the items ticked. An item's id is unique within its page.
  */

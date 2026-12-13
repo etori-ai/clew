@@ -12,7 +12,7 @@ import { entranceRoutes } from '../../apps/server/src/routes/entrances';
 import { entranceAdminRoutes } from '../../apps/server/src/routes/entrances-admin';
 
 /**
- * Audience entrances over HTTP (D165): a reader's routes at `/api/entrances` and Administration › Ingångar under
+ * Audience entrances over HTTP (D178): a reader's routes at `/api/entrances` and Administration › Ingångar under
  * `/api/admin/entrances`, each behind a session guard, over the use cases on the memory store. What a reader outside an
  * entrance is answered (the same 404 as for a name nobody made), what a body has to be, who may change what, the
  * session's origin and CSRF token, and that every refusal is in Swedish and writes nothing. The session is read by a
