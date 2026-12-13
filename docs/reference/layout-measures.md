@@ -69,6 +69,8 @@ Spacing is written in Astryx's steps (`gap={6}` is 24 px).
 ## Open
 
 A person's page, a unit's page and the administration have not been compared with the prototype; they still stand in
-the frame's card. A tool's page has had its table compared with the prototype's tables as they are written
+the frame's card. Inside that card, Administration › Modeller draws each provider as a register's card (`BoardCard`, with
+the register's table in its inset) since 2026-12-10; the administration's other registers still stand as a card with a
+toolbar and a table to its edges, and none of them has been read against the prototype. A tool's page has had its table compared with the prototype's tables as they are written
 (`packages/modules/it-tjanster` there), not in the running prototype: what differs is in D130. The field in the ask pill is 14 px where the prototype's is 18. Personal's column
 headings are two lines (the label and its source), so its table's head is 60 px where the prototype's is 32.

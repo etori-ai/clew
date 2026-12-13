@@ -2,6 +2,7 @@ import { useRef, type ReactNode } from 'react';
 import { Card } from '@astryxdesign/core/Card';
 import { Heading } from '@astryxdesign/core/Heading';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
+import { Link } from '@astryxdesign/core/Link';
 import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { Text } from '@astryxdesign/core/Text';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
@@ -27,6 +28,7 @@ function Arrived({ children }: { children: ReactNode }) {
 export function BoardCard({
   id,
   title,
+  href,
   headingIcon,
   count,
   countLabel,
@@ -46,6 +48,11 @@ export function BoardCard({
   /** The heading's id: what the region is named by, and where a script may send the focus. */
   id: string;
   title: string;
+  /**
+   * Where the heading leads: the page of the thing the card is about, where it has one (D83: its name leads there).
+   * A heading that is not drawn (`isHeadingHidden`) is no link: a link nobody sees would still stop the keyboard.
+   */
+  href?: string | undefined;
   /** A decorative icon beside the title. */
   headingIcon?: ReactNode;
   /** How many the card is about, after the heading. */
@@ -88,7 +95,13 @@ export function BoardCard({
   if (pending) waited.current = true;
   const titleHeading = (
     <Heading id={id} tabIndex={-1} level={level}>
-      {title}
+      {href && !isHeadingHidden ? (
+        <Link href={href} color="primary" type="inherit">
+          {title}
+        </Link>
+      ) : (
+        title
+      )}
     </Heading>
   );
   const heading = (

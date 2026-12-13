@@ -1,6 +1,6 @@
 # D167 · A connector declares the settings an administrator fills in, and Clew hands them over
 
-**Status:** provisional (Oliver Borgström, 2026-12-08; built with unit tests on both store adapters and tried by hand in the development stack with the service desk connector waiting for POB's address and key; accepted when a real source has been reached with settings given on the page in an installation outside a developer's machine, and a second connector declares settings) · **Date:** 2026-12-08 · **Area:** integrations, platform
+**Status:** provisional (Oliver Borgström, 2026-12-08; built with unit tests on both store adapters and tried by hand in the development stack with the service desk connector waiting for POB's address and key; accepted when a real source has been reached with settings given on the page in an installation outside a developer's machine; the second connector to declare settings is `billing`, 2026-12-09, item 10) · **Date:** 2026-12-08 · **Area:** integrations, platform
 
 **Decision.** A connector may leave where its source system is, and the key to it, for an administrator to give on
 Administration › Anslutna system, as a model provider's address and key are given (D24). The connector says which
@@ -63,6 +63,13 @@ optional. The plan it was built from is
    name in "Anslut system" (`apps/web/src/pages/admin/connector-settings.tsx`), built of Astryx's `FormLayout` and
    `TextInput`: one field per setting, a secret's field empty with the words that one is saved, the connector's
    answer at the field it is about, and the save spoken as every administration action is.
+10. **The billing connector is the second** (2026-12-09, `connectors/billing`,
+    [D143](D143-lop-invoices-are-attested-in-billingpreprocessor-and-clews-audience-holds-who-may.md) item 8). It
+    declares the gateway's two addresses and its client id and secret, each only when the environment does not state
+    it. Two things differ from the service desk. Its secret is sent to one address and the token bought with it to
+    another, so the connector holds the two to one host: `belongsTo` names one address, and the rule keeps item 6 true
+    of the token as well. And the connector is built once and reads through a source that answers from the settings
+    applied last, so what it remembers of the decisions sent through it lives through a change of settings.
 
 **Why.** An installation should be set up by an administrator in the interface, not by writing a deployment per
 source: the service desk connector could not be tried over POB in the test installation without a secret applied by

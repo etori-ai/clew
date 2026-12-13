@@ -55,6 +55,16 @@ describe('the verifier every connector carries', () => {
     expect(typed.filter(f => text(`${f}/verification.d.mts`) !== types)).toEqual([]);
   });
 
+  test('the wrapper a connector with settings serves is one file too (D167): every copy of it and of its types is the same', () => {
+    const text = (path: string) => readFileSync(new URL(path, root), 'utf8');
+    for (const file of ['settings.mjs', 'settings.d.mts']) {
+      const wrapper = text('servicedesk/' + file);
+      const holders = folders.filter(f => existsSync(new URL(`${f}/${file}`, root)));
+      expect(holders).toContain('billing');
+      expect(holders.filter(f => text(`${f}/${file}`) !== wrapper)).toEqual([]);
+    }
+  });
+
   test('takes an assertion once: the same request again is a copy, refused, and a refused copy uses nothing up', async () => {
     const verify = fresh();
     const token = await sign({ path: route, body });

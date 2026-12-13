@@ -4,6 +4,7 @@ import type { ModelSummary, ProviderSummary, SessionUser } from '@clew/contracts
 import {
   Badge,
   Banner,
+  BoardCard,
   Button,
   Card,
   EmptyState,
@@ -11,15 +12,15 @@ import {
   Link,
   List,
   ListItem,
-  Section,
+  ProviderMark,
   StatusDot,
   Switch,
   Table,
   Text,
-  Toolbar,
   VStack,
   pixel,
   proportional,
+  registerTable,
   useMediaQuery,
   useToast,
 } from '@clew/ui';
@@ -35,16 +36,21 @@ import { mobileQuery } from '../../media';
 import { DOT } from '../../dot';
 
 /**
- * "Modeller" (D24): every provider with the models under it. A provider is a Card with its name, its health and "Lägg
- * till modell" in the toolbar, and its models as a Table (List rows on a phone) with the audience, the default, the
- * tools switch's state and an on/off switch. Astryx has no grouped table, so the grouping is one Card per provider.
- * Above the list, what a model reads and who answers for it (D122 item 1), as the add dialogs say it too.
+ * "Modeller" (D24): every provider with the models under it. A provider is a card as a register's is (D130,
+ * `BoardCard`): its mark and its name, which leads to its page, how many models it has and how many of them are on,
+ * "Lägg till modell" at the end of that line, its health and its address under it, and its models as the register's
+ * table (List rows on a phone) with the audience, the default, the tools switch's state and an on/off switch. Astryx
+ * has no grouped table, so the grouping is one card per provider. Above the list, what a model reads and who answers
+ * for it (D122 item 1), as the add dialogs say it too.
  */
 interface Row extends Record<string, unknown> {
   id: string;
   m: ModelSummary;
 }
 const EMPTY = { providers: [] as ProviderSummary[], models: [] as ModelSummary[] };
+/** "3 modeller, 2 på" after a provider's name: the number is the card's count, these are its words. */
+const countWords = (p: ProviderSummary) =>
+  `${p.models === 1 ? 'modell' : 'modeller'}${p.enabledModels < p.models ? `, ${p.enabledModels} på` : ''}`;
 
 export function AdminModelsPage({ user }: { user: SessionUser }) {
   const mobile = useMediaQuery(mobileQuery);
@@ -84,11 +90,14 @@ export function AdminModelsPage({ user }: { user: SessionUser }) {
       changeAction={on => flip(m, on)}
     />
   );
+  // The columns' floors are kept low (656 px in all, read in the browser on 2026-12-10), since the table stands inside
+  // the card's inset: it fits beside the administration's panel in a 1024 px window, and scrolls in its own region
+  // below that, as the other registers of the administration do.
   const columns = [
     {
       key: 'model',
-      header: 'Modell',
-      width: proportional(2, { minWidth: 220 }),
+      header: <Text type="eyebrow">Modell</Text>,
+      width: proportional(2, { minWidth: 190 }),
       renderCell: (r: Row) => (
         <VStack gap={0} hAlign="start">
           <HStack gap={2} vAlign="center" wrap="wrap">
@@ -106,18 +115,23 @@ export function AdminModelsPage({ user }: { user: SessionUser }) {
     },
     {
       key: 'audience',
-      header: 'Vem kan välja den',
-      width: proportional(1, { minWidth: 130 }),
+      header: <Text type="eyebrow">Vem kan välja den</Text>,
+      width: proportional(1, { minWidth: 110 }),
       renderCell: (r: Row) => <Text>{audienceLabel(r.m.audience)}</Text>,
     },
     {
       key: 'tools',
-      header: 'Verktyg',
-      width: pixel(90),
+      header: <Text type="eyebrow">Verktyg</Text>,
+      width: pixel(100),
       renderCell: (r: Row) => <Text>{r.m.tools ? 'Ja' : 'Nej'}</Text>,
     },
-    { key: 'status', header: 'Status', width: pixel(150), renderCell: (r: Row) => status(r.m) },
-    { key: 'on', header: 'På', width: pixel(72), renderCell: (r: Row) => toggle(r.m) },
+    {
+      key: 'status',
+      header: <Text type="eyebrow">Status</Text>,
+      width: pixel(150),
+      renderCell: (r: Row) => status(r.m),
+    },
+    { key: 'on', header: <Text type="eyebrow">På</Text>, width: pixel(64), renderCell: (r: Row) => toggle(r.m) },
   ];
   const providers = data?.providers ?? [];
   const models = data?.models ?? [];
@@ -170,35 +184,31 @@ export function AdminModelsPage({ user }: { user: SessionUser }) {
         const mine = models.filter(m => m.providerId === p.id);
         const s = providerStatusOf(p);
         return (
-          <Card key={p.id} padding={0}>
-            <Toolbar
-              label={p.title}
-              size="sm"
-              dividers={mine.length ? ['bottom'] : []}
-              startContent={
-                <VStack gap={0}>
-                  <Link href={`/admin/models/providers/${p.id}`} color="primary" weight="semibold">
-                    {p.title}
-                  </Link>
-                  <HStack gap={1} vAlign="center">
-                    <StatusDot variant={s.tone} label={s.label} aria-hidden />
-                    <Text type="supporting">
-                      {s.label}
-                      {DOT}
-                      {p.baseUrl}
-                    </Text>
-                  </HStack>
-                </VStack>
-              }
-              endContent={
-                <Button size="sm" variant="secondary" label="Lägg till modell" onClick={() => setAddingModelTo(p)} />
-              }
-            />
-            {mine.length === 0 && (
-              <Section variant="transparent" padding={4}>
-                <Text type="supporting">Inga modeller under {p.title} ännu.</Text>
-              </Section>
-            )}
+          <BoardCard
+            key={p.id}
+            id={`provider-${p.id}`}
+            title={p.title}
+            href={`/admin/models/providers/${p.id}`}
+            headingIcon={<ProviderMark address={p.baseUrl} />}
+            count={p.models}
+            countLabel={countWords(p)}
+            showCountLabel
+            action={
+              <Button size="sm" variant="secondary" label="Lägg till modell" onClick={() => setAddingModelTo(p)} />
+            }
+            tools={
+              <HStack gap={1} vAlign="center">
+                <StatusDot variant={s.tone} label={s.label} aria-hidden />
+                <Text type="supporting">
+                  {s.label}
+                  {DOT}
+                  {p.baseUrl}
+                </Text>
+              </HStack>
+            }
+            list={mobile && mine.length > 0}
+          >
+            {mine.length === 0 && <Text type="supporting">Inga modeller under {p.title} ännu.</Text>}
             {mine.length > 0 &&
               (mobile ? (
                 <List aria-label={`Modeller hos ${p.title}`} hasDividers>
@@ -229,15 +239,9 @@ export function AdminModelsPage({ user }: { user: SessionUser }) {
                   ))}
                 </List>
               ) : (
-                <Table<Row>
-                  data={mine.map(m => ({ id: m.id, m }))}
-                  idKey="id"
-                  columns={columns}
-                  density="balanced"
-                  hasHover
-                />
+                <Table<Row> data={mine.map(m => ({ id: m.id, m }))} idKey="id" columns={columns} {...registerTable} />
               ))}
-          </Card>
+          </BoardCard>
         );
       })}
       <AddProviderDialog

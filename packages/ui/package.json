@@ -28,6 +28,7 @@
     "@fullcalendar/react": "7.1.4",
     "@heroicons/react": "2.2.0",
     "@stylexjs/stylex": "0.19.1",
+    "@tabler/icons-react": "3.56.0",
     "docx-preview": "0.4.1",
     "pdfjs-dist": "6.5.438",
     "react": "19.3.1",
