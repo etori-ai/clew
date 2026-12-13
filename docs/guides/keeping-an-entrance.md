@@ -50,7 +50,7 @@ The head holds the way back, **"Till ingången"** (or "Ingångar" while the entr
 
 The canvas is the entrance as its reader meets it, at the whole width beside the panel. **"Dator", "Platta", "Telefon"** at the top of the panel draw it at those widths. **"Visa som"** chooses the view you work on when there are several, and **"Ny vy"** beside it adds one. Under it come the view's sections, each with its heading and its line, which you write where they stand, and at the end of the heading's line its buttons; then each card as the reader sees it; and **"Nytt avsnitt"** under the last section. A section's cards and figures stand in one grid, as the reader gets them: in a section with a figure, every card takes a figure's cell. A new entrance says "Ingången har inget innehåll ännu" with "Lägg till ett avsnitt", and an empty section "Inget i avsnittet ännu. Välj Lägg till, eller dra hit ett kort."
 
-Each card says what it is and where it is from ("Verktyg · HR-systemet"), its name and the line under it, and has its handle, "Flytta …", at its top end. A card may carry a mark under it:
+Each card says what it is and where it is from ("Vy · HR-systemet" for a view, "Åtgärd · …" for an action, "Verktyg · …" for a tool that is filled in and started), its name and the line under it, and has its handle, "Flytta …", at its top end. A card may carry a mark under it:
 
 - **"Visas inte för dig"**: the thing does not show for you. It may be switched off or removed in its system, or something you may not use yourself. Whoever may use it still sees it, and whoever may not never sees the card. Another editor may have placed it; you cannot place it again yourself.
 - **"Eneo svarar inte"** (with the system's own name): Clew got no answer from the system the assistant or the tool lives in, so it cannot tell what the thing is called or whether you may use it. The card is called by what it is and where it is from ("Verktyg från Eneo") and stays where it stands; it is named again the next time the page is read and the system answers. Nothing is wrong with the card. If it stays, the connection to the system is what to look at, under Administration › Anslutna system.
@@ -104,7 +104,7 @@ Saved changes are in the draft, not yet with your readers: see [Preview and publ
 
 ### Place things from connected systems
 
-"Från anslutna system", in the panel's "Lägg till" or in a section's own "Lägg till", turns "Innehåll" into what you may add to that section: **"Lägg till i …"**, "Du ser det du själv får använda." It is everything the connected systems offer that you yourself may use, and nothing else. Search it by name or system ("Namn eller system"), and narrow it by system ("Från alla system"). Each row is the thing's name, its kind and system ("Verktyg · Ekonomisystemet") and how many of the entrance's readers it is offered to:
+"Från anslutna system", in the panel's "Lägg till" or in a section's own "Lägg till", turns "Innehåll" into what you may add to that section: **"Lägg till i …"**, "Du ser det du själv får använda." It is everything the connected systems offer that you yourself may use, and nothing else. Search it by name or system ("Namn eller system"), and narrow it by system ("Från alla system"). Each row is the thing's name, its kind and system ("Vy · Ekonomisystemet") and how many of the entrance's readers it is offered to:
 
 | The kind | What it is | The reader gets |
 |---|---|---|

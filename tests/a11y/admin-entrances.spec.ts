@@ -301,7 +301,7 @@ async function saveAll(page: Page) {
   await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
 }
 const SICK = 'Siffra, Sjukfrånvaro, 1 av 3 i Din enhet';
-const BUDGET = 'Verktyg, Budgetuppföljning, 3 av 3 i Din enhet';
+const BUDGET = 'Vy, Budgetuppföljning, 3 av 3 i Din enhet';
 /** What everything that changes the draft says while a draft saved by someone else stops the page. */
 const STOPPED_WORDS = 'Någon annan har ändrat ingången. Läs in den igen innan du ändrar något.';
 
@@ -358,7 +358,7 @@ test.describe('The workspace an entrance is edited in', () => {
     await page.keyboard.press('Tab');
     await expect(unit.getByRole('button', { name: 'Flytta Sjukfrånvaro' })).toBeFocused();
     await page.keyboard.press('Tab');
-    await expect(card(page, 'Verktyg, hr.salaryReview, 2 av 3 i Din enhet')).toBeFocused();
+    await expect(card(page, 'Vy, hr.salaryReview, 2 av 3 i Din enhet')).toBeFocused();
     const panel = workspacePanel(page);
     await expect(panel.getByRole('tab', { name: 'Innehåll', selected: true })).toBeVisible();
     await expect(panel.getByRole('list', { name: 'Att lägga till' }).getByRole('listitem')).toHaveText([
@@ -517,7 +517,7 @@ test.describe('The workspace an entrance is edited in', () => {
     await page.keyboard.press('Enter');
     await expect(spoken(page, 'Budgetuppföljning, plats 2 av 3 i Din enhet.')).toBeAttached();
     await expect(earlier).toBeFocused();
-    await expect(card(page, 'Verktyg, Budgetuppföljning, 2 av 3 i Din enhet')).toBeChecked();
+    await expect(card(page, 'Vy, Budgetuppföljning, 2 av 3 i Din enhet')).toBeChecked();
     const where = panel.getByRole('combobox', { name: /^Avsnitt/ });
     await where.focus();
     await page.keyboard.press('Enter');
@@ -526,7 +526,7 @@ test.describe('The workspace an entrance is edited in', () => {
     await page.keyboard.type('Ny');
     await page.keyboard.press('Enter');
     await expect(spoken(page, /Budgetuppföljning står nu sist i Ny som chef/)).toBeAttached();
-    await expect(card(page, 'Verktyg, Budgetuppföljning, 1 av 1 i Ny som chef')).toBeChecked();
+    await expect(card(page, 'Vy, Budgetuppföljning, 1 av 1 i Ny som chef')).toBeChecked();
     const remove = panel.getByRole('button', { name: 'Ta bort Budgetuppföljning' });
     await remove.focus();
     await page.keyboard.press('Enter');
@@ -585,7 +585,7 @@ test.describe('The workspace an entrance is edited in', () => {
     await page.keyboard.press('ArrowLeft');
     await expect(spoken(page, 'Budgetuppföljning, plats 2 av 3 i Din enhet.')).toBeAttached();
     await page.keyboard.press('Enter');
-    await expect(card(page, 'Verktyg, Budgetuppföljning, 2 av 3 i Din enhet')).toBeVisible();
+    await expect(card(page, 'Vy, Budgetuppföljning, 2 av 3 i Din enhet')).toBeVisible();
     expect(drafts(mock)).toHaveLength(0);
     await expectNoAxeViolations(page);
     await saveAll(page);
@@ -642,7 +642,7 @@ test.describe('The workspace an entrance is edited in', () => {
     await workspacePanel(page)
       .getByRole('button', { name: 'Lägg till Beställ till ny medarbetare', exact: true })
       .click();
-    const tool = cellOf(page, /^Verktyg, Beställ till ny medarbetare/);
+    const tool = cellOf(page, /^Åtgärd, Beställ till ny medarbetare/);
     const figure = cellOf(page, /^Siffra, Sjukfrånvaro/);
     // In a section of cards it stands at a card's width, wider than a figure's.
     expect((await box(tool)).width).toBeGreaterThan((await box(figure)).width + 40);
@@ -662,9 +662,9 @@ test.describe('The workspace an entrance is edited in', () => {
     const row = await Promise.all(
       [
         /^Siffra, Sjukfrånvaro/,
-        /^Verktyg, hr\.salaryReview/,
-        /^Verktyg, Beställ till ny medarbetare/,
-        /^Verktyg, Budgetuppföljning/,
+        /^Vy, hr\.salaryReview/,
+        /^Åtgärd, Beställ till ny medarbetare/,
+        /^Vy, Budgetuppföljning/,
       ].map(name => box(cellOf(page, name))),
     );
     for (const cell of row) {
@@ -764,7 +764,7 @@ test.describe('The workspace an entrance is edited in', () => {
     await expect(panel.getByRole('searchbox', { name: 'Sök' })).toBeFocused();
     const offers = panel.getByRole('list', { name: 'Det du kan lägga till' });
     const row = offers.getByRole('listitem').filter({ hasText: 'Beställ till ny medarbetare' });
-    await expect(row).toContainText('Verktyg · IT-tjänster');
+    await expect(row).toContainText('Åtgärd · IT-tjänster');
     await expect(row).toContainText('Erbjuds alla 212');
     await expect(panel.getByText('Dator, telefon och behörigheter inför första dagen.')).toHaveCount(0);
     await expectNoAxeViolations(page);
@@ -774,7 +774,7 @@ test.describe('The workspace an entrance is edited in', () => {
     await add.focus();
     await page.keyboard.press('Enter');
     // In its section at once, selected, named by its offer until saved; the focus on its row, which says it is there.
-    const added = card(page, 'Verktyg, Beställ till ny medarbetare, 4 av 4 i Din enhet');
+    const added = card(page, 'Åtgärd, Beställ till ny medarbetare, 4 av 4 i Din enhet');
     await expect(added).toBeChecked();
     await expect(spoken(page, 'Beställ till ny medarbetare står nu i Din enhet.')).toBeAttached();
     await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toMatch(/^entrance-panel-placed-/);
@@ -1225,9 +1225,9 @@ test.describe('The workspace an entrance is edited in', () => {
     const mock = administrator(api);
     mock.knownLost = true;
     await open(page, CONTENT);
-    const lost = card(page, 'Verktyg, Lönerevision, 2 av 3 i Din enhet');
+    const lost = card(page, 'Vy, Lönerevision, 2 av 3 i Din enhet');
     await expect(lost).toBeVisible();
-    await expect(section(page, 'Din enhet').getByText('Verktyg · Personalsystemet')).toBeVisible();
+    await expect(section(page, 'Din enhet').getByText('Vy · Personalsystemet')).toBeVisible();
     await lost.focus();
     await page.keyboard.press('Space');
     await expect(workspacePanel(page).getByText('Visas inte för dig')).toBeVisible();
@@ -1284,11 +1284,7 @@ test.describe('The workspace an entrance is edited in', () => {
     const mock = administrator(api);
     mock.bare = true;
     await open(page, CONTENT);
-    for (const name of [
-      'Siffra, Sjukfrånvaro, 1 av 3',
-      'Verktyg, hr.salaryReview, 2 av 3',
-      'Verktyg, Budgetuppföljning, 3 av 3',
-    ])
+    for (const name of ['Siffra, Sjukfrånvaro, 1 av 3', 'Vy, hr.salaryReview, 2 av 3', 'Vy, Budgetuppföljning, 3 av 3'])
       await expect(card(page, new RegExp(`^${name.replace(/[./]/g, '\\$&')}`))).toBeVisible();
     await expect(page.getByText('Visas inte för dig')).toHaveCount(0);
   });

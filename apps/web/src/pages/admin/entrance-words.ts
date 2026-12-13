@@ -18,22 +18,25 @@ import { roleLabel } from './labels';
  */
 
 /**
- * A kind of item, as the reader's page and board 15 say it over an item's name and the offers' column "Sort" says it:
- * a view of a connected system, an action and a tool of the tools profile (D166) are all a tool there ("Verktyg"), so
- * "Vy" is only ever the entrance's own view.
+ * A kind of item, as the reader's page says it over an item's name (`kindLine`) and the offers' column "Sort" says it.
+ * Only a tool of the tools profile (D166) is "Verktyg" (product owner, 2026-12-13); a view of a connected system is
+ * "Vy" and an action "Åtgärd", the words the assistant has for them. What an entrance holds is still counted with the
+ * three together as "verktyg" (`countsWords`, board 14), as the header's menu and "Mina verktyg" use the word.
  */
 export const KIND_WORD: Record<EntranceItemKind, string> = {
-  view: 'Verktyg',
+  view: 'Vy',
   figure: 'Siffra',
   assistant: 'Assistent',
-  action: 'Verktyg',
+  action: 'Åtgärd',
   link: 'Länk',
   page: 'Sida',
   tool: 'Verktyg',
 };
-/** The kinds as the offers' filter "Sort" chooses among them: a tool is a view, an action or a tool (D166). */
+/** The kinds as the offers' filter "Sort" chooses among them, by the word each has in the column. */
 export const SORTS = [
-  { value: 'tool', label: 'Verktyg', kinds: ['view', 'action', 'tool'] },
+  { value: 'view', label: 'Vy', kinds: ['view'] },
+  { value: 'action', label: 'Åtgärd', kinds: ['action'] },
+  { value: 'tool', label: 'Verktyg', kinds: ['tool'] },
   { value: 'figure', label: 'Siffra', kinds: ['figure'] },
   { value: 'assistant', label: 'Assistent', kinds: ['assistant'] },
 ] as const satisfies ReadonlyArray<{ value: string; label: string; kinds: readonly EntranceItemKind[] }>;

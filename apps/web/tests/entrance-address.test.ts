@@ -335,7 +335,7 @@ describe('a view’s sections as the page draws them (the system design, section
 });
 
 describe('what a card says it leads to (boards 10 and 18)', () => {
-  test('a view and an action are tools of their system, an assistant an assistant of it, a link its site', () => {
+  test('a view, an action and a tool each say their own word and their system, an assistant its system, a link its site', () => {
     expect(
       kindLine({
         kind: 'view',
@@ -348,7 +348,7 @@ describe('what a card says it leads to (boards 10 and 18)', () => {
         source: 'Personalsystemet',
         path: '/tools/hr.absence',
       }),
-    ).toBe('Verktyg · Personalsystemet');
+    ).toBe('Vy · Personalsystemet');
     expect(
       kindLine({
         kind: 'action',
@@ -360,7 +360,7 @@ describe('what a card says it leads to (boards 10 and 18)', () => {
         connector: 'servicedesk',
         source: 'IT-tjänster',
       }),
-    ).toBe('Verktyg · IT-tjänster');
+    ).toBe('Åtgärd · IT-tjänster');
     expect(kindLine(assistant('hr', 'x', 0))).toBe('Assistent · Eneo');
     expect(
       kindLine({

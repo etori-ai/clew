@@ -134,10 +134,10 @@ test.describe('an audience entrance', () => {
       'href',
       `/tools/phonebook.directory?title=Telefonbok&from=${encodeURIComponent('/entrances/chef?view=chef')}`,
     );
-    await expect(main(page).getByText('Verktyg · Telefonboken')).toBeVisible();
+    await expect(main(page).getByText('Vy · Telefonboken')).toBeVisible();
     await expect(main(page).getByText('Kollegor, enheter och kontaktvägar.')).toBeVisible();
     await expect(card(page, 'button', ORDER.title)).toBeVisible();
-    await expect(main(page).getByText('Verktyg · IT-tjänster')).toBeVisible();
+    await expect(main(page).getByText('Åtgärd · IT-tjänster')).toBeVisible();
     await expect(card(page, 'button', 'HR-assistenten')).toBeVisible();
     await expect(main(page).getByText('Assistent · Kunskapsbanken')).toBeVisible();
     const out = card(page, 'link', 'Ny som chef (öppnas i ny flik)');
@@ -959,8 +959,8 @@ test.describe('an audience entrance on a narrow screen', () => {
     const control = (await views(page).boundingBox())!;
     expect(control.y).toBeGreaterThan(title.y + title.height);
     const [a, b] = [
-      (await main(page).getByText('Verktyg · Telefonboken').boundingBox())!,
-      (await main(page).getByText('Verktyg · IT-tjänster').boundingBox())!,
+      (await main(page).getByText('Vy · Telefonboken').boundingBox())!,
+      (await main(page).getByText('Åtgärd · IT-tjänster').boundingBox())!,
     ];
     expect(b.y).toBeGreaterThan(a.y);
     expect(Math.abs(b.x - a.x)).toBeLessThan(2);

@@ -312,16 +312,21 @@ const originOf = (address: string): string | null => {
 };
 
 /**
- * What a card leads to and where the thing is from, in small capitals over its name (boards 10 and 18): a view or an
- * action of a connected system is a tool of that system ("Verktyg · Personalsystemet"), another system's assistant an
- * assistant of it, and a link the site it leaves for. A figure is a tile and says its system in its foot. A link has no
+ * What a card leads to and where the thing is from, in small capitals over its name (boards 10 and 18): a view of a
+ * connected system ("Vy · Personalsystemet"), an action of one ("Åtgärd · Personalsystemet"), a tool of the tools
+ * profile ("Verktyg · Kommunikation"), another system's assistant, and a link the site it leaves for. Only a tool is
+ * called "Verktyg" (product owner, 2026-12-13): the boards said it of a view and an action too, and the assistant,
+ * asked which tools a page has, names the tools alone (`THING_WORDS` in the server's `assistant/context.ts` says the
+ * same three words). A figure is a tile and says its system in its foot. A link has no
  * site's name in the contract, so it says its host; one on the address Clew itself is served at (an intranet's page beside
  * Clew) says the site's name the header gives (`here.site`), since its host is the one every page has.
  */
 export function kindLine(item: EntranceCard, here?: { origin: string; site: string }): string {
   switch (item.kind) {
     case 'view':
+      return `Vy${DOT}${item.source}`;
     case 'action':
+      return `Åtgärd${DOT}${item.source}`;
     case 'tool':
       return `Verktyg${DOT}${item.source}`;
     case 'assistant':

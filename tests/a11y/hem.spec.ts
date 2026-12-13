@@ -1200,7 +1200,7 @@ test.describe('Mina verktyg on Start (boards 11 and 12)', () => {
       'href',
       '/tools/phonebook.directory?title=Telefonbok&from=%2F',
     );
-    await expect(section.getByText('Verktyg · Telefonboken')).toBeVisible();
+    await expect(section.getByText('Vy · Telefonboken')).toBeVisible();
     await expect(section.getByRole('button', { name: ORDER.title, exact: true })).toBeVisible();
     await expect(section.getByRole('button', { name: 'HR-assistenten', exact: true })).toBeVisible();
     await expect(section.getByRole('link', { name: 'Ny som chef (öppnas i ny flik)' })).toHaveAttribute(
