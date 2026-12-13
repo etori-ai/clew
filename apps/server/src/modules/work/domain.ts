@@ -25,6 +25,8 @@ export interface WorkRow {
   deadline?: string;
   /** "försenad" on an item whose last day has passed. */
   late?: string;
+  /** When the item came, as Att göra says it ("Kom …"): the moment its source raised it, last. */
+  came: string;
   /** What the item is about, in the source's own sentence. Never for an item about a person. */
   fact?: string;
 }
@@ -69,6 +71,7 @@ export function workRow(t: Thread, pile: Pile, today: string): WorkRow {
     state: pile === 'waiting' && t.waitingOn ? `Väntar på ${t.waitingOn}` : PILE_WORDS[pile],
     ...(day ? { deadline: day } : {}),
     ...(day && day < today ? { late: 'försenad' } : {}),
+    came: t.trigger.at,
     ...(!aboutSomeone(t) && t.summary ? { fact: t.summary } : {}),
   };
 }

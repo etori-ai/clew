@@ -41,7 +41,7 @@ describe('Att göra as a read (clew.work)', () => {
     expect(pileOf(threads, 'needs-you', NOW).map(t => t.id)).toEqual(['forsenad', 'senare', 'utan-dag']);
     expect(pileOf(threads, 'waiting', NOW).map(t => t.id)).toEqual(['vantar']);
   });
-  test('a row says the title, the system, the state, the last day and whether it has passed, and what the item is about', () => {
+  test('a row says the title, the system, the state, when it came, the last day and whether it has passed, and what the item is about', () => {
     expect(workRow(item({ id: 'a', deadline: '2026-11-12' }), 'needs-you', TODAY)).toEqual({
       ref: 'thread:a',
       label: 'Ärende a',
@@ -50,6 +50,7 @@ describe('Att göra as a read (clew.work)', () => {
       state: 'Behöver dig',
       deadline: '2026-11-12',
       late: 'försenad',
+      came: NOW,
       fact: 'Tre fakturor väntar på attest.',
     });
     expect(workRow(item({ id: 'b', deadline: '2026-11-16' }), 'needs-you', TODAY).late).toBeUndefined();
