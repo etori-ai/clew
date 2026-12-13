@@ -669,6 +669,121 @@ test.describe('the shared document and semantic catalogue', () => {
     expect(await reflowProblems(page)).toEqual([]);
     await expect(choice).toBeVisible();
   });
+  test('a record may have two choices side by side, each keeping the other, and its rows open their own read and name a person (D166)', async ({
+    page,
+    api,
+  }) => {
+    await originals(page, api);
+    const asked: Record<string, unknown>[] = [];
+    await page.route('**/api/cap/finance.comparison', route => {
+      const input = (route.request().postDataJSON() ?? {}) as Record<string, unknown>;
+      asked.push(input);
+      return route.fulfill({
+        json: {
+          output: {
+            title: 'Bärbar dator',
+            choices: [
+              { value: '90010100', label: '90010100' },
+              { value: '90010200', label: '90010200' },
+            ],
+            kinds: [
+              { value: 'Datorarbetsplatser', label: 'Datorarbetsplatser (3)' },
+              { value: 'Mobil som tjänst', label: 'Mobil som tjänst (1)' },
+            ],
+            metrics: [
+              {
+                id: 'nobody',
+                label: 'Utan registrerad person',
+                value: 1,
+                unit: 'st',
+                period: 'Avtal som gäller i dag',
+                dataAt: NOW,
+                tone: 'none',
+              },
+            ],
+            rows: [
+              { ref: 'r1', name: 'Anna Lindqvist', person: 'anna.l', account: '90010100', since: '2025-03-01' },
+              { ref: 'r2', name: 'Utan registrerad person', since: '2025-03-01' },
+            ],
+          },
+          view: {
+            kind: 'record',
+            title: 'title',
+            fields: [{ key: 'title', label: 'Tjänst' }],
+            input: {
+              filters: [
+                { key: 'account', label: 'Kostnadsställe', all: 'Alla kostnadsställen', optionsFrom: 'choices' },
+                { key: 'kind', label: 'Typ av tjänst', all: 'Alla typer av tjänster', optionsFrom: 'kinds' },
+              ],
+            },
+            metrics: 'metrics',
+            items: {
+              rows: 'rows',
+              title: 'name',
+              subject: { entity: 'person', key: 'person' },
+              open: { capability: 'finance.history', title: 'Tjänsterna', params: { account: 'account' } },
+              fields: [
+                { key: 'name', label: 'Registrerad på' },
+                { key: 'since', label: 'Sedan', format: 'date' },
+              ],
+            },
+            people: { 'anna.l': 'p-anna' },
+            capability: 'finance.comparison',
+            source: 'Ekonomisystemet',
+            connector: 'finance',
+            chip: false,
+          } satisfies PanelViewSpec,
+        },
+      });
+    });
+    await open(page, viewHref('finance.comparison'));
+    const main = page.getByRole('main');
+    await expect(page.getByRole('heading', { level: 1, name: 'Bärbar dator', exact: true })).toBeVisible();
+    // Both choices are named and say what is chosen.
+    const account = main.getByRole('combobox', { name: 'Kostnadsställe' });
+    const kind = main.getByRole('combobox', { name: 'Typ av tjänst' });
+    await expect(account).toContainText('Alla kostnadsställen');
+    await expect(kind).toContainText('Alla typer av tjänster');
+    // A row that names a person leads to the person, and its own read is a link of its own, named for the row. A row
+    // that names nobody and lacks what its read needs is text.
+    const person = main.getByRole('link', { name: 'Anna Lindqvist', exact: true });
+    expect(new URL((await person.getAttribute('href'))!, page.url()).pathname).toBe('/people/p-anna');
+    const theirs = main.getByRole('link', { name: 'Tjänsterna för Anna Lindqvist' });
+    const href = new URL((await theirs.getAttribute('href'))!, page.url());
+    expect(href.pathname).toBe('/tools/finance.history');
+    expect(href.searchParams.get('input')).toBe('{"account":"90010100"}');
+    await expect(main.getByText('Utan registrerad person', { exact: true }).first()).toBeVisible();
+    await expect(main.getByRole('link', { name: /Utan registrerad person/ })).toHaveCount(0);
+    await expectNoAxeViolations(page);
+    // By keyboard: a type, then a cost centre; the second choice keeps the first, in what is asked and in the address.
+    await kind.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('option')).toHaveText([
+      'Alla typer av tjänster',
+      'Datorarbetsplatser (3)',
+      'Mobil som tjänst (1)',
+    ]);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(kind).toContainText('Mobil som tjänst (1)');
+    await expect(kind).toBeFocused();
+    await account.focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(account).toContainText('90010100');
+    expect(JSON.parse(new URL(page.url()).searchParams.get('input')!)).toEqual({
+      kind: 'Mobil som tjänst',
+      account: '90010100',
+    });
+    expect(asked.at(-1)).toEqual({ kind: 'Mobil som tjänst', account: '90010100' });
+    // 1.4.10: at 320 px both choices and the rows fit, and nothing scrolls sideways.
+    // The facts move from beside the rows to above them, so the check waits for the page to have laid itself out.
+    await page.setViewportSize(narrow);
+    await expect.poll(() => reflowProblems(page)).toEqual([]);
+    await expect(kind).toBeVisible();
+  });
   test('a document view is a thing’s page: the original with its pages, under the read’s heading', async ({
     page,
     api,

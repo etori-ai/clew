@@ -31,6 +31,7 @@ Paths are relative to the registered connector base URL. Bodies and responses ar
 | `GET /clew/manifest` | No body | `ConnectorManifest` | Always; no user assertion required. Keep credentials and source data out of the manifest. |
 | `POST /clew/capabilities/{name}` | `CallRequest` (`actor`, `input`) | `CallResponse` (`output` or `error`) | For declared capabilities; `{name}` is the full capability name. |
 | `POST /clew/installation/{name}` | `InstallationCallRequest` (`input` only) | `CallResponse` | For a read declared under `installation` ([D119](../decisions/D119-the-installation-reads-as-itself-through-a-read-no-person-can-reach.md)): Clew reads as the installation, with no person behind the call. See [Reads the installation makes](#reads-the-installation-makes). |
+| `POST /clew/settings` | `SettingsRequest` (`revision`, `values`) | `SettingsResponse` (`revision`, `state`, `problems`) | When the manifest declares `settings` ([D167](../decisions/D167-a-connector-declares-the-settings-an-administrator-fills-in-and-clew-hands-them-over.md)): Clew hands over what an administrator filled in, as the installation. See [Settings an administrator fills in](#settings-an-administrator-fills-in). |
 | `POST /clew/scan` | `ScanRequest` | `ScanResponse` (`drafts`, optional `observation`) | When `scan: true`. |
 | `POST /clew/figure` | `FigureRequest` (`actor`, `area`) | `FigureResponse` (`figure` or null) | For an area declaring `figure: true`. |
 | `POST /clew/tools/run` | `ToolRunStartRequest` (`actor`, `run`: `tool`, `version`, `values`, optional `files`), with `X-Clew-Operation-Id` | `ToolRunAnswer` (`run`, `state`, the `result` when it ended within the wait, a `code` when it failed), or `ToolRefusal` | When the manifest declares `tools` ([D179](../decisions/D179-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md)): a person's start of a tool, repeat-safe on the operation id. See [The tools profile](#the-tools-profile). |
@@ -103,6 +104,43 @@ an assertion to the route exactly: the request's path must be `/clew/capabilitie
 `/clew/installation/<name>` from its start, so a connector served under a path prefix passes the verifier the request
 with the prefix taken off. Example:
 [connectors/moodle](../../connectors/moodle/README.md#the-installations-read-of-every-holding).
+
+## Settings an administrator fills in
+
+A connector may leave where its source system is, and the key to it, for an administrator to give on Administration ›
+Anslutna system instead of in its deployment ([D167](../decisions/D167-a-connector-declares-the-settings-an-administrator-fills-in-and-clew-hands-them-over.md)). It declares them in the manifest:
+
+```json
+"settings": [
+  { "key": "source.url", "kind": "url", "label": "Källans adress", "required": true },
+  { "key": "source.key", "kind": "secret", "label": "Källans nyckel", "required": true, "belongsTo": "source.url" }
+]
+```
+
+- **Kinds** are `text`, `url` and `secret`, at most twenty settings. `label` and `description` are read by the
+  administrator. A `secret` is sealed in Clew's database and never shown again; one that names a `url` setting in
+  `belongsTo` is forgotten when that address moves to another host, as every secret is when the connector's own
+  address does.
+- **The hand-over.** `POST /clew/settings` carries `{ "revision": "…", "values": { "<key>": "<value>" } }` under the
+  transport key and an assertion whose caller is the installation (`sub` is `clew:installation`, no capability, bound
+  to this path and body). Verify it with `verifier.settings(token, key, request)` of the sample
+  [verification.mjs](../../connectors/hello/verification.mjs); a person's assertion must be refused with 401. Answer
+  `{ "revision", "state": "applied" | "refused", "problems": [{ "key"?, "message" }] }`: on `refused` the problems say
+  why, per setting where they can, in the installation's language; on `applied` they are warnings about what you
+  could not check (a source that did not answer). Never put a value in a message. Keep the values in memory only.
+- **Asking for them.** Every other call from Clew to a connector that declares settings names the revision it holds in
+  `X-Clew-Settings-Revision`. When you hold another revision, or none (you have just started), check the transport key
+  and answer **428** without reading the assertion. Clew then hands the values over and sends the call once more,
+  signed anew. A set you refused is not handed over again because you asked until a minute has passed; an
+  administrator's save or check hands over at once. Nothing is handed over while a required setting has no value.
+- **What is never a setting.** Clew's address, the transport secret, your identity provider's issuer and keys and
+  anything else that decides whom you trust stay in your deployment. Do not declare a setting your environment
+  already gives.
+
+The conformance check hands the values over before it checks anything else; from a terminal, give them with
+`--settings <file.json>` (an object of strings by key). Without every required value it reports "Inställningar saknas"
+and checks nothing further. A wrapper that does all of the above around a connector's handler is
+[connectors/servicedesk/settings.mjs](../../connectors/servicedesk/settings.mjs).
 
 ## Reads and actions about an entity
 
@@ -319,5 +357,7 @@ Keep existing capability names and schemas compatible with stored cards and call
 | What a write asks and its effect | [asks.ts](../../packages/connectors/src/asks.ts), [validation.ts](../../packages/connectors/src/validation.ts), [card decisions](../../apps/server/src/threads/usecases/decisions.ts) | [action path tests](../../tests/unit/action-path.test.ts) |
 | The tools profile | [tools.ts](../../packages/contracts/src/tools.ts), [protocol.ts](../../packages/connectors/src/protocol.ts), [validation.ts](../../packages/connectors/src/validation.ts), [remote.ts](../../packages/connectors/src/remote.ts), the [registry](../../packages/connectors/src/index.ts), [check.ts](../../packages/connectors/src/check.ts) | [contract tests](../../tests/unit/tools-contract.test.ts), [profile tests](../../tests/unit/tools-profile.test.ts) |
 | The workbench profile | [workbench.ts](../../packages/contracts/src/workbench.ts), [protocol.ts](../../packages/connectors/src/protocol.ts), [validation.ts](../../packages/connectors/src/validation.ts), [remote.ts](../../packages/connectors/src/remote.ts), the [registry](../../packages/connectors/src/index.ts), [authority.ts](../../apps/server/src/connectors/authority.ts), the [workbench connector](../../connectors/workbench/) | [profile tests](../../tests/unit/workbench-profile.test.ts), [connector tests](../../tests/unit/workbench-connector.test.ts) |
+
+Settings an administrator fills in: `ManifestSettingSchema` and the `Settings*` schemas in [protocol.ts](../../packages/connectors/src/protocol.ts), `send` and `handOverSettings` in [remote.ts](../../packages/connectors/src/remote.ts), [settings.ts](../../apps/server/src/connectors/settings.ts) and `saveSettings` in the [connector use cases](../../apps/server/src/connectors/usecases/admin.ts); evidence in the [settings scenarios](../../tests/unit/connector-settings.test.ts) and the [verifier tests](../../tests/unit/connector-verifier.test.ts).
 
 For intent and supersessions, see the [decision log](../decisions/README.md). For availability, see [implementation status](status.md).

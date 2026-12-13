@@ -43,12 +43,22 @@ import {
 import {
   failureCode,
   fetchManifest,
+  handOverSettings,
   manifestFailure,
   remoteConnector,
+  ScanRefused,
   type AssertionBinding,
   type FetchLike,
+  type RemoteTransport,
+  type TransportSettings,
 } from './remote';
-import { INSTALLATION_ROUTE, type AboutPlace, type ConnectorManifest } from './protocol';
+import {
+  INSTALLATION_ROUTE,
+  SETTINGS_REVISION_HEADER,
+  SETTINGS_ROUTE,
+  type AboutPlace,
+  type ConnectorManifest,
+} from './protocol';
 import { menuRowOf, placesOf, rowsKey, viewRows, viewOutputProblem } from './views';
 
 /**
@@ -72,6 +82,12 @@ export interface CheckOptions {
    * their first pages as Clew would. Absent, they are not read; a person's assertion on their route is probed either way.
    */
   assertInstallation?: (binding: AssertionBinding) => Promise<string>;
+  /**
+   * The values for the settings the manifest declares (D167), as Clew holds them or as the CLI was given them: the
+   * check hands them over first, as Clew does, and every call after carries their revision. Without them, or while a
+   * required one has no value, a connector that declares settings is checked no further than its manifest.
+   */
+  settings?: TransportSettings;
   fetch?: FetchLike;
   /** Validates `{}` against a capability's input schema with a real validator. Absent, a schema that lists `required` properties is taken to need input. */
   acceptsEmptyInput?: (schema: object) => boolean;
@@ -276,6 +292,8 @@ export async function checkConnector(options: CheckOptions): Promise<
     findings: CheckFinding[];
     manifest?: ConnectorManifest;
     failure?: 'unreachable' | 'manifest-invalid';
+    /** Why a connector that declares settings was checked no further (D167): one is missing, or it refused them. */
+    settings?: 'missing' | 'refused';
   }
 > {
   const findings: CheckFinding[] = [];
@@ -341,13 +359,128 @@ export async function checkConnector(options: CheckOptions): Promise<
       `Använder personens egen behörighet mot ${manifest.delegation.audience}. Kontrollen har ingen inloggning och kan inte pröva det, så nekade svar är väntade.`,
     );
   }
-  const remote = remoteConnector(manifest, {
+  const transport: RemoteTransport = {
     url,
     key: options.key,
     assert: options.assert,
     ...(options.assertInstallation ? { installation: options.assertInstallation } : {}),
+    ...(manifest.settings?.length && options.settings ? { settings: options.settings } : {}),
     fetch: fetchImpl,
-  });
+  };
+  // The settings an administrator fills in (D167). First what the connector itself must refuse: a person on the
+  // settings route, with a valid assertion bound to that very request. Then the values are handed over as Clew hands
+  // them, since nothing else answers before they are applied.
+  if (manifest.settings?.length) {
+    const labels = manifest.settings.map(s => s.label).join(', ');
+    try {
+      const text = JSON.stringify({ revision: 'clew-check', values: {} });
+      const r = await fetchImpl(url + SETTINGS_ROUTE, {
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(10_000),
+        headers: {
+          'content-type': 'application/json',
+          authorization:
+            'Bearer ' + (await options.assert(actorOf(CHECK_MANAGER), [], { path: SETTINGS_ROUTE, body: text })),
+          ...(options.key ? { 'x-clew-connector-key': options.key } : {}),
+        },
+        body: text,
+      });
+      await r.body?.cancel().catch(() => undefined);
+      if (r.status === 401) {
+        ok("settings: a person's assertion on /clew/settings is refused (401)");
+        item(
+          'ok',
+          'connection',
+          'Inställningar tas bara emot från Clew',
+          'En persons anrop till inställningarna nekas.',
+        );
+      } else {
+        fail(`settings: a person's assertion on /clew/settings answered ${r.status}, expected 401`);
+        item(
+          'fail',
+          'connection',
+          'Inställningar tas emot från fel avsändare',
+          `En persons anrop till inställningarna fick svaret ${r.status}. Tjänsten ska svara 401.`,
+        );
+      }
+    } catch (error) {
+      fail(`settings: the person probe failed: ${(error as Error).message}`);
+      item('fail', 'connection', 'Inställningarna kunde inte prövas', undefined, undefined, (error as Error).message);
+    }
+    const stopped = (settings: 'missing' | 'refused') => ({
+      ok: !findings.some(f => f.level === 'fail'),
+      items,
+      findings,
+      manifest,
+      settings,
+    });
+    if (!options.assertInstallation) {
+      warn('settings: not handed over; the check was given no installation signer, so calls below answer 428');
+      item('warn', 'connection', 'Inställningar', 'Kontrollen kunde inte lämna över inställningarna.');
+    } else if (!options.settings?.complete) {
+      const required = manifest.settings.filter(s => s.required).map(s => s.key);
+      warn(
+        `settings: declares ${manifest.settings.map(s => s.key).join(', ')}; no value was given for every required one (${required.join(', ')}), so nothing else is checked`,
+      );
+      item(
+        'warn',
+        'connection',
+        'Inställningar saknas',
+        `Systemet behöver inställningar som inte är ifyllda: ${labels}. Fyll i dem under Inställningar; resten prövas när de finns.`,
+      );
+      return stopped('missing');
+    } else {
+      const answer = await handOverSettings(transport);
+      if (answer.state === 'applied') {
+        ok(`settings: ${Object.keys(options.settings.values()).length} values handed over and applied`);
+        item('ok', 'connection', 'Inställningarna togs emot', `Systemet svarar med: ${labels}.`);
+        // What the connector could not check is its warning to the administrator, in its own words (D167).
+        for (const p of answer.problems) {
+          warn(`settings: applied with a warning${p.key ? ' about ' + p.key : ''}: ${p.message}`);
+          const label = manifest.settings.find(s => s.key === p.key)?.label;
+          item('warn', 'connection', label ?? 'Inställningar', p.message);
+        }
+      } else if (answer.state === 'refused') {
+        // The connector's own words about each setting are for the administrator who typed it; never a value (D167).
+        fail(
+          `settings: refused: ${answer.problems.map(p => (p.key ? p.key + ': ' : '') + p.message).join('; ') || 'no problem named'}`,
+        );
+        item(
+          'fail',
+          'connection',
+          'Systemet tog inte emot inställningarna',
+          answer.problems
+            .map(p => {
+              const label = manifest.settings!.find(s => s.key === p.key)?.label;
+              return (label ? label + ': ' : '') + p.message;
+            })
+            .join(' ') || 'Systemet sade inte varför.',
+        );
+        return stopped('refused');
+      } else {
+        fail(
+          answer.state === 'rejected'
+            ? "settings: POST /clew/settings answered 401 to the installation's own assertion"
+            : "settings: POST /clew/settings was not answered in the protocol's shape",
+        );
+        item(
+          'fail',
+          'connection',
+          'Inställningarna kunde inte lämnas över',
+          answer.state === 'rejected'
+            ? 'Tjänsten nekade Clews eget anrop (401). Kontrollera nyckeln.'
+            : 'Tjänsten svarade inte på överlämningen.',
+        );
+        return { ok: false, items, findings, manifest };
+      }
+    }
+  }
+  // The probes below that go past the transport name the settings' revision as every call of Clew's does (D167).
+  const revision: Record<string, string> = transport.settings
+    ? { [SETTINGS_REVISION_HEADER]: transport.settings.revision }
+    : {};
+  const remote = remoteConnector(manifest, transport);
   /** While the header is asked below, why it failed for that role: the header reports it, not as a refused draft. */
   let header: { problem?: string } | undefined;
   /** How many answers of the tools profile the registry refused (D179), each reported as a failure with its reason. */
@@ -521,13 +654,22 @@ export async function checkConnector(options: CheckOptions): Promise<
   type Declared = ConnectorManifest['capabilities'][number];
   const inRoles = (c: Declared) => people.filter(a => !c.scope.roles || c.scope.roles.includes(a.role));
   const rowsOf = (c: Declared, output: unknown) => (c.view ? (viewRows(c.view, output) ?? []) : []);
-  /** A call that should answer with no row, sent past the rule and without a claim: whether it did, refused, or answered rows. */
+  /**
+   * Whether a call was refused for want of the person's own token: a delegating connector's `denied` (its 403), which it
+   * answers before it looks at what was asked. The check has no session and so no such token to send.
+   */
+  const withoutToken = (error: unknown) =>
+    !!manifest.delegation && error instanceof CapabilityError && error.code === 'denied';
+  /**
+   * A call that should answer with no row, sent past the rule and without a claim: whether it did, refused, or answered
+   * rows. `unasked` is a delegating connector refusing the check itself, which says nothing about the key.
+   */
   const noRow = async (c: Declared, actor: Actor, keys: string[]) => {
     try {
       const rows = rowsOf(c, await unvouched(actor, c.name, { keys }));
       return rows.length ? { rows: rows.length } : { ok: true as const };
     } catch (error) {
-      return { error: (error as Error).message };
+      return withoutToken(error) ? { unasked: (error as Error).message } : { error: (error as Error).message };
     }
   };
   /**
@@ -583,12 +725,28 @@ export async function checkConnector(options: CheckOptions): Promise<
         }
         if (rows.length) checkView(c, output, row);
       } catch (error) {
-        fail(`${head}, batch as ${as.userName ?? as.id}: ${(error as Error).message}`);
-        row.note('fail', `Frågan med nycklarna gav fel: ${(error as Error).message}`);
+        if (withoutToken(error)) {
+          warn(
+            `${head}, batch as ${as.userName ?? as.id}: refused without the person's token (${(error as Error).message}); the rows are not checked`,
+          );
+          row.note('warn', 'Nekas utan personens egen inloggning, så raderna är inte prövade.');
+        } else {
+          fail(`${head}, batch as ${as.userName ?? as.id}: ${(error as Error).message}`);
+          row.note('fail', `Frågan med nycklarna gav fel: ${(error as Error).message}`);
+        }
       }
     }
     // An unknown key, asked by the same person: no row and no error.
     const unknown = await noRow(c, as, [UNKNOWN_KEY]);
+    if ('unasked' in unknown) {
+      // The connector refused the check before it read the key: what it does with an unknown key, and with one out of
+      // scope below, is the source's own narrowing for the person, which only a call with their token shows.
+      ok(
+        `${head}, unknown key: refused without the person's token, as a delegating connector should (${unknown.unasked})`,
+      );
+      row.note('ok', 'Nekas utan personens egen inloggning, som väntat.');
+      return;
+    }
     if ('ok' in unknown) {
       ok(`${head}, unknown key: no row, no error`);
       row.note('ok', 'En okänd nyckel ger ingen rad.');
@@ -609,6 +767,8 @@ export async function checkConnector(options: CheckOptions): Promise<
           `${head}, out of scope: ${keys.length ? `the ${keys.length} keys asked by ${who}` : `asked by ${who} (no keys given, so the key is synthetic)`}: no row, no error`,
         );
         if (!row.answered.includes(actor.role)) row.answered.push(actor.role);
+      } else if ('unasked' in result) {
+        ok(`${head}, out of scope: refused for ${who} without the person's token (${result.unasked})`);
       } else if ('error' in result) {
         fail(`${head}, out of scope: refused for ${who} (${result.error}); answer a key out of scope as no row`);
         row.note('fail', `En ${ENTITY[entity].one} utanför behörigheten ger fel i stället för ingen rad.`);
@@ -1427,6 +1587,7 @@ export async function checkConnector(options: CheckOptions): Promise<
           // Signed as Clew signs a person: the published actor, with the units they lead.
           authorization: 'Bearer ' + (await options.assert(actorOf(CHECK_MANAGER), [], { path, body: text })),
           ...(options.key ? { 'x-clew-connector-key': options.key } : {}),
+          ...revision,
         },
         body: text,
       });
@@ -1457,6 +1618,7 @@ export async function checkConnector(options: CheckOptions): Promise<
           'content-type': 'application/json',
           authorization: 'Bearer ' + (await options.assertForeign(actorOf(CHECK_MANAGER))),
           ...(options.key ? { 'x-clew-connector-key': options.key } : {}),
+          ...revision,
         },
         body: JSON.stringify({ actor: actorOf(CHECK_MANAGER), input: {} }),
       });
@@ -1487,6 +1649,13 @@ export async function checkConnector(options: CheckOptions): Promise<
     }
   }
   if (manifest.scan) {
+    /**
+     * A connector that acts as the person may check that person's token before it scans, and the check has none to
+     * send: its 403 is then the expected answer, as for a capability above, and what it would have proposed is not
+     * checked. Any other failure of a scan is one.
+     */
+    const scanWithoutToken = (error: unknown) => !!manifest.delegation && error instanceof ScanRefused;
+    let unasked = false;
     const counts: string[] = [];
     // The topics each of the two got, for the check of a manager who leads another unit below.
     const topics = new Map<Role, Set<string>>();
@@ -1515,6 +1684,11 @@ export async function checkConnector(options: CheckOptions): Promise<
             );
           }
       } catch (error) {
+        if (scanWithoutToken(error)) {
+          ok(`scan as ${actor.role}: refused without the person's token, as a delegating connector should (403)`);
+          unasked = true;
+          continue;
+        }
         fail(`scan as ${actor.role}: ${(error as Error).message}`);
         item(
           'fail',
@@ -1526,6 +1700,13 @@ export async function checkConnector(options: CheckOptions): Promise<
         );
       }
     }
+    if (unasked)
+      item(
+        'ok',
+        'surfaces',
+        'Ärenden',
+        'Genomgången nekas utan personens egen inloggning, som väntat. Vilka ärenden den föreslår är inte prövat.',
+      );
     if (counts.length)
       item(
         same ? 'ok' : 'fail',
@@ -1557,15 +1738,19 @@ export async function checkConnector(options: CheckOptions): Promise<
           item('ok', 'surfaces', 'Ärenden', 'En person med två placeringar får sina ärenden utan fel.');
         }
       } catch (error) {
-        fail(`scan with two assignments: ${(error as Error).message}`);
-        item(
-          'fail',
-          'surfaces',
-          'Ärenden',
-          'Genomgången misslyckades för en person med två placeringar.',
-          undefined,
-          (error as Error).message,
-        );
+        if (scanWithoutToken(error))
+          ok("scan with two assignments: refused without the person's token, as a delegating connector should (403)");
+        else {
+          fail(`scan with two assignments: ${(error as Error).message}`);
+          item(
+            'fail',
+            'surfaces',
+            'Ärenden',
+            'Genomgången misslyckades för en person med två placeringar.',
+            undefined,
+            (error as Error).message,
+          );
+        }
       }
     // D149: a manager who is employed on one unit and leads another, for every connector with a scan: what a person
     // leads is the actor's `leads`, and `role` with `unitId` says nothing of it. A card that names a unit names one of
@@ -1620,15 +1805,21 @@ export async function checkConnector(options: CheckOptions): Promise<
         );
       }
     } catch (error) {
-      fail(`scan as a manager who leads another unit: ${(error as Error).message}`);
-      item(
-        'fail',
-        'surfaces',
-        'Ärenden',
-        'Genomgången misslyckades för en chef som leder en annan enhet än den där personen är anställd.',
-        undefined,
-        (error as Error).message,
-      );
+      if (scanWithoutToken(error))
+        ok(
+          "scan as a manager who leads another unit: refused without the person's token, as a delegating connector should (403)",
+        );
+      else {
+        fail(`scan as a manager who leads another unit: ${(error as Error).message}`);
+        item(
+          'fail',
+          'surfaces',
+          'Ärenden',
+          'Genomgången misslyckades för en chef som leder en annan enhet än den där personen är anställd.',
+          undefined,
+          (error as Error).message,
+        );
+      }
     }
   }
   // The shared header (D88): asked as both roles; the answer must be in the protocol's shape, or the holder's `denied`

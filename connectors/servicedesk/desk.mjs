@@ -279,6 +279,7 @@ export const equipmentRow = item => ({
   ...(item.Data.SerialNumber && item.Data.Hardware ? { serial: item.Data.SerialNumber } : {}),
   ...(item.Data.Designation ? { designation: item.Data.Designation } : {}),
   ...(typeof item.Data.Shared === 'boolean' ? { shared: item.Data.Shared ? 'Gemensam' : 'Personlig' } : {}),
+  ...(item.Data.Quantity > 1 ? { quantity: item.Data.Quantity } : {}),
   ...(typeof item.Data.Price === 'number' ? { price: item.Data.Price } : {}),
   ...(item.Data.PricePeriod ? { period: `per ${item.Data.PricePeriod}` } : {}),
 });
@@ -619,7 +620,9 @@ export function pobDesk({
       ...(a.item ? { InventoryNumber: a.item } : {}),
       ...(person ? { AssignedTo: person } : {}),
       AssignedOn: a.since,
-      Price: a.price,
+      // What the agreement costs, for all it is for: POB's price is for one (D166).
+      Price: Math.round(a.price * (a.quantity ?? 1) * 100) / 100,
+      ...((a.quantity ?? 1) > 1 ? { Quantity: a.quantity, UnitPrice: a.price } : {}),
       ...(a.period ? { PricePeriod: a.period } : {}),
     },
     Memo: '',
@@ -654,6 +657,7 @@ export function pobDesk({
       'servicedesk.costsByPerson',
       'servicedesk.attention',
       'servicedesk.holder',
+      'servicedesk.service',
       // A manager orders the desk to end or move services only where the installation has turned orders on.
       ...(orders === 'off'
         ? []
@@ -714,6 +718,14 @@ export function pobDesk({
       throw new Error('Orders are off.');
     },
     listEquipmentFor,
+    /**
+     * What each of several items is, by its id (D166): the same details a person's list has, its designation (a
+     * computer's name) among them, read as that list reads them. An id POB does not answer is absent.
+     */
+    async describeItems(ids) {
+      const what = await details(ids);
+      return new Map([...what].filter(([, item]) => item));
+    },
     /** One person's services, each with what the item it is for is: the list a person opens, not a count. */
     async listEquipment(person) {
       const answer = (await listEquipmentFor([person])).get(person);

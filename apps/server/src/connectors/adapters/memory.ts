@@ -105,6 +105,8 @@ export function memoryConnectorStore(): MemoryConnectorStore {
               offered: null,
               offeredAt: null,
               health: structuredClone(r.health),
+              settings: {},
+              settingsRevision: null,
               createdBy: r.createdBy,
               updatedBy: r.createdBy,
               createdAt: r.at,

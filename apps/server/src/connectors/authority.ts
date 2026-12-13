@@ -5,6 +5,7 @@ import {
   ActorSchema,
   INSTALLATION_CALLER,
   INSTALLATION_SUBJECT,
+  SETTINGS_ROUTE,
   TOOLS_FILES_ROUTE,
   WORKBENCH_PUT_ROUTE,
 } from '@clew/connectors/protocol';
@@ -117,6 +118,9 @@ export async function connectorAuthority(pem: string, kid: string, previous: JSO
         ...(assignments && actor.assignments?.length
           ? { assignments: actor.assignments.map(a => ({ unitId: a.unitId, unitLabel: a.unitLabel, role: a.role })) }
           : {}),
+        // D165: on a request's assertion, and only as the published actor has them: for a connector that takes them.
+        ...(assignments && actor.email ? { email: actor.email } : {}),
+        ...(assignments && actor.phone ? { phone: actor.phone } : {}),
       },
       ...claims,
     })
@@ -162,12 +166,14 @@ export async function connectorAuthority(pem: string, kid: string, previous: JSO
      * The installation's own assertion, for a read Clew makes with no person behind it (D119): subject
      * `clew:installation`, `caller: "installation"`, no `actor` and no `callback`, so it verifies as nobody's person
      * and grants no callback. Bound to its one request as every assertion is (D117): the binding is required, and its
-     * path is `/clew/installation/{name}`.
+     * path is `/clew/installation/{name}`, or `/clew/settings` when Clew hands a connector its settings (D167).
      */
     async installation(connectorId: string, binding: AssertionBinding) {
       const bound = binding ? boundClaims(binding) : undefined;
-      if (bound?.route !== 'installation' || binding.operationId)
-        throw new AssertionError('An installation assertion is bound to its request on the installation route.');
+      if (!bound || (bound.route !== 'installation' && binding.path !== SETTINGS_ROUTE) || binding.operationId)
+        throw new AssertionError(
+          'An installation assertion is bound to its request on the installation route or the settings route.',
+        );
       return new SignJWT({ caller: INSTALLATION_CALLER, ...bound.claims })
         .setProtectedHeader({ alg: 'RS256', typ: 'JWT', kid })
         .setIssuer('clew')

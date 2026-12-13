@@ -389,6 +389,10 @@ const faultInput = {
     problem: { type: 'string', minLength: 1, maxLength: 4000 },
     computer: { type: 'string', minLength: 1, maxLength: 80 },
     place: { type: 'string', minLength: 1, maxLength: 200 },
+    // Whom the desk contacts about the case (D165): filled in with the person themselves, theirs to change.
+    contactName: { type: 'string', minLength: 1, maxLength: 120 },
+    contactPhone: { type: 'string', minLength: 1, maxLength: 40 },
+    contactEmail: { type: 'string', minLength: 1, maxLength: 254 },
   },
   required: ['problem'],
   additionalProperties: false,
@@ -436,6 +440,9 @@ const createCase = {
     { kind: 'long-text', property: 'problem', label: 'Vad är fel?', required: true },
     { kind: 'text', property: 'computer', label: 'Datornamn, om det gäller en dator', required: false },
     { kind: 'text', property: 'place', label: 'Plats', required: false, search: 'servicedesk.places' },
+    { kind: 'text', property: 'contactName', label: 'Kontaktperson', required: false },
+    { kind: 'text', property: 'contactPhone', label: 'Telefonnummer', required: false },
+    { kind: 'text', property: 'contactEmail', label: 'E-postadress', required: false },
   ],
   input: faultInput,
   output: executeResult,
@@ -560,6 +567,8 @@ const equipment = {
           inventoryNumber: text(40),
           since: calendarDay,
           // Where the desk invoices what a person holds: the price, and what it is for ("per år", "per styck").
+          // How many the agreement is for, where it is more than one; the price is for all of them (D166).
+          quantity: { type: 'integer', minimum: 2 },
           price: { type: 'number', minimum: 0 },
           period: text(40),
           // What the item a service is for is, where the desk says: the kind of thing, the article, its serial number,
@@ -596,6 +605,8 @@ export const manifest = {
   source: SOURCE,
   uses: [],
   scan: true,
+  // The fault report is filled in with the person's own address and phone number from Clew's directory (D165).
+  contact: true,
   areas: [
     {
       id: 'it-service',
@@ -666,6 +677,7 @@ const invoiced = {
         { key: 'serial', label: 'Serienummer' },
         { key: 'inventoryNumber', label: 'Utrustningens nummer' },
         { key: 'shared', label: 'Personlig eller gemensam' },
+        { key: 'quantity', label: 'Antal', format: 'number' },
         { key: 'price', label: 'Pris', ...money },
         { key: 'period', label: 'Priset gäller' },
         { key: 'since', label: 'Sedan', format: 'date' },
@@ -727,6 +739,19 @@ const unitInput = object(
   },
   [],
 );
+/** "IT-kostnader" narrowed further, to one type of service (D166): the type as the desk names it. */
+const costsInput = object(
+  {
+    ...unitInput.properties,
+    kind: {
+      type: 'string',
+      minLength: 1,
+      maxLength: 80,
+      description: 'En typ av tjänst, som servicedesken namnger den.',
+    },
+  },
+  [],
+);
 /** The cost centres a page of costs can be narrowed to, as its answer carries them for the page's choice (D156). */
 const choices = {
   type: 'array',
@@ -734,9 +759,8 @@ const choices = {
   items: object({ value: { type: 'string', maxLength: 20 }, label: text(120) }, ['value', 'label']),
 };
 /** The choice itself: which cost centre, or all of them. Drawn only when the answer carries two or more. */
-const accountFilter = {
-  filter: { key: 'account', label: 'Kostnadsställe', all: 'Alla kostnadsställen', optionsFrom: 'choices' },
-};
+const accountChoice = { key: 'account', label: 'Kostnadsställe', all: 'Alla kostnadsställen', optionsFrom: 'choices' };
+const accountFilter = { filter: accountChoice };
 
 // What the units the caller is manager of pay for, as one page: the tool "IT-kostnader", a record with the key figures
 // first (the price for a year, how many services, how many with nobody registered, how many people), then the price by
@@ -754,7 +778,7 @@ const costs = {
     'Vad enheterna du är chef för betalar för IT-tjänster: pris per år, antal och fördelning efter typ av tjänst.',
   model: false,
   scope: { roles: ['manager'] },
-  input: unitInput,
+  input: costsInput,
   output: object(
     {
       title: text(200),
@@ -763,6 +787,11 @@ const costs = {
       noAccount: text(400),
       excluded: text(200),
       choices,
+      kinds: {
+        type: 'array',
+        maxItems: 50,
+        items: object({ value: text(80), label: text(120) }, ['value', 'label']),
+      },
       metrics,
       series,
       rows: {
@@ -778,6 +807,7 @@ const costs = {
             cost: { type: 'number', minimum: 0 },
             account: text(40),
             unitName: text(200),
+            unit: { type: 'string', minLength: 1, maxLength: 256 },
           },
           ['ref', 'model', 'count'],
         ),
@@ -796,13 +826,25 @@ const costs = {
       { key: 'noAccount', label: 'Saknar kostnadsställe' },
       { key: 'excluded', label: 'Inte medräknat' },
     ],
-    // The page can be narrowed to one cost centre, chosen under its title.
-    input: accountFilter,
+    // The page can be narrowed to one cost centre and to one type of service, chosen under its title (D156, D166).
+    input: {
+      filters: [
+        accountChoice,
+        { key: 'kind', label: 'Typ av tjänst', all: 'Alla typer av tjänster', optionsFrom: 'kinds' },
+      ],
+    },
     metrics: 'metrics',
     series: 'series',
     items: {
       rows: 'rows',
       title: 'model',
+      // A service opens what it is made of: how many, whom each is registered to, and those registered to nobody
+      // (D166). The sum names no unit and opens nothing.
+      open: {
+        capability: 'servicedesk.service',
+        title: 'IT-tjänst',
+        params: { unit: 'unit', account: 'account', service: 'model' },
+      },
       // Four columns: a service with its type under it, the cost centre with its unit under it, and last the two
       // numbers, how many (with how many of them have nobody registered) and the price. The numbers end the row, so
       // neither stands against the start of a column of words.
@@ -815,6 +857,114 @@ const costs = {
         // Under the count in a table; where a row is drawn as a list the label stands before it: "Varav 2 utan
         // registrerad person".
         { key: 'unassigned', label: 'Varav', format: 'number', unit: withoutPerson, beside: true },
+        { key: 'cost', label: 'Pris per år', ...money },
+      ],
+    },
+  },
+};
+
+/** One service on one cost centre of a unit the caller is manager of, and whom of them to show (D166). */
+const serviceInput = object(
+  {
+    unit: unitInput.properties.unit,
+    account: unitInput.properties.account,
+    service: { type: 'string', minLength: 1, maxLength: 120, description: 'Tjänsten, som servicedesken namnger den.' },
+    who: {
+      type: 'string',
+      enum: ['person', 'nobody'],
+      description: 'Bara de som är registrerade på en person, eller bara de som inte är det.',
+    },
+  },
+  ['unit', 'account', 'service'],
+);
+// One row of "IT-kostnader" opened (D166): one service on one cost centre of a unit the caller is manager of. The key
+// figures count them, those registered to a person and those registered to nobody, and what they cost; then one row
+// each, with whom it is registered to (the name leads to the person in Clew where the desk's record carries their
+// account), the item's designation (a computer's name), model and serial number, since when, its price, and whether the person has left or belongs to another
+// unit. A registered row opens that person's services on the unit, where a manager orders them ended or moved. The page
+// can show only those registered to a person, or only those registered to nobody.
+const service = {
+  name: 'servicedesk.service',
+  kind: 'read',
+  title: 'IT-tjänst',
+  description:
+    'En IT-tjänst på ett av kostnadsställena för en enhet du är chef för: hur många, vilka personer de är registrerade på och vilka som inte är registrerade på någon.',
+  model: false,
+  scope: { roles: ['manager'] },
+  input: serviceInput,
+  output: object(
+    {
+      title: text(200),
+      kind: text(80),
+      unitName: text(200),
+      account: text(40),
+      excluded: text(200),
+      metrics,
+      rows: {
+        type: 'array',
+        maxItems: 500,
+        items: object(
+          {
+            ref: { type: 'string', maxLength: 200 },
+            name: text(200),
+            person: userName,
+            unit: { type: 'string', minLength: 1, maxLength: 256 },
+            holder: holderRef,
+            designation: text(80),
+            article: text(120),
+            serial: text(80),
+            since: { type: 'string', format: 'date' },
+            cost: { type: 'number', minimum: 0 },
+            quantity: { type: 'integer', minimum: 2 },
+            status: text(200),
+          },
+          ['ref', 'name'],
+        ),
+      },
+    },
+    ['title', 'metrics', 'rows'],
+  ),
+  view: {
+    kind: 'record',
+    title: 'title',
+    fields: [
+      { key: 'kind', label: 'Typ' },
+      { key: 'unitName', label: 'Enhet' },
+      { key: 'account', label: 'Kostnadsställe' },
+      { key: 'excluded', label: 'Inte medräknat' },
+    ],
+    input: {
+      filter: {
+        key: 'who',
+        label: 'Visa',
+        all: 'Alla',
+        options: [
+          { value: 'person', label: 'Registrerade på en person' },
+          { value: 'nobody', label: 'Utan registrerad person' },
+        ],
+      },
+    },
+    metrics: 'metrics',
+    items: {
+      rows: 'rows',
+      title: 'name',
+      subject: { entity: 'person', key: 'person' },
+      open: {
+        capability: 'servicedesk.holder',
+        title: 'IT-tjänster på enheten',
+        params: { unit: 'unit', holder: 'holder' },
+      },
+      fields: [
+        { key: 'name', label: 'Registrerad på' },
+        { key: 'status', label: 'Läge', beside: true },
+        // What the item is called (a computer's name), its model and its serial number, as on a person's list of
+        // services.
+        { key: 'designation', label: 'Beteckning' },
+        { key: 'article', label: 'Modell' },
+        { key: 'serial', label: 'Serienummer' },
+        { key: 'since', label: 'Sedan', format: 'date' },
+        // How many the one agreement is for, where it is more than one: its price is for all of them (D166).
+        { key: 'quantity', label: 'Antal', format: 'number' },
         { key: 'cost', label: 'Pris per år', ...money },
       ],
     },
@@ -969,6 +1119,7 @@ const attention = {
           name: text(200),
           status: text(200),
           cost: { type: 'number', minimum: 0 },
+          quantity: { type: 'integer', minimum: 2 },
           account: text(40),
           unitName: text(200),
           unit: text(200),
@@ -998,6 +1149,8 @@ const attention = {
       { key: 'status', label: 'Läge' },
       { key: 'account', label: 'Kostnadsställe' },
       { key: 'unitName', label: 'Enhet', beside: true },
+      // How many the one agreement is for, where it is more than one: its price is for all of them (D166).
+      { key: 'quantity', label: 'Antal', format: 'number' },
       { key: 'cost', label: 'Pris per år', ...money },
     ],
   },
@@ -1042,6 +1195,7 @@ const holder = {
             kind: text(80),
             since: { type: 'string', format: 'date' },
             cost: { type: 'number', minimum: 0 },
+            quantity: { type: 'integer', minimum: 2 },
             account: text(40),
             ordered: text(200),
           },
@@ -1071,6 +1225,8 @@ const holder = {
         { key: 'since', label: 'Sedan', format: 'date' },
         { key: 'account', label: 'Kostnadsställe' },
         { key: 'ordered', label: 'Beställt' },
+        // How many the one agreement is for, where it is more than one: its price is for all of them (D166).
+        { key: 'quantity', label: 'Antal', format: 'number' },
         { key: 'cost', label: 'Pris per år', ...money },
       ],
     },
@@ -1147,6 +1303,7 @@ const invoicedOnly = [
   costsByPerson,
   attention,
   holder,
+  service,
   endServices,
   endServicesEffect,
   moveServices,
@@ -1181,6 +1338,8 @@ export function manifestFor({ supports, audience, prices = false } = {}) {
     ...(audience ? { delegation: { audience } } : {}),
     // A manager of several units is answered for each of them (D135).
     ...(declared.some(c => c.name === 'servicedesk.costs') ? { assignments: true } : {}),
+    // The fault report is filled in with the person's own address and phone number from Clew's directory (D165).
+    ...(declared.some(c => c.name === 'servicedesk.createCase') ? { contact: true } : {}),
     capabilities: declared,
   };
 }

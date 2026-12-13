@@ -1,6 +1,6 @@
 {
-  "id": "89fc62e5-3d33-4a61-8ee5-a4073356f89d",
-  "prevId": "bb1084d1-913b-4894-97ae-8b10c1f996ab",
+  "id": "b2a7fb4a-c33d-4eb0-b63a-2248b825eecf",
+  "prevId": "f1f9f074-72b0-4bcd-94f4-22eac9474059",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -147,51 +147,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.assistant_memory": {
-      "name": "assistant_memory",
-      "schema": "",
-      "columns": {
-        "person_id": {
-          "name": "person_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "keep_notes": {
-          "name": "keep_notes",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "assistant_memory_person_id_auth_person_id_fk": {
-          "name": "assistant_memory_person_id_auth_person_id_fk",
-          "tableFrom": "assistant_memory",
-          "tableTo": "auth_person",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.assistant_note": {
       "name": "assistant_note",
       "schema": "",
@@ -331,22 +286,16 @@
           "name": "due_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "first_due_at": {
           "name": "first_due_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "every": {
           "name": "every",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "on_connector": {
-          "name": "on_connector",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -371,42 +320,6 @@
         },
         "item_id": {
           "name": "item_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pending_since": {
-          "name": "pending_since",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "waiting_since": {
-          "name": "waiting_since",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "seen_at": {
-          "name": "seen_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_at": {
-          "name": "last_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_outcome": {
-          "name": "last_outcome",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_conversation_id": {
-          "name": "last_conversation_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -481,21 +394,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "assistant_task_last_conversation": {
-          "name": "assistant_task_last_conversation",
-          "columns": [
-            {
-              "expression": "last_conversation_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -537,19 +435,6 @@
           ],
           "onDelete": "set null",
           "onUpdate": "no action"
-        },
-        "assistant_task_last_conversation_id_thread_id_fk": {
-          "name": "assistant_task_last_conversation_id_thread_id_fk",
-          "tableFrom": "assistant_task",
-          "tableTo": "thread",
-          "columnsFrom": [
-            "last_conversation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -558,7 +443,7 @@
       "checkConstraints": {
         "assistant_task_kind": {
           "name": "assistant_task_kind",
-          "value": "\"assistant_task\".\"kind\" IN ('reminder', 'task')"
+          "value": "\"assistant_task\".\"kind\" IN ('reminder')"
         },
         "assistant_task_state": {
           "name": "assistant_task_state",
@@ -571,22 +456,6 @@
         "assistant_task_generation": {
           "name": "assistant_task_generation",
           "value": "\"assistant_task\".\"generation\" >= 1"
-        },
-        "assistant_task_set_off": {
-          "name": "assistant_task_set_off",
-          "value": "(\"assistant_task\".\"kind\" = 'reminder' AND \"assistant_task\".\"due_at\" IS NOT NULL AND \"assistant_task\".\"on_connector\" IS NULL) OR (\"assistant_task\".\"kind\" = 'task' AND (\"assistant_task\".\"due_at\" IS NULL) <> (\"assistant_task\".\"on_connector\" IS NULL))"
-        },
-        "assistant_task_first_due": {
-          "name": "assistant_task_first_due",
-          "value": "(\"assistant_task\".\"due_at\" IS NULL) = (\"assistant_task\".\"first_due_at\" IS NULL)"
-        },
-        "assistant_task_every_timed": {
-          "name": "assistant_task_every_timed",
-          "value": "\"assistant_task\".\"every\" IS NULL OR \"assistant_task\".\"due_at\" IS NOT NULL"
-        },
-        "assistant_task_last_outcome": {
-          "name": "assistant_task_last_outcome",
-          "value": "\"assistant_task\".\"last_outcome\" IS NULL OR \"assistant_task\".\"last_outcome\" IN ('answered', 'failed')"
         }
       },
       "isRLSEnabled": false
@@ -709,34 +578,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "audit_assistant_owner": {
-          "name": "audit_assistant_owner",
-          "columns": [
-            {
-              "expression": "(\"details\" ->> 'owner')",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "first"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "first"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"audit\".\"actor\" IN ('assistant:turn', 'assistant:reminder', 'assistant:task')",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -3074,6 +2915,19 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'{\"status\":\"untested\",\"at\":\"1970-01-01T00:00:00.000Z\"}'::jsonb"
+        },
+        "settings": {
+          "name": "settings",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "settings_revision": {
+          "name": "settings_revision",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_by": {
           "name": "created_by",
@@ -6814,27 +6668,6 @@
             },
             {
               "expression": "sid",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "auth_session_person": {
-          "name": "auth_session_person",
-          "columns": [
-            {
-              "expression": "person_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "idle_expires_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

@@ -4,7 +4,7 @@
 
 Which decisions bind work today, one line each. This page is drawn from the first word of every record's status; the [full index](README.md) lists every record with its complete status, and each record holds the reasoning.
 
-**173 in force**: 99 accepted and 74 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 8 no longer in force.
+**176 in force**: 99 accepted and 77 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 8 no longer in force.
 
 In force does not mean built: [implementation status](../reference/status.md) says what works. "Read with" names the later decisions that a record's status says refine, amend or replace part of it.
 
@@ -54,7 +54,7 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D11 · One calendar contract, CalDAV and Microsoft 365 as adapters](D11-one-calendar-contract-two-adapters.md) | 2026-11-03 | accepted | [D69](D69-a-local-fake-of-microsoft-graph-tests-the-microsoft-365-adapter.md) |
 | [D21 · Every integration is a module service behind the Clew module protocol](D21-integrations-are-module-services.md) | 2026-11-04 | accepted |  |
 | [D22 · Connectors, not modules: the word for an integration that a person, an operator or a vendor meets](D22-connectors-not-modules.md) | 2026-11-04 | accepted |  |
-| [D23 · Connectors are registered and governed in the database by an administrator, not by environment variables](D23-connectors-are-managed-in-the-database.md) | 2026-11-04 | accepted | [D144](D144-a-connectors-manifest-goes-live-only-when-an-administrator-approves-it.md) |
+| [D23 · Connectors are registered and governed in the database by an administrator, not by environment variables](D23-connectors-are-managed-in-the-database.md) | 2026-11-04 | accepted | [D144](D144-a-connectors-manifest-goes-live-only-when-an-administrator-approves-it.md), [D167](D167-a-connector-declares-the-settings-an-administrator-fills-in-and-clew-hands-them-over.md) |
 | [D35 · Errands from several case systems: one connector per system, a shared profile for the reads, and a card's buttons reach only its own connector](D35-errands-are-a-connector-profile-and-a-card-is-one-systems.md) | 2026-11-05 | accepted | [D89](D89-an-errand-connector-acts-as-the-person-and-the-case-system-decides-access.md), [D123](README.md) |
 | [D52 · The mocks are generic systems; nothing in the repository names a vendor](D52-the-mocks-are-generic-systems-without-vendor-names.md) | 2026-11-05 | accepted |  |
 | [D54 · Figures come from connectors, and Läget draws them](D54-figures-come-from-connectors-and-laget-draws-them.md) | 2026-11-06 | accepted | [D71](D71-three-type-levels-and-an-area-mark-whose-colour-is-the-system.md) |
@@ -73,9 +73,11 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D129 · The connector protocol is 1, and changes in place until the first release](D129-the-connector-protocol-is-1-and-changes-in-place-until-the-first-release.md) | 2026-11-18 | accepted |  |
 | [D137 · An action says which record it is about, and the assistant fills in the actions of what stands open](D137-an-action-says-which-record-it-is-about-and-the-assistant-fills-in-the-actions-of-what-stands-open.md) | 2026-11-19 | provisional | [D138](D138-the-corners-fraga-ai-opens-the-assistants-pane-a-card-in-the-shells-column.md) |
 | [D144 · A connector's manifest goes live only when an administrator approves it](D144-a-connectors-manifest-goes-live-only-when-an-administrator-approves-it.md) | 2026-11-23 | provisional |  |
-| [D151 · The IT service desk is one connector and POB is its first adapter; the connector checks the person itself when its source takes one account](D151-the-it-service-desk-is-one-connector-and-pob-is-its-first-adapter.md) | 2026-11-25 | provisional |  |
+| [D151 · The IT service desk is one connector and POB is its first adapter; the connector checks the person itself when its source takes one account](D151-the-it-service-desk-is-one-connector-and-pob-is-its-first-adapter.md) | 2026-11-25 | provisional | [D167](D167-a-connector-declares-the-settings-an-administrator-fills-in-and-clew-hands-them-over.md) |
 | [D162 · A source may suggest the answers to what its action asks, and the assistant is told what a draft lacks](D162-a-source-may-suggest-the-answers-to-what-its-action-asks-and-the-assistant-is-told-what-a-draft-lacks.md) | 2026-12-03 | provisional |  |
-| [D163 · A text the person writes may be searched for at its source](D163-a-text-the-person-writes-may-be-searched-for-at-its-source.md) | 2026-12-03 | provisional |  |
+| [D163 · A text the person writes may be searched for at its source](D163-a-text-the-person-writes-may-be-searched-for-at-its-source.md) | 2026-12-03 | provisional | [D165](D165-a-connector-may-take-the-persons-address-and-phone-number-to-fill-a-form-in.md) |
+| [D165 · A connector may take the person's address and phone number to fill a form in](D165-a-connector-may-take-the-persons-address-and-phone-number-to-fill-a-form-in.md) | 2026-12-04 | provisional |  |
+| [D167 · A connector declares the settings an administrator fills in, and Clew hands them over](D167-a-connector-declares-the-settings-an-administrator-fills-in-and-clew-hands-them-over.md) | 2026-12-08 | provisional |  |
 | [D179 · The tools profile: a connector lists, declares and runs tools as the person, and Clew keeps nothing of a run](D179-the-tools-profile-a-connector-lists-declares-and-runs-tools-as-the-person-and-clew-keeps-nothing-of-a-run.md) | 2026-12-03 | provisional |  |
 
 ## Identity
@@ -197,10 +199,11 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D141 · The assistant is asked beside every page, through one button and one pane that the page frame provides](D141-the-assistant-is-asked-beside-every-page-through-one-button-and-one-pane-of-the-page-frame.md) | 2026-11-18 | provisional |  |
 | [D142 · An item reviewed row by row has one page, which is its review, and a row's button names the next press](D142-an-item-reviewed-row-by-row-has-one-page-and-a-rows-button-names-the-next-press.md) | 2026-11-21 | provisional |  |
 | [D152 · An administrator may move a view of the menu to the row under the header](D152-an-administrator-may-move-a-view-of-the-menu-to-the-row-under-the-header.md) | 2026-11-30 | provisional |  |
-| [D156 · A view's choice may take its options from the answer, and a record may have one](D156-a-views-choice-may-take-its-options-from-the-answer-and-a-record-may-have-one.md) | 2026-11-30 | provisional |  |
+| [D156 · A view's choice may take its options from the answer, and a record may have one](D156-a-views-choice-may-take-its-options-from-the-answer-and-a-record-may-have-one.md) | 2026-11-30 | provisional | [D166](D166-a-view-may-have-several-choices-and-a-records-items-open-as-rows-do.md) |
 | [D157 · A source's key figure may lead to the read that lists what it counts](D157-a-sources-key-figure-may-lead-to-the-read-that-lists-what-it-counts.md) | 2026-11-30 | provisional |  |
 | [D161 · The server cuts the pages of a list of people, and searches everybody](D161-the-server-cuts-the-pages-of-a-list-of-people-and-searches-everybody.md) | 2026-12-02 | provisional |  |
 | [D164 · Free text in a record is read in the page's column](D164-free-text-in-a-record-is-read-in-the-pages-column.md) | 2026-12-04 | provisional |  |
+| [D166 · A view may have several choices, and a record's items open as rows do](D166-a-view-may-have-several-choices-and-a-records-items-open-as-rows-do.md) | 2026-12-04 | provisional |  |
 | [D169 · An entrance is edited where it is read, in the workspace its guidance pages have](D169-an-entrance-is-edited-where-it-is-read-in-the-workspace-its-guidance-pages-have.md) | 2026-12-04 | provisional |  |
 
 ## Assistant

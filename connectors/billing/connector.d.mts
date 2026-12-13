@@ -13,4 +13,6 @@ export declare function createConnector(options: {
   customers?: { INTERNAL?: Record<string, string>; EXTERNAL?: Record<string, string> };
   clock?: () => Date;
   log?: (entry: Record<string, unknown>) => void;
+  /** The verifier of a connector that waits for its settings (verification.mjs); one of its own when left out. */
+  verifier?: unknown;
 }): { manifest: unknown; handle(request: Request): Promise<Response> };

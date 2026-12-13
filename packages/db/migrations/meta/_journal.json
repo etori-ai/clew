@@ -47,29 +47,36 @@
     {
       "idx": 6,
       "version": "7",
-      "when": 1796218423474,
-      "tag": "0006_audience_entrances",
+      "when": 1796739634438,
+      "tag": "0006_connector_settings",
       "breakpoints": true
     },
     {
       "idx": 7,
       "version": "7",
-      "when": 1796380540450,
-      "tag": "0007_entrance_stars",
+      "when": 1797185061544,
+      "tag": "0007_audience_entrances",
       "breakpoints": true
     },
     {
       "idx": 8,
       "version": "7",
-      "when": 1797086495757,
-      "tag": "0008_assistant_own_data",
+      "when": 1797185363244,
+      "tag": "0008_entrance_stars",
       "breakpoints": true
     },
     {
       "idx": 9,
       "version": "7",
-      "when": 1797098690081,
-      "tag": "0009_assistant_standing_tasks",
+      "when": 1797185510039,
+      "tag": "0009_assistant_own_data",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797185511039,
+      "tag": "0010_assistant_standing_tasks",
       "breakpoints": true
     }
   ]

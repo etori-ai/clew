@@ -119,7 +119,12 @@ function world() {
     live,
     units: { list: async () => [] },
     groups: { list: async () => [] },
-    secrets: { seal: (v, id) => `sealed(${id}):${v}`, open: (s, id) => s.replace(`sealed(${id}):`, '') },
+    secrets: {
+      seal: (v, id) => `sealed(${id}):${v}`,
+      open: (s, id) => s.replace(`sealed(${id}):`, ''),
+      sealSetting: (v, id, key) => `sealed(${id}:${key}):${v}`,
+      openSetting: (s, id, key) => s.replace(`sealed(${id}:${key}):`, ''),
+    },
     transport: {
       fetchManifest: (url, id) => fetchManifest(url, id, fetchLike),
       check: ({ url, id, secret }) =>
@@ -130,6 +135,7 @@ function world() {
           assertForeign: sign('another-secret-another', id),
           fetch: fetchLike,
         }),
+      handOver: async () => ({ state: 'unreachable' }),
     },
   };
   const reconcile = (target: Registry): ReconcileDeps => ({

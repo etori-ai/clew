@@ -197,11 +197,11 @@ test.describe('users administration', () => {
           .getByRole('navigation', { name: 'Mina sidor', exact: true })
           .getByRole('link', { name: 'Administration', exact: true }),
       ).toHaveAttribute('aria-current', 'page');
+      // Astryx 0.7.17 marks the row's link as the current one, where it earlier marked the row.
       await expect(
         page
           .getByRole('navigation', { name: 'Administration', exact: true })
-          .getByRole('listitem')
-          .filter({ has: page.getByRole('link', { name: 'Användare', exact: true }) }),
+          .getByRole('link', { name: 'Användare', exact: true }),
       ).toHaveAttribute('aria-current', 'true');
       const people = page.getByRole('table').first();
       // The unit and the role are columns of their own: where a person is and what they are there are two questions.

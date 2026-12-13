@@ -327,6 +327,17 @@ test("a connector's rail moves everyone's policy, a check only its administrator
     expect(await policy()).toBe(before.policy);
     expect((await changesFor(admin)).revision).not.toBe(before.admin.revision);
     expect((await changesFor(person)).revision).toBe(before.person.revision);
+    // The settings an administrator fills in (D167) decide what the connector answers with, never who may see it.
+    const settled = { policy: await policy(), admin: await changesFor(admin) };
+    await database()
+      .update(schema.connectors)
+      .set({
+        settings: { 'source.url': { value: 'https://source.test', at: new Date().toISOString() } },
+        settingsRevision: 'abcdef12.2',
+      })
+      .where(where);
+    expect(await policy()).toBe(settled.policy);
+    expect((await changesFor(admin)).revision).not.toBe(settled.admin.revision);
   } finally {
     await database().delete(schema.connectors).where(where);
   }

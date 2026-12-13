@@ -1281,6 +1281,7 @@ export const connectorDetail = (
   uses: c.id === 'hello' ? ['calendar.today'] : [],
   delegation: null,
   offered: null,
+  settings: [],
   createdBy: 'person:mikael',
   updatedBy: 'person:mikael',
   capabilities: [

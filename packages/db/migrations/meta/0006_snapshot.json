@@ -1,5 +1,5 @@
 {
-  "id": "e3556bca-100c-4ea5-a51e-7501aa3ff224",
+  "id": "4945ff22-2ae1-428c-b350-1b861f4cb717",
   "prevId": "d5b4b72f-3020-4577-9576-50f940ca5c18",
   "version": "7",
   "dialect": "postgresql",
@@ -2603,6 +2603,19 @@
           "notNull": true,
           "default": "'{\"status\":\"untested\",\"at\":\"1970-01-01T00:00:00.000Z\"}'::jsonb"
         },
+        "settings": {
+          "name": "settings",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "settings_revision": {
+          "name": "settings_revision",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_by": {
           "name": "created_by",
           "type": "text",
@@ -3639,111 +3652,6 @@
         "auth_employment_primary_first": {
           "name": "auth_employment_primary_first",
           "value": "NOT \"auth_employment\".\"is_primary\" OR \"auth_employment\".\"position\" = 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.entrance": {
-      "name": "entrance",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "slug": {
-          "name": "slug",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "draft": {
-          "name": "draft",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "draft_revision": {
-          "name": "draft_revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "published": {
-          "name": "published",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "published_revision": {
-          "name": "published_revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "editors": {
-          "name": "editors",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "publish_kept": {
-          "name": "publish_kept",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "published_at": {
-          "name": "published_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "entrance_slug": {
-          "name": "entrance_slug",
-          "columns": [
-            {
-              "expression": "slug",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "entrance_published": {
-          "name": "entrance_published",
-          "value": "(\"entrance\".\"published\" IS NULL) = (\"entrance\".\"published_revision\" IS NULL) AND (\"entrance\".\"published\" IS NULL) = (\"entrance\".\"published_at\" IS NULL)"
-        },
-        "entrance_revisions": {
-          "name": "entrance_revisions",
-          "value": "\"entrance\".\"draft_revision\" >= 1 AND (\"entrance\".\"published_revision\" IS NULL OR \"entrance\".\"published_revision\" BETWEEN 1 AND \"entrance\".\"draft_revision\")"
         }
       },
       "isRLSEnabled": false
