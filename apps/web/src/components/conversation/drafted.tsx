@@ -69,8 +69,17 @@ function StateLine({ state }: { state: DraftState }) {
  * became of it stands in the button's place, with the way to the work item it became where it has one of its own; a
  * draft a newer one replaced drops its values, which count in the newer.
  */
+/**
+ * Somebody a draft's work item names, by the name Clew's directory holds: a title such as "Godkänn en
+ * ledighetsansökan" is the same for every person's request, so the draft says whose it is, as the item's "Berör" does.
+ */
+export interface Concerned {
+  name: string;
+  href: string | null;
+}
 export function Drafted({
   title,
+  concerns,
   filled,
   state,
   detail,
@@ -78,6 +87,8 @@ export function Drafted({
   onReview,
 }: {
   title: string;
+  /** Whom the work item the draft is on names (the product owner, 2026-12-13): the draft says who it is about. */
+  concerns?: readonly Concerned[];
   filled: readonly Filled[];
   state?: DraftState | null;
   /** Under the state: what the source answered, or that the decision is on its way. */
@@ -92,6 +103,9 @@ export function Drafted({
         <VStack gap={0.5}>
           <Text type="eyebrow">Ifyllt åt dig</Text>
           <Text weight="bold">{title}</Text>
+          {!!concerns?.length && (
+            <Text type="supporting" color="secondary">{`Berör: ${concerns.map(c => c.name).join(', ')}`}</Text>
+          )}
           {filled.map(f => (
             <Text key={f.property} type="supporting" color="secondary" maxLines={4}>
               {`${f.label}: ${f.text}`}
@@ -233,6 +247,7 @@ export function PreparedTool({
 export function DraftCard({
   about,
   title,
+  concerns,
   filled,
   state,
   detail,
@@ -244,6 +259,8 @@ export function DraftCard({
 }: {
   about: { source: string; name: string; href: string };
   title: string;
+  /** Whom the work item the draft is on names, each the link to their page where the reader may open it. */
+  concerns?: readonly Concerned[];
   filled: readonly Filled[];
   state?: DraftState | null;
   detail?: string | null;
@@ -269,8 +286,23 @@ export function DraftCard({
             <Text weight="semibold">{title}</Text>
             {state ? <StateLine state={state} /> : <Badge variant="neutral" label="Utkast" />}
           </HStack>
-          {filled.length > 0 && (
+          {(filled.length > 0 || !!concerns?.length) && (
             <MetadataList columns="single">
+              {!!concerns?.length && (
+                <MetadataListItem label="Berör">
+                  <VStack gap={1} hAlign="start">
+                    {concerns.map(c =>
+                      c.href ? (
+                        <Link key={c.name} href={c.href}>
+                          {c.name}
+                        </Link>
+                      ) : (
+                        <Text key={c.name}>{c.name}</Text>
+                      ),
+                    )}
+                  </VStack>
+                </MetadataListItem>
+              )}
               {filled.map(f => (
                 <MetadataListItem key={f.property} label={f.label}>
                   <Text>{f.text}</Text>

@@ -737,6 +737,9 @@ test.describe('the assistant drafts, the person decides (D112 item 8)', () => {
     const log = page.getByRole('log');
     const draft = log.getByRole('region', { name: 'Utkast: Boka samtalet' });
     await expect(draft.getByText('Utkast', { exact: true })).toBeVisible();
+    // Whose it is: the item's title is the same for every person's, so the draft names whom its rows name.
+    await expect(draft.getByText('Berör', { exact: true })).toBeVisible();
+    await expect(draft.getByRole('link', { name: 'Anna Lindqvist', exact: true })).toBeVisible();
     await expect(draft.getByText('Rum 12')).toBeVisible();
     await expect(draft.getByText('Hej! Ses vi på fredag?')).toBeVisible();
     await expectNoAxeViolations(page);

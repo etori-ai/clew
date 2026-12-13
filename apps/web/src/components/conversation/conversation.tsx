@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { stockholmDate, type AskValues } from '@clew/contracts';
+import { sameSubject, stockholmDate, type AskValues } from '@clew/contracts';
 import type {
   HandoverAssistant,
   CalendarEvent,
@@ -70,7 +70,17 @@ import { api, ApiError } from '../../api';
 import { useDecisionSend } from '../../mutations';
 import { filledIn, type ActionStep } from '../../action-path';
 import { sameDraft } from '../../record-actions';
-import { DraftCard, Drafted, PreparedTool, REPLACED, RecordDraftCard, type DraftState } from './drafted';
+import {
+  DraftCard,
+  Drafted,
+  PreparedTool,
+  REPLACED,
+  RecordDraftCard,
+  type Concerned,
+  type DraftState,
+} from './drafted';
+import { entityHref } from '../../person-address';
+import { useSubjectNames } from '../../subject-names';
 import { preparedToolOf } from '../../tool-prefill';
 import { executionStatus } from '../../execution-status';
 import { answerCard, figureBelongs, rowsSummary, type AnswerCard, type ViewRows } from '../../answer-card';
@@ -130,7 +140,17 @@ function ActionDraftCard({
   shownNow.current = item.data;
   const [typed, setTyped] = useState<AskValues | null>(null);
   const decision = useDecisionSend();
+  // Whom the item's rows name, as the item's own "Berör" says them: read before the item is, so the hooks keep their order.
+  const named = (thread?.items ?? []).filter(
+    (i, n, all) => i.subject && all.findIndex(j => j.subject && sameSubject(j.subject, i.subject!)) === n,
+  );
+  const { nameOf } = useSubjectNames(named.map(i => i.subject!));
   if (!thread || !action) return null;
+  const here = window.location.pathname + window.location.search;
+  const concerns: Concerned[] = named.flatMap(i => {
+    const name = nameOf(i.subject!);
+    return name ? [{ name, href: entityHref(i.subject!, here) }] : [];
+  });
   const asks = action.path?.asks ?? [];
   const values = typed ?? draft.values ?? {};
   // What the person did after the draft was written: the receipt read back, a decision on its way, or the item gone.
@@ -182,7 +202,14 @@ function ActionDraftCard({
   if (compact)
     return (
       <>
-        <Drafted title={action.label} filled={filled} state={state} detail={detail} onReview={() => open('effect')} />
+        <Drafted
+          title={action.label}
+          concerns={concerns}
+          filled={filled}
+          state={state}
+          detail={detail}
+          onReview={() => open('effect')}
+        />
         {actionDialog}
       </>
     );
@@ -191,9 +218,10 @@ function ActionDraftCard({
       about={{
         source: thread.trigger.source,
         name: thread.title,
-        href: itemPageHref(thread.id, window.location.pathname + window.location.search),
+        href: itemPageHref(thread.id, here),
       }}
       title={action.label}
+      concerns={concerns}
       filled={filled}
       state={state}
       detail={detail}
