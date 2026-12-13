@@ -1275,11 +1275,22 @@ export const EntranceCreateInput = object({
 export type EntranceCreateInputType = Static<typeof EntranceCreateInput>;
 const revision = Type.Integer({ minimum: 1, description: "The draft's revision the change was made against." });
 /** `PUT /api/admin/entrances/<slug>/draft`: the whole draft, as the editor has it now. */
-export const EntranceChangeInput = object({ revision, document: EntranceDocumentSchema });
+export const EntranceChangeInput = object({ id: record.id, revision, document: EntranceDocumentSchema });
 export type EntranceChangeInputType = Static<typeof EntranceChangeInput>;
 /** `POST /api/admin/entrances/<slug>/publish`: the draft revision the editor publishes, which must still be the draft. */
-export const EntrancePublishInput = object({ revision });
+export const EntrancePublishInput = object({ id: record.id, revision });
 export type EntrancePublishInputType = Static<typeof EntrancePublishInput>;
 /** `PUT /api/admin/entrances/<slug>/editors`: who keeps the entrance, and whether publishing is kept to fewer. */
-export const EntranceEditorsInput = object({ editors: ConnectorAudienceSchema, publishKept: Type.Boolean() });
+const editorSettings = { editors: ConnectorAudienceSchema, publishKept: Type.Boolean() };
+export const EntranceEditorsInput = object({
+  expected: object({ id: record.id, ...editorSettings }),
+  ...editorSettings,
+});
+export function entranceEditorSettings({
+  id,
+  editors,
+  publishKept,
+}: Pick<EntranceAdminRow, 'id' | 'editors' | 'publishKept'>) {
+  return { id, editors, publishKept };
+}
 export type EntranceEditorsInputType = Static<typeof EntranceEditorsInput>;

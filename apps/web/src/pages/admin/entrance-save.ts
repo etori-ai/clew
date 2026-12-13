@@ -16,6 +16,7 @@ export const STOPPED = 'Någon annan har ändrat ingången. Läs in den igen inn
 
 /** The draft as the editor has changed it and not yet saved, and the revision of the saved draft it was made over. */
 export interface Held {
+  id: string;
   document: EntranceDocument;
   revision: number;
 }
@@ -85,18 +86,22 @@ class EntranceSaving {
   private get key() {
     return keys.admin.entrance(this.slug);
   }
-  /** The draft as the server last said it: the cache, unless the last save answered with a newer revision. */
-  current = () => newestOf(this.client.getQueryData<EntranceAdminView>(this.key), this.state.saved);
   /**
    * A change held and drawn at once. False when it cannot be made: the draft is not read yet, or a conflict stopped
    * the pages.
    */
-  hold = (change: (document: EntranceDocument) => EntranceDocument): boolean => {
-    const current = this.current();
+  hold = (
+    current: EntranceAdminView | undefined,
+    change: (document: EntranceDocument) => EntranceDocument,
+  ): boolean => {
     if (!current || this.state.conflict) return false;
     const held = this.state.held;
     this.set({
-      held: { document: change(held?.document ?? current.draft), revision: held?.revision ?? current.revision },
+      held: {
+        id: held?.id ?? current.id,
+        document: change(held?.document ?? current.draft),
+        revision: held?.revision ?? current.revision,
+      },
     });
     return true;
   };
@@ -124,13 +129,17 @@ class EntranceSaving {
     await this.client.cancelQueries({ queryKey: this.key });
     this.set({ saving: true, saveProblem: null, problems: {} });
     try {
-      const answer = await api.admin.changeEntrance(this.slug, { revision: held.revision, document: tidy });
+      const answer = await api.admin.changeEntrance(this.slug, {
+        id: held.id,
+        revision: held.revision,
+        document: tidy,
+      });
       this.client.setQueryData<EntranceAdminView>(this.key, answer);
       // What was written while the save was on its way is still held, over the draft just saved.
       const now = this.state.held;
       this.set({
         saved: answer,
-        held: now && now.document !== sent ? { document: now.document, revision: answer.revision } : null,
+        held: now && now.document !== sent ? { ...now, revision: answer.revision } : null,
       });
       return { kind: 'saved' };
     } catch (error) {
@@ -149,9 +158,13 @@ class EntranceSaving {
   };
   /** The draft as the server now has it, after a conflict: what was held over the old draft is let go. */
   reload = async () => {
-    this.set({ saved: null });
-    await this.client.refetchQueries({ queryKey: this.key, exact: true });
-    this.set({ conflict: null, held: null, problems: {}, saveProblem: null, pending: null });
+    try {
+      await this.client.cancelQueries({ queryKey: this.key, exact: true });
+      const current = await this.client.fetchQuery({ ...adminQueries.entrance(this.slug), staleTime: 0 });
+      this.set({ saved: current, conflict: null, held: null, problems: {}, saveProblem: null, pending: null });
+    } catch {
+      this.set({ saveProblem: 'Ingången kunde inte läsas in. Dina ändringar står kvar. Försök igen.' });
+    }
   };
   /** A conflict found by another write (a publish made against a revision saved since). */
   conflicted = (message: string) => this.set({ conflict: message || CONFLICT });
@@ -192,9 +205,10 @@ export function useEntranceDraft(slug: string) {
     view,
     document: held?.document ?? view?.draft,
     dirty,
-    /** The draft as the server last said it, read now: what a publish is made against once nothing is held. */
-    current: saving.current,
-    hold: saving.hold,
+    hold: useCallback(
+      (change: (document: EntranceDocument) => EntranceDocument) => saving.hold(view, change),
+      [saving, view],
+    ),
     letGo: saving.letGo,
     save: saving.save,
     problems: state.problems,

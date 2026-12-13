@@ -1,3 +1,4 @@
+import { entranceEditorSettings } from '@clew/contracts/entrances';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { AuthenticatedContext } from '@clew/contracts';
 import { ENTRANCE_BODY_MAX, type EntranceAdminView, type EntranceDocument } from '@clew/contracts/entrances';
@@ -145,13 +146,14 @@ function stack() {
     });
   /** Made by the administrator, kept by the HR unit, and published with the document above. */
   async function publish() {
-    await usecases.create(people.admin!, { slug: 'chef', name: 'Chef' });
+    const created = await usecases.create(people.admin!, { slug: 'chef', name: 'Chef' });
     await usecases.setEditors(people.admin!, 'chef', {
+      expected: entranceEditorSettings(created),
       editors: { mode: 'selected', units: ['unit-hr'] },
       publishKept: false,
     });
-    const changed = await usecases.change(people.admin!, 'chef', { revision: 1, document: document() });
-    await usecases.publish(people.admin!, 'chef', { revision: changed.revision });
+    const changed = await usecases.change(people.admin!, 'chef', { id: 'e1', revision: 1, document: document() });
+    await usecases.publish(people.admin!, 'chef', { id: changed.id, revision: changed.revision });
   }
   /** A request to `/api/favourites`, as the reader unless said otherwise. */
   const favourites = (
@@ -428,12 +430,52 @@ describe('`/api/admin/entrances`', () => {
     });
     expect(store.audit).toHaveLength(2);
   });
+  test('reusing an address refuses an older tab even when the new entrance has the same draft revision', async () => {
+    const { send, store } = stack();
+    const create = async (name: string) =>
+      (await (await send('POST', '/', { slug: 'chef', name })).json()) as EntranceAdminView;
+    const old = await create('Första');
+    expect((await send('DELETE', '/chef')).status).toBe(204);
+    const replacement = await create('Nästa');
+    expect(replacement.revision).toBe(old.revision);
+    const audited = store.audit.length;
+    expect(
+      (await send('PUT', '/chef/draft', { id: old.id, revision: old.revision, document: document() })).status,
+    ).toBe(409);
+    expect((await send('POST', '/chef/publish', { id: old.id, revision: old.revision })).status).toBe(409);
+    expect(
+      (
+        await send('PUT', '/chef/editors', {
+          expected: entranceEditorSettings(old),
+          editors: old.editors,
+          publishKept: true,
+        })
+      ).status,
+    ).toBe(409);
+    expect(store.audit).toHaveLength(audited);
+    const unchanged = (await (await send('GET', '/chef')).json()) as EntranceAdminView;
+    expect(unchanged).toMatchObject({ id: replacement.id, published: false, draft: { name: 'Nästa' } });
+    expect((await send('POST', '/chef/publish', { id: replacement.id, revision: replacement.revision })).status).toBe(
+      200,
+    );
+  });
+
+  test('changing a publishing rule accepts a full-sized previous and current editor audience', async () => {
+    const { send } = stack();
+    const editors = { mode: 'selected', groups: Array.from({ length: 190 }, (_, i) => 'g'.repeat(200) + i) };
+    const made = (await (await send('POST', '/', { slug: 'chef', name: 'Chef', editors })).json()) as EntranceAdminView;
+    expect(
+      (await send('PUT', '/chef/editors', { expected: entranceEditorSettings(made), editors, publishKept: true }))
+        .status,
+    ).toBe(200);
+  });
+
   test('the administrator makes, changes, publishes, sets the editors of and removes an entrance', async () => {
     const { send, store } = stack();
     const made = await send('POST', '/', { slug: 'chef', name: 'Chef' });
     expect(made.status).toBe(201);
     expect(((await made.json()) as EntranceAdminView).revision).toBe(1);
-    const changed = await send('PUT', '/chef/draft', { revision: 1, document: document() });
+    const changed = await send('PUT', '/chef/draft', { id: 'e1', revision: 1, document: document() });
     expect(changed.status).toBe(200);
     const view = (await changed.json()) as EntranceAdminView;
     expect(view.revision).toBe(2);
@@ -442,8 +484,9 @@ describe('`/api/admin/entrances`', () => {
       sjuk: { resolves: true, name: 'Sjukfrånvaro', source: 'Beslutsstödet' },
       hr: { resolves: true, name: 'HR-assistenten', source: 'Eneo' },
     });
-    expect((await send('POST', '/chef/publish', { revision: 2 })).status).toBe(200);
+    expect((await send('POST', '/chef/publish', { id: 'e1', revision: 2 })).status).toBe(200);
     const editors = await send('PUT', '/chef/editors', {
+      expected: entranceEditorSettings(view),
       editors: { mode: 'selected', groups: ['ad:hr'] },
       publishKept: true,
     });
@@ -469,18 +512,30 @@ describe('`/api/admin/entrances`', () => {
     const { send, store, publish } = stack();
     await publish();
     const audited = store.audit.length;
-    await refused(await send('PUT', '/chef/draft', { revision: 1, document: document() }, { as: 'editor' }), 409, {
-      error: 'Ingången har ändrats sedan du öppnade den. Läs in den igen och gör om ändringen.',
-    });
-    await refused(await send('POST', '/chef/publish', { revision: 1 }, { as: 'editor' }), 409, {
+    await refused(
+      await send('PUT', '/chef/draft', { id: 'e1', revision: 1, document: document() }, { as: 'editor' }),
+      409,
+      {
+        error: 'Ingången har ändrats sedan du öppnade den. Läs in den igen och gör om ändringen.',
+      },
+    );
+    await refused(await send('POST', '/chef/publish', { id: 'e1', revision: 1 }, { as: 'editor' }), 409, {
       error: 'Ingången har ändrats sedan du öppnade den. Läs in den igen och gör om ändringen.',
     });
     for (const [method, path, body] of [
       ['GET', '/chef', undefined],
       ['GET', '/chef/offers', undefined],
-      ['PUT', '/chef/draft', { revision: 2, document: document() }],
-      ['POST', '/chef/publish', { revision: 2 }],
-      ['PUT', '/chef/editors', { editors: { mode: 'all' }, publishKept: false }],
+      ['PUT', '/chef/draft', { id: 'e1', revision: 2, document: document() }],
+      ['POST', '/chef/publish', { id: 'e1', revision: 2 }],
+      [
+        'PUT',
+        '/chef/editors',
+        {
+          expected: { id: 'e1', editors: { mode: 'selected' }, publishKept: false },
+          editors: { mode: 'all' },
+          publishKept: false,
+        },
+      ],
       ['DELETE', '/chef', undefined],
     ] as const)
       await refused(await send(method, path, body, { as: 'reader' }), 404, UNKNOWN);
@@ -491,15 +546,26 @@ describe('`/api/admin/entrances`', () => {
     await publish();
     const doc = document();
     doc.views[0]!.name = 'Chefer';
-    expect((await send('PUT', '/chef/draft', { revision: 2, document: doc }, { as: 'editor' })).status).toBe(200);
-    expect((await send('POST', '/chef/publish', { revision: 3 }, { as: 'editor' })).status).toBe(200);
+    expect((await send('PUT', '/chef/draft', { id: 'e1', revision: 2, document: doc }, { as: 'editor' })).status).toBe(
+      200,
+    );
+    expect((await send('POST', '/chef/publish', { id: 'e1', revision: 3 }, { as: 'editor' })).status).toBe(200);
     const audited = store.audit.length;
     await refused(await send('POST', '/', { slug: 'ny', name: 'Ny' }, { as: 'editor' }), 403, {
       error: DENIED,
       code: 'denied',
     });
     await refused(
-      await send('PUT', '/chef/editors', { editors: { mode: 'all' }, publishKept: false }, { as: 'editor' }),
+      await send(
+        'PUT',
+        '/chef/editors',
+        {
+          expected: { id: 'e1', editors: { mode: 'selected' }, publishKept: false },
+          editors: { mode: 'all' },
+          publishKept: false,
+        },
+        { as: 'editor' },
+      ),
       403,
       { error: DENIED, code: 'denied' },
     );
@@ -526,14 +592,14 @@ describe('`/api/admin/entrances`', () => {
     await send('POST', '/', { slug: 'chef', name: 'Chef' });
     const bad = document();
     (bad.views[0]!.sections[0]!.items as unknown[]).push({ kind: 'tool', key: 'verktyg', ref: 'eneo:mailing' });
-    await refused(await send('PUT', '/chef/draft', { revision: 1, document: bad }), 400, { error: INVALID });
+    await refused(await send('PUT', '/chef/draft', { id: 'e1', revision: 1, document: bad }), 400, { error: INVALID });
     const link = document();
     link.views[0]!.sections[0]!.items = [{ kind: 'link', key: 'x', address: 'javascript:alert(1)', name: 'X' }];
-    await refused(await send('PUT', '/chef/draft', { revision: 1, document: link }), 400, { error: INVALID });
+    await refused(await send('PUT', '/chef/draft', { id: 'e1', revision: 1, document: link }), 400, { error: INVALID });
     await refused(await send('PUT', '/chef/draft', 'x'.repeat(ENTRANCE_BODY_MAX + 1)), 400, {
       error: 'För stor förfrågan.',
     });
-    await refused(await send('PUT', '/chef/draft', { revision: 1, document: document({ name: ' ' }) }), 400, {
+    await refused(await send('PUT', '/chef/draft', { id: 'e1', revision: 1, document: document({ name: ' ' }) }), 400, {
       error: 'Ge ingången ett namn.',
     });
     expect(store.audit.map(a => a.action)).toEqual(['entrance.create']);

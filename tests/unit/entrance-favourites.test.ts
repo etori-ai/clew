@@ -1,3 +1,4 @@
+import { entranceEditorSettings } from '@clew/contracts/entrances';
 import { describe, expect, test } from 'bun:test';
 import type { AuthenticatedContext } from '@clew/contracts';
 import { checkContract } from '@clew/contracts';
@@ -284,14 +285,22 @@ async function published(s: Stack, doc: EntranceDocument = chef(), slug = 'chef'
     name: doc.name,
     editors: { mode: 'selected', units: ['unit-kommunikation'] },
   });
-  const changed = await s.usecases.change(s.people.mikael, slug, { revision: made.revision, document: doc });
-  return s.usecases.publish(s.people.mikael, slug, { revision: changed.revision });
+  const changed = await s.usecases.change(s.people.mikael, slug, {
+    id: made.id,
+    revision: made.revision,
+    document: doc,
+  });
+  return s.usecases.publish(s.people.mikael, slug, { id: changed.id, revision: changed.revision });
 }
 /** The administrator's change of the published entrance: changed to `doc` and published again. */
 async function republish(s: Stack, doc: EntranceDocument, slug = 'chef') {
   const draft = await s.usecases.draft(s.people.mikael, slug);
-  const changed = await s.usecases.change(s.people.mikael, slug, { revision: draft.revision, document: doc });
-  return s.usecases.publish(s.people.mikael, slug, { revision: changed.revision });
+  const changed = await s.usecases.change(s.people.mikael, slug, {
+    id: draft.id,
+    revision: draft.revision,
+    document: doc,
+  });
+  return s.usecases.publish(s.people.mikael, slug, { id: changed.id, revision: changed.revision });
 }
 const star = (s: Stack, who: AuthenticatedContext, ref: string, entrance = 'chef') =>
   s.usecases.setFavourite(who, { entrance, ref, starred: true });
@@ -789,7 +798,7 @@ describe('entrance.create with readers, editors and its first view', () => {
     expect(JSON.stringify(s.memory.audit)).not.toContain('Chef för skolor');
     // Its editors keep it at once, and it may be published as it is made: a reader in its audience has a page.
     expect((await s.usecases.list(s.people.karin)).entrances.map(e => e.slug)).toEqual(['skolchef']);
-    await s.usecases.publish(s.people.karin, 'skolchef', { revision: 1 });
+    await s.usecases.publish(s.people.karin, 'skolchef', { id: view.id, revision: 1 });
     expect(await s.usecases.read(s.people.hillevi, 'skolchef')).toMatchObject({
       name: 'Chef för skolor',
       opensFirst: 'view-1',
@@ -1044,6 +1053,7 @@ describe('whoever keeps an entrance reads its published page, whatever its audie
     const s = stack();
     await published(s, schoolOnly());
     await s.usecases.setEditors(s.people.mikael, 'chef', {
+      expected: entranceEditorSettings(await s.usecases.draft(s.people.mikael, 'chef')),
       editors: { mode: 'selected', units: ['unit-kommunikation'] },
       publishKept: true,
     });
@@ -1114,6 +1124,7 @@ describe('whoever keeps an entrance reads its published page, whatever its audie
     expect(mine.every(item => item.entrance === 'chef' && !('pending' in item))).toBe(true);
     // No longer kept by communications: not hers to read, not drawn, and kept.
     await s.usecases.setEditors(s.people.mikael, 'chef', {
+      expected: entranceEditorSettings(await s.usecases.draft(s.people.mikael, 'chef')),
       editors: { mode: 'selected', units: ['unit-hr'] },
       publishKept: false,
     });

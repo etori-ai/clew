@@ -32,6 +32,7 @@ import { resolve } from 'node:path';
 import { closeDatabase } from '@clew/db';
 import type { AuthenticatedContext, ConnectorAudience } from '@clew/contracts';
 import {
+  entranceEditorSettings,
   entranceItemRef,
   type EntranceDocument,
   type EntranceItem,
@@ -491,7 +492,11 @@ export async function seedEntrances(options: { replace?: boolean } = {}): Promis
   // A draft saved since it was made is an editor's: it is theirs to finish.
   if (current.revision > 1) return { state: 'kept' };
   if (current.editors.mode === 'selected' && !current.editors.units?.length && !current.editors.groups?.length)
-    current = await entrances.setEditors(admin, SLUG, { editors: EDITORS, publishKept: false });
+    current = await entrances.setEditors(admin, SLUG, {
+      expected: entranceEditorSettings(current),
+      editors: EDITORS,
+      publishKept: false,
+    });
   await liveRegistry();
   // One of its editors who may use what is placed: the first manager among them, by id.
   const keeper = (await directoryPeople()).find(
@@ -501,8 +506,8 @@ export async function seedEntrances(options: { replace?: boolean } = {}): Promis
   if (!editor) return { state: 'skipped', reason: 'nobody who keeps it is a manager yet; push the directory first' };
   const offered = new Set((await entrances.offers(editor, SLUG)).offers.map(offer => offer.ref));
   const { document, left } = offeredOnly(managersEntrance(), offered);
-  const changed = await entrances.change(editor, SLUG, { revision: current.revision, document });
-  await entrances.publish(editor, SLUG, { revision: changed.revision });
+  const changed = await entrances.change(editor, SLUG, { id: current.id, revision: current.revision, document });
+  await entrances.publish(editor, SLUG, { id: changed.id, revision: changed.revision });
   const items = Object.keys(changed.items).length;
   return { state: 'published', views: document.views.length, pages: document.pages?.length ?? 0, items, left };
 }

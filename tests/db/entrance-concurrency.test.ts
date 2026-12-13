@@ -1,3 +1,4 @@
+import { entranceEditorSettings } from '@clew/contracts/entrances';
 import { afterAll, describe, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
@@ -65,9 +66,13 @@ const document = (name: string): EntranceDocument => ({
 async function made() {
   const slug = `samtidigt-${run}-${slugs.length}`;
   slugs.push(slug);
-  await entrances.create(admin, { slug, name: 'Start' });
-  await entrances.setEditors(admin, slug, { editors: { mode: 'selected', units: ['unit-hr'] }, publishKept: false });
-  return slug;
+  const created = await entrances.create(admin, { slug, name: 'Start' });
+  await entrances.setEditors(admin, slug, {
+    expected: entranceEditorSettings(created),
+    editors: { mode: 'selected', units: ['unit-hr'] },
+    publishKept: false,
+  });
+  return created;
 }
 const auditOf = async (slug: string) => {
   const [row] = await database()
@@ -97,11 +102,31 @@ afterAll(async () => {
 });
 
 describe('changes and a publish against one revision at once', () => {
+  test('only one administrator can replace the editor settings they both read', async () => {
+    const { slug } = await made();
+    const first = await entrances.draft(admin, slug);
+    const expected = entranceEditorSettings(first);
+    const secondAdmin = persona('second-admin', ['admin.entrances']);
+    const proposed = [
+      { editors: first.editors, publishKept: true },
+      { editors: { mode: 'selected' as const, groups: ['hr'] }, publishKept: false },
+    ];
+    const results = await Promise.allSettled(
+      proposed.map((settings, index) =>
+        entrances.setEditors(index === 0 ? admin : secondAdmin, slug, { expected, ...settings }),
+      ),
+    );
+    const winner = results.findIndex(r => r.status === 'fulfilled');
+    expect(winner).toBeGreaterThanOrEqual(0);
+    expect(results[1 - winner]).toMatchObject({ status: 'rejected', reason: expect.any(EntranceConflictError) });
+    expect(await entrances.draft(admin, slug)).toMatchObject(proposed[winner]!);
+    expect((await auditOf(slug)).filter(row => row.action === 'entrance.editors')).toHaveLength(2);
+  });
   test('of three changes against one revision exactly one is written; the others are told the draft was saved since', async () => {
-    const slug = await made();
+    const { slug, id } = await made();
     const results = await Promise.allSettled(
       ['Ett', 'Två', 'Tre'].map((name, i) =>
-        entrances.change([karin, anna, admin][i]!, slug, { revision: 1, document: document(name) }),
+        entrances.change([karin, anna, admin][i]!, slug, { id: id, revision: 1, document: document(name) }),
       ),
     );
     const written = results.filter(r => r.status === 'fulfilled');
@@ -114,11 +139,11 @@ describe('changes and a publish against one revision at once', () => {
     expect((await auditOf(slug)).filter(a => a.action === 'entrance.change')).toHaveLength(1);
   });
   test('a change and a publish against one revision: the change is written, and what is published is the revision that was the draft', async () => {
-    const slug = await made();
-    const first = await entrances.change(karin, slug, { revision: 1, document: document('Första') });
+    const { slug, id } = await made();
+    const first = await entrances.change(karin, slug, { id: id, revision: 1, document: document('Första') });
     const [changed, published] = await Promise.allSettled([
-      entrances.change(anna, slug, { revision: first.revision, document: document('Andra') }),
-      entrances.publish(karin, slug, { revision: first.revision }),
+      entrances.change(anna, slug, { id: first.id, revision: first.revision, document: document('Andra') }),
+      entrances.publish(karin, slug, { id: first.id, revision: first.revision }),
     ]);
     // Publishing leaves the draft's revision as it is, so the change is written in either order.
     expect(changed.status).toBe('fulfilled');

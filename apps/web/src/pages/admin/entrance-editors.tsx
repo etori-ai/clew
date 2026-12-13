@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ConnectorAudience } from '@clew/contracts';
-import type { EntranceAdminRow } from '@clew/contracts/entrances';
+import { entranceEditorSettings, type EntranceAdminRow } from '@clew/contracts/entrances';
 import { Button, Dialog, DialogHeader, Switch, VStack } from '@clew/ui';
+import { ApiError } from '../../api-error';
 import { api } from '../../api';
 import { adminQueries } from '../../queries';
 import { keys } from '../../query-keys';
@@ -12,7 +13,7 @@ import { AudienceEditor } from './audience';
 import { NOBODY, chosenEditors, sameEditors } from './entrance-making';
 
 /** What a dialog needs of an entrance's row: its address, its name, who keeps it and whether an administrator publishes. */
-export type EditorsOf = Pick<EntranceAdminRow, 'slug' | 'name' | 'editors' | 'publishKept'>;
+export type EditorsOf = Pick<EntranceAdminRow, 'id' | 'slug' | 'name' | 'editors' | 'publishKept'>;
 
 /**
  * The editors' fields (D165 item 6, slice 1f), as Inställningar had them: the roles, units and groups that keep the
@@ -55,6 +56,7 @@ export function EditorsDialog({ entrance, onClose }: { entrance: EditorsOf | nul
   const client = useQueryClient();
   const units = useQuery({ ...adminQueries.units, enabled: isOpen });
   const groups = useQuery({ ...adminQueries.groups, enabled: isOpen });
+  const [opened, setOpened] = useState<EditorsOf | null>(null);
   const [editors, setEditors] = useState<ConnectorAudience>(NOBODY);
   const [publishKept, setPublishKept] = useState(false);
   const { run, busy, error, reset } = useAdminAction({
@@ -62,16 +64,23 @@ export function EditorsDialog({ entrance, onClose }: { entrance: EditorsOf | nul
     ...(entrance ? { toastId: 'entrance:' + entrance.slug } : {}),
   });
   useEffect(() => {
+    setOpened(entrance);
     if (!entrance) return;
     setEditors(chosenEditors(entrance.editors));
     setPublishKept(entrance.publishKept);
     reset();
   }, [entrance?.slug]);
-  const unchanged = !entrance || (sameEditors(editors, entrance.editors) && publishKept === entrance.publishKept);
+  const unchanged = !opened || (sameEditors(editors, opened.editors) && publishKept === opened.publishKept);
   const save = () => {
-    if (!entrance || unchanged) return;
+    if (!opened || opened.slug !== entrance?.slug || unchanged) return;
     void run(async () => {
-      const answer = await api.admin.entranceEditors(entrance.slug, { editors, publishKept });
+      const answer = await api.admin
+        .entranceEditors(opened.slug, { expected: entranceEditorSettings(opened), editors, publishKept })
+        .catch(error => {
+          if (error instanceof ApiError && error.status === 409)
+            void client.invalidateQueries({ queryKey: keys.admin.entranceList });
+          throw error;
+        });
       // The workspace reads the same draft: what it says of its editors is this answer.
       client.setQueryData(keys.admin.entrance(entrance.slug), answer);
       onClose();

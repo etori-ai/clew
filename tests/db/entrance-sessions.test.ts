@@ -1,3 +1,4 @@
+import { entranceEditorSettings } from '@clew/contracts/entrances';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { inArray } from 'drizzle-orm';
@@ -84,8 +85,12 @@ beforeAll(async () => {
   cookies.holder = await signedIn('holder', `sessions-elsewhere-${run}`, ['admin.entrances']);
   cookies.editor = await signedIn('editor', unit, []);
   cookies.nobody = await signedIn('nobody', `sessions-elsewhere-${run}`, []);
-  await entrances.create(operator, { slug, name: 'Chef' });
-  await entrances.setEditors(operator, slug, { editors: { mode: 'selected', units: [unit] }, publishKept: false });
+  const created = await entrances.create(operator, { slug, name: 'Chef' });
+  await entrances.setEditors(operator, slug, {
+    expected: entranceEditorSettings(created),
+    editors: { mode: 'selected', units: [unit] },
+    publishKept: false,
+  });
 });
 afterAll(async () => {
   await entrances.remove(operator, slug).catch(() => undefined);

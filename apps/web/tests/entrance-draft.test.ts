@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { checkContract } from '@clew/contracts';
-import { EntranceDocumentSchema, type EntranceDocument, type EntranceOffer } from '@clew/contracts/entrances';
+import {
+  EntranceDocumentSchema,
+  type EntranceAdminView,
+  type EntranceDocument,
+  type EntranceOffer,
+} from '@clew/contracts/entrances';
 import {
   KEY_PATTERN,
   addItem,
@@ -661,7 +666,27 @@ describe('what the workspace says', () => {
 });
 
 describe('the draft drawn', () => {
-  const answer = (revision: number, name = 'Chefer') => ({ revision, draft: { ...doc(), name } }) as never;
+  const answer = (revision: number, name = 'Chefer', id = 'original'): EntranceAdminView => ({
+    id,
+    slug: 'chefer',
+    revision,
+    draft: { ...doc(), name },
+    editors: { mode: 'selected' },
+    publishKept: false,
+    published: false,
+    changed: true,
+    publishedRevision: null,
+    publishedAt: null,
+    updatedAt: '2026-01-01T00:00:00Z',
+    mayPublish: true,
+    mayManage: true,
+    items: {},
+    names: { units: {}, groups: {} },
+  });
+  test('draws the replacement entrance read at the same address even after a higher revision was saved there', () => {
+    const replacement = answer(1, 'Ny ingång', 'replacement');
+    expect(newestOf(replacement, answer(6))).toEqual(replacement);
+  });
   test('is the newer by revision of a read and the last save, so a read that lands after a save never wins', () => {
     expect(newestOf(answer(5, 'read'), answer(6, 'saved'))).toEqual(answer(6, 'saved'));
     expect(newestOf(answer(7, 'read'), answer(6, 'saved'))).toEqual(answer(7, 'read'));

@@ -515,13 +515,14 @@ export const isAddress = (address: string) => /^https?:\/\/[^\s]+$/.test(address
 /**
  * The newer of the draft a read answered with and the one the last save answered with, by revision: a read that left
  * while a save was on its way and lands after it never draws the older draft. On an equal revision the read wins, since
- * it also says what a publish or a change of the editors has done since.
+ * it also says what a publish or a change of the editors has done since. A read of a replacement at this address wins
+ * regardless of the previous entrance’s revision.
  */
 export const newestOf = (
   read: EntranceAdminView | undefined,
   saved: EntranceAdminView | null,
 ): EntranceAdminView | undefined =>
-  !read ? (saved ?? undefined) : saved && saved.revision > read.revision ? saved : read;
+  !read ? (saved ?? undefined) : saved && saved.id === read.id && saved.revision > read.revision ? saved : read;
 
 /**
  * The connected system an item's reference names, before its first `.` or `:`: what a card says it is from when the

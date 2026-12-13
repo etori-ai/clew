@@ -1,3 +1,4 @@
+import { entranceEditorSettings } from '@clew/contracts/entrances';
 import { describe, expect, test } from 'bun:test';
 import type { AuthenticatedContext } from '@clew/contracts';
 import { audiencedActorOf, inAudience } from '../../packages/connectors/src/index';
@@ -61,8 +62,9 @@ async function stack() {
     clock: () => new Date('2026-12-02T08:00:00.000Z'),
     ids: () => 'e1',
   });
-  await entrances.create(people.entrances!, { slug: 'chef', name: 'Chef' });
+  const created = await entrances.create(people.entrances!, { slug: 'chef', name: 'Chef' });
   await entrances.setEditors(people.entrances!, 'chef', {
+    expected: entranceEditorSettings(created),
     editors: { mode: 'selected', units: ['unit-hr'] },
     publishKept: false,
   });

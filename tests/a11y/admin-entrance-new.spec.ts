@@ -311,6 +311,32 @@ test.describe('Making an entrance (board 7)', () => {
 test.describe('Ändra redaktörer (board 9)', () => {
   test.use({ viewport: desktop });
 
+  test('a second administrator changing the editors keeps the first administrator’s publishing rule', async ({
+    page,
+    api,
+  }) => {
+    const mock = administrator(api);
+    const address = LIST + '?editors=' + MANAGERS;
+    await open(page, address);
+    const dialog = page.getByRole('dialog', { name: 'Redaktörer för Chefer' });
+    const rule = dialog.getByRole('switch', { name: 'Bara en administratör publicerar' });
+    await expect(rule).not.toBeChecked();
+    const record = mock.records.find(row => row.slug === MANAGERS)!;
+    record.publishKept = true;
+    await dialog.getByRole('checkbox', { name: 'Chefer' }).check();
+    await dialog.getByRole('button', { name: 'Spara' }).click();
+    await expect(dialog.getByText('Inställningarna har ändrats.', { exact: false })).toBeVisible();
+    expect(record.publishKept).toBe(true);
+    await dialog.getByRole('button', { name: 'Avbryt' }).click();
+    await page.getByRole('button', { name: 'Hantera Chefer' }).click();
+    await page.getByRole('menuitem', { name: 'Ändra redaktörer för Chefer' }).click();
+    await expect(rule).toBeChecked();
+    await dialog.getByRole('checkbox', { name: 'Chefer' }).check();
+    await dialog.getByRole('button', { name: 'Spara' }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(record.publishKept).toBe(true);
+  });
+
   test('from Hantera: the editors and whether an administrator publishes, saved together with Spara, said, and the focus back on Hantera', async ({
     page,
     api,
@@ -341,7 +367,11 @@ test.describe('Ändra redaktörer (board 9)', () => {
       {
         method: 'PUT',
         path: `/admin/entrances/${MANAGERS}/editors`,
-        body: { editors: { mode: 'selected', roles: ['manager'], units: ['unit-it'], groups: [] }, publishKept: true },
+        body: {
+          expected: { id: 'e-managers', editors: { mode: 'selected', units: ['unit-it'] }, publishKept: false },
+          editors: { mode: 'selected', roles: ['manager'], units: ['unit-it'], groups: [] },
+          publishKept: true,
+        },
       },
     ]);
     await expect(page.getByRole('row', { name: /Chefer/ })).toContainText('Chefer, IT och digitalisering');
