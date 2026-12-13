@@ -55,6 +55,27 @@ export const WEEKLY_ITEM: Thread = thread({
   messages: [{ id: 'svar-1', role: 'assistant', body: WEEKLY_ANSWER, createdAt: '2026-11-02T07:00:00.000Z' }],
 });
 /**
+ * The conversation a run of WEEKLY was carried out in (D176 item 9), as Alla samtal reads it: one of the person's
+ * conversations, the task's text as its question, whose trigger says that a standing task left it (`standing`), so the
+ * register says "Uppdrag" where a question the person asked says what it was about.
+ */
+export const TASK_CONVERSATION: Thread = thread({
+  id: 'uppdrag-samtal',
+  title: WEEKLY.text,
+  topic: 'question',
+  kind: 'question',
+  connector: 'clew',
+  area: 'fragor',
+  trigger: { reason: 'Du bad Fråga AI göra det här', source: 'Assistenten', at: WEEKLY.last!.at, standing: true },
+  createdAt: WEEKLY.last!.at,
+  updatedAt: WEEKLY.last!.at,
+  summary: WEEKLY_ANSWER,
+  messages: [
+    { id: 'uppdrag-fraga', role: 'user', body: WEEKLY.text, createdAt: WEEKLY.last!.at },
+    { id: 'uppdrag-svar', role: 'assistant', body: WEEKLY_ANSWER, createdAt: WEEKLY.last!.at },
+  ],
+});
+/**
  * The person's work items with the one a standing task left, and the assistant's own connector as `/api/areas` lists
  * it: Clew's core (no ordinal), so the item names its area alone.
  */

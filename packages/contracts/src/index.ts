@@ -4593,6 +4593,12 @@ export const MessageMetaSchema = object({
    */
   modelCall: Type.Optional(ModelCallSchema),
   /**
+   * What the call that wrote the conversation's title cost (D91), beside `modelCall`: on the answer of the turn that
+   * started the conversation, when Clew's model was asked for a title from the question (the provider, the wall time,
+   * and the tokens and how the model stopped when known), also when the call failed. Never the title or the question.
+   */
+  titleCall: Type.Optional(ModelCallSchema),
+  /**
    * What the answer's text was written from besides its `reads` (D115, D122 item 4): `items`, the work items whose own
    * text beyond their title (a summary, rows, a receipt, why now) it was given or quotes; `connectors`, every connector
    * whose data it was given or quotes; and `capabilities`, the reads of the earlier answers it was handed. An answer
@@ -4914,7 +4920,16 @@ export const ThreadSchema = object({
   topic: Type.String(),
   title: Type.String(),
   state: ThreadState,
-  trigger: object({ reason: Type.String(), source: Type.String(), at: instant }),
+  trigger: object({
+    reason: Type.String(),
+    source: Type.String(),
+    at: instant,
+    /**
+     * A question conversation that is there because a standing task the person gave the assistant was carried out
+     * (D176 item 9), not because the person asked: Alla samtal lists it as "Uppdrag". Absent on every other thread.
+     */
+    standing: Type.Optional(Type.Literal(true)),
+  }),
   createdAt: instant,
   updatedAt: instant,
   handledAt: Type.Union([instant, Type.Null()]),

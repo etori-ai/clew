@@ -25,7 +25,7 @@ import { areasQuery, conversationsQuery, threadsQuery } from '../queries';
 import { errorMessage } from '../query-policy';
 import { usePageTitle } from '../page-title';
 import { conversationState } from '../work-items';
-import { aboutWords, listedAbout, talkingTo, withWords, type Recipient } from '../conversation-about';
+import { listedAbout, listedAboutLine, talkingTo, withWords, type Recipient } from '../conversation-about';
 import { DOT } from '../dot';
 import { mobileQuery } from '../components/shell/shell';
 import { titled, useConversation } from '../components/conversation/conversation-context';
@@ -40,7 +40,10 @@ type Row = {
   state: ReturnType<typeof conversationState>;
   /** Another system's assistant the conversation is with now (D125), or null for Clew. */
   with: Recipient | null;
-  /** What it is about, as the conversation keeps it: what its first question went with ("om Attestera 3 fakturor"). */
+  /**
+   * What it is about, as the conversation keeps it: what its first question went with ("Attestera 3 fakturor"), or
+   * "Uppdrag" for a conversation a standing task left.
+   */
   about: string | null;
 };
 const EMPTY: Thread[] = [];
@@ -145,7 +148,7 @@ export function ConversationsPage({ user, admin }: { user: SessionUser; admin: b
     },
     // What a conversation is about (the product owner, 2026-11-14), drawn only while some conversation keeps it: the page
     // it was asked beside (D141 rule 6), else the work item or the view its first question went with. A person or a
-    // unit is kept by nothing in the conversation.
+    // unit is kept by nothing in the conversation. One a standing task left says "Uppdrag" (product owner, 2026-12-13).
     {
       key: 'about',
       header: <Text type="eyebrow">Om</Text>,
@@ -257,7 +260,7 @@ export function ConversationsPage({ user, admin }: { user: SessionUser; admin: b
                   href={`/conversations/${r.id}`}
                   title={titled(r.thread.title)}
                   description={[
-                    r.about ? aboutWords(r.about) : null,
+                    listedAboutLine(r.thread),
                     r.with ? `Med ${withWords(r.with)}` : null,
                     lastChanged(r.thread.updatedAt, day),
                     r.state?.label,

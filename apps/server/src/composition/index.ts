@@ -513,6 +513,8 @@ export const assistant = assistantUsecases({
   ids,
   log: logPort('assistant', 'error'),
   trace: currentTraceId,
+  // The model writes the title of a conversation a question starts, beside the turn's own call.
+  titles: true,
   // `run`, `handover`, `people` and `start` as the unit suite binds them too (`assistantFunctions`, AM-13).
   units: async persona => assistantUnits(await staff.reach(persona)),
   // What a page that holds several things shows the asker, by its kind (D136 item 1): an entrance at its view and a

@@ -418,6 +418,13 @@ export interface AssistantDeps {
    * was decided: the item waits for the person as before. Absent, and every action waits for the person.
    */
   alone?: AlonePort;
+  /**
+   * Clew's model writes the title of a conversation a person's question starts (`title.ts`): a call of its own from the
+   * question alone, beside the turn's, never for a standing task's turn or a turn that continues a conversation. Absent,
+   * no such call is ever made and every conversation keeps the question, clipped, as its title. The running server
+   * switches it on; a test that scripts its model's calls leaves it off unless it is about the title.
+   */
+  titles?: true;
 }
 /** Who wrote in the person's own data when it was not the person: the assistant, in a turn of this conversation. */
 export interface OwnBy {

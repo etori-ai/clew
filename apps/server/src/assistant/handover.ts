@@ -20,6 +20,7 @@ import { HandoverHeld, TurnStopped } from './domain';
 import { peopleInTurn } from './people';
 import { matchCards } from './router';
 import type { AssistantDeps } from './ports';
+import { clippedTitle } from './title';
 
 /** The step a handed-over turn shows while the other system's assistant answers; no capability of that name exists. */
 export const HANDOVER_STEP = 'clew.handover';
@@ -182,7 +183,7 @@ export function handoverPath(
             personId: persona.id,
             kind: 'question',
             topic: 'question',
-            title: input.text.slice(0, 80),
+            title: clippedTitle(input.text),
             state: 'open',
             week: null,
             connector: 'clew',

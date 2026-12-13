@@ -1,5 +1,15 @@
 import type { Locator, Page } from '@playwright/test';
-import { ACTIVITY, FROM_SYSTEM, MinAi, NOTES, REMINDER, WEEKLY, WEEKLY_ITEM, withTaskItem } from './min-ai';
+import {
+  ACTIVITY,
+  FROM_SYSTEM,
+  MinAi,
+  NOTES,
+  REMINDER,
+  TASK_CONVERSATION,
+  WEEKLY,
+  WEEKLY_ITEM,
+  withTaskItem,
+} from './min-ai';
 import {
   SITE,
   announcements,
@@ -24,7 +34,8 @@ import {
  * assistant did for the person a page at a time, with "Visa fler". The work item a task left leads with its answer
  * under "Svar", on its page and beside Att göra's queue, with nothing to open. Each page with rows and empty, the tab
  * row by keyboard, removal with its announcement and focus, the switch both ways and a failed save, axe on each state
- * and reflow at 320 px. The assistant's routes are mocked here (`min-ai.ts`).
+ * and reflow at 320 px. Samtal says "Uppdrag" for a conversation a standing task left, in its column "Om" and on a
+ * phone in the line under its title. The assistant's routes are mocked here (`min-ai.ts`).
  */
 const PAGES = [
   ['Samtal', '/conversations'],
@@ -86,6 +97,26 @@ test.describe('Min AI', () => {
     await page.goBack();
     await expect(page).toHaveURL('/conversations/activity');
     await expect(tab(page, 'Aktivitet')).toHaveAttribute('aria-current', 'true');
+  });
+
+  test('Samtal says "Uppdrag" under Om for a conversation a standing task left, and what a question the person asked went with', async ({
+    page,
+    api,
+  }) => {
+    api.threads = [...api.threads, TASK_CONVERSATION];
+    await MinAi.full().mock(page);
+    await open(page, '/conversations');
+    const table = card(page, 'Dina samtal').getByRole('table');
+    await expect(table.getByRole('columnheader').nth(1)).toHaveText('Om');
+    const row = (title: string) =>
+      table.getByRole('row').filter({ has: page.getByRole('link', { name: title, exact: true }) });
+    await expect(row(WEEKLY.text).getByRole('cell').nth(1)).toHaveText('Uppdrag');
+    await expect(row('Vem är på plats i dag?').getByRole('cell').nth(1)).toHaveText('Rektorsmöte');
+    await expect(row(WEEKLY.text).getByRole('link', { name: WEEKLY.text, exact: true })).toHaveAttribute(
+      'href',
+      `/conversations/${TASK_CONVERSATION.id}`,
+    );
+    await expectNoAxeViolations(page);
   });
 
   test('a conversation keeps its own address, and the words of Min AI’s pages are never read as a conversation', async ({
@@ -447,6 +478,23 @@ test.describe('Min AI at 320 px', () => {
       expect(await reflowProblems(page)).toEqual([]);
       await expectNoAxeViolations(page);
     });
+
+  test('on Samtal the line under a conversation a standing task left says "Uppdrag", where a question says "om" what it went with', async ({
+    page,
+    api,
+  }) => {
+    api.threads = [...api.threads, TASK_CONVERSATION];
+    await MinAi.full().mock(page);
+    await open(page, '/conversations');
+    const rows = list(page, 'Samtal').getByRole('listitem');
+    const task = rows.filter({ has: page.getByRole('link', { name: new RegExp(`^${WEEKLY.text}`) }) });
+    await expect(task).toHaveCount(1);
+    await expect(task).toContainText('Uppdrag');
+    await expect(task).not.toContainText(/om Uppdrag/i);
+    await expect(rows.filter({ hasText: 'Vem är på plats i dag?' })).toContainText('om Rektorsmöte');
+    expect(await reflowProblems(page)).toEqual([]);
+    await expectNoAxeViolations(page);
+  });
 
   test('the item a task left reflows with its answer', async ({ page, api }) => {
     withTaskItem(api);

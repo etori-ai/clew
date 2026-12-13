@@ -142,6 +142,7 @@ import {
   type Consult,
   type HeldFor,
 } from './consult';
+import { askTitle, clippedTitle, type TitleCall } from './title';
 
 export { HandoverHeld, HandoverOffered, TurnStopped } from './domain';
 export type { AssistantDeps, ModelResolver } from './ports';
@@ -348,6 +349,11 @@ interface Turn {
    * prepare, writes nothing in the person's own data and carries nothing out under an administrator's rule.
    */
   standing?: { task: string };
+  /**
+   * The title Clew's model is writing for the conversation this turn starts (`title.ts`), asked beside the turn's own
+   * call once a model is resolved: its outcome never rejects, and a turn that ends without an answer stops it.
+   */
+  title?: TitleCall;
 }
 /**
  * What only the server says about a turn, never read from `ConversationInput`, which a browser sends. `standing`: the
@@ -2519,6 +2525,8 @@ export function assistantUsecases(deps: AssistantDeps) {
     try {
       return await answerTurn(persona, input, observer, turn);
     } catch (e) {
+      // No conversation is written: a title still being asked for is not waited for.
+      turn.title?.stop();
       try {
         await unanswered(persona, input, turn, e);
       } catch (failure) {
@@ -2546,7 +2554,17 @@ export function assistantUsecases(deps: AssistantDeps) {
    * people pressed are the `conversation.stopped` rows and the turn rows with `stopped: true`, and nothing else.
    */
   async function unanswered(persona: AuthenticatedContext, input: ConversationInput, turn: Turn, ended: unknown) {
-    if (!turn.called && !turn.reads.length && !turn.started && !turn.consulted.length && !turn.acts.list.length) return;
+    if (
+      !turn.called &&
+      !turn.title &&
+      !turn.reads.length &&
+      !turn.started &&
+      !turn.consulted.length &&
+      !turn.acts.list.length
+    )
+      return;
+    // The title call went to the model with the question too (D91): what it cost, once it has ended.
+    const titleCall = turn.title ? (await turn.title.done).call : undefined;
     const action =
       ended instanceof TurnStopped
         ? 'conversation.stopped'
@@ -2576,6 +2594,7 @@ export function assistantUsecases(deps: AssistantDeps) {
           ...(turn.reads.length ? { reads: turn.reads } : {}),
           ...(turn.started ? { started: { thread: turn.started.threadId, capability: turn.started.capability } } : {}),
           ...(turn.called ? { model: turn.called.model.id, modelCall: turn.called.call } : {}),
+          ...(titleCall ? { titleCall } : {}),
           ...(ended instanceof HandoverOffered ? { offered: ended.assistant.id } : {}),
           // What went to other systems' assistants before the turn ended (D177 item 9): the question left Clew though
           // no conversation is written, and is on record as each consult's row would have it.
@@ -2612,15 +2631,31 @@ export function assistantUsecases(deps: AssistantDeps) {
       !existing && input.page
         ? { subject: input.page.subject, label: input.page.label, openedAt: null, ...(asked ? { thing: asked } : {}) }
         : undefined;
-    // Why the conversation is there: the person asked, or a standing task they gave the assistant was carried out.
-    const startedBy = turn.standing ? 'Du bad Fråga AI göra det här' : 'Du ställde en fråga';
-    /** A conversation this question starts, as it is stored: by the turn's write, or before a write that names it. */
-    const startedConversation = (id: string, at: string, summary: string, source: string, handover?: Handover) => ({
+    // Why the conversation is there: the person asked, or a standing task they gave the assistant was carried out, which
+    // the trigger also says by itself, so Alla samtal can tell the two apart (`standing`).
+    const startedBy = (source: string, at: string): Thread['trigger'] => ({
+      reason: turn.standing ? 'Du bad Fråga AI göra det här' : 'Du ställde en fråga',
+      source,
+      at,
+      ...(turn.standing ? { standing: true as const } : {}),
+    });
+    /**
+     * A conversation this question starts, as it is stored: by the turn's write, or before a write that names it. Its
+     * title is the one the model wrote for it (`title.ts`), else the question, clipped.
+     */
+    const startedConversation = (
+      id: string,
+      at: string,
+      summary: string,
+      source: string,
+      handover?: Handover,
+      title?: string,
+    ) => ({
       id,
       personId: persona.id,
       kind: 'question' as const,
       topic: 'question',
-      title: input.text.slice(0, 80),
+      title: title ?? clippedTitle(input.text),
       state: 'open' as const,
       week: null,
       connector: 'clew',
@@ -2634,7 +2669,7 @@ export function assistantUsecases(deps: AssistantDeps) {
       actions: [],
       waitingOn: null,
       deadline: null,
-      trigger: { reason: startedBy, source, at },
+      trigger: startedBy(source, at),
       createdAt: at,
       updatedAt: at,
     });
@@ -2721,6 +2756,20 @@ export function assistantUsecases(deps: AssistantDeps) {
     if (resolved.primaryThread) produced = await chipPath(persona, input.text, resolved.primaryThread);
     // The person's model is resolved on the server for every turn (D24): their pick, else the default; none means the router (D8).
     const model = produced ? undefined : await models.resolve(persona);
+    // The conversation a person's question starts gets its title from the model (`title.ts`), asked now from the question
+    // alone, beside the turn's own call, and waited for at its end. Never for a standing task's turn, whose question is
+    // the person's earlier instruction, nor for a turn that continues a conversation, whose title stays as it is.
+    if (!existing && model && !turn.standing && deps.titles)
+      turn.title = askTitle({
+        generate: model.generate,
+        providerId: model.providerId,
+        question: input.text,
+        clock,
+        ...(turn.signal ? { signal: turn.signal } : {}),
+        // Which kind of failure, never its words (D91): they may hold the question.
+        failed: e =>
+          deps.log('assistant: a conversation’s title was not written:', e instanceof Error ? e.name : typeof e),
+      });
     const fallback = model ? 'unavailable' : 'router';
     let fallbackReason: string | undefined;
     // The model suggested another system's assistant after its propose had become a work item.
@@ -2892,6 +2941,10 @@ export function assistantUsecases(deps: AssistantDeps) {
     const keptMaterial = turn.material?.kept();
     const materialSteps = turn.material?.steps() ?? [];
     const materialAudit = turn.material?.audit();
+    // The title the model wrote for the conversation, bounded by `TITLE_MS` and normally written long before the
+    // answer. A turn written whole after the person pressed Stoppa keeps the question, clipped, as its title.
+    const titled = turn.title ? await turn.title.done : undefined;
+    const title = stopped ? undefined : titled?.title;
     const assistantMeta: MessageMeta = {
       shape: produced.shape,
       assistant: produced.assistant,
@@ -2976,6 +3029,8 @@ export function assistantUsecases(deps: AssistantDeps) {
       ...(produced.model ? { model: produced.model } : {}),
       // What the model call cost (D91), also when the router answered in its place.
       ...(turn.called ? { modelCall: turn.called.call } : {}),
+      // What the call that wrote the conversation's title cost, also when it failed; never the title.
+      ...(titled ? { titleCall: titled.call } : {}),
       ...(fallbackReason ? { fallbackReason } : {}),
       ...(basis && Object.keys(basis).length ? { basis } : {}),
       ...(consulted.length ? { consulted } : {}),
@@ -3002,14 +3057,15 @@ export function assistantUsecases(deps: AssistantDeps) {
         : undefined;
     await store.transaction(async tx => {
       if (!existing && !storedEarly)
-        await tx.insertThread(startedConversation(conversationId, at, summary, produced!.source, handover));
+        await tx.insertThread(startedConversation(conversationId, at, summary, produced!.source, handover, title));
       else
         await tx.updateThread(conversationId, {
           summary,
           updatedAt: at,
           ...(handover ? { handover } : {}),
-          // A conversation stored before the turn's first write in the person's own data is completed here.
-          ...(existing ? {} : { trigger: { reason: startedBy, source: produced!.source, at } }),
+          // A conversation stored before the turn's first write in the person's own data is completed here, with the
+          // title the model wrote for it where it wrote one.
+          ...(existing ? {} : { trigger: startedBy(produced!.source, at), ...(title ? { title } : {}) }),
         });
       await tx.addMessage(conversationId, {
         role: 'user',
@@ -3102,6 +3158,8 @@ export function assistantUsecases(deps: AssistantDeps) {
           // The model the turn was sent to, whether it answered or the router did (D91), and what the call cost and
           // where its trace is; the text stays in the message, never here.
           ...(turn.called ? { model: turn.called.model.id, modelCall: turn.called.call } : {}),
+          // What the call that wrote the conversation's title cost, beside it: never the title or the question.
+          ...(titled ? { titleCall: titled.call } : {}),
           ...(fallbackReason ? { fallbackReason } : {}),
           // The model chose another system's assistant for a question that names someone or something of the person's
           // here (D125 item 13), and nothing left Clew: what kind of thing, never which.

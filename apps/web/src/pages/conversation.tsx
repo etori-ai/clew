@@ -84,7 +84,8 @@ const paneQuery = `(min-width: ${260 + 500 + PANE}px)`;
 const OWN_ESCAPE = '[role="menu"], [role="listbox"], [role="dialog"], dialog';
 
 /**
- * The conversation's title in the header and the browser tab: the question as typed; before one, what it is about
+ * The conversation's title in the header and the browser tab: the few words the assistant wrote for it, else the
+ * question as typed, which is also what stands while the first answer is written; before one, what it is about
  * ("Fråga om Johan Byström", the product owner 2026-11-14: the page says what it is before anything is written), and
  * "Nytt samtal" only for a conversation about nothing in particular. While the subject's name is read, the words of the
  * button that led here.

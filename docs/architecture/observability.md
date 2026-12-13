@@ -143,7 +143,10 @@ the trace and, for a model that uses tools, the three counts of its tool list):
 | `indexed` | How many of the person's reads stood in the prompt's index instead of being carried, to be found with `clew.find`; 0 when every read fit within the budget |
 
 The same record is in the audit row's `details.modelCall`, so a reader goes from an answer in a conversation to its
-audit row to its trace in the backend. The audit row also lists the reads the turn made through the registry,
+audit row to its trace in the backend. The turn that starts a conversation may also ask the model for its title
+([`title.ts`](../../apps/server/src/assistant/title.ts)): what that call cost is `titleCall` beside it, on the message
+and in the audit row, with the same fields as far as they are known (the provider and the wall time also when it
+failed), and never the title or the question. The audit row also lists the reads the turn made through the registry,
 `details.reads`: each capability with how many rows it answered, or that it failed (refused or not answered), never a
 row ([D122](../decisions/D122-the-assistant-may-read-and-propose-whatever-the-person-who-asks-may-and-adding-a-model-is-answering-for-it.md)
 item 8). Every such read is made with `caller: 'assistant'`, so a source that logs reads of people (the competence read

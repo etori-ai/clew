@@ -214,14 +214,28 @@ export function storedAbout(thread: Pick<Thread, 'messages'>): string[] {
   return [...new Set((first?.meta?.chips ?? []).map(c => c.label).filter(Boolean))];
 }
 
+/** What Alla samtal says under "Om" of a conversation a standing task the person gave the assistant left (D176 item 9). */
+const STANDING_ABOUT = 'Uppdrag';
+type Listed = Pick<Thread, 'askedBeside' | 'messages'> & { trigger?: Pick<Thread['trigger'], 'standing'> };
 /**
- * What a conversation is about, as Alla samtal says it under "Om": the page's words for what it was asked beside (D141
- * rule 6, "Om Beställningar och felanmälningar" read as "Beställningar och felanmälningar"), else what its first
- * question went with ("Attestera 3 fakturor"); null when it keeps neither.
+ * What a conversation is about, as Alla samtal says it under "Om": "Uppdrag" for one a standing task left, which no
+ * question of the person's started; else the page's words for what it was asked beside (D141 rule 6, "Om Beställningar
+ * och felanmälningar" read as "Beställningar och felanmälningar"), else what its first question went with ("Attestera 3
+ * fakturor"); null when it keeps neither.
  */
-export function listedAbout(thread: Pick<Thread, 'askedBeside' | 'messages'>): string | null {
+export function listedAbout(thread: Listed): string | null {
+  if (thread.trigger?.standing) return STANDING_ABOUT;
   const beside = thread.askedBeside?.label.replace(/^om\s+/i, '').trim();
   return beside || storedAbout(thread).join(', ') || null;
+}
+/**
+ * The same in the line under a conversation's title on a phone, where there is no column to head it: "om Attestera 3
+ * fakturor", and "Uppdrag" alone, which says what kind of conversation it is and not what it is about.
+ */
+export function listedAboutLine(thread: Listed): string | null {
+  const about = listedAbout(thread);
+  if (!about) return null;
+  return thread.trigger?.standing ? about : aboutWords(about);
 }
 
 /**
