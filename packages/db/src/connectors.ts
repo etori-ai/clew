@@ -71,6 +71,8 @@ export async function updateConnector(
       | 'offered'
       | 'offeredAt'
       | 'health'
+      | 'settings'
+      | 'settingsRevision'
     >
   >,
 ) {

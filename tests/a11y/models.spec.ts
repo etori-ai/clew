@@ -69,12 +69,12 @@ test.describe('model administration', () => {
       api.admin = true;
       await open(page, '/admin/models');
       await expect(page).toHaveTitle(`Modeller · ${SITE}`);
-      // The section is marked in the administration's own panel (D126).
+      // The section is marked in the administration's own panel (D126). Astryx 0.7.17 marks the row's link as the
+      // current one, where it earlier marked the row.
       await expect(
         page
           .getByRole('navigation', { name: 'Administration', exact: true })
-          .getByRole('listitem')
-          .filter({ has: page.getByRole('link', { name: 'Modeller', exact: true }) }),
+          .getByRole('link', { name: 'Modeller', exact: true }),
       ).toHaveAttribute('aria-current', 'true');
       await expect(page.getByText('Den som inte valt själv får Kapabel (standard).')).toBeVisible();
       // Above the list, what a model reads and who answers for it (D122 item 1), in the words it was approved in.
@@ -83,6 +83,14 @@ test.describe('model administration', () => {
           'En modell du lägger till får läsa det som personen som frågar får läsa, även personuppgifter. Lägg bara till modeller som organisationen får behandla personuppgifter med.',
         ),
       ).toBeVisible();
+      // A provider is a region named by its heading, and the name leads to the provider's page (D83).
+      const provider = page.getByRole('region', { name: 'Kommunens modeller' });
+      await expect(
+        provider.getByRole('heading', { level: 2 }).getByRole('link', { name: 'Kommunens modeller' }),
+      ).toHaveAttribute('href', '/admin/models/providers/kommunen');
+      // How many models it has and how many of them are on, after its name; its mark is decoration.
+      await expect(page.getByRole('region', { name: 'Pilotleverantör' })).toContainText(/1\smodell, 0 på/);
+      await expect(provider.getByRole('img')).toHaveCount(0);
       const tables = page.getByRole('table');
       await expect(tables).toHaveCount(2);
       await expect(tables.first().getByRole('link', { name: 'Kapabel' })).toBeVisible();

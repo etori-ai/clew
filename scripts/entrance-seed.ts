@@ -49,7 +49,12 @@ import {
   offAtFirstBoot,
   registry,
 } from '../apps/server/src/connectors/registry';
-import { registerConnector, secretPurpose, unregisterConnector } from '../apps/server/src/connectors/remote';
+import {
+  registerConnector,
+  secretPurpose,
+  settingPurpose,
+  unregisterConnector,
+} from '../apps/server/src/connectors/remote';
 import { openSecret, sealSecret } from '../apps/server/src/auth-crypto';
 import { entrances } from '../apps/server/src/composition/entrances';
 import { directoryPeople } from '../apps/server/src/composition/entrance-reach';
@@ -460,6 +465,8 @@ async function liveRegistry() {
     secrets: {
       seal: (value, id) => sealSecret(value, secretPurpose(id)),
       open: (sealed, id) => openSecret(sealed, secretPurpose(id)),
+      sealSetting: (value, id, key) => sealSecret(value, settingPurpose(id, key)),
+      openSetting: (sealed, id, key) => openSecret(sealed, settingPurpose(id, key)),
     },
     live: {
       register: (source, manifest) =>

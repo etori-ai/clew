@@ -13,8 +13,11 @@ import {
   type DocumentBundle,
   type PanelViewSpec,
   type ViewField,
+  type ViewChoice,
+  type ViewFilter,
   type ViewInput,
   viewChoices,
+  viewFilters,
   type ViewRef,
   type ViewTone,
 } from '@clew/contracts';
@@ -80,6 +83,22 @@ import { useBranding } from '../../branding';
  */
 type Row = Record<string, unknown>;
 type RowsView = Extract<PanelViewSpec, { kind: 'table' | 'list' }>;
+type RecordSpec = Extract<PanelViewSpec, { kind: 'record' }>;
+/**
+ * A record's items as a table of their own: their title and fields, and what an item opens and names (D166), never
+ * the record's own choice or subject.
+ */
+const itemsView = (view: RecordSpec, items: NonNullable<RecordSpec['items']>): RowsView => {
+  const { input: _choice, items: _items, ...spec } = view;
+  return {
+    ...spec,
+    kind: 'table',
+    title: items.title,
+    fields: items.fields,
+    ...(items.open ? { open: items.open } : {}),
+    ...(items.subject ? { subject: items.subject } : {}),
+  } as RowsView;
+};
 export interface DeclaredViewProps {
   view: PanelViewSpec;
   output: unknown;
@@ -529,11 +548,14 @@ export function Controls({
 }) {
   const { query } = controls;
   // The choices: the declared ones, or the ones the answer carries, with the choice that sends nothing first. While
-  // a read is on its way its answer is the one before it, so the choice stays drawn and says what was chosen.
-  const carried = controls.filter ? viewChoices(controls.filter, output) : [];
-  const options = controls.filter?.all ? [{ value: ALL, label: controls.filter.all }, ...carried] : carried;
-  // Fewer than two choices are nothing to choose between.
-  const filter = controls.filter && options.length > 1 ? controls.filter : undefined;
+  // a read is on its way its answer is the one before it, so the choice stays drawn and says what was chosen. A view
+  // may declare several, side by side (D166); fewer than two options are nothing to choose between.
+  const filters = viewFilters(controls)
+    .map(filter => {
+      const carried = viewChoices(filter, output);
+      return { filter, options: filter.all ? [{ value: ALL, label: filter.all }, ...carried] : carried };
+    })
+    .filter(({ options }) => options.length > 1);
   // The input as it is now, for a pause that ends after it changed: a choice made while a question was still being typed keeps both.
   const latest = useRef(input);
   latest.current = input;
@@ -566,22 +588,20 @@ export function Controls({
     pendingSearch.current = window.setTimeout(() => ask(typed), 350);
     return () => window.clearTimeout(pendingSearch.current);
   }, [typed]);
-  const choose = (value: string) => {
-    if (!filter) return;
+  const choose = (filter: ViewFilter, value: string) => {
     // The choice submits the text too. A pending search must not replace it before the new input is drawn.
     window.clearTimeout(pendingSearch.current);
     echoed.current = typed.trim();
-    // The choice that sends nothing leaves the property out, so the read answers everything.
+    // The choice that sends nothing leaves the property out, so the read answers everything; the other choices stay.
     const { [filter.key]: _before, ...rest } = latest.current;
     onInput(withQuestion(value === ALL ? rest : { ...rest, [filter.key]: value }, query ? typed : ''));
   };
-  const chosen = filter
-    ? typeof input[filter.key] === 'string' && options.some(o => o.value === input[filter.key])
+  const chosen = (filter: ViewFilter, options: ViewChoice[]) =>
+    typeof input[filter.key] === 'string' && options.some(o => o.value === input[filter.key])
       ? (input[filter.key] as string)
-      : options[0]!.value
-    : '';
+      : options[0]!.value;
   // A view whose only control is a choice the answer gave fewer than two options for draws nothing.
-  if (!query && !filter) return null;
+  if (!query && !filters.length) return null;
   return (
     <HStack gap={2} wrap="wrap" vAlign="end">
       {query && (
@@ -601,16 +621,17 @@ export function Controls({
         />
       )}
       {/* The choice as the artboards draw it (H, I): one selector that says what is chosen. */}
-      {filter && (
+      {filters.map(({ filter, options }) => (
         <Selector
+          key={filter.key}
           label={filter.label}
           isLabelHidden
           variant="secondary"
-          value={chosen}
-          onChange={choose}
+          value={chosen(filter, options)}
+          onChange={value => choose(filter, value)}
           options={options.map(o => ({ value: o.value, label: o.label }))}
         />
-      )}
+      ))}
     </HStack>
   );
 }
@@ -1099,7 +1120,7 @@ export function DeclaredView({
           )}
           {view.kind === 'record' && view.items && (
             <Rows
-              view={{ ...view, kind: 'table', title: view.items.title, fields: view.items.fields }}
+              view={itemsView(view, view.items)}
               rows={(record[view.items.rows] as Row[]).slice(0, 500)}
               hrefFor={hrefFor}
               wide={wide}
@@ -1212,7 +1233,7 @@ export function DeclaredView({
             )}
             {view.items && (
               <Rows
-                view={{ ...view, kind: 'table', title: view.items.title, fields: view.items.fields }}
+                view={itemsView(view, view.items)}
                 rows={(record[view.items.rows] as Row[]).slice(0, limit ?? 500)}
                 hrefFor={hrefFor}
                 wide={wide && !limit}

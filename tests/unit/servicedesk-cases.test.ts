@@ -235,6 +235,7 @@ describe('the service desk connector over POB’s cases', () => {
       ['servicedesk.costsByPerson', 'read', false],
       ['servicedesk.attention', 'read', false],
       ['servicedesk.holder', 'read', false],
+      ['servicedesk.service', 'read', false],
     ]);
     // The audience the person's token is bound to is the installation's to name.
     expect(
@@ -1564,7 +1565,12 @@ describe('reporting a fault', () => {
       ['problem', 'long-text', true],
       ['computer', 'text', false],
       ['place', 'text', false],
+      ['contactName', 'text', false],
+      ['contactPhone', 'text', false],
+      ['contactEmail', 'text', false],
     ]);
+    // Whom to contact is filled in from Clew's directory, which a connector is given only where it says so (D165).
+    expect(parsed.contact).toBe(true);
     // Without it the connector answers none of them, to Clew or to a call sent past it.
     const off = stack();
     await expect(send(off.registry, hillevi, fault)).rejects.toThrow();
@@ -1807,7 +1813,9 @@ describe('reporting a fault', () => {
           kind: 'execute',
           role: 'primary',
           // The unit she works on is no place of the desk's, so the place is hers to say (D163). This POB does not
-          // answer what she holds, so no computer is suggested, and the draft is prepared all the same.
+          // answer what she holds, so no computer is suggested, and the draft is prepared all the same. Whom to
+          // contact is she (D165); this test's Clew has no address or phone number for her.
+          suggested: { contactName: { value: 'Hillevi Berg' } },
         },
       ],
     });
@@ -1822,7 +1830,8 @@ describe('reporting a fault', () => {
       rows: [
         {
           label: 'Ett ärende skapas i IT-servicedesken',
-          detail: 'Skärmen är svart sedan i morse. Du står som anmälare. Typ: Incident, Dator.',
+          detail:
+            'Skärmen är svart sedan i morse. Du står som anmälare. Typ: Incident, Dator. Beskrivningen får också din avdelning (Bergsåkers skola).',
         },
       ],
     });
@@ -1852,7 +1861,8 @@ describe('reporting a fault', () => {
     });
     expect(await openRequest(registry, hillevi, '48300')).toMatchObject({
       title: 'Skärmen är svart sedan i morse.',
-      description: 'Skärmen är svart sedan i morse. Laddaren lyser.\n\nDatornamn: SK-48213\nPlats: Sal 12',
+      description:
+        'Skärmen är svart sedan i morse. Laddaren lyser.\n\nDatornamn: SK-48213\n\nAvdelning/Arbetsplats: Bergsåkers skola\nPlats: Sal 12',
       state: 'new',
     });
     // It is hers alone, and for the group that takes faults it waits in their queue.
@@ -1878,7 +1888,7 @@ describe('reporting a fault', () => {
     await send(registry, hassan, { ...fault, problem });
     const made = (await requests(registry, hassan)).find(r => r.label === 'IT-48300 · Dator, Incident')!;
     expect((await registry.run<Row>(hassan, 'servicedesk.request', { ref: made.ref }, as('hassan'))).description).toBe(
-      'Karin Holms skärm är svart.\n\nDatornamn: SK-48213\nPlats: Sal 12',
+      'Karin Holms skärm är svart.\n\nDatornamn: SK-48213\n\nAvdelning/Arbetsplats: Bergsåkers skola\nPlats: Sal 12',
     );
     // The answers the form no longer asks for are no input of the report.
     await expect(send(registry, hassan, { ...fault, about: 'other' })).rejects.toThrow();
@@ -1935,9 +1945,12 @@ describe('reporting a fault', () => {
       await send(registry, hillevi, { problem, ...more });
       return (await openRequest(registry, hillevi, '48300')).description;
     };
-    expect(await filed({})).toBe(problem);
-    expect(await filed({ place: 'Sal 12' })).toBe(`${problem}\n\nPlats: Sal 12`);
-    expect(await filed({ computer: 'SK-48213' })).toBe(`${problem}\n\nDatornamn: SK-48213`);
+    // The unit the person is employed on is always said (D165); everything else only when it is.
+    const unit = 'Avdelning/Arbetsplats: Bergsåkers skola';
+    expect(await filed({})).toBe(`${problem}\n\n${unit}`);
+    expect(await filed({ place: 'Sal 12' })).toBe(`${problem}\n\n${unit}\nPlats: Sal 12`);
+    expect(await filed({ computer: 'SK-48213' })).toBe(`${problem}\n\nDatornamn: SK-48213\n\n${unit}`);
+    expect(await filed({ contactPhone: '060-19 10 00' })).toBe(`${problem}\n\n${unit}\n\nTelefonnummer: 060-19 10 00`);
     // Nobody is asked to sort the fault: the desk's own staff give the case its category.
     const { registry } = on();
     await expect(send(registry, hillevi, { problem, subject: 'sign-in' })).rejects.toThrow();

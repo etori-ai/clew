@@ -21,6 +21,7 @@ import { openSecret, sealSecret } from '../apps/server/src/auth-crypto';
 import { secretPurpose } from '../apps/server/src/connectors/remote';
 import { diffDetails, isManifest, manifestDiff, sameManifest } from '../apps/server/src/connectors/manifests';
 import { internalIds } from '../apps/server/src/connectors/registry';
+import { hostOf, revisionAt } from '../apps/server/src/connectors/settings';
 import { postgresConnectorStore } from '../apps/server/src/connectors/adapters/postgres';
 
 const requireManaged = (id: string) => {
@@ -99,6 +100,11 @@ export async function registerConnector(options: {
     }
     const changes: Array<{ action: string; details?: Record<string, unknown> }> = [];
     if (row.url !== url) changes.push({ action: 'connector.url', details: { from: row.url, to: url } });
+    // The secrets an administrator gave for the connector's settings were given for the service at the old address
+    // (D167): at another host they are forgotten, as the administration page's change of address forgets them.
+    const sealed = Object.keys(row.settings).filter(key => row.settings[key]!.sealed);
+    const forgets = sealed.length > 0 && hostOf(url) !== hostOf(row.url ?? undefined);
+    if (forgets) changes.push({ action: 'connector.settings', details: { forgotten: sealed, because: 'address' } });
     const rekeyed = !sameSecret(row.secret, secret, id);
     if (rekeyed) changes.push({ action: 'connector.secret' });
     // The operator who runs this approves what the service serves now (D144): the row the administration page writes
@@ -113,6 +119,12 @@ export async function registerConnector(options: {
     if (!changes.length) return { state, changes: [] as string[] };
     await updateConnector(tx, id, actor, {
       ...(row.url !== url ? { url } : {}),
+      ...(forgets
+        ? {
+            settings: Object.fromEntries(Object.entries(row.settings).filter(([, stored]) => !stored.sealed)),
+            settingsRevision: revisionAt(row.registrationId, row.version + 1),
+          }
+        : {}),
       ...(rekeyed ? { secret: sealSecret(secret, secretPurpose(id)), secretChangedAt: at } : {}),
       ...(approved ? { manifest, manifestAt: at } : {}),
       ...(state !== row.state ? { state } : {}),

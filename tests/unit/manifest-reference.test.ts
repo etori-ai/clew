@@ -730,6 +730,13 @@ describe('the rules', () => {
       }),
       'lms',
     ],
+    // The settings an administrator fills in (D167).
+    'settings-keys': [
+      broken({ ...holdingsManifest, settings: structuredClone(HANDWRITTEN_EXAMPLES['settings']) }, m => {
+        m.settings[1].belongsTo = 'pob.elsewhere';
+      }),
+      'lms',
+    ],
     'installation-holdings-output': [
       broken(holdingsManifest, m => {
         m.installation[0].output.properties.rows.items.properties.name = { type: 'string' };
@@ -818,6 +825,7 @@ describe('the renderings', () => {
       'assistants',
       'tools',
       'header',
+      'settings[]',
     ]);
     for (const f of reference.fields) expect(f.id).toBe(anchorOf(f.path));
     expect(anchorOf('capabilities[].view.fields[].key')).toBe('field-capabilities-view-fields-key');

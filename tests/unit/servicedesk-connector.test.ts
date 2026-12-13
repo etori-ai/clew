@@ -223,6 +223,58 @@ describe('the service-desk fixture connector', () => {
     expect(report.findings.filter(f => f.level === 'warn' && f.text.includes('admits'))).toEqual([]);
   });
 
+  test("with the person's token checked, the check takes every refusal for want of it as the expected one, the read about a person too", async () => {
+    // The desk as it runs where its source takes one credential (D151 item 3): it checks the person's own token before
+    // it looks at what was asked. The check has no session, so every call of a person's is refused, also the one with
+    // an unknown key that a read about a person is asked with; none of that is a fault in the service.
+    const { fetch } = stack({ identity: { issuer: 'https://idp.test/realms/clew', jwks: async () => ({ keys: [] }) } });
+    const sign = (key: string) => assertionFor(ID, key);
+    const report = await checkConnector({
+      key: secret,
+      url: 'http://servicedesk',
+      id: ID,
+      assert: sign(secret),
+      assertForeign: sign('another-secret-entirely'),
+      fetch,
+    });
+    expect(report.findings.filter(f => f.level === 'fail').map(f => f.text)).toEqual([]);
+    expect(report.ok).toBe(true);
+    const refusal = 'Din inloggning kan inte styrkas mot IT-servicedesken i den här sessionen.';
+    expect(report.findings.map(f => f.text)).toContain(
+      `servicedesk.person about person, unknown key: refused without the person's token, as a delegating connector should (${refusal})`,
+    );
+    // Not a fault on the row either: a warning only because no keys were given, as for any read about a person.
+    const row = report.items.find(i => i.capability === 'servicedesk.person')!;
+    expect([row.level, row.description?.includes('Nekas utan personens egen inloggning, som väntat.')]).toEqual([
+      'warn',
+      true,
+    ]);
+    // The scan is refused the same way, which is not the source failing to answer.
+    expect(report.findings.map(f => f.text)).toContain(
+      "scan as manager: refused without the person's token, as a delegating connector should (403)",
+    );
+    expect(report.items.filter(i => i.label === 'Ärenden').map(i => [i.level, i.description])).toEqual([
+      [
+        'ok',
+        'Genomgången nekas utan personens egen inloggning, som väntat. Vilka ärenden den föreslår är inte prövat.',
+      ],
+    ]);
+    // With keys given, the rows cannot be checked either, and the check says so and does not call it a fault.
+    const withKeys = await checkConnector({
+      key: secret,
+      url: 'http://servicedesk',
+      id: ID,
+      assert: sign(secret),
+      assertForeign: sign('another-secret-entirely'),
+      fetch,
+      about: { keys: ['anna'], as: hillevi, relations: directory },
+    });
+    expect(withKeys.findings.filter(f => f.level === 'fail').map(f => f.text)).toEqual([]);
+    expect(withKeys.findings.filter(f => f.level === 'warn').map(f => f.text)).toContain(
+      `servicedesk.person about person, batch as hillevi: refused without the person's token (${refusal}); the rows are not checked`,
+    );
+  });
+
   test('what a person ordered or reported is joined into clew.requests, theirs alone, each row opening in the desk', async () => {
     const { registry, list } = stack();
     const mine = await list(hillevi);
@@ -731,8 +783,9 @@ describe('the service-desk fixture connector', () => {
           capability: 'servicedesk.createCase',
           kind: 'execute',
           role: 'primary',
-          // What the desk knows already (D162): her one computer. The place is hers to say (D163).
-          suggested: { computer: { value: 'INV-104388' } },
+          // What is known already (D162, D165): her one computer, and herself as whom to contact. Her unit is no
+          // place of the desk's, so the place is hers to say (D163).
+          suggested: { computer: { value: 'INV-104388' }, contactName: { value: 'Anna Lindqvist' } },
         },
       ],
     });
@@ -742,7 +795,8 @@ describe('the service-desk fixture connector', () => {
       rows: [
         {
           label: 'Ett ärende skapas i IT-servicedesken',
-          detail: 'Skärmen är svart sedan i morse. Du står som anmälare. Typ: Felanmälan, IT.',
+          detail:
+            'Skärmen är svart sedan i morse. Du står som anmälare. Typ: Felanmälan, IT. Beskrivningen får också din avdelning (Enheten).',
         },
       ],
     });
@@ -778,7 +832,8 @@ describe('the service-desk fixture connector', () => {
     expect(await registry.run(anna, 'servicedesk.request', { ref: 'request:servicedesk:SD-26110101' })).toMatchObject({
       group: 'Klientsupport',
       title: 'Skärmen är svart sedan i morse.',
-      description: 'Skärmen är svart sedan i morse. Laddaren lyser.\n\nDatornamn: SK-48213\nPlats: Sal 12',
+      description:
+        'Skärmen är svart sedan i morse. Laddaren lyser.\n\nDatornamn: SK-48213\n\nAvdelning/Arbetsplats: Enheten\nPlats: Sal 12',
     });
     // It is hers alone, and for the group that takes faults it waits in their queue.
     await expect(
@@ -858,7 +913,9 @@ describe('the service-desk fixture connector', () => {
         input,
       );
       expect(registry.draftProblem(ID, draft as never)).toBeUndefined();
-      return draft.actions[0]!.suggested;
+      // Whom to contact is filled in every time (D165); this test is about the computer and the place.
+      const { contactName: _name, ...rest } = (draft.actions[0]!.suggested ?? {}) as Record<string, unknown>;
+      return Object.keys(rest).length ? rest : undefined;
     };
     // One computer is filled in. A headset is not a computer, and the unit she is employed on is not a place.
     expect(await suggested(anna)).toEqual({ computer: { value: 'INV-104388' } });
@@ -930,5 +987,84 @@ describe('the service-desk fixture connector', () => {
     state.set('records', records);
     const cut = (await suggested(anna)) as Choice;
     expect([cut.computer.options.length, cut.computer.more]).toEqual([25, true]);
+  });
+  test('a fault report is filled in with the unit, the place its name is, the address and whom to contact (D165)', async () => {
+    const { registry } = stack();
+    expect((registry.connector(ID) as { manifest?: { contact?: boolean } } | undefined)?.manifest?.contact).not.toBe(
+      false,
+    );
+    // Clew's directory gives her address and phone number (`contact: true`); her unit has the name of one place.
+    const at = (unitLabel: string): Actor => ({
+      ...anna,
+      unitLabel,
+      email: 'anna.lindqvist@exempel.se',
+      phone: '060-19 10 00',
+    });
+    const suggested = async (actor: Actor) => {
+      const draft = await registry.run<{ actions: Array<{ suggested?: Record<string, unknown> }> }>(
+        actor,
+        'servicedesk.reportFault',
+        { about: 'not-computer' },
+      );
+      expect(registry.draftProblem(ID, draft as never)).toBeUndefined();
+      return draft.actions[0]!.suggested;
+    };
+    expect(await suggested(at('Bergsåkers skola'))).toEqual({
+      place: { value: 'Bergsåkers skola' },
+      contactName: { value: 'Anna Lindqvist' },
+      contactPhone: { value: '060-19 10 00' },
+      contactEmail: { value: 'anna.lindqvist@exempel.se' },
+    });
+    // Two places under her unit's name are hers to choose between; a unit that is no place fills none in.
+    expect((await suggested(at('Förskolan Linden')))!.place).toEqual({
+      options: [
+        { value: 'Förskolan Linden, Lindvägen 3, 852 00 Exempelstad', label: expect.any(String) },
+        { value: 'Förskolan Linden, Byvägen 8, 864 00 Exempelby', label: expect.any(String) },
+      ],
+    });
+    expect(await suggested(at('Enheten'))).not.toHaveProperty('place');
+    // A person the directory has no address or phone number for is filled in with their name alone.
+    expect(await suggested(anna)).toEqual({ contactName: { value: 'Anna Lindqvist' } });
+
+    // Sent, the text is laid out as the desk's own form: what is wrong, the computer, where, and whom to contact. The
+    // place is one of the desk's, so its address is there too, the postcode and the town apart.
+    const fault = {
+      problem: 'Skrivaren skriver inte ut.',
+      place: 'Bergsåkers skola',
+      contactName: 'Anna Lindqvist',
+      contactPhone: '060-19 10 00',
+      contactEmail: 'anna.lindqvist@exempel.se',
+    };
+    expect(await registry.run(at('Bergsåkers skola'), 'servicedesk.createEffect', fault)).toEqual({
+      rows: [
+        {
+          label: 'Ett ärende skapas i IT-servicedesken',
+          detail:
+            'Skrivaren skriver inte ut. Du står som anmälare. Typ: Felanmälan, IT. Beskrivningen får också din avdelning (Bergsåkers skola), platsens adress och kontaktuppgifterna.',
+        },
+      ],
+    });
+    const sent = await registry.run<ExecuteResult>(at('Bergsåkers skola'), 'servicedesk.createCase', fault, {
+      operationId: 'op-d165',
+    });
+    const ref = sent.rows[0]!.ref!;
+    expect((await registry.run<Record<string, unknown>>(anna, 'servicedesk.request', { ref })).description).toBe(
+      [
+        'Skrivaren skriver inte ut.',
+        'Avdelning/Arbetsplats: Bergsåkers skola\nPlats: Bergsåkers skola\nGatuadress: Skolvägen 12\nPostnummer: 852 00\nPostort: Exempelstad',
+        'Kontaktperson: Anna Lindqvist\nTelefonnummer: 060-19 10 00\nE-postadress: anna.lindqvist@exempel.se',
+      ].join('\n\n'),
+    );
+    // A place that is not one of the desk's is the person's words alone, with no address; a contact left out is left out.
+    const other = await registry.run<ExecuteResult>(
+      anna,
+      'servicedesk.createCase',
+      { problem: 'Skärmen flimrar.', place: 'Sal 12' },
+      { operationId: 'op-d165b' },
+    );
+    expect(
+      (await registry.run<Record<string, unknown>>(anna, 'servicedesk.request', { ref: other.rows[0]!.ref! }))
+        .description,
+    ).toBe('Skärmen flimrar.\n\nAvdelning/Arbetsplats: Enheten\nPlats: Sal 12');
   });
 });

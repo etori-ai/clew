@@ -1,6 +1,6 @@
 {
-  "id": "1c1e6cb0-4f23-4d9a-9d42-523fe4690040",
-  "prevId": "e3556bca-100c-4ea5-a51e-7501aa3ff224",
+  "id": "606cd077-63f6-4583-a01b-42be12abf37a",
+  "prevId": "4945ff22-2ae1-428c-b350-1b861f4cb717",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2603,6 +2603,19 @@
           "notNull": true,
           "default": "'{\"status\":\"untested\",\"at\":\"1970-01-01T00:00:00.000Z\"}'::jsonb"
         },
+        "settings": {
+          "name": "settings",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "settings_revision": {
+          "name": "settings_revision",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_by": {
           "name": "created_by",
           "type": "text",
@@ -3641,146 +3654,6 @@
           "value": "NOT \"auth_employment\".\"is_primary\" OR \"auth_employment\".\"position\" = 0"
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.entrance_star": {
-      "name": "entrance_star",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "bigserial",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "person_id": {
-          "name": "person_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "entrance_id": {
-          "name": "entrance_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ref": {
-          "name": "ref",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ref_hash": {
-          "name": "ref_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "starred_at": {
-          "name": "starred_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "entrance_star_thing": {
-          "name": "entrance_star_thing",
-          "columns": [
-            {
-              "expression": "person_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "entrance_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "ref_hash",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "entrance_star_person": {
-          "name": "entrance_star_person",
-          "columns": [
-            {
-              "expression": "person_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "entrance_star_entrance": {
-          "name": "entrance_star_entrance",
-          "columns": [
-            {
-              "expression": "entrance_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "entrance_star_person_id_auth_person_id_fk": {
-          "name": "entrance_star_person_id_auth_person_id_fk",
-          "tableFrom": "entrance_star",
-          "tableTo": "auth_person",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "entrance_star_entrance_id_entrance_id_fk": {
-          "name": "entrance_star_entrance_id_entrance_id_fk",
-          "tableFrom": "entrance_star",
-          "tableTo": "entrance",
-          "columnsFrom": [
-            "entrance_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.entrance": {
