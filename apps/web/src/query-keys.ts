@@ -37,6 +37,7 @@ export const keys = {
    * What the assistant did for the person without their press (D176 items 8 and 9), Aktivitet's pages, the newest first:
    * read again from the first after a turn, which may have added to it.
    */
+  mandates: ['assistant', 'mandates'] as const,
   assistantActivity: ['assistant', 'activity'] as const,
   /** What the assistant may fill in for what stands open (D138 item 7): the chip's ref and the thing as stable JSON. */
   assistantReach: (beside: string | null, thing: string | null) => ['assistant', 'reach', beside, thing] as const,

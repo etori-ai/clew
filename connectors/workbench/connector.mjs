@@ -26,7 +26,8 @@ import { Refusal, STORED, asUtf8, fileEnding, invalid, sha256, tableAsCsv } from
 import { DEFAULTS, createStore } from './store.mjs';
 import { DOWNLOAD, createLinks, serveLink } from './links.mjs';
 import { EngineRefused, EngineUnavailable } from './engine.mjs';
-import { inspection, problem, result, series } from './shapes.mjs';
+import { TYPED_TABLE_MEDIA, typedCsv, checkTyped, typedInspection, typedQuery } from './typed-table.mjs';
+import { inspection, problem, result, series, unsafeIntegers } from './shapes.mjs';
 
 export { manifest };
 export const PUT_ROUTE = '/clew/workbench/put';
@@ -154,6 +155,8 @@ export function createConnector({
       if (!ending) throw invalid('Filen måste vara en tabell: CSV, TSV eller Excel (.xlsx).');
       const as = STORED[ending.slice(1)];
       stored = { ...as, bytes: ending === '.xlsx' ? bytes : asUtf8(bytes).bytes };
+    } else if (claim.mediaType === TYPED_TABLE_MEDIA) {
+      stored = { ...STORED.csv, ...typedCsv(bytes) };
     } else {
       if (claim.mediaType.split(';')[0].trim().toLowerCase() !== TABLE_MEDIA) throw badRequest();
       stored = { ...STORED.csv, bytes: tableAsCsv(bytes).bytes };
@@ -176,7 +179,13 @@ export function createConnector({
         throw new EngineRefused('INVALID_FILE', 'No table.');
       if (sheets.length > 20 || sheets.some(s => (s.columns?.length ?? 0) > 200))
         throw new EngineRefused('INGEST_LIMIT', 'Too large.');
+      if (stored.typed) checkTyped(stored.typed, sheets[0]);
+      if (unsafeIntegers(sheets))
+        throw invalid(
+          'Stora tal kan ha avrundats. Lägg till ett bokstavsprefix på långa identifierare innan du skickar tabellen.',
+        );
       store.commit(item, {
+        typed: stored.typed,
         rows: Math.max(0, Math.trunc(Number(sheets[0].parsed_rows) || 0)),
         columns: sheets[0].columns.length,
         sheets: workbook(item) ? sheets.map(s => String(s.name).slice(0, 120)) : undefined,
@@ -245,7 +254,7 @@ export function createConnector({
           ...(workbook(j.item) && j.sheet ? { sheet: j.sheet } : {}),
           alias: j.alias,
         })),
-        sql: input.sql,
+        sql: typedQuery(main, joined, input.sql),
       });
       log(
         `query ${main.id} with ${joined.length} joined: ${answer.columns.length} columns, ${answer.rows.length} rows in ${elapsed(start)}`,
@@ -284,7 +293,11 @@ export function createConnector({
       const sheets = read.files?.[0]?.sheets ?? [];
       const found = workbook(item) && input.sheet ? sheets.find(s => s.name === input.sheet) : sheets[0];
       if (!found) throw new Refusal('not-found', 404, 'Arbetsboken har inget blad med det namnet.');
-      return inspection(item.name, found, workbook(item) ? String(found.name).slice(0, 120) : undefined);
+      return inspection(
+        item.name,
+        item.typed ? typedInspection(item.typed, found) : found,
+        workbook(item) ? String(found.name).slice(0, 120) : undefined,
+      );
     },
     [READS.query]: async (actor, input) => {
       if (!queryInput(input)) throw badRequest();

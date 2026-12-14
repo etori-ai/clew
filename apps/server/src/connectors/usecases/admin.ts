@@ -19,7 +19,14 @@ import type {
   ConnectorSettingsOutcome,
   View,
 } from '@clew/contracts';
-import { ENTITY_COLUMNS_MAX, ROW_TOOLS_MAX, aboutEntity, type EntityAbout, type RecordAbout } from '@clew/contracts';
+import {
+  MANDATE_KINDS,
+  ENTITY_COLUMNS_MAX,
+  ROW_TOOLS_MAX,
+  aboutEntity,
+  type EntityAbout,
+  type RecordAbout,
+} from '@clew/contracts';
 import {
   computableReads,
   deniedGovernance,
@@ -386,9 +393,16 @@ export function connectorUsecases(deps: AdminDeps) {
             : {})(aboutRead(row, c.name, m)),
         // "Får utföras av assistenten" (D176 item 8): only an execute that declares its undo has the switch, off until
         // an administrator switches it on. A switch whose declaration is gone is not shown, and does not act.
-        ...(u => (u ? { alone: { on: row.capabilities[c.name]?.alone === true, minutes: u.undo.minutes } } : {}))(
-          undoable.find(u => u.name === c.name),
-        ),
+        ...(u =>
+          u
+            ? {
+                alone: {
+                  on: row.capabilities[c.name]?.alone === true,
+                  minutes: u.undo.minutes,
+                  ...(row.capabilities[c.name]?.mandateKinds ? { kinds: row.capabilities[c.name]!.mandateKinds } : {}),
+                },
+              }
+            : {})(undoable.find(u => u.name === c.name)),
       })),
       areas: (m?.areas ?? []).map(a => ({
         id: a.id,
@@ -536,6 +550,12 @@ export function connectorUsecases(deps: AdminDeps) {
         if (!undoable.some(u => u.name === name))
           throw new InputError('Åtgärden kan inte ångras och får därför inte utföras av assistenten.');
       }
+    for (const [name, kinds] of Object.entries(patch.mandateKinds ?? {})) {
+      if (!undoable.some(u => u.name === name) || !(patch.alone?.[name] ?? row.capabilities[name]?.alone))
+        throw new InputError('Tillåt delegering för en åtgärd som kan ångras först.');
+      if (!kinds.length || kinds.some(k => !MANDATE_KINDS.includes(k)) || new Set(kinds).size !== kinds.length)
+        throw new InputError('Välj giltiga mandattyper.');
+    }
     if (patch.state === 'enabled' && !row.bundled && !m)
       // A draft that never answered has no approved manifest, and enabling approves none (D144): the administrator
       // reads it in and approves what it declares first.
@@ -590,6 +610,7 @@ export function connectorUsecases(deps: AdminDeps) {
           ...(kept?.consult ? { consult: true as const } : {}),
           ...(kept?.compute ? { compute: true as const } : {}),
           ...(kept?.alone ? { alone: true as const } : {}),
+          ...(kept?.mandateKinds ? { mandateKinds: kept.mandateKinds, mandateRevision: kept.mandateRevision } : {}),
         };
         if (Object.keys(clean).length) merged[name] = clean;
         else delete merged[name];
@@ -713,13 +734,28 @@ export function connectorUsecases(deps: AdminDeps) {
       const merged = { ...(next.capabilities ?? row.capabilities) };
       for (const [name, on] of Object.entries(patch.alone)) {
         if ((merged[name]?.alone === true) === on) continue;
-        const { alone: _alone, ...rest } = merged[name] ?? {};
+        const { alone: _alone, mandateKinds: _kinds, mandateRevision: _revision, ...rest } = merged[name] ?? {};
         const clean = { ...rest, ...(on ? { alone: true as const } : {}) };
         if (Object.keys(clean).length) merged[name] = clean;
         else delete merged[name];
         changes.push({ action: 'connector.alone', details: { capability: name, to: on } });
       }
       if (JSON.stringify(merged) !== JSON.stringify(next.capabilities ?? row.capabilities)) next.capabilities = merged;
+    }
+    if (patch.mandateKinds !== undefined) {
+      const merged = { ...(next.capabilities ?? row.capabilities) };
+      for (const [name, requested] of Object.entries(patch.mandateKinds)) {
+        const kinds = MANDATE_KINDS.filter(k => requested.includes(k));
+        if (merged[name]?.mandateRevision && JSON.stringify(merged[name]?.mandateKinds) === JSON.stringify(kinds))
+          continue;
+        merged[name] = {
+          ...merged[name],
+          mandateKinds: kinds,
+          mandateRevision: revisionAt(row.registrationId, row.version + 1),
+        };
+        changes.push({ action: 'connector.mandate-kinds', details: { capability: name, kinds } });
+      }
+      next.capabilities = merged;
     }
     if (patch.figures !== undefined) {
       // An area's figure on Hem or not (D54): one audit row per area that changed, with the area's title as the administrator read it.
@@ -755,6 +791,22 @@ export function connectorUsecases(deps: AdminDeps) {
           changes.push({ action: 'connector.settings', details: { forgotten: sealed, because: 'address' } });
         }
       }
+    }
+    // A grant must not silently revive after the action, its inverse or its source was disabled.
+    // Keep the administrator's scope choices, but require a new personal grant on reactivation.
+    for (const { name, undo } of undoable) {
+      const current = (next.capabilities ?? row.capabilities)[name];
+      if (!current?.mandateRevision || current.mandateRevision !== row.capabilities[name]?.mandateRevision) continue;
+      const disabled =
+        patch.capabilities?.[name]?.enabled === false ||
+        patch.capabilities?.[name]?.model === false ||
+        patch.capabilities?.[undo.capability]?.enabled === false;
+      if (!next.url && !(next.state && next.state !== 'enabled') && !(disabled && next.capabilities)) continue;
+      next.capabilities = {
+        ...(next.capabilities ?? row.capabilities),
+        [name]: { ...current, mandateRevision: revisionAt(row.registrationId, row.version + 1) },
+      };
+      changes.push({ action: 'connector.mandates-invalidated', details: { capability: name } });
     }
     if (!changes.length) return detail(row);
     const takesHeader = next.header === true;
@@ -907,8 +959,15 @@ export function connectorUsecases(deps: AdminDeps) {
     // An action switched on as "Får utföras av assistenten" (D176 item 8) whose undo the offer no longer declares loses
     // the switch with the approval, said in a row of its own: one that comes back is off until an administrator looks.
     const stillUndoable = new Set(undoableExecutes(offered).map(u => u.name));
+    const altered = new Set(diff.changed.map(change => change.name));
     const dropped = Object.keys(row.capabilities).filter(
-      name => row.capabilities[name]?.alone === true && !stillUndoable.has(name),
+      name =>
+        row.capabilities[name]?.alone === true &&
+        (!stillUndoable.has(name) ||
+          (row.capabilities[name]?.mandateRevision &&
+            (altered.has(name) ||
+              !!diff.delegation ||
+              undoableExecutes(offered).some(u => u.name === name && altered.has(u.undo.capability))))),
     );
     const approved = await store.transaction(async tx => {
       // Only while it is still the stored offer: a check that recorded another in between makes this false.
@@ -938,7 +997,7 @@ export function connectorUsecases(deps: AdminDeps) {
       if (dropped.length) {
         const capabilities = { ...row.capabilities };
         for (const name of dropped) {
-          const { alone: _alone, ...rest } = capabilities[name]!;
+          const { alone: _alone, mandateKinds: _kinds, mandateRevision: _revision, ...rest } = capabilities[name]!;
           if (Object.keys(rest).length) capabilities[name] = rest;
           else delete capabilities[name];
         }

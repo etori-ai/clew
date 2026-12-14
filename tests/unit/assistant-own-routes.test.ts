@@ -1,3 +1,4 @@
+import { mandateRoutes } from '../../apps/server/src/routes/mandates';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { AuthenticatedContext } from '../../packages/contracts/src/index';
 import { AssistantActivityPageSchema, AssistantOwnSchema, checkContract } from '../../packages/contracts/src/index';
@@ -254,4 +255,53 @@ describe('the assistant’s own data routes (D176 item 9)', () => {
     }
     expect((await s.get('/assistant/activity', 'nobody')).status).toBe(401);
   });
+});
+
+test('only a person with CSRF can delegate, and only the server binds a reviewed proposal', async () => {
+  const granted: unknown[] = [];
+  const routes = mandateRoutes({
+    guard: protectedRoute(read),
+    requestId: async () => 'a'.repeat(64),
+    mandates: {
+      list: async () => [],
+      offers: async () => [],
+      revoke: async (p, id) => p.id === 'hillevi' && id === 'mine',
+      grant: async (p, input) => {
+        granted.push([p.id, input]);
+        return { ...input, id: 'mine', createdAt: T0 };
+      },
+    },
+  });
+  const path = 'http://clew.test/assistant/mandates';
+  const send = (input: unknown, token = CSRF) =>
+    routes.request(path, {
+      method: 'POST',
+      headers: headers('hillevi', { 'content-type': 'application/json', 'x-csrf-token': token }),
+      body: JSON.stringify(input),
+    });
+  const base = {
+    connector: 'hello',
+    capability: 'hello.markDone',
+    registrationId: '11111111-2222-3333-4444-555555555555',
+    mandateRevision: 'v1',
+  };
+  const proposal = { ...base, kind: 'once', threadId: 'case1', action: { actionId: 'finish', version: '1' } };
+  expect((await send(proposal, '')).status).toBe(403);
+  for (const input of [
+    { ...base, kind: 'once', requestId: 'a'.repeat(64) },
+    { ...base, kind: 'ongoing', person: 'someone' },
+    { ...base, kind: 'period', from: 100, until: 10 },
+    { ...proposal, requestId: 'b'.repeat(64) },
+  ])
+    expect((await send(input)).status).toBe(400);
+  expect(granted).toHaveLength(0);
+  const saved = await send(proposal);
+  expect(saved.status).toBe(201);
+  noStore(saved);
+  expect(granted).toEqual([['hillevi', { ...base, kind: 'once', requestId: 'a'.repeat(64) }]]);
+  for (const [as, status] of [
+    ['hassan', 404],
+    ['hillevi', 204],
+  ] as const)
+    expect((await routes.request(path + '/mine', { method: 'DELETE', headers: headers(as) })).status).toBe(status);
 });

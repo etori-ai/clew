@@ -3,6 +3,7 @@ import { createHash, createSign, generateKeyPairSync, randomUUID } from 'node:cr
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { typedWorkbenchTable } from '../../packages/connectors/src/workbench-table';
 import { checkContract } from '../../packages/contracts/src/index';
 import {
   WorkbenchChartSchema,
@@ -369,6 +370,156 @@ describe('a put', () => {
     ]);
   });
 
+  test('typed tables protect every cell before inference and expose the requested names and types', async () => {
+    const w = bench();
+    const columns = [
+      { name: 'ocr', type: 'identifier' },
+      { name: 'amount', type: 'decimal', scale: 2 },
+      { name: 'day', type: 'date' },
+      { name: 'label"quoted', type: 'text' },
+    ] as const;
+    const rows = [
+      ['1234567890123456789012345', '1234567890123456.10', '2024-02-29', "hej, 'värld'"],
+      ['0012', '-0.01', null, ''],
+    ];
+    const table = typedWorkbenchTable(columns, rows);
+    const item = await w.putItem('Typad', table.bytes, table);
+    expect(item.rows).toBe(2);
+    const csv = w.played.downloads[0]!.text;
+    expect(csv).not.toContain('1234567890123456789012345');
+    expect(csv).not.toContain('1234567890123456.10');
+    const inspected = await w.output('workbench.inspect', { space: w.space, item: item.ref });
+    expect(checkContract(WorkbenchInspectionSchema, inspected)).toBe(true);
+    expect(inspected.sample).toEqual(rows);
+    expect(inspected.columns).toEqual([
+      { name: 'ocr', type: 'VARCHAR' },
+      { name: 'amount', type: 'DECIMAL(38,2)' },
+      { name: 'day', type: 'DATE' },
+      { name: 'label"quoted', type: 'VARCHAR' },
+    ]);
+    await w.output('workbench.query', {
+      space: w.space,
+      item: item.ref,
+      sql: 'SELECT SUM(amount) FROM t;',
+      with: [{ item: item.ref, as: 'other' }],
+    });
+    const sql = w.played.calls.at(-1)!.sql!;
+    expect(sql).toContain('AS "label""quoted"');
+    expect(sql).toContain('"other" AS (SELECT ');
+    expect(sql).not.toContain('värld');
+    expect(sql).not.toContain('1234567890123456789012345');
+  });
+
+  test('typed tables refuse ambiguous types, invalid dates and implicit rounding before contacting the engine', async () => {
+    const w = bench();
+    const money = { name: 'amount', type: 'decimal', scale: 2 } as const;
+    const table = typedWorkbenchTable([money], [['1.00']]);
+    for (const [columns, row] of [
+      [[money], [1.23]],
+      [[money], ['1.1']],
+      [[money], ['1.005']],
+      [[money], ['1e2']],
+      [[money], ['1'.repeat(37) + '.00']],
+      [[{ ...money, scale: 19 }], ['1']],
+      [[{ ...money, scale: '2) AS x FROM t' }], ['1']],
+      [[{ name: 'd', type: 'date' }], ['2025-02-29']],
+      [[{ name: 'd', type: 'date' }], ['01/12/2025']],
+      [[{ name: 'id', type: 'identifier' }], [9007199254740992]],
+      [[money], []],
+      [
+        [money, { ...money, name: 'AMOUNT' }],
+        ['1.00', '1.00'],
+      ],
+    ]) {
+      const bytes = enc(JSON.stringify({ columns }) + '\n' + JSON.stringify(row) + '\n');
+      expect(await refusal(await w.put('Fel', bytes, table))).toMatchObject({ code: 'invalid' });
+    }
+    expect(w.played.calls).toHaveLength(0);
+    expect(w.files()).toEqual([]);
+  });
+
+  test('typed material is removed if the reader drops a row or changes a column type', async () => {
+    const w = bench();
+    const table = typedWorkbenchTable([{ name: 'id', type: 'identifier' }], [['0001']]);
+    for (const [rows, type] of [
+      [0, 'VARCHAR'],
+      [1, 'DOUBLE'],
+    ] as const) {
+      w.played.state.inspect = () => ({
+        files: [
+          {
+            sheets: [
+              { name: 't', columns: [{ name: 'c0', type }], parsed_rows: rows, rejected_rows: 0, sample_rows: [] },
+            ],
+          },
+        ],
+      });
+      expect(await refusal(await w.put('Fel', table.bytes, table))).toMatchObject({ code: 'invalid' });
+      expect(w.files()).toEqual([]);
+    }
+  });
+
+  test('refuses rounded JSON integers before sending the table to the engine', async () => {
+    const w = bench();
+    for (const number of ['9007199254740993', '-9007199254740993', '1e500']) {
+      const response = await w.put('Rader', enc('{"a":[' + number + ']}'), {
+        kind: 'table',
+        mediaType: 'application/x-ndjson',
+      });
+      expect(await refusal(response)).toMatchObject({
+        code: 'invalid',
+        message: expect.stringContaining('för stora tal'),
+      });
+    }
+    expect(w.played.calls).toHaveLength(0);
+    expect(w.files()).toEqual([]);
+  });
+
+  test('refuses unsafe inferred floating-point integers, including outside the sample, and retains exact text', async () => {
+    const w = bench();
+    const ocr = '1234567890123456789012345';
+    for (const profile of [{ values: ['1.2345678901234568e+24'] }, { max: ocr }, { min: '-' + ocr }]) {
+      w.played.state.inspect = () => ({
+        files: [
+          {
+            sheets: [
+              {
+                name: 'Sheet1',
+                columns: [{ name: 'OCR', type: 'DOUBLE', profile }],
+                parsed_rows: 30,
+                rejected_rows: 0,
+                sample_rows: [],
+              },
+            ],
+          },
+        ],
+      });
+      expect(await refusal(await w.put('OCR.csv', enc('OCR\n' + ocr)))).toMatchObject({
+        code: 'invalid',
+        message: expect.stringContaining('avrundats'),
+      });
+      expect(w.files()).toEqual([]);
+      expect(await w.output('workbench.material', { space: w.space })).toEqual({ items: [] });
+    }
+    w.played.state.inspect = () => ({
+      files: [
+        {
+          sheets: [
+            {
+              name: 'Sheet1',
+              columns: [{ name: 'OCR', type: 'VARCHAR', profile: { values: [ocr] } }],
+              parsed_rows: 1,
+              rejected_rows: 0,
+              sample_rows: [{ OCR: ocr }],
+            },
+          ],
+        },
+      ],
+    });
+    const item = await w.putItem('OCR.csv', enc('OCR\n' + ocr));
+    expect(await w.output('workbench.inspect', { space: w.space, item: item.ref })).toMatchObject({ sample: [[ocr]] });
+  });
+
   test('takes a CSV in Windows-1252 and stores it as UTF-8, while size and SHA-256 are of the bytes received', async () => {
     const w = bench();
     // "Enhet;Chef\nSkönsmons skola;Åsa Öberg – vikarie\n" in Windows-1252: ö, Å, Ö and the dash are single bytes.
@@ -636,7 +787,14 @@ describe('the reads', () => {
       columns: [
         { name: 'Enhet', type: 'VARCHAR', distinct: 3, values: ['A', 'B', ''] },
         { name: 'Kod', type: 'VARCHAR', distinct: 30, examples: ['v0', 'v1', 'v2'] },
-        { name: 'Belopp', type: 'DOUBLE', distinct: 900, min: '1.5', max: '99000' },
+        {
+          name: 'Belopp',
+          type: 'DOUBLE',
+          distinct: 900,
+          min: '1.5',
+          max: '99000',
+          hint: expect.stringContaining('SUM(CAST(amount AS DECIMAL(18,2)))'),
+        },
         { name: 'Text', type: 'VARCHAR', distinct: 800, examples: ['x', 'y', 'z'], hint: 'Cast with TRY_CAST.' },
       ],
     });

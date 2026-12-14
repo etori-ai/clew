@@ -1,3 +1,4 @@
+import { Mandates } from '../components/mandates';
 import { useRef, useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import type { AssistantActivity, SessionUser } from '@clew/contracts';
@@ -101,48 +102,53 @@ export function MinAiActivityPage({ user, admin }: { user: SessionUser; admin: b
   };
   return (
     <MinAiFrame user={user} admin={admin} page="activity" ask={{ none: 'assistant' }} label="Aktivitet">
-      <AsyncContent
-        pending={read.isPending}
-        fallback={<ContentSkeleton label="Hämtar det Fråga AI har gjort …" rows={4} heading={false} />}
-      >
-        {read.isError && !read.data ? (
-          <ReadFailed
-            error={read.error}
-            fallback="Aktiviteten kunde inte hämtas just nu."
-            retry={() => void read.refetch()}
-          />
-        ) : (
-          <VStack gap={SECTION_GAP}>
-            <MinAiLine>Det här har Fråga AI gjort åt dig utan att du tryckte på något. Ångra görs i ärendet.</MinAiLine>
-            <BoardCard id="min-ai-aktivitet" title="Händelser" list>
-              {items.length === 0 ? (
-                <EmptyState
-                  isCompact
-                  headingLevel={3}
-                  title="Inget här än"
-                  description="När Fråga AI gör något åt dig utan att du trycker, till exempel lämnar en påminnelse, står det här."
-                />
-              ) : (
-                <List hasDividers aria-label="Händelser">
-                  {items.map(item => (
-                    <ActivityRow key={item.id} item={item} words={words(item.id)} />
-                  ))}
-                </List>
+      <VStack gap={SECTION_GAP}>
+        <Mandates />
+        <AsyncContent
+          pending={read.isPending}
+          fallback={<ContentSkeleton label="Hämtar det Fråga AI har gjort …" rows={4} heading={false} />}
+        >
+          {read.isError && !read.data ? (
+            <ReadFailed
+              error={read.error}
+              fallback="Aktiviteten kunde inte hämtas just nu."
+              retry={() => void read.refetch()}
+            />
+          ) : (
+            <VStack gap={SECTION_GAP}>
+              <MinAiLine>
+                Det här har Fråga AI gjort åt dig utan att du tryckte på något. Ångra görs i ärendet.
+              </MinAiLine>
+              <BoardCard id="min-ai-aktivitet" title="Händelser" list>
+                {items.length === 0 ? (
+                  <EmptyState
+                    isCompact
+                    headingLevel={3}
+                    title="Inget här än"
+                    description="När Fråga AI gör något åt dig utan att du trycker, till exempel lämnar en påminnelse, står det här."
+                  />
+                ) : (
+                  <List hasDividers aria-label="Händelser">
+                    {items.map(item => (
+                      <ActivityRow key={item.id} item={item} words={words(item.id)} />
+                    ))}
+                  </List>
+                )}
+              </BoardCard>
+              {moreFailed !== null && (
+                <Text as="p" role="alert">
+                  {errorMessage(moreFailed, 'Fler händelser kunde inte hämtas just nu.')}
+                </Text>
               )}
-            </BoardCard>
-            {moreFailed !== null && (
-              <Text as="p" role="alert">
-                {errorMessage(moreFailed, 'Fler händelser kunde inte hämtas just nu.')}
-              </Text>
-            )}
-            {read.hasNextPage && (
-              <HStack hAlign="center">
-                <Button label="Visa fler" variant="secondary" clickAction={more} />
-              </HStack>
-            )}
-          </VStack>
-        )}
-      </AsyncContent>
+              {read.hasNextPage && (
+                <HStack hAlign="center">
+                  <Button label="Visa fler" variant="secondary" clickAction={more} />
+                </HStack>
+              )}
+            </VStack>
+          )}
+        </AsyncContent>
+      </VStack>
     </MinAiFrame>
   );
 }

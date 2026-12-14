@@ -58,6 +58,29 @@ module.exports = {
       to: { path: store + '|' + timers + '|' + adapters + '|' + liveAdapters },
     },
     {
+      name: 'assistant-does-not-dispatch',
+      comment: 'A turn proposes through its ports. Composition owns the decision and execution paths (D176, D180).',
+      severity: 'error',
+      from: { path: '^apps/server/src/assistant/' },
+      to: {
+        path: '^apps/server/src/(modules/executions/|threads/usecases/(alone|decisions)\\.ts$|routes/|composition/)',
+      },
+    },
+    {
+      name: 'assistant-model-wire',
+      comment: 'Only the model generator and its adapter use the AI SDK. Other turn code works through ModelGenerate.',
+      severity: 'error',
+      from: { path: '^apps/server/src/assistant/', pathNot: '/assistant/(model|adapters/openai-compatible)\\.ts$' },
+      to: { path: 'node_modules/(ai|@ai-sdk)/' },
+    },
+    {
+      name: 'mandate-policy-is-pure',
+      comment: 'The mandate decision uses explicit facts and time. Only its callers can read or mutate state.',
+      severity: 'error',
+      from: { path: '^apps/server/src/threads/mandates\\.ts$' },
+      to: { path: '.', pathNot: '^packages/contracts/|node_modules/@clew/contracts/' },
+    },
+    {
       name: 'unit-tests-stay-fast',
       comment:
         'tests/unit runs without Postgres, the durable engine or a network (D25): it imports use cases, domain and the memory adapters, never a live adapter or the composition root.',

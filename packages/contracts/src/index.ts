@@ -4262,6 +4262,9 @@ export const ModelCallSchema = object({
   traceId: Type.Optional(Type.String({ maxLength: 32 })),
   tools: Type.Optional(Type.Integer({ minimum: 0 })),
   toolChars: Type.Optional(Type.Integer({ minimum: 0 })),
+  /** Largest serialized request in the turn (including a rejected step) and its byte ceiling, never its body. */
+  peakRequestBytes: Type.Optional(Type.Integer({ minimum: 0 })),
+  requestByteLimit: Type.Optional(Type.Integer({ minimum: 1 })),
   indexed: Type.Optional(Type.Integer({ minimum: 0 })),
   /**
    * The bounds of a turn that computed on working material (D176 item 5), present only then: how many steps the model
@@ -4655,6 +4658,9 @@ export const MessageMetaSchema = object({
    */
   basis: Type.Optional(
     object({
+      /** Inputs made available to this answer. Model history requires them to be available again. */
+      material: Type.Optional(Type.Array(WorkbenchRefSchema, { maxItems: WORKBENCH_ITEMS_MAX })),
+      notes: Type.Optional(Type.Array(id, { maxItems: OWN_NOTES_MAX })),
       items: Type.Optional(Type.Array(id, { maxItems: 100 })),
       connectors: Type.Optional(Type.Array(Type.String({ maxLength: 60 }), { maxItems: 100 })),
       capabilities: Type.Optional(Type.Array(Type.String({ maxLength: 200 }), { maxItems: 100 })),
@@ -5801,6 +5807,15 @@ export const CapabilitySwitchSchema = object({
   enabled: Type.Optional(Type.Literal(false)),
   model: Type.Optional(Type.Literal(false)),
 });
+/** D180. The types of delegation that an administrator can offer per action. */
+export const MANDATE_KINDS = ['once', 'conversation', 'period', 'ongoing'] as const;
+export type MandateKind = (typeof MANDATE_KINDS)[number];
+const mandateKinds = Type.Array(literals(MANDATE_KINDS), {
+  minItems: 1,
+  maxItems: MANDATE_KINDS.length,
+  uniqueItems: true,
+});
+const mandateRevision = Type.String({ minLength: 1, maxLength: 100 });
 /**
  * What is stored per capability: the two narrowing switches, and `menu: true` when the administrator put the capability's
  * view in the menu (D40). The menu is a place, not access, so it is the one value that is switched on, and only for a
@@ -5827,12 +5842,10 @@ export const CapabilityOverrideSchema = object({
    * never a default.
    */
   compute: Type.Optional(Type.Literal(true)),
-  /**
-   * On an `execute` that declares its `undo` only: an administrator has let Clew's assistant carry it out alone for
-   * the person who asked (D176 item 8, "Får utföras av assistenten"). Switched on per action, never a default, and
-   * refused for an execute that declares no undo.
-   */
+  /** D180: administrative eligibility only. A personal mandate is also required. */
   alone: Type.Optional(Type.Literal(true)),
+  mandateKinds: Type.Optional(mandateKinds),
+  mandateRevision: Type.Optional(mandateRevision),
 });
 export type CapabilityOverride = Static<typeof CapabilityOverrideSchema>;
 /** What is stored per area of a connector (D54): `figure: false` when the administrator switched its figure off on Hem. Narrowing only. */
@@ -5842,6 +5855,40 @@ const connectorId = Type.String({ pattern: '^[a-z][a-z0-9-]*$', minLength: 1, ma
 const connectorUrl = Type.String({ pattern: '^https?://[^\\s]+$', minLength: 8, maxLength: 500 });
 const registrationId = Type.String({ pattern: '^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$' });
 const connectorSecret = Type.String({ minLength: 16, maxLength: 500 });
+const mandateAction = {
+  connector: connectorId,
+  capability: Type.String({ minLength: 1, maxLength: 80 }),
+  registrationId,
+  mandateRevision,
+};
+const mandateTime = Type.Integer({ minimum: 0, maximum: 8640000000000000 });
+export interface MandateInput {
+  connector: string;
+  capability: string;
+  registrationId: string;
+  mandateRevision: string;
+  kind: MandateKind;
+  requestId?: string;
+  conversationId?: string;
+  from?: number;
+  until?: number;
+}
+export type MandateView = MandateInput & { id: string; createdAt: string; reserved?: boolean };
+export type MandateOffer = Pick<MandateInput, 'connector' | 'capability' | 'registrationId' | 'mandateRevision'> & {
+  title: string;
+  source: string;
+  kinds: MandateKind[];
+};
+export const MandateInputSchema = Type.Union([
+  object({ ...mandateAction, kind: Type.Literal('once'), requestId: Type.String({ pattern: '^[a-f0-9]{64}$' }) }),
+  object({
+    ...mandateAction,
+    kind: Type.Literal('conversation'),
+    conversationId: Type.String({ minLength: 1, maxLength: 120 }),
+  }),
+  object({ ...mandateAction, kind: Type.Literal('period'), from: mandateTime, until: mandateTime }),
+  object({ ...mandateAction, kind: Type.Literal('ongoing') }),
+]);
 /** Administration inputs (D23). Validated again on the server; a secret never comes back out. */
 export const AddConnectorInput = object({ id: connectorId, url: connectorUrl, secret: connectorSecret });
 export type AddConnectorInput = Static<typeof AddConnectorInput>;
@@ -5875,11 +5922,12 @@ export const ConnectorPatchInput = object({
    */
   row: Type.Optional(Type.Record(Type.String({ maxLength: 80 }), Type.Boolean())),
   /**
-   * "Får utföras av assistenten" (D176 item 8), by capability name: true lets Clew's assistant carry out this action
-   * alone for the person who asked, false makes it the person's own decision again. Only an `execute` that declares
+   * "Får utföras av assistenten" (D176 item 8), by capability name: true allows the administrator to
+   * offer kinds of personal mandates for this action (D180). Only an `execute` that declares
    * its `undo`; any other name is refused.
    */
   alone: Type.Optional(Type.Record(Type.String({ maxLength: 80 }), Type.Boolean())),
+  mandateKinds: Type.Optional(Type.Record(Type.String({ maxLength: 80 }), mandateKinds)),
   /** Lenses on an entity's list (D97), by capability name: true offers the read under Visa, false takes it out. */
   lens: Type.Optional(Type.Record(Type.String({ maxLength: 80 }), Type.Boolean())),
   /** Columns on "Alla" (D97), by capability name: the key of the view field shown, null takes the column out. */
@@ -5977,7 +6025,7 @@ export interface ConnectorCapabilityView {
    * alone, and for how many minutes the connector says it can be undone. Absent for every other capability, which
    * cannot be switched on.
    */
-  alone?: { on: boolean; minutes: number };
+  alone?: { on: boolean; minutes: number; kinds?: MandateKind[] };
 }
 export interface ConnectorAreaView {
   id: string;
@@ -6354,6 +6402,17 @@ export const ActInput = object({
   values: Type.Optional(AskValuesSchema),
 });
 export type ActInput = Static<typeof ActInput>;
+/** A person delegates a single proposal as reviewed. Only the server computes the bound request digest. */
+export const OnceMandateInputSchema = object({
+  ...mandateAction,
+  kind: Type.Literal('once'),
+  threadId: id,
+  action: ActInput,
+});
+export type OnceMandateInput = Static<typeof OnceMandateInputSchema>;
+export type MandateGrant =
+  (Omit<MandateInput, 'requestId' | 'kind'> & { kind: Exclude<MandateKind, 'once'> }) | OnceMandateInput;
+export type PersonalMandates = { grants: MandateView[]; offers: MandateOffer[] };
 /** `POST /api/threads/:id/effect`: what the action would write with these rows and answers; nothing is written (D112). */
 export const EffectInput = object({
   actionId: id,

@@ -78,6 +78,20 @@
       "when": 1797185511039,
       "tag": "0010_assistant_standing_tasks",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797252578441,
+      "tag": "0011_assistant_mandates",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797253010918,
+      "tag": "0012_assistant_task_lease",
+      "breakpoints": true
     }
   ]
 }

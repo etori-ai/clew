@@ -1,6 +1,10 @@
 # D176 · One assistant over one catalogue: an entrance sets out what the assistant also reaches, and Min AI is its window
 
-**Status:** provisional (product owner, 2026-12-11: the concept and its plan were approved, the boards answered with "Ja, skriv besluten"; steps 1 to 3 of the order built 2026-12-11 and steps 4 to 6 on 2026-12-12, the sixth without Min AI's own window; accepted when a person in an installation has handed the assistant a file and had an answer that read at least two connected systems, and has had one tool's start prepared for them from a conversation) · **Date:** 2026-12-11 · **Area:** product, integrations, ui
+**Status:** provisional (product owner, 2026-12-11: the concept and its plan were approved, the boards answered with "Ja, skriv besluten"; steps 1 to 3 of the order built 2026-12-11 and steps 4 to 6 on 2026-12-12, the sixth without Min AI's own window; accepted when a person in an installation has handed the assistant a file and had an answer that read at least two connected systems, and has had one tool's start prepared for them from a conversation), item 8 amended by [D180](D180-personal-mandates-for-assistant-actions.md) · **Date:** 2026-12-11 · **Area:** product, integrations, ui
+
+**Amended 2026-12-14 by [D180](D180-personal-mandates-for-assistant-actions.md).** Automatic action in a connected
+system also requires the person's mandate, checked at decision and at dispatch. The step 5 account below
+describes the original implementation.
 
 Written under the working number D176 on the branch `entrances-step-3`; the number is taken from the index on the day
 the record lands on `main`, by
@@ -322,8 +326,8 @@ vägar in" ([design canvases](../reference/design-canvases.md)), boards 6 to 18.
   from text; declared column types are a change in the runtime).
 - Whether a connector must prove the undo it declares. Step 5 added the manifest field (`undo` on an execute) and
   Clew trusts it; nothing checks that every result names the undo with the declared minutes.
-- Whether the rule of item 8 is also set per unit or per person, whether a person must agree before the assistant
-  acts for them, and limits by count, rate or amount. Step 5 is built without any of them.
+- Whether there should also be unit rules and limits by count, rate or amount. D180 settled the need for
+  personal delegation on 2026-12-14.
 - The line between what a person asked and what a document, a card or a source row says. Text found in what the
   assistant reads is content and never an instruction; how that is held when it may act alone is not designed,
   and step 5 is built with the prompt's rule, the undo window and the receipt only.

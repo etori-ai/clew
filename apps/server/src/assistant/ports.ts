@@ -31,7 +31,7 @@ import type {
 } from '@clew/contracts/workbench';
 import type { CalendarUsecases } from '../modules/calendar/usecases/samtal';
 import type { ThreadStore } from '../threads/model';
-import type { CatalogueTool } from './catalogue';
+import type { CatalogueListing } from './catalogue';
 import type { PageKind, PageResolver } from './context';
 import type { ModelGenerate } from './model';
 import type { PreparableForm } from './tools';
@@ -288,15 +288,15 @@ export interface AssistantDeps {
   /**
    * The tools of the tools profile as the assistant reaches them (D176 items 3 and 4): `sources`, the labels of the
    * systems that give this person tools and that the administrator has not closed to the assistant, known without
-   * asking them; `tools`, what those systems list for the person now, by name and description, asked as the person
-   * when a search of the catalogue wants them; and `form`, one tool's form for a prepared start (`clew.prepare`), asked
+   * asking them; `tools`, what those systems list for the person now, by name and description, and whether the
+   * search was complete; and `form`, one tool's form for a prepared start (`clew.prepare`), asked
    * as the person when the model chooses the tool, which throws a `CapabilityError` as `not-found` for a tool the person
    * may not run or a system closed to the assistant. Never a declaration's version, a run or a result. Absent, the
    * assistant knows of no tool.
    */
   catalogue?: {
     sources: (persona: AuthenticatedContext) => string[];
-    tools: (persona: AuthenticatedContext, signal?: AbortSignal) => Promise<CatalogueTool[]>;
+    tools: (persona: AuthenticatedContext, signal?: AbortSignal) => Promise<CatalogueListing>;
     form: (
       persona: AuthenticatedContext,
       tool: { connector: string; ref: string },

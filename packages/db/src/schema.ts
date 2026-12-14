@@ -26,6 +26,7 @@ import type {
   DirectoryPhoto,
   UnitIdentifier,
   InstallationTheme,
+  MandateKind,
   LogoMediaType,
   ConnectorHealth,
   ExecutionSummary,
@@ -668,7 +669,20 @@ export const connectors = pgTable(
     // rows `compute: true` when its answers may be handed to the workbench to be computed on (D176 item 5).
     capabilities: jsonb('capabilities')
       .$type<
-        Record<string, { enabled?: false; model?: false; menu?: true; row?: true; consult?: true; compute?: true }>
+        Record<
+          string,
+          {
+            enabled?: false;
+            model?: false;
+            menu?: true;
+            row?: true;
+            consult?: true;
+            compute?: true;
+            alone?: true;
+            mandateKinds?: MandateKind[];
+            mandateRevision?: string;
+          }
+        >
       >()
       .notNull()
       .default({}),
@@ -974,6 +988,7 @@ export const changeSignals: ReadonlyArray<{ table: string; trigger: string; fn: 
   { table: 'assistant_note', trigger: 'assistant_note_content_changed', fn: 'clew_content_changed' },
   // The person's switch that stops new notes (D176 item 9), which their page of notes draws.
   { table: 'assistant_memory', trigger: 'assistant_memory_content_changed', fn: 'clew_content_changed' },
+  { table: 'assistant_mandate', trigger: 'assistant_mandate_content_changed', fn: 'clew_content_changed' },
   {
     table: 'competence_holding',
     trigger: 'competence_holding_content_changed',
@@ -1195,6 +1210,7 @@ export const unsignalledTables: Readonly<Record<string, string>> = {
   dispatch_outbox: 'the dispatch queue of an execution, drawn through the execution',
   job: 'scheduled work, drawn through what it changes',
   connector_signing_key: 'key material, never drawn',
+  assistant_mandate_use: 'the grant bound to an execution, drawn through the execution',
   person_change: 'a change counter',
   policy_change: 'a change counter',
 };
@@ -1461,6 +1477,7 @@ export const assistantTasks = pgTable(
     conversationId: text('conversation_id').references(() => threads.id, { onDelete: 'set null' }),
     itemId: text('item_id').references(() => threads.id, { onDelete: 'set null' }),
     pendingSince: timestamp('pending_since', { withTimezone: true }),
+    runUntil: timestamp('run_until', { withTimezone: true }),
     waitingSince: timestamp('waiting_since', { withTimezone: true }),
     seenAt: timestamp('seen_at', { withTimezone: true }),
     lastAt: timestamp('last_at', { withTimezone: true }),
@@ -1498,6 +1515,62 @@ export const assistantMemory = pgTable('assistant_memory', {
   keepNotes: boolean('keep_notes').notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
 });
+// A grant belongs to one registration and revision of one action. A one-off grant names the digest of
+// the approved intent, never the form values. An immutable grant id distinguishes a replacement after revocation.
+export const assistantMandates = pgTable(
+  'assistant_mandate',
+  {
+    id: text('id').primaryKey(),
+    personId: text('person_id')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
+    connector: text('connector')
+      .notNull()
+      .references(() => connectors.id, { onDelete: 'cascade' }),
+    registrationId: uuid('registration_id').notNull(),
+    capability: text('capability').notNull(),
+    mandateRevision: text('mandate_revision').notNull(),
+    kind: text('kind').$type<MandateKind>().notNull(),
+    conversationId: text('conversation_id').references(() => threads.id, { onDelete: 'cascade' }),
+    requestId: text('request_id'),
+    reservedBy: text('reserved_by'),
+    from: timestamp('valid_from', { withTimezone: true }),
+    until: timestamp('valid_until', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  },
+  t => [
+    index('assistant_mandate_owner').on(t.personId, t.connector, t.capability),
+    index('assistant_mandate_conversation').on(t.conversationId),
+    check('assistant_mandate_kind', sql`${t.kind} IN ('once', 'conversation', 'period', 'ongoing')`),
+    check(
+      'assistant_mandate_once',
+      sql`(${t.kind} = 'once') = (${t.requestId} IS NOT NULL) AND (${t.kind} = 'once' OR ${t.reservedBy} IS NULL)`,
+    ),
+    check(
+      'assistant_mandate_conversation_scope',
+      sql`(${t.kind} = 'conversation') = (${t.conversationId} IS NOT NULL)`,
+    ),
+    check(
+      'assistant_mandate_period',
+      sql`(${t.kind} = 'period' AND ${t.from} IS NOT NULL AND ${t.until} IS NOT NULL AND ${t.from} < ${t.until}) OR (${t.kind} <> 'period' AND ${t.from} IS NULL AND ${t.until} IS NULL)`,
+    ),
+  ],
+);
+// A queued action never inherits a replacement mandate, even if it would otherwise match the same operation.
+export const assistantMandateUses = pgTable(
+  'assistant_mandate_use',
+  {
+    executionId: text('execution_id')
+      .primaryKey()
+      .references(() => executions.id, { onDelete: 'cascade' }),
+    mandateId: text('mandate_id')
+      .notNull()
+      .references(() => assistantMandates.id, { onDelete: 'cascade' }),
+    conversationId: text('conversation_id').notNull(),
+  },
+  t => [index('assistant_mandate_use_grant').on(t.mandateId)],
+);
 export const assistantNotes = pgTable(
   'assistant_note',
   {

@@ -60,7 +60,9 @@ import {
   attention,
 } from '../composition';
 import { Type, type Static } from 'typebox';
-import { executions } from '../composition/executions';
+import { executions, executionRequestId } from '../composition/executions';
+import { mandates } from '../composition/mandates';
+import { mandateRoutes } from './mandates';
 import { organisation, withFollowedUnits } from '../composition/people';
 import { jobs } from '../composition/jobs-across-systems';
 import { FactEnvelopeSchema, StepDraftSchema, type FactEnvelope } from '@clew/connectors/protocol';
@@ -568,6 +570,13 @@ api.get('/conversation/turns/:turn', async c =>
 api.route('/', conversationMaterialRoutes({ material: conversationMaterial }));
 /** The assistant's reminders and notes for the person (D176 item 9): read, and taken away (`assistant-own.ts`). */
 api.route('/', assistantOwnRoutes({ own }));
+api.route(
+  '/',
+  mandateRoutes({
+    mandates,
+    requestId: async (persona, input) => executionRequestId(await threads.mandateRequest(persona, input)),
+  }),
+);
 /** What `@` can point at (`POST /api/objects`), with what is typed in the body, never in the address (`objects.ts`). */
 api.route('/objects', objectsRoutes({ list: listObjects }));
 api.get('/threads/:id/verbs', async c => {

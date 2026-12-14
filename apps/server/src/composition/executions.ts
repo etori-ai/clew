@@ -7,7 +7,8 @@ import { systemContext } from '../system-context';
 import { sealSecret, openSecret } from '../auth-crypto';
 import { postgresExecutionStore } from '../modules/executions/adapters/postgres';
 import { retainsAuthority } from '../modules/executions/domain';
-import { executionUsecases } from '../modules/executions/usecases';
+import { executionIntent, executionUsecases } from '../modules/executions/usecases';
+import { mandates } from './mandates';
 import {
   ExecutionError,
   type AuthorizeOptions,
@@ -38,6 +39,11 @@ const canonical = (value: unknown): unknown =>
             .map(([k, v]) => [k, canonical(v)]),
         )
       : value;
+const digest = (input: unknown) =>
+  createHash('sha256')
+    .update(JSON.stringify(canonical(input)))
+    .digest('hex');
+export const executionRequestId = (input: Parameters<typeof executionIntent>[0]) => digest(executionIntent(input));
 // An expired watch's card is filed under its system's label and first area (D55 item 5); the registry is read at settlement, as `pushDraft` reads it for a scan's card.
 const place = (connector: string) => {
   const c = registry.connector(connector);
@@ -45,6 +51,7 @@ const place = (connector: string) => {
 };
 // Every approval starts its workflow inside the ledger's transaction (D86); there is no outbox loop behind it.
 export const executionStore = postgresExecutionStore({ seal: sealSecret, open: openSecret }, ledger, {
+  checkMandate: mandates.check,
   project: projectExecution(ledger),
   pushCard: watchCardSink(place, ledger),
 });
@@ -141,10 +148,7 @@ export const executions = executionUsecases({
   watch,
   clock,
   ids: randomUUID,
-  digest: input =>
-    createHash('sha256')
-      .update(JSON.stringify(canonical(input)))
-      .digest('hex'),
+  digest,
   // A started action is sent only while its user name still names its person (D122).
   people: personKeys,
   // A source's answer that could not be recorded is said by the error's name; the workflow tries again (DE-M3).

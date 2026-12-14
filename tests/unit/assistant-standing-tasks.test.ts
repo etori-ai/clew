@@ -65,7 +65,11 @@ async function world() {
   const here = new Map<string, string>();
   const asked: Array<{ persona: string; task: string; text: string; key: string }> = [];
   const logged: unknown[][] = [];
-  let answering: () => Promise<TaskAnswer> = async () => ({ conversation: 'conversation-1', body: ANSWER, meta: META });
+  let answering: (signal: AbortSignal) => Promise<TaskAnswer> = async () => ({
+    conversation: 'conversation-1',
+    body: ANSWER,
+    meta: META,
+  });
   let timesOut = false;
   const own = ownUsecases({
     store,
@@ -76,9 +80,9 @@ async function world() {
     sources: async p => (p.id === 'hillevi' ? ['finance', 'hr', OWN_CONNECTOR] : ['hr']),
     system: connector => ({ finance: 'Ekonomisystemet', hr: 'HR-systemet' })[connector] ?? connector,
     presence: async id => (here.has(id) ? { lastActiveAt: here.get(id)!, persona: persona(id) } : undefined),
-    answer: async (p, input) => {
+    answer: async (p, input, signal) => {
       asked.push({ persona: p.id, ...input });
-      return answering();
+      return answering(signal);
     },
     // The answer's deadline passes at once when the test says so, and never otherwise.
     wait: async () => (timesOut ? undefined : new Promise<void>(() => undefined)),
@@ -102,7 +106,7 @@ async function world() {
     here,
     asked,
     logged,
-    answer: (next: () => Promise<TaskAnswer>) => {
+    answer: (next: typeof answering) => {
       answering = next;
     },
     timeOut: () => {
@@ -638,6 +642,74 @@ describe('the assistant’s standing tasks (D176 item 9)', () => {
     expect(await w.own.run(slow.id)).toBe('failed');
     expect(w.audit('assistant.task.failed')[1]!.details).toMatchObject({ owner: 'hillevi', reason: 'timeout' });
     expect(await w.store.readTask(slow.id)).toMatchObject({ state: 'active', lastOutcome: 'failed' });
+  });
+
+  test('a deadline stops the turn and a late answer cannot replace the failure', async () => {
+    const w = await world();
+    const dueAt = plus(T0, HOUR);
+    const task = await w.own.task(hillevi, { text: 'Läs inkorgen', dueAt });
+    w.at(dueAt);
+    w.here.set('hillevi', dueAt);
+    let finish!: (answer: TaskAnswer) => void;
+    const late = new Promise<TaskAnswer>(resolve => {
+      finish = resolve;
+    });
+    let stopped = false;
+    w.answer(signal => {
+      signal.addEventListener('abort', () => {
+        stopped = true;
+      });
+      return late;
+    });
+    w.timeOut();
+    expect(await w.own.due(task.id, 1)).toBe('failed');
+    expect(stopped).toBe(true);
+    finish({ conversation: 'conversation-1', body: ANSWER, meta: META });
+    await late;
+    expect(await w.own.run(task.id)).toBe('skipped');
+    expect(w.items().flatMap(item => item.messages.map(m => m.body))).toEqual([TASK_FAILED_LINE]);
+    expect(w.audit('assistant.task.failed').map(row => row.details?.reason)).toEqual(['timeout']);
+    expect(w.audit('assistant.task.ran')).toEqual([]);
+    expect(await w.store.readTask(task.id)).toMatchObject({ lastOutcome: 'failed', lastConversationId: null });
+  });
+
+  test('loss of presence while answering defers delivery until the person returns under the same run key', async () => {
+    const w = await world();
+    const dueAt = plus(T0, HOUR);
+    const task = await w.own.task(hillevi, { text: 'Sammanfatta veckan', dueAt });
+    w.at(dueAt);
+    w.here.set(hillevi.id, dueAt);
+    w.answer(async () => {
+      w.here.delete(hillevi.id);
+      return { conversation: 'conversation-1', body: ANSWER, meta: META };
+    });
+    expect(await w.own.due(task.id, 1)).toBe('waiting');
+    expect(w.items()).toEqual([]);
+    w.here.set(hillevi.id, 'invalid');
+    expect(await w.own.run(task.id)).toBe('waiting');
+    expect(w.asked).toHaveLength(1);
+    expect(w.audit('assistant.task.waiting')).toHaveLength(1);
+    w.here.set(hillevi.id, dueAt);
+    w.answer(async () => ({ conversation: 'conversation-1', body: ANSWER, meta: META }));
+    expect(await w.own.run(task.id)).toBe('ran');
+    expect(w.asked.map(a => a.key)).toEqual([w.asked[0]!.key, w.asked[0]!.key]);
+    expect(w.items()).toHaveLength(1);
+  });
+
+  test('revocation while answering blocks the run without publishing the result', async () => {
+    const w = await world();
+    const dueAt = plus(T0, HOUR);
+    const task = await w.own.task(hillevi, { text: 'Sammanfatta veckan', dueAt });
+    w.at(dueAt);
+    w.here.set(hillevi.id, dueAt);
+    w.answer(async () => {
+      w.reached.delete(hillevi.id);
+      return { conversation: 'conversation-1', body: ANSWER, meta: META };
+    });
+    expect(await w.own.due(task.id, 1)).toBe('blocked');
+    expect(w.items()).toEqual([]);
+    expect(w.audit('assistant.task.ran')).toHaveLength(0);
+    expect(await w.own.run(task.id)).toBe('skipped');
   });
 
   test('nothing answers: the task fails as unavailable', async () => {

@@ -373,7 +373,7 @@ export function ownUsecases(deps: OwnDeps) {
   }
 
   /**
-   * Every reminder, standing task and note of a person, and their memory switch, erased by an operator
+   * Every reminder, standing task, note and personal mandate of a person, and their memory switch, erased by an operator
    * (`scripts/assistant-erase.ts`), one of the steps that erase a leaver (D123): in one transaction, with one
    * `assistant.person_erased` row about `person:<id>` that holds the counts alone. Refused, writing nothing, for an id
    * the installation does not hold and for a person who is still active, as every module's erasure is. The work items
@@ -382,7 +382,7 @@ export function ownUsecases(deps: OwnDeps) {
   async function erasePerson(
     actor: string,
     personId: string,
-  ): Promise<{ refused: 'unknown' | 'active' } | { tasks: number; notes: number; memory: number }> {
+  ): Promise<{ refused: 'unknown' | 'active' } | { tasks: number; notes: number; memory: number; mandates?: number }> {
     const standingOf = deps.standing ? await deps.standing(personId) : 'unknown';
     if (standingOf !== 'inactive') return { refused: standingOf };
     const at = deps.clock().toISOString();

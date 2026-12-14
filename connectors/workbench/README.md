@@ -61,7 +61,7 @@ puts the claim in a put's assertion beside `path: '/clew/workbench/put'` and the
   for an item that never was, and their release leaves it as it is.
 - **What a put takes.** A `file` is a table by its name's ending, `.csv`, `.tsv` or `.xlsx` (any case), whatever its
   media type says. A CSV or TSV that is not UTF-8 is read as Windows-1252 and stored as UTF-8, which the engine needs.
-  A workbook is stored as it came. A `table` is JSON Lines in UTF-8 (`application/x-ndjson`), one object per line, at
+  A workbook is stored as it came. By default a `table` is JSON Lines in UTF-8 (`application/x-ndjson`), one object per line, at
   most 50 000 rows and 200 columns. The engine is asked to read the item before the put is answered; what it cannot
   read is refused and nothing of it is kept, bytes included.
 - **Bounds.** At most 20 items in a space and 20 MiB a file. Per person, at most `WORKBENCH_PERSON_ITEMS` items and
@@ -85,6 +85,29 @@ keys first appear, a nested object's keys as dotted names (`chef.namn`), an arra
 JSON text, a missing key or a `null` as an empty field. The engine then guesses each column's type from the text, so a
 code such as `0012` may be read as a number where JSON Lines would have kept it text. When an image that reads JSON
 Lines is pinned, `tableAsCsv` in `material.mjs` can go and a table be stored as it came.
+
+### Optional typed tables
+
+Clew can explicitly send a `table` with the signed media type `application/vnd.clew.typed-table.v1+ndjson`.
+This extension requires an updated connector. Older versions refuse the media type. Do not retry an exact table
+with inference after a refusal. The UTF-8 body is JSON Lines with a schema followed by positional arrays.
+
+```jsonl
+{"columns":[{"name":"ocr","type":"identifier"},{"name":"amount","type":"decimal","scale":2},{"name":"day","type":"date"},{"name":"note","type":"text"}]}
+["1234567890123456789012345","1234567890123456.10","2024-02-29",null]
+["1234567890123456789012345","0.20","2024-03-01",""]
+```
+
+All cells are strings or explicit null. Identifiers must be nonempty. Text preserves an empty string. Dates are
+calendar dates in YYYY-MM-DD. Decimal strings use a dot and exactly the declared scale (0 to 18), with at most
+38 digits including the fraction. No exponent or rounding. Each column has a unique name ignoring case. The
+ordinary bounds on rows, columns and request bytes apply. Strings are limited to 4000 UTF-16 code units per cell.
+
+The connector validates the values before storing tagged text as CSV. Base64 is an encoding, not encryption.
+It checks that the reader retained the columns and rows as text. A SQL projection over each typed table decodes
+the cells into VARCHAR, DECIMAL(38, scale) or DATE. Names are quoted identifiers. No cell value becomes SQL.
+The inspection shows decoded sample rows and declared SQL types. The query result carries decimal values as
+strings. Charts and floating-point expressions such as AVG may be approximate.
 
 ## The engine
 

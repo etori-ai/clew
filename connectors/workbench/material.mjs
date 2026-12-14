@@ -88,8 +88,14 @@ export function tableAsCsv(bytes) {
     if (!line.trim()) continue;
     let row;
     try {
-      row = JSON.parse(line);
-    } catch {
+      row = JSON.parse(line, (_, value) => {
+        // An unquoted JSON integer can already be rounded by the time it reaches the CSV writer.
+        if (typeof value === 'number' && (!Number.isFinite(value) || Math.abs(value) > Number.MAX_SAFE_INTEGER))
+          throw invalid('Tabellen innehåller för stora tal. Ange långa identifierare som text med ett bokstavsprefix.');
+        return value;
+      });
+    } catch (error) {
+      if (error instanceof Refusal) throw error;
       throw invalid('Tabellen går inte att läsa.');
     }
     if (!row || typeof row !== 'object' || Array.isArray(row)) throw invalid('Tabellen går inte att läsa.');

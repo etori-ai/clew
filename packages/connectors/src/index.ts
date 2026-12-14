@@ -36,8 +36,10 @@ import type {
   ViewOpen,
 } from '@clew/contracts';
 import type { Figure, ProtocolErrorCode } from './protocol';
-import { menuEligible, menuRowOf } from './views';
-import { viewOutputProblem } from './views';
+import { menuEligible, menuRowOf, viewOutputProblem } from './views';
+import { TYPED_TABLE_MEDIA } from './workbench-table';
+import { listProfile } from './profile-listing';
+import { profileRead, workbenchRead, chartProblem, assistantListing, toolListing } from './profile-validation';
 import {
   CLEW_CONNECTOR,
   DocumentBundleSchema,
@@ -50,7 +52,6 @@ import {
   STRICT_RELATIONS,
   SiteHeaderOutputSchema,
   AssistantAskEventSchema,
-  SourceAssistantsOutputSchema,
   contractProblems,
   foldSourceKey,
   isEntityKind,
@@ -71,7 +72,6 @@ import {
 } from '@clew/contracts';
 import { Value } from 'typebox/value';
 import {
-  SourceToolsOutputSchema,
   TOOL_DOCUMENT_MEDIA,
   ToolFileClaimSchema,
   ToolRefSchema,
@@ -127,7 +127,8 @@ import {
   type WorkbenchRelease,
   type WorkbenchResult,
 } from '@clew/contracts/workbench';
-import { computableReads, connectorProblems, undoableExecutes, workbenchReads, type WorkbenchRead } from './validation';
+import { computableReads, connectorProblems, undoableExecutes, type WorkbenchRead } from './validation';
+export { typedWorkbenchTable, type WorkbenchColumn } from './workbench-table';
 export {
   computableReads,
   undoableExecutes,
@@ -806,7 +807,7 @@ export interface WorkbenchPut {
   kind: WorkbenchKind;
   /** What the person reads: a file's name as they handed it in, or for a table the title of the read and its system. */
   name: string;
-  /** A file's media type as the browser gave it; a table's is `WORKBENCH_TABLE_MEDIA`. */
+  /** A file's media type as the browser gave it; a table's is `WORKBENCH_TABLE_MEDIA` or supplied by typedWorkbenchTable. */
   mediaType: string;
   bytes: Uint8Array;
 }
@@ -836,7 +837,8 @@ function workbenchPutProblem(put: WorkbenchPut, claim: WorkbenchPutClaim): strin
   } else if (put.kind === 'table') {
     if (size < 1) return 'Tabellen är tom.';
     if (size > WORKBENCH_BYTES_MAX) return 'Tabellen är för stor för att räknas på.';
-    if (claim.mediaType !== WORKBENCH_TABLE_MEDIA) return 'Tabellen går inte att lämna över.';
+    if (claim.mediaType !== WORKBENCH_TABLE_MEDIA && claim.mediaType !== TYPED_TABLE_MEDIA)
+      return 'Tabellen går inte att lämna över.';
   }
   if (!Value.Check(WorkbenchPutClaimSchema, claim))
     return put.kind === 'file' ? 'Filen går inte att lämna över.' : 'Arbetsmaterialet går inte att lämna över.';
@@ -1097,35 +1099,6 @@ export interface ToolUpload {
 }
 /** Everything the person may not reach reads like "unknown", so a hidden connector cannot be probed (D23). */
 export const UNKNOWN = 'Okänd förmåga.';
-/**
- * Whether a capability is one of the three reads its connector's tools profile names (D179): kept apart from every
- * other capability as the installation's reads are (D119), so that a run's result, a declaration and a listing are
- * read only where Clew checks them against the profile.
- */
-const profileRead = ({ connector, capability }: { connector: Connector; capability: Capability }) =>
-  (!!connector.tools &&
-    (capability.name === connector.tools.list ||
-      capability.name === connector.tools.describe ||
-      capability.name === connector.tools.result)) ||
-  // The workbench's three reads that are not drawn (D176 item 5): what a space holds, an inspection and a query.
-  (!!connector.workbench &&
-    (capability.name === connector.workbench.material ||
-      capability.name === connector.workbench.inspect ||
-      capability.name === connector.workbench.query));
-/**
- * Whether a capability is one of the five reads its connector's workbench profile names (D176 item 5): never listed
- * where a person or a model finds reads (`capabilitiesFor`, `catalogueFor` and all that is drawn from them: the menu,
- * the views, the entrances' catalogue, a search, `Registry.tools`), and never reached by a connector's callback. Of
- * them `bars` and `lines` stay readable by name as the person, so a chart Clew drew under an answer is drawn again.
- */
-const workbenchRead = ({ connector, capability }: { connector: Connector; capability: Capability }) =>
-  !!connector.workbench && workbenchReads(connector.workbench).includes(capability.name);
-/** A `bars` or `lines` answer that says the query could not be drawn (D176 item 5): `{ problem }`, which has no series. */
-const chartProblem = ({ connector, capability }: { connector: Connector; capability: Capability }, output: unknown) =>
-  !!connector.workbench &&
-  (capability.name === connector.workbench.bars || capability.name === connector.workbench.lines) &&
-  Value.Check(WorkbenchChartSchema, output) &&
-  'problem' in output;
 /** The refusal of a capability the person may not know of, the same as of one nobody registered: `not-found`. */
 const unknownCapability = () => new CapabilityError(UNKNOWN, 'not-found');
 /**
@@ -1690,7 +1663,7 @@ export class Registry implements HoldingsReader {
         : [],
     );
     const wantsFigure = ({ connector, area }: (typeof entries)[number]) =>
-      !!area.figure && options.figures !== false && this.governance(connector.id).areas?.[area.id]?.figure !== false;
+      options.figures !== false && this.figureEnabled(connector.id, area);
     const figures: Array<AreaFigure | null> = entries.map(entry =>
       wantsFigure(entry) ? this.unavailableFigure(entry.connector) : null,
     );
@@ -1763,6 +1736,10 @@ export class Registry implements HoldingsReader {
   areaFor(actor: Actor, connectorId: string, areaId: string): AreaDefinition | undefined {
     const area = this.connectors.get(connectorId)?.areas.find(a => a.id === areaId);
     return area && this.areaOffered(actor, connectorId, area) ? area : undefined;
+  }
+  /** Whether a declared figure is enabled. Callers establish the person's access to the area separately. */
+  figureEnabled(connectorId: string, area: AreaDefinition): boolean {
+    return !!area.figure && this.governance(connectorId).areas?.[area.id]?.figure !== false;
   }
   private unavailableFigure(connector: Connector): AreaFigure {
     return { label: `${connector.source} svarar inte.`, tone: 'warn', unavailable: true };
@@ -2303,16 +2280,10 @@ export class Registry implements HoldingsReader {
   /** What one holder lists for the person now, read as the person; out of shape is the source's failure. */
   private async listedAssistants(actor: AudiencedActor, holder: Connector, context: RunContext) {
     const answer = await this.run<unknown>(actor, holder.assistants!.list, {}, context);
-    if (!Value.Check(SourceAssistantsOutputSchema, answer)) {
-      const problem = contractProblems(SourceAssistantsOutputSchema, answer, 1)[0];
-      this.options.onRefused?.(
-        holder.id,
-        'assistants',
-        `answer is not a SourceAssistantsOutput: ${problem?.path ?? '/'} ${problem?.message ?? ''}`.trim(),
-      );
-      throw new CapabilityError('Källans svar kunde inte verifieras.', 'unavailable');
-    }
-    return answer.assistants;
+    const result = assistantListing(answer);
+    if (result.rows) return result.rows;
+    this.options.onRefused?.(holder.id, 'assistants', result.problem);
+    throw new CapabilityError('Källans svar kunde inte verifieras.', 'unavailable');
   }
   /**
    * The assistants of other systems a person may hand a conversation to: every connector with the assistants profile
@@ -2339,42 +2310,25 @@ export class Registry implements HoldingsReader {
     silent: Array<{ connector: string; source: string }>;
   }> {
     await this.refresh();
-    const silent: Array<{ connector: string; source: string }> = [];
-    let authorityFailed = false;
-    const authorize = context.authorize;
-    const guarded: RunContext = {
-      ...context,
-      signal: AbortSignal.any([AbortSignal.timeout(budgetMs), ...(context.signal ? [context.signal] : [])]),
-      authorize:
-        authorize &&
-        (async () => {
-          try {
-            return await authorize();
-          } catch (error) {
-            authorityFailed = true;
-            throw error;
-          }
-        }),
-    };
-    const holders = this.list().filter(c => this.assistantsHolder(actor, c.id));
-    const lists = await Promise.all(
-      holders.map(async holder => {
-        try {
-          const listed = await this.listedAssistants(actor, holder, guarded);
-          return listed.map((a: SourceAssistant): HandoverAssistant => ({
-            id: `${holder.id}:${a.ref}`,
-            name: a.name,
-            ...(a.description ? { description: a.description } : {}),
-            source: holder.source,
-          }));
-        } catch (error) {
-          if (authorityFailed) throw error;
-          silent.push({ connector: holder.id, source: holder.source });
-          return [];
-        }
-      }),
+    const current = (holder: Connector) =>
+      this.assistantsHolder(actor, holder.id) === holder &&
+      (!context.forModel || this.forModel(holder.id, holder.assistants!.list));
+    const { rows, complete, silent } = await listProfile(
+      this.list().filter(current),
+      context,
+      budgetMs,
+      { refresh: () => this.refresh(), current },
+      async (holder, guarded) => {
+        const listed = await this.listedAssistants(actor, holder, { ...context, ...guarded });
+        return listed.map((a: SourceAssistant): HandoverAssistant => ({
+          id: `${holder.id}:${a.ref}`,
+          name: a.name,
+          ...(a.description ? { description: a.description } : {}),
+          source: holder.source,
+        }));
+      },
     );
-    return { assistants: lists.flat(), complete: silent.length === 0, silent };
+    return { assistants: rows, complete, silent };
   }
   /**
    * Send a person's question to one assistant of another system and yield its answer as it is written. Everything a
@@ -2425,9 +2379,12 @@ export class Registry implements HoldingsReader {
    * A connector whose tools this person may list and run (D179 item 1): the connector visible to them and its listing
    * read switched on and in their scope. Who may call the `list` read is who has tools.
    */
-  private toolsHolder(actor: AudiencedActor, connectorId: string) {
+  private toolsHolder(actor: AudiencedActor, connectorId: string, forModel = false) {
     const connector = this.connectors.get(connectorId);
-    return connector?.tools && this.visible(actor, connectorId) && this.callable(actor, connector.tools.list, true)
+    return connector?.tools &&
+      this.visible(actor, connectorId) &&
+      this.callable(actor, connector.tools.list, true) &&
+      (!forModel || this.toolsOpenToModel(connectorId))
       ? (connector as Connector & { tools: ToolsProfile })
       : undefined;
   }
@@ -2441,7 +2398,7 @@ export class Registry implements HoldingsReader {
     options: { forModel?: boolean } = {},
   ): Array<{ connector: string; source: string }> {
     return this.list()
-      .filter(c => this.toolsHolder(actor, c.id) && (!options.forModel || this.toolsOpenToModel(c.id)))
+      .filter(c => this.toolsHolder(actor, c.id, options.forModel))
       .map(c => ({ connector: c.id, source: c.source }));
   }
   /**
@@ -2498,16 +2455,10 @@ export class Registry implements HoldingsReader {
   /** What one holder lists for the person now, read as the person; out of shape is the source's failure. */
   private async listedTools(actor: AudiencedActor, holder: Connector, context: RunContext): Promise<SourceTool[]> {
     const { output: answer } = await this.profileRun<unknown>(actor, holder.tools!.list, {}, context);
-    if (!Value.Check(SourceToolsOutputSchema, answer)) {
-      const problem = contractProblems(SourceToolsOutputSchema, answer, 1)[0];
-      this.options.onRefused?.(
-        holder.id,
-        'tools',
-        `listing is not a SourceToolsOutput: ${problem?.path ?? '/'} ${problem?.message ?? ''}`.trim(),
-      );
-      throw new CapabilityError('Källans svar kunde inte verifieras.', 'unavailable');
-    }
-    return answer.tools;
+    const result = toolListing(answer);
+    if (result.rows) return result.rows;
+    this.options.onRefused?.(holder.id, 'tools', result.problem);
+    throw new CapabilityError('Källans svar kunde inte verifieras.', 'unavailable');
   }
   /**
    * The tools a person may run now (D179 items 1 and 2): every connector with the tools profile that is visible to
@@ -2523,44 +2474,21 @@ export class Registry implements HoldingsReader {
     options: { forModel?: boolean } = {},
   ): Promise<{ tools: ListedTool[]; complete: boolean }> {
     await this.refresh();
-    let complete = true;
-    let authorityFailed = false;
-    const authorize = context.authorize;
-    const guarded: RunContext = {
-      ...context,
-      signal: AbortSignal.any([AbortSignal.timeout(budgetMs), ...(context.signal ? [context.signal] : [])]),
-      authorize:
-        authorize &&
-        (async () => {
-          try {
-            return await authorize();
-          } catch (error) {
-            authorityFailed = true;
-            throw error;
-          }
-        }),
-    };
-    // For a model (D176 item 4) a connector the administrator has closed to the assistant, by its switch or its
-    // listing read's own, is not asked at all (D122 item 4).
-    const holders = this.list().filter(
-      c => this.toolsHolder(actor, c.id) && (!options.forModel || this.toolsOpenToModel(c.id)),
+    const forModel = options.forModel || context.forModel;
+    const current = (holder: Connector) => this.toolsHolder(actor, holder.id, forModel) === holder;
+    const { rows, complete } = await listProfile(
+      this.list().filter(current),
+      context,
+      budgetMs,
+      { refresh: () => this.refresh(), current },
+      async (holder, guarded) =>
+        (await this.listedTools(actor, holder, { ...context, ...guarded })).map((tool): ListedTool => ({
+          connector: holder.id,
+          source: holder.source,
+          ...tool,
+        })),
     );
-    const lists = await Promise.all(
-      holders.map(async holder => {
-        try {
-          return (await this.listedTools(actor, holder, guarded)).map((tool): ListedTool => ({
-            connector: holder.id,
-            source: holder.source,
-            ...tool,
-          }));
-        } catch (error) {
-          if (authorityFailed) throw error;
-          complete = false;
-          return [];
-        }
-      }),
-    );
-    return { tools: lists.flat(), complete };
+    return { tools: rows, complete };
   }
   /**
    * The tools a person may run as a model is told of them (D176 items 3 and 4, D179 as amended 2026-12-11): each by its
@@ -2989,7 +2917,7 @@ export class Registry implements HoldingsReader {
   /**
    * Hand one item of working material to the workbench (D176 item 5), as the person: a file they handed in, or the
    * rows of a read as a table in JSON Lines. The item is checked first, a refusal in Swedish for the person (`invalid`):
-   * a file by `workbenchFileProblem`, a table at most `WORKBENCH_BYTES_MAX` of `WORKBENCH_TABLE_MEDIA`, and the claim
+   * a file by `workbenchFileProblem`, a table of a supported media type at most `WORKBENCH_BYTES_MAX`, and the claim
    * it is named by in the profile's shape (`WorkbenchPutClaim`). The bytes are sent as the body with the assertion's
    * `material` claim naming the space, the kind, the name and the media type. The answer must be a
    * `WorkbenchPutAnswer` whose item names exactly the bytes sent, by size and SHA-256, and the kind and the name sent:

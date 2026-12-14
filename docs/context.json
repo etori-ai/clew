@@ -1971,7 +1971,7 @@
       "number": 176,
       "path": "docs/decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md",
       "title": "D176 · One assistant over one catalogue: an entrance sets out what the assistant also reaches, and Min AI is its window",
-      "status": "provisional (product owner, 2026-12-11: the concept and its plan were approved, the boards answered with \"Ja, skriv besluten\"; steps 1 to 3 of the order built 2026-12-11 and steps 4 to 6 on 2026-12-12, the sixth without Min AI's own window; accepted when a person in an installation has handed the assistant a file and had an answer that read at least two connected systems, and has had one tool's start prepared for them from a conversation)",
+      "status": "provisional (product owner, 2026-12-11: the concept and its plan were approved, the boards answered with \"Ja, skriv besluten\"; steps 1 to 3 of the order built 2026-12-11 and steps 4 to 6 on 2026-12-12, the sixth without Min AI's own window; accepted when a person in an installation has handed the assistant a file and had an answer that read at least two connected systems, and has had one tool's start prepared for them from a conversation), item 8 amended by [D180](D180-personal-mandates-for-assistant-actions.md)",
       "date": "2026-12-11",
       "area": "product, integrations, ui"
     },
@@ -1992,6 +1992,15 @@
       "status": "provisional (product owner, 2026-12-03: \"yes, set it to provisional\"; drafted the same day from the proposal of the session that builds Eneo's side, which accepted it as drafted, with its notes written into items 3, 5, 8 and 9; nothing is built in Clew or in Eneo; amended 2026-12-11 by [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md): a tool's listing and declaration may be read for the model, a run never; accepted when a tool of a real installation has been listed, run and read through it)",
       "date": "2026-12-03",
       "area": "integrations"
+    },
+    {
+      "key": "D180-personal-mandates-for-assistant-actions",
+      "number": 180,
+      "path": "docs/decisions/D180-personal-mandates-for-assistant-actions.md",
+      "title": "D180 · A person delegates an action within the administrator's rules, at decision and at dispatch",
+      "status": "provisional (chosen by the product owner, accepted when an installation has exercised the four kinds of mandate and stopped a queued action after revocation)",
+      "date": "2026-12-14",
+      "area": "product, identity"
     }
   ],
   "documents": [
@@ -2304,6 +2313,16 @@
       ]
     },
     {
+      "path": "docs/architecture/assistant-evaluation.md",
+      "title": "Evaluating the assistant's catalogue and model input",
+      "category": "architecture-guide",
+      "headings": [
+        "Two ways to run",
+        "Reading the results",
+        "What the server measures"
+      ]
+    },
+    {
       "path": "docs/architecture/backend-structure.md",
       "title": "Backend structure",
       "category": "architecture-guide",
@@ -2351,6 +2370,15 @@
       "title": "Connector protocol: current reference",
       "category": "architecture-guide",
       "headings": []
+    },
+    {
+      "path": "docs/architecture/connector-verification.md",
+      "title": "Checking the catalogue and workbench connectors",
+      "category": "architecture-guide",
+      "headings": [
+        "Contract checks",
+        "Workbench with the pinned reader"
+      ]
     },
     {
       "path": "docs/architecture/entities.md",
@@ -3195,6 +3223,12 @@
     {
       "path": "docs/decisions/D18-errands-are-a-clew-owned-passthrough-domain.md",
       "title": "D18 · Errands are a Clew-owned pass-through domain; SupportManagement is the first adapter",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D180-personal-mandates-for-assistant-actions.md",
+      "title": "D180 · A person delegates an action within the administrator's rules, at decision and at dispatch",
       "category": "decision-history",
       "headings": []
     },

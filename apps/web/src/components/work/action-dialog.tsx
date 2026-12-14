@@ -1,3 +1,4 @@
+import { OnceMandate } from '../mandates';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api';
@@ -465,6 +466,21 @@ export function ActionDialog({
                 ) : (
                   <EffectRows rows={[{ label: path.description }]} source={labels.source} />
                 )}
+                {isOpen &&
+                  item &&
+                  item.thread.kind === 'pushed' &&
+                  !item.thread.execution &&
+                  !item.action.usesItems &&
+                  !item.refs?.length &&
+                  effectAnswered &&
+                  !confirm && (
+                    <OnceMandate
+                      thread={item.thread}
+                      actionId={item.action.id}
+                      capability={item.action.capability}
+                      values={sent}
+                    />
+                  )}
                 {silent && effectAnswered && (
                   <Banner status="info" title={silentLine(silent)} description={QUEUED_LINE} collapsible={false} />
                 )}

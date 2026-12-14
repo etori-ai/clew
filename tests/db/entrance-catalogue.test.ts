@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { setImmediate } from 'node:timers/promises';
 import type { AuthenticatedContext } from '../../packages/contracts/src/index';
 import { Registry, openGovernance, type Capability, type Connector } from '../../packages/connectors/src/index';
 import { registryCatalogue } from '../../apps/server/src/composition/entrance-catalogue';
@@ -127,6 +128,111 @@ function registry() {
 }
 
 describe('the entrances catalogue over the registry', () => {
+  test('one view and action across an entrance, the direct page and the model', async () => {
+    const r = registry();
+    const names = ['qlik.byUnit', 'qlik.order'];
+    r.replace({
+      ...qlik,
+      capabilities: qlik.capabilities.map(c => (names.includes(c.name) ? { ...c, model: true } : c)),
+    });
+    const catalogue = registryCatalogue(r);
+    for (const [rule, person, model] of [
+      [{}, true, true],
+      [{ model: false }, true, false],
+      [{ enabled: false }, false, false],
+    ] as const) {
+      r.govern('qlik', { ...openGovernance(), capabilities: Object.fromEntries(names.map(name => [name, rule])) });
+      expect((await catalogue.views(hillevi)).some(v => v.capability === 'qlik.byUnit')).toBe(person);
+      expect(!!r.viewFor(hillevi, 'qlik.byUnit')).toBe(person);
+      expect((await catalogue.actions(hillevi)).some(a => a.capability === 'qlik.order')).toBe(person);
+      expect(r.standaloneAction(hillevi, 'qlik.order')).toBe(person);
+      expect(
+        r
+          .tools(hillevi)
+          .filter(t => names.includes(t.name))
+          .map(t => t.name),
+      ).toEqual(model ? names : []);
+    }
+  });
+  test('an area switched off during its read supplies no figure to either the entrance or home', async () => {
+    const r = registry();
+    r.replace({
+      ...qlik,
+      areas: [
+        {
+          ...qlik.areas[0]!,
+          figure: async () => {
+            r.govern('qlik', { ...openGovernance(), areas: { sickleave: { figure: false } } });
+            return { label: 'Sjukfrånvaro', value: '6,2 %', tone: 'warn' };
+          },
+        },
+      ],
+    });
+    const catalogue = registryCatalogue(r);
+    expect(await catalogue.figure(hillevi, 'qlik', 'sickleave')).toBeUndefined();
+    expect(await catalogue.figures(hillevi)).toEqual([]);
+    r.govern('qlik', openGovernance());
+    expect((await r.areas(hillevi))[0]?.figure).toBeNull();
+  });
+  test('a single failed specialist read also refreshes permission before naming a silent source', async () => {
+    const r = registry();
+    let revoked = false;
+    r.setRefresh(async () => {
+      if (revoked) r.govern('eneo', { ...openGovernance(), state: 'disabled' });
+    });
+    r.replace({
+      ...eneo,
+      capabilities: eneo.capabilities.map(c => ({
+        ...c,
+        run: async () => {
+          revoked = true;
+          throw new Error('unavailable');
+        },
+      })),
+    });
+    expect(await registryCatalogue(r).assistants(hillevi)).toMatchObject({
+      complete: false,
+      silent: [],
+      assistants: [],
+    });
+  });
+  test('a revoked specialist source disappears from results and failure notices while another answers', async () => {
+    for (const fails of [false, true]) {
+      const r = registry();
+      if (fails)
+        r.replace({
+          ...eneo,
+          capabilities: eneo.capabilities.map(c => ({
+            ...c,
+            run: async () => {
+              throw new Error('unavailable');
+            },
+          })),
+        });
+      r.register({
+        ...eneo,
+        id: 'other',
+        source: 'Annan källa',
+        assistants: { list: 'other.assistants', ask: async function* () {} },
+        capabilities: [
+          capability('other.assistants', 'Assistenter', {
+            output: object({ assistants: { type: 'array' } }),
+            run: async () => {
+              await setImmediate();
+              r.govern('eneo', { ...openGovernance(), state: 'disabled' });
+              return { assistants: [{ ref: 'general', name: 'Allmänt' }] };
+            },
+          }),
+        ],
+      });
+      r.govern('other', openGovernance());
+      const listed = await registryCatalogue(r).assistants(hillevi);
+      expect(listed.complete).toBe(false);
+      expect(listed.silent).toEqual([]);
+      expect(listed.assistants.map(a => a.id)).toEqual(['other:general']);
+      expect((await r.assistantsFor(hillevi)).map(a => a.id)).toEqual(['other:general']);
+    }
+  });
   test('views are reads with a view that open without input, by their menu row or title, for whoever may call them', async () => {
     const catalogue = registryCatalogue(registry());
     expect(await catalogue.views(hillevi)).toEqual([

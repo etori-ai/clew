@@ -1,7 +1,7 @@
 # The assistant and the catalogue
 
 How Clew's assistant, the audience entrances, connected systems, files and Eneo hang together. This page is the
-concept and the plan for it. **It describes a direction that is decided and of whose six steps the first five are built**
+concept and the plan for it. **All six steps have implementations, with Min AI in the ordinary frame and automatic execution disabled**
 ([D176](../decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md),
 provisional): each part says what exists today and what is to come. What works in a checkout is in the
 [implementation status](../reference/status.md), and that page wins where the two differ. The investigation behind
@@ -14,8 +14,8 @@ catalogue. An entrance sets out a selection of the catalogue for a profession; t
 catalogue when the person asks. Systems are connected, a workbench computes on files and tables, and Eneo is the
 workshop where tools and specialists are made.
 
-The rule that holds it together: **what an entrance can set out is what the assistant can reach.** There are two
-ways in to the same thing, a click and a question.
+An entrance and the assistant use the same catalogue. The person's authority applies to both. The assistant
+also follows model restrictions. A person may start a tool whose name or form is withheld from the model.
 
 ```mermaid
 flowchart TD
@@ -33,22 +33,22 @@ flowchart TD
 
 | Part | What it is for a person | What it is in the system | Today |
 |---|---|---|---|
-| The assistant | The one they talk to. It reads as them, prepares for them, and does a few harmless things itself | Clew's own turn loop, [`apps/server/src/assistant/`](../../apps/server/src/assistant/) | Reads only: every read the person may call can be a model tool, and over 25 definitions in a step the ones not carried are found with `clew.find` ([below](#keeping-the-models-tool-list-short)). Drafts an action of what stands open, fills in the form of a tool the person then starts ([status](../reference/status/assistant.md#a-prepared-tool-start)), and consults another system's assistant, in the turn where an administrator has allowed it and on the person's yes elsewhere ([status](../reference/status/assistant.md#an-assistant-consulted-in-a-turn)). Takes no file, sets no reminder of its own, remembers nothing |
-| The catalogue | Everything they may open or start | The seven kinds of an entrance's item, [`entrances.ts`](../../packages/contracts/src/entrances.ts) | The kinds exist for entrances. Beside an entrance the assistant is told of every kind on the view shown, the tools the person may run and the other systems' assistants they may ask included. `clew.find` finds reads and tools; it finds no page, link or other system's assistant |
+| The assistant | The one they talk to. It reads as them, prepares for them, and does a few harmless things itself | Clew's own turn loop, [`apps/server/src/assistant/`](../../apps/server/src/assistant/) | Reads permitted for the model can be model tools, and over 25 definitions in a step the ones not carried are found with `clew.find` ([below](#keeping-the-models-tool-list-short)). Drafts an action of what stands open, fills in the form of a tool the person then starts ([status](../reference/status/assistant.md#a-prepared-tool-start)), and consults another system's assistant, in the turn where an administrator has allowed it and on the person's yes elsewhere ([status](../reference/status/assistant.md#an-assistant-consulted-in-a-turn)). Computes on table files through the workbench, sets reminders and keeps notes. |
+| The catalogue | Everything they may open or start | The seven kinds of an entrance's item, [`entrances.ts`](../../packages/contracts/src/entrances.ts) | The kinds exist for entrances. Beside an entrance the assistant is told about items open to the model. `clew.find` finds reads, tools and standalone actions and warns when the tools listing is incomplete. It finds no page, link or other system's assistant |
 | An entrance | A page for a profession where things are set out | [Audience entrances](entrances.md), D178 | Built |
 | A connection | A system | The [connector protocol](connector-protocol.md), the one thing Clew speaks outward | Built |
 | The workbench | Where a file and long tables are computed on | A connector, [`workbench`](../../connectors/workbench/README.md), with Clew's own instance of the tool runtime, behind the [workbench profile](../reference/connector-protocol.md#the-workbench-profile) | Exists ([status](../reference/status/assistant.md#working-material-and-the-workbench)) |
 | The workshop | Where tools, specialists and knowledge are made | Eneo, reached through the connector it serves ([D175](../decisions/D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md)) | Tools are placed and run from an entrance. The assistant fills in a tool's form and never starts one. An assistant is consulted by Clew's assistant and talked to beside a conversation |
 | A standing task | Something the assistant does later, or again | A row of the person's own data and its scheduled jobs on the durable engine ([scheduled work](scheduled-work.md)) | Built in step 6: set with `clew.task`, carried out while the person is present |
-| Memory | What the assistant keeps about them, which they can read and remove | Notes owned by the person | Does not exist |
+| Memory | What the assistant keeps about them, which they can read and remove | Notes owned by the person | Built. Turning off new notes leaves existing ones available |
 
 ## What the assistant does with each kind
 
 | Kind | The assistant | Who carries it out |
 |---|---|---|
 | `view`, `figure` | Reads it as the person | The assistant |
-| `action` | Fills it in as a draft | The person, in the action dialog. The assistant alone only where an administrator has allowed it (below) |
-| `tool` | Prepares the start: the tool opens beside the conversation with its form filled in | The person presses Starta |
+| `action` | Fills it in as a draft | The person, in the action dialog. Automatic execution remains disabled (below) |
+| `tool` | Prepares the start: the tool opens on its own page with its form filled in | The person presses Starta |
 | `assistant` | Says which specialist can answer and sends the person's question, as written and alone: at once where an administrator has let that connection's assistants be consulted without asking, on the person's yes elsewhere. The answer lands in the same conversation, marked as the specialist's | The other system |
 | `link`, `page` | Names it and gives the way there | The person |
 
@@ -153,6 +153,21 @@ result table is given in the answer's text, since a query's columns are not know
 reference Clew keeps the item's name and row count on the message that brought it, so a conversation read later can
 say which file is gone.
 
+### What a later model turn can reuse
+
+A person with the original authority can still read their transcript after deleting a file or a note. The file
+name, historical results, receipts and the person's own words can persist there. Deleting the input does not
+erase the conversation. A change of unit that changes the authorization version closes the old conversation,
+including its material listing. Notes belong to the person across units. Switching off new notes leaves those
+already kept available. An upload addressed separately by its space still follows the workbench's person scope.
+
+For new model answers, `MessageMeta.basis` records the references of the material and the ids of the notes
+actually listed in the prompt. The [history check](../../apps/server/src/assistant/history-sources.ts) withholds an
+answer unless every one of those sources is available in the new prompt. This includes paraphrases and the case
+where one source fails to respond. It can withhold an unrelated sentence that shared the same prompt. On older
+answers, material steps and note receipts provide partial evidence. Unrecorded dependencies cannot be reconstructed.
+This test runs at the start of a turn. It cannot retract data already sent to a model.
+
 ## MCP and views another server draws
 
 Clew speaks MCP to nothing. An MCP server that gives an assistant capabilities is registered in Eneo and reaches
@@ -164,22 +179,48 @@ and WCAG.
 
 ## What the assistant may carry out alone
 
-Three levels: it may read; it may prepare, which is the default; it may carry out alone. Alone, only in its own
-data in Clew (a reminder, a standing task, a note, which are the person's), and for an action of a connected system
-that the connector has declared can be undone **and** that an administrator has switched on for that action. An
-action that is not declared undoable cannot be switched on.
+The [turn runner](../../apps/server/src/assistant/turn.ts) starts with automatic approval disabled. Even with a
+decision port and a mandate, only a first prompt without earlier messages, page context, material, personal notes,
+reminders, tasks or specialist context can qualify. Starting a read, catalogue lookup, form lookup, consultation
+or other data tool forces review for the rest of the turn, including parallel calls. A direct, complete proposal
+can still reach the decision port. The turn rechecks its eligibility after saving the conversation, immediately
+before calling that port. The production binding remains disabled.
 
-Such an act runs as the person through the same execution ledger as a person's decision. The model is never given
-`execute`, and the decision endpoint is never a tool: the server approves the assistant's proposal under the
-administrator's rule. The audit row says that the assistant acted, under which rule and in which model turn. The
-person sees a receipt with Ångra in the conversation, and the act under Aktivitet.
+These checks use the source of the information. They do not try to recognize instructions by their wording.
+The system prompt asks the model to treat source text as data. It cannot prove the person's intent, guarantee
+that generated text describes the result truthfully, or establish that a tool description is trustworthy. An
+untrusted input can still influence a draft. Only the server's receipt establishes that an action was approved.
 
-**Built** in step 5 (2026-12-12), and the row under Aktivitet in step 6: reminders and notes through `clew.remind`,
-`clew.note` and `clew.cancel`; a manifest's `undo` on an execute; the administrator's switch per action, off until it
-is turned on; and the server's decision in the turn, on the item the model's own call answered with, when its one action is
-under the rule and everything it requires is filled in. Every other write waits for a person, as before. A standing
-task's own turn never acts under the rule. What holds and what does not is in the
-[status](../reference/status/assistant.md#the-assistants-own-tools-and-what-it-carries-out-alone).
+The assistant can read, prepare a draft and manage the person's own reminders, notes and standing tasks.
+The person confirms connected actions. A standing task's turn can read and prepare only.
+
+[D180](../decisions/D180-personal-mandates-for-assistant-actions.md) amends D176 item 8. For an undoable
+action an administrator can make delegation eligible. Within that boundary the person may delegate once, for
+one conversation, for a period or until revoked. Their authority, the rule and the mandate must all hold at
+decision and immediately before dispatch. In particular, revoking the mandate stops a queued, unsent action.
+
+The [mandate API](../../apps/server/src/routes/mandates.ts) uses the person's session and CSRF protection.
+An administrator chooses the kinds per action. An old `alone: true` without kinds grants no eligibility.
+Min AI → Aktivitet lists saved grants, accepts a time window in Stockholm time, a conversation or an ongoing
+grant, and offers revocation even for an obsolete rule. An eligible work item's action dialog can also grant
+a single request. The server resolves the item version and the answers through the ordinary decision code.
+It hashes the resulting [execution intent](../../apps/server/src/modules/executions/usecases.ts) itself.
+The model cannot supply a digest or save a grant.
+
+The [PostgreSQL adapter](../../apps/server/src/threads/adapters/mandates-postgres.ts) rereads the owner,
+authority, registration and rule. It locks matching grants in stable order, samples time after locking, then
+prefers an exact request over a conversation, a period and an ongoing grant, in that order. The approval
+transaction reserves a single use and records the selected grant and conversation in `assistant_mandate_use`.
+Every dispatch checks that binding, including retries. Revocation before the dispatch marker prevents a write.
+After the marker the outcome may already be unknown. Read-back can establish the result without sending again.
+The [concurrency tests](../../tests/db/assistant-mandates.test.ts) exercise both sides of that boundary.
+
+The running server leaves the automatic decision port and the ledger's activation hook disconnected.
+This lets people manage consent without enabling automatic sends. Before activation, verify a real installation's
+intent and undo flows for each scope. In particular a saved conversation grant does not override the source
+guard on a follow-up, and a one-time grant does not itself enqueue the proposal. The model never gets
+`execute` or the decision endpoint as a tool. See
+[implementation status](../reference/status/assistant.md#the-assistants-own-tools-and-what-it-carries-out-alone).
 
 ## Work in the background
 
@@ -238,9 +279,8 @@ model endpoint the pages work and the assistant is not offered.
    model (no read in the development stack is long enough).
 5. The assistant's own tools, and the rule for acting alone. **Built** (2026-12-12,
    [status](../reference/status/assistant.md#the-assistants-own-tools-and-what-it-carries-out-alone)): the assistant
-   sets and removes a reminder and a note, prepares an action that stands by itself, and the server carries out an
-   action a connector declares undoable where an administrator has switched that on, with a receipt and Ångra under
-   the answer. Left out of it (a standing task and the switch that stops new notes came in step 6): a rule per unit or person or with
+   sets and removes a reminder and a note and prepares an action that stands by itself. The original automatic
+   decision path for undoable actions is disabled pending activation (D180). Left out of it (a standing task and the switch that stops new notes came in step 6): a rule per unit or person or with
    limits, a mechanism against instructions in what is read, and a run with an open-weight model.
 6. Standing tasks, activity and memory, with Min AI's pages. **Built** (2026-12-12,
    [status](../reference/status/assistant.md#standing-tasks-activity-and-memory-and-min-ais-pages)): the assistant

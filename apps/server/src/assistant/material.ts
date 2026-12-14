@@ -511,6 +511,8 @@ export async function openMaterial(turn: MaterialTurn) {
     /** The tools the model has now: the three once there is material to ask, none before. */
     stepOwn: (): string[] => (active ? [...MATERIAL_TOOLS] : []),
     active: () => active,
+    /** Refs of the tables and files named in the prompt, before any read of this turn. */
+    promptRefs: () => held.map(h => h.item.ref),
     /** What the prompt says of the material: one line per table, and whether the space could not be read. */
     prompt: (): { lines: string[]; tools: boolean; unreachable?: true } | undefined =>
       offers || unreachable

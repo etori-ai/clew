@@ -109,7 +109,14 @@ function world(
       throw new Error('No lookup in this scenario');
     },
   };
-  const executions = executionUsecases({ store: ledger, source, clock, ids: () => `exec-${++n}`, digest: sha });
+  const executions = executionUsecases({
+    assistantMandate: async () => true,
+    store: ledger,
+    source,
+    clock,
+    ids: () => `exec-${++n}`,
+    digest: sha,
+  });
   const read = (p: AuthenticatedContext, id: string) => threads.readThread(p.id, id);
   const run = (p: AuthenticatedContext, name: string, input: unknown) => registry.run(audiencedActorOf(p), name, input);
   const decisions = cardDecisions({ read, registry, run, approve: executions.approve, clock, done: executions.doneOn });
@@ -371,7 +378,7 @@ describe('under the administrator’s rule the server carries it out (D176 item 
 
   test('carried out as the person through the ledger: the rows name the assistant, the rule and the conversation, and the person undoes it', async () => {
     const s = seen();
-    const w = world({ governance: rule, generate: model([find, prepare(said)], 'Rapporten är skickad.', s) });
+    const w = world({ governance: rule, generate: model([prepare(said)], 'Rapporten är skickad.', s) });
     const before = w.reports().length;
     const events: TurnEvent[] = [];
     const turn = await w.assistant.converse(
@@ -381,11 +388,11 @@ describe('under the administrator’s rule the server carries it out (D176 item 
     );
     const [item] = w.items();
     const id = item!.thread.id;
-    expect(s.outputs[1]!.output).toEqual({
+    expect(s.outputs[0]!.output).toEqual({
       started: true,
       sentByClew: true,
       carriedOut: true,
-      note: expect.stringContaining('under en regel som en administratör har satt'),
+      note: expect.stringContaining('med personens mandat inom administratörens regler'),
       headline: 'Avvikelsen är skickad till avvikelsesystemet. Din chef får den i sitt flöde.',
       undoUntil: 'lördag 12 december kl. 09:10',
     });
@@ -451,6 +458,16 @@ describe('under the administrator’s rule the server carries it out (D176 item 
       .at(-1)!;
     expect(undo).toMatchObject({ actor: 'person:anna', details: { operation: 'incidents.withdraw' } });
     expect(undo.details).not.toHaveProperty('by');
+  });
+
+  test('a catalogue result before an action requires a human decision', async () => {
+    const s = seen();
+    const w = world({ governance: rule, generate: model([find, prepare(said)], 'Granska utkastet.', s) });
+    await w.assistant.converse(anna, { text: 'Rapportera en avvikelse' });
+    expect(s.outputs[1]!.output).toMatchObject({ started: true });
+    expect(s.outputs[1]!.output).not.toHaveProperty('sentByClew');
+    expect(w.ledger.audit()).toEqual([]);
+    expect(w.items()[0]!.thread.state).toBe('open');
   });
 
   test('with a required answer missing it is not carried out: the item waits for the person with the draft', async () => {

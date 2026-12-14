@@ -895,6 +895,33 @@ describe('a standing task the assistant gives itself, clew.task (D176 item 9)', 
 });
 
 describe('the person’s memory switched off (D176 item 9)', () => {
+  test('disabling new notes keeps personal memory, deleting one withholds answers derived from it', async () => {
+    let double!: ReturnType<typeof ownDouble>;
+    let context = '';
+    const w = world({
+      generate: async request => {
+        context = JSON.stringify([request.system, request.messages]);
+        return { text: 'Du föredrar möten efter lunch.', toolCalls: [] };
+      },
+      own: store => (double = ownDouble(store, { kept, memoryOff: true })).port,
+    });
+    const first = await w.assistant.converse(hillevi, { text: 'Vad minns du?' });
+    expect(first.thread.messages[1]!.meta?.basis?.notes).toEqual(['note-a']);
+    expect(context).toContain('möten efter lunch');
+    const moved = {
+      ...hillevi,
+      unitId: 'vård',
+      authorizationVersion: 'v2',
+      authorize: async () => ({ version: 'v2' }),
+    };
+    await w.assistant.converse(moved, { text: 'Vad minns du?' });
+    expect(context).toContain('Jag föredrar möten efter lunch');
+    expect(context).not.toContain('Du föredrar möten efter lunch');
+    await double.port.removeNote(hillevi, 'note-a');
+    await w.assistant.converse(hillevi, { conversationId: first.conversationId, text: 'Vad minns du nu?' });
+    expect(context).not.toContain('möten efter lunch');
+    expect(context).toContain('inte lämnas');
+  });
   test('clew.note is not offered and the prompt says where it is switched on; the notes kept are told, and clew.cancel still takes one away', async () => {
     const s = seen();
     let double!: ReturnType<typeof ownDouble>;

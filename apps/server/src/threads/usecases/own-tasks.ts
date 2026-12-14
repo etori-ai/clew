@@ -173,7 +173,7 @@ export function standingTaskUsecases(deps: OwnDeps) {
       await tx.lockOwn(persona.id);
       const task = await tx.lockTask(id);
       if (!task || task.personId !== persona.id || task.kind !== 'task' || task.state !== 'active') return undefined;
-      await tx.updateTask(id, { state: 'cancelled', updatedAt: at });
+      await tx.updateTask(id, { state: 'cancelled', runUntil: null, updatedAt: at });
       await tx.writeAudit({ actor, action: 'assistant.task.removed', subject: taskSubject(id), at, details });
       return toStanding({ ...task, state: 'cancelled', updatedAt: at }, name);
     });
@@ -219,11 +219,16 @@ export function standingTaskUsecases(deps: OwnDeps) {
   ): Promise<TaskAnswer | Failed> {
     if (!deps.answer) return { failed: 'unavailable' };
     try {
-      const work = deps.answer(persona, { task: task.id, text: task.text, key: taskTurnKey(task) });
+      const controller = new AbortController();
+      const work = deps.answer(persona, { task: task.id, text: task.text, key: taskTurnKey(task) }, controller.signal);
       const answer = deps.wait
         ? await Promise.race([work, deps.wait(deps.answerMs ?? TASK_ANSWER_MS).then((): typeof TIMED_OUT => TIMED_OUT)])
         : await work;
-      if (answer === TIMED_OUT) return { failed: 'timeout' };
+      if (answer === TIMED_OUT) {
+        // Stop the turn only when the deadline won. A late reply cannot replace this run's failure.
+        controller.abort();
+        return { failed: 'timeout' };
+      }
       return typeof answer?.body === 'string' && answer.body && typeof answer.conversation === 'string'
         ? answer
         : { failed: 'error' };
@@ -326,66 +331,91 @@ export function standingTaskUsecases(deps: OwnDeps) {
   }
 
   /**
-   * Carry out a standing task that has been set off. Nothing unless it is active and pending. A person Clew may no
-   * longer bring it to is not asked for: the task is `blocked` and says why. A person who is not present is not acted
-   * for: nothing is called, the task waits, and its first wait of this run is written once. A present person's task is
-   * answered by the assistant as them, and the answer, or the line that says it failed, comes as a work item. Every
-   * write is fenced by the pending run it read (`pendingSince`), so of two runs at once one writes; the question's key
-   * is that run's too, so the assistant is asked once.
+   * Claim a pending run in a short transaction. No database lock spans the call to the assistant. A crashed
+   * worker's successor uses the same turn key (pendingSince), but a strictly later deadline (runUntil), so
+   * the old worker cannot deliver a late reply. The next presence poll schedules recovery of pending tasks.
    */
   async function run(taskId: string): Promise<RunOutcome> {
-    const seen = await store.readTask(taskId);
-    if (!pendingTask(seen)) return 'skipped';
-    const { pendingSince, personId: owner } = seen;
+    const seen = await store.transaction(async tx => {
+      const task = await tx.lockTask(taskId);
+      const now = deps.clock();
+      if (!pendingTask(task) || (task.runUntil && Date.parse(task.runUntil) > now.getTime())) return;
+      // Leave half a minute for the presence checks and for recording a timeout.
+      const runUntil = new Date(now.getTime() + (deps.answerMs ?? TASK_ANSWER_MS) + 30_000).toISOString();
+      await tx.updateTask(taskId, { runUntil, updatedAt: now.toISOString() });
+      return { ...task, runUntil };
+    });
+    if (!seen) return 'skipped';
+    const { pendingSince, personId: owner, runUntil } = seen;
     const subject = taskSubject(taskId);
-    const fenced = <T>(write: (tx: ThreadTx, task: AssistantTaskRow & { pendingSince: string }) => Promise<T>) =>
+    const fenced = (write: (tx: ThreadTx, task: AssistantTaskRow & { pendingSince: string }) => Promise<RunOutcome>) =>
       store.transaction(async tx => {
         const task = await tx.lockTask(taskId);
-        return pendingTask(task) && task.pendingSince === pendingSince ? write(tx, task) : undefined;
+        if (
+          !pendingTask(task) ||
+          task.pendingSince !== pendingSince ||
+          task.runUntil !== runUntil ||
+          runUntil <= deps.clock().toISOString()
+        )
+          return 'skipped' as const;
+        return write(tx, task);
       });
-    // Asked before the transaction, as a reminder's authority is: it reads the grant and the registry.
-    if (!(deps.reaches ? await deps.reaches(owner) : false)) {
-      const at = deps.clock().toISOString();
-      const blocked = await fenced(async tx => {
-        await tx.updateTask(taskId, { state: 'blocked', pendingSince: null, waitingSince: null, updatedAt: at });
-        await tx.writeAudit({
-          actor: TASK_ACTOR,
-          action: 'assistant.task.blocked',
-          subject,
-          at,
-          details: { owner, reason: 'authority-revoked' },
-        });
-        return 'blocked' as const;
-      });
-      return blocked ?? 'skipped';
-    }
-    const here = deps.presence ? await deps.presence(owner) : undefined;
-    const now = deps.clock();
-    if (!here || here.persona.id !== owner || Date.parse(here.lastActiveAt) < now.getTime() - PRESENCE_MS) {
-      // Away: nothing is asked of the model or of any connector. The wait is said once for this run.
-      if (seen.waitingSince) return 'waiting';
+
+    // Re-read both authority and presence before asking and before delivery. A session is never persisted.
+    async function access(original?: AuthenticatedContext): Promise<AuthenticatedContext | RunOutcome> {
+      const reached = await deps.reaches?.(owner);
+      const here = reached ? await deps.presence?.(owner) : undefined;
+      const now = deps.clock();
       const at = now.toISOString();
-      const waited = await fenced(async (tx, task) => {
-        if (task.waitingSince) return 'waiting' as const;
-        await tx.updateTask(taskId, { waitingSince: at, updatedAt: at });
-        await tx.writeAudit({
-          actor: TASK_ACTOR,
-          action: 'assistant.task.waiting',
-          subject,
-          at,
-          details: { owner, reason: 'absent' },
+      if (
+        !reached ||
+        (original && here?.persona.id === owner && original.authorizationVersion !== here.persona.authorizationVersion)
+      ) {
+        return fenced(async tx => {
+          await tx.updateTask(taskId, {
+            state: 'blocked',
+            pendingSince: null,
+            waitingSince: null,
+            runUntil: null,
+            updatedAt: at,
+          });
+          await tx.writeAudit({
+            actor: TASK_ACTOR,
+            action: 'assistant.task.blocked',
+            subject,
+            at,
+            details: { owner, reason: 'authority-revoked' },
+          });
+          return 'blocked';
         });
-        return 'waiting' as const;
+      }
+      if (here?.persona.id === owner && Date.parse(here.lastActiveAt) >= now.getTime() - PRESENCE_MS)
+        return here.persona;
+      return fenced(async (tx, task) => {
+        await tx.updateTask(taskId, { waitingSince: task.waitingSince ?? at, runUntil: null, updatedAt: at });
+        if (!task.waitingSince)
+          await tx.writeAudit({
+            actor: TASK_ACTOR,
+            action: 'assistant.task.waiting',
+            subject,
+            at,
+            details: { owner, reason: 'absent' },
+          });
+        return 'waiting';
       });
-      return waited ?? 'skipped';
     }
-    const answered = await ask(here.persona, seen);
+    const here = await access();
+    if (typeof here === 'string') return here;
+    if (runUntil <= deps.clock().toISOString()) return 'skipped';
+    const answered = await ask(here, seen);
     const ok = 'body' in answered;
     // The conversation its answer stands in is kept while it is one of the person's own.
     const conversation =
       ok && (await store.readThread(owner, answered.conversation))?.kind === 'question' ? answered.conversation : null;
+    const current = await access(here);
+    if (typeof current === 'string') return current;
     const at = deps.clock().toISOString();
-    const outcome = await fenced(async (tx, task) => {
+    return fenced(async (tx, task) => {
       const thread = await bring(
         tx,
         task,
@@ -397,6 +427,7 @@ export function standingTaskUsecases(deps: OwnDeps) {
       await tx.updateTask(taskId, {
         pendingSince: null,
         waitingSince: null,
+        runUntil: null,
         lastAt: at,
         lastOutcome: ok ? 'answered' : 'failed',
         lastConversationId: conversation,
@@ -423,7 +454,6 @@ export function standingTaskUsecases(deps: OwnDeps) {
       );
       return ok ? ('ran' as const) : ('failed' as const);
     });
-    return outcome ?? 'skipped';
   }
 
   /**
@@ -445,7 +475,7 @@ export function standingTaskUsecases(deps: OwnDeps) {
     const pending = new Map<string, string>();
     for (const task of tasks) {
       if (task.pendingSince) {
-        pending.set(task.id, task.pendingSince);
+        if (!task.runUntil || task.runUntil <= at) pending.set(task.id, task.pendingSince);
         continue;
       }
       if (!task.on || (task.lastAt && now.getTime() - Date.parse(task.lastAt) < TASK_SIGNAL_GAP_MS)) continue;

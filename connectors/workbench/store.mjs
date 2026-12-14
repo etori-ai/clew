@@ -109,8 +109,8 @@ export function createStore({
       return item;
     },
     /** The engine has read a pending item: it is the person's now, with what the engine found. */
-    commit(item, { rows, columns, sheets }) {
-      Object.assign(item, { rows, columns, sheets, pending: false });
+    commit(item, { rows, columns, sheets, typed }) {
+      Object.assign(item, { rows, columns, sheets, typed, pending: false });
     },
     /** Erases an item at once, pending or not: its bytes and all. */
     erase: item => erase(item, 'erased'),

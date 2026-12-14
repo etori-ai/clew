@@ -40,6 +40,23 @@ export const problem = message => ({
   ),
 });
 
+// The pinned reader infers types even for quoted CSV cells. An identifier inferred as floating point
+// above the consecutive-integer range cannot be recovered by casting back to text in a later query.
+const floatLimit = type => (type === 'DOUBLE' ? 2 ** 53 : type === 'FLOAT' ? 2 ** 24 : undefined);
+export function unsafeIntegers(sheets) {
+  return sheets.some(sheet =>
+    (sheet.columns ?? []).some(({ type, name, profile = {} }) => {
+      const limit = floatLimit(type);
+      if (!limit) return false;
+      const values = [profile.min, profile.max, ...(profile.values ?? []), ...(profile.examples ?? [])];
+      return (
+        values.some(value => Math.abs(Number(value)) >= limit) ||
+        (sheet.sample_rows ?? []).some(row => Math.abs(Number(row[name])) >= limit)
+      );
+    }),
+  );
+}
+
 /**
  * One sheet of the engine's inspection as the profile's inspection of an item named `name`: its columns with their
  * types and profiles (every distinct value only when there are at most 20 of them), and its first rows aligned with the
@@ -50,6 +67,12 @@ export function inspection(name, found, sheet) {
     const profile = c.profile ?? {};
     const values = labels(profile.values, 21);
     const examples = labels(profile.examples, 3);
+    const hint =
+      typeof profile.hint === 'string' && profile.hint
+        ? profile.hint
+        : floatLimit(c.type)
+          ? 'For money, cast each value to DECIMAL at the source scale before summing, e.g. SUM(CAST(amount AS DECIMAL(18,2))) for two decimal places. Floating-point sums can be approximate.'
+          : undefined;
     return {
       name: columnName(c.name, i),
       type: clip(String(c.type || 'VARCHAR'), 40),
@@ -61,7 +84,7 @@ export function inspection(name, found, sheet) {
       ...(profile.max !== undefined ? { max: cell(profile.max) } : {}),
       // Every value the engine listed would be more than the profile names: a few of them show the column's form.
       ...(examples?.length ? { examples } : values && values.length > 20 ? { examples: values.slice(0, 3) } : {}),
-      ...(typeof profile.hint === 'string' && profile.hint ? { hint: clip(profile.hint, 300) } : {}),
+      ...(hint ? { hint: clip(hint, 300) } : {}),
     };
   });
   const keys = (found.columns ?? []).slice(0, COLUMNS_MAX).map(c => c.name);

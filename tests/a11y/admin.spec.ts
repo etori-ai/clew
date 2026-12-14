@@ -270,6 +270,7 @@ test.describe('administration', () => {
       api.admin = true;
       // The HR system's connection as the server would answer it: "Godkänn valda" declares its undo, off; "Avslå valda" does not.
       const hr = api.connectors.find(c => c.id === 'hr')!;
+      let kinds: string[] = [];
       let on = false,
         version = hr.version,
         sent: unknown;
@@ -278,7 +279,7 @@ test.describe('administration', () => {
         return {
           ...d,
           capabilities: [
-            ...d.capabilities.map(x => (x.name === 'hr.approve' ? { ...x, alone: { on, minutes: 10 } } : x)),
+            ...d.capabilities.map(x => (x.name === 'hr.approve' ? { ...x, alone: { on, minutes: 10, kinds } } : x)),
             {
               name: 'hr.reject',
               kind: 'execute' as const,
@@ -297,7 +298,9 @@ test.describe('administration', () => {
         const method = route.request().method();
         if (method === 'PATCH') {
           sent = route.request().postDataJSON();
-          on = (sent as { alone: Record<string, boolean> }).alone['hr.approve']!;
+          const patch = route.request().postDataJSON();
+          if (patch.alone) on = patch.alone['hr.approve'];
+          if (patch.mandateKinds) kinds = patch.mandateKinds['hr.approve'];
           version += 1;
         }
         if (method === 'GET' || method === 'PATCH') return route.fulfill({ json: detail() });
@@ -309,9 +312,7 @@ test.describe('administration', () => {
       const actions = page.getByRole('list', { name: 'Får utföras av assistenten' });
       const alone = actions.getByRole('switch', { name: 'Godkänn valda får utföras av assistenten' });
       await expect(alone).not.toBeChecked();
-      await expect(actions).toContainText(
-        'På: assistenten får utföra åtgärden åt den som ber om det, utan att personen bekräftar först. Personen får ett kvitto och kan ångra i 10 minuter.',
-      );
+      await expect(actions).toContainText('Personen kan ångra åtgärden i 10 minuter.');
       // The action that cannot be undone says so, and has no switch: the list's one switch is the other action's.
       await expect(actions).toContainText('Kan inte ångras, och utförs därför bara av en person.');
       await expect(actions.getByRole('switch')).toHaveCount(1);
@@ -321,18 +322,26 @@ test.describe('administration', () => {
       await expect(
         page
           .getByRole('region', { name: 'Aviseringar' })
-          .getByText('Assistenten får nu utföra Godkänn valda utan att personen bekräftar först.'),
+          .getByText('Delegering tillåts för Godkänn valda. Personen behöver fortfarande bekräfta.'),
       ).toBeVisible();
       expect(sent).toEqual({ alone: { 'hr.approve': true }, version: hr.version });
       await expect(alone).toBeChecked();
       await expect(alone).toBeFocused();
+      const once = actions.getByRole('switch', { name: 'En gång · Godkänn valda' });
+      await once.focus();
+      await page.keyboard.press('Space');
+      await expect(once).toBeChecked();
+      expect(sent).toEqual({ mandateKinds: { 'hr.approve': ['once'] }, version: hr.version + 1 });
+      await expectNoAxeViolations(page);
+      await page.setViewportSize(narrow);
+      expect(await reflowProblems(page, actions)).toEqual([]);
+      await page.setViewportSize(desktop);
+      await alone.focus();
       await page.keyboard.press('Space');
       await expect(
-        page
-          .getByRole('region', { name: 'Aviseringar' })
-          .getByText('Godkänn valda utförs nu bara när en person bekräftar.'),
+        page.getByRole('region', { name: 'Aviseringar' }).getByText('Delegering är avstängd för Godkänn valda.'),
       ).toBeVisible();
-      expect(sent).toEqual({ alone: { 'hr.approve': false }, version: hr.version + 1 });
+      expect(sent).toEqual({ alone: { 'hr.approve': false }, version: hr.version + 2 });
       await expect(alone).not.toBeChecked();
       await expectNoAxeViolations(page);
       // At 320 px the list reflows.

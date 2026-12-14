@@ -1,0 +1,1 @@
+ALTER TABLE "assistant_task" ADD COLUMN "run_until" timestamp with time zone;

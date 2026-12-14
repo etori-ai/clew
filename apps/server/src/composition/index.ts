@@ -74,7 +74,6 @@ import { TALKS_CAPABILITY } from '../modules/talk-seam/capabilities';
 import type { AuthenticatedContext, DayView, TalksResult } from '@clew/contracts';
 import { systemContext } from '../system-context';
 import { cardDecisions } from '../threads/usecases/decisions';
-import { aloneUsecase } from '../threads/usecases/alone';
 import { entityActionUsecases } from '../modules/entities/actions';
 import { startedCards } from '../threads/usecases/started';
 import { askUsecases } from '../threads/usecases/asks';
@@ -429,8 +428,8 @@ export const own = ownUsecases({
   // The assistant's answer, asked as the person in a conversation of theirs under the run's own key, so a run asked
   // twice asks once (WD-L3). The answer's record of whom it is about is the stored answer's, found by when it was saved
   // and what it said, as a reply's copy is; where it cannot be found, it is about more than Clew can tell (D150).
-  answer: async (persona, { task, text, key }) => {
-    const answered = await assistant.converse(persona, { text, turn: key }, {}, { standing: { task } });
+  answer: async (persona, { task, text, key }, signal) => {
+    const answered = await assistant.converse(persona, { text, turn: key }, { signal }, { standing: { task } });
     const saved = ((await store.readThread(persona.id, answered.conversationId))?.messages ?? []).find(
       m => m.role === 'assistant' && m.createdAt === answered.answer.at && m.body === answered.answer.body,
     );
@@ -494,16 +493,8 @@ export const assistant = assistantUsecases({
   models: { resolve: models.resolve, health: modelHealth },
   // Its reminders and notes for the person (D176 item 9), what its own tools write.
   own,
-  // An action carried out for the person under an administrator's rule (D176 item 8): decided by the server as the
-  // person, through the human decision path and the execution ledger, never by the model.
-  alone: aloneUsecase({
-    read: threadCore.threadFor,
-    registry,
-    rule: (connector, capability) => registry.aloneRule(connector, capability),
-    act: threads.act,
-    clock,
-    pause: ms => new Promise(resolve => setTimeout(resolve, ms)),
-  }),
+  // Leave the automatic decision port unbound until personal mandates are persisted and checked
+  // both at approval and dispatch. An installation-wide switch alone cannot delegate a person's authority.
   // The actions that stand by themselves the person may start (D176 item 3): found and prepared by the assistant as
   // data, started through the person's own start with the assistant named, and nothing sent.
   actions: {

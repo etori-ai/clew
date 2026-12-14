@@ -337,6 +337,11 @@ export const assistantOwnQuery = queryOptions({
   queryFn: () => api.assistantOwn.read(),
 });
 /** Aktivitet (D176 items 8 to 10): what the assistant did for the person, a page of the server's at a time. */
+export const mandatesQuery = queryOptions({
+  queryKey: keys.mandates,
+  queryFn: api.assistantOwn.mandates,
+  staleTime: 0,
+});
 export const assistantActivityQuery = infiniteQueryOptions({
   queryKey: keys.assistantActivity,
   queryFn: ({ pageParam }) => api.assistantOwn.activity(pageParam),

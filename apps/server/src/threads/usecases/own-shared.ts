@@ -44,9 +44,14 @@ export interface OwnDeps {
   /**
    * The assistant's answer to a standing task's text, asked as the person (`converse` with `key` as the question's
    * turn key, so the same pending run asks once): the conversation it stands in, its body and the stored answer's
-   * `meta`. Throws when it could not answer. Without it a task that is carried out fails.
+   * `meta`. Pass `signal` to the turn so it can stop when the run times out. Throws when it could not answer.
+   * Without it a task that is carried out fails.
    */
-  answer?: (persona: AuthenticatedContext, input: { task: string; text: string; key: string }) => Promise<TaskAnswer>;
+  answer?: (
+    persona: AuthenticatedContext,
+    input: { task: string; text: string; key: string },
+    signal: AbortSignal,
+  ) => Promise<TaskAnswer>;
   /** Waits `ms`: how long a run waits for the answer (`answerMs`, `TASK_ANSWER_MS` by default). Without it, as long as it takes. */
   wait?: (ms: number) => Promise<void>;
   answerMs?: number;

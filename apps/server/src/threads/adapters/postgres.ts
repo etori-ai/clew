@@ -38,6 +38,7 @@ const toTask = (row: typeof assistantTasks.$inferSelect): AssistantTaskRow => ({
   conversationId: row.conversationId,
   itemId: row.itemId,
   pendingSince: iso(row.pendingSince),
+  ...(row.runUntil ? { runUntil: row.runUntil.toISOString() } : {}),
   waitingSince: iso(row.waitingSince),
   seenAt: iso(row.seenAt),
   lastAt: iso(row.lastAt),
@@ -380,6 +381,7 @@ export const threadTx = (tx: Transaction, options: ThreadStoreOptions, ended?: s
       dueAt: at(task.dueAt),
       firstDueAt: at(task.firstDueAt),
       pendingSince: at(task.pendingSince),
+      runUntil: at(task.runUntil ?? null),
       waitingSince: at(task.waitingSince),
       seenAt: at(task.seenAt),
       lastAt: at(task.lastAt),
@@ -392,13 +394,14 @@ export const threadTx = (tx: Transaction, options: ThreadStoreOptions, ended?: s
     return row ? toTask(row) : undefined;
   },
   async updateTask(id, patch) {
-    const { dueAt, pendingSince, waitingSince, seenAt, lastAt, updatedAt, ...rest } = patch;
+    const { dueAt, pendingSince, runUntil, waitingSince, seenAt, lastAt, updatedAt, ...rest } = patch;
     await tx
       .update(assistantTasks)
       .set({
         ...rest,
         ...(dueAt !== undefined ? { dueAt: at(dueAt) } : {}),
         ...(pendingSince !== undefined ? { pendingSince: at(pendingSince) } : {}),
+        ...(runUntil !== undefined ? { runUntil: at(runUntil) } : {}),
         ...(waitingSince !== undefined ? { waitingSince: at(waitingSince) } : {}),
         ...(seenAt !== undefined ? { seenAt: at(seenAt) } : {}),
         ...(lastAt !== undefined ? { lastAt: at(lastAt) } : {}),
@@ -417,6 +420,11 @@ export const threadTx = (tx: Transaction, options: ThreadStoreOptions, ended?: s
     return row ? toNote(row) : undefined;
   },
   async eraseOwn(personId) {
+    // Erasure retains the person row. Removing their grants here also removes their execution bindings.
+    const mandates = await tx
+      .delete(schema.assistantMandates)
+      .where(eq(schema.assistantMandates.personId, personId))
+      .returning({ id: schema.assistantMandates.id });
     const tasks = await tx
       .delete(assistantTasks)
       .where(eq(assistantTasks.personId, personId))
@@ -429,7 +437,12 @@ export const threadTx = (tx: Transaction, options: ThreadStoreOptions, ended?: s
       .delete(assistantMemory)
       .where(eq(assistantMemory.personId, personId))
       .returning({ id: assistantMemory.personId });
-    return { tasks: tasks.length, notes: notes.length, memory: memory.length };
+    return {
+      tasks: tasks.length,
+      notes: notes.length,
+      memory: memory.length,
+      ...(mandates.length ? { mandates: mandates.length } : {}),
+    };
   },
 });
 /**

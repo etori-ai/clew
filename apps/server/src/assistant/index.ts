@@ -1,6 +1,5 @@
 import type {
   AskedBeside,
-  AskValues,
   AssistantAct,
   AssistantReach,
   AssistantReachInput,
@@ -13,7 +12,6 @@ import type {
   ConversationInput,
   ConversationResponse,
   MessageMeta,
-  ModelCall,
   ModelRef,
   OpenThing,
   Prepared,
@@ -22,19 +20,15 @@ import type {
   StandaloneAction,
   Thread,
   ToolStart,
-  TurnEvent,
-  TurnStep,
   Verb,
   View,
   ViewRef,
   WrittenTurn,
 } from '@clew/contracts';
-import { Value } from 'typebox/value';
+import { itemDrafts, writeItemDraft } from './item-drafts';
 import {
   ABOUT_SUBJECTS_MAX,
   ACTS_MAX,
-  ASK_QUERY_MAX,
-  AskSearchOutputSchema,
   CONSULTS_MAX,
   withHandover,
   matchesWrittenTurn,
@@ -47,8 +41,8 @@ import {
   type AboutSubject,
 } from '@clew/contracts';
 import { namedSubjects } from '../threads/domain';
-import type { ThreadTx } from '../threads/model';
-import { citationsOf, parseAnswer, visibleSoFar } from './answer';
+import { modelCall } from './model-call';
+import { citationsOf, parseAnswer } from './answer';
 import {
   audiencedActorOf,
   answersOf,
@@ -71,7 +65,7 @@ import {
   type PageThing,
 } from './context';
 import { FIND_TOOL, findTool, FOUND_MAX, indexLines, planTools, toolSize, type CatalogueRead } from './catalogue';
-import { ACTION_MISSING, ACTION_UNSTARTED, actionAsks, actionValues } from './actions';
+import { ACTION_MISSING, actionAsks, actionValues } from './actions';
 import { routeFixed } from './fixed';
 import {
   headingFollowUps,
@@ -93,7 +87,6 @@ import {
   TOOL_STEPS,
   TURN_MS,
   type AfterRead,
-  type ModelUsage,
   type ReadRecord,
   type ToolCallRecord,
 } from './model';
@@ -102,8 +95,6 @@ import {
   draftableActions,
   draftableRecordActions,
   draftTool,
-  saidIn,
-  standingDraft,
   type ActionDraft,
   type DraftableAction,
 } from './drafts';
@@ -125,24 +116,19 @@ import {
   type ManagedPerson,
   type PeopleInTurn,
 } from './people';
-import { WireError, type AloneOutcome, type AssistantDeps, type ResolvedModel } from './ports';
-import { openOwn, OWN_DATA_TOOLS, turnActs, whenWords, type OwnSession, type TurnActs } from './own';
+import { WireError, type AssistantDeps, type ResolvedModel } from './ports';
+import { openOwn, OWN_DATA_TOOLS } from './own';
 import { draftSelection, parseVerb, verbsFor } from './verbs';
 import { isStandingItem, sentAsRead, threadAccess } from '../threads/access';
 import { HandoverHeld, HandoverOffered, TurnStopped } from './domain';
 import { assistantLine, handoverPath, ROUTABLE_MAX } from './handover';
+import { historySources } from './history-sources';
 import { MATERIAL_STEPS, MATERIAL_TOOLS, MATERIAL_TURN_MS, openMaterial, type MaterialSession } from './material';
-import {
-  consultation,
-  consultAudit,
-  consultTool,
-  CONSULT_MS,
-  CONSULT_TOOL,
-  modelTime,
-  type Consult,
-  type HeldFor,
-} from './consult';
-import { askTitle, clippedTitle, type TitleCall } from './title';
+import { consultation, consultAudit, consultTool, CONSULT_MS, CONSULT_TOOL, modelTime, type HeldFor } from './consult';
+import { askTitle, clippedTitle } from './title';
+
+import { turnRunner, type Turn, type TurnRead, type TurnObserver, type ConverseOptions } from './turn';
+export type { TurnObserver, ConverseOptions } from './turn';
 
 export { HandoverHeld, HandoverOffered, TurnStopped } from './domain';
 export type { AssistantDeps, ModelResolver } from './ports';
@@ -235,178 +221,6 @@ async function settledWithin(run: Promise<unknown>, ms: number): Promise<void> {
  * learns that a key is held elsewhere.
  */
 const KEY_REFUSED = 'Frågan kunde inte ställas. Skriv den igen.';
-/** What a caller hears while a turn runs (D36): the capabilities it reads and the model's text so far; `signal` is the person pressing Stoppa. */
-export interface TurnObserver {
-  emit?: (event: TurnEvent) => void;
-  signal?: AbortSignal;
-  /**
-   * The caller can ask the person whether a question should go to another system's assistant (D125 item 11): only
-   * then is Clew's own model offered the choice, and a choice ends the turn as `HandoverOffered`, with no conversation
-   * saved: its audit row (`conversation.offered`) says which model was sent what.
-   */
-  offers?: boolean;
-}
-/**
- * One read a turn made (D122 item 8): which capability, and how many rows it answered where it answers rows, or that it
- * failed (refused, as a read about someone the person may not ask about is, or not answered). Never what it answered: the
- * turn's audit row carries this list, and a row of content never enters it.
- */
-type TurnRead = { capability: string; rows?: number; failed?: true };
-/**
- * One turn's way out: its events, its stop signal, the capability runner that reports each read as a step, and the
- * reads it made, in order.
- */
-interface Turn {
-  emit: (event: TurnEvent) => void;
-  signal: AbortSignal | undefined;
-  /**
-   * Run a capability for the turn; `model` names the model whose tool call it is, and a propose's audit row says so.
-   * Every read of a turn, the router's as the model's, holds only what the assistant may have (`RunContext.forModel`):
-   * what it answers is the model's now or later in the conversation.
-   */
-  run: <O = unknown>(name: string, input: unknown, by?: { model: string }) => Promise<O>;
-  reads: TurnRead[];
-  /**
-   * Whom the turn was about (D150): every person and unit a read of the turn named that the asker may ask about, as
-   * the registry resolved them, nested reads included, and the people the turn itself brought in (a name the question
-   * wrote, a person the model looked up, the person whose page stood open). Kept with the answer the turn saves, which
-   * is shown again only while the asker stands to each of them as they did.
-   */
-  about: AboutSubject[];
-  /**
-   * The work items and conversations whose title or text the turn was given (D150), as they were read for it: what the
-   * person pointed at, a card the question named, the asker's work about the people it named or looked up. Whom they
-   * are about is read from these, never from a later read of the same items, so the answer is about what was in hand.
-   */
-  items: Thread[];
-  /**
-   * The work items the turn was given the title, the state and the last day of and nothing more (D150): the asker's
-   * work about the people it named or looked up, and the rows a read of their work answered. Whom such an item names
-   * is kept; what was replied in it never reached the turn, and adds nobody.
-   */
-  titled: Thread[];
-  /**
-   * Whom the earlier answers the model was handed were about (D150), set when the history is heard: the turn's answer is
-   * about them whatever the call came to, a work item it started before it failed or was stopped included.
-   */
-  heard?: { about: AboutSubject[]; more: boolean };
-  /**
-   * The work item a propose called in this turn became, and what the propose was given (`begin`); or the work item an
-   * action that stands by itself became, which `clew.prepare` started, and the answers the model gave it (`startAction`).
-   */
-  started?: { threadId: string; capability: string; input: Record<string, unknown> };
-  /**
-   * Start an action that stands by itself for the person (D176 item 3): its work item, through the person's own start
-   * (`AssistantDeps.actions`), with nothing sent; the answers the model gave stand in the item's draft, and under an
-   * administrator's rule the server decides it (D176 item 8). Answers the model as a propose's start does.
-   */
-  startAction: (
-    action: StandaloneAction,
-    values: AskValues,
-    by: { model: string },
-    leftOut?: Array<{ fält: string; varför: string }>,
-  ) => Promise<Record<string, unknown>>;
-  /** The conversation before this turn, set when it is read: an earlier draft's values stand in a draft made now. */
-  history?: Thread['messages'];
-  /**
-   * The model the turn called and what the call cost (D91), set when the call ends, whether it answered, failed or was
-   * stopped: the turn's record says which model was sent what, also when the router answered or nothing was saved.
-   */
-  called?: { model: ModelRef; call: ModelCall };
-  /**
-   * The assistants of other systems the turn consulted (D177 item 9), in the order asked: each answer is kept with the
-   * turn's answer and has its audit row, whatever answered the person's question after it.
-   */
-  consulted: Consult[];
-  /** The model chose another system's assistant for a question D125 item 13 holds, and nothing left Clew: by kind. */
-  assistantHeld?: HeldFor;
-  /** The turn's next step id (`steg-<n>`): the reads and the consults of a turn are numbered in one sequence. */
-  step: () => string;
-  /**
-   * The conversation's working material as the turn opened it (D176 item 5), on a turn Clew's own model answers with
-   * tools for a person with a workbench: what the question brought, what the turn kept and did with it, for the
-   * messages and the audit row whatever path answered.
-   */
-  material?: MaterialSession;
-  /**
-   * What the turn carried out alone (D176 item 8): reminders and notes it wrote or took away, and an action the server
-   * decided under an administrator's rule. Kept on the answer (`MessageMeta.acts`); a turn that did any of it is
-   * written whole, also when it was stopped or its model failed after, as one whose propose became a work item is.
-   */
-  acts: TurnActs;
-  /** The assistant's own tools over the person's own data, opened for a turn the model answers with tools. */
-  own?: OwnSession;
-  /** The action the server carried out for the person under an administrator's rule, at most one a turn. */
-  alone?: { thread: string; capability: string; state: Extract<AloneOutcome, { acted: true }>['state'] };
-  /**
-   * The conversation the turn is written in, set when it is read: `id` is its id, the new one's given once, and
-   * `stored` stores a new one before a write that names it (`OwnBy.conversation`), so nothing names a conversation that
-   * is not there. The turn's own write then completes it.
-   */
-  conversation?: { id: () => string; stored: () => Promise<string> };
-  /**
-   * The standing task this turn carries out (D176 item 9, `ConverseOptions.standing`), by its id: the turn reads and may
-   * prepare, writes nothing in the person's own data and carries nothing out under an administrator's rule.
-   */
-  standing?: { task: string };
-  /**
-   * The title Clew's model is writing for the conversation this turn starts (`title.ts`), asked beside the turn's own
-   * call once a model is resolved: its outcome never rejects, and a turn that ends without an answer stops it.
-   */
-  title?: TitleCall;
-}
-/**
- * What only the server says about a turn, never read from `ConversationInput`, which a browser sends. `standing`: the
- * turn carries out a standing task the person set earlier (D176 item 9), named by its id; the question is the task's
- * text and the persona is a system context for the person, who is present but not watching this turn.
- */
-export interface ConverseOptions {
-  standing?: { task: string };
-}
-/** How many rows an output holds: its declared view's rows, else a top-level `rows`; undefined when it has none. */
-const rowCount = (view: View | undefined, output: unknown): number | undefined => {
-  const rows = view ? viewRows(view, output) : (output as { rows?: unknown } | null)?.rows;
-  return Array.isArray(rows) ? rows.length : undefined;
-};
-/** What the model is told when its propose became a work item: that nothing was sent, so it does not say otherwise. */
-const STARTED_NOTE =
-  'Ett utkast visas för personen som ett ärende. Inget är skickat till något system: personen granskar utkastet och skickar det själv.';
-/** The words every note of an action carried out for the person starts with (D176 item 8): who decided, and why. */
-const ALONE_BY =
-  'Clew skickade åtgärden åt personen, under en regel som en administratör har satt för just den åtgärden.';
-/** What the model is told of an action Clew carried out for the person under the rule, by how the source answered. */
-const ALONE_NOTES: Record<Extract<AloneOutcome, { acted: true }>['state'], string> = {
-  succeeded: `${ALONE_BY} Källan har genomfört den (headline). Säg kort vad som är gjort, och att personen kan ångra det i ärendet så länge undoUntil säger, om det står där. Ärendet med kvittot visas för personen i samtalet.`,
-  pending: `${ALONE_BY} Källan har inte svarat än. Säg att den är skickad och att beskedet visas i ärendet, som visas för personen i samtalet. Säg aldrig att den är genomförd.`,
-  partial: `${ALONE_BY} Källan genomförde bara en del av den (headline). Säg det, och att ärendet visar vad som återstår.`,
-  failed: `${ALONE_BY} Källan genomförde den inte. Säg det, och att personen kan se ärendet och skicka det själv.`,
-  unknown: `${ALONE_BY} Det går inte att säga om källan genomförde den. Säg det, och att beskedet visas i ärendet.`,
-};
-/** What the model is told when Clew tried to carry the action out under the rule and the decision was refused. */
-const ALONE_REFUSED_NOTE =
-  'Clew kunde inte skicka åtgärden åt personen: Clew har inte skickat något. Ett utkast visas för personen som ett ärende, och personen granskar det och skickar det själv.';
-/** What the model is told when it cannot be told whether Clew's decision under the rule was made. */
-const ALONE_UNSURE_NOTE =
-  'Det gick inte att avgöra om Clew skickade åtgärden åt personen. Säg det, och att personen ser i ärendet, som visas i samtalet, om något är skickat.';
-/** The step an action carried out for the person under the rule is shown as, by how the source answered. */
-const ALONE_STEP: Record<Extract<AloneOutcome, { acted: true }>['state'], (title: string) => string> = {
-  succeeded: title => `Genomförde ${title}`,
-  pending: title => `Skickade ${title}`,
-  partial: title => `Genomförde en del av ${title}`,
-  failed: title => `${title} gick inte igenom`,
-  unknown: title => `Inget besked om ${title}`,
-};
-/** What the model is told when the draft still lacks an answer the action requires (D162). */
-const MISSING_NOTE =
-  'Utkastet saknar svar som åtgärden kräver (missing). Fråga personen efter dem i ditt svar. Där det finns chooseBetween frågar du vilket av alternativen det gäller och skriver dem som en punktlista, vart och ett med hela sin text (label). Där det finns chooseAmong är alternativen för många att räkna upp: fråga efter namn eller modell och para ihop svaret med ett av dem. Där det finns searched slås svaret upp hos källan: fråga efter namnet eller adressen. Anropa sedan verktyget igen med svaren. Gissa aldrig ett svar.';
-/** What the model is told when an answer it passed on is none of the source's (D162). */
-const UNLISTED_NOTE =
-  'Svaret i notAmongSuggestions finns inte bland källans alternativ. Om personen tydligt menade ett av dem: anropa verktyget igen med det alternativets value. Annars står svaret kvar som det är.';
-/** What the model is told when the source was searched for an answer and has none that is exactly it (D163). */
-const SEARCHED_NOTE =
-  'Svaret med searched finns inte hos källan som det är skrivet. Fråga personen: med options, vilket av alternativen det gäller, i en punktlista med hela texten (label); utan options, säg att det inte hittades och be om ett annat namn eller adressen. Menade personen tydligt ett av dem, eller svarar personen med ett av dem: anropa verktyget igen med det alternativets value. Vill personen behålla sitt eget svar står det kvar som det är: fråga inte igen.';
-/** The most answers the model is told to list in a question; with more, it asks and matches instead. */
-const LISTED_MAX = 8;
 const isSearchResult = (v: unknown): v is SearchResult =>
   !!v && typeof v === 'object' && Array.isArray((v as SearchResult).rows) && Array.isArray((v as SearchResult).sources);
 /** The most lines about earlier reads the prompt carries. */
@@ -426,14 +240,6 @@ function rowConnectors(view: View | undefined, output: unknown): string[] {
     const merged = Array.isArray(row.sources) ? row.sources : [];
     return [row, ...merged].flatMap(r => (isRecord(r) && typeof r.connector === 'string' ? [r.connector] : []));
   });
-}
-/** The work items a read's rows are (`ref: 'thread:<id>'`, as the person's own list of work answers them), by id. */
-function workRefs(view: View | undefined, output: unknown): Set<string> {
-  const rows = view ? viewRows(view, output) : isRecord(output) ? output.rows : undefined;
-  const ids = (Array.isArray(rows) ? rows : []).flatMap(row =>
-    isRecord(row) && typeof row.ref === 'string' && row.ref.startsWith('thread:') ? [row.ref.slice(7)] : [],
-  );
-  return new Set(ids);
 }
 /**
  * An earlier turn as Clew's model hears it (D125): a question the person sent to another system's assistant, and what
@@ -570,6 +376,8 @@ export function aboutOf(subjects: readonly AboutSubject[], more = false): { abou
 export function assistantUsecases(deps: AssistantDeps) {
   const { store, registry, calendar, models, clock, ids } = deps;
   const access = threadAccess(store, registry);
+  const { startedDraft, standingOf } = itemDrafts(deps, access);
+  const turnFor = turnRunner(deps, access, standingOf);
   const todayDate = () => displayDate(clock().toISOString());
   const thread = async (persona: AuthenticatedContext, id: string) => (await access.read(persona, id))!;
   /**
@@ -690,12 +498,16 @@ export function assistantUsecases(deps: AssistantDeps) {
    * Whether the administrator lets the model have a thing the person pointed at (D122 item 4): the same switches as for
    * a read, asked of the thing's connector, and of the read itself when it is one.
    */
+  const noLocalSources = historySources();
   const objectOpen = (o: ResolvedObject) => {
     const at = originOf(o);
     if (!registry.forModel(at.connector, at.capability)) return false;
     // An item that holds an answer, a card made from one above all, is Clew's own and repeats what the answer read:
     // closed to the model when the answer would be in the conversation it was written in.
-    return !('thread' in o && o.thread.messages.some(m => m.role === 'assistant' && answerClosed(m.meta)));
+    return !(
+      'thread' in o &&
+      o.thread.messages.some(m => m.role === 'assistant' && (answerClosed(m.meta) || !noLocalSources.available(m.meta)))
+    );
   };
   /** What the model is told of a thing the person pointed at that it may not have: that it is there, and whose. */
   const closedLine = (o: ResolvedObject) =>
@@ -710,7 +522,12 @@ export function assistantUsecases(deps: AssistantDeps) {
    * the conversation, not only for the turn's prompt. What the answers handed over were written from is the new
    * answer's too (`inherited`), so an answer that repeats one is withheld with it.
    */
-  async function heardHistory(persona: AuthenticatedContext, messages: Thread['messages'], people: PeopleInTurn) {
+  async function heardHistory(
+    persona: AuthenticatedContext,
+    messages: Thread['messages'],
+    people: PeopleInTurn,
+    sources: ReturnType<typeof historySources>,
+  ) {
     const items = new Map<string, Thread | undefined>();
     const itemOf = async (id: string) => {
       if (!items.has(id)) items.set(id, await access.read(persona, id));
@@ -733,7 +550,7 @@ export function assistantUsecases(deps: AssistantDeps) {
       const reads = readsOf(meta);
       // D150: an answer about somebody the asker may no longer be asked about arrives with nothing in it. The model is
       // told that an answer stood there, as for any answer it may not have.
-      let withheld = meta?.withheld === 'about' || answerClosed(meta);
+      let withheld = meta?.withheld === 'about' || answerClosed(meta) || !sources.available(meta);
       if (!withheld && people.mentioned.length)
         for (const id of meta?.basis?.items ?? []) {
           const item = await itemOf(id);
@@ -805,291 +622,6 @@ export function assistantUsecases(deps: AssistantDeps) {
           })
         : reading;
     };
-  /** The turn's runner (D36): every capability it reads is a step, running and then complete with its time, named by the registry's title and source. */
-  function turnFor(persona: AuthenticatedContext, observer: TurnObserver, opts: ConverseOptions = {}): Turn {
-    const emit = (event: TurnEvent) => {
-      try {
-        observer.emit?.(event);
-      } catch {
-        /* a listener never breaks the turn */
-      }
-    };
-    let n = 0;
-    const nextStep = () => `steg-${++n}`;
-    let known: ReturnType<typeof registry.tools> | undefined;
-    const reads: TurnRead[] = [],
-      about: AboutSubject[] = [],
-      titled: Thread[] = [];
-    const run = async <O = unknown>(name: string, input: unknown, by?: { model: string }): Promise<O> => {
-      known ??= registry.tools(audiencedActorOf(persona));
-      const info = known.find(t => t.name === name);
-      const step: Omit<TurnStep, 'status'> = {
-        id: nextStep(),
-        capability: name,
-        title: info?.title ?? name,
-        source: info?.source ?? CLEW_SOURCE,
-      };
-      const started = clock().getTime();
-      const took = () => Math.max(0, clock().getTime() - started);
-      emit({ type: 'step', step: { ...step, status: 'running' } });
-      const proposed = info?.kind === 'propose' && !!deps.start;
-      try {
-        // A propose is never run as a read: asked for in a conversation it becomes a work item the person decides on,
-        // through the same use case as an item the person starts themselves. What it was given is kept for the draft.
-        // Every read of the turn is the assistant's, made for the person (D122 items 5 and 6), and what it answers is
-        // the model's, now or when a later turn hears the answer: the registry keeps from it what the administrator has
-        // closed to the assistant (D122 item 4), the router's reads as the model's, as the router routes only to the
-        // reads `Registry.tools` offers.
-        const output = proposed
-          ? ((await begin(name, input, by)) as O)
-          : await deps.run<O>(persona, name, input, {
-              caller: 'assistant',
-              forModel: true,
-              // Told before the source is asked (D150), so what a read answered is never kept without whom it is about.
-              subjects: named => about.push(...named),
-            });
-        emit({ type: 'step', step: { ...step, status: 'complete', ms: took() } });
-        // A propose that became a work item is not a read: the item has its own audit row.
-        if (proposed) return output;
-        const view = registry.find(name)?.capability.view;
-        const rows = rowCount(view, output);
-        reads.push({ capability: name, ...(rows !== undefined ? { rows } : {}) });
-        // D150: rows that are the person's own work items (`clew.work`) are items the turn was given the title of. Clew
-        // holds each of them and whom it names, so an answer that lists them is about those people.
-        const listed = workRefs(view, output);
-        if (listed.size)
-          titled.push(...(await access.list(persona, clock().toISOString())).filter(t => listed.has(t.id)));
-        return output;
-      } catch (e) {
-        emit({ type: 'step', step: { ...step, status: 'error', ms: took() } });
-        if (!proposed) reads.push({ capability: name, failed: true });
-        throw e;
-      }
-    };
-    const begin = async (name: string, input: unknown, by?: { model: string }) => {
-      const given = isRecord(input) ? input : {};
-      // The propose's own topic says which work it is: asked again with more, in this turn or a later one, it is the
-      // item that is already open, and what was said before is kept under what is said now. The item's audit row says
-      // the assistant started it, and which model when a model's tool call did (D91).
-      const { threadId } = await deps.start!(persona, name, given, {
-        reason: 'Du bad assistenten förbereda det',
-        same: 'topic',
-        by: { assistant: true, ...(by ? { model: by.model } : {}) },
-      });
-      return began(threadId, name, given, by);
-    };
-    /**
-     * An action that stands by itself, started for the person from `clew.prepare` (D176 item 3): its work item through
-     * the person's own start, with the assistant named for its audit row. A propose runs with the answers that fit and
-     * its draft is the item; an execute is the item's one button and is given nothing, so nothing is sent from here. The
-     * answers stand as a propose's input does (`began`): in the item's draft, and under the rule the server decides it.
-     * Shown as a step of its own; a start the person may not make, or one refused, is told to the model in Swedish.
-     */
-    const startAction: Turn['startAction'] = async (action, values, by, leftOut = []) => {
-      const step: Omit<TurnStep, 'status' | 'title'> = {
-        id: nextStep(),
-        capability: action.capability,
-        source: action.source,
-      };
-      const started = clock().getTime();
-      const took = () => Math.max(0, clock().getTime() - started);
-      const title = action.title;
-      emit({ type: 'step', step: { ...step, title: `Förbereder ${title}`, status: 'running' } });
-      const failed = (note: string) => {
-        emit({ type: 'step', step: { ...step, title: `Kunde inte förbereda ${title}`, status: 'error', ms: took() } });
-        return { prepared: false, note };
-      };
-      let made: { threadId: string } | undefined;
-      try {
-        made = await deps.actions!.start(persona, action.capability, action.kind === 'propose' ? values : {}, {
-          assistant: true,
-          model: by.model,
-        });
-      } catch (error) {
-        if (error instanceof InputError) return failed(`${error.message} Inget är förberett.`);
-        deps.log(
-          'assistant: an action that stands by itself was not started:',
-          error instanceof Error ? error.name : typeof error,
-        );
-        return failed(ACTION_UNSTARTED);
-      }
-      if (!made) return failed(ACTION_MISSING);
-      emit({ type: 'step', step: { ...step, title: `Förberedde ${title}`, status: 'complete', ms: took() } });
-      return {
-        ...(await began(made.threadId, action.capability, values, by)),
-        ...(leftOut.length ? { utelämnat: leftOut } : {}),
-      };
-    };
-    /**
-     * What follows the start of a work item from a conversation, a propose's or an action's: the turn keeps it with what
-     * it was given, works out the draft it stands with, carries it out under an administrator's rule when nothing it
-     * requires remains, and answers the model what became of it.
-     */
-    const began = async (threadId: string, name: string, given: Record<string, unknown>, by?: { model: string }) => {
-      const before = turn.started?.threadId === threadId ? turn.started.input : {};
-      turn.started = { threadId, capability: name, input: { ...before, ...given } };
-      const standing = await standingOf(turn.started);
-      // Nothing the action requires remains: under an administrator's rule the server may carry it out for the person
-      // (D176 item 8), once in a turn and only for a propose the model called. The model is told what was done.
-      // Not under the rule, or not whole, the item waits for the person as before; a decision the path refused is said.
-      const outcome = by && standing.whole ? await carryOut(threadId, standing.values, by.model) : undefined;
-      if (outcome && 'acted' in outcome && outcome.acted) return carriedOut(outcome);
-      const note = !outcome
-        ? STARTED_NOTE
-        : 'unsure' in outcome
-          ? ALONE_UNSURE_NOTE
-          : outcome.why === 'refused'
-            ? ALONE_REFUSED_NOTE
-            : STARTED_NOTE;
-      return { started: true, note, ...remaining(standing) };
-    };
-    /**
-     * The server carries the started item's one action out for the person under an administrator's rule (D176 item 8,
-     * `AlonePort`), as the person and through the execution ledger: never the model, which only called the propose.
-     * Once in a turn, and only while the answer keeps another act; the decision is the answer's act and its audit
-     * row's `alone`. Undefined when nothing was asked; `unsure` when the port failed, and whether anything was decided
-     * cannot be told.
-     */
-    const carryOut = async (
-      threadId: string,
-      values: Record<string, string>,
-      model: string,
-    ): Promise<AloneOutcome | { unsure: true } | undefined> => {
-      // A standing task's turn carries nothing out under the rule (D176 item 9): nobody is watching it, so nobody would
-      // see the act as it happens or undo it in time. The item waits for the person, as it does with the rule off.
-      if (turn.standing) return undefined;
-      if (!deps.alone || !turn.conversation || turn.alone || !turn.acts.reserve()) return undefined;
-      try {
-        const outcome = await deps.alone(
-          persona,
-          { threadId, values },
-          { conversation: turn.conversation.id(), model },
-        );
-        if (!outcome.acted) {
-          turn.acts.settle();
-          return outcome;
-        }
-        turn.alone = { thread: threadId, capability: outcome.capability, state: outcome.state };
-        turn.acts.settle({
-          kind: 'action',
-          thread: threadId,
-          capability: outcome.capability,
-          connector: outcome.connector,
-        });
-        const title = registry.find(outcome.capability)?.capability.title ?? 'åtgärden';
-        emit({
-          type: 'step',
-          step: {
-            id: nextStep(),
-            capability: outcome.capability,
-            source: registry.connector(outcome.connector)?.source ?? CLEW_SOURCE,
-            title: ALONE_STEP[outcome.state](title),
-            status: outcome.state === 'failed' || outcome.state === 'unknown' ? 'error' : 'complete',
-            ms: 0,
-          },
-        });
-        return outcome;
-      } catch (error) {
-        turn.acts.settle();
-        deps.log('assistant: an action carried out alone failed:', error instanceof Error ? error.name : typeof error);
-        return { unsure: true };
-      }
-    };
-    /**
-     * The draft a started item stands with (D162): the values the action's asks have, from what was said in this turn
-     * or an earlier draft or what the source suggests, and what is still missing or none of the source's answers.
-     * `whole` when the item can be read and nothing it requires remains.
-     */
-    const standingOf = async (started: NonNullable<Turn['started']>) => {
-      const thread = await access.read(persona, started.threadId);
-      const action = thread ? draftableActions(registry, persona, thread)[0] : undefined;
-      if (!thread || !action) return { whole: !!thread, values: {} as Record<string, string> };
-      const earlier = (turn.history ?? [])
-        .filter(m => {
-          const d = m.meta?.draft;
-          return d?.kind === 'action' && d.threadId === thread.id && d.actionId === action.id;
-        })
-        .at(-1)?.meta?.draft;
-      const known = await withSearched(persona, action, started.input);
-      const standing = standingDraft(known, started.input, saidIn(earlier), clock().toISOString());
-      return { standing, whole: !standing.missing.length && !standing.unlisted.length, values: standing.values };
-    };
-    /**
-     * What the model is told about the draft it started (D162): what the source filled in by itself, and what the
-     * action still requires, with the answers the source knows the person may mean. Without it the model hears only
-     * that an item was started, and cannot know to ask for a place or which of two computers. The labels are the
-     * action's own, and the values are the person's own records at the item's source, which answered the propose.
-     */
-    const remaining = ({ standing }: Awaited<ReturnType<typeof standingOf>>) => {
-      if (!standing) return {};
-      return {
-        ...(standing.suggested.length
-          ? {
-              filledBySource: standing.suggested.map(ask => ({
-                property: ask.property,
-                label: ask.label,
-                value: standing.values[ask.property],
-              })),
-            }
-          : {}),
-        ...(standing.missing.length
-          ? {
-              missing: standing.missing.map(({ ask, options, more }) => ({
-                property: ask.property,
-                label: ask.label,
-                ...(options ? { [options.length > LISTED_MAX ? 'chooseAmong' : 'chooseBetween']: options } : {}),
-                ...(more ? { moreExist: true } : {}),
-                ...(ask.kind === 'text' && ask.search ? { searched: true } : {}),
-              })),
-              next: MISSING_NOTE,
-            }
-          : {}),
-        ...(standing.unlisted.length
-          ? {
-              notAmongSuggestions: standing.unlisted.map(({ ask, said, options, more, searched }) => ({
-                property: ask.property,
-                label: ask.label,
-                said,
-                ...(options.length ? { options } : {}),
-                ...(more ? { moreExist: true } : {}),
-                ...(searched ? { searched: true } : {}),
-              })),
-              ifMeant: [
-                ...(standing.unlisted.some(u => !u.searched) ? [UNLISTED_NOTE] : []),
-                ...(standing.unlisted.some(u => u.searched) ? [SEARCHED_NOTE] : []),
-              ].join(' '),
-            }
-          : {}),
-      };
-    };
-    /** What the model is told of an action carried out for the person (D176 item 8), in place of the draft's note. */
-    const carriedOut = (outcome: Extract<AloneOutcome, { acted: true }>) => {
-      const now = clock();
-      return {
-        started: true,
-        sentByClew: true,
-        carriedOut: outcome.state === 'succeeded' || outcome.state === 'partial',
-        note: ALONE_NOTES[outcome.state],
-        ...(outcome.headline ? { headline: outcome.headline } : {}),
-        ...(outcome.undoUntil ? { undoUntil: whenWords(outcome.undoUntil, now) } : {}),
-      };
-    };
-    const turn: Turn = {
-      emit,
-      signal: observer.signal,
-      run,
-      reads,
-      about,
-      items: [],
-      titled,
-      consulted: [],
-      step: nextStep,
-      acts: turnActs(),
-      startAction,
-      ...(opts.standing ? { standing: { task: opts.standing.task } } : {}),
-    };
-    return turn;
-  }
   /**
    * What stands open on a thing's page, resolved as the asker for this turn (D136): the asker's own page (item 3), a
    * unit they manage or follow up (item 5), or a record (item 6). One of the asker's people is in `PeopleInTurn.open`
@@ -1280,44 +812,6 @@ export function assistantUsecases(deps: AssistantDeps) {
     };
   }
   /**
-   * The action with the answers its source knows for what was said in this turn (D163): each text ask that declares a
-   * search, and was answered, is searched once for that answer, as the person and for the model. An answer said as one
-   * of the matches becomes its value, and any other, one that matched nothing included, is told to the model, which
-   * asks the person. A source that does not answer, or a search closed to the assistant, adds nothing: the answer stands.
-   */
-  async function withSearched(
-    persona: AuthenticatedContext,
-    action: DraftableAction,
-    said: Record<string, unknown>,
-  ): Promise<DraftableAction> {
-    const searched: NonNullable<DraftableAction['searched']> = {};
-    for (const ask of action.asks) {
-      const query = said[ask.property];
-      if (ask.kind !== 'text' || !ask.search || typeof query !== 'string') continue;
-      const words = query.trim().slice(0, ASK_QUERY_MAX);
-      if (!words) continue;
-      let found: unknown;
-      try {
-        found = await deps.run(persona, ask.search, { query: words }, { caller: 'assistant', forModel: true });
-      } catch (e) {
-        deps.log('assistant: a search for an answer was not made', e);
-        continue;
-      }
-      if (!Value.Check(AskSearchOutputSchema, found)) continue;
-      searched[ask.property] = { options: found.options, ...(found.more ? { more: true } : {}) };
-    }
-    return { ...action, searched };
-  }
-
-  /**
-   * The draft a started work item is shown with. What the assistant gave the propose is the person's to review: where
-   * the item's action asks for a property of the same name, the value is the draft of that ask, checked as the decision
-   * checks it and opened in the action's own dialog, where the person can change it (D112 item 8). A value that does
-   * not pass is left out, and what is still missing is asked there. A draft of the same action on the same item earlier
-   * in the conversation is what was said before: its values stand where this turn says nothing else. Where neither says
-   * anything, the one answer the item's source suggests for the ask stands (D162). Nothing is sent from here.
-   */
-  /**
    * The actions that stand by themselves the model may be told of for the person (D176 item 3): what the person's own
    * start lists for them now (`AssistantDeps.actions`), less those an administrator has closed to the assistant, by the
    * rule every connector's offer to the model obeys (`Registry.forModel`, D122 item 4), and less a propose that is
@@ -1341,95 +835,6 @@ export function assistantUsecases(deps: AssistantDeps) {
     }
   }
   /**
-   * The draft of an action written on its work item, in the transaction that writes the answer it came with: a message
-   * of the item's that carries the answers (`MessageMeta.draft`), which the item's own form opens with wherever the item
-   * is read, and the audit row `thread.drafted`. Nothing is sent, and the item's state is as it was.
-   */
-  async function writeItemDraft(
-    tx: ThreadTx,
-    persona: AuthenticatedContext,
-    draft: NonNullable<Produced['draft']> & { actionId: string },
-    written: { conversationId: string; at: string; access: MessageMeta['access'] },
-  ): Promise<void> {
-    const label = draft.thread.actions.find(a => a.id === draft.actionId)?.label;
-    await tx.addMessage(draft.threadId, {
-      role: 'assistant',
-      at: written.at,
-      body: `Utkast från ett samtal${label ? `: ${label}` : ''}. Inget är skickat förrän du trycker på knappen i ärendet.`,
-      meta: {
-        // As an answer copied into an item keeps it (`reply`): the record of whom it is about, where it is about anybody.
-        ...(written.access?.about?.length || written.access?.aboutMore ? { access: written.access } : {}),
-        draft: {
-          kind: 'action',
-          threadId: draft.threadId,
-          actionId: draft.actionId,
-          ...(draft.values ? { values: draft.values } : {}),
-          ...(draft.fromSource ? { fromSource: draft.fromSource } : {}),
-        },
-      },
-    });
-    await tx.writeAudit({
-      actor: persona.principal.id,
-      action: 'thread.drafted',
-      subject: 'thread:' + draft.threadId,
-      at: written.at,
-      details: {
-        action: draft.actionId,
-        asks: Object.keys(draft.values ?? {}),
-        conversation: written.conversationId,
-        by: 'assistant',
-      },
-    });
-  }
-  async function startedDraft(
-    persona: AuthenticatedContext,
-    started: NonNullable<Turn['started']>,
-    now: string,
-    history: Thread['messages'] = [],
-  ): Promise<Pick<Produced, 'draft' | 'forslag' | 'about' | 'aboutMore'>> {
-    const thread = await access.read(persona, started.threadId);
-    if (!thread) return {};
-    const action = draftableActions(registry, persona, thread)[0];
-    const before = history
-      .filter(m => {
-        const d = m.meta?.draft;
-        return d?.kind === 'action' && d.threadId === thread.id && d.actionId === action?.id;
-      })
-      .at(-1);
-    // What was said before stands; what the source had suggested then is read from the item as it is now.
-    const earlier = saidIn(before?.meta?.draft);
-    // Where neither this turn nor an earlier draft says anything, the source's own suggestion stands (D162).
-    const {
-      values,
-      kept: stands,
-      suggested,
-    } = action
-      ? standingDraft(await withSearched(persona, action, started.input), started.input, earlier, now)
-      : { values: {} as AskValues, kept: false, suggested: [] };
-    const fromSource = suggested.map(ask => ask.property);
-    // D150: a draft that stands on a value of an earlier answer's draft is about whom that answer was about. One whose
-    // every value was said anew stands on none of it.
-    const kept = stands ? before?.meta?.access : undefined;
-    const inherit = {
-      ...(kept?.about?.length ? { about: kept.about as AboutSubject[] } : {}),
-      ...(kept?.aboutMore ? { aboutMore: true as const } : {}),
-    };
-    return action && Object.keys(values).length
-      ? {
-          draft: {
-            kind: 'action',
-            threadId: thread.id,
-            actionId: action.id,
-            values,
-            ...(fromSource.length ? { fromSource } : {}),
-            thread,
-          },
-          ...inherit,
-        }
-      : { forslag: { threadId: thread.id } };
-  }
-
-  /**
    * The answer when a work item was started and no model wrote one: the router's own start, or a model call that failed
    * after its propose had become an item. The item is the answer, so the person is never left with an item on Hem that
    * the conversation says nothing about.
@@ -1449,11 +854,18 @@ export function assistantUsecases(deps: AssistantDeps) {
     };
     const connector = declared?.connector.id;
     // Carried out for the person under an administrator's rule (D176 item 8): the item and its receipt say how.
-    const acted = turn?.alone?.thread === started.threadId ? turn.alone : undefined;
+    const acted = turn?.alone;
+    let body: string;
+    if (turn?.reservedDecision && !acted)
+      body = 'Det gick inte att avgöra om en åtgärd skickades. Kontrollera dina ärenden innan du fortsätter.';
+    else if (!acted)
+      body = `Jag har förberett "${tool?.title ?? 'ärendet'}" som ett ärende. Fyll i uppgifterna och skicka när du är klar. Inget är skickat.`;
+    else if (acted.thread !== started.threadId)
+      body = 'Kontrollera utfallet för åtgärden jag försökte utföra åt dig och granska det återstående utkastet.';
+    else
+      body = `Jag har skickat "${tool?.title ?? 'ärendet'}" åt dig med ditt mandat inom administratörens regler. Ärendet visar vad som hände${acted.state === 'succeeded' ? ', och där kan du ångra det så länge det går' : ''}.`;
     return {
-      body: acted
-        ? `Jag har skickat "${tool?.title ?? 'ärendet'}" åt dig, enligt en regel som en administratör har satt. Ärendet visar vad som hände${acted.state === 'succeeded' ? ', och där kan du ångra det så länge det går' : ''}.`
-        : `Jag har förberett "${tool?.title ?? 'ärendet'}" som ett ärende. Fyll i uppgifterna och skicka när du är klar. Inget är skickat.`,
+      body,
       source: tool?.source ?? CLEW_SOURCE,
       shape: 'forslag',
       assistant,
@@ -2052,13 +1464,43 @@ export function assistantUsecases(deps: AssistantDeps) {
     // (`heardHistory`), and which reads each earlier answer made, when and how many rows each answered. Never what a
     // read held: a question about facts reads again.
     const recent = history.slice(-20);
-    const { heard, inherited } = await heardHistory(persona, recent, people);
+    const sourcesNow = historySources(material?.promptRefs(), ownData?.noteIds);
+    const { heard, inherited } = await heardHistory(persona, recent, people, sourcesNow);
     // D150: kept on the turn before the model is called, so an answer written without the model's own is about them too.
     turn.heard = { about: inherited.about, more: inherited.aboutMore };
-    const earlier = earlierReads(recent, now.toISOString());
+    const earlier = earlierReads(
+      recent.filter(m => sourcesNow.available(m.meta)),
+      now.toISOString(),
+    );
     const lines = (objects: ResolvedObject[]) =>
       objects.flatMap(o => (objectOpen(o) ? serialiseContext([o], now.toISOString(), told.guards) : [closedLine(o)]));
     const beside = [...thingLines, ...lines(chips.objects.filter(o => o.ref === chips.beside && !sameRead(o)))];
+    const personal = ownData?.prompt();
+    const tables = material?.prompt();
+    turn.decisionContext.assess(
+      !turn.standing &&
+        !history.length &&
+        !thing &&
+        !chips.objects.length &&
+        !beside.length &&
+        !people.mentioned.length &&
+        !turn.about.length &&
+        !turn.reads.length &&
+        !materialSpace &&
+        !tables?.lines.length &&
+        !tables?.unreachable &&
+        !ownData?.unavailable &&
+        !personal?.notes.length &&
+        !personal?.reminders.length &&
+        !personal?.tasks.length &&
+        !personal?.moreNotes &&
+        !personal?.moreReminders &&
+        !personal?.moreTasks &&
+        !routable.length &&
+        !consulting.kept &&
+        !consulting.held,
+    );
+    const guardedOwn = own.map(turn.decisionContext.guard);
     const system = systemPrompt({
       name: persona.name,
       role: persona.role,
@@ -2083,49 +1525,26 @@ export function assistantUsecases(deps: AssistantDeps) {
       ...(prepares ? { toolStarts: true } : {}),
       ...(standalone.length ? { actions: true } : {}),
       ...(model.tools ? { tools: true } : {}),
-      ...(material?.prompt() ? { material: material.prompt()! } : {}),
-      ...(ownData ? { own: ownData.prompt() } : {}),
+      ...(tables ? { material: tables } : {}),
+      ...(personal ? { own: personal } : {}),
       // A propose the model may call, or an action it may prepare, may be carried out for the person under an
       // administrator's rule (D176 item 8); never on a standing task's turn (`carryOut`).
       ...(model.tools &&
       deps.alone &&
-      !turn.standing &&
+      turn.decisionContext.eligible() &&
       ((deps.start && tools.some(t => t.kind === 'propose')) || standalone.length)
         ? { alone: true }
         : {}),
       ...(turn.standing ? { standing: true } : {}),
     });
-    let sent = '';
-    const onText = (step: string) => {
-      // Once the question is handed over, what the model writes is not the answer: nothing of it is shown.
-      if (handTo.assistant) return;
-      const visible = visibleSoFar(step);
-      if (visible.startsWith(sent)) {
-        if (visible.length > sent.length) turn.emit({ type: 'text', delta: visible.slice(sent.length) });
-      } else turn.emit({ type: 'text', delta: visible, reset: true });
-      sent = visible;
-    };
-    // The turn's record (D91): which model, what the call cost and where its trace is, never what was said.
-    const started = clock().getTime();
-    const called = (usage?: ModelUsage) => {
-      const traceId = deps.trace?.();
-      turn.called = {
-        model: { id: model.id, title: model.title },
-        call: {
-          providerId: model.providerId,
-          durationMs: Math.max(0, clock().getTime() - started),
-          ...(usage?.steps !== undefined ? { steps: usage.steps } : {}),
-          ...(usage?.inputTokens !== undefined ? { inputTokens: usage.inputTokens } : {}),
-          ...(usage?.outputTokens !== undefined ? { outputTokens: usage.outputTokens } : {}),
-          ...(usage?.finishReason ? { finishReason: usage.finishReason.slice(0, 40) } : {}),
-          ...(traceId ? { traceId } : {}),
-          // What the first step carried of tool definitions, and what stood in the index (D176 item 4).
-          ...(model.tools ? { tools: carried.tools, toolChars: carried.chars, indexed: plan.indexed.length } : {}),
-          // The bounds of a turn that computed on working material (D176 item 5).
-          ...(material?.active() ? { toolSteps: MATERIAL_STEPS, turnMs: MATERIAL_TURN_MS } : {}),
-        },
-      };
-    };
+    const { onText, called, clear } = modelCall(
+      turn,
+      model,
+      deps,
+      carried,
+      plan.indexed.length,
+      () => !!handTo.assistant,
+    );
     // With an assistant to consult the model's time is `time`, which stands still while one answers, under a ceiling of
     // its own time and every consult's together; without one the turn has `TURN_MS`, as before. A turn that computes on
     // working material has `MATERIAL_TURN_MS` once it does.
@@ -2143,7 +1562,7 @@ export function assistantUsecases(deps: AssistantDeps) {
         ...(signal ? { signal } : {}),
         // What another system's assistant answered stands with the person: a model that adds nothing has answered.
         emptyStands: () => turn.consulted.some(c => !c.failed),
-        ...(own.length ? { own } : {}),
+        ...(guardedOwn.length ? { own: guardedOwn } : {}),
         ...(plan.indexed.length
           ? {
               stepReads: (step: number) => {
@@ -2172,12 +1591,12 @@ export function assistantUsecases(deps: AssistantDeps) {
       models.health.mark(model.providerId, true, clock().toISOString());
       if (handTo.assistant) {
         // Whatever the model wrote before or after choosing is taken back: the assistant it chose answers.
-        if (sent) turn.emit({ type: 'text', delta: '', reset: true });
+        clear();
         return { handTo: handTo.assistant.id };
       }
       // A model that wrote in a step before it consulted and nothing after (D177 item 9): its answer is empty, and what
       // was heard of the earlier step is taken back.
-      if (!answer.body && sent) turn.emit({ type: 'text', delta: '', reset: true });
+      if (!answer.body) clear();
       // The draft is not a read: it names no source, offers no view and is kept as the turn's draft instead. Neither is
       // a prepared decision, kept as the turn's own, nor a propose that became a work item. Nor is a prepared tool
       // start, whose input holds the values the model filled in: they are kept as the answer's start, and never with
@@ -2357,7 +1776,7 @@ export function assistantUsecases(deps: AssistantDeps) {
         ...(starts.last ? { toolStart: starts.last } : {}),
         model: { id: model.id, title: model.title },
         ...(found.length ? { cards: found } : {}),
-        basis,
+        basis: { ...basis, ...sourcesNow.basis },
         // D150: whom the answers that kept the tables it computed on were about, too.
         ...(inherited.about.length || begun.about?.length || kept.about.length
           ? { about: [...(begun.about ?? []), ...inherited.about, ...kept.about] }
@@ -2371,7 +1790,7 @@ export function assistantUsecases(deps: AssistantDeps) {
       // The model chose an assistant and then wrote nothing, or ran out of time: its choice stands, since its text was
       // never going to be the answer.
       if (handTo.assistant) {
-        if (sent) turn.emit({ type: 'text', delta: '', reset: true });
+        clear();
         return { handTo: handTo.assistant.id };
       }
       // Only an endpoint that did not answer, or refused the key, is down (`ModelHealth`).
@@ -2379,7 +1798,7 @@ export function assistantUsecases(deps: AssistantDeps) {
       if (wire && wire.kind !== 'unsupported') models.health.mark(model.providerId, false, clock().toISOString());
       const reason = (e instanceof Error ? e.message : String(e)).slice(0, 200);
       deps.log('assistant: model unavailable, falling back to the router:', reason);
-      if (sent) turn.emit({ type: 'text', delta: '', reset: true });
+      clear();
       return { unavailable: reason };
     } finally {
       time?.end();
@@ -2880,12 +2299,12 @@ export function assistantUsecases(deps: AssistantDeps) {
       ...namedWork(people).filter(t => !byModel || speaksOf(answered, t.title)),
       ...(byModel && people.open ? people.work(people.open).filter(t => speaksOf(answered, t.title)) : []),
     ].map(t => t.id);
-    const cards = [...new Set([...pointed, ...about, ...(produced.cards ?? [])])]
-      .filter(id => !shown.has(id))
-      .slice(0, 3);
-    // A work item this turn started is drawn in the turn, also under a draft of its action: the draft's buttons open
-    // the action's own dialog, and that dialog is the item's.
-    if (turn.started && !cards.includes(turn.started.threadId)) cards.unshift(turn.started.threadId);
+    // Keep an uncertain decision visible even when a later proposal became the turn's draft. Known decisions have
+    // their own receipt in acts. The draft's buttons open the started item's own dialog.
+    const unsureItem = turn.reservedDecision && !turn.alone ? turn.reservedDecision : undefined;
+    const startedItems = [...(turn.started ? [turn.started.threadId] : []), ...(unsureItem ? [unsureItem] : [])];
+    const mentioned = [...pointed, ...about, ...(produced.cards ?? [])].filter(id => !shown.has(id));
+    const cards = [...new Set([...startedItems, ...mentioned])].slice(0, 3);
     const asRows =
       !byModel && cards.length > 0 && !cards.some(id => pointed.includes(id) || id === turn.started?.threadId);
     const at = clock().toISOString();
@@ -2901,7 +2320,8 @@ export function assistantUsecases(deps: AssistantDeps) {
       [
         ...(produced.draft ? [produced.draft.threadId] : []),
         ...(produced.forslag ? [produced.forslag.threadId] : []),
-        ...(turn.started ? [turn.started.threadId] : []),
+        ...startedItems,
+        ...(turn.alone ? [turn.alone.thread] : []),
       ],
     );
     // What other systems' assistants answered in the turn (D177 item 9), in the order asked, is kept with the answer and
@@ -2916,11 +2336,14 @@ export function assistantUsecases(deps: AssistantDeps) {
       return list ? [list] : [];
     });
     const basis = turn.consulted.length
-      ? basisOf(
-          produced.basis?.items ?? [],
-          [...(produced.basis?.connectors ?? []), ...consultedConnectors],
-          [...(produced.basis?.capabilities ?? []), ...consultedReads],
-        )
+      ? {
+          ...produced.basis,
+          ...basisOf(
+            produced.basis?.items ?? [],
+            [...(produced.basis?.connectors ?? []), ...consultedConnectors],
+            [...(produced.basis?.capabilities ?? []), ...consultedReads],
+          ),
+        }
       : produced.basis;
     const exchanges = turn.consulted.reduce<Handover | undefined>(
       (state, c) =>

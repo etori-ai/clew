@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import { ENTITY_COLUMNS_MAX, ROW_TOOLS_MAX } from '@clew/contracts';
+import { MANDATE_KINDS, ENTITY_COLUMNS_MAX, ROW_TOOLS_MAX } from '@clew/contracts';
 import type {
   CheckReport,
   ConnectorAudience,
@@ -733,8 +733,8 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
                       <VStack gap={0}>
                         <Text weight="semibold">Får utföras av assistenten</Text>
                         <Text type="supporting">
-                          En åtgärd utförs när en person bekräftar den. En åtgärd som systemet säger alltid kan ångras
-                          kan du låta assistenten utföra själv.
+                          Här väljer du vilka åtgärder som får delegeras. Välj mandattyper för varje åtgärd. Ändringar
+                          av typerna gör tidigare mandat ogiltiga. Personen måste själv ge sitt mandat.
                         </Text>
                       </VStack>
                     }
@@ -745,12 +745,46 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
                         align="start"
                         label={<Text>{x.title}</Text>}
                         description={
-                          <Text type="supporting">
-                            {x.alone
-                              ? `På: assistenten får utföra åtgärden åt den som ber om det, utan att personen bekräftar först. Personen får ett kvitto och kan ångra i ${x.alone.minutes} ${x.alone.minutes === 1 ? 'minut' : 'minuter'}.`
-                              : 'Kan inte ångras, och utförs därför bara av en person.'}
-                            {x.enabled ? '' : ' · funktionen är avstängd'}
-                          </Text>
+                          <VStack gap={2}>
+                            <Text type="supporting">
+                              {x.alone
+                                ? `Personen kan ångra åtgärden i ${x.alone.minutes} ${x.alone.minutes === 1 ? 'minut' : 'minuter'}.`
+                                : 'Kan inte ångras, och utförs därför bara av en person.'}
+                              {x.enabled ? '' : ' · funktionen är avstängd'}
+                            </Text>
+                            {x.alone?.on &&
+                              MANDATE_KINDS.map(kind => {
+                                const kinds = x.alone?.kinds ?? [];
+                                const label = {
+                                  once: 'En gång',
+                                  conversation: 'Ett samtal',
+                                  period: 'En tidsperiod',
+                                  ongoing: 'Tills vidare',
+                                }[kind];
+                                return (
+                                  <Switch
+                                    key={kind}
+                                    size="sm"
+                                    label={label + ' · ' + x.title}
+                                    value={kinds.includes(kind)}
+                                    isDisabled={busy || !x.enabled}
+                                    changeAction={on =>
+                                      run(async () => {
+                                        const next = on ? [...kinds, kind] : kinds.filter(k => k !== kind);
+                                        await save(
+                                          next.length
+                                            ? { mandateKinds: { [x.name]: next } }
+                                            : { alone: { [x.name]: false } },
+                                        );
+                                        return next.length
+                                          ? 'Mandattyperna har ändrats.'
+                                          : 'Delegering är avstängd för ' + x.title + '.';
+                                      })
+                                    }
+                                  />
+                                );
+                              })}
+                          </VStack>
                         }
                         endContent={
                           x.alone && (
@@ -765,8 +799,8 @@ export function AdminConnectorPage({ user }: { user: SessionUser }) {
                                 run(async () => {
                                   await save({ alone: { [x.name]: on } });
                                   return on
-                                    ? `Assistenten får nu utföra ${x.title} utan att personen bekräftar först.`
-                                    : `${x.title} utförs nu bara när en person bekräftar.`;
+                                    ? `Delegering tillåts för ${x.title}. Personen behöver fortfarande bekräfta.`
+                                    : `Delegering är avstängd för ${x.title}.`;
                                 })
                               }
                             />

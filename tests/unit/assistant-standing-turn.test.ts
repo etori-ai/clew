@@ -131,7 +131,7 @@ function ownDouble() {
   return { port, writes };
 }
 
-function world(options: { generate?: ModelGenerate; rule?: boolean } = {}) {
+function world(options: { generate?: ModelGenerate; rule?: boolean; withoutOwn?: boolean } = {}) {
   let n = 0;
   const clock = () => new Date(T0);
   const ids = () => `id-${++n}`;
@@ -161,7 +161,14 @@ function world(options: { generate?: ModelGenerate; rule?: boolean } = {}) {
       throw new Error('No lookup in this scenario');
     },
   };
-  const executions = executionUsecases({ store: ledger, source, clock, ids: () => `exec-${++n}`, digest: sha });
+  const executions = executionUsecases({
+    assistantMandate: async () => true,
+    store: ledger,
+    source,
+    clock,
+    ids: () => `exec-${++n}`,
+    digest: sha,
+  });
   const read = (p: AuthenticatedContext, id: string) => threads.readThread(p.id, id);
   const run = (p: AuthenticatedContext, name: string, input: unknown) => registry.run(audiencedActorOf(p), name, input);
   const decisions = cardDecisions({ read, registry, run, approve: executions.approve, clock, done: executions.doneOn });
@@ -208,7 +215,7 @@ function world(options: { generate?: ModelGenerate; rule?: boolean } = {}) {
       clock,
       pause: progress,
     }),
-    own: own.port,
+    ...(options.withoutOwn ? {} : { own: own.port }),
   } satisfies AssistantDeps);
   const reports = () => fixtures.states.incidents!.get('reports', []) as Array<{ ref: string; title: string }>;
   const items = () => threads.dump().filter(x => x.thread.kind === 'pushed');
@@ -274,13 +281,13 @@ describe('a standing task’s own turn (D176 item 9)', () => {
 
   test('an action it prepares waits for the person even where the administrator’s rule holds: nothing is sent and no act is kept', async () => {
     const s = seen();
-    const w = world({ generate: model([find, prepare], 'Jag har förberett rapporten.', s) });
+    const w = world({ withoutOwn: true, generate: model([prepare], 'Jag har förberett rapporten.', s) });
     const before = w.reports().length;
     const turn = await w.assistant.converse(anna, { text: ORDER }, {}, standing);
     const [item] = w.items();
     expect(item).toBeDefined();
-    expect(s.outputs[1]!.output).toMatchObject({ started: true, note: expect.stringContaining('Inget är skickat') });
-    expect(s.outputs[1]!.output).not.toHaveProperty('sentByClew');
+    expect(s.outputs[0]!.output).toMatchObject({ started: true, note: expect.stringContaining('Inget är skickat') });
+    expect(s.outputs[0]!.output).not.toHaveProperty('sentByClew');
     expect(w.reports()).toHaveLength(before);
     expect(w.approvals()).toEqual([]);
     expect(item!.thread).toMatchObject({ state: 'open' });
@@ -297,10 +304,17 @@ describe('a standing task’s own turn (D176 item 9)', () => {
 
     // The rule does hold: asked by the person in a turn of their own, the same action is carried out for them.
     const t = seen();
-    const asked = world({ generate: model([find, prepare], 'Rapporten är skickad.', t) });
+    const asked = world({ withoutOwn: true, generate: model([prepare], 'Rapporten är skickad.', t) });
     await asked.assistant.converse(anna, { text: ORDER });
-    expect(t.outputs[1]!.output).toMatchObject({ started: true, sentByClew: true, carriedOut: true });
+    expect(t.outputs[0]!.output).toMatchObject({ started: true, sentByClew: true, carriedOut: true });
     expect(asked.approvals()).toHaveLength(1);
+
+    // In a person's own turn with memory and a catalogue result the same action requires a review too.
+    const u = seen();
+    const withContext = world({ generate: model([find, prepare], 'Granska utkastet.', u) });
+    await withContext.assistant.converse(anna, { text: ORDER });
+    expect(u.outputs[1]!.output).not.toHaveProperty('sentByClew');
+    expect(withContext.approvals()).toHaveLength(0);
   });
 
   test('without a model the router answers it as any question, the row names the task, and it is never handed to another system’s assistant', async () => {

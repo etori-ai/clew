@@ -13,6 +13,7 @@ import { assistantUsecases, type AssistantDeps } from '../../apps/server/src/ass
 import { assistantFunctions } from '../../apps/server/src/assistant/functions';
 import { FIND_TOOL, FOUND_MAX, TOOL_BUDGET, findTool } from '../../apps/server/src/assistant/catalogue';
 import { createGenerator, TOOL_STEPS } from '../../apps/server/src/assistant/model';
+import { MODEL_OUTPUT_BYTES, MODEL_REQUEST_BYTES, contextBudget } from '../../apps/server/src/assistant/model-context';
 import type { PageThings } from '../../apps/server/src/assistant/context';
 import { Registry } from '../registry';
 
@@ -205,6 +206,7 @@ const toolAnswers = (body: Body) => body.messages.filter(m => m.role === 'tool')
  */
 function world(options: {
   small?: boolean;
+  requestByteLimit?: number;
   tools?: boolean;
   next: (body: Body, step: number) => Response;
   page?: PageThings;
@@ -265,7 +267,11 @@ function world(options: {
     bodies.push(body);
     return options.next(body, bodies.length - 1);
   };
-  const generate = createGenerator({ baseUrl: 'http://llm.test/v1' }, 'open-model', fetch);
+  const generate = createGenerator(
+    { baseUrl: 'http://llm.test/v1', requestByteLimit: options.requestByteLimit },
+    'open-model',
+    fetch,
+  );
   const store = memoryThreadStore();
   let ids = 0;
   const deps: AssistantDeps = {
@@ -344,6 +350,8 @@ describe('a person over the tool budget (D176 item 4)', () => {
       tools: first.length,
       toolChars: sentChars(w.bodies[0]!),
       indexed: w.reads().length - 1,
+      peakRequestBytes: Math.max(...w.bodies.map(body => new TextEncoder().encode(JSON.stringify(body)).length)),
+      requestByteLimit: MODEL_REQUEST_BYTES,
     };
     const meta = turn.thread.messages.at(-1)!.meta!;
     expect(meta.modelCall).toEqual(call);
@@ -546,5 +554,58 @@ describe('tools the administrator has closed to the assistant (D122 item 4, D176
     // The person's own read of it reaches the source.
     await expect(registry.toolDeclaration(actor, 'flowsys', MAILING.ref)).rejects.toBeInstanceOf(CapabilityError);
     expect(open.described).toEqual([MAILING.ref]);
+  });
+});
+
+describe('the complete context on each call to the model', () => {
+  test('the byte limit includes UTF-8 accents, allows equality and keeps no content', () => {
+    const budget = contextBudget(4);
+    expect(budget.accepts('åä')).toBe(true);
+    expect(budget.accepts('åäö')).toBe(false);
+    expect(budget.usage()).toEqual({ peakRequestBytes: 6, requestByteLimit: 4 });
+    expect(() => contextBudget(NaN)).toThrow();
+  });
+
+  test('output has a separate UTF-8 reserve across steps and an oversized stream falls back', async () => {
+    const budget = contextBudget();
+    const full = 'å'.repeat(MODEL_OUTPUT_BYTES / 2);
+    expect(budget.acceptsOutput(full)).toBe(true);
+    expect(budget.accepts('next request')).toBe(true);
+    expect(budget.acceptsOutput('a')).toBe(false);
+    const w = world({
+      small: true,
+      next: () =>
+        streamed([chunk({ role: 'assistant', content: full }, null), chunk({ content: 'a' }, null), chunk({}, 'stop')]),
+    });
+    const turn = await w.ask('Vad står på mitt lönebesked?');
+    expect(w.bodies).toHaveLength(1);
+    expect(turn.answer.body).not.toContain(full);
+    expect(turn.thread.messages.at(-1)?.meta?.modelCall?.finishReason).toBe('output-limit');
+    expect(w.store.audit.at(-1)?.details?.modelCall).toMatchObject({ finishReason: 'output-limit' });
+  });
+
+  test('the first oversized step stays local and has diagnostics on both the answer and audit row', async () => {
+    const w = world({ requestByteLimit: 100, next: () => says('Fel') });
+    const turn = await w.ask('Vad står på mitt lönebesked?');
+    expect(w.bodies).toHaveLength(0);
+    const call = turn.thread.messages.at(-1)?.meta?.modelCall;
+    expect(call).toMatchObject({ finishReason: 'context-limit', requestByteLimit: 100 });
+    expect(call?.peakRequestBytes).toBeGreaterThan(100);
+    expect(w.store.audit.at(-1)?.details?.modelCall).toEqual(call);
+    expect(JSON.stringify(call)).not.toContain('lönebesked');
+  });
+
+  test('the second step counts the search result and new definitions before sending', async () => {
+    const first = world({ next: () => says('Hej!') });
+    const text = 'Vad står på mitt lönebesked?';
+    await first.ask(text);
+    const limit = new TextEncoder().encode(JSON.stringify(first.bodies[0])).length;
+    const w = world({ requestByteLimit: limit, next: () => calls(['clew__find', { query: 'lönebesked' }]) });
+    const answer = await w.ask(text);
+    expect(w.bodies).toHaveLength(1);
+    // The local router may still answer through the person’s permitted reads.
+    const call = answer.thread.messages.at(-1)?.meta?.modelCall;
+    expect(call).toMatchObject({ finishReason: 'context-limit', requestByteLimit: limit });
+    expect(call?.peakRequestBytes).toBeGreaterThan(limit);
   });
 });

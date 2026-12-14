@@ -1216,6 +1216,32 @@ describe('an action the assistant may carry out alone (D176 item 8)', () => {
     at: T0,
     details,
   });
+  test('the delegation revision changes only on a rule change and cannot be revived by re-enabling', async () => {
+    const { admin, store } = world();
+    await admin.add(mikael, { id: 'hello', url: 'http://hello', secret: SECRET });
+    await admin.update(mikael, 'hello', { state: 'enabled' });
+    const name = 'hello.markDone';
+    const read = async () => (await store.read('hello'))!.capabilities[name];
+    const kinds = { mandateKinds: { [name]: ['ongoing', 'once'] as ('once' | 'ongoing')[] } };
+    await expect(admin.update(mikael, 'hello', kinds)).rejects.toThrow();
+    const enable = { alone: { [name]: true }, ...kinds };
+    await admin.update(mikael, 'hello', enable);
+    const first = await read();
+    expect(first?.mandateKinds).toEqual(['once', 'ongoing']);
+    expect(first?.mandateRevision).toBeTruthy();
+    await admin.update(mikael, 'hello', { mandateKinds: { [name]: ['once', 'ongoing'] } });
+    expect(await read()).toEqual(first);
+    await admin.update(mikael, 'hello', { capabilities: { [name]: { enabled: false } } });
+    await admin.update(mikael, 'hello', { capabilities: { [name]: {} } });
+    expect((await read())?.mandateRevision).not.toEqual(first?.mandateRevision);
+    const second = await read();
+    await admin.update(mikael, 'hello', { capabilities: { 'hello.undo': { enabled: false } } });
+    expect((await read())?.mandateRevision).not.toEqual(second?.mandateRevision);
+    await admin.update(mikael, 'hello', { alone: { [name]: false } });
+    expect((await read())?.mandateRevision).toBeUndefined();
+    await admin.update(mikael, 'hello', enable);
+    expect((await read())?.mandateRevision).not.toEqual(first?.mandateRevision);
+  });
   test('the switch is off by default and only on an execute that declares its undo; one audit row per action that changed; the registry answers the rule', async () => {
     const { admin, store, registry } = world();
     await admin.add(mikael, { id: 'hello', url: 'http://hello', secret: SECRET });

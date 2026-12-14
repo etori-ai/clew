@@ -4,7 +4,7 @@
 
 Which decisions bind work today, one line each. This page is drawn from the first word of every record's status; the [full index](README.md) lists every record with its complete status, and each record holds the reasoning.
 
-**176 in force**: 99 accepted and 77 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 8 no longer in force.
+**177 in force**: 99 accepted and 78 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 8 no longer in force.
 
 In force does not mean built: [implementation status](../reference/status.md) says what works. "Read with" names the later decisions that a record's status says refine, amend or replace part of it.
 
@@ -39,8 +39,9 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D171 · Every published entrance is named to everyone on an overview, and opened only by those it is for](D171-every-published-entrance-is-named-to-everyone-on-an-overview-and-opened-only-by-those-it-is-for.md) | 2026-12-05 | provisional |  |
 | [D172 · Clew's base runs without Eneo, and Eneo is where its superpowers come from](D172-clews-base-runs-without-eneo-and-eneo-is-where-its-superpowers-come-from.md) | 2026-12-02 | provisional | [D175](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md), [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) |
 | [D175 · A tool is built and run in Eneo; Clew places it on an entrance and draws it](D175-a-tool-is-built-and-run-in-eneo-and-clew-places-it-on-an-entrance-and-draws-it.md) | 2026-12-02 | provisional | [D176](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) |
-| [D176 · One assistant over one catalogue: an entrance sets out what the assistant also reaches, and Min AI is its window](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) | 2026-12-11 | provisional |  |
+| [D176 · One assistant over one catalogue: an entrance sets out what the assistant also reaches, and Min AI is its window](D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md) | 2026-12-11 | provisional | [D180](D180-personal-mandates-for-assistant-actions.md) |
 | [D178 · An entrance is a page per profession that its department keeps, made of closed kinds of item and of block](D178-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md) | 2026-12-02 | provisional |  |
+| [D180 · A person delegates an action within the administrator's rules, at decision and at dispatch](D180-personal-mandates-for-assistant-actions.md) | 2026-12-14 | provisional |  |
 
 ## Integrations
 

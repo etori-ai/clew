@@ -334,6 +334,58 @@ test.describe('Min AI', () => {
     await expectNoAxeViolations(page);
   });
 
+  test('personal mandates show permitted scopes, save only on explicit consent and can be revoked', async ({
+    page,
+    api: _,
+  }) => {
+    await MinAi.full().mock(page);
+    const scope = {
+      registrationId: '11111111-2222-3333-4444-555555555555',
+      mandateRevision: 'v1',
+      connector: 'desk',
+      capability: 'desk.createCase',
+    };
+    const offers = [
+      { ...scope, title: 'Felanmälan', source: 'Service', kinds: ['once', 'period', 'ongoing', 'conversation'] },
+    ];
+    let saved: Record<string, unknown> | undefined;
+    await page.route('**/api/assistant/mandates', route => {
+      if (route.request().method() === 'POST') {
+        saved = route.request().postDataJSON();
+        return route.fulfill({ status: 201, json: saved });
+      }
+      return route.fulfill({
+        json: { offers, grants: saved ? [{ ...saved, id: 'grant1', createdAt: '2026-12-01T10:30:00Z' }] : [] },
+      });
+    });
+    await page.route('**/api/assistant/mandates/grant1', route => {
+      expect(route.request().method()).toBe('DELETE');
+      saved = undefined;
+      return route.fulfill({ status: 204 });
+    });
+    await open(page, '/conversations/activity');
+    await expect(page.getByText('Du har inga sparade mandat.')).toBeVisible();
+    await page.getByRole('combobox', { name: /Giltighet för/ }).click();
+    await page.getByRole('option', { name: 'Tills jag återkallar mandatet' }).click();
+    expect(saved).toBeUndefined();
+    await page.getByRole('button', { name: /Ge mandat för/ }).click();
+    const revoke = page.getByRole('button', { name: 'Återkalla mandat' });
+    await expect(revoke).toBeVisible();
+    expect(saved).toEqual({ ...scope, kind: 'ongoing' });
+    await expectNoAxeViolations(page);
+    await page.setViewportSize(narrow);
+    expect(await reflowProblems(page)).toEqual([]);
+    await revoke.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByText('Mandatet är återkallat.')).toBeVisible();
+    await expect(revoke).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Mina mandat' })).toBeFocused();
+    await page.getByRole('combobox', { name: /Giltighet för/ }).click();
+    await page.getByRole('option', { name: 'Vald tidsperiod' }).click();
+    await expect(page.getByRole('button', { name: /Ge mandat för/ })).toBeDisabled();
+    expect(await reflowProblems(page)).toEqual([]);
+    await expectNoAxeViolations(page);
+  });
   test('Aktivitet lists what the assistant did, the newest first, one phrase each, with the work item’s title and the conversation as links, and says once that Ångra is done in the item', async ({
     page,
     api: _,

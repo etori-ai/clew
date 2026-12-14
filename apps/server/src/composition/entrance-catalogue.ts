@@ -40,9 +40,10 @@ import { registryItemNames } from '../connectors/entrance-names';
 /** A capability as a view an entrance may place: its menu row, when it is a read with a view that opens without input. */
 export const placeableView = (capability: Capability) => (menuEligible(capability) ? menuRowOf(capability) : undefined);
 /** Whether an area's figure is one a person who has the area is shown: declared, and not switched off on Hem (D54). */
-export const figureShown = (registry: Registry, connector: string, area: string) =>
-  !!registry.connector(connector)?.areas.find(a => a.id === area)?.figure &&
-  registry.governance(connector).areas?.[area]?.figure !== false;
+export const figureShown = (registry: Registry, connector: string, area: string) => {
+  const definition = registry.connector(connector)?.areas.find(a => a.id === area);
+  return !!definition && registry.figureEnabled(connector, definition);
+};
 
 export function registryCatalogue(registry: Registry): EntranceCatalogue {
   return {

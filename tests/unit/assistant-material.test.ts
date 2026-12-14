@@ -453,6 +453,37 @@ describe('a turn with the files a question brings (D176 item 5)', () => {
     expect(s.system).not.toContain('budget_2026');
     expect(s.system).toContain('- utfall_2025:');
   });
+  test('deleting a file withholds the answer and its paraphrase from model history, but leaves the transcript', async () => {
+    const s = seen();
+    const w = world({ compute: false, generate: model([], 'Budgeten är 498 kronor.', s) });
+    const { space, item } = await handIn(w);
+    const { conversationId } = await w.assistant.converse(hillevi, { text: 'Här är filen', material: space });
+    const next = await w.assistant.converse(hillevi, { text: 'Upprepa', conversationId });
+    expect(JSON.stringify(s.request!.messages)).toContain('498');
+    expect(next.thread.messages[3]!.meta?.basis?.material).toEqual([item.ref]);
+    await w.material.remove(hillevi, { space, item: item.ref });
+    const after = await w.assistant.converse(hillevi, { text: 'Igen?', conversationId });
+    expect(JSON.stringify(s.request!.messages)).not.toContain('498');
+    expect(
+      s.request!.messages.filter(m => m.role === 'assistant' && String(m.content).includes('inte lämnas')),
+    ).toHaveLength(2);
+    expect(s.system).not.toContain(FILE);
+    expect(after.thread.messages[1]!.body).toContain('498');
+  });
+  test('moving to a new unit with a new authorization version closes the conversation and its material', async () => {
+    const w = world({ generate: model([], 'Budgeten är 498 kronor.', seen()) });
+    const { space } = await handIn(w);
+    const { conversationId } = await w.assistant.converse(hillevi, { text: 'Här', material: space });
+    const moved = {
+      ...hillevi,
+      unitId: 'vård',
+      authorizationVersion: 'v2',
+      authorize: async () => ({ version: 'v2' }),
+    };
+    expect(await threadAccess(w.store, w.registry).read(moved, conversationId)).toBeUndefined();
+    await failsWith(w.material.ofConversation(moved, conversationId), 'not-found');
+    expect(await w.material.ofConversation(hillevi, conversationId)).toBeDefined();
+  });
   test('another person can neither read a conversation’s material nor bring its space to a question of their own', async () => {
     const s = seen();
     const w = world({ compute: false, generate: model([], 'Inget.', s) });

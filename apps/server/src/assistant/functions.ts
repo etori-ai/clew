@@ -119,20 +119,19 @@ export function assistantFunctions<P extends { id: string; name: string }>(sourc
     // person tools and are open to the assistant, by the governance alone; and their listing for the model, asked as
     // the person when the catalogue is searched. Both by the registry's one rule of which tools a model may know of
     // (`toolsOpenToModel`), so a system the index names is one a search asks. A source that does not answer in time
-    // lists nothing. One tool's form for a prepared start (D176 item 3), asked as the person for a model when the
-    // model chooses the tool, by the same rule and its `describe` read's own switch (`toolFormForModel`).
+    // contributes no rows and leaves the listing incomplete. One tool's form for a prepared start (D176 item 3),
+    // asked as the person for a model when it chooses the tool, follows the same rule and its `describe` read's own
+    // switch (`toolFormForModel`).
     ...(toolSources && toolsForModel && toolFormForModel
       ? {
           catalogue: {
             sources: persona => toolSources(audiencedActorOf(persona), { forModel: true }).map(s => s.source),
-            tools: async (persona, signal) =>
-              (
-                await toolsForModel(audiencedActorOf(persona), {
-                  authorize: () => persona.authorize(),
-                  delegate: persona.delegate,
-                  ...(signal ? { signal } : {}),
-                })
-              ).tools,
+            tools: (persona, signal) =>
+              toolsForModel(audiencedActorOf(persona), {
+                authorize: () => persona.authorize(),
+                delegate: persona.delegate,
+                ...(signal ? { signal } : {}),
+              }),
             form: (persona, tool, signal) =>
               toolFormForModel(audiencedActorOf(persona), tool.connector, tool.ref, {
                 authorize: () => persona.authorize(),

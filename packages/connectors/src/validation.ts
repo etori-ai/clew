@@ -638,6 +638,7 @@ function toolsProblems(connector: Descriptor): string[] {
   return problems;
 }
 
+export type ProfileReads = Pick<Descriptor, 'tools' | 'workbench'>;
 /** The five reads of the workbench profile (D176 item 5), in the order a manifest names them. */
 export const WORKBENCH_READS = ['material', 'inspect', 'query', 'bars', 'lines'] as const;
 export type WorkbenchRead = (typeof WORKBENCH_READS)[number];

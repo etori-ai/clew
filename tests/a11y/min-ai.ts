@@ -193,6 +193,7 @@ export class MinAi {
   }
 
   async mock(page: Page) {
+    await page.route('**/api/assistant/mandates', route => route.fulfill({ json: { grants: [], offers: [] } }));
     await page.route('**/api/assistant/own', route => route.fulfill({ json: this.read() }));
     await page.route(/\/api\/assistant\/(reminders|tasks|notes)\/[^/?]+$/, route => {
       const request = route.request();

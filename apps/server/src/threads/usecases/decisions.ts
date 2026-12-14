@@ -3,6 +3,7 @@ import {
   EffectOutputSchema,
   PreviewOutputSchema,
   type AskValues,
+  type OnceMandateInput,
   type AuthenticatedContext,
   type EffectPreview,
   type ReviewPreview,
@@ -313,5 +314,32 @@ export function cardDecisions({
     if (!Value.Check(PreviewOutputSchema, output)) throw new InputError('Underlaget kunde inte läsas.');
     return output;
   }
-  return { act, effect, effectFor, undoReceipt, preview };
+  // The client supplies the same version and form it reviewed, never an authoritative payload or digest.
+  async function mandateRequest(persona: AuthenticatedContext, input: OnceMandateInput) {
+    const {
+      threadId,
+      action: { actionId, version, refs, reviews, values },
+    } = input;
+    const { t, action, found, payload, subject } = await decided(persona, threadId, actionId, refs, reviews, values);
+    if (
+      t.kind !== 'pushed' ||
+      t.state !== 'open' ||
+      t.execution ||
+      version !== cardDecisionVersion(t) ||
+      found.capability.kind !== 'execute' ||
+      found.capability.review ||
+      action.usesItems ||
+      found.connector.id !== input.connector ||
+      action.capability !== input.capability ||
+      t.actions.some(a => a.id !== actionId && registry.allowed(persona, a.capability)?.capability.kind !== 'read')
+    )
+      throw new InputError('Åtgärden kan inte delegeras. Läs in ärendet igen.');
+    return {
+      operation: action.capability,
+      payload,
+      presentation: { threadId, actionId },
+      ...(subject ? { subject } : {}),
+    };
+  }
+  return { act, effect, effectFor, undoReceipt, preview, mandateRequest };
 }

@@ -65,6 +65,9 @@ import type {
   AssistantActivityPage,
   AssistantMemoryInput,
   AssistantOwn,
+  MandateGrant,
+  MandateView,
+  PersonalMandates,
   AssistantReach,
   AssistantReachInput,
   AssistantStatus,
@@ -894,6 +897,9 @@ export const api = {
    * before's `next`). A removal answers 204; one that is not there any more a 404 with the server's Swedish sentence.
    */
   assistantOwn: {
+    mandates: () => call<PersonalMandates>('/api/assistant/mandates'),
+    grant: (input: MandateGrant) => post<MandateView>('/api/assistant/mandates', input),
+    revoke: (id: string) => del<unknown>('/api/assistant/mandates/' + encodeURIComponent(id)),
     read: () => call<AssistantOwn>('/api/assistant/own'),
     removeReminder: (id: string) => del<unknown>(`/api/assistant/reminders/${encodeURIComponent(id)}`),
     removeTask: (id: string) => del<unknown>(`/api/assistant/tasks/${encodeURIComponent(id)}`),

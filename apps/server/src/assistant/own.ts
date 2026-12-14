@@ -199,6 +199,9 @@ export interface OwnTurn {
   log: (message: string, ...details: unknown[]) => void;
 }
 export interface OwnSession {
+  unavailable: boolean;
+  /** Ids of just the notes in the bounded prompt. */
+  noteIds: string[];
   tools: ClewTool[];
   /** What the prompt carries, empty headings included when the person has kept nothing or it could not be read. */
   prompt(): OwnPrompt;
@@ -268,10 +271,12 @@ const CANCEL_WORDS: Record<Held['of'], { running: string; done: string; failed: 
 export async function openOwn(turn: OwnTurn): Promise<OwnSession> {
   const { persona, port } = turn;
   const writes = turn.writes !== false;
+  let unavailable = false;
   let kept: AssistantOwn = { reminders: [], tasks: [], notes: [], memory: { on: true } };
   try {
     kept = await bounded(turn.readMs ?? MATERIAL_READ_MS, () => port.list(persona));
   } catch (error) {
+    unavailable = true;
     turn.log('assistant: the person’s own data was not read:', error instanceof Error ? error.name : typeof error);
   }
   // A port that does not say keeps the memory on: the use case refuses a note while it is off in any case.
@@ -621,6 +626,8 @@ export async function openOwn(turn: OwnTurn): Promise<OwnSession> {
 
   return {
     tools,
+    unavailable,
+    noteIds: kept.notes.slice(0, notes.told.length).map(n => n.id),
     prompt: () => ({
       reminders: reminders.told,
       tasks: tasks.told,

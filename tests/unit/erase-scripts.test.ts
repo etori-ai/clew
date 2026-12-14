@@ -67,7 +67,7 @@ const SCRIPTS: Array<{ script: string; unconfirmed: string }> = [
   {
     script: 'assistant-erase.ts',
     unconfirmed:
-      'Erasing person "p1" from the assistant\'s own data removes every reminder, standing task and note it keeps for them, and their memory switch, and cannot be undone. Run again with --confirm to erase.',
+      'Erasing person "p1" from the assistant\'s own data removes all reminders, standing tasks, notes, personal mandates and the memory switch. This cannot be undone. Run again with --confirm to erase.',
   },
 ];
 for (const { script, unconfirmed } of SCRIPTS)

@@ -131,6 +131,45 @@ describe('scripts/assistant-erase.ts on PostgreSQL (D176 item 9)', () => {
     });
   }, 60_000);
 
+  test('mandates alone count as erased and are audited without grant content', async () => {
+    const db = database();
+    const id = ORG + '-mandates';
+    await db.insert(schema.people).values({ id, organisationId: ORG, name: 'Test', enabled: false });
+    try {
+      const [connector] = await db
+        .insert(schema.connectors)
+        .values({ id, bundled: true, createdBy: 'test', updatedBy: 'test' })
+        .returning();
+      await db.insert(schema.assistantMandates).values({
+        id,
+        personId: id,
+        connector: id,
+        registrationId: connector!.registrationId,
+        capability: 'test.send',
+        mandateRevision: 'v1',
+        kind: 'ongoing',
+        createdAt: new Date(now),
+      });
+      const result = run('--person', id, '--confirm');
+      expect(result.code).toBe(0);
+      expect(result.out).toContain('Removed 1 personal mandate.');
+      expect(await auditAbout('person:' + id)).toEqual([
+        {
+          actor: 'operator:cli',
+          action: 'assistant.person_erased',
+          details: { tasks: 0, notes: 0, memory: 0, mandates: 1 },
+        },
+      ]);
+      expect(await db.select().from(schema.assistantMandates).where(eq(schema.assistantMandates.personId, id))).toEqual(
+        [],
+      );
+    } finally {
+      await db.delete(schema.audit).where(eq(schema.audit.subject, 'person:' + id));
+      await db.delete(schema.connectors).where(eq(schema.connectors.id, id));
+      await db.delete(schema.people).where(eq(schema.people.id, id));
+    }
+  });
+
   test('a person row deleted takes their reminders, standing tasks, notes and memory switch with it (ON DELETE CASCADE)', async () => {
     const gone = `${ORG}-gone`;
     await database().insert(schema.people).values({ id: gone, organisationId: ORG, name: gone });

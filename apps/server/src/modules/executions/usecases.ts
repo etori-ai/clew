@@ -80,11 +80,35 @@ type ApproveInput = {
 };
 /** Who decided an approval that was not the person's own press (`ApproveInput.by`). */
 export type ApprovedBy = { rule: string; conversation: string; model?: string };
+/** Opt-in ledger binding. No transactional mandate port means no delegated approval or dispatch. */
+export const checkExecutionMandate: NonNullable<ExecutionDeps['assistantMandate']> = async (
+  tx,
+  execution,
+  phase,
+  _at,
+  conversation,
+) => (await tx.checkMandate?.(execution, phase, conversation)) ?? false;
+/** One canonical intent for both a one-shot mandate preview and the decision that reaches the ledger. */
+export function executionIntent(
+  input: Pick<ApproveInput, 'operation' | 'payload' | 'compensates' | 'subject'> & {
+    presentation?: { threadId: string; actionId: string } | null;
+  },
+) {
+  return {
+    operation: input.operation,
+    payload: input.payload,
+    compensates: input.compensates ?? null,
+    threadId: input.presentation?.threadId ?? null,
+    actionId: input.presentation?.actionId ?? null,
+    ...(input.subject ? { subject: input.subject } : {}),
+  };
+}
 /** Which of the person's kept sessions stood behind a call to a connector that acts as them (D26); what the audit records instead of a binding. */
 type Backing = 'approving' | 'checking';
 /** How many claims of one execution may fail to record the source's answer before its workflow stops trying (DE-M3). */
 export const RECORDING_ATTEMPTS = 5;
 export function executionUsecases({
+  assistantMandate,
   store,
   source,
   sessions,
@@ -136,15 +160,7 @@ export function executionUsecases({
       connector: access.connector,
       operation: input.operation,
       payload: input.payload,
-      digest: digest({
-        operation: input.operation,
-        payload: input.payload,
-        compensates: input.compensates ?? null,
-        threadId: input.presentation?.threadId ?? null,
-        actionId: input.presentation?.actionId ?? null,
-        // The person the payload's user name was decided for is part of what was approved (D122).
-        ...(input.subject ? { subject: input.subject } : {}),
-      }),
+      digest: digest(executionIntent(input)),
       safety: access.safety,
       ...(input.presentation
         ? { presentation: { ...input.presentation, ...(undoesAssistant ? { undoes: 'assistant' as const } : {}) } }
@@ -179,11 +195,20 @@ export function executionUsecases({
     unit?: string,
     by?: ApprovedBy,
   ): Promise<Execution> {
+    if (!!by !== (execution.presentation?.by === 'assistant'))
+      throw new ExecutionError('Det saknas uppgift om vem som fattade beslutet.');
     const saved = await tx.insert(execution);
     if (!retainsAuthority(persona, saved.execution)) throw new ExecutionError('Åtgärden finns inte.');
     if (saved.execution.digest !== execution.digest)
       throw new ExecutionError('Beslutet gäller redan ett annat innehåll.');
     if (saved.inserted) {
+      if (
+        by &&
+        (by.rule !== `${execution.connector}/${execution.operation}` ||
+          !by.conversation ||
+          !(await assistantMandate?.(tx, saved.execution, 'approve', clock().toISOString(), by.conversation)))
+      )
+        throw new ExecutionError('Assistenten saknar mandat. Bekräfta själv i ärendet.');
       await tx.audit({
         actor: by ? ASSISTANT_ACTOR : persona.principal.id,
         action: 'execution.approved',
@@ -637,10 +662,16 @@ export function executionUsecases({
       resolution: unknown;
     try {
       persona = await source.current(e.personId);
-      if (!persona || persona.unitId !== e.unitId || persona.authorizationVersion !== e.authorizationVersion)
+      if (
+        !persona ||
+        persona.id !== e.personId ||
+        persona.unitId !== e.unitId ||
+        persona.authorizationVersion !== e.authorizationVersion
+      )
         throw new Error('revoked');
       await persona.authorize();
       const access = await source.authorize(persona, e.operation, e.payload);
+      if (access.connector !== e.connector) throw new Error('revoked');
       needsSession = access.needsSession;
       // Whom the payload names is resolved here, before the dispatch is recorded, and the send uses this (D117): a
       // directory that cannot be read is found now, while nothing has been sent, and never after.
@@ -652,9 +683,11 @@ export function executionUsecases({
     } catch (error) {
       // Only an answer that the person may no longer do this revokes it. A directory that cannot be read now (D117) is
       // the same as a source that cannot be reached: nothing has been sent, and it says so.
+      // An unsent automatic decision cannot resume silently after the person loses and regains authority.
+      const endDelegation = e.presentation?.by === 'assistant' && !unavailable(error);
       await settle(
         e,
-        e.dispatchedAt ? 'unknown' : 'pending',
+        e.dispatchedAt ? 'unknown' : endDelegation ? 'failed' : 'pending',
         unavailable(error) ? 'source-unavailable' : 'authority-revoked',
       );
       return 'done';
@@ -720,6 +753,9 @@ export function executionUsecases({
       const current = await tx.lock(id);
       if (!current || current.attempt !== e.attempt || current.state !== 'running') return false;
       const time = clock().toISOString();
+      // Include replays. A read-back above can still settle an already sent decision without another write.
+      if (current.presentation?.by === 'assistant' && !(await assistantMandate?.(tx, current, 'dispatch', time)))
+        return 'no-mandate' as const;
       await tx.update({ ...current, dispatchedAt: current.dispatchedAt ?? time });
       await tx.audit({
         actor: 'system:execution',
@@ -730,6 +766,10 @@ export function executionUsecases({
       });
       return true;
     });
+    if (dispatched === 'no-mandate') {
+      await settle(e, e.dispatchedAt ? 'unknown' : 'failed', 'assistant-mandate-missing', undefined, backing);
+      return 'done';
+    }
     if (!dispatched) return 'done';
     let result: ExecuteResult;
     try {

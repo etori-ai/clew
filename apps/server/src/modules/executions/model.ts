@@ -173,6 +173,8 @@ export interface WatchCard {
 }
 
 export interface ExecutionTx {
+  /** The composition root supplies the check on this same physical database transaction. */
+  checkMandate?: (execution: Execution, phase: 'approve' | 'dispatch', conversation?: string) => Promise<boolean>;
   /** Atomic uniqueness by (person, decision); returns the existing row on replay. */
   insert(execution: Execution): Promise<{ inserted: boolean; execution: Execution }>;
   lock(id: string): Promise<Execution | undefined>;
@@ -273,6 +275,14 @@ export interface ExecutionPeople {
   userName(personId: string): Promise<string | null>;
 }
 export interface ExecutionDeps {
+  /** Check the person's mandate under the ledger lock. Missing means that no automatic write is authorised. */
+  assistantMandate?: (
+    tx: ExecutionTx,
+    execution: Execution,
+    phase: 'approve' | 'dispatch',
+    at: string,
+    conversation?: string,
+  ) => Promise<boolean>;
   review?: (persona: AuthenticatedContext, operation: string, payload: unknown) => Promise<void>;
   /** Absent: an execution that names a person (`subject`) is never dispatched. */
   people?: ExecutionPeople;

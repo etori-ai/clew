@@ -31,6 +31,11 @@ export interface CatalogueTool {
   name: string;
   description?: string;
 }
+/** A partial answer still has usable matches, but absence from it is inconclusive. */
+export interface CatalogueListing {
+  tools: readonly CatalogueTool[];
+  complete: boolean;
+}
 /** A turn's reads, split: the ones every step carries, and the ones that stand in the index until they are found. */
 export interface ToolPlan {
   active: CatalogueRead[];
@@ -195,6 +200,8 @@ export function findActions(query: string, actions: readonly StandaloneAction[])
 const said = (text: string, max = 300) => sourceLine(text, max);
 /** What the model is told of the tools a search found: it never starts one; it may fill in its form when it can. */
 const TOOLS_NOTE = 'Ett verktyg startar du aldrig: säg vilket som passar och att personen startar det själv.';
+const PARTIAL_NOTE =
+  'Listan över verktyg är ofullständig. Säg att du inte kunde kontrollera alla system. Ett verktyg som saknas här kan ändå finnas.';
 const PREPARE_NOTE =
   'Ett verktyg startar du aldrig. Säg vilket som passar; vill personen ha det gjort, fyll i dess formulär med clew__prepare och verktygets id, så startar personen det själv. Skriv aldrig id:t i svaret.';
 /**
@@ -211,7 +218,7 @@ const PREPARE_NOTE =
 export function findTool(
   catalogue: {
     reads: readonly CatalogueRead[];
-    tools?: () => Promise<readonly CatalogueTool[]>;
+    tools?: () => Promise<CatalogueListing>;
     prepares?: boolean;
     actions?: readonly StandaloneAction[];
   },
@@ -235,16 +242,19 @@ export function findTool(
     },
     execute: async input => {
       // The sources' tools are listed when a search asks for them, as the person, and never to start a turn.
-      const tools = catalogue.tools ? await catalogue.tools() : [];
+      const { tools, complete } = catalogue.tools ? await catalogue.tools() : { tools: [], complete: true };
       const query = typeof input.query === 'string' ? input.query : '';
       const hits = {
         ...findInCatalogue(query, { reads: catalogue.reads, tools }),
         actions: findActions(query, catalogue.actions ?? []),
       };
       found(hits.reads);
-      if (!hits.reads.length && !hits.tools.length && !hits.actions.length)
+      if (!hits.reads.length && !hits.tools.length && !hits.actions.length) {
+        if (!complete) return { hittade: 0, ofullständig: true, note: PARTIAL_NOTE };
         return { hittade: 0, note: 'Inget passade. Pröva andra ord en gång, eller säg att uppgiften inte finns här.' };
+      }
       return {
+        ...(!complete ? { ofullständig: true } : {}),
         ...(hits.reads.length
           ? {
               läsningar: hits.reads.map(r => ({
@@ -267,6 +277,7 @@ export function findTool(
           : {}),
         ...(hits.actions.length ? { åtgärder: hits.actions.map(foundAction) } : {}),
         note: [
+          ...(!complete ? [PARTIAL_NOTE] : []),
           ...(hits.reads.length ? ['Läsningarna är nu dina verktyg: anropa den som passar.'] : []),
           ...(hits.tools.length ? [catalogue.prepares ? PREPARE_NOTE : TOOLS_NOTE] : []),
           ...(hits.actions.length ? [ACTIONS_NOTE] : []),

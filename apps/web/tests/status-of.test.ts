@@ -523,3 +523,10 @@ describe('waiting, set aside, handled, dismissed', () => {
     expect(statusOf(thread({ state: 'dismissed' }), ctx()).notice?.move).toBeUndefined();
   });
 });
+
+test('a missing mandate offers a new decision only when nothing was dispatched', () => {
+  const stopped = statusOf(thread({ execution: execution('failed', 'assistant-mandate-missing') }), ctx());
+  expect(stopped.notice).toMatchObject({ title: 'Inget skickades', move: { kind: 'decide' } });
+  const unsure = statusOf(thread({ execution: execution('unknown', 'assistant-mandate-missing') }), ctx());
+  expect(unsure.notice).toMatchObject({ title: 'Beslutet skickas inte igen', move: { kind: 'check' } });
+});

@@ -208,7 +208,7 @@ describe('clew.find (findTool)', () => {
         reads: indexed,
         tools: async () => {
           listed++;
-          return tools;
+          return { tools, complete: true };
         },
       },
       hits => found.push(hits),
@@ -234,7 +234,10 @@ describe('clew.find (findTool)', () => {
     });
   });
   test('where the turn may prepare a tool’s start, the note says how, by the tool’s id, and that the id is never written (D176 item 3)', async () => {
-    const find = findTool({ reads: [], tools: async () => tools, prepares: true }, () => undefined);
+    const find = findTool(
+      { reads: [], tools: async () => ({ tools, complete: true }), prepares: true },
+      () => undefined,
+    );
     expect(await find.execute({ query: 'semesterutskick' })).toEqual({
       verktyg: [
         { id: 'flowsconn:tool-ref-7f3a', namn: 'Semesterutskick', system: 'Flödena', gör: 'Ett brev om semester.' },
@@ -244,7 +247,7 @@ describe('clew.find (findTool)', () => {
   });
   test('nothing found says so, and reports a search that found nothing', async () => {
     const found: CatalogueRead[][] = [];
-    const find = findTool({ reads: indexed, tools: async () => tools }, hits => found.push(hits));
+    const find = findTool({ reads: indexed, tools: async () => ({ tools, complete: true }) }, hits => found.push(hits));
     expect(await find.execute({ query: 'lönespecifikation' })).toEqual({
       hittade: 0,
       note: 'Inget passade. Pröva andra ord en gång, eller säg att uppgiften inte finns här.',

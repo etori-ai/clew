@@ -146,6 +146,8 @@ export interface AssistantTaskRow {
   itemId: string | null;
   /** A standing task: since when it has been set off and not yet carried out (at most one such run). */
   pendingSince: string | null;
+  /** Exclusive worker lease for the pending run. A successor must claim a strictly later deadline. */
+  runUntil?: string | null;
   /** A standing task: since when that run has waited for the person to be present (D103 item 4). */
   waitingSince: string | null;
   /**
@@ -168,6 +170,7 @@ export type AssistantTaskPatch = Partial<
     | 'dueAt'
     | 'itemId'
     | 'pendingSince'
+    | 'runUntil'
     | 'waitingSince'
     | 'seenAt'
     | 'lastAt'
@@ -297,10 +300,10 @@ export interface ThreadTx {
   /** Remove one of the person's notes: the note removed, or undefined when the person has none by that id. */
   deleteNote(personId: string, id: string): Promise<AssistantNoteRow | undefined>;
   /**
-   * Remove every task and every note of the person's, whatever its state, and their memory switch (an operator's
-   * erasure). Counts only: `memory` is 1 when a switch was kept.
+   * Remove this person's tasks, notes, personal mandates and memory switch on operator erasure.
+   * Counts only. The optional mandate count is returned when any were erased.
    */
-  eraseOwn(personId: string): Promise<{ tasks: number; notes: number; memory: number }>;
+  eraseOwn(personId: string): Promise<{ tasks: number; notes: number; memory: number; mandates?: number }>;
 }
 /**
  * Whose a source's key is (D122, composition: the people module's user reads). A row or an action arrives naming a person
