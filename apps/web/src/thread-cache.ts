@@ -84,7 +84,8 @@ export async function previewThread(client: QueryClient, thread: Thread): Promis
   return () => {
     if (client.getQueryData<Thread>(one) === written) {
       if (before.one) client.setQueryData(one, before.one);
-      else client.removeQueries({ queryKey: one, exact: true });
+      // Removing an observed first load disconnects its observer and leaves the refused preview on screen.
+      else void client.resetQueries({ queryKey: one, exact: true });
     }
     if (!predicted) return;
     client.setQueryData<ThreadList>(keys.threads, current =>

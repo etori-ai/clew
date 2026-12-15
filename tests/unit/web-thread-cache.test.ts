@@ -155,6 +155,29 @@ describe('the stream cache (D33)', () => {
       stop();
     }
   });
+  test('a refused preview during the first detail read leaves an open detail subscribed to the server', async () => {
+    const c = client(),
+      old = thread({ id: 'a' });
+    c.setQueryData(keys.threads, { threads: [old] });
+    let release!: (value: Thread) => void;
+    const first = new Promise<Thread>(resolve => {
+      release = resolve;
+    });
+    const detail = new QueryObserver(c, { queryKey: keys.thread(old.id), queryFn: () => first });
+    const stop = detail.subscribe(() => {});
+    try {
+      await tick();
+      const restore = await previewThread(c, { ...old, state: 'dismissed' });
+      restore();
+      release(old);
+      await tick();
+      expect(detail.getCurrentResult().data?.state).toBe('open');
+      expect(c.getQueryData(keys.thread(old.id))).toEqual(old);
+      expect(list(c)).toEqual([old]);
+    } finally {
+      stop();
+    }
+  });
   test('rolling back a preview respects a newer detail written in the same millisecond', async () => {
     const c = client(),
       old = thread({ id: 'a' }),
