@@ -49,7 +49,10 @@ test('a retryable invitation holds its invitee through a blocked attempt until i
     expect(mayStillBeSent(blocked, at, round)).toBe(true);
     expect(mayStillBeSent(blocked, expiresAt, round)).toBe(false);
   }
-  expect(mayStillBeSent({ ...invitation, state: 'failed' }, at, round)).toBe(false);
+  for (const state of ['pending', 'running', 'unknown'])
+    expect(mayStillBeSent({ ...invitation, state }, at, round)).toBe(true);
+  for (const state of ['failed', 'partial', 'succeeded'])
+    expect(mayStillBeSent({ ...invitation, state }, at, round)).toBe(false);
   expect(mayStillBeSent({ ...invitation, state: 'unknown', reason: 'source-reset' }, at, round)).toBe(false);
 });
 function world(team: UnitMember[] = [guest], booked: BookedElsewhere = async () => new Set()) {

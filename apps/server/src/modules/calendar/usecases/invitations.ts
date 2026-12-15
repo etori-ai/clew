@@ -1,4 +1,4 @@
-import type { AuthenticatedContext, TalkCalendarDecision } from '@clew/contracts';
+import { type AuthenticatedContext, type TalkCalendarDecision, executionPending } from '@clew/contracts';
 import { dayStart } from '@clew/calendar/dates';
 import { UnreadableEventError, type EventOccurrence } from '@clew/calendar/model';
 import { ForbiddenError, InputError } from '../../../context';
@@ -140,8 +140,7 @@ export function invitationUsecases({ store, bind, team, clock }: InvitationDeps)
         const found = await tx.lockThread(persona.id, p.threadId);
         const current = found?.proposals.find(x => x.id === p.id);
         if (!found || !current || !BOOKED.includes(current.status)) throw new InputError(NO_INVITATION);
-        if (found.thread.execution && ['pending', 'running', 'unknown'].includes(found.thread.execution.state))
-          throw new InputError(DECIDING);
+        if (executionPending(found.thread.execution?.state)) throw new InputError(DECIDING);
       };
       /** The invitation is over: the proposal is undone and the talks domain told, with the audit row, in one transaction. */
       const end = (p: ProposalRecord, why: 'cancelled' | 'missed', keep: boolean) =>

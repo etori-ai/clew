@@ -7,6 +7,7 @@ import {
   type ThreadItem,
   type TodayView,
   type WeekView,
+  executionPending,
 } from '@clew/contracts';
 import {
   addDays,
@@ -94,8 +95,6 @@ async function freeBusyOf(provider: CalendarProvider, start: string, end: string
 const interval = (p: { start: string; end: string }): Interval => ({ start: p.start, end: p.end });
 /** Whom a member is invited as (N3): their id beside the address and name the team has for them now. */
 const participantOf = (m: UnitMember): ProposalParticipant => ({ personId: m.personId, email: m.email, name: m.name });
-/** A decision on its way: the card waits for its answer and nothing else changes it meanwhile. */
-const deciding = (t: Thread) => !!t.execution && ['pending', 'running', 'unknown'].includes(t.execution.state);
 const toProposal = (p: ProposalRecord): Proposal => ({
   id: p.id,
   threadId: p.threadId,
@@ -328,7 +327,7 @@ export function calendarUsecases(deps: CalendarDeps) {
    * Whether anything changed.
    */
   async function settleCard(persona: AuthenticatedContext, current: PlanningRound, card: ProposalThread) {
-    if (card.thread.state !== 'open' || deciding(card.thread)) return false;
+    if (card.thread.state !== 'open' || executionPending(card.thread.execution?.state)) return false;
     const proposed = card.proposals.filter(p => p.status === 'proposed');
     const rowOf = (i: ThreadItem) => (i.ref.startsWith('unplaced:') ? i.ref.slice('unplaced:'.length) : undefined);
     const rowed = (items: readonly ThreadItem[]) => items.flatMap(i => rowOf(i) ?? []);
@@ -399,7 +398,7 @@ export function calendarUsecases(deps: CalendarDeps) {
         !locked ||
         locked.thread.updatedAt !== card.thread.updatedAt ||
         locked.thread.state !== 'open' ||
-        deciding(locked.thread)
+        executionPending(locked.thread.execution?.state)
       )
         return false;
       if (gone.length)
@@ -519,7 +518,7 @@ export function calendarUsecases(deps: CalendarDeps) {
       if (
         !locked ||
         locked.thread.updatedAt !== current.thread.updatedAt ||
-        (locked.thread.execution && ['pending', 'running', 'unknown'].includes(locked.thread.execution.state))
+        executionPending(locked.thread.execution?.state)
       )
         throw new InputError('Förslaget har ändrats. Läs om sidan.');
       await tx.transition(threadId, 'proposed', { status: 'superseded' });
@@ -645,7 +644,7 @@ export function calendarUsecases(deps: CalendarDeps) {
       if (
         !locked ||
         locked.thread.updatedAt !== current.thread.updatedAt ||
-        (locked.thread.execution && ['pending', 'running', 'unknown'].includes(locked.thread.execution.state))
+        executionPending(locked.thread.execution?.state)
       )
         return;
       if (accepted.length)
@@ -761,7 +760,7 @@ export function calendarUsecases(deps: CalendarDeps) {
         !locked ||
         locked.thread.state !== 'open' ||
         locked.thread.updatedAt !== current.thread.updatedAt ||
-        (locked.thread.execution && ['pending', 'running', 'unknown'].includes(locked.thread.execution.state))
+        executionPending(locked.thread.execution?.state)
       )
         throw new InputError('Ärendet har ändrats. Läs om sidan.');
       await tx.transition(threadId, 'proposed', { status: 'declined' });

@@ -1,4 +1,4 @@
-import type { AuthenticatedContext, Thread } from '@clew/contracts';
+import { type AuthenticatedContext, type Thread, executionPending } from '@clew/contracts';
 import { InputError } from '../../context';
 import type { ReminderInput, ThreadStore, ThreadTx, TimerIntent } from '../model';
 import { reminderStart, reminderWorkflowId } from '../domain';
@@ -154,8 +154,7 @@ export function reminderUsecases(deps: ReminderDeps) {
           details: { generation, owner: input.personId },
         });
       }
-      if (row.receipt || (row.execution && ['pending', 'running', 'unknown'].includes(row.execution.state)))
-        return 'skipped';
+      if (row.receipt || executionPending(row.execution?.state)) return 'skipped';
       const fireAt = Date.parse(input.requestedAt) + input.seconds * 1000;
       // A snooze woken earlier, or snoozed again to another time: nothing to do.
       if (input.silent && (!row.snoozedUntil || Math.abs(Date.parse(row.snoozedUntil) - fireAt) > 1000))

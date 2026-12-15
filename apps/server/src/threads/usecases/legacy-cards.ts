@@ -1,3 +1,4 @@
+import { executionPending } from '@clew/contracts';
 import type { RefreshStore, Occurrence } from '../refresh-model';
 import { closeSourceCard } from './refresh';
 
@@ -50,10 +51,7 @@ export function legacyCardsUsecases({ store, clock }: { store: RefreshStore; clo
             result.left += legacy.length;
             continue;
           }
-          if (
-            thread.receipt ||
-            (thread.execution && ['pending', 'running', 'unknown'].includes(thread.execution.state))
-          ) {
+          if (thread.receipt || executionPending(thread.execution?.state)) {
             result.skipped++;
             continue;
           }
