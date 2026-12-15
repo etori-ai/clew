@@ -49,25 +49,29 @@ export function nextCheck(now: string): string {
   }
   return stockholmInstant(date, `${String(next).padStart(2, '0')}:00`);
 }
-export interface ObligationPlan {
-  action: 'wait' | 'remind' | 'return';
-  why: 'answered' | 'deadline' | 'waiting' | 'overdue';
-  due: ProposalRecord[];
-  next: string;
-}
-/** What the workflow does now: remind whoever is overdue, return the thread, or wait until the next check. */
+export type ObligationPlan =
+  | { action: 'return'; why: 'answered' | 'declined' | 'deadline'; due: ProposalRecord[]; next: string }
+  | { action: 'wait'; why: 'waiting'; due: ProposalRecord[]; next: string }
+  | { action: 'remind'; why: 'overdue'; due: ProposalRecord[]; next: string };
+export const hasDecline = (proposals: ProposalRecord[]) => proposals.some(p => p.status === 'declined-by-invitee');
+/** Keep checking other invitees, but leave the manager's choice intact when the wait ends. */
 export function obligationPlan(now: string, proposals: ProposalRecord[]): ObligationPlan {
   const waiting = proposals.filter(waitingOnInvitee);
-  if (!waiting.length) return { action: 'return', why: 'answered', due: [], next: now };
-  const back = returnAt(proposals, now);
-  if (Date.parse(now) >= Date.parse(back)) return { action: 'return', why: 'deadline', due: waiting, next: now };
+  const back = returnAt(waiting, now);
+  if (!waiting.length || Date.parse(now) >= Date.parse(back))
+    return {
+      action: 'return',
+      why: hasDecline(proposals) ? 'declined' : waiting.length ? 'deadline' : 'answered',
+      due: waiting,
+      next: now,
+    };
   const due = waiting.filter(p => {
     const at = nextReminderAt(p, now);
     return !!at && Date.parse(at) <= Date.parse(now);
   });
-  if (due.length) return { action: 'remind', why: 'overdue', due, next: nextCheck(now) };
   const check = nextCheck(now);
-  return { action: 'wait', why: 'waiting', due: [], next: Date.parse(check) < Date.parse(back) ? check : back };
+  const next = Date.parse(check) < Date.parse(back) ? check : back;
+  return due.length ? { action: 'remind', why: 'overdue', due, next } : { action: 'wait', why: 'waiting', due, next };
 }
 /** The step the card shows, read from the module's own records (superseded ones left out, as the contract view does). */
 export const stepOf = (
@@ -75,7 +79,7 @@ export const stepOf = (
   step: (rows: Array<{ status: ProposalRecord['status'] }>) => ObligationStep,
 ) => step(proposals.filter(p => p.status !== 'superseded'));
 /**
- * What the end of a follow-up writes on the manager's card (D30): every invitation answered, the card is handled;
+ * What the end of a follow-up writes on the manager's card (D30): all accepted, the card is handled;
  * otherwise (the deadline, the policy's end, authority taken away) it comes back open with why. Both follow-up stores
  * write exactly this.
  */

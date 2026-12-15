@@ -1,5 +1,4 @@
 import {
-  obligationStep,
   replySummary,
   type AuthenticatedContext,
   type Proposal,
@@ -23,7 +22,7 @@ import {
 } from '@clew/calendar/dates';
 import { collides, freeGaps, planWeek, unplacedReasons, type Interval, type PlanInput } from '@clew/calendar/proposals';
 import { FREE_BUSY_TARGETS, type CalendarProvider, type ParticipantResponse } from '@clew/calendar/model';
-import { FOLLOW_UP, obligationPlan, returnAt, stepOf, waitingOnInvitee, type ObligationPlan } from './obligation';
+import { waitingOnInvitee } from './obligation';
 import { CalendarError } from '@clew/calendar/model';
 import { InputError } from '../../../context';
 import type {
@@ -567,7 +566,8 @@ export function calendarUsecases(deps: CalendarDeps) {
    */
   async function readReplies(threadId: string) {
     const found = await owned(threadId);
-    if (!found) return { accepted: [] as string[], declined: [] as string[] };
+    const pending: string[] = [];
+    if (!found) return { accepted: [], declined: [], pending };
     const { current, persona, binding } = found;
     const accepted: ProposalRecord[] = [],
       declined: ProposalRecord[] = [];
@@ -579,7 +579,8 @@ export function calendarUsecases(deps: CalendarDeps) {
         const event = ref ? await binding.provider.lookup(ref) : null;
         const invitee = event?.participants.find(x => x.email.toLowerCase() === p.participant.email.toLowerCase());
         const status = responseOf(invitee?.response);
-        if (status === 'accepted') accepted.push(p);
+        if (invitee?.response === 'needs-action' || invitee?.response === 'tentative') pending.push(p.id);
+        else if (status === 'accepted') accepted.push(p);
         else if (status === 'declined-by-invitee') {
           declined.push(p);
           if (event) revisions.set(p.id, event.revision);
@@ -588,7 +589,7 @@ export function calendarUsecases(deps: CalendarDeps) {
         /* a calendar that cannot answer now is asked again at the next check */
       }
     }
-    if (!accepted.length && !declined.length) return { accepted: [], declined: [] };
+    if (!accepted.length && !declined.length) return { accepted: [], declined: [], pending };
     const everyone = declined.length ? await team(persona) : [];
     const now = clock(),
       at = now.toISOString();
@@ -723,7 +724,7 @@ export function calendarUsecases(deps: CalendarDeps) {
         },
       });
     });
-    return { accepted: accepted.map(p => p.id), declined: declined.map(p => p.id) };
+    return { accepted: accepted.map(p => p.id), declined: declined.map(p => p.id), pending };
   }
   /** Timer: after ten minutes a confirmation becomes final and the thread shows it under "Redan hanterat". */
   async function closeUndoWindow(threadId: string) {
