@@ -1170,20 +1170,23 @@ describe('what the review asked for (D124, 2026-11-13)', () => {
     expect(store.state.cards.get(hlr.threadId!)).toMatchObject({ state: 'open', timer: true });
   });
 
-  test('a timer that fires while the module is switched off changes nothing: no card back, no delivery, no audit row', async () => {
+  test('a due timer while switched off is dropped without bringing the card back, including after a retry', async () => {
     const { id } = await start();
     const order = itemsOf(id)[0]!;
     now = new Date('2026-11-21T05:00:00.000Z');
     switchedOn = false;
-    const audited = store.audit().length,
-      calls = store.calls().length;
+    const audited = store.audit().length;
+    const before = structuredClone(store.state.cards.get(order.threadId!)!);
+    expect(await boarding.itemDue(order.threadId!, 2)).toBe(false);
+    expect(store.state.timers.get(order.threadId!)?.state).toBe('active');
+    expect(await boarding.itemDue(order.threadId!, 1)).toBe(false);
+    expect(store.state.timers.get(order.threadId!)).toMatchObject({ state: 'cancelled', generation: 1 });
+    expect(store.state.cards.get(order.threadId!)).toEqual({ ...before, timer: false });
+    expect(store.audit().length).toBe(audited);
+    // A replay of this generation after re-enabling the module cannot bring the card back (D124).
+    switchedOn = true;
     expect(await boarding.itemDue(order.threadId!, 1)).toBe(false);
     expect(store.audit().length).toBe(audited);
-    expect(store.calls().length).toBe(calls);
-    // On again, the next timer of the card works as before.
-    switchedOn = true;
-    expect(await boarding.itemDue(order.threadId!, 1)).toBe(true);
-    expect(store.audit().at(-1)).toMatchObject({ action: 'boarding.item_due' });
   });
 
   test('an item whose owner was erased is the manager’s: shown as theirs, ticked by them, and waits for them', async () => {
