@@ -1,5 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
-import type { Thread } from '@clew/contracts';
+import { TALK_PLANNING_TOPIC, type Thread } from '@clew/contracts';
 import type { api } from './api';
 import { isLoggedQuery } from './logged-reads';
 import { keys } from './query-keys';
@@ -158,6 +158,6 @@ export function readItemsAgain(client: QueryClient): void {
 
 /** The proposal thread the calendar page sits beside: the open one, else the latest one on the topic. */
 export const pickProposalThread = (list: Thread[]): Thread | null =>
-  list.find(t => t.state === 'open' && t.topic === 'utvecklingssamtal') ??
-  list.find(t => t.topic === 'utvecklingssamtal') ??
+  list.find(t => t.state === 'open' && t.topic === TALK_PLANNING_TOPIC) ??
+  list.find(t => t.topic === TALK_PLANNING_TOPIC) ??
   null;

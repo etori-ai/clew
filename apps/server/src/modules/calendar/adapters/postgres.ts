@@ -111,6 +111,7 @@ const txOf = (tx: Transaction, durable: DurableQueue, invitations: InvitationsTx
         id: t.id,
         personId: t.personId,
         kind: 'pushed',
+        sourceAuthorization: t.sourceAuthorization,
         topic: t.topic,
         title: t.title,
         state: 'open',
@@ -278,17 +279,22 @@ export function postgresProposalStore(
       return row ? read(personId, row.id) : undefined;
     },
     async activeProposals(personId) {
-      return (
-        await database()
-          .select()
-          .from(proposals)
-          .where(
-            and(
-              eq(proposals.personId, personId),
-              inArray(proposals.status, ['proposed', 'confirmed', 'final', 'accepted']),
-            ),
-          )
-      ).map(toRecord);
+      const active = await database()
+        .select({ proposal: proposals, state: threads.state, sourceAuthorization: threads.sourceAuthorization })
+        .from(proposals)
+        .innerJoin(threads, eq(threads.id, proposals.threadId))
+        .where(
+          and(
+            CALENDAR,
+            eq(threads.personId, personId),
+            eq(proposals.personId, personId),
+            inArray(proposals.status, ['proposed', 'confirmed', 'final', 'accepted']),
+          ),
+        );
+      return active.map(({ proposal, state, sourceAuthorization }) => ({
+        ...toRecord(proposal),
+        plan: { state, sourceAuthorization: sourceAuthorization ?? undefined },
+      }));
     },
     async bookedProposals(participantIds) {
       if (!participantIds.length) return [];

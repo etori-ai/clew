@@ -4611,6 +4611,8 @@ export const ThreadSchema = object({
 export type Thread = Static<typeof ThreadSchema>;
 /** The id of Clew's own connector: the composite search, the question area, and the cards Clew makes itself. */
 export const CLEW_CONNECTOR = 'clew';
+/** Calendar plans carry a team snapshot, unlike the owner's ordinary meeting cards. */
+export const TALK_PLANNING_TOPIC = 'utvecklingssamtal';
 /** The topic of a card a person made from an answer (D26), before the answer's message id. */
 export const ANSWER_CARD_TOPIC = 'answer:';
 /**

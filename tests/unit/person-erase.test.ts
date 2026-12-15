@@ -102,6 +102,7 @@ async function planningCards(calendar: ReturnType<typeof memoryProposalStore>, a
       await tx.insertThread({
         id,
         personId,
+        sourceAuthorization: 'v1',
         topic: 'utvecklingssamtal',
         title: 'Planera utvecklingssamtal',
         week: '2026-W47',

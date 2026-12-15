@@ -122,6 +122,21 @@ function world(doneOnCards: ThreadDeps['doneOnCards'] = async () => new Map()) {
   const scan = refreshScan({ store, registry, clock });
   return { registry, store, clock, calendar, deps, threads, reminders, scan };
 }
+test('a calendar plan without its original authority is withheld while an ordinary core calendar card stays visible', async () => {
+  const w = world();
+  const ordinary = draft(hillevi.id, { connector: 'calendar' });
+  const plan = draft(hillevi.id, { connector: 'calendar', topic: 'utvecklingssamtal' });
+  delete ordinary.sourceAuthorization;
+  delete plan.sourceAuthorization;
+  await w.store.transaction(async tx => {
+    await tx.insertThread(ordinary);
+    await tx.insertThread(plan);
+  });
+  expect(await w.threads.threadFor(hillevi, ordinary.id)).toMatchObject({ id: ordinary.id });
+  expect(await w.threads.threadFor(hillevi, plan.id)).toBeUndefined();
+  expect(await w.threads.inviteePhotos(hillevi, plan.id)).toBeUndefined();
+});
+
 test('an invitation portrait roster is withheld when its calendar card is outside the current authority', async () => {
   const w = world();
   const card = draft(hillevi.id, { connector: 'calendar', sourceAuthorization: hillevi.authorizationVersion });

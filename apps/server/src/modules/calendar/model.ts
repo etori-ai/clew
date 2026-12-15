@@ -62,6 +62,7 @@ export interface ProposalThread {
   proposals: ProposalRecord[];
 }
 export interface NewProposalThread {
+  sourceAuthorization: string;
   id: string;
   personId: string;
   topic: string;
@@ -173,8 +174,10 @@ export interface ProposalStore {
   readThreadById(id: string): Promise<ProposalThread | undefined>;
   latestThread(personId: string, topic: string): Promise<ProposalThread | undefined>;
   openThread(personId: string, topic: string): Promise<ProposalThread | undefined>;
-  /** Proposed, confirmed and final proposals of a person, across threads. */
-  activeProposals(personId: string): Promise<ProposalRecord[]>;
+  /** A standing invitation still holds its slot even where the plan's snapshot may no longer be shown. */
+  activeProposals(
+    personId: string,
+  ): Promise<Array<ProposalRecord & { plan: Pick<Thread, 'state' | 'sourceAuthorization'> }>>;
   /**
    * The proposals that book these people, whoever owns them (M1): confirmed, final or accepted, across threads, by the
    * participant's person id. A manager learns from them that a co-manager booked the person, never when.

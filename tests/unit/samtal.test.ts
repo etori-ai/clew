@@ -18,8 +18,8 @@ import {
   returnAt,
 } from '../../apps/server/src/modules/calendar/usecases/obligation';
 import { dayLoad, unplacedReasons, planWeek } from '../../packages/calendar/src/proposals';
-import { obligationStep, replySummary } from '../../packages/contracts/src/index';
-import { calendarUsecases, TOPIC } from '../../apps/server/src/modules/calendar/usecases/samtal';
+import { obligationStep, replySummary, TALK_PLANNING_TOPIC as TOPIC } from '../../packages/contracts/src/index';
+import { calendarUsecases } from '../../apps/server/src/modules/calendar/usecases/samtal';
 import { calendarDecisions, type CalendarApproval } from '../../apps/server/src/modules/calendar/usecases/decisions';
 import { INVITEE_ERASED, inviteeErasure } from '../../apps/server/src/modules/calendar/usecases/erasure';
 import { chunks, dueLabel, teamFromStaff } from '../../apps/server/src/modules/calendar/domain';
@@ -319,12 +319,77 @@ describe('another week', () => {
     await expect(w.replan(hillevi, t.id, '2026-11-31')).rejects.toBeInstanceOf(InputError);
     await expect(w.replan(hassan, t.id, '2026-11-16')).rejects.toThrow('Ärendet är redan hanterat.');
   });
+  test('a change of authority replaces an unsent draft once, with a new card and no copied history', async () => {
+    const w = world({ team: members.slice(0, 1) });
+    const old = (await w.ensureProposalThread(hillevi))!;
+    const changed = { ...hillevi, authorizationVersion: 'v2', authorize: async () => ({ version: 'v2' }) };
+    expect((await w.weekOverview(changed)).proposals).toEqual([]);
+    await expect(w.replan(changed, old.id, '2026-11-16')).rejects.toThrow('Ärendet finns inte.');
+    const { confirm, approved } = deciding(w);
+    await expect(confirm(changed, old.id, [old.proposals[0]!.id])).rejects.toThrow('Ärendet finns inte.');
+    expect(approved).toHaveLength(0);
+    // Replacement and original may share a timestamp.
+    w.setting.team = members.slice(1, 2);
+    const [replacement, concurrent] = await Promise.all([
+      w.ensureProposalThread(changed),
+      w.ensureProposalThread(changed),
+    ]);
+    expect(replacement?.id).not.toBe(old.id);
+    expect(concurrent?.id).toBe(replacement?.id);
+    expect((await w.ensureProposalThread(changed))?.id).toBe(replacement?.id);
+    expect(replacement).toMatchObject({ state: 'open', sourceAuthorization: 'v2' });
+    expect(replacement?.items.map(i => i.label)).toEqual(['Erik Sandström']);
+    expect((await w.weekOverview(changed)).proposals).toEqual(replacement!.proposals);
+    const history = (await w.store.readThread(hillevi.id, old.id))!;
+    expect(history.thread).toMatchObject({ state: 'handled', sourceAuthorization: 'v1', messages: old.messages });
+    expect(history.proposals.map(p => p.status)).toEqual(['superseded']);
+    expect(actions(w.store, old.id)).toEqual(['thread.pushed', 'thread.superseded']);
+    expect(w.calendar.events).toHaveLength(0);
+  });
+  test('an unversioned draft is replaced without adopting its history', async () => {
+    const w = world({ team: members.slice(0, 1) });
+    const original = {
+      id: 'old',
+      personId: hillevi.id,
+      topic: TOPIC,
+      area: TOPIC,
+      week: '2026-11-09',
+      title: 'Tidigare plan',
+      summary: 'Tidigare uppdrag',
+      trigger: { reason: '', source: '', at: T0 },
+      createdAt: T0,
+      updatedAt: T0,
+      sourceAuthorization: '',
+    };
+    await w.store.transaction(tx => tx.insertThread(original));
+    const next = (await w.ensureProposalThread(hillevi))!;
+    expect(next.id).not.toBe(original.id);
+    expect(next.sourceAuthorization).toBe(hillevi.authorizationVersion);
+    expect(actions(w.store, original.id).at(-1)).toBe('thread.superseded');
+  });
+  test('a new authority cannot adopt a card whose invitation has already gone out', async () => {
+    const w = world({ team: members.slice(0, 1) });
+    const old = (await w.ensureProposalThread(hillevi))!;
+    await seedConfirmed(w, old.id, [old.proposals[0]!.id]);
+    const before = await w.store.readThread(hillevi.id, old.id);
+    const changed = { ...hillevi, authorizationVersion: 'v2', authorize: async () => ({ version: 'v2' }) };
+    expect(await w.ensureProposalThread(changed)).toBeUndefined();
+    expect((await w.weekOverview(changed, old.week!)).proposals).toEqual([]);
+    const original = await w.weekOverview(hillevi, old.week!);
+    expect(original.proposals.map(p => p.status)).toEqual(['confirmed']);
+    expect((await w.weekOverview(changed, old.week!)).events).toEqual(original.events);
+    expect(original.events).toHaveLength(1);
+    expect(await w.store.readThread(hillevi.id, old.id)).toEqual(before);
+    expect(w.calendar.events).toHaveLength(1);
+    expect(w.store.invitations).toHaveLength(0);
+  });
   test('redraws the planning card only: another card of the calendar’s, handed by its id, is left as it was (DE-L6)', async () => {
     const w = world();
     await w.ensureProposalThread(hillevi);
     // A follow-up card is the calendar's too, and the store reads it.
     const followup = {
       id: 'followup:p1:1',
+      sourceAuthorization: hillevi.authorizationVersion,
       personId: hillevi.id,
       topic: 'followup:p1:1',
       title: 'Påminn om utvecklingssamtalet',

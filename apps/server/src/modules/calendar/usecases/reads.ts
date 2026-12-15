@@ -1,8 +1,9 @@
-import type { CalendarEvent } from '@clew/contracts';
+import type { AuthenticatedContext, CalendarEvent } from '@clew/contracts';
 import type { CalendarBinding } from '@clew/calendar/accounts';
 import { organisedBy, type EventOccurrence } from '@clew/calendar/model';
 import type { ProposalRecord, ProposalStore, UnitMember } from '../model';
 import { BOOKED } from './booked';
+import { currentPlan, toProposal } from '../domain';
 
 /** Pure projections of calendar events for the use cases in `samtal.ts`. */
 /**
@@ -26,19 +27,22 @@ export function talkIds(own: readonly ProposalRecord[], invited: readonly Propos
     ...invited.flatMap(p => ids(p, 'eventUid', 'eventIcalUid')),
   ]);
 }
-/** `talkIds` for a person, read from the store. */
-export async function talkMeetings(
+/** Both agenda views use one snapshot. Meeting identity survives a grant change, the old plan's details do not. */
+export async function talkAgenda(
   store: Pick<ProposalStore, 'activeProposals' | 'bookedProposals'>,
-  personId: string,
-): Promise<ReadonlySet<string>> {
-  const [own, invited] = await Promise.all([store.activeProposals(personId), store.bookedProposals([personId])]);
-  return talkIds(own, invited);
+  reader: Pick<AuthenticatedContext, 'id' | 'authorizationVersion'>,
+) {
+  const [own, invited] = await Promise.all([store.activeProposals(reader.id), store.bookedProposals([reader.id])]);
+  const proposals = own
+    .filter(p => currentPlan(reader, p.plan) && (p.status !== 'proposed' || p.plan.state === 'open'))
+    .map(toProposal);
+  return { meetings: talkIds(own, invited), proposals };
 }
 /**
  * Projection for the browser: participants are display names, resolved from the person's team, never raw addresses.
  * An event with no organiser and no guests is the person's own appointment (DE-M8); one with guests and no organiser is
  * nobody's the calendar names, so its organiser reads "Okänd". `talks` holds the ids of the meetings of Clew's
- * invitations to a talk (`talkMeetings`), which every read passes, so no read forgets to mark them.
+ * invitations to a talk (`talkAgenda`), which every read passes, so no read forgets to mark them.
  */
 export function toEvent(
   event: EventOccurrence,
