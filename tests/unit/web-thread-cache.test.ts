@@ -112,6 +112,59 @@ describe('the stream cache (D33)', () => {
     await applyThread(c, updated);
     expect(c.getQueryData(keys.threads)).toEqual(after);
   });
+  test('a first detail read cannot undo a confirmed change already visible in the list', async () => {
+    const c = client(),
+      old = thread({ id: 'a' }),
+      updated = { ...old, state: 'handled' as const };
+    c.setQueryData(keys.threads, { threads: [old] });
+    let release!: (thread: Thread) => void;
+    const late = new Promise<Thread>(resolve => {
+      release = resolve;
+    });
+    const detail = c.query({ queryKey: keys.thread('a'), queryFn: () => late }).catch(() => undefined);
+    await tick();
+    await applyThread(c, updated);
+    release(old);
+    await detail;
+    expect(c.getQueryData(keys.thread('a'))).toEqual(updated);
+    expect(list(c)).toEqual([updated]);
+  });
+  test('the first stream read is replaced by a fresh full list if a decision arrives during loading', async () => {
+    const c = client(),
+      old = thread({ id: 'a' }),
+      updated = { ...old, state: 'handled' as const };
+    const fresh = { threads: [updated, thread({ id: 'b' })], sources: [{ connector: 'hr' }] };
+    let release!: (list: typeof fresh) => void;
+    const late = new Promise<typeof fresh>(resolve => {
+      release = resolve;
+    });
+    let reads = 0;
+    const observer = new QueryObserver(c, {
+      queryKey: keys.threads,
+      queryFn: async () => (++reads === 1 ? late : fresh),
+    });
+    const stop = observer.subscribe(() => {});
+    try {
+      await tick();
+      await applyThread(c, updated);
+      release({ ...fresh, threads: [old] });
+      await tick();
+      expect(c.getQueryData(keys.threads)).toEqual(fresh);
+      expect(c.getQueryState(keys.threads)?.fetchStatus).toBe('idle');
+    } finally {
+      stop();
+    }
+  });
+  test('rolling back a preview respects a newer detail written in the same millisecond', async () => {
+    const c = client(),
+      old = thread({ id: 'a' }),
+      updated = { ...old, state: 'handled' as const };
+    c.setQueryData(keys.thread('a'), old);
+    const restore = await previewThread(c, { ...old, state: 'dismissed' });
+    c.setQueryData(keys.thread('a'), updated, { updatedAt: c.getQueryState(keys.thread('a'))!.dataUpdatedAt });
+    restore();
+    expect(c.getQueryData(keys.thread('a'))).toEqual(updated);
+  });
   test('a list refetch that left before the mutation cannot put the old thread back', async () => {
     const c = client();
     const old = thread({ id: 'a' });
