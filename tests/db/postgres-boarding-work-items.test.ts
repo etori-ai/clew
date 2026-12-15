@@ -256,9 +256,9 @@ describe('the card of a plan’s item (D124)', () => {
     expect(r.thread).toMatchObject({ state: 'open', deadline: '2026-03-12' });
     expect(r.timer).toMatchObject({ state: 'active', generation: 2 });
     expect(r.messages.at(-1)?.body).toBe('Uppgiften är öppen igen och ska vara klar senast 12 mars.');
-    expect(await run(items => items.fire(id, 1, '2026-03-14T08:00:00.000Z'))).toBe(false);
-    expect(await run(items => items.fire(id, 2, '2026-03-13T04:59:00.000Z'))).toBe(false);
-    expect(await run(items => items.fire(id, 2, '2026-03-13T05:00:00.000Z'))).toBe(true);
+    expect(await run(items => items.fire(id, 1, '2026-03-14T08:00:00.000Z', 'deliver'))).toBe(false);
+    expect(await run(items => items.fire(id, 2, '2026-03-13T04:59:00.000Z', 'deliver'))).toBe(false);
+    expect(await run(items => items.fire(id, 2, '2026-03-13T05:00:00.000Z', 'deliver'))).toBe(true);
     r = await rows(id);
     expect(r.timer).toMatchObject({ state: 'fired', generation: 2 });
     expect(r.messages.at(-1)?.body).toBe('Uppgiften skulle vara klar 12 mars.');

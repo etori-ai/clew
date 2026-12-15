@@ -198,11 +198,23 @@ export function boardingWorkItems(tx: Transaction, thread: ThreadTx, options: Bo
         details: { owner: personId, timer: timer?.id ?? null, generation: timer?.generation ?? null },
       });
     },
-    async fire(threadId, generation, at) {
+    async fire(threadId, generation, at, action) {
       const card = await lock(threadId);
       if (!card) return false;
       const timer = await thread.readTimer(boardingTimerId(threadId));
       if (!dueTimerFires(timer, 'boarding', generation, at)) return false;
+      // This is the running workflow. Settle its row without asking the engine to cancel itself.
+      if (action === 'drop') {
+        await thread.updateTimer({
+          ...timer,
+          state: 'cancelled',
+          reason: null,
+          nextAt: at,
+          leaseUntil: null,
+          attempt: 0,
+        });
+        return false;
+      }
       await thread.updateTimer({ ...timer, state: 'fired', reason: null, leaseUntil: null });
       if (card.snoozedUntil) await thread.cancelTimer(`snooze:${threadId}`, at);
       const day = card.deadline ? swedishDay(card.deadline) : undefined;

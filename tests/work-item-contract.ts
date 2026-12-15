@@ -181,11 +181,25 @@ export function boardingWorkItemContract(name: string, h: () => Promise<CardHarn
       }),
     close: (threadId, at) => p.close(threadId, at, 'done'),
     reopen: (threadId, dueOn, at) => p.reopen(threadId, dueOn, at),
-    fire: (threadId, generation, at) => p.fire(threadId, generation, at),
+    fire: (threadId, generation, at) => p.fire(threadId, generation, at, 'deliver'),
     remove: threadIds => p.remove(threadIds),
   });
   describe(`${name} boarding card port`, () => {
     timedCases(h, port);
+
+    test('dropping a due timer consumes that generation alone and a replay cannot deliver it', async () => {
+      const w = await h(),
+        owner = await w.person(),
+        id = w.cardId();
+      await w.run(p => port(p).open(id, owner, DUE, AT));
+      expect(await w.run(p => p.fire(id, 1, AT, 'drop'))).toBe(false);
+      expect(await w.run(p => p.fire(id, 2, MORNING, 'drop'))).toBe(false);
+      expect(await w.timer(id)).toMatchObject({ state: 'active', generation: 1 });
+      expect(await w.run(p => p.fire(id, 1, MORNING, 'drop'))).toBe(false);
+      expect(await w.timer(id)).toMatchObject({ state: 'cancelled', generation: 1 });
+      expect(await w.run(p => p.fire(id, 1, MORNING, 'deliver'))).toBe(false);
+      expect(await w.card(id)).toBe('open');
+    });
 
     test('a due day whose next morning has passed gives no timer, opened or opened again', async () => {
       const w = await h();
@@ -194,7 +208,7 @@ export function boardingWorkItemContract(name: string, h: () => Promise<CardHarn
       await w.run(p => port(p).open(late, owner, '2026-02-20', AT));
       expect(await w.card(late)).toBe('open');
       expect(await w.timer(late)).toBeUndefined();
-      expect(await w.run(p => p.fire(late, 1, AT))).toBe(false);
+      expect(await w.run(p => p.fire(late, 1, AT, 'deliver'))).toBe(false);
       // Closed, then opened again once the morning has passed: the old timer stays cancelled, and nothing fires.
       const ahead = w.cardId();
       await w.run(p => port(p).open(ahead, owner, '2026-03-05', AT));
@@ -202,7 +216,7 @@ export function boardingWorkItemContract(name: string, h: () => Promise<CardHarn
       await w.run(p => p.reopen(ahead, '2026-03-05', '2026-03-07T10:00:00.000Z'));
       expect(await w.card(ahead)).toBe('open');
       expect(await w.timer(ahead)).toMatchObject({ generation: 1, state: 'cancelled' });
-      expect(await w.run(p => p.fire(ahead, 1, '2026-03-07T10:00:00.000Z'))).toBe(false);
+      expect(await w.run(p => p.fire(ahead, 1, '2026-03-07T10:00:00.000Z', 'deliver'))).toBe(false);
     });
   });
 }
