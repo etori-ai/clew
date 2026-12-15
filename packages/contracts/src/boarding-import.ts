@@ -40,6 +40,8 @@
  * line has no number, and a row of only delimiters (what a spreadsheet program appends) is skipped with its number kept.
  */
 
+import { readCsv } from './csv-records';
+
 /** The longest file read, in characters. */
 export const BOARDING_IMPORT_MAX_CHARS = 2_000_000;
 /** The most rows a file may have below its first, and the most one request to the server carries: a file is sent whole. */
@@ -311,86 +313,6 @@ const itemOf = (r: BoardingImportRow) => ({
   tiedTo: r.tiedTo,
 });
 
-/** The fields of one CSV record and whether a quote went wrong in it. */
-interface CsvRecord {
-  row: number;
-  fields: string[];
-  malformed: boolean;
-}
-/** RFC 4180 records numbered by record, an empty line given none; stops past `max` rows and at a quote that never ends. */
-function readCsv(text: string, delimiter: string, max: number) {
-  const records: CsvRecord[] = [];
-  let fields: string[] = [],
-    field = '',
-    quoted = false,
-    malformed = false,
-    started = false,
-    quotedAt = 0;
-  const end = () => {
-    fields.push(field);
-    if (!(fields.length === 1 && fields[0] === '' && !started))
-      records.push({ row: records.length + 1, fields, malformed });
-    fields = [];
-    field = '';
-    malformed = false;
-    started = false;
-  };
-  for (let i = 0; i < text.length;) {
-    if (records.length > max) return { records: [], unterminated: null, tooMany: true };
-    const c = text[i]!;
-    if (quoted) {
-      if (c === '"' && text[i + 1] === '"') {
-        field += '"';
-        i += 2;
-      } else if (c === '"') {
-        quoted = false;
-        i++;
-        const next = text[i];
-        if (next !== undefined && next !== delimiter && next !== '\n' && next !== '\r') malformed = true;
-      } else {
-        field += c;
-        i++;
-      }
-      continue;
-    }
-    if (c === '"' && field === '') {
-      quoted = true;
-      started = true;
-      quotedAt = records.length + 1;
-      i++;
-    } else if (c === delimiter) {
-      fields.push(field);
-      field = '';
-      started = true;
-      i++;
-    } else if (c === '\r' || c === '\n') {
-      end();
-      i += c === '\r' && text[i + 1] === '\n' ? 2 : 1;
-    } else {
-      field += c;
-      started = true;
-      i++;
-    }
-  }
-  if (quoted) return { records, unterminated: quotedAt, tooMany: false };
-  if (field !== '' || fields.length > 0 || started) end();
-  if (records.length > max) return { records: [], unterminated: null, tooMany: true };
-  return { records, unterminated: null as number | null, tooMany: false };
-}
-/** `;` when the first row has more of them than of `,`, outside quotes. */
-function delimiterOf(text: string): string {
-  let commas = 0,
-    semicolons = 0,
-    quoted = false;
-  for (const c of text) {
-    if (c === '"') quoted = !quoted;
-    else if (!quoted && (c === '\n' || c === '\r')) break;
-    else if (!quoted && c === ',') commas++;
-    else if (!quoted && c === ';') semicolons++;
-  }
-  return semicolons > commas ? ';' : ',';
-}
-
 /**
  * Read a file of layers: every row that holds and every problem, never throwing on what the file holds. A row with a
  * problem is not among the rows; a row that disagrees with its layer's first row is a problem (`boardingLayersOf`).
@@ -416,7 +338,7 @@ export function parseBoardingImport(input: string): BoardingImportResult {
     problem(0, 'Filen innehåller tecken som inte kunde läsas. Spara den som CSV i UTF-8 och välj den igen.');
     return nothing();
   }
-  const { records, unterminated, tooMany } = readCsv(text, delimiterOf(text), BOARDING_IMPORT_ROWS_MAX + 1);
+  const { records, unterminated, tooMany } = readCsv(text, BOARDING_IMPORT_ROWS_MAX + 1);
   if (tooMany) {
     problem(0, `Filen har fler än ${BOARDING_IMPORT_ROWS_MAX} rader. Dela upp den per lager.`);
     return nothing();
