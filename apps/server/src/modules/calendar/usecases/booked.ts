@@ -1,4 +1,4 @@
-import type { ProposalStatus } from '@clew/contracts';
+import { executionPending, type ProposalStatus } from '@clew/contracts';
 import { displayDate } from '@clew/calendar/dates';
 import type { People, ProposalStore, Team } from '../model';
 
@@ -66,7 +66,7 @@ export interface InvitationOnItsWay {
 export const mayStillBeSent = (invitation: InvitationOnItsWay, at: string, period?: Period) =>
   Date.parse(at) < Date.parse(invitation.expiresAt) &&
   invitation.reason !== 'source-reset' &&
-  (invitation.state === 'pending' || invitation.state === 'running' || invitation.state === 'unknown') &&
+  executionPending(invitation.state) &&
   (!period || within(invitation.start, period));
 /** Why a drawn time left an open card (D30's judgement calls): a row's reason, never the other manager or the time. */
 export const BOOKED_ELSEWHERE = 'bokad av en annan chef';

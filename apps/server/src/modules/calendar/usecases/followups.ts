@@ -1,4 +1,4 @@
-import type { AuthenticatedContext, Thread } from '@clew/contracts';
+import { type AuthenticatedContext, type Thread, executionPending } from '@clew/contracts';
 import type { AuditEntry, ProposalRecord, Team } from '../model';
 import { InputError } from '../../../context';
 import { nextCheck, nextReminderAt, returnAt, waitingOnInvitee } from './obligation';
@@ -122,7 +122,7 @@ export function followupUsecases(deps: {
         return;
       }
       // Do not infer success or send follow-ups while source effects or compensation remain uncertain.
-      if (current.thread.execution && ['pending', 'running', 'unknown'].includes(current.thread.execution.state)) {
+      if (executionPending(current.thread.execution?.state)) {
         await tx.schedule(current.policy, nextCheck(at), at);
         await tx.audit({
           actor: 'assistant:obligation',
@@ -176,8 +176,7 @@ export function followupUsecases(deps: {
       const current = await tx.load(threadId);
       if (!current || current.policy?.personId !== persona.id)
         throw new InputError('Ärendet saknar en godkänd uppföljningsplan.');
-      if (current.thread.execution && ['pending', 'running', 'unknown'].includes(current.thread.execution.state))
-        throw new InputError('Invänta kalenderns besked först.');
+      if (executionPending(current.thread.execution?.state)) throw new InputError('Invänta kalenderns besked först.');
       const waiting = current.proposals.filter(p => current.policy!.proposalIds.includes(p.id) && waitingOnInvitee(p));
       const eligible = waiting.filter(p => p.reminders < current.policy!.maxReminders);
       if (!eligible.length) throw new InputError('Den godkända gränsen för påminnelser är nådd.');

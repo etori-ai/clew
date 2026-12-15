@@ -1,3 +1,4 @@
+import { PENDING_EXECUTION_STATES } from '@clew/contracts';
 import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import { schema, type Transaction } from '@clew/db';
 import { enqueueWorkflow, type DurableQueue } from '@clew/db/durable';
@@ -103,7 +104,7 @@ export function postgresProjectionTx(
               inArray(proposals.participantId, [...invitees]),
               ne(proposals.personId, personId),
               eq(proposals.status, 'proposed'),
-              inArray(executions.state, ['pending', 'running', 'unknown']),
+              inArray(executions.state, [...PENDING_EXECUTION_STATES]),
             ),
           );
         return found.map(r => ({ ...r, start: r.start.toISOString(), expiresAt: r.expiresAt.toISOString() }));

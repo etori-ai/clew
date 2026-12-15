@@ -1,9 +1,9 @@
-import type {
-  AuthenticatedContext,
-  CancelEventInput,
-  CreateEventInput,
-  RescheduleEventInput,
-  Thread,
+import {
+  type AuthenticatedContext,
+  type CancelEventInput,
+  type CreateEventInput,
+  type RescheduleEventInput,
+  executionPending,
 } from '@clew/contracts';
 import type { ExecuteResult } from '@clew/connectors';
 import { instantBefore, sameInstant } from '@clew/calendar/dates';
@@ -87,7 +87,6 @@ const window = (start: string, end: string) => {
   if (b <= a) throw new InputError('Sluttiden måste vara efter starttiden.');
   if (b - a > 86_400_000) throw new InputError('Ett möte kan vara högst ett dygn.');
 };
-const active = (t: Thread) => t.execution && ['pending', 'running', 'unknown'].includes(t.execution.state);
 const recipientIsCurrent = (members: readonly UnitMember[], personId: string, address: string | undefined) => {
   const email = address?.toLowerCase();
   const holders = members.filter(m => m.email.toLowerCase() === email);
@@ -213,7 +212,7 @@ export function calendarDecisions({
     await p.authorize();
     const current = await required(p, threadId),
       t = current.thread;
-    if (active(t)) return t;
+    if (executionPending(t.execution?.state)) return t;
     if (t.state !== 'open') throw new InputError('Ärendet är redan hanterat.');
     if (version !== undefined && version !== t.updatedAt)
       throw new InputError('Ärendet har ändrats sedan du öppnade det. Se över det och besluta igen.');

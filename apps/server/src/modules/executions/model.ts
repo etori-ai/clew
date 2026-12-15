@@ -1,7 +1,7 @@
-import type { AuthenticatedContext } from '@clew/contracts';
+import type { AuthenticatedContext, ExecutionSummary } from '@clew/contracts';
 import type { ExecuteResult, WriteSafety } from '@clew/connectors';
 
-export type ExecutionState = 'pending' | 'running' | 'succeeded' | 'partial' | 'failed' | 'unknown';
+export type ExecutionState = ExecutionSummary['state'];
 export type { WriteSafety };
 /**
  * Payloads contain approved inputs only. Adapters encrypt them, and the two session bindings with them; a token is never

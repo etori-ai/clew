@@ -4617,8 +4617,18 @@ export const isAnswerCard = (thread: Pick<Thread, 'kind' | 'connector' | 'topic'
 /** The timestamp and the content revision of the card on which the person decided. */
 export const cardDecisionVersion = (thread: Pick<Thread, 'updatedAt' | 'decisionRevision'>): string =>
   thread.decisionRevision ? `${thread.updatedAt}/${thread.decisionRevision}` : thread.updatedAt;
+/** These outcomes still block a new decision, including one whose result is unknown (D45, D47). */
+export const PENDING_EXECUTION_STATES = [
+  'pending',
+  'running',
+  'unknown',
+] as const satisfies readonly ExecutionSummary['state'][];
+/** Projection reads can also supply a raw state from the ledger's text column. */
+export const executionPending = (state: string | undefined): state is (typeof PENDING_EXECUTION_STATES)[number] =>
+  PENDING_EXECUTION_STATES.some(pending => pending === state);
+/** Failed and partial work remains visible for recovery, even though its outcome is known. */
 export const unresolvedExecution = (t: Pick<Thread, 'execution'>) =>
-  !!t.execution && ['pending', 'running', 'unknown', 'partial', 'failed'].includes(t.execution.state);
+  executionPending(t.execution?.state) || t.execution?.state === 'partial' || t.execution?.state === 'failed';
 
 /**
  * What happened to a work item, as its "Händelser" lists it (D112 item 4): read from the audit rows the item's own
