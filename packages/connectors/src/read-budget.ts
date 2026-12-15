@@ -10,8 +10,11 @@ export const withinBudget = <T>(work: Promise<T>, ms: number): Promise<T | typeo
 
 /** Preserve source order when the total budget expires. A late position remains explicit even when others answered. */
 export async function collectWithinBudget<T>(pending: Promise<T>[], ms: number): Promise<Array<T | undefined>> {
-  const settled = await withinBudget(Promise.all(pending), ms);
-  if (settled !== TIMEOUT) return settled;
-  // Already resolved promises settle before a zero-delay timer. Keep their results even after the total timeout.
-  return Promise.all(pending.map(p => withinBudget(p, 0).then(outcome => (outcome === TIMEOUT ? undefined : outcome))));
+  const answers = new Array<T | undefined>(pending.length).fill(undefined);
+  const completed = pending.map(async (work, i) => {
+    answers[i] = await work;
+  });
+  await withinBudget(Promise.all(completed), ms);
+  // A late answer may still finish. Only return the positions already filled when the budget ended.
+  return answers.slice();
 }
