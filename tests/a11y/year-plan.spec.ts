@@ -245,6 +245,10 @@ test.describe('Årshjulet', () => {
       await expect(now).toContainText('Verksamhetsplan för nästa år');
       await expect(now).toContainText('1–30 november 2026 · 26 dagar kvar');
       await expect(now.getByRole('link', { name: 'Öppna Att göra' })).toHaveAttribute('href', '/todo');
+      // A list, so a screen reader says how many are on and where one ends: its link is inside its own item.
+      const on = now.getByRole('list', { name: 'Pågår nu' }).getByRole('listitem');
+      await expect(on).toHaveCount(1);
+      await expect(on.first().getByRole('link', { name: 'Öppna Att göra' })).toBeVisible();
       // The timeline is a picture of the list: drawn, said to be so, and nothing of it is in the accessibility tree.
       const ahead = section(page, 'Året framåt');
       await expect(ahead).toContainText('Tidslinjen visar samma poster som listan månad för månad.');
