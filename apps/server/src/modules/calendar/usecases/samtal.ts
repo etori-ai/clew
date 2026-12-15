@@ -626,6 +626,17 @@ export function calendarUsecases(deps: CalendarDeps) {
         (locked.thread.execution && ['pending', 'running', 'unknown'].includes(locked.thread.execution.state))
       )
         return;
+      // Two checks can share updatedAt. A reply already recorded or a slot moved under the lock invalidates
+      // this whole drawing, even when the other check saw a different subset of the replies.
+      const observed = new Map(current.proposals.map(p => [p.id, p]));
+      if (
+        locked.proposals.length !== observed.size ||
+        locked.proposals.some(p => {
+          const prior = observed.get(p.id);
+          return !prior || prior.status !== p.status || prior.start !== p.start || prior.end !== p.end;
+        })
+      )
+        return;
       if (accepted.length)
         await tx.updateProposals(
           accepted.map(p => p.id),
@@ -675,7 +686,7 @@ export function calendarUsecases(deps: CalendarDeps) {
           items: [
             ...proposalItems(earlier, id => selected.has(proposalRow(id))),
             ...proposalItems(alternatives, id => firstAlternative.has(id)),
-            ...keepUnplaced(current.thread.items),
+            ...keepUnplaced(locked.thread.items),
           ],
         });
         await tx.addMessage(threadId, { role: 'assistant', body: summary, at });

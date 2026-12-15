@@ -464,6 +464,18 @@ describe('the obligation (D30)', () => {
     expect(last.selected).toEqual(expect.arrayContaining(first.selected));
     expect(actions(w.store, t.id).filter(a => a === 'proposals.replies')).toHaveLength(2);
   });
+  test('concurrent reads of the same decline at one timestamp offer one set of choices and end the booking once', async () => {
+    const w = world({ team: members.slice(0, 1) });
+    const t = (await w.ensureProposalThread(hillevi))!;
+    await seedConfirmed(w, t.id, [t.proposals[0]!.id]);
+    accept(w, 'anna@clew.test', 'declined');
+    await Promise.all([w.readReplies(t.id), w.readReplies(t.id)]);
+    const after = (await w.store.readThread(hillevi.id, t.id))!;
+    expect(after.proposals.filter(p => p.status === 'proposed')).toHaveLength(2);
+    expect(after.thread.items.filter(i => i.selected)).toHaveLength(1);
+    expect(w.store.invitations.filter(i => i.op === 'ended')).toHaveLength(1);
+    expect(actions(w.store, t.id).filter(a => a === 'proposals.replies')).toHaveLength(1);
+  });
   test('the last two hours go to two people before anyone gets a second option', async () => {
     const team = members.slice(0, 2);
     const w = world({ team });
