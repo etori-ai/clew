@@ -1,5 +1,11 @@
 import { Value } from 'typebox/value';
-import type { AuthenticatedContext, Thread, ThreadAction, ThreadItem } from '@clew/contracts';
+import {
+  type AuthenticatedContext,
+  type Thread,
+  type ThreadAction,
+  type ThreadItem,
+  executionPending,
+} from '@clew/contracts';
 import { audiencedActorOf, CapabilityError, pendingAsks, type Registry, type ThreadDraft } from '@clew/connectors';
 import { ThreadDraftSchema } from '@clew/connectors/protocol';
 import { InputError } from '../../context';
@@ -73,10 +79,6 @@ export interface StartContext {
 
 /** How many cards of one topic, each sent and waiting for the source, a new request looks past. */
 const SENT_CARDS_MAX = 20;
-/** A card whose decision is on its way or in doubt (D45, D47): it takes no new draft. */
-const inDoubt = (thread: Thread) =>
-  !!thread.execution && ['pending', 'running', 'unknown'].includes(thread.execution.state);
-
 export function startedCards({ store, registry, run, digest, clock, ids, people }: StartedDeps) {
   /**
    * A propose that is one card whatever it was given (`same`) was asked again while its card is open: what it answers
@@ -210,7 +212,7 @@ export function startedCards({ store, registry, run, digest, clock, ids, people 
     // the source has not yet said how it went (D45): that card is left as it was decided, and a new request is a card
     // of its own, which follows it on the topic. Otherwise every later request would land on the card in doubt, where
     // nothing can be drafted any more.
-    for (let hop = 0; hop < SENT_CARDS_MAX && open && sameTopic && inDoubt(open); hop++) {
+    for (let hop = 0; hop < SENT_CARDS_MAX && open && sameTopic && executionPending(open.execution?.state); hop++) {
       topic = startedTopic(capability, digest({ identity, authority, after: open.id }));
       open = await store.openThread(persona.id, topic);
     }

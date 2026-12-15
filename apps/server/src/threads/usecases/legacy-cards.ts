@@ -1,3 +1,4 @@
+import { executionPending } from '@clew/contracts';
 import type { RefreshStore, Occurrence } from '../refresh-model';
 
 /** What a reset of a connector's topic-only cards found, or did with `confirm`. Counts only. */
@@ -49,10 +50,7 @@ export function legacyCardsUsecases({ store, clock }: { store: RefreshStore; clo
             result.left += legacy.length;
             continue;
           }
-          if (
-            thread.receipt ||
-            (thread.execution && ['pending', 'running', 'unknown'].includes(thread.execution.state))
-          ) {
+          if (thread.receipt || executionPending(thread.execution?.state)) {
             result.skipped++;
             continue;
           }
