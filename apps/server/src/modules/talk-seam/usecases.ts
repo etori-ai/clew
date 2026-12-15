@@ -1,3 +1,4 @@
+import { TIMEOUT, withinBudget } from '@clew/connectors/read-budget';
 import { CapabilityError, TALKS_CONNECTOR, type Actor, type TalkSource } from '@clew/connectors';
 import {
   CommitmentsOutputSchema,
@@ -26,13 +27,6 @@ export const unexpected = (source: string) => `${source} svarade inte som vänta
  */
 export function talkSeamUsecases(deps: TalkSeamDeps) {
   const budget = { ...DEFAULT_BUDGET, ...deps.budget };
-  const withinBudget = <T>(work: Promise<T>, ms: number): Promise<T | typeof TIMEOUT> => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<typeof TIMEOUT>(resolve => {
-      timer = setTimeout(() => resolve(TIMEOUT), ms);
-    });
-    return Promise.race([work, late]).finally(() => clearTimeout(timer));
-  };
   const sourceFor = (actor: Actor): TalkSource => {
     const source = deps.source(actor);
     if (!source) throw new CapabilityError(NO_SOURCE, 'unavailable');
@@ -108,5 +102,4 @@ export function talkSeamUsecases(deps: TalkSeamDeps) {
   }
   return { talks, commitments };
 }
-const TIMEOUT = Symbol('timeout');
 export type TalkSeamUsecases = ReturnType<typeof talkSeamUsecases>;

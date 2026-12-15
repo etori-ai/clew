@@ -1,3 +1,4 @@
+import { collectWithinBudget, TIMEOUT, withinBudget } from '@clew/connectors/read-budget';
 import { Value } from 'typebox/value';
 import { openRef, type Actor, type SourceOptions } from '@clew/connectors';
 import { SearchHitSchema, SearchOutputSchema, type SearchHit, type SearchResult } from '@clew/contracts';
@@ -12,13 +13,6 @@ import type { FetchInput, SearchInput } from './contracts';
  */
 export function searchUsecases(deps: SearchDeps) {
   const budget = { ...DEFAULT_BUDGET, ...deps.budget };
-  const withinBudget = <T>(work: Promise<T>, ms: number): Promise<T | typeof TIMEOUT> => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<typeof TIMEOUT>(resolve => {
-      timer = setTimeout(() => resolve(TIMEOUT), ms);
-    });
-    return Promise.race([work, late]).finally(() => clearTimeout(timer));
-  };
   async function askSource(source: SearchSourceRef, query: string, call: SearchCall): Promise<SourceOutcome> {
     const base = { id: source.connectorId, source: source.source };
     try {
@@ -45,18 +39,10 @@ export function searchUsecases(deps: SearchDeps) {
       .sources(actor, options)
       .filter(s => !wanted || !s.kinds || s.kinds.some(k => wanted.includes(k)));
     const pending = sources.map(s => askSource(s, input.query, call));
-    const settled = await withinBudget(Promise.all(pending), budget.totalMs);
-    let outcomes: SourceOutcome[];
-    if (settled === TIMEOUT) {
-      // The total budget ended first: take what has answered, call the rest timed out, and let the stragglers finish unobserved.
-      outcomes = await Promise.all(
-        pending.map(p => withinBudget(p, 0).then(o => (o === TIMEOUT ? undefined : o))),
-      ).then(partial =>
-        partial.map(
-          (o, i) => o ?? { id: sources[i]!.connectorId, source: sources[i]!.source, status: 'timeout' as const },
-        ),
-      );
-    } else outcomes = settled;
+    const answers = await collectWithinBudget(pending, budget.totalMs);
+    const outcomes: SourceOutcome[] = answers.map(
+      (answer, i) => answer ?? { id: sources[i]!.connectorId, source: sources[i]!.source, status: 'timeout' },
+    );
     // A hit whose source declares what a row opens carries that view (D38): a person's contact card, drawn by Clew, beside the link out.
     const opens = new Map(sources.filter(s => s.open).map(s => [s.connectorId, s]));
     const rows = merge(outcomes, deps.clock().getTime()).map(row => {
@@ -87,5 +73,4 @@ export function searchUsecases(deps: SearchDeps) {
   }
   return { search, fetch };
 }
-const TIMEOUT = Symbol('timeout');
 export type SearchUsecases = ReturnType<typeof searchUsecases>;
