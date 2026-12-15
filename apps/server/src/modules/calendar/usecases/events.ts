@@ -1,16 +1,17 @@
-import type {
-  AuthenticatedContext,
-  AvailabilityInput,
-  AvailabilityResult,
-  CalendarEvent,
-  CalendarMember,
-  CalendarRoom,
-  CancelEventInput,
-  CreateEventInput,
-  DayView,
-  MoveProposalInput,
-  RescheduleEventInput,
-  Thread,
+import {
+  type AuthenticatedContext,
+  type AvailabilityInput,
+  type AvailabilityResult,
+  type CalendarEvent,
+  type CalendarMember,
+  type CalendarRoom,
+  type CancelEventInput,
+  type CreateEventInput,
+  type DayView,
+  type MoveProposalInput,
+  type RescheduleEventInput,
+  type Thread,
+  executionPending,
 } from '@clew/contracts';
 import { addDays, dayStart, displayDate, isCalendarDate, shortDayLabel, timeRange } from '@clew/calendar/dates';
 import { collides, freeSlots, type Interval } from '@clew/calendar/proposals';
@@ -184,7 +185,7 @@ export function eventUsecases({ store, bind, team, clock, ids }: EventDeps) {
       if (
         !locked ||
         locked.thread.updatedAt !== current.thread.updatedAt ||
-        (locked.thread.execution && ['pending', 'running', 'unknown'].includes(locked.thread.execution.state)) ||
+        executionPending(locked.thread.execution?.state) ||
         !locked.proposals.some(p => p.id === proposalId && p.status === 'proposed')
       )
         throw new InputError('Förslaget har ändrats. Läs om sidan.');

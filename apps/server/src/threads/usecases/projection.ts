@@ -1,3 +1,4 @@
+import { executionPending } from '@clew/contracts';
 import { receipt, type ExecuteResult } from '@clew/connectors';
 import { ExecutionError, type Execution } from '../../modules/executions/model';
 import type { CalendarCommand } from '../../modules/calendar/usecases/decisions';
@@ -64,8 +65,7 @@ export async function projectOntoCard(tx: ProjectionTx, e: Execution, stage: Pro
       thread.connector !== e.connector
     )
       throw new ExecutionError('Ärendet har ändrats. Läs tillbaka det innan du bekräftar.');
-    if (previous && ['pending', 'running', 'unknown'].includes(previous.state))
-      throw new ExecutionError('Ett tidigare beslut väntar redan på besked.');
+    if (executionPending(previous?.state)) throw new ExecutionError('Ett tidigare beslut väntar redan på besked.');
     if (e.compensates ? previous?.id !== e.compensates : thread.state !== 'open')
       throw new ExecutionError('Ärendet är redan hanterat.');
   } else if (previous?.id !== e.id) return;

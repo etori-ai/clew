@@ -1,3 +1,4 @@
+import { executionPending } from '@clew/contracts';
 import type { Execution } from '../../modules/executions/model';
 import type { InvitationsTx, ProposalPatch, ProposalRecord } from '../../modules/calendar/model';
 import { BOOKED } from '../../modules/calendar/usecases/booked';
@@ -77,7 +78,7 @@ export function memoryProjection(threads: MemoryThreadStore, deps: MemoryProject
           if (!invitees.includes(x.participant.personId) || x.personId === personId || x.status !== 'proposed')
             continue;
           const e = x.executionId ? await deps.execution?.(x.executionId) : undefined;
-          if (e && ['pending', 'running', 'unknown'].includes(e.state))
+          if (e && executionPending(e.state))
             found.push({
               personId: x.participant.personId,
               start: x.start,

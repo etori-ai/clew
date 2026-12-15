@@ -1,7 +1,13 @@
 import { draft } from '../store-contract';
 import { Registry } from '../registry';
 import { describe, expect, test } from 'bun:test';
-import type { AuthenticatedContext, Thread } from '../../packages/contracts/src/index';
+import {
+  executionPending,
+  unresolvedExecution,
+  type ExecutionSummary,
+  type AuthenticatedContext,
+  type Thread,
+} from '../../packages/contracts/src/index';
 import { audiencedActorOf, type Connector } from '../../packages/connectors/src/index';
 import { fixtureConnectors } from '../fixture-connectors';
 import { refreshScan } from '../refresh-scan';
@@ -10,6 +16,30 @@ import { ATTENTION_BUDGET, threadUsecases, type ThreadDeps } from '../../apps/se
 import { reminderUsecases } from '../../apps/server/src/threads/usecases/reminders';
 import { searchConnector } from '../../apps/server/src/modules/search/connector';
 import { searchUsecases } from '../../apps/server/src/modules/search/usecases';
+
+test('a pending decision blocks replacement while known failures stay visible for recovery', () => {
+  const outcomes: Record<ExecutionSummary['state'], [boolean, boolean]> = {
+    pending: [true, true],
+    running: [true, true],
+    unknown: [true, true],
+    failed: [false, true],
+    partial: [false, true],
+    succeeded: [false, false],
+  };
+  for (const state of Object.keys(outcomes) as ExecutionSummary['state'][]) {
+    const execution = {
+      id: 'id',
+      decisionId: 'decision',
+      operation: 'test.act',
+      state,
+      reason: null,
+      compensates: null,
+    };
+    expect([executionPending(state), unresolvedExecution({ execution })]).toEqual(outcomes[state]);
+  }
+  expect(executionPending(undefined)).toBe(false);
+  expect(unresolvedExecution({})).toBe(false);
+});
 
 /**
  * The stream end to end without a server, a database or a timer service (D25): the fixture connectors over the
