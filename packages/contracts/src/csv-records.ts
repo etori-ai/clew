@@ -9,8 +9,8 @@ export function readCsv(
   text: string,
   max: number,
 ): { records: CsvRecord[]; unterminated: number | null; tooMany: boolean } {
-  // Empty lines have no record number. Detect the delimiter on the same record we will read as the header.
-  let start = 0;
+  // Skip the byte order mark before checking for blank lines, a quoted header or the delimiter.
+  let start = text.charCodeAt(0) === 0xfeff ? 1 : 0;
   while (text[start] === '\r' || text[start] === '\n') start++;
   const delimiter = delimiterOf(text, start);
   const records: CsvRecord[] = [];

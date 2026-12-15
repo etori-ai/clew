@@ -45,7 +45,7 @@ describe('the format is recognised by the first row (D120 item 7)', () => {
   test('the first numbered record determines the delimiter even after blank lines', () => {
     for (const delimiter of [',', ';']) {
       const text =
-        ['name', 'area', 'kind'].join(delimiter) + '\r\n' + ['Engelska', 'Språk', 'färdighet'].join(delimiter);
+        ['"name"', 'area', 'kind'].join(delimiter) + '\r\n' + ['Engelska', 'Språk', 'färdighet'].join(delimiter);
       const result = parseCompetenceImport('\uFEFF\r\r\n' + text);
       expect(result.problems).toEqual([]);
       expect(result.rows).toMatchObject([{ row: 2, name: 'Engelska', kind: 'skill' }]);

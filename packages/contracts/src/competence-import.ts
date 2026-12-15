@@ -10,7 +10,7 @@
  *   `preferredLabel` and kept by its `conceptUri`; one whose `status` is not `released` is left out. Its area is the
  *   one the administrator chooses. No ESCO file is part of Clew: the administrator downloads it from its publisher.
  *
- * Pure functions with no I/O and nothing of ours imported: the page reads the file with them, and the server checks
+ * The page reads the file with the shared CSV reader and these pure functions. The server checks
  * every row it is sent again with `competenceImportRowProblem`, so the two can never disagree. Nothing here throws on
  * what a file holds; what is wrong is a problem with its row, in the words the page shows. The CSV is RFC 4180: a field
  * in double quotes may hold the delimiter, a line break and `""` for a quote; a byte order mark is skipped; a row ends
@@ -223,17 +223,16 @@ export function parseCompetenceImport(input: string): CompetenceImportResult {
     problem(0, `Filen är för stor. Den får vara högst ${COMPETENCE_IMPORT_MAX_CHARS / 1_000_000} miljoner tecken.`);
     return nothing(null);
   }
-  const text = input.charCodeAt(0) === 0xfeff ? input.slice(1) : input;
-  if (!text.trim()) {
+  if (!input.trim()) {
     problem(0, 'Filen är tom.');
     return nothing(null);
   }
   // What a browser reads in place of bytes that are not UTF-8: a spreadsheet saved in another encoding.
-  if (text.includes('\ufffd')) {
+  if (input.includes('\ufffd')) {
     problem(0, 'Filen innehåller tecken som inte kunde läsas. Spara den som CSV i UTF-8 och välj den igen.');
     return nothing(null);
   }
-  const { records, unterminated, tooMany } = readCsv(text, COMPETENCE_IMPORT_ROWS_MAX + 1);
+  const { records, unterminated, tooMany } = readCsv(input, COMPETENCE_IMPORT_ROWS_MAX + 1);
   if (tooMany) {
     problem(0, `Filen har fler än ${thousands(COMPETENCE_IMPORT_ROWS_MAX)} rader. Dela upp den.`);
     return nothing(null);

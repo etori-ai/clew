@@ -32,7 +32,7 @@
  *   `https://` address, which the row opens in a new tab. The plan holds the item, never what it is done with: nothing
  *   is ordered by a plan, and an order placed does not tick its item.
  *
- * Pure functions with no I/O and nothing of ours imported: the page reads the file with them, and the server checks
+ * The page reads the file with the shared CSV reader and these pure functions. The server checks
  * every row it is sent again with `boardingImportRowProblem` and groups them with `boardingLayersOf`, so the two can
  * never disagree. Nothing here throws on what a file holds; what is wrong is a problem with its row, in Swedish, as the
  * page shows it. The CSV is RFC 4180 (a quoted field may hold the delimiter, a line break and `""`), a byte order mark is
@@ -329,16 +329,15 @@ export function parseBoardingImport(input: string): BoardingImportResult {
     problem(0, `Filen är för stor. Den får vara högst ${BOARDING_IMPORT_MAX_CHARS / 1_000_000} miljoner tecken.`);
     return nothing();
   }
-  const text = input.charCodeAt(0) === 0xfeff ? input.slice(1) : input;
-  if (!text.trim()) {
+  if (!input.trim()) {
     problem(0, 'Filen är tom.');
     return nothing();
   }
-  if (text.includes('�')) {
+  if (input.includes('\ufffd')) {
     problem(0, 'Filen innehåller tecken som inte kunde läsas. Spara den som CSV i UTF-8 och välj den igen.');
     return nothing();
   }
-  const { records, unterminated, tooMany } = readCsv(text, BOARDING_IMPORT_ROWS_MAX + 1);
+  const { records, unterminated, tooMany } = readCsv(input, BOARDING_IMPORT_ROWS_MAX + 1);
   if (tooMany) {
     problem(0, `Filen har fler än ${BOARDING_IMPORT_ROWS_MAX} rader. Dela upp den per lager.`);
     return nothing();
