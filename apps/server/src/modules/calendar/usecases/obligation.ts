@@ -53,18 +53,18 @@ export type ObligationPlan =
   | { action: 'return'; why: 'answered' | 'declined' | 'deadline'; due: ProposalRecord[]; next: string }
   | { action: 'wait'; why: 'waiting'; due: ProposalRecord[]; next: string }
   | { action: 'remind'; why: 'overdue'; due: ProposalRecord[]; next: string };
-/** A no ends the wait but leaves the manager's choice intact, even if a later yes was the last reply. */
+export const hasDecline = (proposals: ProposalRecord[]) => proposals.some(p => p.status === 'declined-by-invitee');
+/** Keep checking other invitees, but leave the manager's choice intact when the wait ends. */
 export function obligationPlan(now: string, proposals: ProposalRecord[]): ObligationPlan {
   const waiting = proposals.filter(waitingOnInvitee);
-  if (!waiting.length)
+  const back = returnAt(waiting, now);
+  if (!waiting.length || Date.parse(now) >= Date.parse(back))
     return {
       action: 'return',
-      why: proposals.some(p => p.status === 'declined-by-invitee') ? 'declined' : 'answered',
-      due: [],
+      why: hasDecline(proposals) ? 'declined' : waiting.length ? 'deadline' : 'answered',
+      due: waiting,
       next: now,
     };
-  const back = returnAt(waiting, now);
-  if (Date.parse(now) >= Date.parse(back)) return { action: 'return', why: 'deadline', due: waiting, next: now };
   const due = waiting.filter(p => {
     const at = nextReminderAt(p, now);
     return !!at && Date.parse(at) <= Date.parse(now);

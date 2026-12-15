@@ -532,6 +532,30 @@ describe('the obligation (D30)', () => {
     expect(result.delivered).toHaveLength(0);
     expect(result.audit.map(e => e.action)).toEqual(['obligation.returned']);
   });
+  for (const [end, at] of [
+    ['Friday review', '2026-11-06T05:00:00.000Z'],
+    ['policy expiry', '2026-12-01T05:00:00.000Z'],
+  ] as const) {
+    test('a decline stays actionable when another invitee is silent at the ' + end, async () => {
+      const w = world({ team: members.slice(0, 2) });
+      const t = (await w.ensureProposalThread(hillevi))!;
+      await seedConfirmed(
+        w,
+        t.id,
+        t.proposals.map(p => p.id),
+      );
+      accept(w, 'anna@clew.test', 'declined');
+      await w.readReplies(t.id);
+      const before = (await w.store.readThread(hillevi.id, t.id))!.thread;
+      w.clock.advance(Date.parse(at) - Date.parse(T0));
+      const result = await checkInvitations(w, t.id);
+      expect(result.thread).toMatchObject({ state: 'open', summary: before.summary, items: before.items });
+      expect(result.policy?.state).toBe('finished');
+      expect(result.timer?.state).toBe('cancelled');
+      expect(result.delivered).toEqual([]);
+      expect(result.audit.map(e => e.action)).toEqual(['obligation.returned']);
+    });
+  }
   test('only a verified outstanding reply can cause a reminder, and the next check respects Friday morning', async () => {
     const w = world({ team: members.slice(0, 3) });
     const t = (await w.ensureProposalThread(hillevi))!;

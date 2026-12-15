@@ -1,7 +1,7 @@
 import type { AuthenticatedContext, Thread } from '@clew/contracts';
 import type { AuditEntry, ProposalRecord, Team } from '../model';
 import { InputError } from '../../../context';
-import { nextCheck, obligationPlan, waitingOnInvitee } from './obligation';
+import { hasDecline, nextCheck, obligationPlan, waitingOnInvitee } from './obligation';
 
 export interface FollowupPolicy {
   threadId: string;
@@ -113,10 +113,12 @@ export function followupUsecases(deps: {
         });
         return;
       }
+      const { proposalIds } = current.policy;
+      const invitations = current.proposals.filter(p => proposalIds.includes(p.id));
       if (current.policy.expiresAt <= at) {
         await tx.save({ ...current.policy, state: 'finished', reason: 'expired' });
         await tx.stop(threadId, at, 'expired');
-        await tx.returnThread(threadId, at, 'expired');
+        if (!hasDecline(invitations)) await tx.returnThread(threadId, at, 'expired');
         await tx.audit({
           actor: 'assistant:obligation',
           action: 'obligation.returned',
@@ -138,8 +140,6 @@ export function followupUsecases(deps: {
         });
         return;
       }
-      const { proposalIds } = current.policy;
-      const invitations = current.proposals.filter(p => proposalIds.includes(p.id));
       const plan = obligationPlan(at, invitations);
       if (plan.action === 'return') {
         await tx.save({ ...current.policy, state: 'finished' });
