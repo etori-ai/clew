@@ -7,7 +7,7 @@ import type { UnitMember } from './model';
 export const currentPlan = (
   person: Pick<AuthenticatedContext, 'authorizationVersion'>,
   card: Pick<Thread, 'sourceAuthorization'>,
-) => card.sourceAuthorization === person.authorizationVersion;
+) => !!card.sourceAuthorization && card.sourceAuthorization === person.authorizationVersion;
 
 /** A planning card's row of a drawn time (D12): the proposal by its id. */
 export const proposalRow = (proposalId: string) => 'proposal:' + proposalId;

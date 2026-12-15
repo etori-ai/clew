@@ -196,7 +196,7 @@ export function proposalStoreContract(name: string, make: () => Promise<Proposal
         people: [a, b],
       } = await make();
       const t1 = draft(a),
-        t2 = draft(a),
+        t2 = draft(a, { sourceAuthorization: 'v2' }),
         other = draft(b);
       const mine = ['proposed', 'confirmed', 'final', 'declined', 'undone', 'superseded'].map((status, i) =>
         proposal(i % 2 ? t1.id : t2.id, a, 'P' + i, { status: status as ProposalRecord['status'] }),
@@ -206,6 +206,13 @@ export function proposalStoreContract(name: string, make: () => Promise<Proposal
         await tx.insertProposals([...mine, proposal(other.id, b, 'Q')]);
       });
       expect((await store.activeProposals(a)).map(p => p.status).sort()).toEqual(['confirmed', 'final', 'proposed']);
+      const agenda = async (authorizationVersion: string) =>
+        (await store.activeProposals(a, { authorizationVersion })).map(p => p.status).sort();
+      expect(await agenda('v1')).toEqual(['confirmed']);
+      expect(await agenda('v2')).toEqual(['final', 'proposed']);
+      expect(await agenda('v3')).toEqual([]);
+      await store.transaction(tx => tx.updateThread(t2.id, { state: 'handled', handledAt: T0, updatedAt: T0 }));
+      expect(await agenda('v2')).toEqual(['final']);
     });
     test('booked proposals are the confirmed, final and accepted ones that invite these people by id, whoever owns them (M1, N3)', async () => {
       const {

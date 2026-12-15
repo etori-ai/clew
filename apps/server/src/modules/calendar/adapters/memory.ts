@@ -1,5 +1,5 @@
 import type { Proposal, Thread } from '@clew/contracts';
-import { unplacedRow } from '../domain';
+import { currentPlan, unplacedRow } from '../domain';
 import type {
   AuditEntry,
   InvitationNotice,
@@ -220,11 +220,17 @@ export function memoryProposalStore(options: { invitations?: InvitationsTx } = {
       );
       return row ? view(row) : undefined;
     },
-    async activeProposals(personId) {
+    async activeProposals(personId, forAgenda) {
       return copy(
         [...rows.values()]
-          .filter(r => r.personId === personId)
-          .flatMap(r => r.proposals.filter(p => ['proposed', 'confirmed', 'final', 'accepted'].includes(p.status))),
+          .filter(r => r.personId === personId && (!forAgenda || currentPlan(forAgenda, r.thread)))
+          .flatMap(r =>
+            r.proposals.filter(
+              p =>
+                ['proposed', 'confirmed', 'final', 'accepted'].includes(p.status) &&
+                (!forAgenda || p.status !== 'proposed' || r.thread.state === 'open'),
+            ),
+          ),
       );
     },
     async bookedProposals(participantIds) {

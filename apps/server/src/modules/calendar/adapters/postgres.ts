@@ -278,18 +278,28 @@ export function postgresProposalStore(
         .where(and(eq(threads.personId, personId), eq(threads.topic, topic), eq(threads.state, 'open'), CALENDAR));
       return row ? read(personId, row.id) : undefined;
     },
-    async activeProposals(personId) {
-      return (
-        await database()
-          .select()
-          .from(proposals)
-          .where(
-            and(
-              eq(proposals.personId, personId),
-              inArray(proposals.status, ['proposed', 'confirmed', 'final', 'accepted']),
-            ),
-          )
-      ).map(toRecord);
+    async activeProposals(personId, forAgenda) {
+      const db = database();
+      const active = and(
+        eq(proposals.personId, personId),
+        inArray(proposals.status, ['proposed', 'confirmed', 'final', 'accepted']),
+      );
+      if (!forAgenda) return (await db.select().from(proposals).where(active)).map(toRecord);
+      if (!forAgenda.authorizationVersion) return [];
+      const visible = await db
+        .select({ proposal: proposals })
+        .from(proposals)
+        .innerJoin(threads, eq(threads.id, proposals.threadId))
+        .where(
+          and(
+            active,
+            CALENDAR,
+            eq(threads.personId, personId),
+            eq(threads.sourceAuthorization, forAgenda.authorizationVersion),
+            or(ne(proposals.status, 'proposed'), eq(threads.state, 'open')),
+          ),
+        );
+      return visible.map(r => toRecord(r.proposal));
     },
     async bookedProposals(participantIds) {
       if (!participantIds.length) return [];

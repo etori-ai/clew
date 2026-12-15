@@ -18,8 +18,8 @@ import {
   returnAt,
 } from '../../apps/server/src/modules/calendar/usecases/obligation';
 import { dayLoad, unplacedReasons, planWeek } from '../../packages/calendar/src/proposals';
-import { obligationStep, replySummary } from '../../packages/contracts/src/index';
-import { calendarUsecases, TOPIC } from '../../apps/server/src/modules/calendar/usecases/samtal';
+import { obligationStep, replySummary, TALK_PLANNING_TOPIC as TOPIC } from '../../packages/contracts/src/index';
+import { calendarUsecases } from '../../apps/server/src/modules/calendar/usecases/samtal';
 import { calendarDecisions, type CalendarApproval } from '../../apps/server/src/modules/calendar/usecases/decisions';
 import { INVITEE_ERASED, inviteeErasure } from '../../apps/server/src/modules/calendar/usecases/erasure';
 import { chunks, dueLabel, teamFromStaff } from '../../apps/server/src/modules/calendar/domain';
@@ -341,6 +341,11 @@ describe('another week', () => {
     const before = await w.store.readThread(hillevi.id, old.id);
     const changed = { ...hillevi, authorizationVersion: 'v2', authorize: async () => ({ version: 'v2' }) };
     expect(await w.ensureProposalThread(changed)).toBeUndefined();
+    expect((await w.weekOverview(changed, old.week!)).proposals).toEqual([]);
+    const original = await w.weekOverview(hillevi, old.week!);
+    expect(original.proposals.map(p => p.status)).toEqual(['confirmed']);
+    expect((await w.weekOverview(changed, old.week!)).events).toEqual(original.events);
+    expect(original.events).toHaveLength(1);
     expect(await w.store.readThread(hillevi.id, old.id)).toEqual(before);
     expect(w.calendar.events).toHaveLength(1);
     expect(w.store.invitations).toHaveLength(0);

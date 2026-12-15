@@ -1,6 +1,7 @@
 import {
   obligationStep,
   replySummary,
+  TALK_PLANNING_TOPIC as TOPIC,
   type AuthenticatedContext,
   type Proposal,
   type Thread,
@@ -73,7 +74,6 @@ export interface CalendarDeps {
   notify: Notifier;
   obligations: ObligationTimers;
 }
-export const TOPIC = 'utvecklingssamtal';
 export const UNDO_MS = 10 * 60_000;
 const SAMTAL_MINUTES = 60;
 /** The row reasons that a talk settled outside the card gave, which say "behöver en tid" once it no longer holds. */
@@ -176,13 +176,8 @@ export function calendarUsecases(deps: CalendarDeps) {
   /** The week view with the person's live proposals for the agenda. */
   async function weekOverview(persona: AuthenticatedContext, from?: string): Promise<WeekView> {
     const view = await weekView(persona, from);
-    const active = await store.activeProposals(persona.id);
-    const open = active.some(p => p.status === 'proposed') ? await store.openThread(persona.id, TOPIC) : undefined;
-    const draftId = open && currentPlan(persona, open.thread) ? open.thread.id : undefined;
-    return {
-      ...view,
-      proposals: active.filter(p => p.status !== 'proposed' || p.threadId === draftId).map(toProposal),
-    };
+    const visible = await store.activeProposals(persona.id, persona);
+    return { ...view, proposals: visible.map(toProposal) };
   }
   /** Who among these people another of their current managers booked through Clew inside a period (M1, Q12). */
   const elsewhereOf = bookedElsewhere({ store, team, people });
@@ -516,7 +511,7 @@ export function calendarUsecases(deps: CalendarDeps) {
         topic: TOPIC,
         title: `Planera utvecklingssamtal vecka ${weekNumber(week)}`,
         week,
-        area: 'utvecklingssamtal',
+        area: TOPIC,
         summary,
         trigger: { reason: `${members.length} samtal saknar tid före ${dueLabel(current.dueOn)}`, source, at },
         createdAt: at,

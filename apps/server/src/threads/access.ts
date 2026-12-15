@@ -1,5 +1,6 @@
 import { CLEW_SOURCE, type Actor, type Registry } from '@clew/connectors';
 import {
+  TALK_PLANNING_TOPIC,
   isAnswerCard,
   type AboutSubject,
   type AuthenticatedContext,
@@ -22,7 +23,11 @@ export function visibleThread(
     // into a new authority. Core-owned cards retain their own access rules; source snapshots fail closed.
     if (thread.sourceAuthorization) {
       if (thread.sourceAuthorization !== actor.authorizationVersion) return false;
-    } else if (registry.connector(thread.connector)?.kind !== 'core') return false;
+    } else if (
+      registry.connector(thread.connector)?.kind !== 'core' ||
+      (thread.connector === 'calendar' && thread.topic === TALK_PLANNING_TOPIC)
+    )
+      return false;
   }
   return thread.messages.every(message => answerAuthorized(registry, actor, thread, message));
 }
