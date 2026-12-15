@@ -7,7 +7,7 @@ import { fixtureConnectors } from '../fixture-connectors';
 import { refreshScan } from '../refresh-scan';
 import { memoryThreadStore } from '../../apps/server/src/threads/adapters/memory';
 import { ATTENTION_BUDGET, threadUsecases, type ThreadDeps } from '../../apps/server/src/threads/usecases/cards';
-import { reminderUsecases } from '../../apps/server/src/threads/usecases/reminders';
+import { cancelPersonalTimers, reminderUsecases } from '../../apps/server/src/threads/usecases/reminders';
 import { searchConnector } from '../../apps/server/src/modules/search/connector';
 import { searchUsecases } from '../../apps/server/src/modules/search/usecases';
 
@@ -610,6 +610,35 @@ describe('attention and areas', () => {
 });
 
 describe('påminn mig', () => {
+  test('closing a work item retires both personal timers and leaves a domain timer to its owner', async () => {
+    const w = world(),
+      card = await invoices(w);
+    const set = await w.reminders.remind(hillevi, card.id, 600);
+    await w.threads.snoozeThread(hillevi, card.id);
+    const at = w.clock().toISOString();
+    await w.store.transaction(async tx => {
+      await tx.scheduleTimer({
+        id: 'due:' + card.id,
+        kind: 'due',
+        personId: hillevi.id,
+        threadId: card.id,
+        unitId: hillevi.unitId,
+        authorizationVersion: hillevi.authorizationVersion,
+        dueAt: set.fireAt,
+        requestedAt: at,
+      });
+      await tx.updateThread(card.id, { state: 'handled', handledAt: at });
+      await cancelPersonalTimers(tx, card.id, at);
+    });
+    w.clock.advance(24 * 60 * MINUTE);
+    for (const kind of ['snooze', 'reminder']) {
+      const id = kind + ':' + card.id;
+      expect((await w.store.readTimer(id))?.state).toBe('cancelled');
+      expect(await w.reminders.fire(id, 1)).toBe('skipped');
+    }
+    expect((await w.store.readTimer('due:' + card.id))?.state).toBe('active');
+    expect(await w.threads.threadFor(hillevi, card.id)).toMatchObject({ state: 'handled' });
+  });
   test('saves a timer intent, parks the card and audits; the public id identifies the generation', async () => {
     const w = world();
     const card = await invoices(w);

@@ -1,4 +1,5 @@
 import type { RefreshStore, Occurrence } from '../refresh-model';
+import { cancelPersonalTimers } from './reminders';
 
 /** What a reset of a connector's topic-only cards found, or did with `confirm`. Counts only. */
 export interface LegacyReset {
@@ -61,9 +62,7 @@ export function legacyCardsUsecases({ store, clock }: { store: RefreshStore; clo
           if (!options.confirm) continue;
           for (const o of legacy) await tx.saveOccurrence({ ...o, sourceState: 'resolved', observedAt: at });
           await tx.updateThread(threadId, { state: 'handled', handledAt: at, waitingOn: null, updatedAt: at });
-          // The person's own snooze and reminder end with the card, as they do when a card is closed elsewhere.
-          await tx.cancelTimer(`snooze:${threadId}`, at);
-          await tx.cancelTimer(`reminder:${threadId}`, at);
+          await cancelPersonalTimers(tx, threadId, at);
           await tx.writeAudit({
             actor,
             action: 'thread.source_resolved',
