@@ -11,6 +11,13 @@ import { publishedDay } from './news';
  */
 export const focusOf = (needsYou: readonly Thread[]): Thread | undefined => needsYou.find(t => !!receiptAction(t));
 
+const swedishDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm' });
+/** The day a focus news was published, `YYYY-MM-DD` in Swedish time: what the year plan's lift is weighed against (D168). */
+export function focusDay(thread: Thread | undefined): string | undefined {
+  const at = Date.parse((thread && receiptAction(thread)?.acknowledgement?.publishedAt) ?? '');
+  return Number.isNaN(at) ? undefined : swedishDay.format(at);
+}
+
 /** Read a focus notice on its item page, where its text, supporting link and receipt are kept together. */
 export function FocusNews({ thread, href }: { thread: Thread; href: string }) {
   const action = receiptAction(thread);

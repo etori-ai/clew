@@ -10,6 +10,7 @@ describe('capabilities', () => {
       'admin.appearance',
       'admin.competence',
       'admin.boarding',
+      'admin.yearplan',
       'admin.entrances',
     ]);
   });

@@ -54,6 +54,8 @@ import { competenceRoutes } from './routes/competence';
 import { competence, startCompetenceCopy } from './composition/competence';
 import { boardingRoutes } from './routes/boarding';
 import { boarding } from './composition/boarding';
+import { yearPlanRoutes } from './routes/year-plan';
+import { yearPlan } from './composition/year-plan';
 import { entranceRoutes } from './routes/entrances';
 import { favouriteRoutes } from './routes/favourites';
 import { entrances } from './composition/entrances';
@@ -146,6 +148,8 @@ app.route('/api/dialogue', dialogueRoutes({ dialogue, writable: dialogueWritable
 app.route('/api/competence', competenceRoutes({ competence, writable: competenceWritable }));
 // Introduction and leaving plans (D124), only while the built-in module is switched on for the person.
 app.route('/api/boarding', boardingRoutes({ boarding, writable: boardingWritable }));
+// The year plan (D168): what a manager's Hem shows today, and their year.
+app.route('/api/year-plan', yearPlanRoutes(yearPlan));
 // Audience entrances (D178): the published entrances a reader may read, and one resolved for them.
 app.route('/api/entrances', entranceRoutes({ entrances }));
 // A person's stars on things of entrances, "Mina verktyg" on their Start: resolved for them whenever they are read.

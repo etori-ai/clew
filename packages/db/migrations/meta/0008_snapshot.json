@@ -1,6 +1,6 @@
 {
-  "id": "f1f9f074-72b0-4bcd-94f4-22eac9474059",
-  "prevId": "606cd077-63f6-4583-a01b-42be12abf37a",
+  "id": "606cd077-63f6-4583-a01b-42be12abf37a",
+  "prevId": "0ca4b475-7e16-4963-aca6-25bd15da2fe8",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3654,146 +3654,6 @@
           "value": "NOT \"auth_employment\".\"is_primary\" OR \"auth_employment\".\"position\" = 0"
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.entrance_star": {
-      "name": "entrance_star",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "bigserial",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "person_id": {
-          "name": "person_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "entrance_id": {
-          "name": "entrance_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ref": {
-          "name": "ref",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ref_hash": {
-          "name": "ref_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "starred_at": {
-          "name": "starred_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "entrance_star_thing": {
-          "name": "entrance_star_thing",
-          "columns": [
-            {
-              "expression": "person_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "entrance_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "ref_hash",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "entrance_star_person": {
-          "name": "entrance_star_person",
-          "columns": [
-            {
-              "expression": "person_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "entrance_star_entrance": {
-          "name": "entrance_star_entrance",
-          "columns": [
-            {
-              "expression": "entrance_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "entrance_star_person_id_auth_person_id_fk": {
-          "name": "entrance_star_person_id_auth_person_id_fk",
-          "tableFrom": "entrance_star",
-          "tableTo": "auth_person",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "entrance_star_entrance_id_entrance_id_fk": {
-          "name": "entrance_star_entrance_id_entrance_id_fk",
-          "tableFrom": "entrance_star",
-          "tableTo": "entrance",
-          "columnsFrom": [
-            "entrance_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.entrance": {
@@ -8079,6 +7939,128 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.year_plan_entry": {
+      "name": "year_plan_entry",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "organisation_id": {
+          "name": "organisation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "body": {
+          "name": "body",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "link": {
+          "name": "link",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "time": {
+          "name": "time",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "show_days_before": {
+          "name": "show_days_before",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "unit_id": {
+          "name": "unit_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "focus": {
+          "name": "focus",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "year_plan_entry_organisation": {
+          "name": "year_plan_entry_organisation",
+          "columns": [
+            {
+              "expression": "organisation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "year_plan_entry_revision": {
+          "name": "year_plan_entry_revision",
+          "value": "\"year_plan_entry\".\"revision\" >= 1"
+        },
+        "year_plan_entry_show_days": {
+          "name": "year_plan_entry_show_days",
+          "value": "\"year_plan_entry\".\"show_days_before\" BETWEEN 0 AND 90"
+        }
+      },
       "isRLSEnabled": false
     }
   },

@@ -1904,6 +1904,15 @@
       "area": "integrations, platform"
     },
     {
+      "key": "D168-the-year-plan-is-an-owned-domain-entries-an-administrator-writes-shown-to-the-managers-they-are-for",
+      "number": 168,
+      "path": "docs/decisions/D168-the-year-plan-is-an-owned-domain-entries-an-administrator-writes-shown-to-the-managers-they-are-for.md",
+      "title": "D168 · The year plan is an owned domain: entries an administrator writes, shown to the managers they are for",
+      "status": "provisional (five statements by Oliver Borgström on 2026-12-11 and one on 2026-12-14, paraphrased below; everything else is this build's choice; built 2026-12-11 to 2026-12-15 on synthetic data, the server side and the three places a person meets it; nothing outside the repository has tested it and no screen reader pass has been made)",
+      "date": "2026-12-11",
+      "area": "product, people"
+    },
+    {
       "key": "D169-an-entrance-is-edited-where-it-is-read-in-the-workspace-its-guidance-pages-have",
       "number": 169,
       "path": "docs/decisions/D169-an-entrance-is-edited-where-it-is-read-in-the-workspace-its-guidance-pages-have.md",
@@ -2915,7 +2924,8 @@
       "title": "D130 · Clew's look and layout are the startsidan prototype's, built with Astryx",
       "category": "decision-history",
       "headings": [
-        "Amendment, 2026-11-23: on a phone Att göra's queue is a list"
+        "Amendment, 2026-11-23: on a phone Att göra's queue is a list",
+        "The year plan's page, 2026-12-14"
       ]
     },
     {
@@ -3151,6 +3161,12 @@
     {
       "path": "docs/decisions/D167-a-connector-declares-the-settings-an-administrator-fills-in-and-clew-hands-them-over.md",
       "title": "D167 · A connector declares the settings an administrator fills in, and Clew hands them over",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D168-the-year-plan-is-an-owned-domain-entries-an-administrator-writes-shown-to-the-managers-they-are-for.md",
+      "title": "D168 · The year plan is an owned domain: entries an administrator writes, shown to the managers they are for",
       "category": "decision-history",
       "headings": []
     },
@@ -4421,6 +4437,7 @@
         "Utvecklingssamtal (talks)",
         "Kompetens (competence)",
         "Introduktion och avslut (boarding)",
+        "Årshjul (the year plan)",
         "Sources about an entity",
         "The opened person and the unit page",
         "Subjects on cards and their erasure",

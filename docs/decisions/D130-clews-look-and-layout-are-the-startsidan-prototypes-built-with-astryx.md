@@ -445,3 +445,64 @@ the unit's page (Clew has the key figure, which leads to the list of those servi
 the table by person with initials and a chip on that same page (it is a page of its own, since a record's item table
 cannot open a row); and the two columns of cards. Each of those is the closed catalogue of views (D100), not a
 measure.
+
+
+## The year plan's page, 2026-12-14
+
+The year's page ([D168](D168-the-year-plan-is-an-owned-domain-entries-an-administrator-writes-shown-to-the-managers-they-are-for.md)
+item 12) was first built as a list of board cards. Oliver Borgström saw that it was not the prototype's design and
+asked to have it rebuilt after the prototype's "Året för dig" (`packages/modules/arshjul` there, at its commit
+`831f215`). It was compared with the prototype's source and not in the running prototype, which could not be started
+on the machine (its installed packages were older than its lockfile and it asks for a Yarn that was not installed),
+so no measure has been read in both.
+
+What the page now has from the prototype: what is on now set apart on a tinted surface, the year ahead as a timeline
+of bars under the months, the list month by month with the month's name in a column beside its card, and rows that
+open to the text and to why the reader has the occurrence.
+
+What still differs, and why:
+
+1. **The timeline starts today**, where the prototype's starts at the first of the month and marks today with a line.
+   Clew's year is read from today and twelve months on, so nothing has passed and there is no "Har passerat"; today
+   is the timeline's left edge, which the line under it says.
+2. **One band of rows**, where the prototype has a row per service. An entry in Clew is written by an administrator
+   and belongs to no service, so there is no choice of service over the page either.
+3. **No lines down the months and no name on hover.** Astryx's `Grid` places the bars; a line through the rows and a
+   tooltip on a bar would be drawn by hand. A bar too narrow for its name is named by the list.
+4. **What is on now has no inner cards.** The prototype's panel holds white cards; Astryx's guidance is that a card
+   does not stand in a card, so each is a column of text on the tinted card.
+5. **Measures.** 24 px between the sections where the prototype has 32, since the sections of a page share
+   `SECTION_GAP`; the title is the page's name, "Årshjulet", with a facts line, where the prototype has a small
+   label over "Året för dig" and a paragraph under it.
+6. **The administration is a dialog over the list**, as Clew's other administration pages are, where the prototype
+   has a page per entry. Its mark of who changed an entry and when, and its "Vem som förvaltar vad", are not built.
+
+### The year plan on Hem, 2026-12-14
+
+Hem's block was rebuilt the same day after the prototype's "Återkommande händelser" (`packages/modules/kalender`,
+`Aterkommande.tsx`, read in the source at `831f215`): a card in the narrow column with that name and the way to the
+year beside it, and rows of a bold title, one quiet line and a mark at the row's end. Read in the browser at 1440 px, a
+row is 56 px high, as a row of "Nyheter" under it is.
+
+What still differs, and why:
+
+1. **The mark says only how far off the day is** ("6 dagar kvar", "Om 7 dagar"), a warning in the last week of what
+   is on. The prototype's also says "Ej påbörjad" and "Klar"; Clew stores nothing about a person in the year plan
+   (D168), so there is no progress to mark.
+2. **The quiet line carries the entry's link** after the day, where the prototype's carries a comment. What the entry
+   asks is a sentence or more and stands on the year's page.
+3. **The way to the year reads "Årshjul"**, with no arrow, as "Kalender" and "Alla nyheter" beside it have none.
+4. **No tool tile and no suggestion.** Hem has neither (D126).
+
+The same day the prototype's focus surface was built for the year plan too, after Oliver Borgström said that what the
+manager has to act on has another place and look on the first page (D168 item 13). An entry the administrator marks as
+something to do takes the surface while it is on, in the card the focus news has (`YearPlanFocus`), read in the
+browser at 1440 px and at 375 px. What differs from the prototype's `FokusYta`:
+
+1. **No list of things to do and no reminder box.** The prototype's card holds "Din att göra-lista", numbered links
+   with a day each, and a reminder with a button, both given by the service's code. An entry in Clew is a title, a
+   text and one link, so the card holds those: the link is the filled button.
+2. **Stäng stands with the buttons**, where the prototype's is in the card's corner; nothing is placed by hand.
+   What was closed is kept in the browser, where the prototype keeps it on the server.
+3. **No picture and no highlights**, as Clew's focus news has none.
+

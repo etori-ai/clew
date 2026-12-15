@@ -35,8 +35,10 @@ import { connectorAdmin, models } from '../composition';
 import { organisation, usersAdmin } from '../composition/people';
 import { operations } from '../composition/operations';
 import { appearance } from '../composition/appearance';
+import { yearPlan } from '../composition/year-plan';
 import { provisionerKeyRoutes } from './provisioner-keys';
 import { appearanceAdminRoutes } from './appearance-admin';
+import { yearPlanAdminRoutes } from './year-plan';
 import { entrances } from '../composition/entrances';
 import { entranceAdminRoutes } from './entrances-admin';
 import { audienceListRoutes } from './admin-audiences';
@@ -147,6 +149,8 @@ adminRoutes.get('/organisation/units/:id', async c =>
 // Utseende (D98): the installation's name, theme file and logo, behind `admin.appearance` and the guard above:
 // `routes/appearance-admin.ts`.
 adminRoutes.route('/appearance', appearanceAdminRoutes(appearance));
+// Årshjul (D168): the year plan's entries, behind `admin.yearplan` and the guard above: `routes/year-plan.ts`.
+adminRoutes.route('/year-plan', yearPlanAdminRoutes(yearPlan));
 // Ingångar (D178): the entrances, behind `admin.entrances` or each entrance's editors: `routes/entrances-admin.ts`.
 adminRoutes.route('/entrances', entranceAdminRoutes(entrances));
 adminRoutes.get('/connectors', async c => c.json({ connectors: await connectorAdmin.list(c.get('session').context) }));

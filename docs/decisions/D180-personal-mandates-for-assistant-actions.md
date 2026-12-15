@@ -23,7 +23,7 @@ draft and make a new decision. Without that authority they cannot send it themse
 delegation during that wait expects the report to stay unsent. An administrator enabling a capability cannot
 supply that person's consent. An ongoing mandate still requires fresh authority at both checks.
 
-**Implementation boundary.** Automatic approval and dispatch remain disabled in production. Migration 0011
+**Implementation boundary.** Automatic approval and dispatch remain disabled in production. Migration 0012
 stores grants and the ledger binding. [PostgreSQL tests](../../tests/db/assistant-mandates.test.ts) exercise
 both checks with concurrent workers and revocation. A real installation still needs to verify the user flow.
 Changing the permitted kinds or disabling and re-enabling the rule currently requires fresh consent. This

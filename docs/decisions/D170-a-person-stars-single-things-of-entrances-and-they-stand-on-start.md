@@ -94,7 +94,7 @@ from `.claude/canvas-apps/app/boards/Favoriter.tsx`.
   ([D171](D171-every-published-entrance-is-named-to-everyone-on-an-overview-and-opened-only-by-those-it-is-for.md)).
 - Item 4. The entrance's read says which of its things the reader has starred (`starred`, by `ref`), and every card it
   gives carries its `ref` (`entranceItemRef`), so the page never builds one. A star is a row of `entrance_star`
-  (migration 0007): the person, the entrance, the reference and its SHA-256, by which it is unique, and when it was
+  (migration 0009): the person, the entrance, the reference and its SHA-256, by which it is unique, and when it was
   starred. A star moves its person's own content counter ([D46](D46-browser-updates-use-committed-revisions.md)).
 - Item 5. The stars go by `scripts/entrances-erase.ts --person <id> --confirm`, one of the steps of the runbook's
   erasure of one person, run before `person-erase.ts`. As every module's erasure, it refuses an id the installation
@@ -117,7 +117,7 @@ not allow.
   is not drawn. Neither Start nor the entrance draws its card, so nothing shows its star and the person cannot take it
   away until the thing is theirs to use again or leaves the entrance.
 - Whether 100 kept is the right bound: it is the builders' number.
-- The browser scenarios run on a mocked API. Migration 0007 is applied to the development database, which holds stars
+- The browser scenarios run on a mocked API. Migration 0009 is applied to the development database, which holds stars
   set in the running stack, but what was looked at there, and against which boards, is not recorded.
 - No manual pass with a screen reader has been made.
 

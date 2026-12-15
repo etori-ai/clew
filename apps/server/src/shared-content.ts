@@ -17,8 +17,11 @@ export const SHARED_CONTENT = [
   { id: 'competence-catalogue' },
   { id: 'dialogue-setup' },
   // The audience entrances (D178): published, removed or given other editors. A reader outside an entrance's audience
-  // hears of it too, and reads that nothing changed for them.
+  // hears of it too, and reads that nothing changed for them. The browser finds this counter by its place in the
+  // revision (`ENTRANCES_PART` in `apps/web/src/entrance-keeper.ts`), so a counter everyone sees is added after it.
   { id: 'entrances' },
+  // The year plan's entries (D168).
+  { id: 'year-plan' },
   // What only the administration pages draw, for those who may open them: every change to a model or its provider
   // (Administration › Modeller, under the connectors' grant), a connector's check and offers, the competence sources,
   // the boarding layers, the appearance, and the organisation a provisioner pushes.

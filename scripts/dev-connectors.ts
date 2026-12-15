@@ -29,6 +29,7 @@ import { fetchManifest } from '../packages/connectors/src/remote';
 import { seedCompetence } from './competence-seed';
 import { EXAMPLE_AREAS, loadDialogueAreas } from './dialogue-areas';
 import { seedBoarding } from './boarding-seed';
+import { seedYearPlan } from './year-plan-seed';
 import { describeSeededEntrance, seedEntrances } from './entrance-seed';
 
 try {
@@ -257,6 +258,11 @@ try {
           ? 'the open introduction kept'
           : 'no introduction started (the manager or the person is not provisioned yet)'
     }`,
+  );
+  // The year plan (D168): the development entries the organisation lacks by title.
+  const planned = await seedYearPlan(DEVELOPMENT_ROUND.organisationId);
+  console.log(
+    `year plan      seeded ${planned.added} entries added, ${planned.kept} kept and ${planned.skipped} skipped of organisation "${DEVELOPMENT_ROUND.organisationId}"`,
   );
   await chooseForPersonal();
   // The managers' audience entrance (D178), made of what the fixtures declare and published by one of its editors,

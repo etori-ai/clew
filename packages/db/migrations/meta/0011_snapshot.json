@@ -1,6 +1,6 @@
 {
-  "id": "fadc2c42-1874-4a0e-9127-67ea16e193bf",
-  "prevId": "fb8edd3b-ebf6-4fa7-9884-09eaa9cff3f7",
+  "id": "fb8edd3b-ebf6-4fa7-9884-09eaa9cff3f7",
+  "prevId": "b2a7fb4a-c33d-4eb0-b63a-2248b825eecf",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -145,277 +145,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.assistant_mandate_use": {
-      "name": "assistant_mandate_use",
-      "schema": "",
-      "columns": {
-        "execution_id": {
-          "name": "execution_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "mandate_id": {
-          "name": "mandate_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "conversation_id": {
-          "name": "conversation_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "assistant_mandate_use_grant": {
-          "name": "assistant_mandate_use_grant",
-          "columns": [
-            {
-              "expression": "mandate_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "assistant_mandate_use_execution_id_execution_id_fk": {
-          "name": "assistant_mandate_use_execution_id_execution_id_fk",
-          "tableFrom": "assistant_mandate_use",
-          "tableTo": "execution",
-          "columnsFrom": [
-            "execution_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "assistant_mandate_use_mandate_id_assistant_mandate_id_fk": {
-          "name": "assistant_mandate_use_mandate_id_assistant_mandate_id_fk",
-          "tableFrom": "assistant_mandate_use",
-          "tableTo": "assistant_mandate",
-          "columnsFrom": [
-            "mandate_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.assistant_mandate": {
-      "name": "assistant_mandate",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "person_id": {
-          "name": "person_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "connector": {
-          "name": "connector",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "registration_id": {
-          "name": "registration_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "capability": {
-          "name": "capability",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "mandate_revision": {
-          "name": "mandate_revision",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "conversation_id": {
-          "name": "conversation_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "request_id": {
-          "name": "request_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reserved_by": {
-          "name": "reserved_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "valid_from": {
-          "name": "valid_from",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "valid_until": {
-          "name": "valid_until",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "revoked_at": {
-          "name": "revoked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "assistant_mandate_owner": {
-          "name": "assistant_mandate_owner",
-          "columns": [
-            {
-              "expression": "person_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "connector",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "capability",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "assistant_mandate_conversation": {
-          "name": "assistant_mandate_conversation",
-          "columns": [
-            {
-              "expression": "conversation_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "assistant_mandate_person_id_auth_person_id_fk": {
-          "name": "assistant_mandate_person_id_auth_person_id_fk",
-          "tableFrom": "assistant_mandate",
-          "tableTo": "auth_person",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "assistant_mandate_connector_connector_id_fk": {
-          "name": "assistant_mandate_connector_connector_id_fk",
-          "tableFrom": "assistant_mandate",
-          "tableTo": "connector",
-          "columnsFrom": [
-            "connector"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "assistant_mandate_conversation_id_thread_id_fk": {
-          "name": "assistant_mandate_conversation_id_thread_id_fk",
-          "tableFrom": "assistant_mandate",
-          "tableTo": "thread",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "assistant_mandate_kind": {
-          "name": "assistant_mandate_kind",
-          "value": "\"assistant_mandate\".\"kind\" IN ('once', 'conversation', 'period', 'ongoing')"
-        },
-        "assistant_mandate_once": {
-          "name": "assistant_mandate_once",
-          "value": "(\"assistant_mandate\".\"kind\" = 'once') = (\"assistant_mandate\".\"request_id\" IS NOT NULL) AND (\"assistant_mandate\".\"kind\" = 'once' OR \"assistant_mandate\".\"reserved_by\" IS NULL)"
-        },
-        "assistant_mandate_conversation_scope": {
-          "name": "assistant_mandate_conversation_scope",
-          "value": "(\"assistant_mandate\".\"kind\" = 'conversation') = (\"assistant_mandate\".\"conversation_id\" IS NOT NULL)"
-        },
-        "assistant_mandate_period": {
-          "name": "assistant_mandate_period",
-          "value": "(\"assistant_mandate\".\"kind\" = 'period' AND \"assistant_mandate\".\"valid_from\" IS NOT NULL AND \"assistant_mandate\".\"valid_until\" IS NOT NULL AND \"assistant_mandate\".\"valid_from\" < \"assistant_mandate\".\"valid_until\") OR (\"assistant_mandate\".\"kind\" <> 'period' AND \"assistant_mandate\".\"valid_from\" IS NULL AND \"assistant_mandate\".\"valid_until\" IS NULL)"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.assistant_memory": {
@@ -8843,6 +8572,128 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.year_plan_entry": {
+      "name": "year_plan_entry",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "organisation_id": {
+          "name": "organisation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "body": {
+          "name": "body",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "link": {
+          "name": "link",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "time": {
+          "name": "time",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "show_days_before": {
+          "name": "show_days_before",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "unit_id": {
+          "name": "unit_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "focus": {
+          "name": "focus",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "year_plan_entry_organisation": {
+          "name": "year_plan_entry_organisation",
+          "columns": [
+            {
+              "expression": "organisation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "year_plan_entry_revision": {
+          "name": "year_plan_entry_revision",
+          "value": "\"year_plan_entry\".\"revision\" >= 1"
+        },
+        "year_plan_entry_show_days": {
+          "name": "year_plan_entry_show_days",
+          "value": "\"year_plan_entry\".\"show_days_before\" BETWEEN 0 AND 90"
+        }
+      },
       "isRLSEnabled": false
     }
   },

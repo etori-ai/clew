@@ -45,6 +45,7 @@ export const capabilityLabel: Record<Capability, string> = {
   'admin.appearance': 'Administrera utseende',
   'admin.competence': 'Administrera kompetenskatalogen',
   'admin.boarding': 'Administrera introduktion och avslut',
+  'admin.yearplan': 'Administrera årshjulet',
   'admin.entrances': 'Administrera ingångar',
 };
 /**

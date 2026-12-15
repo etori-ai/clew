@@ -29,6 +29,9 @@ declare module '@astryxdesign/core/Card' {
     /** The round plate an icon stands on beside a figure, and the dashed ring a reporting line ends in (D155, the web app's `person.tsx`). */
     mark: true;
     'line-end': true;
+    /** A bar of the year plan's timeline: what is on now, and what comes (D168, the web app's `year-plan.tsx`). */
+    'bar-ongoing': true;
+    'bar-upcoming': true;
   }
 }
 
