@@ -4623,7 +4623,8 @@ export const PENDING_EXECUTION_STATES = [
   'running',
   'unknown',
 ] as const satisfies readonly ExecutionSummary['state'][];
-export const executionPending = (state: ExecutionSummary['state'] | undefined) =>
+/** Projection reads can also supply a raw state from the ledger's text column. */
+export const executionPending = (state: string | undefined): state is (typeof PENDING_EXECUTION_STATES)[number] =>
   PENDING_EXECUTION_STATES.some(pending => pending === state);
 /** Failed and partial work remains visible for recovery, even though its outcome is known. */
 export const unresolvedExecution = (t: Pick<Thread, 'execution'>) =>
