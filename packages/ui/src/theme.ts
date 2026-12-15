@@ -233,6 +233,23 @@ const clewBaseTheme = defineTheme({
         borderRadius: 'var(--radius-full)',
         boxShadow: 'none',
       },
+      // A bar of the year plan's timeline (D168, the web app's `year-plan.tsx`), as the startsidan prototype draws one:
+      // what is on now in the identity colour with its own text, what comes in the blue tint with the hue's text (the
+      // pairs an avatar and a tinted badge are held to), 6 px corners and no shadow, so a row of bars reads
+      // as marks on the card and not as cards in it. What comes has the hue's border as its edge, as the tinted badge
+      // has, since the tint alone is faint on a white card and two bars may stand end to end.
+      'variant:bar-ongoing': {
+        backgroundColor: 'var(--color-accent)',
+        color: 'var(--color-on-accent)',
+        borderRadius: 'var(--radius-inner)',
+        boxShadow: 'none',
+      },
+      'variant:bar-upcoming': {
+        backgroundColor: 'var(--color-background-blue)',
+        color: 'var(--color-text-blue)',
+        borderRadius: 'var(--radius-inner)',
+        boxShadow: 'inset 0 0 0 1px var(--color-border-blue)',
+      },
       // A row in a card that lists what needs the person (D130 item 13, `status-row.tsx`), as the startsidan prototype
       // draws one: the ground's colour, 6 px corners, no shadow, and a 4 px edge at its start in the row's status
       // colour. The row's badge and words still say the status (1.4.1).

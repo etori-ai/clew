@@ -60,6 +60,10 @@ export const keys = {
   header: ['header'] as const,
   /** The news from every news source the person may read (D112, amended 2026-11-11), Hem's "Nyheter". */
   news: ['news'] as const,
+  /** The year plan (D168): what is on today for the person, and their year. Both under `yearPlanAll`. */
+  yearPlanAll: ['year-plan'] as const,
+  yearPlanNow: ['year-plan', 'now'] as const,
+  yearPlanYear: ['year-plan', 'year'] as const,
   /** Personal (D94): the manager's units and their people. */
   staff: ['staff'] as const,
   organisation: {
@@ -157,6 +161,9 @@ export const keys = {
     organisationReporting: ['admin', 'organisation', 'reporting'] as const,
     organisationUnit: (unitId: string) => ['admin', 'organisation', 'unit', unitId] as const,
     appearance: ['admin', 'appearance'] as const,
+    yearPlan: ['admin', 'year-plan'] as const,
+    yearPlanPreview: (today: string, unitId: string | null) =>
+      ['admin', 'year-plan', 'preview', today, unitId] as const,
     preview: (id: string, role: string) => ['admin', 'preview', id, role] as const,
     models: ['admin', 'models'] as const,
     model: (id: string) => ['admin', 'model', id] as const,

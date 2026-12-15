@@ -28,6 +28,7 @@ import { fetchManifest } from '../packages/connectors/src/remote';
 import { seedCompetence } from './competence-seed';
 import { EXAMPLE_AREAS, loadDialogueAreas } from './dialogue-areas';
 import { seedBoarding } from './boarding-seed';
+import { seedYearPlan } from './year-plan-seed';
 
 try {
   process.loadEnvFile(resolve(import.meta.dir, '../apps/server/.env.local'));
@@ -255,6 +256,11 @@ try {
           ? 'the open introduction kept'
           : 'no introduction started (the manager or the person is not provisioned yet)'
     }`,
+  );
+  // The year plan (D168): the development entries the organisation lacks by title.
+  const planned = await seedYearPlan(DEVELOPMENT_ROUND.organisationId);
+  console.log(
+    `year plan      seeded ${planned.added} entries added, ${planned.kept} kept and ${planned.skipped} skipped of organisation "${DEVELOPMENT_ROUND.organisationId}"`,
   );
   await chooseForPersonal();
 } finally {

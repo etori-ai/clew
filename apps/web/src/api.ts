@@ -99,6 +99,11 @@ import type {
 import { sessionFetch } from '@clew/ui';
 import type {
   AppearanceAdminView,
+  YearPlanAdminView,
+  YearPlanEntryInput,
+  YearPlanNow,
+  YearPlanPreviewInput,
+  YearPlanYear,
   AppearanceLogoInputType,
   OrganisationOverview,
   OrganisationDirectoryUnit,
@@ -564,6 +569,11 @@ export const api = {
     /** Removes a share target. */
     removeShareTarget: (id: string) => del<void>(`/api/competence/share-targets/${encodeURIComponent(id)}`),
   },
+  /** The year plan (D168): what is on today for the signed-in manager, and their next twelve months. */
+  yearPlan: {
+    now: () => call<YearPlanNow>('/api/year-plan/now'),
+    year: () => call<YearPlanYear>('/api/year-plan'),
+  },
   /**
    * Introduktion och avslut (D124): the built-in module's own routes. Every one is refused (403) while the module is
    * switched off for the person; a refusal of what is asked is a 400 with a Swedish sentence to show as it is. The use
@@ -782,6 +792,15 @@ export const api = {
     setLogo: (input: AppearanceLogoInputType) =>
       call<AppearanceAdminView>('/api/admin/appearance/logo', { method: 'PUT', body: JSON.stringify(input) }),
     clearLogo: () => del<AppearanceAdminView>('/api/admin/appearance/logo'),
+    // Årshjul (D168): the year plan's entries, behind `admin.yearplan`. Every change answers with the list.
+    yearPlan: () => call<YearPlanAdminView>('/api/admin/year-plan'),
+    yearPlanPreview: (input: YearPlanPreviewInput) =>
+      post<YearPlanYear & { now: YearPlanNow }>('/api/admin/year-plan/preview', input),
+    createYearPlanEntry: (entry: YearPlanEntryInput) => post<YearPlanAdminView>('/api/admin/year-plan', entry),
+    changeYearPlanEntry: (id: string, revision: number, entry: YearPlanEntryInput) =>
+      put<YearPlanAdminView>(`/api/admin/year-plan/${encodeURIComponent(id)}`, { revision, entry }),
+    removeYearPlanEntry: (id: string, revision: number) =>
+      del<YearPlanAdminView>(`/api/admin/year-plan/${encodeURIComponent(id)}?revision=${revision}`),
     connector: (id: string) => call<ConnectorDetail>(`/api/admin/connectors/${id}`),
     add: (input: AddConnectorInput) =>
       post<{ connector: ConnectorDetail; report: CheckReport }>('/api/admin/connectors', input),

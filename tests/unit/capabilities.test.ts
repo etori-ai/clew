@@ -10,6 +10,7 @@ describe('capabilities', () => {
       'admin.appearance',
       'admin.competence',
       'admin.boarding',
+      'admin.yearplan',
     ]);
   });
   test('the schema is the same list as literals, and the guard refuses a free string', () => {

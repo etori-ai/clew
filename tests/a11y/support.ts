@@ -50,6 +50,23 @@ import { newsItemOutput, newsItemSpec, newsSpec } from './data';
 import { SITE } from './branding-fixtures';
 export { SITE } from './branding-fixtures';
 import { ENTITY_NAMES_MAX, providerAddressProblem, turnPageHash } from '@clew/contracts';
+import {
+  yearPlanBetween,
+  yearPlanDaysBetween,
+  yearPlanInputProblem,
+  yearPlanNext,
+  yearPlanShows,
+  yearPlanUntil,
+} from '@clew/contracts';
+import type {
+  YearPlanAdminEntry,
+  YearPlanAdminView,
+  YearPlanEntryInput,
+  YearPlanItem,
+  YearPlanShowing,
+  YearPlanUnit,
+} from '@clew/contracts';
+import { YEAR_PLAN_READER_UNIT, yearPlanUnits, type YearPlanStored } from './year-plan';
 import type { AssistantReach, NewsResult, RecordAction } from '@clew/contracts';
 import {
   assistantStatus,
@@ -665,6 +682,21 @@ export class MockApi {
    * as the registry refuses it and Hem draws no "Nyheter"; a test gives the person news with `newsOutput()`.
    */
   news: NewsResult | null = null;
+  /**
+   * The year plan (D168): the entries an administrator has written (none until a test gives some with
+   * `yearPlanEntries()`), the units one may be for, every body a change was asked with, the next change refused with
+   * these words, the reader's reads failing (a 503) and held back until a spec lets them go. The mock's manager is reached by an entry for every manager
+   * and by one for `YEAR_PLAN_READER_UNIT`; an administrator reads and changes them while `capabilities` holds
+   * `admin.yearplan`.
+   */
+  yearPlan: YearPlanStored[] = [];
+  yearPlanUnits: YearPlanUnit[] = yearPlanUnits();
+  yearPlanBodies: unknown[] = [];
+  yearPlanRefusal: string | null = null;
+  yearPlanFails = false;
+  /** While set, the reader's year plan is answered only once this settles: what Hem draws meanwhile can be read. */
+  yearPlanHeld: Promise<void> | null = null;
+  private nextYearPlanEntry = 1;
   connectors: ConnectorSummary[] = connectors();
   /** The rows under Verktyg in the menu (D40): none until a test puts one there, as none is shown until an administrator switches one on. */
   menu: MenuEntry[] = [];
@@ -880,6 +912,68 @@ export class MockApi {
       // The page has closed or is between documents; its next connection starts from the current revision.
     }
   }
+  /** One occurrence of an entry as a manager reads it. */
+  private yearPlanItem(entry: YearPlanStored, showing: YearPlanShowing): YearPlanItem {
+    const unit = this.yearPlanUnits.find(u => u.id === entry.audience.unitId);
+    return {
+      id: entry.id,
+      title: entry.title,
+      ...(entry.text ? { text: entry.text } : {}),
+      ...(entry.link ? { link: entry.link } : {}),
+      time: entry.time,
+      ...showing,
+      ...(unit ? { unitLabel: unit.label } : {}),
+      ...(entry.focus ? { focus: true as const } : {}),
+    };
+  }
+  /** What the year plan shows a manager of `unitId` on `today`, in the server's order: what is on by its last day, then what is coming. */
+  private yearPlanNow(today: string, unitId: string | null): YearPlanItem[] {
+    const shown = this.yearPlan
+      .filter(e => e.audience.unitId === null || e.audience.unitId === unitId)
+      .flatMap(e => {
+        const showing = yearPlanShows(e.time, e.showDaysBefore, today);
+        return showing ? [this.yearPlanItem(e, showing)] : [];
+      });
+    return [
+      ...shown.filter(i => i.state === 'ongoing').sort((a, b) => a.to.localeCompare(b.to)),
+      ...shown.filter(i => i.state === 'upcoming').sort((a, b) => a.from.localeCompare(b.from)),
+    ];
+  }
+  /** A manager's next twelve months, by first day. */
+  private yearPlanYear(today: string, unitId: string | null): YearPlanItem[] {
+    return this.yearPlan
+      .filter(e => e.audience.unitId === null || e.audience.unitId === unitId)
+      .flatMap(e =>
+        yearPlanBetween(e.time, today, yearPlanUntil(today)).map(span =>
+          this.yearPlanItem(
+            e,
+            span.from <= today
+              ? { ...span, state: 'ongoing', days: yearPlanDaysBetween(today, span.to) }
+              : { ...span, state: 'upcoming', days: yearPlanDaysBetween(today, span.from) },
+          ),
+        ),
+      )
+      .sort((a, b) => a.from.localeCompare(b.from) || a.title.localeCompare(b.title, 'sv'));
+  }
+  /** The administrator's list, in the server's order: by the next occurrence, what has passed last. */
+  private yearPlanAdmin(): YearPlanAdminView {
+    const entries: YearPlanAdminEntry[] = this.yearPlan.map(e => {
+      const unit = this.yearPlanUnits.find(u => u.id === e.audience.unitId);
+      return {
+        ...e,
+        updatedAt: NOW,
+        unitLabel: unit?.label ?? null,
+        unitMissing: e.audience.unitId !== null && !unit,
+        next: yearPlanNext(e.time, TODAY) ?? null,
+      };
+    });
+    entries.sort(
+      (a, b) =>
+        (a.next ? (b.next ? a.next.from.localeCompare(b.next.from) : -1) : b.next ? 1 : 0) ||
+        a.title.localeCompare(b.title, 'sv'),
+    );
+    return { today: TODAY, entries, units: this.yearPlanUnits };
+  }
   async handle(route: Route) {
     const request = route.request(),
       url = new URL(request.url()),
@@ -1041,10 +1135,78 @@ export class MockApi {
             json: { error: 'Sidan Personal är för den som är chef.', code: 'denied' },
           })
         : json(this.staff);
+    // The year plan (D168): what is on for the person today and their next twelve months, worked out from the mock's
+    // entries with the arithmetic the server runs. Someone who is no manager is answered with nothing, not refused.
+    if (path === '/year-plan/now' || path === '/year-plan') {
+      if (this.yearPlanHeld) await this.yearPlanHeld;
+      if (this.yearPlanFails)
+        return route.fulfill({ status: 503, json: { error: 'Årshjulet kunde inte hämtas just nu.' } });
+      const applies = !this.employee;
+      return path === '/year-plan'
+        ? json({
+            today: TODAY,
+            until: yearPlanUntil(TODAY),
+            applies,
+            items: applies ? this.yearPlanYear(TODAY, YEAR_PLAN_READER_UNIT) : [],
+          })
+        : json({ today: TODAY, items: applies ? this.yearPlanNow(TODAY, YEAR_PLAN_READER_UNIT) : [] });
+    }
     if (path.startsWith('/admin/')) {
       if (!this.admin)
         return route.fulfill({ status: 403, json: { error: 'Du saknar behörighet för åtgärden.', code: 'denied' } });
       const method = request.method();
+      // Årshjul (D168): the entries behind `admin.yearplan`; every change answers with the list, a stale revision and
+      // an entry that does not hold are refused with the server's words.
+      if (path.startsWith('/admin/year-plan')) {
+        if (!this.capabilities.includes('admin.yearplan'))
+          return route.fulfill({ status: 403, json: { error: 'Du saknar behörighet för åtgärden.', code: 'denied' } });
+        const refuse = (error: string) => route.fulfill({ status: 400, json: { error } });
+        const entryId = decodeURIComponent(path.split('/')[3] ?? '');
+        if (path === '/admin/year-plan' && method === 'GET') return json(this.yearPlanAdmin());
+        if (path === '/admin/year-plan/preview' && post) {
+          const asked = input<{ today: string; unitId: string | null }>();
+          return json({
+            today: asked.today,
+            until: yearPlanUntil(asked.today),
+            applies: true,
+            items: this.yearPlanYear(asked.today, asked.unitId),
+            now: { today: asked.today, items: this.yearPlanNow(asked.today, asked.unitId) },
+          });
+        }
+        if (method !== 'GET') {
+          const body = method === 'DELETE' ? { revision: Number(url.searchParams.get('revision')) } : input();
+          this.yearPlanBodies.push({ method, id: entryId || null, body });
+          if (this.yearPlanRefusal) {
+            const error = this.yearPlanRefusal;
+            this.yearPlanRefusal = null;
+            return refuse(error);
+          }
+          const stale = 'Posten har ändrats sedan sidan lästes. Läs in sidan igen och gör ändringen på nytt.';
+          if (path === '/admin/year-plan' && post) {
+            const entry = body as YearPlanEntryInput;
+            const problem = yearPlanInputProblem(entry);
+            if (problem) return refuse(problem);
+            this.yearPlan.push({ ...entry, id: `yp-new-${this.nextYearPlanEntry++}`, revision: 1 });
+            return json(this.yearPlanAdmin());
+          }
+          const at = this.yearPlan.findIndex(e => e.id === entryId);
+          const held = this.yearPlan[at];
+          if (!held) return refuse('Posten finns inte.');
+          if (method === 'PUT') {
+            const change = body as { revision: number; entry: YearPlanEntryInput };
+            if (change.revision !== held.revision) return refuse(stale);
+            const problem = yearPlanInputProblem(change.entry);
+            if (problem) return refuse(problem);
+            this.yearPlan[at] = { ...change.entry, id: held.id, revision: held.revision + 1 };
+            return json(this.yearPlanAdmin());
+          }
+          if (method === 'DELETE') {
+            if ((body as { revision: number }).revision !== held.revision) return refuse(stale);
+            this.yearPlan.splice(at, 1);
+            return json(this.yearPlanAdmin());
+          }
+        }
+      }
       const cid = path.split('/')[3] ?? '';
       const found = () => this.connectors.find(c => c.id === cid);
       if (path.startsWith('/admin/appearance')) {

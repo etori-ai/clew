@@ -17,6 +17,7 @@ import type {
   OrganisationUnitSummary,
   Subject,
   UsersAdminQueryType,
+  YearPlanPreviewInput,
 } from '@clew/contracts';
 import { api } from './api';
 import { LOGGED_READ, isLoggedView } from './logged-reads';
@@ -284,6 +285,17 @@ export const documentQuery = (request: DocumentRequest) =>
     retry: false,
   });
 
+/**
+ * Hem's "Årshjulet" and the year's page (D168): what the year plan holds for the person. Everyone may ask, and someone
+ * it is not for is answered with nothing; a failed read leaves Hem without the block, so it is not retried there.
+ */
+export const yearPlanNowQuery = queryOptions({
+  queryKey: keys.yearPlanNow,
+  queryFn: () => api.yearPlan.now(),
+  retry: false,
+});
+export const yearPlanYearQuery = queryOptions({ queryKey: keys.yearPlanYear, queryFn: () => api.yearPlan.year() });
+
 /** Administration (D23). The detail read keeps its 400 for the page to turn into "Anslutningen finns inte". */
 /** The shared header (D88): what the person's header connector lists for them, read once per visit. */
 export const headerQuery = queryOptions({ queryKey: keys.header, queryFn: () => api.header(), staleTime: Infinity });
@@ -499,6 +511,14 @@ export const adminQueries = {
   usersPage: (query: UsersAdminQueryType) =>
     queryOptions({ queryKey: keys.admin.usersPage(query), queryFn: () => api.admin.usersPage(query) }),
   appearance: queryOptions({ queryKey: keys.admin.appearance, queryFn: () => api.admin.appearance() }),
+  /** Årshjul (D168): a refusal is the page's own state (the capability is missing), so it is not retried. */
+  yearPlan: queryOptions({ queryKey: keys.admin.yearPlan, queryFn: () => api.admin.yearPlan(), retry: false }),
+  yearPlanPreview: (input: YearPlanPreviewInput) =>
+    queryOptions({
+      queryKey: keys.admin.yearPlanPreview(input.today, input.unitId),
+      queryFn: () => api.admin.yearPlanPreview(input),
+      retry: false,
+    }),
   connector: (id: string) =>
     queryOptions({ queryKey: keys.admin.connector(id), queryFn: () => api.admin.connector(id) }),
   preview: (id: string, role: Role) =>
