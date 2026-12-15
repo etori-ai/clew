@@ -4480,6 +4480,11 @@ export const SUBJECT_CHANGED = 'subject-changed';
  * did not go through and let it go, so the item can be decided again (DE-M1). Clew sent nothing more.
  */
 export const RELEASED_BY_PERSON = 'released-by-person';
+/** The ledger appends a colon and the step id to a job decision (D55). The result must fit one execution id. */
+export const JOB_STEPS_MAX = 10;
+export const JOB_DECISION_ID_MAX = 150;
+export const JOB_DECISION_ID = new RegExp(`^[A-Za-z0-9:_.-]{1,${JOB_DECISION_ID_MAX}}$`);
+export const JOB_STEP_ID = /^[A-Za-z0-9_-]{1,40}$/;
 export const ExecutionSummarySchema = object({
   id,
   decisionId: Type.String(),

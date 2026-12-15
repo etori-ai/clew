@@ -57,11 +57,12 @@ import {
   refresh,
   attention,
 } from '../composition';
-import { Type, type Static } from 'typebox';
+import { Type } from 'typebox';
 import { executions } from '../composition/executions';
 import { organisation, withFollowedUnits } from '../composition/people';
 import { jobs } from '../composition/jobs-across-systems';
-import { FactEnvelopeSchema, StepDraftSchema, type FactEnvelope } from '@clew/connectors/protocol';
+import { JOB_APPROVAL_MAX, JobApprovalInput, type JobApproval } from '../modules/jobs/contracts';
+import { FactEnvelopeSchema, type FactEnvelope } from '@clew/connectors/protocol';
 import { changesFor } from '../composition/changes';
 import { personKeys } from '../composition/person-keys';
 import { capabilityRoutes } from './capabilities';
@@ -95,54 +96,6 @@ const { cancelReminder, remind } = reminders;
 const { confirm, readToday, replan, samtalStatus, undo, weekOverview } = calendar;
 const { ask, converse, listAssistants, listObjects, markOpened, reach, reply, writtenTurn } = assistant;
 const ajv = addFormats(new Ajv({ allErrors: false }));
-// A job (D55): the fact Clew fans out, and the proposal the person approves once, echoed back as it was assembled; the ledger re-authorizes every step.
-const JobApprovalInput = Type.Object(
-  {
-    decisionId: Type.String({ minLength: 1, maxLength: 200 }),
-    proposal: Type.Object(
-      {
-        fact: FactEnvelopeSchema.properties.fact,
-        steps: Type.Array(
-          Type.Object(
-            {
-              id: Type.String({ minLength: 1, maxLength: 40 }),
-              binding: Type.String({ minLength: 1, maxLength: 80 }),
-              connector: Type.String({ maxLength: 80 }),
-              source: Type.String({ maxLength: 80 }),
-              draft: StepDraftSchema,
-            },
-            { additionalProperties: false },
-          ),
-          { maxItems: 10 },
-        ),
-        sources: Type.Array(
-          Type.Object(
-            {
-              binding: Type.String(),
-              bindingRevision: Type.String({ minLength: 1, maxLength: 200 }),
-              connector: Type.String(),
-              source: Type.String(),
-              capability: Type.String(),
-              status: Type.Union([
-                Type.Literal('ok'),
-                Type.Literal('timeout'),
-                Type.Literal('unavailable'),
-                Type.Literal('degraded'),
-                Type.Literal('disabled'),
-              ]),
-              reason: Type.Optional(Type.String()),
-            },
-            { additionalProperties: false },
-          ),
-          { maxItems: 50 },
-        ),
-        partial: Type.Boolean(),
-      },
-      { additionalProperties: false },
-    ),
-  },
-  { additionalProperties: false },
-);
 const RemindInput = Type.Object(
   { seconds: Type.Integer({ minimum: 1, maximum: 30 * 86400 }) },
   { additionalProperties: false },
@@ -154,7 +107,7 @@ const CancelReminderInput = Type.Object(
 const validators = {
   document: ajv.compile(DocumentRequestSchema),
   fact: ajv.compile(FactEnvelopeSchema),
-  jobApproval: ajv.compile(JobApprovalInput),
+  jobApproval: ajv.compile<JobApproval>(JobApprovalInput),
   remind: ajv.compile(RemindInput),
   snooze: ajv.compile(SnoozeInput),
   cancelReminder: ajv.compile(CancelReminderInput),
@@ -239,10 +192,7 @@ api.post('/jobs/assemble', async c => {
   );
 });
 api.post('/jobs', async c => {
-  const input = await body(
-    c.req.raw,
-    validators.jobApproval as unknown as (value: unknown) => value is Static<typeof JobApprovalInput>,
-  );
+  const input = await body(c.req.raw, validators.jobApproval, JOB_APPROVAL_MAX);
   return c.json(await jobs.approve(c.get('session').context, input), 202);
 });
 api.get('/jobs/:id', async c => {
