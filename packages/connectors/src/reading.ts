@@ -1,4 +1,4 @@
-import { rowsKey, valueWord, viewRows, type View, type ViewField } from '@clew/contracts';
+import { rowsKey, stockholmClock, valueWord, viewRows, type View, type ViewField } from '@clew/contracts';
 import { readsSummary, viewSummary } from './views';
 
 /**
@@ -53,14 +53,11 @@ const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{
 /** A day sent as the midnight of UTC (a review date, a publication date): read as the day it names, not a time. */
 const UTC_MIDNIGHT = /T00:00(:00(\.0+)?)?Z$/;
 const dayWords = new Intl.DateTimeFormat('sv-SE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
-const momentWords = new Intl.DateTimeFormat('sv-SE', {
+const momentDay = new Intl.DateTimeFormat('sv-SE', {
   weekday: 'long',
   day: 'numeric',
   month: 'long',
   year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
   timeZone: ZONE,
 });
 type Row = Record<string, unknown>;
@@ -81,7 +78,8 @@ export function dateWords(value: string): string | undefined {
   if (!INSTANT.test(value)) return undefined;
   const at = Date.parse(value);
   if (Number.isNaN(at)) return undefined;
-  return UTC_MIDNIGHT.test(value) ? dayWords.format(at) : momentWords.format(at);
+  // Locale data differs on the join between a date and a time. Keep the Swedish wording stable on every host.
+  return UTC_MIDNIGHT.test(value) ? dayWords.format(at) : `${momentDay.format(at)} kl. ${stockholmClock(value)}`;
 }
 /** A string as a person reads it: a date or a moment in words, a code as its word, anything else as given. */
 const textWords = (value: string) => clip(dateWords(value) ?? valueWord(value));
