@@ -8,6 +8,7 @@ import {
   type FollowBinding,
   type FollowBindingInput,
   type JobProposal,
+  type JobApproval,
   type JobSource,
   type JobStepDraft,
 } from './contracts';
@@ -132,7 +133,7 @@ export function jobUsecases(deps: JobDeps) {
     return { fact, steps, sources, partial: partial(sources) };
   }
   /** One decision over the proposal's steps; the ledger makes each step its own execution or watch. */
-  async function approve(persona: AuthenticatedContext, input: { decisionId: string; proposal: JobProposal }) {
+  async function approve(persona: AuthenticatedContext, input: JobApproval) {
     if (!input.proposal.steps.length) throw new JobError('Jobbet har inga steg.');
     const proposal = structuredClone(input.proposal);
     const validate = async () => {

@@ -28,32 +28,56 @@ export interface FollowBinding extends FollowBindingInput {
   createdAt: string;
   updatedAt: string;
 }
-export type JobSourceStatus = 'ok' | 'timeout' | 'unavailable' | 'degraded' | 'disabled';
-/**
- * Every binding that is there for the person is reported: a system that did not answer or can no longer follow is named,
- * never silently missing, a connector switched off included. A binding made for others, or whose connector's audience
- * leaves the person out, is not there for them and is never named (D23).
- */
-export interface JobSource {
-  binding: string;
-  bindingRevision: string;
-  connector: string;
-  source: string;
-  capability: string;
-  status: JobSourceStatus;
-  reason?: string;
-}
-export interface JobStepDraft {
-  id: string;
-  binding: string;
-  connector: string;
-  source: string;
-  draft: StepDraft;
-}
-export interface JobProposal {
-  fact: Fact;
-  steps: JobStepDraft[];
-  sources: JobSource[];
-  partial: boolean;
-}
+// A job (D55): the fact Clew fans out, and the proposal the person approves once, echoed back as it was assembled; the ledger re-authorizes every step.
+export const JobApprovalInput = Type.Object(
+  {
+    decisionId: Type.String({ minLength: 1, maxLength: 200 }),
+    proposal: Type.Object(
+      {
+        fact: FactSchema,
+        steps: Type.Array(
+          Type.Object(
+            {
+              id: Type.String({ minLength: 1, maxLength: 40 }),
+              binding: Type.String({ minLength: 1, maxLength: 80 }),
+              connector: Type.String({ maxLength: 80 }),
+              source: Type.String({ maxLength: 80 }),
+              draft: StepDraftSchema,
+            },
+            { additionalProperties: false },
+          ),
+          { maxItems: 10 },
+        ),
+        sources: Type.Array(
+          Type.Object(
+            {
+              binding: Type.String(),
+              bindingRevision: Type.String({ minLength: 1, maxLength: 200 }),
+              connector: Type.String(),
+              source: Type.String(),
+              capability: Type.String(),
+              status: Type.Union([
+                Type.Literal('ok'),
+                Type.Literal('timeout'),
+                Type.Literal('unavailable'),
+                Type.Literal('degraded'),
+                Type.Literal('disabled'),
+              ]),
+              reason: Type.Optional(Type.String()),
+            },
+            { additionalProperties: false },
+          ),
+          { maxItems: 50 },
+        ),
+        partial: Type.Boolean(),
+      },
+      { additionalProperties: false },
+    ),
+  },
+  { additionalProperties: false },
+);
+export type JobApproval = Static<typeof JobApprovalInput>;
+export type JobProposal = JobApproval['proposal'];
+export type JobSource = JobProposal['sources'][number];
+export type JobStepDraft = JobProposal['steps'][number];
 export class JobError extends Error {}
