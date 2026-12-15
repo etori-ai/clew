@@ -224,6 +224,35 @@ export function calendarUsecases(deps: CalendarDeps) {
     );
     return { held: held.size, booked: pending.size, members: everyone.length, deadline: dueLabel(current.dueOn) };
   }
+  /** Build one availability snapshot per week. A redraw frees this card's slots, a replacement keeps them reserved. */
+  async function planningInput(
+    persona: AuthenticatedContext,
+    provider: CalendarProvider,
+    week: string,
+    members: UnitMember[],
+    excludeThread?: string,
+  ): Promise<PlanInput<ProposalParticipant>> {
+    const start = dayStart(week),
+      end = dayStart(addDays(week, 5));
+    const [events, busy, existing] = await Promise.all([
+      provider.list(start, end),
+      freeBusyOf(provider, start, end, members),
+      store.activeProposals(persona.id),
+    ]);
+    return {
+      week,
+      managerBusy: [
+        ...events.filter(e => !e.allDay).map(interval),
+        ...existing.filter(p => p.threadId !== excludeThread).map(interval),
+      ],
+      candidates: members.flatMap(m => {
+        const periods = busy.find(b => b.ref === m.ref);
+        return periods?.state === 'known' ? [{ participant: participantOf(m), busy: periods.busy }] : [];
+      }),
+      notBefore: new Date(clock().getTime() + 3600_000).toISOString(),
+      durationMinutes: SAMTAL_MINUTES,
+    };
+  }
   /** Draw proposals for one week. Reads the manager's calendar and the unit's free-busy, nothing is written to any source. */
   async function draw(persona: AuthenticatedContext, current: PlanningRound, week: string, excludeThread?: string) {
     const { binding, members } = await remaining(persona, current);
@@ -233,31 +262,9 @@ export function calendarUsecases(deps: CalendarDeps) {
         planned: [] as ReturnType<typeof planWeek<ProposalParticipant>>,
         unplaced: [] as ReturnType<typeof unplacedReasons<ProposalParticipant>>,
       };
-    const start = dayStart(week),
-      end = dayStart(addDays(week, 5));
-    const [events, busy, existing] = await Promise.all([
-      binding.provider.list(start, end),
-      freeBusyOf(binding.provider, start, end, members),
-      store.activeProposals(persona.id),
-    ]);
-    const managerBusy: Interval[] = [
-      ...events.filter(e => !e.allDay).map(interval),
-      ...existing.filter(p => p.threadId !== excludeThread).map(interval),
-    ];
-    const candidates = members.map(m => {
-      const periods = busy.find(b => b.ref === m.ref);
-      if (!periods || periods.state === 'unknown')
-        throw new CalendarError('Medarbetarnas kalendrar kunde inte läsas just nu.');
-      return { participant: participantOf(m), busy: periods.busy };
-    });
-    const notBefore = new Date(clock().getTime() + 3600_000).toISOString();
-    const input: PlanInput<ProposalParticipant> = {
-      week,
-      managerBusy,
-      candidates,
-      notBefore,
-      durationMinutes: SAMTAL_MINUTES,
-    };
+    const input = await planningInput(persona, binding.provider, week, members, excludeThread);
+    if (input.candidates.length !== members.length)
+      throw new CalendarError('Medarbetarnas kalendrar kunde inte läsas just nu.');
     const planned = planWeek(input);
     return { members, planned, unplaced: unplacedReasons(input, planned) };
   }
@@ -593,51 +600,22 @@ export function calendarUsecases(deps: CalendarDeps) {
     const everyone = declined.length ? await team(persona) : [];
     const now = clock(),
       at = now.toISOString();
-    // Two alternatives per no, drawn like any proposal: the person's own busy time and the manager's, this week or the next.
+    // Give each current invitee a first choice before anyone gets a second. Keep both rounds conflict-free.
     const alternatives: ProposalRecord[] = [];
-    for (const p of declined) {
-      // The person by id (N3); a new invitation goes to the address the team has for them now.
-      const member = everyone.find(m => m.personId === p.participant.personId);
+    const firstAlternative = new Set<string>();
+    const affected = new Set(declined.map(p => p.participant.personId));
+    const members = everyone.filter(m => affected.has(m.personId));
+    if (members.length) {
       const week =
-        Date.parse(dayStart(current.thread.week ?? todayDate())) > now.getTime()
-          ? current.thread.week!
+        current.thread.week && Date.parse(dayStart(current.thread.week)) > now.getTime()
+          ? current.thread.week
           : nextWeekStart(todayDate());
-      const start = dayStart(week),
-        end = dayStart(addDays(week, 5));
-      const [events, busy, existing] = await Promise.all([
-        binding.provider.list(start, end),
-        member ? freeBusyOf(binding.provider, start, end, [member]) : Promise.resolve([]),
-        store.activeProposals(persona.id),
-      ]);
-      const periods = busy[0];
-      if (!periods || periods.state === 'unknown') continue;
-      // The declined time stays busy: the old invitation is in the calendar until the new one is read back, and the person said no to it.
-      const managerBusy: Interval[] = [
-        ...events.filter(e => !e.allDay).map(interval),
-        ...existing.filter(x => x.id !== p.id).map(interval),
-      ];
-      const candidate = {
-        participant: member ? participantOf(member) : { ...p.participant },
-        busy: periods && periods.state === 'known' ? periods.busy : [],
-      };
-      const notBefore = new Date(now.getTime() + 3600_000).toISOString();
-      const first = planWeek({
-        week,
-        managerBusy,
-        candidates: [candidate],
-        notBefore,
-        durationMinutes: SAMTAL_MINUTES,
-      })[0];
-      const second = first
-        ? planWeek({
-            week,
-            managerBusy: [...managerBusy, interval(first)],
-            candidates: [candidate],
-            notBefore,
-            durationMinutes: SAMTAL_MINUTES,
-          })[0]
-        : undefined;
-      for (const slot of [first, second]) if (slot) alternatives.push(...records(persona, threadId, [slot]));
+      const input = await planningInput(persona, binding.provider, week, members);
+      const first = planWeek(input);
+      const second = planWeek({ ...input, managerBusy: [...input.managerBusy, ...first.map(interval)] });
+      const defaults = records(persona, threadId, first);
+      for (const row of defaults) firstAlternative.add(row.id);
+      alternatives.push(...defaults, ...records(persona, threadId, second));
     }
     await persona.authorize();
     await store.transaction(async tx => {
@@ -679,12 +657,14 @@ export function calendarUsecases(deps: CalendarDeps) {
             p => `${p.participant.name} kan inte ${shortDayLabel(displayDate(p.start))} ${timeRange(p.start, p.end)}`,
           )
           .join('. ');
-        const summary = alternatives.length
-          ? `${names}. Jag har ritat ${alternatives.length === 1 ? 'en annan tid' : 'två andra tider'} som är ${alternatives.length === 1 ? 'ledig' : 'lediga'} för er båda; välj en så skickar jag en ny inbjudan och tar bort den gamla.`
-          : `${names}. Jag hittade ingen annan tid den här veckan; prova en annan vecka.`;
-        const firstAlternative = new Set(
-          declined.map(d => alternatives.find(a => a.participant.personId === d.participant.personId)?.id),
-        );
+        const summary =
+          declined.length > 1 && alternatives.length
+            ? `${names}. Jag har hittat ${alternatives.length} nya tidsförslag. Välj högst en tid per medarbetare.`
+            : alternatives.length
+              ? `${names}. Jag har ritat ${alternatives.length === 1 ? 'en annan tid' : 'två andra tider'} som är ${alternatives.length === 1 ? 'ledig' : 'lediga'} för er båda; välj en så skickar jag en ny inbjudan och tar bort den gamla.`
+              : `${names}. Jag hittade ingen annan tid den här veckan; prova en annan vecka.`;
+        const earlier = locked.proposals.filter(p => p.status === 'proposed');
+        const selected = new Set(locked.thread.items.filter(i => i.selected).map(i => i.ref));
         await tx.updateThread(threadId, {
           state: 'open',
           handledAt: null,
@@ -693,6 +673,7 @@ export function calendarUsecases(deps: CalendarDeps) {
           summary,
           updatedAt: at,
           items: [
+            ...proposalItems(earlier, id => selected.has(proposalRow(id))),
             ...proposalItems(alternatives, id => firstAlternative.has(id)),
             ...keepUnplaced(current.thread.items),
           ],

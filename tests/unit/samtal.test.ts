@@ -433,6 +433,66 @@ describe('the obligation (D30)', () => {
     // A yes leaves the booking as it is: the talks domain is told nothing.
     expect(w.store.invitations).toEqual([]);
   });
+  test('simultaneous declines reserve one choice each before alternatives, and a later no keeps both choices', async () => {
+    const w = world({ team: members.slice(0, 3) });
+    const t = (await w.ensureProposalThread(hillevi))!;
+    await seedConfirmed(
+      w,
+      t.id,
+      t.proposals.map(p => p.id),
+    );
+    const choices = async () => {
+      const { thread, proposals } = (await w.store.readThread(hillevi.id, t.id))!;
+      const active = proposals.filter(p => p.status === 'proposed');
+      expect(thread.items.map(i => i.ref).sort()).toEqual(active.map(p => 'proposal:' + p.id).sort());
+      const selected = active.filter(p => thread.items.some(i => i.ref === 'proposal:' + p.id && i.selected));
+      expect(new Set(active.map(p => p.start)).size).toBe(active.length);
+      return { thread, selected };
+    };
+    accept(w, 'anna@clew.test', 'declined');
+    accept(w, 'erik@clew.test', 'declined');
+    await w.readReplies(t.id);
+    const first = await choices();
+    expect(first.thread.summary).toContain('4');
+    expect(first.thread.items).toHaveLength(4);
+    expect(first.selected.map(p => p.participant.personId).sort()).toEqual(['anna', 'erik']);
+    accept(w, 'maria@clew.test', 'declined');
+    await w.readReplies(t.id);
+    const last = await choices();
+    expect(last.thread.items).toHaveLength(6);
+    expect(last.selected).toHaveLength(3);
+    expect(last.selected).toEqual(expect.arrayContaining(first.selected));
+    expect(actions(w.store, t.id).filter(a => a === 'proposals.replies')).toHaveLength(2);
+  });
+  test('the last two hours go to two people before anyone gets a second option', async () => {
+    const team = members.slice(0, 2);
+    const w = world({ team });
+    const t = (await w.ensureProposalThread(hillevi))!;
+    await seedConfirmed(
+      w,
+      t.id,
+      t.proposals.map(p => p.id),
+    );
+    for (const member of team) {
+      w.calendar.options.busy[member.ref] = [
+        { start: localInstant('2026-11-09T08:00'), end: localInstant('2026-11-13T14:00') },
+      ];
+      accept(w, member.email, 'declined');
+    }
+    await w.readReplies(t.id);
+    const after = (await w.store.readThread(hillevi.id, t.id))!;
+    const slots = after.proposals.filter(p => p.status === 'proposed');
+    expect(slots.map(p => p.participant.personId).sort()).toEqual(['anna', 'erik']);
+    expect(slots.map(p => p.start).sort()).toEqual([
+      localInstant('2026-11-13T14:00'),
+      localInstant('2026-11-13T15:00'),
+    ]);
+    expect(after.thread.items.filter(i => i.selected)).toHaveLength(2);
+    expect(w.store.audit.at(-1)).toMatchObject({
+      action: 'proposals.replies',
+      details: { alternatives: slots.map(p => p.id) },
+    });
+  });
   test('a no draws two other times for that one person and puts the thread back under Nu', async () => {
     const w = world();
     const t = (await w.ensureProposalThread(hillevi))!;
