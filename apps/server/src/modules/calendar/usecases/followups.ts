@@ -1,7 +1,7 @@
 import type { AuthenticatedContext, Thread } from '@clew/contracts';
 import type { AuditEntry, ProposalRecord, Team } from '../model';
 import { InputError } from '../../../context';
-import { nextCheck, nextReminderAt, returnAt, waitingOnInvitee } from './obligation';
+import { nextCheck, obligationPlan, waitingOnInvitee } from './obligation';
 
 export interface FollowupPolicy {
   threadId: string;
@@ -41,7 +41,8 @@ export function followupUsecases(deps: {
   current(id: string): Promise<AuthenticatedContext | undefined>;
   /** Who may receive a reminder: the manager's team (D96 item 3). */
   team: Team;
-  readReplies(id: string): Promise<unknown>;
+  /** Only invitations positively observed as still awaiting a final response. */
+  readReplies(id: string): Promise<{ pending: readonly string[] }>;
   clock: () => Date;
 }) {
   const { store, clock } = deps;
@@ -61,7 +62,7 @@ export function followupUsecases(deps: {
     // What could not be read at this check (DE-L1): the replies or the team. The check goes on without it and the next
     // is scheduled as always, so a calendar or a directory that does not answer now never ends the follow-up: the thread
     // still comes back to the manager at the deadline or the policy's end, and a reminder not sent waits for the next.
-    // Without the replies nobody is reminded: an invitee may have answered since they were last read.
+    let pending = new Set<string>();
     const unread: string[] = [];
     let allowed =
       !!persona && persona.unitId === policy.unitId && persona.authorizationVersion === policy.authorizationVersion;
@@ -72,7 +73,11 @@ export function followupUsecases(deps: {
         allowed = false;
       }
       if (allowed) {
-        await deps.readReplies(threadId).catch(() => unread.push('replies'));
+        try {
+          pending = new Set((await deps.readReplies(threadId)).pending);
+        } catch {
+          unread.push('replies');
+        }
         try {
           await persona!.authorize();
         } catch {
@@ -133,32 +138,34 @@ export function followupUsecases(deps: {
         });
         return;
       }
-      const waiting = current.proposals.filter(p => current.policy!.proposalIds.includes(p.id) && waitingOnInvitee(p));
-      if (!waiting.length || returnAt(waiting, at) <= at) {
+      const { proposalIds } = current.policy;
+      const invitations = current.proposals.filter(p => proposalIds.includes(p.id));
+      const plan = obligationPlan(at, invitations);
+      if (plan.action === 'return') {
         await tx.save({ ...current.policy, state: 'finished' });
         await tx.stop(threadId, at, 'finished');
-        await tx.returnThread(threadId, at, waiting.length ? 'deadline' : 'answered');
+        // readReplies has already written the manager's choice and explanation for a decline.
+        if (plan.why !== 'declined') await tx.returnThread(threadId, at, plan.why);
         await tx.audit({
           actor: 'assistant:obligation',
           action: 'obligation.returned',
           subject: `thread:${threadId}`,
           at,
-          details: { generation, waiting: waiting.length },
+          details: { generation, waiting: plan.due.length },
         });
         return;
       }
       const delivered: string[] = [];
-      // Without the replies, who has answered since the last read is not known: nobody is reminded until they are read.
-      for (const p of unread.includes('replies') ? [] : waiting) {
-        // The invitee by id (N3), so a changed address does not stop the reminders.
-        const due = nextReminderAt(p, at),
-          member = members.find(m => m.personId === p.participant.personId);
-        if (!member || p.reminders >= current.policy.maxReminders || !due || due > at) continue;
+      if (!unread.includes('replies') && invitations.some(p => waitingOnInvitee(p) && !pending.has(p.id)))
+        unread.push('replies');
+      for (const p of plan.due) {
+        const member = members.find(m => m.personId === p.participant.personId);
+        if (!pending.has(p.id) || !member || p.reminders >= current.policy.maxReminders) continue;
         await tx.deliver(member.personId, p, p.reminders + 1, persona!.name, at);
         await tx.recordReminder(p, at);
         delivered.push(p.id);
       }
-      await tx.schedule(current.policy, nextCheck(at), at);
+      await tx.schedule(current.policy, plan.next, at);
       await tx.audit({
         actor: 'assistant:obligation',
         action: 'obligation.checked',

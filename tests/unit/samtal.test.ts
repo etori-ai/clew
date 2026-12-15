@@ -24,6 +24,9 @@ import { calendarDecisions, type CalendarApproval } from '../../apps/server/src/
 import { INVITEE_ERASED, inviteeErasure } from '../../apps/server/src/modules/calendar/usecases/erasure';
 import { chunks, dueLabel, teamFromStaff } from '../../apps/server/src/modules/calendar/domain';
 import { talksRound } from '../../apps/server/src/modules/calendar/adapters/talks-round';
+import { memoryFollowupStore } from '../../apps/server/src/modules/calendar/adapters/followup-memory';
+import { followupUsecases } from '../../apps/server/src/modules/calendar/usecases/followups';
+import { followupFixture } from '../followup-contract';
 import { InputError } from '../../apps/server/src/context';
 
 /**
@@ -143,6 +146,36 @@ async function seedConfirmed(w: ReturnType<typeof world>, threadId: string, ids:
     });
   }
   return (await w.store.readThread(hillevi.id, threadId))!.thread;
+}
+/** The two in-memory stores are separate. Reload the persisted replies at the transaction boundary, as in Postgres. */
+async function checkInvitations(w: ReturnType<typeof world>, id: string) {
+  const fixture = followupFixture(id);
+  const load = async () => {
+    const card = (await w.store.readThread(hillevi.id, id))!;
+    return memoryFollowupStore({ ...fixture, ...card });
+  };
+  const initial = (await w.store.readThread(hillevi.id, id))!;
+  Object.assign(fixture.policy!, {
+    personId: hillevi.id,
+    unitId: hillevi.unitId,
+    proposalIds: initial.proposals.filter(p => p.status !== 'proposed').map(p => p.id),
+  });
+  fixture.timer!.dueAt = T0;
+  let store = await load();
+  const checks = followupUsecases({
+    current: w.deps.people.personaFor,
+    team: w.deps.team,
+    clock: w.clock,
+    store: { read: key => store.read(key), transaction: fn => store.transaction(fn) },
+    async readReplies(key) {
+      const result = await w.readReplies(key);
+      store = await load();
+      return result;
+    },
+  });
+  await checks.fire(id, 1);
+  await checks.fire(id, 1);
+  return { ...(await store.read(id))!, delivered: store.deliveries(), audit: store.audits() };
 }
 const actions = (store: ReturnType<typeof memoryProposalStore>, id: string) =>
   store.audit.filter(e => e.subject === 'thread:' + id).map(e => e.action);
@@ -405,7 +438,7 @@ describe('the obligation (D30)', () => {
       t.proposals.map(p => p.id),
     );
     expect(obligationStep(done.proposals)).toBe('inbjudningar');
-    expect(await w.readReplies(t.id)).toEqual({ accepted: [], declined: [] });
+    expect(await w.readReplies(t.id)).toEqual({ accepted: [], declined: [], pending: t.proposals.map(p => p.id) });
     accept(w, 'anna@clew.test', 'accepted');
     accept(w, 'erik@clew.test', 'accepted');
     const read = await w.readReplies(t.id);
@@ -427,7 +460,11 @@ describe('the obligation (D30)', () => {
       subject: 'thread:' + t.id,
       details: { accepted: read.accepted, declined: [], alternatives: [] },
     });
-    expect(await w.readReplies(t.id)).toEqual({ accepted: [], declined: [] });
+    expect(await w.readReplies(t.id)).toEqual({
+      accepted: [],
+      declined: [],
+      pending: after.proposals.filter(p => p.status === 'confirmed').map(p => p.id),
+    });
     // Sent and answered is booked, never held: held is the manager's mark in the round.
     expect(await w.samtalStatus(hillevi)).toEqual({ held: 0, booked: 4, members: 4, deadline: '28 november' });
     // A yes leaves the booking as it is: the talks domain is told nothing.
@@ -462,6 +499,59 @@ describe('the obligation (D30)', () => {
     );
     expect(back.thread.items.filter(i => i.ref.startsWith('proposal:')).map(i => i.selected)).toEqual([true, false]);
     expect(obligationStep(back.thread.proposals)).toBe('forslag');
+  });
+  test('a final no ends the wait, leaving the choice and its explanation with the manager', async () => {
+    const w = world({ team: members.slice(0, 1) });
+    const t = (await w.ensureProposalThread(hillevi))!;
+    await seedConfirmed(w, t.id, [t.proposals[0]!.id]);
+    accept(w, 'anna@clew.test', 'declined');
+    const result = await checkInvitations(w, t.id);
+    expect(result.thread).toMatchObject({ state: 'open', handledAt: null, waitingOn: null });
+    expect(result.thread.summary).toContain('två andra tider');
+    expect(result.thread.items.filter(i => i.selected)).toHaveLength(1);
+    expect(result.policy?.state).toBe('finished');
+    expect(result.timer?.state).toBe('cancelled');
+    expect(result.audit.map(e => e.action)).toEqual(['obligation.returned']);
+    expect(actions(w.store, t.id).filter(a => a === 'proposals.replies')).toHaveLength(1);
+  });
+  test('a later yes cannot close a previous no, even when no alternative was available', async () => {
+    const w = world({ team: members.slice(0, 2) });
+    const t = (await w.ensureProposalThread(hillevi))!;
+    await seedConfirmed(
+      w,
+      t.id,
+      t.proposals.map(p => p.id),
+    );
+    accept(w, 'anna@clew.test', 'declined');
+    w.setting.team = members.slice(1, 2);
+    await w.readReplies(t.id);
+    accept(w, 'erik@clew.test', 'accepted');
+    const result = await checkInvitations(w, t.id);
+    expect(result.thread.state).toBe('open');
+    expect(result.thread.summary).toContain('prova en annan vecka');
+    expect(result.delivered).toHaveLength(0);
+    expect(result.audit.map(e => e.action)).toEqual(['obligation.returned']);
+  });
+  test('only a verified outstanding reply can cause a reminder, and the next check respects Friday morning', async () => {
+    const w = world({ team: members.slice(0, 3) });
+    const t = (await w.ensureProposalThread(hillevi))!;
+    const ids = t.proposals.map(p => p.id);
+    await seedConfirmed(w, t.id, ids);
+    await w.store.transaction(async tx => {
+      await tx.updateProposals(ids, { confirmedAt: '2026-11-02T08:00:00.000Z' });
+    });
+    const lookup = w.calendar.lookup;
+    w.calendar.lookup = async ref => {
+      const event = await lookup(ref);
+      if (event?.participants[0]?.email === 'anna@clew.test') throw new Error('unavailable');
+      if (event?.participants[0]?.email === 'erik@clew.test') return null;
+      return event;
+    };
+    w.clock.advance(Date.parse('2026-11-05T16:30:00.000Z') - Date.parse(T0));
+    const result = await checkInvitations(w, t.id);
+    expect(result.delivered.map(d => d.personId)).toEqual(['maria']);
+    expect(result.timer).toMatchObject({ generation: 2, dueAt: '2026-11-06T05:00:00.000Z' });
+    expect(result.audit.at(-1)).toMatchObject({ action: 'obligation.checked', details: { unread: ['replies'] } });
   });
   test('the follow-up policy calculates workdays, office hours, reminder limits and the Friday review', async () => {
     const w = world();
