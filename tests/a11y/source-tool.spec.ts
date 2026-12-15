@@ -52,6 +52,13 @@ const panel = (page: Page) => page.getByRole('complementary', { name: 'Resultat'
 const copiesOf = (m: Locator) =>
   m.getByRole('textbox', { name: /^Antal exemplar/ }).or(m.getByRole('spinbutton', { name: /^Antal exemplar/ }));
 const fieldOf = (m: Locator, name: string) => m.locator(`[data-tool-field="${name}"]`);
+/**
+ * The reader is ready: "Läs som text" is drawn disabled until the PDF is read and then fades in. Axe leaves a disabled
+ * control out, and read in the first frame of the fade it reports the half transparent text one run in a few. Waited
+ * for here, the fade is one of the running animations the check lets end.
+ */
+const readerReady = (page: Page) =>
+  expect(page.getByRole('button', { name: 'Läs som text' })).not.toHaveAttribute('aria-disabled', 'true');
 
 /** The mailing's form filled in as a person with a keyboard fills it. */
 async function fillMailing(page: Page) {
@@ -343,6 +350,7 @@ test.describe("a tool's page: a document", () => {
     await expect(main(page).getByRole('textbox', { name: /^Rubrik/ })).toHaveValue('Musikfest i centrum');
     expect(page.url()).not.toContain('Musikfest');
     expect(tools.released).toEqual([]);
+    await readerReady(page);
     await expectNoAxeViolations(page);
     await page.getByRole('button', { name: 'Börja om' }).click();
     await expect.poll(() => tools.released).toEqual(['run-1']);
@@ -384,6 +392,7 @@ test.describe("a tool's page: a document", () => {
     await expect(panel(page).locator('canvas').first()).toBeVisible();
     await expect(panel(page).getByText('Resultatet är raderat.')).toHaveCount(0);
     expect([...tools.documents].sort()).toEqual(['run-1/bilaga', 'run-1/brev']);
+    await readerReady(page);
     await expectNoAxeViolations(page);
   });
 
@@ -863,6 +872,7 @@ test.describe("a tool's page at 320 px", () => {
     await run(page).click();
     await expect(result(page)).toBeFocused();
     expect(await reflowProblems(page)).toEqual([]);
+    await readerReady(page);
     await expectNoAxeViolations(page);
   });
 
