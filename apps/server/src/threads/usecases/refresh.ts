@@ -10,6 +10,20 @@ import {
 } from '../refresh-model';
 import { inOneOrder as canonical } from '../domain';
 import { keyedDrafts } from './keys';
+import { cancelPersonalTimers } from './reminders';
+
+/** A source that resolves or replaces a card also ends its hand-off, snooze and personal reminder in this transaction. */
+export async function closeSourceCard(tx: RefreshTx, threadId: string, at: string) {
+  await tx.updateThread(threadId, {
+    state: 'handled',
+    handledAt: at,
+    waitingOn: null,
+    handedOn: null,
+    snoozedUntil: null,
+    updatedAt: at,
+  });
+  await cancelPersonalTimers(tx, threadId, at);
+}
 
 const assignment = (p: AuthenticatedContext) => p.unitId + ':' + p.role;
 /**
@@ -47,8 +61,7 @@ export function refreshUsecases({
    * when a scan under their current authority makes the card for the same work (D135), with its audit row.
    */
   async function supersede(tx: RefreshTx, threadId: string, connector: string, at: string) {
-    await tx.updateThread(threadId, { state: 'handled', handledAt: at, waitingOn: null, updatedAt: at });
-    await tx.cancelTimer(`snooze:${threadId}`, at);
+    await closeSourceCard(tx, threadId, at);
     await tx.writeAudit({
       actor: 'system:refresh',
       action: 'thread.superseded',
@@ -390,13 +403,7 @@ export function refreshUsecases({
           (t.execution && ['pending', 'running', 'unknown'].includes(t.execution.state))
         )
           continue;
-        await tx.updateThread(threadId, {
-          state: 'handled',
-          handledAt: at,
-          waitingOn: null,
-          ...(t.handedOn ? { handedOn: null } : {}),
-          updatedAt: at,
-        });
+        await closeSourceCard(tx, threadId, at);
         await tx.writeAudit({
           actor: 'system:refresh',
           action: 'thread.source_resolved',

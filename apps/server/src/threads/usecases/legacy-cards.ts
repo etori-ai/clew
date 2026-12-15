@@ -1,5 +1,5 @@
 import type { RefreshStore, Occurrence } from '../refresh-model';
-import { cancelPersonalTimers } from './reminders';
+import { closeSourceCard } from './refresh';
 
 /** What a reset of a connector's topic-only cards found, or did with `confirm`. Counts only. */
 export interface LegacyReset {
@@ -61,8 +61,7 @@ export function legacyCardsUsecases({ store, clock }: { store: RefreshStore; clo
           result.occurrences += legacy.length;
           if (!options.confirm) continue;
           for (const o of legacy) await tx.saveOccurrence({ ...o, sourceState: 'resolved', observedAt: at });
-          await tx.updateThread(threadId, { state: 'handled', handledAt: at, waitingOn: null, updatedAt: at });
-          await cancelPersonalTimers(tx, threadId, at);
+          await closeSourceCard(tx, threadId, at);
           await tx.writeAudit({
             actor,
             action: 'thread.source_resolved',
