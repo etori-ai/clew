@@ -278,6 +278,8 @@ test.describe('the cards in a conversation', () => {
     await expect(log.getByText('Läste Krav som inte uppfylls', { exact: true })).toBeVisible();
     await expect(log.getByText('Maria Källströms brandskydd går ut 20 januari 2027.', { exact: true })).toBeVisible();
     await expect(log.getByText(/Kompetens \d\d:\d\d/)).toHaveCount(0);
+    // The system is said once: by the card under the answer, open or folded, and not by the call of the same read.
+    await expect(log.getByText('Kompetens', { exact: true })).toHaveCount(0);
     // The older answer's card, folded in its place: its title, its system and its count as the turn recorded them.
     const folded = log.getByRole('button', { name: 'Mina kompetenser · Kompetens · 1 av 6 rader', exact: true });
     await expect(folded).toHaveAttribute('aria-expanded', 'false');
@@ -328,7 +330,7 @@ test.describe('the cards in a conversation', () => {
 });
 
 /**
- * A conversation about a thing (D126 rules 2 and 5, board Samtal): "Öppna som samtal" in the assistant's pane on a thing's
+ * A conversation about a thing (D126 rules 2 and 5, board Samtal): "Öppna i Min AI" in the assistant's pane on a thing's
  * page (D136 item 9) lands on a new conversation's page, `/conversations/new` with the thing in its address, before
  * anything is asked in the pane. The header names the thing, the thing stands
  * beside the transcript drawn with the queue's pane's parts, the box has the focus and nothing is sent until the person
@@ -453,9 +455,9 @@ test.describe('a conversation about a thing', () => {
   const asConversation = async (page: Page) => {
     await page.getByRole('button', { name: 'Fråga AI', exact: true }).click();
     // Beside the page from 1180 px, a drawer over it below: the same pane either way.
-    await page.getByRole('link', { name: 'Öppna som samtal' }).click();
+    await page.getByRole('link', { name: 'Öppna i Min AI' }).click();
   };
-  test('"Öppna som samtal" lands on an empty conversation with the thing beside it, and nothing is sent until the person writes', async ({
+  test('"Öppna i Min AI" lands on an empty conversation with the thing beside it, and nothing is sent until the person writes', async ({
     page,
     api,
   }) => {
@@ -737,6 +739,9 @@ test.describe('the assistant drafts, the person decides (D112 item 8)', () => {
     const log = page.getByRole('log');
     const draft = log.getByRole('region', { name: 'Utkast: Boka samtalet' });
     await expect(draft.getByText('Utkast', { exact: true })).toBeVisible();
+    // Whose it is: the item's title is the same for every person's, so the draft names whom its rows name.
+    await expect(draft.getByText('Berör', { exact: true })).toBeVisible();
+    await expect(draft.getByRole('link', { name: 'Anna Lindqvist', exact: true })).toBeVisible();
     await expect(draft.getByText('Rum 12')).toBeVisible();
     await expect(draft.getByText('Hej! Ses vi på fredag?')).toBeVisible();
     await expectNoAxeViolations(page);

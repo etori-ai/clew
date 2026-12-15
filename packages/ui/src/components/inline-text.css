@@ -1,0 +1,71 @@
+/*
+ * A section's heading and its line, edited where they stand (`inline-text.tsx`, D169 and the product owner's exception
+ * of 2026-12-04, recorded in D130): a native text field drawn as the text it holds, in Astryx's tokens only. It reads as
+ * the reader's heading or line, with a dashed rule under it that says it can be written in without a pointer over it;
+ * the pointer over it gives Astryx's hover overlay, the focus Astryx's focus ring, and an error Astryx's error border.
+ * Imported by `inline-text.tsx` alone. No colour, size or font is written here that is not a token.
+ */
+.clew-inline-text {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  /* 2.5.8: at least 24 px to aim at, the line's own height included. */
+  min-block-size: var(--spacing-6);
+  margin: 0;
+  padding-block: var(--spacing-0-5);
+  padding-inline: var(--spacing-1);
+  /* The text stands where the reader's heading stands; the field's inset reaches out past it. */
+  margin-inline-start: calc(-1 * var(--spacing-1));
+  border: 0;
+  border-block-end: var(--border-width) dashed var(--color-border-emphasized);
+  border-start-start-radius: var(--radius-inner);
+  border-start-end-radius: var(--radius-inner);
+  background: transparent;
+  color: var(--color-text-primary);
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
+}
+.clew-inline-text--heading {
+  font-family: var(--font-family-heading);
+  font-size: var(--text-heading-2-size);
+  font-weight: var(--text-heading-2-weight);
+  line-height: var(--text-heading-2-leading);
+}
+.clew-inline-text--line {
+  font-family: var(--font-family-body);
+  font-size: var(--text-supporting-size);
+  font-weight: var(--text-supporting-weight);
+  line-height: var(--text-supporting-leading);
+  color: var(--color-text-secondary);
+}
+.clew-inline-text::placeholder {
+  color: var(--color-text-secondary);
+  opacity: 1;
+}
+.clew-inline-text:hover {
+  background-color: var(--color-overlay-hover);
+  border-block-end-style: solid;
+}
+.clew-inline-text:focus {
+  outline: var(--focus-outline-width) var(--focus-outline-style) var(--focus-outline-color);
+  outline-offset: var(--focus-outline-offset);
+  border-block-end-style: solid;
+  border-block-end-color: var(--color-border-emphasized);
+}
+.clew-inline-text[aria-invalid='true'] {
+  border-block-end-style: solid;
+  border-block-end-color: var(--color-border-error);
+}
+.clew-inline-text[aria-disabled='true'] {
+  cursor: not-allowed;
+  border-block-end-style: dotted;
+}
+.clew-inline-text[aria-disabled='true']:hover {
+  background-color: transparent;
+}
+@media (prefers-reduced-motion: reduce) {
+  .clew-inline-text {
+    transition: none;
+  }
+}

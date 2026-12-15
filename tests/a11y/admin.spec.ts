@@ -174,6 +174,180 @@ test.describe('administration', () => {
       await pickSection(page, 'Områden');
       await expect(page.getByRole('switch', { name: 'Ger sidhuvudet', exact: true })).toBeDisabled();
     });
+    test('a connection with the assistants profile has the switch that lets its assistants be consulted without asking first: reached and switched by keyboard, its state and what it changed said, off by default (D177 item 9)', async ({
+      page,
+      api,
+    }) => {
+      api.admin = true;
+      // The HR system's connection as a connection with the assistants profile: the server answers the switch, off.
+      api.connectors = api.connectors.map(c => (c.id === 'hr' ? { ...c, consultUnasked: false } : c));
+      await open(page, '/admin/connectors/hr');
+      const panel = await pickSection(page, 'Funktioner');
+      const consult = panel.getByRole('switch', { name: 'Assistenter får rådfrågas utan att fråga först' });
+      await expect(consult).not.toBeChecked();
+      await expect(consult).toHaveAccessibleDescription(/personen tillfrågas varje gång/);
+      await expectNoAxeViolations(page);
+      let sent: unknown;
+      await page.route('**/api/admin/connectors/hr', async route => {
+        if (route.request().method() === 'PATCH') sent = route.request().postDataJSON();
+        await route.fallback();
+      });
+      // Reached by Tab from the switch before it, and switched with Space.
+      await panel.getByRole('switch', { name: 'Erbjud assistenten' }).focus();
+      await page.keyboard.press('Tab');
+      await expect(consult).toBeFocused();
+      await page.keyboard.press('Space');
+      await expect(
+        page
+          .getByRole('region', { name: 'Aviseringar' })
+          .getByText('Assistenten frågar nu systemets assistenter utan att fråga personen först.'),
+      ).toBeVisible();
+      expect(sent).toEqual({ consultUnasked: true, version: 1 });
+      await expect(consult).toBeChecked();
+      await expectNoAxeViolations(page);
+      // Kept: the next visit shows it on, and switching it off again is said too.
+      await open(page, '/admin/connectors/hr');
+      const again = (await pickSection(page, 'Funktioner')).getByRole('switch', {
+        name: 'Assistenter får rådfrågas utan att fråga först',
+      });
+      await expect(again).toBeChecked();
+      await again.focus();
+      await page.keyboard.press('Space');
+      await expect(
+        page
+          .getByRole('region', { name: 'Aviseringar' })
+          .getByText('Assistenten frågar nu personen innan en fråga skickas till systemets assistenter.'),
+      ).toBeVisible();
+      await expect(again).not.toBeChecked();
+      // A connection without the assistants profile has no such switch.
+      await open(page, '/admin/connectors/finance');
+      await expect(
+        (await pickSection(page, 'Funktioner')).getByRole('switch', {
+          name: 'Assistenter får rådfrågas utan att fråga först',
+        }),
+      ).toHaveCount(0);
+    });
+    test('a connection whose long answers may be kept as a table has the switch "Svar får räknas på": switched by keyboard, what it changed said, absent where the server offers no choice (D176 item 5)', async ({
+      page,
+      api,
+    }) => {
+      api.admin = true;
+      // The HR system's connection as one the server says has the choice, off.
+      api.connectors = api.connectors.map(c => (c.id === 'hr' ? { ...c, computeOn: false } : c));
+      await open(page, '/admin/connectors/hr');
+      const panel = await pickSection(page, 'Funktioner');
+      const compute = panel.getByRole('switch', { name: 'Svar får räknas på' });
+      await expect(compute).not.toBeChecked();
+      await expect(compute).toHaveAccessibleDescription(/Av: assistenten får bara de första raderna\./);
+      await expectNoAxeViolations(page);
+      let sent: unknown;
+      await page.route('**/api/admin/connectors/hr', async route => {
+        if (route.request().method() === 'PATCH') sent = route.request().postDataJSON();
+        await route.fallback();
+      });
+      await compute.focus();
+      await page.keyboard.press('Space');
+      await expect(
+        page.getByRole('region', { name: 'Aviseringar' }).getByText('Svar från systemet får nu räknas på.'),
+      ).toBeVisible();
+      expect(sent).toEqual({ computeOn: true, version: 1 });
+      await expect(compute).toBeChecked();
+      await page.keyboard.press('Space');
+      await expect(
+        page.getByRole('region', { name: 'Aviseringar' }).getByText('Svar från systemet räknas inte längre på.'),
+      ).toBeVisible();
+      await expect(compute).not.toBeChecked();
+      // A connection the server offers no choice for has no such switch.
+      await open(page, '/admin/connectors/finance');
+      await expect(
+        (await pickSection(page, 'Funktioner')).getByRole('switch', { name: 'Svar får räknas på' }),
+      ).toHaveCount(0);
+    });
+    test('an action the connection says can always be undone has the switch "Får utföras av assistenten", per action: switched by keyboard, what it changed said; an action that cannot be undone says why and has none (D176 item 8)', async ({
+      page,
+      api,
+    }) => {
+      api.admin = true;
+      // The HR system's connection as the server would answer it: "Godkänn valda" declares its undo, off; "Avslå valda" does not.
+      const hr = api.connectors.find(c => c.id === 'hr')!;
+      let kinds: string[] = [];
+      let on = false,
+        version = hr.version,
+        sent: unknown;
+      const detail = () => {
+        const d = connectorDetail({ ...hr, version });
+        return {
+          ...d,
+          capabilities: [
+            ...d.capabilities.map(x => (x.name === 'hr.approve' ? { ...x, alone: { on, minutes: 10, kinds } } : x)),
+            {
+              name: 'hr.reject',
+              kind: 'execute' as const,
+              title: 'Avslå valda',
+              description: 'Avslår raderna.',
+              model: false,
+              roles: ['manager' as const],
+              enabled: true,
+              tool: false,
+              menu: null,
+            },
+          ],
+        };
+      };
+      await page.route('**/api/admin/connectors/hr', async route => {
+        const method = route.request().method();
+        if (method === 'PATCH') {
+          sent = route.request().postDataJSON();
+          const patch = route.request().postDataJSON();
+          if (patch.alone) on = patch.alone['hr.approve'];
+          if (patch.mandateKinds) kinds = patch.mandateKinds['hr.approve'];
+          version += 1;
+        }
+        if (method === 'GET' || method === 'PATCH') return route.fulfill({ json: detail() });
+        return route.fallback();
+      });
+      await open(page, '/admin/connectors/hr');
+      await expect(await pickSection(page, 'Funktioner')).toBeVisible();
+      // Found on the page, so the same list is found when the page narrows to a phone's layout below.
+      const actions = page.getByRole('list', { name: 'Får utföras av assistenten' });
+      const alone = actions.getByRole('switch', { name: 'Godkänn valda får utföras av assistenten' });
+      await expect(alone).not.toBeChecked();
+      await expect(actions).toContainText('Personen kan ångra åtgärden i 10 minuter.');
+      // The action that cannot be undone says so, and has no switch: the list's one switch is the other action's.
+      await expect(actions).toContainText('Kan inte ångras, och utförs därför bara av en person.');
+      await expect(actions.getByRole('switch')).toHaveCount(1);
+      await expectNoAxeViolations(page);
+      await alone.focus();
+      await page.keyboard.press('Space');
+      await expect(
+        page
+          .getByRole('region', { name: 'Aviseringar' })
+          .getByText('Delegering tillåts för Godkänn valda. Personen behöver fortfarande bekräfta.'),
+      ).toBeVisible();
+      expect(sent).toEqual({ alone: { 'hr.approve': true }, version: hr.version });
+      await expect(alone).toBeChecked();
+      await expect(alone).toBeFocused();
+      const once = actions.getByRole('switch', { name: 'En gång · Godkänn valda' });
+      await once.focus();
+      await page.keyboard.press('Space');
+      await expect(once).toBeChecked();
+      expect(sent).toEqual({ mandateKinds: { 'hr.approve': ['once'] }, version: hr.version + 1 });
+      await expectNoAxeViolations(page);
+      await page.setViewportSize(narrow);
+      expect(await reflowProblems(page, actions)).toEqual([]);
+      await page.setViewportSize(desktop);
+      await alone.focus();
+      await page.keyboard.press('Space');
+      await expect(
+        page.getByRole('region', { name: 'Aviseringar' }).getByText('Delegering är avstängd för Godkänn valda.'),
+      ).toBeVisible();
+      expect(sent).toEqual({ alone: { 'hr.approve': false }, version: hr.version + 2 });
+      await expect(alone).not.toBeChecked();
+      await expectNoAxeViolations(page);
+      // At 320 px the list reflows.
+      await page.setViewportSize(narrow);
+      expect(await reflowProblems(page, actions)).toEqual([]);
+    });
     test('a change to a connector saved since the page was read is refused in an alert, and the page shows it as it now is (DE-M5)', async ({
       page,
       api,
@@ -284,7 +458,7 @@ test.describe('administration', () => {
       const sections = page.getByRole('navigation', { name: 'Administration', exact: true });
       await expect(sections.getByRole('heading', { level: 2, name: 'Administration' })).toBeVisible();
       await expect(sectionLink(page, 'Anslutna system')).toHaveAttribute('aria-current', 'true');
-      await expect(rail.getByRole('link', { name: 'Samtal', exact: true })).toBeVisible();
+      await expect(rail.getByRole('link', { name: 'Min AI', exact: true })).toBeVisible();
       await expect(rail.getByRole('link', { name: 'Kalender', exact: true })).toBeVisible();
       await expect(rail.getByRole('link', { name: 'Administration', exact: true })).toHaveAttribute(
         'aria-current',
@@ -293,7 +467,7 @@ test.describe('administration', () => {
       await sections.getByRole('link', { name: 'Modeller', exact: true }).click();
       await expect(page).toHaveURL('/admin/models');
       await expect(page.getByRole('heading', { level: 1, name: 'Modeller' })).toBeVisible();
-      await expect(rail.getByRole('link', { name: 'Samtal', exact: true })).toBeVisible();
+      await expect(rail.getByRole('link', { name: 'Min AI', exact: true })).toBeVisible();
       await expect(sectionLink(page, 'Modeller')).toHaveAttribute('aria-current', 'true');
       await expectNoAxeViolations(page);
       // A thing in a section keeps the section marked and has the way back to it above its title.
@@ -854,6 +1028,128 @@ test.describe('administration', () => {
       await expect
         .poll(() => announcements(page))
         .toContainEqual(expect.stringContaining('Systemet erbjuder en ändring som väntar på ditt godkännande'));
+    });
+    /** A connector whose offered change would break two cards of the managers' entrance (D178), routed; what was applied. */
+    async function breaking(
+      page: import('@playwright/test').Page,
+      api: { connectors: Array<Parameters<typeof connectorDetail>[0]> },
+    ) {
+      const diff = {
+        added: [],
+        removed: ['hello.openItems'],
+        changed: [],
+        areasAdded: [],
+        areasRemoved: [],
+        areasChanged: [{ id: 'hello', fields: ['figure'] }],
+        usesAdded: [],
+        usesRemoved: [],
+        fields: [],
+        same: false,
+      };
+      const breaks = [
+        {
+          entrance: { slug: 'chef', name: 'Chef' },
+          placed: ['draft', 'published'],
+          kind: 'view',
+          ref: 'view:hello.openItems',
+          reason: 'removed',
+        },
+        {
+          entrance: { slug: 'chef', name: 'Chef' },
+          placed: ['draft'],
+          kind: 'figure',
+          ref: 'figure:hello/hello',
+          reason: 'no-figure',
+        },
+      ];
+      const offered = { at: '2026-11-04T07:00:00.000Z', revision: 'b'.repeat(64), diff, breaks };
+      const detail = {
+        ...connectorDetail(api.connectors.find(c => c.id === 'hello')!),
+        offered,
+      };
+      await page.route('**/api/admin/connectors/hello', route =>
+        route.request().method() === 'GET' ? route.fulfill({ json: detail }) : route.fallback(),
+      );
+      const applied: unknown[] = [];
+      await page.route('**/api/admin/connectors/hello/refresh', route => {
+        applied.push(route.request().postDataJSON());
+        return route.fulfill({ json: { diff, connector: { ...detail, offered: null } } });
+      });
+      await open(page, '/admin/connectors/hello');
+      await page.getByRole('button', { name: 'Granska ändringen' }).click();
+      return {
+        dialog: page.getByRole('dialog', { name: 'Systemet har ändrats' }),
+        applied,
+        revision: offered.revision,
+      };
+    }
+    test('an offered change that would break cards of audience entrances says which, in words, before it is used (D178)', async ({
+      page,
+      api,
+    }) => {
+      api.admin = true;
+      const { dialog } = await breaking(page, api);
+      // The warning comes first, in words: the icon is decoration (1.4.1), and each card says what, where and why.
+      await expect(dialog.getByText('2 kort i ingångar slutar visas')).toBeVisible();
+      await expect(
+        dialog.getByText(
+          /Säg till ingångarnas redaktörer, så kan de ändra sina ingångar\. Du kan använda det nya ändå\./,
+        ),
+      ).toBeVisible();
+      const broken = dialog.getByRole('list', { name: 'Kort som slutar visas' });
+      await expect(broken.getByRole('listitem')).toHaveCount(2);
+      // Each card by the name an editor knows it by: the tool's name in the menu, the area's title.
+      await expect(broken.getByText('Chef: verktyget Saker att göra')).toBeVisible();
+      await expect(broken.getByText('Funktionen tas bort. I utkastet och i det publicerade.')).toBeVisible();
+      await expect(broken.getByText('Chef: nyckeltalet Hello')).toBeVisible();
+      await expect(broken.getByText('Området har inte längre något nyckeltal. I utkastet.')).toBeVisible();
+      // What changed is listed as before, apart from what it breaks.
+      await expect(dialog.getByRole('list', { name: 'Ändringar' }).getByRole('listitem')).toHaveCount(2);
+      await expectNoAxeViolations(page);
+    });
+    test('the warning reflows at 320 px, both choices stay on screen, and the new may still be used (D178)', async ({
+      page,
+      api,
+    }) => {
+      api.admin = true;
+      const { dialog, applied, revision } = await breaking(page, api);
+      await page.setViewportSize(narrow);
+      await expect(dialog.getByText('Chef: verktyget Saker att göra')).toBeVisible();
+      expect(await reflowProblems(page, dialog)).toEqual([]);
+      await expect(dialog.getByRole('button', { name: 'Använd det nya' })).toBeInViewport();
+      await expect(dialog.getByRole('button', { name: 'Behåll det gamla' })).toBeInViewport();
+      // The administrator may still use the new: the offer shown is the one applied, and nothing is repaired.
+      await dialog.getByRole('button', { name: 'Använd det nya' }).click();
+      await expect(dialog).toHaveCount(0);
+      expect(applied).toEqual([{ apply: true, offered: revision }]);
+    });
+    test('an offered change that breaks nothing placed says nothing of entrances', async ({ page, api }) => {
+      api.admin = true;
+      const diff = {
+        added: ['hello.new'],
+        removed: [],
+        changed: [],
+        areasAdded: [],
+        areasRemoved: [],
+        areasChanged: [],
+        usesAdded: [],
+        usesRemoved: [],
+        fields: [],
+        same: false,
+      };
+      const detail = {
+        ...connectorDetail(api.connectors.find(c => c.id === 'hello')!),
+        offered: { at: '2026-11-04T07:00:00.000Z', revision: 'c'.repeat(64), diff },
+      };
+      await page.route('**/api/admin/connectors/hello', route =>
+        route.request().method() === 'GET' ? route.fulfill({ json: detail }) : route.fallback(),
+      );
+      await open(page, '/admin/connectors/hello');
+      await page.getByRole('button', { name: 'Granska ändringen' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Systemet har ändrats' });
+      await expect(dialog.getByText('Ny funktion: hello.new')).toBeVisible();
+      await expect(dialog.getByRole('list', { name: 'Kort som slutar visas' })).toHaveCount(0);
+      await expect(dialog.getByText(/ingång/)).toHaveCount(0);
     });
     test('a connector page is titled, the health is a sentence, and the tabs follow the tabs pattern', async ({
       page,

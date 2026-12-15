@@ -21,6 +21,8 @@ import { draft } from '../store-contract';
 import { threadUsecases } from '../../apps/server/src/threads/usecases/cards';
 import { answeredAsRead, withholding } from '../../apps/server/src/threads/access';
 import { reminderUsecases } from '../../apps/server/src/threads/usecases/reminders';
+import { OWN_CONNECTOR, ownConnector } from '../../apps/server/src/threads/own-connector';
+import { reminderTopic, standingTopic } from '../../apps/server/src/threads/domain';
 import { startedCards } from '../../apps/server/src/threads/usecases/started';
 import { memoryObligations, memoryProposalStore } from '../../apps/server/src/modules/calendar/adapters/memory';
 import { calendarUsecases } from '../../apps/server/src/modules/calendar/usecases/samtal';
@@ -36,6 +38,7 @@ import {
   TOOL_INVALID,
   TOOL_UNANSWERED,
   TURN_MS,
+  toToolName,
   type ModelGenerate,
 } from '../../apps/server/src/assistant/model';
 import { WireError, type ManagedPerson } from '../../apps/server/src/assistant/ports';
@@ -274,6 +277,23 @@ const audit = (store: ReturnType<typeof memoryThreadStore>, id: string) =>
   store.audit.filter(e => e.subject === 'thread:' + id).map(e => e.action);
 /** A tool as the model is handed it. */
 type Callable = { execute: (input: unknown, options: unknown) => Promise<unknown> };
+/**
+ * What a turn's record says its first step carried (D176 item 4), worked out from the tool set the generator was
+ * handed: how many definitions, and the characters of their names, descriptions and input schemas. Under the budget
+ * every read is carried, so nothing stood in the index.
+ */
+const carried = (tools: Parameters<ModelGenerate>[0]['tools']) => ({
+  tools: Object.keys(tools).length,
+  toolChars: Object.entries(tools).reduce(
+    (sum, [name, t]) =>
+      sum +
+      name.length +
+      (t.description ?? '').length +
+      JSON.stringify((t.inputSchema as { jsonSchema: unknown }).jsonSchema).length,
+    0,
+  ),
+  indexed: 0,
+});
 
 describe('a question without the model', () => {
   test('is answered by the router, kept as a question thread and audited; a reply continues the same thread', async () => {
@@ -457,6 +477,61 @@ describe('the answer is the card (D34, H1)', () => {
     const other = await w.assistant.converse(hillevi, { text: 'vem är på plats i dag?' });
     expect(other.thread.messages[1]!.meta?.cards).toBeUndefined();
   });
+  test('the item a standing task left is never named by a question’s words; a source’s card and a reminder’s item still are (D176 item 9)', async () => {
+    const w = world();
+    w.registry.register(ownConnector());
+    await w.scan(hillevi);
+    const card = (await w.threads.listThreadsFor(hillevi)).find(t => t.topic.startsWith('finance:invoices:'))!;
+    // The assistant's own items, as a standing task and a reminder leave them: Clew's core, under the task's topic.
+    const own = (id: string, topic: string, area: string, title: string, summary: string) =>
+      draft('hillevi', {
+        id,
+        connector: OWN_CONNECTOR,
+        topic,
+        area,
+        title,
+        summary,
+        items: [],
+        actions: [],
+        deadline: null,
+        sourceAuthorization: undefined,
+        trigger: { reason: 'Du bad Fråga AI göra det här', source: 'Fråga AI', at: T0 },
+        createdAt: T0,
+        updatedAt: T0,
+      });
+    await w.store.transaction(async tx => {
+      await tx.insertThread(
+        own(
+          'standing-leave',
+          standingTopic('task-1'),
+          'uppdrag',
+          'Sammanställ vilka ledighetsansökningar som väntar på mitt beslut',
+          '**Två** ansökningar väntar på ditt beslut.',
+        ),
+      );
+      await tx.insertThread(
+        own('standing-invoice', standingTopic('task-2'), 'uppdrag', 'Attestera en faktura åt mig', 'Inget väntar.'),
+      );
+      await tx.insertThread(
+        own('reminder-call', reminderTopic('task-3'), 'paminnelser', 'Ring Skolgrossisten om leveransen', ''),
+      );
+    });
+    // Sharing the words of what the person asked the assistant to do names nothing.
+    const leave = await w.assistant.converse(hillevi, { text: 'Hur många ledighetsansökningar väntar på mig?' });
+    expect(leave.thread.messages[1]!.meta?.cards ?? []).not.toContain('standing-leave');
+    expect(leave.answer.body).not.toContain('ansökningar väntar på ditt beslut');
+    expect(JSON.stringify(w.store.audit.at(-1))).not.toContain('standing-leave');
+    // A source's card the question names is drawn, and the standing item with the same words beside it is not.
+    const invoice = await w.assistant.converse(hillevi, { text: 'attestera en faktura' });
+    expect(invoice.thread.messages[1]!.meta?.cards).toEqual([card.id]);
+    expect(w.store.audit.at(-1)).toMatchObject({
+      action: 'conversation.asked',
+      details: { assistant: 'router', cards: [card.id] },
+    });
+    // A reminder's item is what the person wanted brought back, and the question that names it lands on it.
+    const call = await w.assistant.converse(hillevi, { text: 'ring skolgrossisten' });
+    expect(call.thread.messages[1]!.meta?.cards).toEqual(['reminder-call']);
+  });
   test('a chipped card is drawn in the turn that asks about it', async () => {
     const w = world();
     await w.scan(hillevi);
@@ -553,8 +628,10 @@ describe('with a model', () => {
   test('the model answers with read tools through the registry; a failure falls back to the router, and only an endpoint that does not answer flips the status', async () => {
     const generated: string[] = [];
     let fail: Error | undefined;
+    let handed: Parameters<ModelGenerate>[0]['tools'] = {};
     const generate: ModelGenerate = async ({ system, messages, tools }) => {
       if (fail) throw fail;
+      handed = tools;
       generated.push(system, String(messages.at(-1)!.content), ...Object.keys(tools));
       const output = await (
         tools['hr__whoIsOn'] as { execute: (input: unknown, options: unknown) => Promise<unknown> }
@@ -583,7 +660,13 @@ describe('with a model', () => {
       details: { assistant: 'model', tools: ['hr.whoIsOn'], model: 'open-model' },
     });
     // The turn's cost and trace (D91) are on the message and in the audit row: the provider, the wall time by the
-    // deps' clock, steps, tokens, the finish reason and the trace id the deps hand out. Never the text.
+    // deps' clock, steps, tokens, the finish reason and the trace id the deps hand out, and what its first step carried
+    // of tool definitions (D176 item 4): all of the person's reads and Clew's own tools, nothing in the index. Never the
+    // text.
+    expect(Object.keys(handed)).toEqual(
+      expect.arrayContaining(w.registry.tools(audiencedActorOf(hillevi)).map(t => toToolName(t.name))),
+    );
+    expect(Object.keys(handed)).not.toContain('clew__find');
     const modelCall = {
       providerId: 'llm',
       durationMs: 0,
@@ -592,6 +675,7 @@ describe('with a model', () => {
       outputTokens: 18,
       finishReason: 'stop',
       traceId: '0af7651916cd43dd8448eb211c80319c',
+      ...carried(handed),
     };
     expect(turn.thread.messages.at(-1)!.meta?.modelCall).toEqual(modelCall);
     expect(w.store.audit.at(-1)).toMatchObject({ details: { modelCall } });
@@ -668,10 +752,14 @@ describe('with a model', () => {
     expect((await w.assistant.converse(hillevi, { text: 'vem är här?' })).assistant).toBe('model');
   });
   test('a turn is sent with its 60 seconds and the bounded history, and the cost of an empty answer stays with the router’s', async () => {
-    const seen: Array<{ timeoutMs?: number; messages: Array<{ role: string; content: unknown }> }> = [];
+    const seen: Array<{
+      timeoutMs?: number;
+      messages: Array<{ role: string; content: unknown }>;
+      tools: Parameters<ModelGenerate>[0]['tools'];
+    }> = [];
     let empty = false;
-    const generate: ModelGenerate = async ({ timeoutMs, messages }) => {
-      seen.push({ timeoutMs, messages: messages as Array<{ role: string; content: unknown }> });
+    const generate: ModelGenerate = async ({ timeoutMs, messages, tools }) => {
+      seen.push({ timeoutMs, messages: messages as Array<{ role: string; content: unknown }>, tools });
       return empty
         ? { text: '  ', toolCalls: [], usage: { inputTokens: 900, outputTokens: 0, finishReason: 'length', steps: 1 } }
         : { text: 'å'.repeat(10_000), toolCalls: [] };
@@ -696,6 +784,7 @@ describe('with a model', () => {
       outputTokens: 0,
       finishReason: 'length',
       traceId: '0af7651916cd43dd8448eb211c80319c',
+      ...carried(seen[1]!.tools),
     };
     expect(second.thread.messages.at(-1)!.meta?.modelCall).toEqual(call);
     expect(w.store.audit.at(-1)).toMatchObject({
@@ -704,7 +793,9 @@ describe('with a model', () => {
     });
   });
   test('a turn that fails after the model was called writes conversation.failed with the model, the call and the reads, never the words (AM-6)', async () => {
+    let handed: Parameters<ModelGenerate>[0]['tools'] = {};
     const generate: ModelGenerate = async ({ tools }) => {
+      handed = tools;
       const output = await (tools['hr__whoIsOn'] as Callable).execute({}, {});
       return {
         text: 'Tre på plats.',
@@ -740,6 +831,7 @@ describe('with a model', () => {
             outputTokens: 18,
             finishReason: 'stop',
             traceId: '0af7651916cd43dd8448eb211c80319c',
+            ...carried(handed),
           },
           failure: 'Error',
         },
@@ -863,7 +955,9 @@ describe('a turn heard while it runs (D36)', () => {
   });
   test('a stopped turn saves no conversation and does not mark the model down; its audit row says which model it was sent to', async () => {
     const stop = new AbortController();
-    const generate: ModelGenerate = async ({ onText, signal }) => {
+    let handed: Parameters<ModelGenerate>[0]['tools'] = {};
+    const generate: ModelGenerate = async ({ onText, signal, tools }) => {
+      handed = tools;
       onText?.('Tre');
       stop.abort();
       if (signal?.aborted) throw new Error('aborted');
@@ -873,8 +967,9 @@ describe('a turn heard while it runs (D36)', () => {
     await expect(
       w.assistant.converse(hillevi, { text: 'vem är här?' }, { signal: stop.signal }),
     ).rejects.toBeInstanceOf(TurnStopped);
-    // The model was sent the prompt: the audit row says to which model, and what is known of the call (D91), on the
-    // person, since no conversation was started. Never a word of the question.
+    // The model was sent the prompt: the audit row says to which model, and what is known of the call (D91), what its
+    // first step carried included (D176 item 4), on the person, since no conversation was started. Never a word of the
+    // question.
     expect(w.store.audit).toEqual([
       {
         actor: 'person:hillevi',
@@ -884,7 +979,12 @@ describe('a turn heard while it runs (D36)', () => {
         details: {
           chips: [],
           model: 'open-model',
-          modelCall: { providerId: 'llm', durationMs: 0, traceId: '0af7651916cd43dd8448eb211c80319c' },
+          modelCall: {
+            providerId: 'llm',
+            durationMs: 0,
+            traceId: '0af7651916cd43dd8448eb211c80319c',
+            ...carried(handed),
+          },
         },
       },
     ]);
@@ -1283,12 +1383,32 @@ describe('the assistant drafts, the person decides (D112 item 8)', () => {
     expect(JSON.stringify(row)).not.toContain('Rum 12');
     expect(JSON.stringify(row)).not.toContain('Hej! Ses vi?');
     expect(JSON.stringify(row)).not.toContain('fyllt i bokningen');
-    // Nothing was sent: the item is as it was, with no decision on its way and no row of its own.
+    // Nothing was sent: the item is open as it was, with no decision on its way. The draft is the item's as well, so
+    // its form opens with the same answers wherever the item is read: a message of the item's, and a row of its own
+    // that names the action, the asks and the conversation, never a value.
     const after = (await w.threads.threadFor(hillevi, card.id))!;
     expect(after.state).toBe('open');
     expect(after.receipt ?? null).toBeNull();
     expect(after.execution ?? null).toBeNull();
-    expect(audit(w.store, card.id)).toEqual(['thread.pushed']);
+    expect(after.messages.at(-1)).toMatchObject({
+      role: 'assistant',
+      body: expect.stringContaining('Inget är skickat'),
+      meta: { draft: { kind: 'action', threadId: card.id, actionId: 'book', values } },
+    });
+    expect(audit(w.store, card.id)).toEqual(['thread.pushed', 'thread.drafted']);
+    const drafted = w.store.audit.find(a => a.action === 'thread.drafted')!;
+    expect(drafted).toMatchObject({
+      actor: 'person:hillevi',
+      subject: 'thread:' + card.id,
+      details: {
+        action: 'book',
+        asks: ['when', 'place', 'message'],
+        conversation: turn.conversationId,
+        by: 'assistant',
+      },
+    });
+    expect(JSON.stringify(drafted)).not.toContain('Rum 12');
+    expect(JSON.stringify(drafted)).not.toContain('Hej! Ses vi?');
     // Without the item as the subject there is nothing to draft, and no draft tool.
     await w.assistant.converse(hillevi, { text: 'Vad händer i dag?' });
     expect(offered.at(-1)).not.toContain('clew__draftAction');
@@ -2182,6 +2302,57 @@ describe('a question about a person the asker manages (D115)', () => {
     expect(model.handed.at(-3)).toContain('- Ärende "Åtgärdspunkt från utvecklingssamtal" (Utvecklingssamtal');
     expect(model.handed.at(-3)).not.toContain('Det ni kom överens om på samtalet.');
   });
+
+  test('a question that names one of the asker’s people and shares a word with two cards names that person’s work alone', async () => {
+    const w = world();
+    const card = await rehab(w);
+    // Another open card of the same system that begins with the same word and is about somebody else.
+    await w.store.transaction(tx =>
+      tx.insertThread({
+        id: 'talk-erik',
+        personId: 'hillevi',
+        sourceAuthorization: hillevi.authorizationVersion,
+        kind: 'pushed',
+        topic: 'hr:talk:erik',
+        title: 'Boka ett uppföljningssamtal',
+        state: 'open',
+        week: null,
+        connector: 'hr',
+        area: 'personal',
+        summary: 'Uppföljning efter sjukfrånvaro.',
+        items: [
+          {
+            ref: 'hr:emp:erik',
+            label: 'Uppföljning',
+            detail: 'Efter sjukfrånvaro',
+            selectable: false,
+            selected: true,
+            subject: { entity: 'person', key: 'erik' },
+          },
+        ],
+        subjects: [{ entity: 'person', key: 'erik' }],
+        actions: [],
+        waitingOn: null,
+        deadline: null,
+        trigger: { reason: 'Kom', source: 'Personalsystemet', at: T0 },
+        createdAt: T0,
+        updatedAt: T0,
+      }),
+    );
+    // The word alone is shared by both cards, and names both.
+    const both = await w.assistant.converse(hillevi, { text: 'Boka' });
+    expect(both.thread.messages[1]!.meta?.cards).toEqual(expect.arrayContaining([card.id, 'talk-erik']));
+    // With the person named it is her card and no other, in the answer and in the turn's row.
+    const hers = await w.assistant.converse(hillevi, { text: 'Boka Annas' });
+    expect(hers.thread.messages[1]!.meta?.cards).toEqual([card.id]);
+    expect(w.store.audit.at(-1)).toMatchObject({
+      action: 'conversation.asked',
+      details: { cards: [card.id] },
+    });
+    // A person named whose work shares no word with the question narrows nothing.
+    const his = await w.assistant.converse(hillevi, { text: 'Uppföljningssamtal för Anna' });
+    expect(his.thread.messages[1]!.meta?.cards).toContain('talk-erik');
+  });
 });
 
 /**
@@ -2853,7 +3024,7 @@ describe('the assistant starts a work item from a propose, the person sends it',
     expect(turn.thread.messages.at(-1)!.meta?.cards).toEqual([card!.id]);
     // The work item has its own audit row, which says the assistant started it and with which model's tool call (D91),
     // and the turn's row names the item it started, the action and its asks, never what was said.
-    expect(audit(w.store, card!.id)).toEqual(['thread.started']);
+    expect(audit(w.store, card!.id)).toEqual(['thread.started', 'thread.drafted']);
     expect(w.store.audit.find(a => a.subject === 'thread:' + card!.id)).toMatchObject({
       actor: 'person:hassan',
       details: { capability: 'desk.reportFault', by: 'assistant', model: 'open-model' },
@@ -2875,6 +3046,39 @@ describe('the assistant starts a work item from a propose, the person sends it',
     expect(card!.execution ?? null).toBeNull();
   });
 
+  test('an answer that starts an item draws that item and no card that only shares words with the question', async () => {
+    const w = world({ generate: calling(said), extra: [desk([])] });
+    await w.store.transaction(tx =>
+      tx.insertThread({
+        id: 'desk-old',
+        personId: 'hassan',
+        sourceAuthorization: hassan.authorizationVersion,
+        kind: 'pushed',
+        topic: 'desk:fault:old',
+        title: 'Felanmäl dator i sal 3',
+        state: 'open',
+        week: null,
+        connector: 'desk',
+        area: 'it',
+        summary: 'En äldre felanmälan.',
+        items: [],
+        actions: [],
+        waitingOn: null,
+        deadline: null,
+        trigger: { reason: 'Kom', source: 'Servicedesken', at: T0 },
+        createdAt: T0,
+        updatedAt: T0,
+      }),
+    );
+    const turn = await w.assistant.converse(hassan, { text: 'Min dator startar inte, kan du felanmäla den?' });
+    const started = (await deskCards(w)).find(t => t.id !== 'desk-old')!;
+    expect(turn.draft).toMatchObject({ kind: 'action', threadId: started.id });
+    expect(turn.thread.messages.at(-1)!.meta?.cards).toEqual([started.id]);
+    expect(w.store.audit.at(-1)).toMatchObject({
+      action: 'conversation.asked',
+      details: { cards: [started.id], started: { thread: started.id } },
+    });
+  });
   test('what the model does not know is left for the person, and what the action does not ask is not kept', async () => {
     const w = world({ generate: calling({ problem: said.problem, mood: 'irriterad' }), extra: [desk([])] });
     const turn = await w.assistant.converse(hassan, { text: 'Min skärm är svart' });
@@ -3048,7 +3252,12 @@ describe('the assistant starts a work item from a propose, the person sends it',
       next: expect.stringContaining('Fråga personen'),
     });
     // The item changed, and its history says so, by whom and through which model's call; never with what.
-    expect(audit(w.store, card!.id)).toEqual(['thread.started', 'thread.refreshed']);
+    expect(audit(w.store, card!.id)).toEqual([
+      'thread.started',
+      'thread.drafted',
+      'thread.refreshed',
+      'thread.drafted',
+    ]);
     expect(w.store.audit.find(a => a.action === 'thread.refreshed')).toMatchObject({
       actor: 'person:hassan',
       subject: 'thread:' + card!.id,
@@ -3214,8 +3423,12 @@ describe('the assistant starts a work item from a propose, the person sends it',
     const [card, ...more] = await deskCards(w);
     expect(more).toEqual([]);
     expect(second.draft).toMatchObject({ threadId: card!.id, actionId: 'send', values: said });
-    // One item was started, once.
-    expect(audit(w.store, card!.id)).toEqual(['thread.started']);
+    // One item was started, once, and each turn's draft is written on it: the newest is what its form opens with.
+    expect(audit(w.store, card!.id)).toEqual(['thread.started', 'thread.drafted', 'thread.drafted']);
+    expect((await w.threads.threadFor(hassan, card!.id))!.messages.at(-1)!.meta?.draft).toMatchObject({
+      actionId: 'send',
+      values: said,
+    });
 
     // One turn in which the model calls the propose twice.
     const twice: ModelGenerate = async ({ tools }) => {
@@ -3247,7 +3460,9 @@ describe('the assistant starts a work item from a propose, the person sends it',
   test('a turn stopped after its propose became an item is written whole, the item its answer, and its row says it was stopped (WD-L3, AM-6)', async () => {
     const stop = new AbortController();
     let proposing = false;
+    let handed: Parameters<ModelGenerate>[0]['tools'] = {};
     const generate: ModelGenerate = async ({ tools, signal }) => {
+      handed = tools;
       if (!proposing) return { text: 'Vad är det för fel på den?', toolCalls: [] };
       await (tools['desk__reportFault'] as Callable).execute(said, {});
       stop.abort();
@@ -3266,7 +3481,7 @@ describe('the assistant starts a work item from a propose, the person sends it',
     expect(more).toEqual([]);
     // The item stays the person's, with its own row, and the conversation says so in Clew's own words: the page that
     // pressed Stoppa reads the turn back by its key and draws it.
-    expect(audit(w.store, card!.id)).toEqual(['thread.started']);
+    expect(audit(w.store, card!.id)).toEqual(['thread.started', 'thread.drafted']);
     expect(turn).toMatchObject({
       conversationId: first.conversationId,
       shape: 'forslag',
@@ -3297,7 +3512,12 @@ describe('the assistant starts a work item from a propose, the person sends it',
         started: { thread: card!.id, capability: 'desk.reportFault' },
         stopped: true,
         model: 'open-model',
-        modelCall: { providerId: 'llm', durationMs: 0, traceId: '0af7651916cd43dd8448eb211c80319c' },
+        modelCall: {
+          providerId: 'llm',
+          durationMs: 0,
+          traceId: '0af7651916cd43dd8448eb211c80319c',
+          ...carried(handed),
+        },
       },
     });
     expect(JSON.stringify(w.store.audit.at(-1))).not.toContain('Felanmäl den');
@@ -3337,7 +3557,7 @@ describe('the assistant starts a work item from a propose, the person sends it',
     const guide = { id: 'hr:guide', name: 'HR-guiden', source: 'HR' };
     const generate: ModelGenerate = async ({ tools }) => {
       await (tools['desk__reportFault'] as Callable).execute(said, {});
-      await (tools['clew__handOver'] as Callable).execute({ assistant: guide.id }, {});
+      await (tools['clew__consult'] as Callable).execute({ assistant: guide.id }, {});
       return { text: 'Jag lämnar över frågan.', toolCalls: [] };
     };
     const w = world({ generate, extra: [desk([])] });
@@ -3366,7 +3586,7 @@ describe('the assistant starts a work item from a propose, the person sends it',
     expect(turn.thread.messages.at(-1)!.meta?.cards).toEqual([card!.id]);
     // Nothing went to the other system, and nothing was offered: the item's row and the turn's, which names it.
     expect(asked).toEqual([]);
-    expect(w.store.audit.map(r => r.action)).toEqual(['thread.started', 'conversation.asked']);
+    expect(w.store.audit.map(r => r.action)).toEqual(['thread.started', 'thread.drafted', 'conversation.asked']);
     expect(w.store.audit.at(-1)).toMatchObject({
       subject: 'thread:' + turn.conversationId,
       details: {

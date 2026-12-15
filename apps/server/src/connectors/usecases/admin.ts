@@ -8,7 +8,9 @@ import type {
   ConnectorPreview,
   ConnectorSummary,
   EntityKind,
+  ManifestBreak,
   ManifestDiff,
+  ManifestLoss,
   PreviewQuery,
   RefreshManifestInput,
   Role,
@@ -17,10 +19,19 @@ import type {
   ConnectorSettingsOutcome,
   View,
 } from '@clew/contracts';
-import { ENTITY_COLUMNS_MAX, ROW_TOOLS_MAX, aboutEntity, type EntityAbout, type RecordAbout } from '@clew/contracts';
 import {
+  MANDATE_KINDS,
+  ENTITY_COLUMNS_MAX,
+  ROW_TOOLS_MAX,
+  aboutEntity,
+  type EntityAbout,
+  type RecordAbout,
+} from '@clew/contracts';
+import {
+  computableReads,
   deniedGovernance,
   menuRowOf,
+  undoableExecutes,
   type Actor,
   type Connector,
   type Governance,
@@ -29,7 +40,7 @@ import {
 import type { ConnectorManifest } from '@clew/connectors/protocol';
 import { parseManifest } from '@clew/connectors/remote';
 import { ForbiddenError, InputError } from '../../context';
-import { diffDetails, isManifest, manifestDiff, pendingOffer, sameManifest } from '../manifests';
+import { diffDetails, isManifest, manifestDiff, manifestLosses, pendingOffer, sameManifest } from '../manifests';
 import { describeBundled } from '../describe';
 import {
   declaredSettings,
@@ -85,6 +96,17 @@ export interface AdminDeps {
   units: Units;
   groups: Groups;
   clock: () => Date;
+  /**
+   * The items of audience entrances (D178) that what an offered manifest takes away would break, for the warning beside
+   * the offered change (the system design for entrances, section 4). Bound in composition to the entrances, which this
+   * administration does not import; without it the offer names no item.
+   */
+  placements?: (connector: string, losses: readonly ManifestLoss[]) => Promise<ManifestBreak[]>;
+  /**
+   * Whether someone without `admin.connectors` may read the units and groups an audience names: whoever keeps an audience
+   * entrance (D178 item 6), to choose its audience and editors. Without it only `admin.connectors` reads them.
+   */
+  readsAudiences?: (persona: AuthenticatedContext) => Promise<boolean>;
 }
 export const governanceOf = (
   r: Pick<ConnectorRecord, 'state' | 'audience' | 'scanEnabled' | 'toolsEnabled' | 'capabilities'> &
@@ -242,6 +264,30 @@ export function connectorUsecases(deps: AdminDeps) {
     }
     return counts;
   };
+  /**
+   * The listing read of a connector's assistants profile (D125 item 1): a remote connector's as approved, a bundled
+   * one's as its code declares it (a described manifest carries no profile). Undefined without the profile.
+   */
+  const assistantsList = (row: ConnectorRecord, m = manifestOf(row)) =>
+    m?.assistants?.list ?? (row.bundled ? registry.connector(row.id)?.assistants?.list : undefined);
+  /**
+   * The reads of a connection whose answers are rows (D176 item 5): what "Svar får räknas på" switches. A remote
+   * connector's as approved; a bundled one's as its code declares them, its profiles included, which a described
+   * manifest does not carry.
+   */
+  const computeReads = (row: ConnectorRecord, m = manifestOf(row)): string[] => {
+    const live = row.bundled ? registry.connector(row.id) : undefined;
+    return live ? computableReads(live) : m ? computableReads(m) : [];
+  };
+  /**
+   * The executes of a connection that declare their `undo` (D176 item 8): those "Får utföras av assistenten" may be
+   * switched on for, each with the minutes it can be undone in. A remote connector's as approved; a bundled one's as
+   * its code declares them, as the reads computed on are.
+   */
+  const undoables = (row: ConnectorRecord, m = manifestOf(row)) => {
+    const live = row.bundled ? registry.connector(row.id) : undefined;
+    return live ? undoableExecutes(live) : m ? undoableExecutes(m) : [];
+  };
   function summary(row: ConnectorRecord): ConnectorSummary {
     const m = manifestOf(row),
       live: Connector | undefined = registry.connector(row.id);
@@ -253,6 +299,8 @@ export function connectorUsecases(deps: AdminDeps) {
         row.capabilities[c.name]?.model !== false &&
         row.capabilities[c.name]?.enabled !== false,
     ).length;
+    const consulted = assistantsList(row, m);
+    const computed = computeReads(row, m);
     return {
       id: row.id,
       bundled: row.bundled,
@@ -265,6 +313,12 @@ export function connectorUsecases(deps: AdminDeps) {
       audience: row.audience,
       scanEnabled: row.scanEnabled,
       toolsEnabled: row.toolsEnabled,
+      // "Assistenter får rådfrågas utan att fråga först" (D177 item 9): only a connection with the assistants profile.
+      ...(consulted ? { consultUnasked: row.capabilities[consulted]?.consult === true } : {}),
+      // "Svar får räknas på" (D176 item 5): only a connection with reads that answer rows, and on only while every one
+      // of them has it. A manifest approved since with another such read shows the switch off until it is switched on
+      // again, so a read the administrator has not seen is never computed on by a switch made before it existed.
+      ...(computed.length ? { computeOn: computed.every(name => row.capabilities[name]?.compute === true) } : {}),
       header: row.header,
       registered: !!live,
       counts: { capabilities: caps.length, execute: caps.filter(c => c.kind === 'execute').length, tools },
@@ -275,9 +329,17 @@ export function connectorUsecases(deps: AdminDeps) {
       version: row.version,
     };
   }
+  /** The items of audience entrances an offered manifest would break; none when no port is bound or nothing is lost. */
+  async function breaksOf(id: string, approved: ConnectorManifest | undefined, offered: ConnectorManifest) {
+    if (!deps.placements) return [];
+    const losses = manifestLosses(approved, offered);
+    return losses.length ? deps.placements(id, losses) : [];
+  }
   async function detail(row: ConnectorRecord): Promise<ConnectorDetail> {
     const m = manifestOf(row);
+    const undoable = undoables(row, m);
     const offer = pendingOffer(row);
+    const breaks = offer ? await breaksOf(row.id, m, offer.manifest) : [];
     return {
       ...summary(row),
       registrationId: row.registrationId,
@@ -285,7 +347,14 @@ export function connectorUsecases(deps: AdminDeps) {
       scan: m?.scan ?? false,
       uses: [...(m?.uses ?? [])],
       delegation: m?.delegation?.audience ?? null,
-      offered: offer ? { at: offer.at, revision: offer.revision, diff: manifestDiff(m, offer.manifest) } : null,
+      offered: offer
+        ? {
+            at: offer.at,
+            revision: offer.revision,
+            diff: manifestDiff(m, offer.manifest),
+            ...(breaks.length ? { breaks } : {}),
+          }
+        : null,
       headerCapability: m?.header?.capability ?? registry.connector(row.id)?.header ?? null,
       createdBy: row.createdBy,
       updatedBy: row.updatedBy,
@@ -322,6 +391,18 @@ export function connectorUsecases(deps: AdminDeps) {
                 },
               }
             : {})(aboutRead(row, c.name, m)),
+        // "Får utföras av assistenten" (D176 item 8): only an execute that declares its undo has the switch, off until
+        // an administrator switches it on. A switch whose declaration is gone is not shown, and does not act.
+        ...(u =>
+          u
+            ? {
+                alone: {
+                  on: row.capabilities[c.name]?.alone === true,
+                  minutes: u.undo.minutes,
+                  ...(row.capabilities[c.name]?.mandateKinds ? { kinds: row.capabilities[c.name]!.mandateKinds } : {}),
+                },
+              }
+            : {})(undoable.find(u => u.name === c.name)),
       })),
       areas: (m?.areas ?? []).map(a => ({
         id: a.id,
@@ -450,6 +531,31 @@ export function connectorUsecases(deps: AdminDeps) {
       for (const area of Object.keys(patch.figures))
         if (!m?.areas.some(a => a.id === area && a.figure))
           throw new InputError('Området har inget nyckeltal: ' + area);
+    // Consulting without asking (D177 item 9) is a switch of the assistants profile: a connection without one has
+    // nothing to consult.
+    const consulted = assistantsList(row, m);
+    if (patch.consultUnasked !== undefined && !consulted)
+      throw new InputError('Anslutningen har inga assistenter att rådfråga.');
+    // Computing on answers (D176 item 5) is a switch of the reads that answer rows: a connection without one has no
+    // answer to compute on.
+    const computed = computeReads(row, m);
+    if (patch.computeOn !== undefined && !computed.length)
+      throw new InputError('Anslutningen har inga svar med rader att räkna på.');
+    // Carrying out alone (D176 item 8) is a switch of an execute that declares its undo, and of no other capability: an
+    // action that cannot be undone is always a person's.
+    const undoable = undoables(row, m);
+    if (patch.alone)
+      for (const name of Object.keys(patch.alone)) {
+        if (!m?.capabilities.some(c => c.name === name)) throw new InputError('Okänd förmåga: ' + name);
+        if (!undoable.some(u => u.name === name))
+          throw new InputError('Åtgärden kan inte ångras och får därför inte utföras av assistenten.');
+      }
+    for (const [name, kinds] of Object.entries(patch.mandateKinds ?? {})) {
+      if (!undoable.some(u => u.name === name) || !(patch.alone?.[name] ?? row.capabilities[name]?.alone))
+        throw new InputError('Tillåt delegering för en åtgärd som kan ångras först.');
+      if (!kinds.length || kinds.some(k => !MANDATE_KINDS.includes(k)) || new Set(kinds).size !== kinds.length)
+        throw new InputError('Välj giltiga mandattyper.');
+    }
     if (patch.state === 'enabled' && !row.bundled && !m)
       // A draft that never answered has no approved manifest, and enabling approves none (D144): the administrator
       // reads it in and approves what it declares first.
@@ -489,7 +595,9 @@ export function connectorUsecases(deps: AdminDeps) {
     if (patch.capabilities !== undefined) {
       const merged = { ...row.capabilities };
       // The two switches are replaced as sent; whether the view is in the menu, in the row under the header, offered as
-      // a lens or shown as a column (D40, D152, D97) are their own questions (below) and stay.
+      // a lens or shown as a column (D40, D152, D97), whether its assistants are consulted without asking (D177 item 9),
+      // whether its answers may be computed on (D176 item 5) and whether the assistant may carry it out alone (D176
+      // item 8), are their own questions (below) and stay.
       for (const [name, override] of Object.entries(patch.capabilities)) {
         const kept = row.capabilities[name];
         const clean = {
@@ -499,6 +607,10 @@ export function connectorUsecases(deps: AdminDeps) {
           ...(kept?.menu && kept.row ? { row: true as const } : {}),
           ...(kept?.lens ? { lens: true as const } : {}),
           ...(kept?.column ? { column: kept.column } : {}),
+          ...(kept?.consult ? { consult: true as const } : {}),
+          ...(kept?.compute ? { compute: true as const } : {}),
+          ...(kept?.alone ? { alone: true as const } : {}),
+          ...(kept?.mandateKinds ? { mandateKinds: kept.mandateKinds, mandateRevision: kept.mandateRevision } : {}),
         };
         if (Object.keys(clean).length) merged[name] = clean;
         else delete merged[name];
@@ -586,6 +698,65 @@ export function connectorUsecases(deps: AdminDeps) {
       }
       if (JSON.stringify(merged) !== JSON.stringify(next.capabilities ?? row.capabilities)) next.capabilities = merged;
     }
+    if (patch.consultUnasked !== undefined && consulted) {
+      // "Assistenter får rådfrågas utan att fråga först" (D177 item 9), kept on the listing read as `consult: true`, and
+      // off by default: one audit row when it changed, as the tools switch has.
+      const merged = { ...(next.capabilities ?? row.capabilities) };
+      if ((merged[consulted]?.consult === true) !== patch.consultUnasked) {
+        const { consult: _consult, ...rest } = merged[consulted] ?? {};
+        const clean = { ...rest, ...(patch.consultUnasked ? { consult: true as const } : {}) };
+        if (Object.keys(clean).length) merged[consulted] = clean;
+        else delete merged[consulted];
+        next.capabilities = merged;
+        changes.push({ action: 'connector.consult', details: { to: patch.consultUnasked } });
+      }
+    }
+    if (patch.computeOn !== undefined && computed.length) {
+      // "Svar får räknas på" (D176 item 5), kept as `compute: true` on every read of the connection that answers rows,
+      // and taken from every read when switched off, a read no longer in the manifest included: one audit row when
+      // anything changed, as the tools switch has. Off by default.
+      const merged = { ...(next.capabilities ?? row.capabilities) };
+      for (const name of patch.computeOn ? computed : Object.keys(merged)) {
+        if ((merged[name]?.compute === true) === patch.computeOn) continue;
+        const { compute: _compute, ...rest } = merged[name] ?? {};
+        const clean = { ...rest, ...(patch.computeOn ? { compute: true as const } : {}) };
+        if (Object.keys(clean).length) merged[name] = clean;
+        else delete merged[name];
+      }
+      if (JSON.stringify(merged) !== JSON.stringify(next.capabilities ?? row.capabilities)) {
+        next.capabilities = merged;
+        changes.push({ action: 'connector.compute', details: { to: patch.computeOn } });
+      }
+    }
+    if (patch.alone !== undefined) {
+      // "Får utföras av assistenten" (D176 item 8), kept as `alone: true` on the execute and off by default: one audit
+      // row per action that changed, naming the action and never anything the assistant did with it.
+      const merged = { ...(next.capabilities ?? row.capabilities) };
+      for (const [name, on] of Object.entries(patch.alone)) {
+        if ((merged[name]?.alone === true) === on) continue;
+        const { alone: _alone, mandateKinds: _kinds, mandateRevision: _revision, ...rest } = merged[name] ?? {};
+        const clean = { ...rest, ...(on ? { alone: true as const } : {}) };
+        if (Object.keys(clean).length) merged[name] = clean;
+        else delete merged[name];
+        changes.push({ action: 'connector.alone', details: { capability: name, to: on } });
+      }
+      if (JSON.stringify(merged) !== JSON.stringify(next.capabilities ?? row.capabilities)) next.capabilities = merged;
+    }
+    if (patch.mandateKinds !== undefined) {
+      const merged = { ...(next.capabilities ?? row.capabilities) };
+      for (const [name, requested] of Object.entries(patch.mandateKinds)) {
+        const kinds = MANDATE_KINDS.filter(k => requested.includes(k));
+        if (merged[name]?.mandateRevision && JSON.stringify(merged[name]?.mandateKinds) === JSON.stringify(kinds))
+          continue;
+        merged[name] = {
+          ...merged[name],
+          mandateKinds: kinds,
+          mandateRevision: revisionAt(row.registrationId, row.version + 1),
+        };
+        changes.push({ action: 'connector.mandate-kinds', details: { capability: name, kinds } });
+      }
+      next.capabilities = merged;
+    }
     if (patch.figures !== undefined) {
       // An area's figure on Hem or not (D54): one audit row per area that changed, with the area's title as the administrator read it.
       const merged = { ...row.areas };
@@ -620,6 +791,22 @@ export function connectorUsecases(deps: AdminDeps) {
           changes.push({ action: 'connector.settings', details: { forgotten: sealed, because: 'address' } });
         }
       }
+    }
+    // A grant must not silently revive after the action, its inverse or its source was disabled.
+    // Keep the administrator's scope choices, but require a new personal grant on reactivation.
+    for (const { name, undo } of undoable) {
+      const current = (next.capabilities ?? row.capabilities)[name];
+      if (!current?.mandateRevision || current.mandateRevision !== row.capabilities[name]?.mandateRevision) continue;
+      const disabled =
+        patch.capabilities?.[name]?.enabled === false ||
+        patch.capabilities?.[name]?.model === false ||
+        patch.capabilities?.[undo.capability]?.enabled === false;
+      if (!next.url && !(next.state && next.state !== 'enabled') && !(disabled && next.capabilities)) continue;
+      next.capabilities = {
+        ...(next.capabilities ?? row.capabilities),
+        [name]: { ...current, mandateRevision: revisionAt(row.registrationId, row.version + 1) },
+      };
+      changes.push({ action: 'connector.mandates-invalidated', details: { capability: name } });
     }
     if (!changes.length) return detail(row);
     const takesHeader = next.header === true;
@@ -769,6 +956,19 @@ export function connectorUsecases(deps: AdminDeps) {
       throw new InputError('Beskrivningen från systemet kan inte användas: ' + (error as Error).message);
     }
     const diff = manifestDiff(manifestOf(row), offered);
+    // An action switched on as "Får utföras av assistenten" (D176 item 8) whose undo the offer no longer declares loses
+    // the switch with the approval, said in a row of its own: one that comes back is off until an administrator looks.
+    const stillUndoable = new Set(undoableExecutes(offered).map(u => u.name));
+    const altered = new Set(diff.changed.map(change => change.name));
+    const dropped = Object.keys(row.capabilities).filter(
+      name =>
+        row.capabilities[name]?.alone === true &&
+        (!stillUndoable.has(name) ||
+          (row.capabilities[name]?.mandateRevision &&
+            (altered.has(name) ||
+              !!diff.delegation ||
+              undoableExecutes(offered).some(u => u.name === name && altered.has(u.undo.capability))))),
+    );
     const approved = await store.transaction(async tx => {
       // Only while it is still the stored offer: a check that recorded another in between makes this false.
       if (
@@ -794,6 +994,24 @@ export function connectorUsecases(deps: AdminDeps) {
         at,
         details: { offeredAt: offer.at, ...diffDetails(diff) },
       });
+      if (dropped.length) {
+        const capabilities = { ...row.capabilities };
+        for (const name of dropped) {
+          const { alone: _alone, mandateKinds: _kinds, mandateRevision: _revision, ...rest } = capabilities[name]!;
+          if (Object.keys(rest).length) capabilities[name] = rest;
+          else delete capabilities[name];
+        }
+        // The approval just bumped the version the row was read at; nothing else wrote in between.
+        if (!(await tx.update(id, { capabilities }, by, at, row.version + 1))) throw new InputError(changedAgain);
+        for (const name of dropped)
+          await tx.writeAudit({
+            actor: by,
+            action: 'connector.alone',
+            subject: 'connector:' + id,
+            at,
+            details: { capability: name, to: false },
+          });
+      }
       return true;
     });
     if (!approved) throw new InputError(changedAgain);
@@ -955,14 +1173,22 @@ export function connectorUsecases(deps: AdminDeps) {
         .map(e => e.label),
     };
   }
+  /**
+   * The audience editor's lists may be read by `admin.connectors`, and by whoever keeps an audience entrance (D178 item
+   * 6), who chooses its audience and its editors from them; nothing else of this administration is opened to them.
+   */
+  const requireAudienceReader = async (persona: AuthenticatedContext) => {
+    if (persona.capabilities.includes(ADMIN_CAPABILITY)) return;
+    if (!(await deps.readsAudiences?.(persona))) throw new ForbiddenError();
+  };
   /** For the audience editor: the units a grant can name. */
   async function listUnits(persona: AuthenticatedContext) {
-    requireAdmin(persona);
+    await requireAudienceReader(persona);
     return units.list();
   }
   /** For the audience editor: the provisioned groups an audience can name (D23, D68). */
   async function listGroups(persona: AuthenticatedContext) {
-    requireAdmin(persona);
+    await requireAudienceReader(persona);
     return groups.list();
   }
   return {

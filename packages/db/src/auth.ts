@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import type { ConnectorAudience } from '@clew/contracts';
 import { database, type Database, type Transaction } from './index';
 import {
@@ -45,6 +45,26 @@ export async function readSession(digest: string) {
   const [row] = await database().select().from(sessions).where(activeSession(digest));
   return row;
 }
+/**
+ * The person's active session they were most recently active in (D103 item 4): not revoked, not past either expiry,
+ * the latest idle expiry first, since activity moves it (`touchSession`). Its digest only; undefined when they have none.
+ */
+export async function latestSession(personId: string, now = new Date()): Promise<string | undefined> {
+  const [row] = await database()
+    .select({ digest: sessions.digest })
+    .from(sessions)
+    .where(
+      and(
+        eq(sessions.personId, personId),
+        isNull(sessions.revokedAt),
+        gt(sessions.expiresAt, now),
+        gt(sessions.idleExpiresAt, now),
+      ),
+    )
+    .orderBy(desc(sessions.idleExpiresAt))
+    .limit(1);
+  return row?.digest;
+}
 /** A sign-in can read access through the same transaction as its binding. */
 type Reader = Pick<Transaction, 'select'>;
 export async function readAccess(personId: string, db: Reader = database()) {
@@ -65,6 +85,33 @@ export async function readGroups(personId: string): Promise<string[]> {
     .where(and(eq(groupMembers.personId, personId), isNotNull(groups.externalId)))
     .orderBy(groups.externalId);
   return rows.map(r => r.externalId!);
+}
+/**
+ * Every enabled person with an access grant, with the external ids of their provisioned groups in order: what each one's
+ * session would be built from (`readAccess`, `readGroups`), in two reads whatever the number of people. For a sum over
+ * the directory that names nobody (an audience entrance's "Erbjuds", D178 item 7). By person id.
+ */
+export async function readEveryAccess(): Promise<Array<{ access: Access; groups: string[] }>> {
+  const granted = await database()
+    .select({ person: people, grant: accessGrants })
+    .from(people)
+    .innerJoin(accessGrants, eq(accessGrants.personId, people.id))
+    .where(eq(people.enabled, true))
+    .orderBy(people.id);
+  const memberships = await database()
+    .select({ personId: groupMembers.personId, externalId: groups.externalId })
+    .from(groupMembers)
+    .innerJoin(groups, eq(groups.id, groupMembers.groupId))
+    .innerJoin(people, eq(people.id, groupMembers.personId))
+    .where(and(eq(people.enabled, true), isNotNull(groups.externalId)))
+    .orderBy(groups.externalId);
+  const of = new Map<string, string[]>();
+  for (const m of memberships) {
+    const held = of.get(m.personId);
+    if (held) held.push(m.externalId!);
+    else of.set(m.personId, [m.externalId!]);
+  }
+  return granted.map(access => ({ access, groups: of.get(access.person.id) ?? [] }));
 }
 /**
  * What a connector's audience is decided on (D23, `inAudience` in `@clew/connectors`) for a batch of people: each active

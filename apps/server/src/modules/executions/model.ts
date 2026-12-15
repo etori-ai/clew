@@ -17,6 +17,13 @@ export interface Execution {
     actionId: string;
     newTitle?: string;
     decisionRevision?: number;
+    /** Decided by the server for Clew's assistant under an administrator's rule (D176 item 8): the item's history says so. */
+    by?: 'assistant';
+    /**
+     * On an undo: the decision it takes back was the assistant's under that rule. The item was made by the person's ask
+     * to the assistant and never theirs to decide, so undone it is not opened again (`projectOntoCard`).
+     */
+    undoes?: 'assistant';
   } | null;
   id: string;
   decisionId: string;
@@ -166,6 +173,8 @@ export interface WatchCard {
 }
 
 export interface ExecutionTx {
+  /** The composition root supplies the check on this same physical database transaction. */
+  checkMandate?: (execution: Execution, phase: 'approve' | 'dispatch', conversation?: string) => Promise<boolean>;
   /** Atomic uniqueness by (person, decision); returns the existing row on replay. */
   insert(execution: Execution): Promise<{ inserted: boolean; execution: Execution }>;
   lock(id: string): Promise<Execution | undefined>;
@@ -266,6 +275,14 @@ export interface ExecutionPeople {
   userName(personId: string): Promise<string | null>;
 }
 export interface ExecutionDeps {
+  /** Check the person's mandate under the ledger lock. Missing means that no automatic write is authorised. */
+  assistantMandate?: (
+    tx: ExecutionTx,
+    execution: Execution,
+    phase: 'approve' | 'dispatch',
+    at: string,
+    conversation?: string,
+  ) => Promise<boolean>;
   review?: (persona: AuthenticatedContext, operation: string, payload: unknown) => Promise<void>;
   /** Absent: an execution that names a person (`subject`) is never dispatched. */
   people?: ExecutionPeople;

@@ -81,6 +81,15 @@ const report = {
     text: { type: 'string', minLength: 3, maxLength: 2000 },
   }),
   output: executeResult,
+  // What the person fills in (D112): the report is about nobody and its asks fill everything it requires, so it may be
+  // started by itself, from an entrance's card (the system design for entrances, section 3).
+  asks: [
+    { kind: 'text', property: 'title', label: 'Rubrik', required: true },
+    { kind: 'long-text', property: 'text', label: 'Vad hände', required: true },
+  ],
+  // A report the person filed can always be taken back, by incidents.withdraw for ten minutes, as every result that
+  // files one says (D176 item 8): until then it is only in the manager's flow, which forgets it with the report.
+  undo: { capability: 'incidents.withdraw', minutes: 10 },
 };
 
 const withdraw = {

@@ -412,6 +412,71 @@ services:
       FIXTURE_KEY: ${CLEW_DEV_SERVICEDESK_KEY:-clew-dev-only-servicedesk-key}
     ports:
       - "127.0.0.1:4054:4054"
+  # The workbench (D176 item 5): a person's working material, a file handed to the assistant and a read too long for the
+  # model kept as a table, held a few hours and asked small questions of. In the workbench profile with its engine below,
+  # so the default stack needs neither. Not registered by `dev:connectors`: the command is in
+  # connectors/workbench/README.md. State lives in memory and on the tmpfs, so a restart erases everything. 4057: 4055
+  # is promised to a POB connector in a review and 4056 is the billing connector's.
+  workbench:
+    <<: *fixture
+    profiles: ["workbench"]
+    working_dir: /workspace/connectors/workbench
+    volumes:
+      - ${CLEW_HOST_WORKSPACE:-..}:/workspace:ro
+    tmpfs:
+      - /workbench:size=512m,mode=0700
+    environment:
+      <<: *fixture-environment
+      TOOL_RUNTIME_URL: http://tool-runtime:3010
+      TOOL_RUNTIME_ALLOW_HTTP: "true"
+      TOOL_RUNTIME_TOKEN: ${CLEW_DEV_TOOL_RUNTIME_TOKEN:-clew-dev-only-tool-runtime-token-not-a-secret}
+      WORKBENCH_FILE_ORIGIN: http://workbench:4057
+      WORKBENCH_DIRECTORY: /workbench
+      WORKBENCH_TOTAL_MB: "480"
+    networks:
+      - default
+      - workbench-engine
+    depends_on:
+      tool-runtime:
+        condition: service_started
+    ports:
+      - "127.0.0.1:4057:4057"
+  # The workbench's engine: its own instance of the tool runtime of the Eneo project (AGPL-3.0, a separate process that
+  # nothing in Clew links), driven only by the workbench connector over its file-analysis endpoint. Pinned by digest:
+  # what `ghcr.io/eneo-ai/eneo-tool-runtime:latest` was on 2026-12-12, Eneo v2.3.4 (revision 6e062122b8); another
+  # version is another digest on this line, as every image here is pinned (tests/unit/images.test.ts). Hardened as Eneo's own compose runs it: no published port, on an internal network
+  # it shares with the workbench alone (no other service, no internet), a read-only root with /tmp on a tmpfs, no
+  # capabilities. It downloads a file from the workbench on every call (TOOL_RUNTIME_FILE_ORIGINS) and keeps the parsed
+  # sheets on its tmpfs for TABULAR_CACHE_TTL_SECONDS, five minutes here since working material may be sensitive.
+  # TABULAR_MAX_UPLOAD_MB is above the workbench's 20 MiB: a file in Windows-1252 grows when the workbench stores it as
+  # UTF-8. The token is the development stack's, not a secret.
+  tool-runtime:
+    image: ghcr.io/eneo-ai/eneo-tool-runtime@sha256:81bfe80c1ea409731691e32bebf2135d56ac38ac12038963aecb1125c3215719
+    profiles: ["workbench"]
+    environment:
+      TOOL_RUNTIME_TOKEN: ${CLEW_DEV_TOOL_RUNTIME_TOKEN:-clew-dev-only-tool-runtime-token-not-a-secret}
+      TOOL_RUNTIME_FILE_ORIGINS: http://workbench:4057
+      TABULAR_CACHE_TTL_SECONDS: "300"
+      TABULAR_MAX_UPLOAD_MB: "64"
+      MAX_CONCURRENCY: "4"
+    networks:
+      - workbench-engine
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=512m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 2g
+    memswap_limit: 2g
+
+networks:
+  # The tool runtime's only network, shared with the workbench connector: no route to the internet or to the rest of
+  # the stack. Every other service stays on the default network.
+  workbench-engine:
+    internal: true
 
 volumes:
   node_modules:

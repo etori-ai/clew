@@ -39,7 +39,7 @@ const sameInput = (a: Record<string, unknown> | undefined, b: string | null) =>
  * items its answers are about (`MessageMeta.cards`, and `viewItems`: the ones an answer names among the rows of a list
  * it draws), the views whose declared kind is one thing (a record, a document, a
  * detail; one that answers with rows, declares no kind or has a page of its own is a page, D116, and is not here), and the other systems'
- * assistants that answered or were asked (D128). With them, the work items and views the person has put beside the
+ * assistants that answered, were asked or were consulted (D128, D177 item 9). With them, the work items and views the person has put beside the
  * transcript themselves (`before`: from a row the answer did not name, or from an answer written before answers kept
  * `viewItems`), the thing
  * the address names among them. Each row leads to the same conversation with
@@ -111,8 +111,10 @@ export function namedInConversation(
   }));
 
   const asked = new Map<string, { name: string; source: string }>();
+  // An assistant Clew's assistant consulted (D177 item 9) has an exchange in the conversation too, drawn in its panel.
   for (const m of messages)
-    for (const a of [m.meta?.handed, m.meta?.handover]) if (a && !asked.has(a.assistant)) asked.set(a.assistant, a);
+    for (const a of [m.meta?.handed, m.meta?.handover, ...(m.meta?.consulted ?? [])])
+      if (a && !asked.has(a.assistant)) asked.set(a.assistant, a);
   const assistants = [...asked].map(([id, a]): NamedThing => ({
     key: 'assistant:' + id,
     label: a.name,

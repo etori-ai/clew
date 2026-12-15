@@ -18,7 +18,27 @@ export const keys = {
   today: ['today'] as const,
   attention: ['attention'] as const,
   assistant: ['assistant'] as const,
+  /**
+   * Working material (D176 item 5): whether the person may hand in a file, what one conversation's holds now, and what a
+   * space holds before a conversation knows it (a question not sent yet).
+   */
+  material: {
+    offer: ['material', 'offer'] as const,
+    conversation: (id: string) => ['material', 'conversation', id] as const,
+    space: (space: string) => ['material', 'space', space] as const,
+  },
   handoverAssistants: ['assistant', 'handover'] as const,
+  /**
+   * The assistant's own data in Clew, which is the person's (D176 items 8 and 9): their active reminders and their notes,
+   * read where an answer says it set or wrote one, and again after a turn and after one is taken away.
+   */
+  assistantOwn: ['assistant', 'own'] as const,
+  /**
+   * What the assistant did for the person without their press (D176 items 8 and 9), Aktivitet's pages, the newest first:
+   * read again from the first after a turn, which may have added to it.
+   */
+  mandates: ['assistant', 'mandates'] as const,
+  assistantActivity: ['assistant', 'activity'] as const,
   /** What the assistant may fill in for what stands open (D138 item 7): the chip's ref and the thing as stable JSON. */
   assistantReach: (beside: string | null, thing: string | null) => ['assistant', 'reach', beside, thing] as const,
   /** The prefix of every loaded week; invalidated when a thread with proposals changes. */
@@ -43,6 +63,35 @@ export const keys = {
    */
   records: {
     actions: (read: string, input: string) => ['records', read, input, 'actions'] as const,
+  },
+  /**
+   * A tool's page (D179): its declaration and a document of a run's result. Under `tool`, which a change notice never
+   * reads again (`thread-cache.ts`): the page holds what the person filled in against the form it drew.
+   */
+  tools: {
+    page: (connector: string, tool: string) => ['tool', 'page', connector, tool] as const,
+    document: (request: unknown) => ['tool', 'document', request] as const,
+  },
+  /** The actions that stand by themselves, about nobody, which the reader may start (`GET /api/actions`). */
+  standaloneActions: ['actions', 'standalone'] as const,
+  /**
+   * Audience entrances as a reader has them (D178): the published ones the reader may read, and one entrance with what is
+   * read after its first answer under it, one figure's value at a time and the assistants the reader may ask.
+   */
+  entrances: {
+    all: ['entrances'] as const,
+    list: ['entrances', 'list'] as const,
+    /** Every published entrance for the person, Ingångar's page (2026-12-05). */
+    overview: ['entrances', 'overview'] as const,
+    one: (slug: string) => ['entrances', 'one', slug] as const,
+    figure: (slug: string, key: string) => ['entrances', 'one', slug, 'figure', key] as const,
+    assistants: (slug: string) => ['entrances', 'one', slug, 'assistants'] as const,
+    tools: (slug: string) => ['entrances', 'one', slug, 'tools'] as const,
+    page: (slug: string, page: string) => ['entrances', 'one', slug, 'pages', page] as const,
+    /** The person's stars ("Mina verktyg" on Start), each resolved for them now. */
+    favourites: ['entrances', 'favourites'] as const,
+    /** Its starred assistants and tools, resolved by asking their sources, which may take a few seconds. */
+    favouriteSources: ['entrances', 'favourite-sources'] as const,
   },
   /**
    * The action dialog's reads (D112 item 10): what an action would write for exactly these rows and answers, and the
@@ -164,6 +213,14 @@ export const keys = {
     yearPlan: ['admin', 'year-plan'] as const,
     yearPlanPreview: (today: string, unitId: string | null) =>
       ['admin', 'year-plan', 'preview', today, unitId] as const,
+    /**
+     * Ingångar (D178): the list of the entrances the person keeps (which the rail's row is drawn from for an editor who
+     * holds no capability), one entrance's draft by its address name, and what the editor may place in it.
+     */
+    entrances: ['admin', 'entrances'] as const,
+    entranceList: ['admin', 'entrances', 'list'] as const,
+    entrance: (slug: string) => ['admin', 'entrances', 'one', slug] as const,
+    entranceOffers: (slug: string) => ['admin', 'entrances', 'offers', slug] as const,
     preview: (id: string, role: string) => ['admin', 'preview', id, role] as const,
     models: ['admin', 'models'] as const,
     model: (id: string) => ['admin', 'model', id] as const,

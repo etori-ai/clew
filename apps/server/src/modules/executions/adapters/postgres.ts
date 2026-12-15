@@ -13,6 +13,12 @@ type JobRow = typeof jobs.$inferSelect;
 const date = (at: string | null) => (at === null ? null : new Date(at));
 /** The composition root's hooks into the same physical transaction: the card projection of an execution (D45) and the card a watch leaves (D55 item 5). */
 export interface ExecutionProjection {
+  checkMandate?: (
+    tx: Transaction,
+    execution: Execution,
+    phase: 'approve' | 'dispatch',
+    conversation?: string,
+  ) => Promise<boolean>;
   project?: (tx: Transaction, execution: Execution, stage: 'approval' | 'update') => Promise<void>;
   pushCard?: (tx: Transaction, card: WatchCard) => Promise<void>;
 }
@@ -25,7 +31,7 @@ export function postgresExecutionStore(
   durable: DurableQueue,
   hooks: ExecutionProjection | ExecutionProjection['project'] = {},
 ): ExecutionStore {
-  const { project, pushCard } = typeof hooks === 'function' ? { project: hooks } : hooks;
+  const { project, pushCard, checkMandate } = typeof hooks === 'function' ? { project: hooks } : hooks;
   // A session binding names one of the person's signed-in sessions (D26): sealed like the payload and bound to its row and
   // role, so the database alone never says which session stands behind which write.
   const sessionPurpose = (id: string, role: 'approving' | 'checking') => `execution:session:${role}:${id}`;
@@ -103,6 +109,9 @@ export function postgresExecutionStore(
     transaction: fn =>
       database().transaction(tx =>
         fn({
+          ...(checkMandate
+            ? { checkMandate: (e, phase, conversation) => checkMandate(tx, e, phase, conversation) }
+            : {}),
           async insert(e) {
             const inserted = await tx
               .insert(table)

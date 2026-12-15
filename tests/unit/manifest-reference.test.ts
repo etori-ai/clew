@@ -623,6 +623,26 @@ describe('the rules', () => {
       }),
       'hr',
     ],
+    // The tools profile (D179): its three names must be three reads of the manifest.
+    'tools-reads': [
+      broken(hello, m => {
+        m.tools = { list: 'hello.greeting', describe: 'hello.nothing', result: 'hello.greeting' };
+      }),
+      'hello',
+    ],
+    // The workbench profile (D176 item 5): its five names must be five reads of the manifest.
+    'workbench-reads': [
+      broken(hello, m => {
+        m.workbench = {
+          material: 'hello.greeting',
+          inspect: 'hello.nothing',
+          query: 'hello.greeting',
+          bars: 'hello.openItems',
+          lines: 'hello.dayWithMeetings',
+        };
+      }),
+      'hello',
+    ],
     'person-param': [
       broken(aboutManifest, m => {
         m.capabilities[2].person.param = 'nobody';
@@ -681,6 +701,13 @@ describe('the rules', () => {
     'effect-is-a-read': [
       broken(aboutManifest, m => {
         m.capabilities[1].effect = 'hr.employment';
+      }),
+      'hr',
+    ],
+    // An undo (D176 item 8) on a propose, which writes nothing to take back.
+    'undo-is-an-execute': [
+      broken(aboutManifest, m => {
+        m.capabilities[1].undo = { capability: 'hr.bookTalk', minutes: 10 };
       }),
       'hr',
     ],
@@ -816,6 +843,8 @@ describe('the renderings', () => {
       'facts[]',
       'delegation',
       'assistants',
+      'tools',
+      'workbench',
       'header',
       'settings[]',
     ]);
@@ -837,7 +866,7 @@ describe('the renderings', () => {
     expect(data.headers.get('access-control-allow-origin')).toBe('*');
     const body = await data.json();
     expect(body.fields.map((f: { path: string }) => f.path)).toEqual(paths);
-    expect(body.sections.length).toBe(10);
+    expect(body.sections.length).toBe(12);
     const redirect = await routes.request('http://clew.local/manifest-reference', { redirect: 'manual' });
     expect(redirect.status).toBe(302);
     expect(redirect.headers.get('location')).toBe('/protocol/manifest');

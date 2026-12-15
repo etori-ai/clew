@@ -146,7 +146,7 @@ test.describe(`D98 installation logo and theme (${profile})`, () => {
     await open(page, '/calendar');
     const nav = pagesNav(page);
     const selected = nav.locator('a[aria-current="page"]');
-    const other = nav.getByRole('link', { name: 'Samtal', exact: true });
+    const other = nav.getByRole('link', { name: 'Min AI', exact: true });
     for (const appearance of ['light', 'dark'] as const) {
       if (appearance === 'dark') {
         await openSettings(page);

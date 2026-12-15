@@ -1,4 +1,4 @@
-import type { MessageMeta, Subject, Thread } from '@clew/contracts';
+import type { MessageMeta, Recurrence, Subject, Thread } from '@clew/contracts';
 
 /**
  * The ports of the stream (D25): what a use case may read, and what it may write inside one transaction. The
@@ -118,6 +118,92 @@ export interface WorkflowStart {
   input: unknown;
 }
 
+/**
+ * A task of the assistant's for a person (D176 item 9), as the store keeps it: a reminder, or a standing task
+ * ("uppdrag"). It waits with no thread; each generation that has a time has one scheduled job
+ * (`assistant-task:<id>:<generation>`), written with the generation, which does nothing unless the row is `active`,
+ * has that generation and is due. A reminder always has a time. A standing task has either a time (`dueAt`, again with
+ * `every`) or a connection that sets it off (`on`), never both (`assistant_task_set_off`). Every instant is an ISO
+ * string.
+ */
+export interface AssistantTaskRow {
+  id: string;
+  personId: string;
+  kind: 'reminder' | 'task';
+  text: string;
+  /** When its time next comes; null on a standing task a connection sets off. */
+  dueAt: string | null;
+  /** The first time it was due: what a recurrence keeps its local time and its day of the month from. */
+  firstDueAt: string | null;
+  every: Recurrence | null;
+  /** A standing task set off by a connection: that connector's id. */
+  on: string | null;
+  state: 'active' | 'done' | 'cancelled' | 'blocked';
+  generation: number;
+  /** The conversation it was set in, while that conversation exists. */
+  conversationId: string | null;
+  /** The work item its latest occurrence became, while that item exists. */
+  itemId: string | null;
+  /** A standing task: since when it has been set off and not yet carried out (at most one such run). */
+  pendingSince: string | null;
+  /** Exclusive worker lease for the pending run. A successor must claim a strictly later deadline. */
+  runUntil?: string | null;
+  /** A standing task: since when that run has waited for the person to be present (D103 item 4). */
+  waitingSince: string | null;
+  /**
+   * A standing task a connection sets off: the creation of the newest work item of that connection that has set it
+   * off, or the task's own creation; only an item created after it sets the task off again.
+   */
+  seenAt: string | null;
+  /** A standing task: when it was last carried out, how it went, and the conversation its answer stands in. */
+  lastAt: string | null;
+  lastOutcome: 'answered' | 'failed' | null;
+  lastConversationId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+export type AssistantTaskPatch = Partial<
+  Pick<
+    AssistantTaskRow,
+    | 'state'
+    | 'generation'
+    | 'dueAt'
+    | 'itemId'
+    | 'pendingSince'
+    | 'runUntil'
+    | 'waitingSince'
+    | 'seenAt'
+    | 'lastAt'
+    | 'lastOutcome'
+    | 'lastConversationId'
+  >
+> & {
+  updatedAt: string;
+};
+/** An audit row as the assistant's activity reads it (D176 items 8 and 9): its own id, which a page's cursor names. */
+export interface AuditRow extends AuditEntry {
+  id: string;
+}
+/** A note the assistant keeps about a person because they asked it to remember something (D176 item 9). */
+export interface AssistantNoteRow {
+  id: string;
+  personId: string;
+  text: string;
+  /** The conversation it was written in, while that conversation exists. */
+  conversationId: string | null;
+  createdAt: string;
+}
+/**
+ * How much of the assistant's own data a person holds: their active reminders, their active standing tasks and their
+ * notes, and whether the assistant may keep new notes (their switch, on unless they turned it off).
+ */
+export interface OwnCounts {
+  reminders: number;
+  tasks: number;
+  notes: number;
+  memory: boolean;
+}
+
 /** What a reminder timer carries back when it fires (D17). Declared here so the workflow, the activity and the use case share one shape. */
 export interface ReminderInput {
   personId: string;
@@ -194,6 +280,30 @@ export interface ThreadTx {
    * messages. A conversation beside a unit or a record is left, whatever its input names.
    */
   eraseConversationsBeside(personId: string): Promise<ConversationErasure>;
+  /**
+   * The assistant's own data of the person's (D176 item 9) held against every other writer of it until the transaction
+   * ends (an advisory lock in Postgres), and how much of it they hold: their active reminders, their active standing
+   * tasks, their notes, and whether new notes may be kept. What a limit and the switch are checked against, so two
+   * writes at once cannot both pass it.
+   */
+  lockOwn(personId: string): Promise<OwnCounts>;
+  /** Whether the assistant may keep new notes about the person (`assistant_memory`), as of `at`. */
+  setMemory(personId: string, on: boolean, at: string): Promise<void>;
+  /** A new task, as it is. */
+  insertTask(task: AssistantTaskRow): Promise<void>;
+  /** A task by its id, whoever's it is, held against concurrent writers until the transaction ends. */
+  lockTask(id: string): Promise<AssistantTaskRow | undefined>;
+  /** The patch, as it is. */
+  updateTask(id: string, patch: AssistantTaskPatch): Promise<void>;
+  /** A new note, as it is. */
+  insertNote(note: AssistantNoteRow): Promise<void>;
+  /** Remove one of the person's notes: the note removed, or undefined when the person has none by that id. */
+  deleteNote(personId: string, id: string): Promise<AssistantNoteRow | undefined>;
+  /**
+   * Remove this person's tasks, notes, personal mandates and memory switch on operator erasure.
+   * Counts only. The optional mandate count is returned when any were erased.
+   */
+  eraseOwn(personId: string): Promise<{ tasks: number; notes: number; memory: number; mandates?: number }>;
 }
 /**
  * Whose a source's key is (D122, composition: the people module's user reads). A row or an action arrives naming a person
@@ -272,5 +382,41 @@ export interface ThreadStore {
    * "Händelser" is read from (D112 item 4). The caller has checked that the person may see the item; this reads no owner.
    */
   history(subjects: readonly string[], limit: number): Promise<AuditEntry[]>;
+  /** A task of the assistant's by its id, whoever's it is: for its scheduled job, which knows only the id. */
+  readTask(id: string): Promise<AssistantTaskRow | undefined>;
+  /**
+   * The person's active tasks, of one kind when `kind` is given, the soonest first (`dueAt`, then the id; a task with
+   * no time after every one that has one).
+   */
+  activeTasks(personId: string, kind?: AssistantTaskRow['kind']): Promise<AssistantTaskRow[]>;
+  /** The person's notes, the newest first (`createdAt`, then the id, both descending). */
+  notes(personId: string): Promise<AssistantNoteRow[]>;
+  /** Whether the assistant may keep new notes about the person: true unless they switched it off. */
+  memoryOn(personId: string): Promise<boolean>;
+  /**
+   * When the source last raised the newest of the person's open pushed work items of this connector, among those it
+   * raised strictly after `after`; undefined when there is none. An item's raising is its `trigger.at`: the instant it
+   * was made, moved when the source changes the item, which also reopens it (`refresh.ts`). An item the person's own
+   * reminder brought back (`reminders.ts`, its trigger at its `remindedAt`) is not raised by that. What sets off a standing
+   * task on that connection (D176 item 9), so an item the source raises again counts as new as one it makes.
+   */
+  newestPushed(personId: string, connector: string, after: string): Promise<string | undefined>;
+  /**
+   * One page of what the assistant did for the person (D176 items 8 and 9): the audit rows whose actor is one of the
+   * assistant's (`ASSISTANT_ACTORS`), whose action is one an activity row is read from (`ACTIVITY_KINDS`) and whose
+   * `details.owner` is the person, the newest first (the time, then the row's id, both descending), at most `limit`
+   * after `after`, and the cursor of the last one when more follow. The cursor is the adapter's own.
+   */
+  assistantActivity(
+    personId: string,
+    page: { after?: ConversationCursor; limit: number },
+  ): Promise<{ rows: AuditRow[]; next: ConversationCursor | null }>;
+  /** The person's own tasks and notes among these ids, whatever their state; another person's are never answered. */
+  ownRows(
+    personId: string,
+    ids: { tasks: readonly string[]; notes: readonly string[] },
+  ): Promise<{ tasks: AssistantTaskRow[]; notes: AssistantNoteRow[] }>;
+  /** Which of these threads exist as the person's own conversations (kind `question`). */
+  conversationsHeld(personId: string, ids: readonly string[]): Promise<string[]>;
   transaction<T>(fn: (tx: ThreadTx) => Promise<T>): Promise<T>;
 }

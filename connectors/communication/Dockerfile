@@ -7,7 +7,7 @@ WORKDIR /connector
 # database's mode, so the command below makes the database file first, group-writable: a volume made by one user is
 # written by the next, in either order. Mount a volume there to keep the records past the container.
 RUN install -d -o node -g 0 -m 2770 /data
-COPY LICENSE manifest.mjs connector.mjs fixture.mjs state.mjs verification.mjs server.mjs ./
+COPY LICENSE manifest.mjs connector.mjs fixture.mjs state.mjs tools.mjs pdf.mjs verification.mjs server.mjs ./
 ENV PORT=4043 FIXTURE_DB=/data/communication.sqlite
 EXPOSE 4043
 USER node:0

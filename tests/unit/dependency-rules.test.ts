@@ -81,3 +81,40 @@ test('`bun run deps` cruises every folder a rule is written for whole, and leave
     expect({ source, excluded: excluded.test(source) }).toEqual({ source, excluded: false });
   expect(readdirSync(join(root, 'apps'))).toContain('web');
 });
+
+test('assistant boundaries keep the execution path, model SDK and mandate storage out of turn policy', () => {
+  const { forbidden } = require('../../.dependency-cruiser.cjs') as {
+    forbidden: Array<{ name: string; severity: string; from: RulePath; to: RulePath }>;
+  };
+  type RulePath = { path: string; pathNot?: string };
+  const matches = (rule: RulePath, path: string) =>
+    new RegExp(rule.path).test(path) && !(rule.pathNot && new RegExp(rule.pathNot).test(path));
+  const blocked = (name: string, from: string, to: string) =>
+    forbidden.some(
+      rule =>
+        rule.name === name &&
+        rule.severity === 'error' &&
+        matches(rule.from, 'apps/server/src/' + from) &&
+        matches(rule.to, to),
+    );
+  for (const target of [
+    'modules/executions/usecases.ts',
+    'threads/usecases/decisions.ts',
+    'threads/usecases/alone.ts',
+    'composition/executions.ts',
+    'routes/decisions.ts',
+  ])
+    expect(blocked('assistant-does-not-dispatch', 'assistant/turn.ts', 'apps/server/src/' + target)).toBe(true);
+  expect(blocked('assistant-does-not-dispatch', 'assistant/turn.ts', 'apps/server/src/assistant/ports.ts')).toBe(false);
+  for (const sdk of [
+    'node_modules/ai/dist/index.js',
+    'node_modules/.bun/provider/node_modules/@ai-sdk/openai-compatible/dist/index.js',
+  ]) {
+    expect(blocked('assistant-model-wire', 'assistant/index.ts', sdk)).toBe(true);
+    expect(blocked('assistant-model-wire', 'assistant/model.ts', sdk)).toBe(false);
+  }
+  expect(blocked('mandate-policy-is-pure', 'threads/mandates.ts', 'apps/server/src/threads/adapters/postgres.ts')).toBe(
+    true,
+  );
+  expect(blocked('mandate-policy-is-pure', 'threads/mandates.ts', 'packages/contracts/src/index.ts')).toBe(false);
+});

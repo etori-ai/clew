@@ -16,11 +16,13 @@ import {
   test,
 } from './support';
 import { menuRow, menuRows } from './phonebook';
+import { EntranceMock, MANAGERS_PATH, managersEntrance } from './entrances';
 
 /**
  * Clew's pages and its tools (D130, D126 rule 7): under the shared header's band the row "Mina sidor" holds Start,
- * Att göra, Kalender, for a manager Personal and Läget, and Samtal; at the row's end "Verktyg" is a menu with the views
- * an administrator chose as tools (D40, D112 item 1), the first four, then "Alla verktyg", the page of every tool. A
+ * Att göra, Kalender, for a manager Personal and Läget, and Min AI; at the row's end "Verktyg" is a menu with the views
+ * an administrator chose as tools (D40, D112 item 1), the first four, then the audience entrances the person may read
+ * under the heading "Ingångar" (D178 item 8), then "Alla verktyg", the page of every tool. A
  * tool leads to its own page (D42), as Kalender does; the page itself and Alla verktyg are tested in `tools.spec.ts`,
  * the row's order and its keyboard in `shell.spec.ts`. The test person is a manager; `staff.spec.ts` owns Personal.
  * While a tool's page is open the menu's button is named by that tool, so the row still says where the person is. On a
@@ -56,12 +58,12 @@ test.describe('Verktyg in the menu', () => {
     await expect(nav.getByRole('link', { name: 'Telefonbok' })).toHaveCount(0);
     // After Clew's pages, at the end of their row.
     expect((await button.boundingBox())!.x).toBeGreaterThan(
-      (await nav.getByRole('link', { name: 'Samtal', exact: true }).boundingBox())!.x,
+      (await nav.getByRole('link', { name: 'Min AI', exact: true }).boundingBox())!.x,
     );
     await button.focus();
     await page.keyboard.press('Enter');
     const menu = page.getByRole('menu');
-    await expect(menu.getByRole('menuitem')).toHaveText(['Mitt team', 'Telefonbok', 'Alla verktyg']);
+    await expect(menu.getByRole('menuitem')).toHaveText(['Mitt team', 'Telefonbok', 'Alla ingångar', 'Alla verktyg']);
     await expect(menu.getByRole('menuitem', { name: 'Mitt team' })).toHaveAttribute('href', '/tools/phonebook.team');
     await expect(menu.getByRole('menuitem', { name: 'Telefonbok' })).toHaveAttribute(
       'href',
@@ -74,10 +76,16 @@ test.describe('Verktyg in the menu', () => {
     await expect(button).toBeFocused();
   });
 
-  test('the row holds the built-in pages and shows Verktyg only when there are tools', async ({ page, api: _ }) => {
+  test('the row holds the built-in pages, and Verktyg, with Alla ingångar alone where there is no tool or entrance', async ({
+    page,
+    api: _,
+  }) => {
     await open(page, '/');
     const nav = pagesNav(page);
-    await expect(nav.getByRole('button', { name: 'Verktyg', exact: true })).toHaveCount(0);
+    // Everyone has the overview of the entrances (2026-12-05), so Verktyg is always there.
+    const menu = await openTools(page);
+    await expect(menu.getByRole('menuitem')).toHaveText(['Alla ingångar']);
+    await page.keyboard.press('Escape');
     await expect(nav.getByRole('link')).toHaveText([
       /^Start$/,
       /^Att göra/,
@@ -85,12 +93,12 @@ test.describe('Verktyg in the menu', () => {
       'Personal',
       'Läget',
       'Organisation',
-      'Samtal',
+      'Min AI',
     ]);
     await expect(nav.getByRole('link', { name: 'Personal' })).toHaveAttribute('href', '/staff');
     // Läget is the unit the manager follows up, or the list of them when there are several or none is known.
     await expect(nav.getByRole('link', { name: 'Läget' })).toHaveAttribute('href', '/units');
-    await expect(nav.getByRole('link', { name: 'Samtal', exact: true })).toHaveAttribute('href', '/conversations');
+    await expect(nav.getByRole('link', { name: 'Min AI', exact: true })).toHaveAttribute('href', '/conversations');
     // Kompetens, Introduktion och avslut and Dialogstöd are tabs of Personal (D126), no pages of their own.
     for (const gone of ['Kompetens', 'Introduktion och avslut', 'Dialogstöd'])
       await expect(nav.getByRole('link', { name: gone, exact: true })).toHaveCount(0);
@@ -133,7 +141,7 @@ test.describe('Verktyg in the menu', () => {
     await expect(nav.getByRole('button', { name: 'Verktyg', exact: true })).toBeVisible();
   });
 
-  test('a view the administrator moved to the row is a page of the row: a link after Samtal, marked while it is open, and not in the menu (D152)', async ({
+  test('a view the administrator moved to the row is a page of the row: a link after Min AI, marked while it is open, and not in the menu (D152)', async ({
     page,
     api,
   }) => {
@@ -143,11 +151,11 @@ test.describe('Verktyg in the menu', () => {
     const link = nav.getByRole('link', { name: 'Telefonbok', exact: true });
     await expect(link).toHaveAttribute('href', '/tools/phonebook.directory');
     expect((await link.boundingBox())!.x).toBeGreaterThan(
-      (await nav.getByRole('link', { name: 'Samtal', exact: true }).boundingBox())!.x,
+      (await nav.getByRole('link', { name: 'Min AI', exact: true }).boundingBox())!.x,
     );
     // The menu keeps the tools that were not moved.
     const menu = await openTools(page);
-    await expect(menu.getByRole('menuitem')).toHaveText(['Mitt team', 'Alla verktyg']);
+    await expect(menu.getByRole('menuitem')).toHaveText(['Mitt team', 'Alla ingångar', 'Alla verktyg']);
     await page.keyboard.press('Escape');
     await link.focus();
     await page.keyboard.press('Enter');
@@ -199,6 +207,77 @@ test.describe('Verktyg in the menu', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Telefonbok' })).toBeVisible();
   });
 
+  test('the entrances the person may read are a named group under Verktyg, after the tools and before Alla verktyg; one opens by keyboard and names the menu’s button while it is open (D178 item 8)', async ({
+    page,
+    api,
+  }) => {
+    api.menu = menuRows;
+    api.entrances = new EntranceMock();
+    api.entrances.readings.kommunikation = { ...managersEntrance(), slug: 'kommunikation', name: 'Kommunikation' };
+    await open(page, '/');
+    const nav = pagesNav(page);
+    const button = nav.getByRole('button', { name: 'Verktyg', exact: true });
+    await button.focus();
+    await page.keyboard.press('Enter');
+    const menu = page.getByRole('menu');
+    await expect(menu.getByRole('menuitem')).toHaveText([
+      'Mitt team',
+      'Telefonbok',
+      'Chef',
+      'Kommunikation',
+      'Alla ingångar',
+      'Alla verktyg',
+    ]);
+    // The person's own, then every published entrance (2026-12-05), as Alla verktyg stands after the tools.
+    const group = menu.getByRole('group', { name: 'Ingångar' });
+    await expect(group.getByRole('menuitem')).toHaveText(['Chef', 'Kommunikation', 'Alla ingångar']);
+    await expect(group.getByRole('menuitem', { name: 'Alla ingångar' })).toHaveAttribute('href', '/entrances');
+    await expect(group.getByRole('menuitem', { name: 'Chef' })).toHaveAttribute('href', MANAGERS_PATH);
+    await expect(menu.getByRole('separator')).toHaveCount(2);
+    await expectNoAxeViolations(page);
+    // The arrows reach the entrance in the menu's own order, and Enter opens its page.
+    const chef = group.getByRole('menuitem', { name: 'Chef' });
+    for (let i = 0; i < 6 && !(await chef.evaluate(el => el === document.activeElement)); i++)
+      await page.keyboard.press('ArrowDown');
+    await expect(chef).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(MANAGERS_PATH);
+    await expect(page.getByRole('heading', { level: 1, name: 'Chef', exact: true })).toBeVisible();
+    // No page of the row is the open one; the menu's button says which entrance is, as it says which tool is.
+    await expect(nav.locator('a[aria-current="page"]')).toHaveCount(0);
+    await expect(nav.getByRole('button', { name: 'Chef', exact: true })).toBeVisible();
+    await expectNoAxeViolations(page);
+  });
+
+  test('a person who reads no entrance has the group Ingångar with Alla ingångar alone, since everyone has the overview', async ({
+    page,
+    api,
+  }) => {
+    api.menu = menuRows;
+    await open(page, '/');
+    const menu = await openTools(page);
+    await expect(menu.getByRole('menuitem')).toHaveText(['Mitt team', 'Telefonbok', 'Alla ingångar', 'Alla verktyg']);
+    await expect(menu.getByRole('group', { name: 'Ingångar' }).getByRole('menuitem')).toHaveText(['Alla ingångar']);
+    await expect(menu.getByRole('separator')).toHaveCount(2);
+    await expectNoAxeViolations(page);
+  });
+
+  test('a person with entrances and no tool has Verktyg with the entrances alone, and no Alla verktyg', async ({
+    page,
+    api,
+  }) => {
+    api.entrances = new EntranceMock();
+    await open(page, '/');
+    const menu = await openTools(page);
+    await expect(menu.getByRole('group', { name: 'Ingångar' }).getByRole('menuitem')).toHaveText([
+      'Chef',
+      'Alla ingångar',
+    ]);
+    await expect(menu.getByRole('menuitem')).toHaveText(['Chef', 'Alla ingångar']);
+    await expect(menu.getByRole('separator')).toHaveCount(0);
+    await expectNoAxeViolations(page);
+  });
+
   test('more than four tools: four show, and Alla verktyg leads to the page of every tool, named by the menu’s button while it is open, as the tool opened from it is', async ({
     page,
     api,
@@ -209,7 +288,14 @@ test.describe('Verktyg in the menu', () => {
     await open(page, '/');
     const nav = pagesNav(page);
     const menu = await openTools(page);
-    await expect(menu.getByRole('menuitem')).toHaveText(['Avtal', 'Blanketter', 'Diarium', 'Fordon', 'Alla verktyg']);
+    await expect(menu.getByRole('menuitem')).toHaveText([
+      'Avtal',
+      'Blanketter',
+      'Diarium',
+      'Fordon',
+      'Alla ingångar',
+      'Alla verktyg',
+    ]);
     const all = menu.getByRole('menuitem', { name: 'Alla verktyg' });
     await expect(all).toHaveAttribute('href', '/tools');
     await all.focus();
@@ -232,10 +318,10 @@ test.describe('Verktyg in the menu', () => {
 });
 
 /**
- * Samtal among the pages (D130): the register of every conversation, where each title is the link to it. The row marks
- * Samtal on the register and on a conversation's own page.
+ * Min AI among the pages (D130, D176 item 10): its first tab, Samtal, is the register of every conversation, where each
+ * title is the link to it. The row marks Min AI on the register and on a conversation's own page.
  */
-test.describe('Samtal among the pages and the register', () => {
+test.describe('Min AI among the pages and the register', () => {
   const conversations = (base: Thread): Thread[] =>
     ['Första frågan', 'Andra frågan', 'Tredje frågan', 'Fjärde frågan'].map((title, i) => ({
       ...base,
@@ -245,7 +331,7 @@ test.describe('Samtal among the pages and the register', () => {
       updatedAt: `2026-11-0${4 - i}T07:00:00.000Z`,
     }));
 
-  test('Samtal leads to the register, which lists every conversation, each title its link, with no axe violations; a conversation’s page keeps Samtal marked', async ({
+  test('Min AI leads to the register, which lists every conversation, each title its link, with no axe violations; a conversation’s page keeps Min AI marked', async ({
     page,
     api,
   }) => {
@@ -254,14 +340,14 @@ test.describe('Samtal among the pages and the register', () => {
     api.threads = [...api.threads.filter(t => t.kind !== 'question'), ...conversations(base)];
     await open(page, '/');
     const nav = pagesNav(page);
-    const all = nav.getByRole('link', { name: 'Samtal', exact: true });
+    const all = nav.getByRole('link', { name: 'Min AI', exact: true });
     await expect(all).toHaveAttribute('href', '/conversations');
     // The conversations themselves are not pages of the row.
     await expect(nav.getByRole('link', { name: 'Första frågan' })).toHaveCount(0);
     await all.click();
     await expect(page).toHaveURL('/conversations');
-    await expect(page.getByRole('heading', { level: 1, name: 'Samtal' })).toBeVisible();
-    await expect(page).toHaveTitle(`Samtal · ${SITE}`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Min AI' })).toBeVisible();
+    await expect(page).toHaveTitle(`Min AI · ${SITE}`);
     await expect(all).toHaveAttribute('aria-current', 'page');
     const main = page.getByRole('main');
     await expect(main.getByRole('row')).toHaveCount(5);
@@ -273,7 +359,7 @@ test.describe('Samtal among the pages and the register', () => {
     await expect(all).toHaveAttribute('aria-current', 'page');
   });
 
-  test('a conversation asked beside a page and never opened as a conversation is no page of the row, and Samtal lists it with what it is about (D141 rule 6, D138 item 10)', async ({
+  test('a conversation asked beside a page and never opened as a conversation is no page of the row, and Min AI lists it with what it is about (D141 rule 6, D138 item 10)', async ({
     page,
     api,
   }) => {
@@ -289,11 +375,11 @@ test.describe('Samtal among the pages and the register', () => {
     };
     api.threads = [...api.threads.filter(t => t.kind !== 'question'), beside, first!, second!, third!, fourth!];
     await open(page, '/');
-    // The shell lists no latest conversations (D138 item 10): every one is found under Samtal.
+    // The shell lists no latest conversations (D138 item 10): every one is found under Min AI.
     const nav = pagesNav(page);
     await expect(nav.getByRole('group', { name: 'Fråga assistenten' })).toHaveCount(0);
     await expect(nav.locator('a[href^="/conversations/"]')).toHaveCount(0);
-    await nav.getByRole('link', { name: 'Samtal', exact: true }).click();
+    await nav.getByRole('link', { name: 'Min AI', exact: true }).click();
     await expect(page).toHaveURL('/conversations');
     const main = page.getByRole('main');
     await expect(main.getByRole('row')).toHaveCount(6);
@@ -334,7 +420,7 @@ test.describe('Samtal among the pages and the register', () => {
     await expect(main.getByRole('link', { name: 'Tredje frågan', exact: true })).toBeVisible();
     await expect(main.getByRole('link', { name: 'Första frågan', exact: true })).toHaveCount(0);
     // The step is taken at the foot of the list and read from its head: the head is in view, the focus where it was.
-    await expect(page.getByRole('heading', { level: 1, name: 'Samtal' })).toBeInViewport();
+    await expect(page.getByRole('heading', { level: 1, name: 'Min AI' })).toBeInViewport();
     await expect(next).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL('/conversations?page=3');
@@ -449,8 +535,9 @@ test.describe('Verktyg on a phone', () => {
       'Personal',
       'Läget',
       'Organisation',
-      'Samtal',
+      'Min AI',
       'Telefonbok',
+      'Alla ingångar',
       'Alla verktyg',
     ]);
     await expectNoAxeViolations(page);
@@ -463,6 +550,53 @@ test.describe('Verktyg on a phone', () => {
       'aria-current',
       'page',
     );
+  });
+  test('the entrances the person may read are rows of the drawer after the tools, and the one open is marked (D178 item 8)', async ({
+    page,
+    api,
+  }) => {
+    await page.setViewportSize(phone);
+    api.menu = [menuRow];
+    api.entrances = new EntranceMock();
+    await open(page, '/');
+    const drawer = await openNav(page);
+    await expect(drawer.getByRole('group', { name: 'Mina sidor' }).getByRole('link')).toHaveText([
+      /^Start$/,
+      /^Att göra/,
+      'Kalender',
+      'Personal',
+      'Läget',
+      'Organisation',
+      'Min AI',
+      'Telefonbok',
+      'Chef',
+      'Alla ingångar',
+      'Alla verktyg',
+    ]);
+    await expect(drawer.getByRole('link', { name: 'Chef', exact: true })).toHaveAttribute('href', MANAGERS_PATH);
+    await expectNoAxeViolations(page);
+    await drawer.getByRole('link', { name: 'Chef', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Chef', exact: true })).toBeVisible();
+    await expect((await openNav(page)).getByRole('link', { name: 'Chef', exact: true })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+  test('at 320 px an entrance shows its whole name in the drawer and the page does not scroll sideways', async ({
+    page,
+    api,
+  }) => {
+    await page.setViewportSize(narrow);
+    api.entrances = new EntranceMock();
+    await open(page, MANAGERS_PATH);
+    const row = (await openNav(page)).getByRole('link', { name: 'Chef', exact: true });
+    await expect(row).toHaveAttribute('aria-current', 'page');
+    // Measured once the drawer has slid in.
+    await page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished.catch(() => undefined))));
+    const right = await row.evaluate(el => el.getBoundingClientRect().right);
+    expect(right).toBeLessThanOrEqual(320);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await expectNoAxeViolations(page);
   });
   test('at 320 px the tool shows its whole name in the drawer and the page does not scroll sideways', async ({
     page,

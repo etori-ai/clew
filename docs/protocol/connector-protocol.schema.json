@@ -2642,6 +2642,29 @@
                 "pattern": "^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$",
                 "maxLength": 80,
                 "description": "On an `execute` (D112): a `read` of this connector that takes the same input and answers an `EffectOutput`, what the write will do where, without writing anything. Clew calls it as the person with the input the execute would get and draws the answer as \"Det här händer\", the last step before anything is sent. Without it Clew names the source and shows the capability's `description`."
+              },
+              "undo": {
+                "type": "object",
+                "required": [
+                  "capability",
+                  "minutes"
+                ],
+                "properties": {
+                  "capability": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$",
+                    "maxLength": 80,
+                    "description": "The `execute` of this connector that takes the write back: what every result of this execute names as its `undoCapability`."
+                  },
+                  "minutes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1440,
+                    "description": "For how long after the write the person can undo it: what every result of this execute gives as its `undoMinutes`, or longer."
+                  }
+                },
+                "additionalProperties": false,
+                "description": "On an `execute` (D176 item 8): the connector declares that what this execute writes can be undone, by which execute and for how long, whatever the input. Only an execute that declares it can be switched on by an administrator as \"Får utföras av assistenten\": Clew's assistant may then carry it out alone for the person who asked, through the same decision ledger as a person's own decision, and the person gets a receipt with Ångra. An execute whose write cannot always be taken back declares nothing, and stays a person's decision."
               }
             },
             "additionalProperties": false
@@ -2792,6 +2815,80 @@
           },
           "additionalProperties": false,
           "description": "The assistants profile: this system has assistants a person may hand a conversation to, and the connector serves `POST /clew/ask`. The person picks one in Clew's composer; from then on their own words go to it unchanged, with only what they chose to attach, and its answer is shown as that assistant's own. Clew's model never calls it and never rewrites its answer. Optional: a manifest without it is untouched."
+        },
+        "tools": {
+          "type": "object",
+          "required": [
+            "list",
+            "describe",
+            "result"
+          ],
+          "properties": {
+            "list": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$",
+              "maxLength": 80,
+              "description": "One of this manifest's read capabilities, taking no input, `model: false`, and answering a SourceToolsOutput: the tools the person behind the call may run now, at most 100. Who may call it is who has tools: its scope, an administrator's switch on it and the connector's audience decide (D179 item 1)."
+            },
+            "describe": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$",
+              "maxLength": 80,
+              "description": "One of this manifest's read capabilities, `model: false` and without a view, taking a ToolDescribeInput (`{ tool }`) and answering a ToolDeclaration: the tool's published version, its form, its file slots and its answer, as the person may run it."
+            },
+            "result": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$",
+              "maxLength": 80,
+              "description": "One of this manifest's read capabilities, `model: false` and without a view, taking a ToolResultInput (`{ run }`) and answering a ToolResult: `{ text }`, `{ value }` or a DocumentBundle whose `ref` is the run. Answer it only to the person who started the run, and `not-found` to anyone else and for a run that is erased."
+            }
+          },
+          "additionalProperties": false,
+          "description": "The tools profile (D179): this system has tools a person fills in and runs from Clew, and the connector serves `POST /clew/tools/run`, `/clew/tools/run/state`, `/clew/tools/run/release` and `/clew/tools/files`. Tools are listed per person at the time of asking, so a tool published or withdrawn in the source is no change to the manifest. Clew draws a tool's page from its declaration, a person's press is the only thing that starts a run, Clew's model starts none and reads no result, and nothing of a run is kept in Clew. The three reads and the four routes carry no `callback` grant whatever `uses` says. A manifest whose tools can answer a document also declares `documents: true`. Optional: a manifest without it is untouched."
+        },
+        "workbench": {
+          "type": "object",
+          "required": [
+            "material",
+            "inspect",
+            "query",
+            "bars",
+            "lines"
+          ],
+          "properties": {
+            "material": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$",
+              "maxLength": 80,
+              "description": "One of this manifest's read capabilities, `model: false` and without a view, taking a WorkbenchMaterialInput (`{ space }`) and answering a WorkbenchMaterial: the items of the space that still exist, oldest first. A space that does not exist to the person behind the call holds none."
+            },
+            "inspect": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$",
+              "maxLength": 80,
+              "description": "One of this manifest's read capabilities, `model: false` and without a view, taking a WorkbenchInspectInput (`{ space, item, sheet? }`) and answering a WorkbenchInspection: the item's columns with their types and a short profile, and its first rows."
+            },
+            "query": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$",
+              "maxLength": 80,
+              "description": "One of this manifest's read capabilities, `model: false` and without a view, taking a WorkbenchQueryInput (one SELECT over the item as the table `t`, and the items joined with it under their own names) and answering a WorkbenchResult: at most 500 rows, or `{ problem }` for a query that could not be run. Who may call it is who has the workbench: its scope, an administrator's switch on it and the connector's audience decide, and an administrator who closes it, or the connector, to the assistant closes the workbench."
+            },
+            "bars": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$",
+              "maxLength": 80,
+              "description": "One of this manifest's read capabilities, `model: false`, declaring a `series` view over the property `series` with `chart: 'bar'`, taking a WorkbenchChartInput (the query with a title and an optional unit) and answering a WorkbenchChart: `{ series }`, the result's first column the categories and every other column a series, or `{ problem }`."
+            },
+            "lines": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*\\.[a-zA-Z][a-zA-Z0-9]*$",
+              "maxLength": 80,
+              "description": "One of this manifest's read capabilities, `model: false`, declaring a `series` view over the property `series` with `chart: 'line'`, and otherwise as `bars`."
+            }
+          },
+          "additionalProperties": false,
+          "description": "The workbench profile (D176 item 5): this connector holds short-lived working material for a person, a file they handed Clew's assistant and a table Clew kept from a read too long to hand a model, and answers questions about it with small results. It serves `POST /clew/workbench/put` and `POST /clew/workbench/release`. Every call is made as the person: an item belongs to the person who put it and to one space, Clew's key for the working material of one conversation, and a space or an item of another person does not exist to the caller. Clew's database holds a reference that expires, never the material, and the whole of a file or a table never enters a model's context. The five reads are reached only through Clew's workbench entry points, never from a menu, a search or a model's index, though a chart Clew drew under an answer is read again through `bars` or `lines` as the person. The five reads and the two routes carry no `callback` grant whatever `uses` says. Optional: a manifest without it is untouched."
         },
         "header": {
           "type": "object",
@@ -4800,6 +4897,3322 @@
       },
       "additionalProperties": false,
       "description": "What a connector's assistants read answers: the assistants the person behind the call may ask now. The source decides which; Clew lists them and switches none on or off."
+    },
+    "SourceTool": {
+      "type": "object",
+      "required": [
+        "ref",
+        "name",
+        "personal",
+        "model",
+        "kept"
+      ],
+      "properties": {
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "description": "The source's own stable key for the tool. Opaque to Clew, which sends it back unchanged."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "What the tool is called, as its author wrote it in the source."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400,
+          "description": "What the tool is for, as its author wrote it. Clew's assistant knows the tools a person may reach by their names and descriptions (D175 item 7)."
+        },
+        "personal": {
+          "type": "boolean",
+          "description": "The tool is the person's own and not shared with them: what \"Mina verktyg\" lists (D175 item 6)."
+        },
+        "model": {
+          "type": "boolean",
+          "description": "Some step of the tool calls a model."
+        },
+        "kept": {
+          "type": "boolean",
+          "description": "Whether the source keeps the tool's runs: the tool's own property, set by its author and part of its published version (D179 item 9). `false`: the source erases the values, every step's result, the result's files and the files handed in when Clew releases the run, and at the latest 15 minutes after it ended."
+        }
+      },
+      "additionalProperties": false,
+      "description": "One tool the person behind the call may run now."
+    },
+    "SourceToolsOutput": {
+      "type": "object",
+      "required": [
+        "tools"
+      ],
+      "properties": {
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "ref",
+              "name",
+              "personal",
+              "model",
+              "kept"
+            ],
+            "properties": {
+              "ref": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                "description": "The source's own stable key for the tool. Opaque to Clew, which sends it back unchanged."
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "description": "What the tool is called, as its author wrote it in the source."
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 400,
+                "description": "What the tool is for, as its author wrote it. Clew's assistant knows the tools a person may reach by their names and descriptions (D175 item 7)."
+              },
+              "personal": {
+                "type": "boolean",
+                "description": "The tool is the person's own and not shared with them: what \"Mina verktyg\" lists (D175 item 6)."
+              },
+              "model": {
+                "type": "boolean",
+                "description": "Some step of the tool calls a model."
+              },
+              "kept": {
+                "type": "boolean",
+                "description": "Whether the source keeps the tool's runs: the tool's own property, set by its author and part of its published version (D179 item 9). `false`: the source erases the values, every step's result, the result's files and the files handed in when Clew releases the run, and at the latest 15 minutes after it ended."
+              }
+            },
+            "additionalProperties": false,
+            "description": "One tool the person behind the call may run now."
+          },
+          "maxItems": 100
+        }
+      },
+      "additionalProperties": false,
+      "description": "What a connector's `tools.list` read answers: the tools the person behind the call may run now, at most 100. The source decides which; a tool published or withdrawn there is no change to the manifest. Do not list a tool whose form goes over the profile's bounds."
+    },
+    "ToolDescribeInput": {
+      "type": "object",
+      "required": [
+        "tool"
+      ],
+      "properties": {
+        "tool": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "description": "The source's own stable key for the tool. Opaque to Clew, which sends it back unchanged."
+        }
+      },
+      "additionalProperties": false,
+      "description": "The input of the `tools.describe` read: the tool's `ref`. Answer its declaration as the person may run it, or `not-found`."
+    },
+    "ToolDeclaration": {
+      "type": "object",
+      "required": [
+        "ref",
+        "version",
+        "name",
+        "model",
+        "kept",
+        "fields",
+        "files",
+        "answer"
+      ],
+      "properties": {
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "description": "The source's own stable key for the tool. Opaque to Clew, which sends it back unchanged."
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "description": "The published version a declaration describes. A start sends back the version the form was drawn from, and a source whose tool has been published again since answers `invalid` and runs nothing."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "What the tool is called, as its author wrote it in the source."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400,
+          "description": "What the tool is for, as its author wrote it. Clew's assistant knows the tools a person may reach by their names and descriptions (D175 item 7)."
+        },
+        "model": {
+          "type": "boolean",
+          "description": "Some step of the tool calls a model."
+        },
+        "kept": {
+          "type": "boolean",
+          "description": "Whether the source keeps the tool's runs: the tool's own property, set by its author and part of its published version (D179 item 9). `false`: the source erases the values, every step's result, the result's files and the files handed in when Clew releases the run, and at the latest 15 minutes after it ended."
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "name",
+                  "label",
+                  "required"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "text"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                    "description": "The name of a field or a slot: a letter or a digit, then letters, digits, `_` and `-`."
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "Swedish. What the field is called on the form."
+                  },
+                  "help": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400,
+                    "description": "Swedish. One line under the field."
+                  },
+                  "required": {
+                    "type": "boolean",
+                    "description": "The person must answer it before the tool can run."
+                  }
+                },
+                "additionalProperties": false,
+                "description": "A line of text: a string of at most 4000 characters."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "name",
+                  "label",
+                  "required"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "long-text"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                    "description": "The name of a field or a slot: a letter or a digit, then letters, digits, `_` and `-`."
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "Swedish. What the field is called on the form."
+                  },
+                  "help": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400,
+                    "description": "Swedish. One line under the field."
+                  },
+                  "required": {
+                    "type": "boolean",
+                    "description": "The person must answer it before the tool can run."
+                  }
+                },
+                "additionalProperties": false,
+                "description": "A paragraph: a string of at most 20 000 characters. A source whose form does not tell a line from a paragraph declares this."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "name",
+                  "label",
+                  "required"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "date"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                    "description": "The name of a field or a slot: a letter or a digit, then letters, digits, `_` and `-`."
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "Swedish. What the field is called on the form."
+                  },
+                  "help": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400,
+                    "description": "Swedish. One line under the field."
+                  },
+                  "required": {
+                    "type": "boolean",
+                    "description": "The person must answer it before the tool can run."
+                  }
+                },
+                "additionalProperties": false,
+                "description": "A date: `YYYY-MM-DD`."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "name",
+                  "label",
+                  "required"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "number"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                    "description": "The name of a field or a slot: a letter or a digit, then letters, digits, `_` and `-`."
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "Swedish. What the field is called on the form."
+                  },
+                  "help": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400,
+                    "description": "Swedish. One line under the field."
+                  },
+                  "required": {
+                    "type": "boolean",
+                    "description": "The person must answer it before the tool can run."
+                  },
+                  "minimum": {
+                    "type": "number",
+                    "description": "The smallest number taken."
+                  },
+                  "maximum": {
+                    "type": "number",
+                    "description": "The largest number taken."
+                  },
+                  "integer": {
+                    "type": "boolean",
+                    "description": "Only a whole number is taken."
+                  }
+                },
+                "additionalProperties": false,
+                "description": "A number: a JSON number."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "name",
+                  "label",
+                  "required",
+                  "options"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "choice"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                    "description": "The name of a field or a slot: a letter or a digit, then letters, digits, `_` and `-`."
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "Swedish. What the field is called on the form."
+                  },
+                  "help": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400,
+                    "description": "Swedish. One line under the field."
+                  },
+                  "required": {
+                    "type": "boolean",
+                    "description": "The person must answer it before the tool can run."
+                  },
+                  "options": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "value",
+                        "label"
+                      ],
+                      "properties": {
+                        "value": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "description": "What is sent when the option is chosen."
+                        },
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "description": "Swedish. What the person reads."
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "minItems": 2,
+                    "maxItems": 50,
+                    "description": "The options, 2 to 50, each value once."
+                  }
+                },
+                "additionalProperties": false,
+                "description": "One of the options: its value, a string."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "name",
+                  "label",
+                  "required",
+                  "options"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "choices"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                    "description": "The name of a field or a slot: a letter or a digit, then letters, digits, `_` and `-`."
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "Swedish. What the field is called on the form."
+                  },
+                  "help": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400,
+                    "description": "Swedish. One line under the field."
+                  },
+                  "required": {
+                    "type": "boolean",
+                    "description": "The person must answer it before the tool can run."
+                  },
+                  "options": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "value",
+                        "label"
+                      ],
+                      "properties": {
+                        "value": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "description": "What is sent when the option is chosen."
+                        },
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "description": "Swedish. What the person reads."
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "minItems": 2,
+                    "maxItems": 50,
+                    "description": "The options, 2 to 50, each value once."
+                  }
+                },
+                "additionalProperties": false,
+                "description": "Several of the options: an array of their values, each once."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "name",
+                  "label",
+                  "required"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "list"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                    "description": "The name of a field or a slot: a letter or a digit, then letters, digits, `_` and `-`."
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "Swedish. What the field is called on the form."
+                  },
+                  "help": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400,
+                    "description": "Swedish. One line under the field."
+                  },
+                  "required": {
+                    "type": "boolean",
+                    "description": "The person must answer it before the tool can run."
+                  }
+                },
+                "additionalProperties": false,
+                "description": "A list: an array of at most 50 strings of at most 400 characters each."
+              }
+            ],
+            "description": "One field of the form, by `kind`: `text` (a string, at most 4000 characters), `long-text` (at most 20 000), `date` (`YYYY-MM-DD`), `number` (a JSON number, with optional `minimum`, `maximum` and `integer`), `choice` (one option's value), `choices` (an array of option values) and `list` (at most 50 strings of at most 400 characters). Each has a `name`, a Swedish `label`, an optional `help` line and `required`."
+          },
+          "maxItems": 30,
+          "description": "The form, at most 30 fields."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "label",
+              "required",
+              "maxFiles",
+              "maxBytes",
+              "mediaTypes"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                "description": "The name of a field or a slot: a letter or a digit, then letters, digits, `_` and `-`."
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Swedish. What the slot is called on the form."
+              },
+              "required": {
+                "type": "boolean",
+                "description": "At least one file must be handed in before the tool can run."
+              },
+              "maxFiles": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10,
+                "description": "How many files the slot takes, at most 10."
+              },
+              "maxBytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 26214400,
+                "description": "The largest size of one file, in bytes, at most 25 MiB."
+              },
+              "mediaTypes": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 191,
+                  "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$",
+                  "description": "A media type, lower case."
+                },
+                "minItems": 1,
+                "maxItems": 20,
+                "uniqueItems": true,
+                "description": "The media types it accepts."
+              }
+            },
+            "additionalProperties": false,
+            "description": "A file slot: Clew checks the size and the type of each file against it before the file is sent."
+          },
+          "maxItems": 5,
+          "description": "The file slots, at most 5."
+        },
+        "answer": {
+          "anyOf": [
+            {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "text"
+                }
+              },
+              "additionalProperties": false,
+              "description": "Text, which Clew draws as Markdown, as it draws an assistant's answer."
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "mediaTypes"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "document"
+                },
+                "mediaTypes": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": "application/pdf"
+                      },
+                      {
+                        "type": "string",
+                        "const": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                      }
+                    ]
+                  },
+                  "minItems": 1,
+                  "maxItems": 2,
+                  "uniqueItems": true,
+                  "description": "PDF and Word only."
+                }
+              },
+              "additionalProperties": false,
+              "description": "Documents: the `result` read answers a DocumentBundle whose `ref` is the run, one document per file, and Clew fetches the bytes through `POST /clew/documents`. The manifest declares `documents: true`."
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "view",
+                "schema"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "value"
+                },
+                "view": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "const": "detail"
+                    },
+                    {
+                      "type": "string",
+                      "const": "table"
+                    }
+                  ],
+                  "description": "`detail`: an object of plain values. `table`: a list of such objects."
+                },
+                "schema": {
+                  "type": "object",
+                  "patternProperties": {
+                    "^.*$": {}
+                  },
+                  "description": "The schema of the value, in a closed part of JSON Schema that Clew checks itself and never compiles. For `detail`: `{ type: \"object\", properties, required?, title?, description? }`, each property `{ type, title?, description? }` with `type` one of `string`, `number`, `integer` and `boolean`, at most 50 properties named by letters, digits, `_` and `-`. For `table`: `{ type: \"array\", items, maxItems?, title?, description? }`, `items` such an object and `maxItems` at most 500. No other keyword, at any depth: no `pattern`, `format`, `enum`, `$ref`, `allOf`, `patternProperties` or nesting. A property that is not required may be left out of a value or be null."
+                }
+              },
+              "additionalProperties": false,
+              "description": "A value, drawn in one of the two views of Clew's closed catalogue (D100). Offer a tool with a value as its answer only when the value fits one of them."
+            }
+          ],
+          "description": "What the run answers: `text`, `document` or `value`."
+        }
+      },
+      "additionalProperties": false,
+      "description": "What the `tools.describe` read answers: the tool's published version, its form, its file slots and what it answers. Clew draws the page from it with no code for any one tool, and refuses a declaration over the profile's bounds."
+    },
+    "ToolField": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "name",
+            "label",
+            "required"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "text"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "The name of a field or a slot: a letter or a digit, then letters, digits, `_` and `-`."
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Swedish. What the field is called on the form."
+            },
+            "help": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 400,
+              "description": "Swedish. One line under the field."
+            },
+            "required": {
+              "type": "boolean",
+              "description": "The person must answer it before the tool can run."
+            }
+          },
+          "additionalProperties": false,
+          "description": "A line of text: a string of at most 4000 characters."
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "name",
+            "label",
+            "required"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "long-text"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "The name of a field or a slot: a letter or a digit, then letters, digits, `_` and `-`."
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Swedish. What the field is called on the form."
+            },
+            "help": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 400,
+              "description": "Swedish. One line under the field."
+            },
+            "required": {
+              "type": "boolean",
+              "description": "The person must answer it before the tool can run."
+            }
+          },
+          "additionalProperties": false,
+          "description": "A paragraph: a string of at most 20 000 characters. A source whose form does not tell a line from a paragraph declares this."
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "name",
+            "label",
+            "required"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "date"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "The name of a field or a slot: a letter or a digit, then letters, digits, `_` and `-`."
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Swedish. What the field is called on the form."
+            },
+            "help": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 400,
+              "description": "Swedish. One line under the field."
+            },
+            "required": {
+              "type": "boolean",
+              "description": "The person must answer it before the tool can run."
+            }
+          },
+          "additionalProperties": false,
+          "description": "A date: `YYYY-MM-DD`."
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "name",
+            "label",
+            "required"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "number"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "The name of a field or a slot: a letter or a digit, then letters, digits, `_` and `-`."
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Swedish. What the field is called on the form."
+            },
+            "help": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 400,
+              "description": "Swedish. One line under the field."
+            },
+            "required": {
+              "type": "boolean",
+              "description": "The person must answer it before the tool can run."
+            },
+            "minimum": {
+              "type": "number",
+              "description": "The smallest number taken."
+            },
+            "maximum": {
+              "type": "number",
+              "description": "The largest number taken."
+            },
+            "integer": {
+              "type": "boolean",
+              "description": "Only a whole number is taken."
+            }
+          },
+          "additionalProperties": false,
+          "description": "A number: a JSON number."
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "name",
+            "label",
+            "required",
+            "options"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "choice"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "The name of a field or a slot: a letter or a digit, then letters, digits, `_` and `-`."
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Swedish. What the field is called on the form."
+            },
+            "help": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 400,
+              "description": "Swedish. One line under the field."
+            },
+            "required": {
+              "type": "boolean",
+              "description": "The person must answer it before the tool can run."
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "value",
+                  "label"
+                ],
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "What is sent when the option is chosen."
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "Swedish. What the person reads."
+                  }
+                },
+                "additionalProperties": false
+              },
+              "minItems": 2,
+              "maxItems": 50,
+              "description": "The options, 2 to 50, each value once."
+            }
+          },
+          "additionalProperties": false,
+          "description": "One of the options: its value, a string."
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "name",
+            "label",
+            "required",
+            "options"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "choices"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "The name of a field or a slot: a letter or a digit, then letters, digits, `_` and `-`."
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Swedish. What the field is called on the form."
+            },
+            "help": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 400,
+              "description": "Swedish. One line under the field."
+            },
+            "required": {
+              "type": "boolean",
+              "description": "The person must answer it before the tool can run."
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "value",
+                  "label"
+                ],
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "What is sent when the option is chosen."
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "Swedish. What the person reads."
+                  }
+                },
+                "additionalProperties": false
+              },
+              "minItems": 2,
+              "maxItems": 50,
+              "description": "The options, 2 to 50, each value once."
+            }
+          },
+          "additionalProperties": false,
+          "description": "Several of the options: an array of their values, each once."
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "name",
+            "label",
+            "required"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "list"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "The name of a field or a slot: a letter or a digit, then letters, digits, `_` and `-`."
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Swedish. What the field is called on the form."
+            },
+            "help": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 400,
+              "description": "Swedish. One line under the field."
+            },
+            "required": {
+              "type": "boolean",
+              "description": "The person must answer it before the tool can run."
+            }
+          },
+          "additionalProperties": false,
+          "description": "A list: an array of at most 50 strings of at most 400 characters each."
+        }
+      ],
+      "description": "One field of the form, by `kind`: `text` (a string, at most 4000 characters), `long-text` (at most 20 000), `date` (`YYYY-MM-DD`), `number` (a JSON number, with optional `minimum`, `maximum` and `integer`), `choice` (one option's value), `choices` (an array of option values) and `list` (at most 50 strings of at most 400 characters). Each has a `name`, a Swedish `label`, an optional `help` line and `required`."
+    },
+    "ToolFileSlot": {
+      "type": "object",
+      "required": [
+        "name",
+        "label",
+        "required",
+        "maxFiles",
+        "maxBytes",
+        "mediaTypes"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+          "description": "The name of a field or a slot: a letter or a digit, then letters, digits, `_` and `-`."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Swedish. What the slot is called on the form."
+        },
+        "required": {
+          "type": "boolean",
+          "description": "At least one file must be handed in before the tool can run."
+        },
+        "maxFiles": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "description": "How many files the slot takes, at most 10."
+        },
+        "maxBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 26214400,
+          "description": "The largest size of one file, in bytes, at most 25 MiB."
+        },
+        "mediaTypes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 191,
+            "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$",
+            "description": "A media type, lower case."
+          },
+          "minItems": 1,
+          "maxItems": 20,
+          "uniqueItems": true,
+          "description": "The media types it accepts."
+        }
+      },
+      "additionalProperties": false,
+      "description": "A file slot: Clew checks the size and the type of each file against it before the file is sent."
+    },
+    "ToolAnswer": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "text"
+            }
+          },
+          "additionalProperties": false,
+          "description": "Text, which Clew draws as Markdown, as it draws an assistant's answer."
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "mediaTypes"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "document"
+            },
+            "mediaTypes": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "application/pdf"
+                  },
+                  {
+                    "type": "string",
+                    "const": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                  }
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 2,
+              "uniqueItems": true,
+              "description": "PDF and Word only."
+            }
+          },
+          "additionalProperties": false,
+          "description": "Documents: the `result` read answers a DocumentBundle whose `ref` is the run, one document per file, and Clew fetches the bytes through `POST /clew/documents`. The manifest declares `documents: true`."
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "view",
+            "schema"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "value"
+            },
+            "view": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "detail"
+                },
+                {
+                  "type": "string",
+                  "const": "table"
+                }
+              ],
+              "description": "`detail`: an object of plain values. `table`: a list of such objects."
+            },
+            "schema": {
+              "type": "object",
+              "patternProperties": {
+                "^.*$": {}
+              },
+              "description": "The schema of the value, in a closed part of JSON Schema that Clew checks itself and never compiles. For `detail`: `{ type: \"object\", properties, required?, title?, description? }`, each property `{ type, title?, description? }` with `type` one of `string`, `number`, `integer` and `boolean`, at most 50 properties named by letters, digits, `_` and `-`. For `table`: `{ type: \"array\", items, maxItems?, title?, description? }`, `items` such an object and `maxItems` at most 500. No other keyword, at any depth: no `pattern`, `format`, `enum`, `$ref`, `allOf`, `patternProperties` or nesting. A property that is not required may be left out of a value or be null."
+            }
+          },
+          "additionalProperties": false,
+          "description": "A value, drawn in one of the two views of Clew's closed catalogue (D100). Offer a tool with a value as its answer only when the value fits one of them."
+        }
+      ],
+      "description": "What the run answers: `text`, `document` or `value`."
+    },
+    "ToolValues": {
+      "type": "object",
+      "patternProperties": {
+        "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 20000
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 400
+              },
+              "maxItems": 50
+            }
+          ]
+        }
+      },
+      "maxProperties": 30,
+      "additionalProperties": false,
+      "description": "The person's answers by field name: a string for `text`, `long-text`, `date` and `choice`, a number for `number`, an array of strings for `choices` and `list`. An optional field left empty is not sent. Clew checked them against the declaration before it sent them; check them again."
+    },
+    "ToolRunStartRequest": {
+      "type": "object",
+      "required": [
+        "actor",
+        "run"
+      ],
+      "properties": {
+        "actor": {
+          "type": "object",
+          "required": [
+            "id",
+            "name",
+            "unitId",
+            "unitLabel",
+            "role"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "name": {
+              "type": "string"
+            },
+            "unitId": {
+              "type": "string",
+              "description": "The unit the person acts as: the one they are employed on (D149). It says where they belong and never that they lead it, whatever `role` says: a manager may be employed on a unit somebody else leads. The units a person leads are `leads`."
+            },
+            "unitLabel": {
+              "type": "string"
+            },
+            "role": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "manager"
+                },
+                {
+                  "type": "string",
+                  "const": "employee"
+                }
+              ],
+              "description": "Whether the person is a manager (D149): they lead a unit, or people report to them. It says nothing of which unit, and a manager may lead none. Read it for what is about being a manager at all; for a unit, read `leads`, and never pair `role` with `unitId`."
+            },
+            "userName": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "description": "The person's provisioned directory user name (SCIM `userName`, D68): the key your system knows them by, and the key a read about a person is asked with (D97). Absent for a person provisioned without one."
+            },
+            "units": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "unitId",
+                  "unitLabel"
+                ],
+                "properties": {
+                  "unitId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "unitLabel": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "maxItems": 200,
+              "description": "The units a manager follows up (D117): the ones they lead and those led by the managers who report to them (D147), never one they are only employed or placed on (D135). Present on a manager's reads about a person or a unit and on the views they open; a read about a unit may answer for these units and must refuse every other. Absent means the units in `leads` and no other: never `unitId` because the person is a manager, and no unit at all where `leads` is empty or absent."
+            },
+            "leads": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "unitId",
+                  "unitLabel"
+                ],
+                "properties": {
+                  "unitId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "unitLabel": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "maxItems": 50,
+              "description": "The units the person leads (D149): the ones they answer for, whoever on them reports to them. Sent on every call for a manager, to every connector, and empty for a manager who leads no unit, which is someone people report to. `role` says only that the person is a manager and `unitId` where they are employed, which need not be a unit they lead: a capability that answers for \"the manager's unit\" answers for these units and never pairs `role` with `unitId`. Absent for a person who is no manager, who leads none."
+            },
+            "assignments": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "unitId",
+                  "unitLabel",
+                  "role"
+                ],
+                "properties": {
+                  "unitId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "unitLabel": {
+                    "type": "string"
+                  },
+                  "role": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": "manager"
+                      },
+                      {
+                        "type": "string",
+                        "const": "employee"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              "minItems": 1,
+              "maxItems": 50,
+              "description": "The person's units with the role on each (D135, D149): every unit they belong to or lead, `manager` where they lead it and `employee` where they belong to it without leading it. `unitId` above is among them. Sent only to a connector whose manifest sets `assignments: true`, on every call for a person whose units say more than `unitId` and `role` do; answer for each with its own role. Not `units`, which is whom a manager follows up. Absent says nothing of what the person leads: a connector that did not ask for the list never gets it, however many units the person has, and one that asked gets none for a person with one unit. Either way the units a person leads are `leads`."
+            },
+            "email": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 320,
+              "description": "The person's work address as Clew's directory holds it (D165). Sent only to a connector whose manifest sets `contact: true`, for a form it fills in for the person, who can change what is filled in. Absent where the directory has none."
+            },
+            "phone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "The person's phone number as Clew's directory holds it (D165): the work number, else the mobile one, else the first. Sent only to a connector whose manifest sets `contact: true`, as `email` is."
+            }
+          },
+          "additionalProperties": false,
+          "description": "The acting person as Clew knows them. Never a token."
+        },
+        "run": {
+          "type": "object",
+          "required": [
+            "tool",
+            "version",
+            "values"
+          ],
+          "properties": {
+            "tool": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "description": "The source's own stable key for the tool. Opaque to Clew, which sends it back unchanged."
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "description": "The published version a declaration describes. A start sends back the version the form was drawn from, and a source whose tool has been published again since answers `invalid` and runs nothing."
+            },
+            "values": {
+              "type": "object",
+              "patternProperties": {
+                "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 20000
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 400
+                      },
+                      "maxItems": 50
+                    }
+                  ]
+                }
+              },
+              "maxProperties": 30,
+              "additionalProperties": false,
+              "description": "The person's answers by field name: a string for `text`, `long-text`, `date` and `choice`, a number for `number`, an array of strings for `choices` and `list`. An optional field left empty is not sent. Clew checked them against the declaration before it sent them; check them again."
+            },
+            "files": {
+              "type": "object",
+              "patternProperties": {
+                "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                    "description": "The source's own key for a file handed in through `POST /clew/tools/files`. It holds for the same person and tool, in one start; the source erases a file no run took."
+                  },
+                  "minItems": 1,
+                  "maxItems": 10,
+                  "uniqueItems": true
+                }
+              },
+              "maxProperties": 5,
+              "additionalProperties": false,
+              "description": "The files handed in, by slot name: the references `POST /clew/tools/files` answered, for this person and tool."
+            }
+          },
+          "additionalProperties": false,
+          "description": "A start: the tool, the version Clew drew the form from, the person's answers and the files handed in."
+        }
+      },
+      "additionalProperties": false,
+      "description": "The body of `POST /clew/tools/run`: who starts the run, taken from the verified assertion and never from here, and the start: the tool, the version the form was drawn from, the person's answers and the files handed in. It carries `X-Clew-Operation-Id`, the same id as the assertion's `operationId` claim. The same id gives the same run only for the same person, the same tool and the same values: answer such a repeat with the run the first start made, never a second run. A repeat of the id by another person, or with another tool or other values, is refused, `invalid` or `not-found`, and never carries the first run or its result."
+    },
+    "ToolRunRequest": {
+      "type": "object",
+      "required": [
+        "actor",
+        "run"
+      ],
+      "properties": {
+        "actor": {
+          "type": "object",
+          "required": [
+            "id",
+            "name",
+            "unitId",
+            "unitLabel",
+            "role"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "name": {
+              "type": "string"
+            },
+            "unitId": {
+              "type": "string",
+              "description": "The unit the person acts as: the one they are employed on (D149). It says where they belong and never that they lead it, whatever `role` says: a manager may be employed on a unit somebody else leads. The units a person leads are `leads`."
+            },
+            "unitLabel": {
+              "type": "string"
+            },
+            "role": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "manager"
+                },
+                {
+                  "type": "string",
+                  "const": "employee"
+                }
+              ],
+              "description": "Whether the person is a manager (D149): they lead a unit, or people report to them. It says nothing of which unit, and a manager may lead none. Read it for what is about being a manager at all; for a unit, read `leads`, and never pair `role` with `unitId`."
+            },
+            "userName": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "description": "The person's provisioned directory user name (SCIM `userName`, D68): the key your system knows them by, and the key a read about a person is asked with (D97). Absent for a person provisioned without one."
+            },
+            "units": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "unitId",
+                  "unitLabel"
+                ],
+                "properties": {
+                  "unitId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "unitLabel": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "maxItems": 200,
+              "description": "The units a manager follows up (D117): the ones they lead and those led by the managers who report to them (D147), never one they are only employed or placed on (D135). Present on a manager's reads about a person or a unit and on the views they open; a read about a unit may answer for these units and must refuse every other. Absent means the units in `leads` and no other: never `unitId` because the person is a manager, and no unit at all where `leads` is empty or absent."
+            },
+            "leads": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "unitId",
+                  "unitLabel"
+                ],
+                "properties": {
+                  "unitId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "unitLabel": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "maxItems": 50,
+              "description": "The units the person leads (D149): the ones they answer for, whoever on them reports to them. Sent on every call for a manager, to every connector, and empty for a manager who leads no unit, which is someone people report to. `role` says only that the person is a manager and `unitId` where they are employed, which need not be a unit they lead: a capability that answers for \"the manager's unit\" answers for these units and never pairs `role` with `unitId`. Absent for a person who is no manager, who leads none."
+            },
+            "assignments": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "unitId",
+                  "unitLabel",
+                  "role"
+                ],
+                "properties": {
+                  "unitId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "unitLabel": {
+                    "type": "string"
+                  },
+                  "role": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": "manager"
+                      },
+                      {
+                        "type": "string",
+                        "const": "employee"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              "minItems": 1,
+              "maxItems": 50,
+              "description": "The person's units with the role on each (D135, D149): every unit they belong to or lead, `manager` where they lead it and `employee` where they belong to it without leading it. `unitId` above is among them. Sent only to a connector whose manifest sets `assignments: true`, on every call for a person whose units say more than `unitId` and `role` do; answer for each with its own role. Not `units`, which is whom a manager follows up. Absent says nothing of what the person leads: a connector that did not ask for the list never gets it, however many units the person has, and one that asked gets none for a person with one unit. Either way the units a person leads are `leads`."
+            },
+            "email": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 320,
+              "description": "The person's work address as Clew's directory holds it (D165). Sent only to a connector whose manifest sets `contact: true`, for a form it fills in for the person, who can change what is filled in. Absent where the directory has none."
+            },
+            "phone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "The person's phone number as Clew's directory holds it (D165): the work number, else the mobile one, else the first. Sent only to a connector whose manifest sets `contact: true`, as `email` is."
+            }
+          },
+          "additionalProperties": false,
+          "description": "The acting person as Clew knows them. Never a token."
+        },
+        "run": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "description": "The source's own key for one run. Opaque to Clew, which asks about, reads and releases the run by it, as the person who started it and nobody else."
+        }
+      },
+      "additionalProperties": false,
+      "description": "The body of `POST /clew/tools/run/state` and `POST /clew/tools/run/release`: who asks, taken from the verified assertion, and the run. Answer only the person who started it; anyone else is answered `not-found`."
+    },
+    "ToolRunAnswer": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "run",
+            "state"
+          ],
+          "properties": {
+            "run": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "description": "The source's own key for one run. Opaque to Clew, which asks about, reads and releases the run by it, as the person who started it and nobody else."
+            },
+            "state": {
+              "type": "string",
+              "const": "running"
+            },
+            "progress": {
+              "type": "object",
+              "required": [
+                "done",
+                "of"
+              ],
+              "properties": {
+                "done": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 50,
+                  "description": "How many steps are done, from 0 to `of`. `done: 0` without a label is a run waiting to start."
+                },
+                "of": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 50,
+                  "description": "How many steps the run has, from 1 to 50. It does not change while the run goes on."
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120,
+                  "pattern": "^[^\\s\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff](?:[^\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff]*[^\\s\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff])?$",
+                  "description": "The tool's author's own name of the step now running, as plain text of at most 120 characters, trimmed: no control or invisible character. Never anything of the run's content: no value, no file's name and nothing a model wrote."
+                }
+              },
+              "additionalProperties": false,
+              "description": "How far a running run has come (D179, amended 2026-12-03): legal only while the state is `running`. Clew draws it as one line and a progress indicator and keeps none of it. A source that cannot say sends none."
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "run",
+            "state",
+            "result"
+          ],
+          "properties": {
+            "run": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "description": "The source's own key for one run. Opaque to Clew, which asks about, reads and releases the run by it, as the person who started it and nobody else."
+            },
+            "state": {
+              "type": "string",
+              "const": "done"
+            },
+            "result": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "text"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "maxLength": 100000,
+                      "description": "Markdown."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "A text answer."
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "value"
+                  ],
+                  "properties": {
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "patternProperties": {
+                            "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 20000
+                                },
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "boolean"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "maxProperties": 50,
+                          "additionalProperties": false,
+                          "description": "An object of plain values: strings, numbers and booleans, each of the type its schema declares. A property the schema does not require may be left out or be null, which says there is nothing to say."
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "patternProperties": {
+                              "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 20000
+                                  },
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "boolean"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "maxProperties": 50,
+                            "additionalProperties": false,
+                            "description": "An object of plain values: strings, numbers and booleans, each of the type its schema declares. A property the schema does not require may be left out or be null, which says there is nothing to say."
+                          },
+                          "maxItems": 500
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "A value: one object for a `detail` answer, a list of objects for a `table` answer, following the declaration's schema."
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "ref",
+                    "revision",
+                    "title",
+                    "documents"
+                  ],
+                  "properties": {
+                    "ref": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "revision": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "documents": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "revision",
+                          "title",
+                          "filename",
+                          "mediaType",
+                          "size",
+                          "sha256",
+                          "required"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          "revision": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          "title": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          "filename": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          "mediaType": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "const": "application/pdf"
+                              },
+                              {
+                                "type": "string",
+                                "const": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                              },
+                              {
+                                "type": "string",
+                                "const": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                              },
+                              {
+                                "type": "string",
+                                "const": "image/png"
+                              },
+                              {
+                                "type": "string",
+                                "const": "image/jpeg"
+                              },
+                              {
+                                "type": "string",
+                                "const": "image/svg+xml"
+                              }
+                            ]
+                          },
+                          "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 26214400
+                          },
+                          "sha256": {
+                            "type": "string",
+                            "pattern": "^[a-f0-9]{64}$"
+                          },
+                          "required": {
+                            "type": "boolean"
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      "minItems": 1,
+                      "maxItems": 20
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ],
+              "description": "What the `tools.result` read answers, and a start that ended within the wait: `{ text }`, `{ value }` or a DocumentBundle whose `ref` is the run, one document per file (PDF or Word), each readable through `POST /clew/documents` from `done` until the release."
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "run",
+            "state",
+            "code"
+          ],
+          "properties": {
+            "run": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "description": "The source's own key for one run. Opaque to Clew, which asks about, reads and releases the run by it, as the person who started it and nobody else."
+            },
+            "state": {
+              "type": "string",
+              "const": "failed"
+            },
+            "code": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "invalid"
+                },
+                {
+                  "type": "string",
+                  "const": "denied"
+                },
+                {
+                  "type": "string",
+                  "const": "unavailable"
+                },
+                {
+                  "type": "string",
+                  "const": "unknown"
+                }
+              ],
+              "description": "Why the run failed, one of the protocol's codes: `invalid`, `denied`, `unavailable` or `unknown`. A cancelled run is `failed`."
+            }
+          },
+          "additionalProperties": false
+        }
+      ],
+      "description": "What `POST /clew/tools/run` answers: the run and its state, `running` (a queue too) with optionally its `progress`, `done` with the `result`, or `failed` with its `code`. `progress` only with `running`. Wait at most 8 seconds for the run to end before answering."
+    },
+    "ToolRunState": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "state"
+          ],
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "running"
+            },
+            "progress": {
+              "type": "object",
+              "required": [
+                "done",
+                "of"
+              ],
+              "properties": {
+                "done": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 50,
+                  "description": "How many steps are done, from 0 to `of`. `done: 0` without a label is a run waiting to start."
+                },
+                "of": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 50,
+                  "description": "How many steps the run has, from 1 to 50. It does not change while the run goes on."
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120,
+                  "pattern": "^[^\\s\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff](?:[^\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff]*[^\\s\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff])?$",
+                  "description": "The tool's author's own name of the step now running, as plain text of at most 120 characters, trimmed: no control or invisible character. Never anything of the run's content: no value, no file's name and nothing a model wrote."
+                }
+              },
+              "additionalProperties": false,
+              "description": "How far a running run has come (D179, amended 2026-12-03): legal only while the state is `running`. Clew draws it as one line and a progress indicator and keeps none of it. A source that cannot say sends none."
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "state"
+          ],
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "done"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "state",
+            "code"
+          ],
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "failed"
+            },
+            "code": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "invalid"
+                },
+                {
+                  "type": "string",
+                  "const": "denied"
+                },
+                {
+                  "type": "string",
+                  "const": "unavailable"
+                },
+                {
+                  "type": "string",
+                  "const": "unknown"
+                }
+              ],
+              "description": "Why the run failed, one of the protocol's codes: `invalid`, `denied`, `unavailable` or `unknown`. A cancelled run is `failed`."
+            }
+          },
+          "additionalProperties": false
+        }
+      ],
+      "description": "What `POST /clew/tools/run/state` answers: `running` with optionally its `progress`, `done` (read the result with the `result` read) or `failed` with its `code`. `progress` only with `running`."
+    },
+    "ToolProgress": {
+      "type": "object",
+      "required": [
+        "done",
+        "of"
+      ],
+      "properties": {
+        "done": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50,
+          "description": "How many steps are done, from 0 to `of`. `done: 0` without a label is a run waiting to start."
+        },
+        "of": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "description": "How many steps the run has, from 1 to 50. It does not change while the run goes on."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[^\\s\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff](?:[^\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff]*[^\\s\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff])?$",
+          "description": "The tool's author's own name of the step now running, as plain text of at most 120 characters, trimmed: no control or invisible character. Never anything of the run's content: no value, no file's name and nothing a model wrote."
+        }
+      },
+      "additionalProperties": false,
+      "description": "How far a running run has come (D179, amended 2026-12-03): legal only while the state is `running`. Clew draws it as one line and a progress indicator and keeps none of it. A source that cannot say sends none."
+    },
+    "ToolResultInput": {
+      "type": "object",
+      "required": [
+        "run"
+      ],
+      "properties": {
+        "run": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "description": "The source's own key for one run. Opaque to Clew, which asks about, reads and releases the run by it, as the person who started it and nobody else."
+        }
+      },
+      "additionalProperties": false,
+      "description": "The input of the `tools.result` read: the run. Answer its result to the person who started it, and `not-found` to anyone else and for a run that is erased."
+    },
+    "ToolResult": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "text"
+          ],
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxLength": 100000,
+              "description": "Markdown."
+            }
+          },
+          "additionalProperties": false,
+          "description": "A text answer."
+        },
+        {
+          "type": "object",
+          "required": [
+            "value"
+          ],
+          "properties": {
+            "value": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "patternProperties": {
+                    "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 20000
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "maxProperties": 50,
+                  "additionalProperties": false,
+                  "description": "An object of plain values: strings, numbers and booleans, each of the type its schema declares. A property the schema does not require may be left out or be null, which says there is nothing to say."
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "patternProperties": {
+                      "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "maxProperties": 50,
+                    "additionalProperties": false,
+                    "description": "An object of plain values: strings, numbers and booleans, each of the type its schema declares. A property the schema does not require may be left out or be null, which says there is nothing to say."
+                  },
+                  "maxItems": 500
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "description": "A value: one object for a `detail` answer, a list of objects for a `table` answer, following the declaration's schema."
+        },
+        {
+          "type": "object",
+          "required": [
+            "ref",
+            "revision",
+            "title",
+            "documents"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "revision": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "documents": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "revision",
+                  "title",
+                  "filename",
+                  "mediaType",
+                  "size",
+                  "sha256",
+                  "required"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "revision": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "filename": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "mediaType": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": "application/pdf"
+                      },
+                      {
+                        "type": "string",
+                        "const": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                      },
+                      {
+                        "type": "string",
+                        "const": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                      },
+                      {
+                        "type": "string",
+                        "const": "image/png"
+                      },
+                      {
+                        "type": "string",
+                        "const": "image/jpeg"
+                      },
+                      {
+                        "type": "string",
+                        "const": "image/svg+xml"
+                      }
+                    ]
+                  },
+                  "size": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 26214400
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "required": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "minItems": 1,
+              "maxItems": 20
+            }
+          },
+          "additionalProperties": false
+        }
+      ],
+      "description": "What the `tools.result` read answers, and a start that ended within the wait: `{ text }`, `{ value }` or a DocumentBundle whose `ref` is the run, one document per file (PDF or Word), each readable through `POST /clew/documents` from `done` until the release."
+    },
+    "ToolFileClaim": {
+      "type": "object",
+      "required": [
+        "tool",
+        "slot",
+        "name",
+        "mediaType"
+      ],
+      "properties": {
+        "tool": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "description": "The source's own stable key for the tool. Opaque to Clew, which sends it back unchanged."
+        },
+        "slot": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+          "description": "The name of a field or a slot: a letter or a digit, then letters, digits, `_` and `-`."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "pattern": "^[^\\u0000-\\u001f\\u007f/\\\\]+$",
+          "description": "The file's name as the person handed it in: no control character, no `/` and no `\\`."
+        },
+        "mediaType": {
+          "type": "string",
+          "maxLength": 191,
+          "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$",
+          "description": "The file's media type."
+        }
+      },
+      "additionalProperties": false,
+      "description": "The assertion's `file` claim on `POST /clew/tools/files`: the tool, the slot, the file's name and its media type. Take them from the verified assertion and nowhere else; the body is the bytes alone."
+    },
+    "ToolFileAnswer": {
+      "type": "object",
+      "required": [
+        "file"
+      ],
+      "properties": {
+        "file": {
+          "type": "object",
+          "required": [
+            "ref",
+            "size",
+            "sha256"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "description": "The source's own key for a file handed in through `POST /clew/tools/files`. It holds for the same person and tool, in one start; the source erases a file no run took."
+            },
+            "size": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 26214400,
+              "description": "The bytes taken."
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$",
+              "description": "The SHA-256 of the bytes taken, lower-case hex."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false,
+      "description": "What `POST /clew/tools/files` answers: the file's reference, its size and its SHA-256, which Clew compares with what it sent."
+    },
+    "ToolFieldProblem": {
+      "type": "object",
+      "required": [
+        "name",
+        "message"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+          "description": "The name of a field or a slot: a letter or a digit, then letters, digits, `_` and `-`."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Swedish. Drawn at the field."
+        }
+      },
+      "additionalProperties": false
+    },
+    "ToolRefusal": {
+      "type": "object",
+      "required": [
+        "error"
+      ],
+      "properties": {
+        "error": {
+          "type": "object",
+          "required": [
+            "code",
+            "message"
+          ],
+          "properties": {
+            "code": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "invalid"
+                },
+                {
+                  "type": "string",
+                  "const": "denied"
+                },
+                {
+                  "type": "string",
+                  "const": "not-found"
+                },
+                {
+                  "type": "string",
+                  "const": "unavailable"
+                },
+                {
+                  "type": "string",
+                  "const": "unknown"
+                }
+              ]
+            },
+            "message": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Swedish. Shown to the person."
+            },
+            "fields": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "message"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                    "description": "The name of a field or a slot: a letter or a digit, then letters, digits, `_` and `-`."
+                  },
+                  "message": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "Swedish. Drawn at the field."
+                  }
+                },
+                "additionalProperties": false
+              },
+              "minItems": 1,
+              "maxItems": 37,
+              "description": "With `invalid` on a start: the fields or slots the refusal of the values is about, each with a Swedish line."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false,
+      "description": "An error answer of the tools routes: the protocol's error, and on a start's `invalid` optionally the fields it is about. A stale version is `invalid` without fields."
+    },
+    "WorkbenchPutClaim": {
+      "type": "object",
+      "required": [
+        "space",
+        "kind",
+        "name",
+        "mediaType"
+      ],
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "description": "Clew's key for the working material of one conversation: a random UUID Clew makes before the first put. It is bound to the person of that first put; to anyone else it does not exist."
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "file"
+            },
+            {
+              "type": "string",
+              "const": "table"
+            }
+          ],
+          "description": "`file`: handed in by the person. `table`: rows of a read, put by Clew as JSON Lines."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\u0000-\\u001f\\u007f/\\\\]+$",
+          "description": "What the person reads: a file's name as they handed it in, or for a table the title of the read and its system."
+        },
+        "mediaType": {
+          "type": "string",
+          "maxLength": 191,
+          "description": "The item's media type as Clew has it."
+        }
+      },
+      "additionalProperties": false,
+      "description": "The assertion's `material` claim on `POST /clew/workbench/put`. Take it from the verified assertion and nowhere else; the body is the bytes alone. A `file` is read by its name's ending (`.csv`, `.tsv`, `.xlsx`); a `table` is JSON Lines in UTF-8."
+    },
+    "WorkbenchPutAnswer": {
+      "type": "object",
+      "required": [
+        "item"
+      ],
+      "properties": {
+        "item": {
+          "type": "object",
+          "required": [
+            "ref",
+            "kind",
+            "name",
+            "size",
+            "sha256",
+            "rows",
+            "columns",
+            "expires"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+              "description": "The connector's own key for one item. It holds within its space until the item expires or is released."
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "file"
+                },
+                {
+                  "type": "string",
+                  "const": "table"
+                }
+              ],
+              "description": "`file`: handed in by the person. `table`: rows of a read, put by Clew as JSON Lines."
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[^\\u0000-\\u001f\\u007f/\\\\]+$",
+              "description": "What the person reads: a file's name as they handed it in, or for a table the title of the read and its system."
+            },
+            "size": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20971520,
+              "description": "The bytes taken."
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$",
+              "description": "The SHA-256 of the bytes taken, lower-case hex."
+            },
+            "rows": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "The rows read, of the first sheet for a workbook."
+            },
+            "columns": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 200,
+              "description": "How many columns."
+            },
+            "sheets": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "description": "One sheet of a workbook, by its exact name. Without it the first sheet is meant."
+              },
+              "minItems": 1,
+              "maxItems": 20,
+              "description": "A workbook's sheets, in its order."
+            },
+            "expires": {
+              "type": "string",
+              "format": "date-time",
+              "description": "When the connector erases the item by itself."
+            }
+          },
+          "additionalProperties": false,
+          "description": "One item of working material: its key, what the person reads of it, the bytes taken by size and SHA-256 (which Clew compares with what it sent), its rows and columns as read, and when it expires."
+        }
+      },
+      "additionalProperties": false,
+      "description": "What `POST /clew/workbench/put` answers. A file that cannot be read as a table is refused with a Swedish message for the person, and nothing is kept."
+    },
+    "WorkbenchItem": {
+      "type": "object",
+      "required": [
+        "ref",
+        "kind",
+        "name",
+        "size",
+        "sha256",
+        "rows",
+        "columns",
+        "expires"
+      ],
+      "properties": {
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "description": "The connector's own key for one item. It holds within its space until the item expires or is released."
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "file"
+            },
+            {
+              "type": "string",
+              "const": "table"
+            }
+          ],
+          "description": "`file`: handed in by the person. `table`: rows of a read, put by Clew as JSON Lines."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\u0000-\\u001f\\u007f/\\\\]+$",
+          "description": "What the person reads: a file's name as they handed it in, or for a table the title of the read and its system."
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20971520,
+          "description": "The bytes taken."
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "description": "The SHA-256 of the bytes taken, lower-case hex."
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The rows read, of the first sheet for a workbook."
+        },
+        "columns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 200,
+          "description": "How many columns."
+        },
+        "sheets": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "One sheet of a workbook, by its exact name. Without it the first sheet is meant."
+          },
+          "minItems": 1,
+          "maxItems": 20,
+          "description": "A workbook's sheets, in its order."
+        },
+        "expires": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the connector erases the item by itself."
+        }
+      },
+      "additionalProperties": false,
+      "description": "One item of working material: its key, what the person reads of it, the bytes taken by size and SHA-256 (which Clew compares with what it sent), its rows and columns as read, and when it expires."
+    },
+    "WorkbenchRelease": {
+      "type": "object",
+      "required": [
+        "space"
+      ],
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "description": "Clew's key for the working material of one conversation: a random UUID Clew makes before the first put. It is bound to the person of that first put; to anyone else it does not exist."
+        },
+        "item": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "description": "The connector's own key for one item. It holds within its space until the item expires or is released."
+        }
+      },
+      "additionalProperties": false,
+      "description": "Erase one item now, or the whole space. An item or a space that is gone already is no error."
+    },
+    "WorkbenchMaterialInput": {
+      "type": "object",
+      "required": [
+        "space"
+      ],
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "description": "Clew's key for the working material of one conversation: a random UUID Clew makes before the first put. It is bound to the person of that first put; to anyone else it does not exist."
+        }
+      },
+      "additionalProperties": false
+    },
+    "WorkbenchMaterial": {
+      "type": "object",
+      "required": [
+        "items"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "ref",
+              "kind",
+              "name",
+              "size",
+              "sha256",
+              "rows",
+              "columns",
+              "expires"
+            ],
+            "properties": {
+              "ref": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+                "description": "The connector's own key for one item. It holds within its space until the item expires or is released."
+              },
+              "kind": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "file"
+                  },
+                  {
+                    "type": "string",
+                    "const": "table"
+                  }
+                ],
+                "description": "`file`: handed in by the person. `table`: rows of a read, put by Clew as JSON Lines."
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "^[^\\u0000-\\u001f\\u007f/\\\\]+$",
+                "description": "What the person reads: a file's name as they handed it in, or for a table the title of the read and its system."
+              },
+              "size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20971520,
+                "description": "The bytes taken."
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$",
+                "description": "The SHA-256 of the bytes taken, lower-case hex."
+              },
+              "rows": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The rows read, of the first sheet for a workbook."
+              },
+              "columns": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 200,
+                "description": "How many columns."
+              },
+              "sheets": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120,
+                  "description": "One sheet of a workbook, by its exact name. Without it the first sheet is meant."
+                },
+                "minItems": 1,
+                "maxItems": 20,
+                "description": "A workbook's sheets, in its order."
+              },
+              "expires": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the connector erases the item by itself."
+              }
+            },
+            "additionalProperties": false,
+            "description": "One item of working material: its key, what the person reads of it, the bytes taken by size and SHA-256 (which Clew compares with what it sent), its rows and columns as read, and when it expires."
+          },
+          "maxItems": 20
+        }
+      },
+      "additionalProperties": false,
+      "description": "The items of the space that still exist, oldest first. A space that does not exist to the caller holds none."
+    },
+    "WorkbenchInspectInput": {
+      "type": "object",
+      "required": [
+        "space",
+        "item"
+      ],
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "description": "Clew's key for the working material of one conversation: a random UUID Clew makes before the first put. It is bound to the person of that first put; to anyone else it does not exist."
+        },
+        "item": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "description": "The connector's own key for one item. It holds within its space until the item expires or is released."
+        },
+        "sheet": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "One sheet of a workbook, by its exact name. Without it the first sheet is meant."
+        }
+      },
+      "additionalProperties": false
+    },
+    "WorkbenchInspection": {
+      "type": "object",
+      "required": [
+        "name",
+        "rows",
+        "columns",
+        "sample"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\u0000-\\u001f\\u007f/\\\\]+$",
+          "description": "What the person reads: a file's name as they handed it in, or for a table the title of the read and its system."
+        },
+        "sheet": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "One sheet of a workbook, by its exact name. Without it the first sheet is meant."
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rejected": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Rows that could not be read."
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "type"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "type": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40,
+                "description": "The engine's type, such as VARCHAR or DOUBLE."
+              },
+              "distinct": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "maxItems": 20,
+                "description": "Every distinct value, when there are few."
+              },
+              "min": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "max": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "examples": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "maxItems": 3
+              },
+              "hint": {
+                "type": "string",
+                "maxLength": 300,
+                "description": "How to read the column as a number or a date in a query."
+              }
+            },
+            "additionalProperties": false
+          },
+          "maxItems": 200
+        },
+        "sample": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "maxItems": 200
+          },
+          "maxItems": 5,
+          "description": "The first rows, each aligned with `columns`."
+        }
+      },
+      "additionalProperties": false,
+      "description": "One table as read: its columns with their types and a short profile, and its first rows. In a query the item asked of is the table `t`."
+    },
+    "WorkbenchQueryInput": {
+      "type": "object",
+      "required": [
+        "space",
+        "item",
+        "sql"
+      ],
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "description": "Clew's key for the working material of one conversation: a random UUID Clew makes before the first put. It is bound to the person of that first put; to anyone else it does not exist."
+        },
+        "item": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "description": "The connector's own key for one item. It holds within its space until the item expires or is released."
+        },
+        "sheet": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "One sheet of a workbook, by its exact name. Without it the first sheet is meant."
+        },
+        "with": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "item",
+              "as"
+            ],
+            "properties": {
+              "item": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+                "description": "The connector's own key for one item. It holds within its space until the item expires or is released."
+              },
+              "sheet": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "description": "One sheet of a workbook, by its exact name. Without it the first sheet is meant."
+              },
+              "as": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,30}$",
+                "description": "The name the item has in the query. Never `t`."
+              }
+            },
+            "additionalProperties": false
+          },
+          "maxItems": 4
+        },
+        "sql": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10000,
+          "description": "One SELECT statement. Nothing else is run: no change, no second statement, no outside access."
+        }
+      },
+      "additionalProperties": false
+    },
+    "WorkbenchResult": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "columns",
+            "rows"
+          ],
+          "properties": {
+            "columns": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "maxItems": 200
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "maxItems": 200
+              },
+              "maxItems": 500
+            },
+            "truncated": {
+              "type": "boolean",
+              "const": true,
+              "description": "More rows matched than are answered."
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "problem"
+          ],
+          "properties": {
+            "problem": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 600
+            }
+          },
+          "additionalProperties": false
+        }
+      ],
+      "description": "What the `query` read answers: the result's columns and rows, each row aligned with `columns`, or `{ problem }` for a query that could not be run."
+    },
+    "WorkbenchChartInput": {
+      "type": "object",
+      "required": [
+        "space",
+        "item",
+        "sql",
+        "title"
+      ],
+      "properties": {
+        "space": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "description": "Clew's key for the working material of one conversation: a random UUID Clew makes before the first put. It is bound to the person of that first put; to anyone else it does not exist."
+        },
+        "item": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "description": "The connector's own key for one item. It holds within its space until the item expires or is released."
+        },
+        "sheet": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "One sheet of a workbook, by its exact name. Without it the first sheet is meant."
+        },
+        "with": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "item",
+              "as"
+            ],
+            "properties": {
+              "item": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+                "description": "The connector's own key for one item. It holds within its space until the item expires or is released."
+              },
+              "sheet": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "description": "One sheet of a workbook, by its exact name. Without it the first sheet is meant."
+              },
+              "as": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,30}$",
+                "description": "The name the item has in the query. Never `t`."
+              }
+            },
+            "additionalProperties": false
+          },
+          "maxItems": 4
+        },
+        "sql": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10000,
+          "description": "One SELECT statement. Nothing else is run: no change, no second statement, no outside access."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 24
+        }
+      },
+      "additionalProperties": false
+    },
+    "WorkbenchChart": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "series"
+          ],
+          "properties": {
+            "series": {
+              "type": "object",
+              "required": [
+                "title",
+                "unit",
+                "period",
+                "dataAt",
+                "axis",
+                "categories",
+                "series"
+              ],
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "unit": {
+                  "type": "string",
+                  "maxLength": 24
+                },
+                "period": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "dataAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "axis": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "const": "time"
+                    },
+                    {
+                      "type": "string",
+                      "const": "category"
+                    }
+                  ]
+                },
+                "categories": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "minItems": 1,
+                  "maxItems": 100
+                },
+                "series": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "label",
+                      "role",
+                      "values"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "label": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "role": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "const": "actual"
+                          },
+                          {
+                            "type": "string",
+                            "const": "forecast"
+                          },
+                          {
+                            "type": "string",
+                            "const": "target"
+                          }
+                        ]
+                      },
+                      "values": {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "minItems": 1,
+                        "maxItems": 100
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "minItems": 1,
+                  "maxItems": 6
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "problem"
+          ],
+          "properties": {
+            "problem": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 600
+            }
+          },
+          "additionalProperties": false
+        }
+      ],
+      "description": "What the `bars` and `lines` reads answer: `{ series }`, drawn by the read's `series` view over the property `series`, or `{ problem }` for a query that could not be run or drawn."
     },
     "DocumentBundle": {
       "type": "object",

@@ -554,7 +554,7 @@ test.describe('an entry opened from the grid (D112 item 9)', () => {
     await expect(page).not.toHaveURL(/entry=/);
     await expect(block).toBeFocused();
   });
-  test('a meeting someone else organises says so and has no organiser’s buttons; the box under it asks about it in place, and Öppna som samtal leads to the conversation', async ({
+  test('a meeting someone else organises says so and has no organiser’s buttons; the box under it asks about it in place, and Öppna i Min AI leads to the conversation', async ({
     page,
     api,
   }) => {
@@ -613,7 +613,7 @@ test.describe('an entry opened from the grid (D112 item 9)', () => {
     expect(asked.own).toBe(true);
     expect(asked.conversationId).toBeUndefined();
     await expectNoAxeViolations(page);
-    await panel.getByRole('link', { name: 'Öppna som samtal' }).click();
+    await panel.getByRole('link', { name: 'Öppna i Min AI' }).click();
     await expect(page).toHaveURL(/\/conversations\/om-event-rektorsmote/);
     await expect(page.getByText('Vad står på agendan?', { exact: true }).first()).toBeVisible();
   });
@@ -642,7 +642,7 @@ test.describe('an entry opened from the grid (D112 item 9)', () => {
     expect(api.asked.at(-1)!.conversationId).toMatch(/^om-event-v\d$/);
     // The meeting's facts stay at the top of the pane, and the conversation has one way to its page.
     await expect(panel.getByText('Mona Berg', { exact: true })).toBeVisible();
-    await expect(panel.getByRole('link', { name: 'Öppna som samtal' })).toHaveCount(1);
+    await expect(panel.getByRole('link', { name: 'Öppna i Min AI' })).toHaveCount(1);
     await expectNoAxeViolations(page);
     // Closed and opened again, the meeting has its conversation.
     await page.keyboard.press('Escape');
@@ -723,7 +723,7 @@ test.describe('an entry opened from the grid (D112 item 9)', () => {
     await box.fill('Flytta till torsdag eftermiddag');
     await box.press('Enter');
     const form = page.getByRole('complementary', { name: 'Flytta Morgonmöte ledningsgrupp' });
-    await form.getByRole('link', { name: 'Öppna som samtal' }).click();
+    await form.getByRole('link', { name: 'Öppna i Min AI' }).click();
     await expect(page).toHaveURL(/\/conversations\/om-event-v\d/);
     // Under the answer: the prepared time in words, and the way to the calendar. Nothing is saved from here.
     await expect(page.getByText(/^Torsdag 5 november\s·\s13:00–13:30$/)).toBeVisible();
@@ -851,9 +851,9 @@ test.describe('an entry opened from the grid (D112 item 9)', () => {
     await expect(pane.getByText('Jag kan läsa det som sidan visar.', { exact: true })).toBeVisible();
     await expect(pane.getByRole('list', { name: 'Det här kan jag läsa här' })).toHaveCount(0);
     await expect(
-      pane.getByText(/^Svaret visas här bredvid sidan .* Öppna som samtal ger frågan hela sidan/),
+      pane.getByText(/^Svaret visas här bredvid sidan .* Öppna i Min AI ger frågan hela sidan/),
     ).toBeVisible();
-    await expect(pane.getByRole('link', { name: 'Öppna som samtal' })).toHaveCount(1);
+    await expect(pane.getByRole('link', { name: 'Öppna i Min AI' })).toHaveCount(1);
     const box = pane.getByRole('textbox', { name: 'Fråga om veckan' });
     await box.fill('Sök lärare i telefonboken');
     await box.press('Enter');

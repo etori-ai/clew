@@ -1,0 +1,55 @@
+# The workbench and its engine, the tool runtime, as an installation runs them. The workbench is its own image; an
+# administrator registers it in Clew (Administration › Anslutna system, or `bun scripts/connector-add.ts`), so nothing
+# on Clew's container names it (D23). The runtime is the Eneo project's image (AGPL-3.0), a separate process of its own
+# that only the workbench reaches: no published port, on a network nothing else joins.
+#
+#   WORKBENCH_SECRET=<16+ characters> TOOL_RUNTIME_TOKEN=<32+ characters> CLEW_URL=https://clew.example \
+#     docker compose -f connectors/workbench/compose.yaml up
+#
+# CLEW_URL is https: the workbench fetches Clew's public keys from it. The runtime downloads every file from the
+# workbench at WORKBENCH_FILE_ORIGIN and from nowhere else (TOOL_RUNTIME_FILE_ORIGINS). Both run read-only, without
+# capabilities, with their bytes on a tmpfs that a restart empties. Clew's development stack runs the same pair under
+# the compose profile `workbench` (.devcontainer/compose.yaml).
+services:
+  workbench:
+    build: .
+    environment:
+      CLEW_CONNECTOR_SECRET: ${WORKBENCH_SECRET:?set WORKBENCH_SECRET to a shared secret of 16+ characters}
+      CLEW_URL: ${CLEW_URL:?set CLEW_URL to Clew's base URL, https outside local development}
+      TOOL_RUNTIME_URL: http://tool-runtime:3010
+      # The runtime is reached over plain http on the internal network below, which only these two share.
+      TOOL_RUNTIME_ALLOW_HTTP: "true"
+      TOOL_RUNTIME_TOKEN: ${TOOL_RUNTIME_TOKEN:?set TOOL_RUNTIME_TOKEN to a random value of 32+ characters}
+      WORKBENCH_FILE_ORIGIN: http://workbench:4057
+      WORKBENCH_TOTAL_MB: "480"
+    read_only: true
+    tmpfs:
+      - /workbench:size=512m,mode=0700,uid=1000,gid=1000
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [default, engine]
+    ports:
+      - "127.0.0.1:4057:4057"
+  tool-runtime:
+    # What `ghcr.io/eneo-ai/eneo-tool-runtime:latest` was on 2026-12-12: Eneo v2.3.4 (revision 6e062122b8). Another
+    # version is another digest on this line.
+    image: ghcr.io/eneo-ai/eneo-tool-runtime@sha256:81bfe80c1ea409731691e32bebf2135d56ac38ac12038963aecb1125c3215719
+    environment:
+      TOOL_RUNTIME_TOKEN: ${TOOL_RUNTIME_TOKEN:?set TOOL_RUNTIME_TOKEN to a random value of 32+ characters}
+      TOOL_RUNTIME_FILE_ORIGINS: http://workbench:4057
+      # How long the runtime keeps a file it has read; an item the workbench has erased may stay this long in its cache.
+      TABULAR_CACHE_TTL_SECONDS: "300"
+      # A CSV in Windows-1252 grows when the workbench stores it as UTF-8, past the 20 MiB a person may hand.
+      TABULAR_MAX_UPLOAD_MB: "64"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=512m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 256
+    mem_limit: 2g
+    memswap_limit: 2g
+    networks: [engine]
+networks:
+  engine:
+    internal: true

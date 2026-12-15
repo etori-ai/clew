@@ -488,6 +488,27 @@ describe('waiting, set aside, handled, dismissed', () => {
     expect(s).toMatchObject({ kind: 'done', detail: 'när 08:00' });
     expect(s.notice).toEqual({ title: 'Ärendet är klart', description: 'Avslutat när 08:00.' });
   });
+  test('an action the assistant carried out and the person took back is finished as undone (D176 item 8)', () => {
+    const s = statusOf(
+      thread({
+        state: 'handled',
+        handledAt: '2026-11-16T08:00:00.000Z',
+        execution: {
+          id: 'e-2',
+          decisionId: 'undo:e-1',
+          operation: 'incidents.withdraw',
+          state: 'succeeded',
+          reason: null,
+          compensates: 'e-1',
+        },
+      }),
+      ctx(),
+    );
+    expect(s).toMatchObject({ kind: 'done', detail: 'ångrat', rest: [] });
+    expect(s.notice?.title).toBe('Åtgärden är ångrad');
+    expect(s.notice?.description).toMatch(/^När 08:00\. .+ har tagit tillbaka den\.$/);
+    expect(s.notice?.move).toBeUndefined();
+  });
   test('dismissed, with Återöppna while the server allows it', () => {
     const s = statusOf(
       thread({ state: 'dismissed', handledAt: '2026-11-16T08:00:00.000Z' }),
@@ -501,4 +522,11 @@ describe('waiting, set aside, handled, dismissed', () => {
     });
     expect(statusOf(thread({ state: 'dismissed' }), ctx()).notice?.move).toBeUndefined();
   });
+});
+
+test('a missing mandate offers a new decision only when nothing was dispatched', () => {
+  const stopped = statusOf(thread({ execution: execution('failed', 'assistant-mandate-missing') }), ctx());
+  expect(stopped.notice).toMatchObject({ title: 'Inget skickades', move: { kind: 'decide' } });
+  const unsure = statusOf(thread({ execution: execution('unknown', 'assistant-mandate-missing') }), ctx());
+  expect(unsure.notice).toMatchObject({ title: 'Beslutet skickas inte igen', move: { kind: 'check' } });
 });

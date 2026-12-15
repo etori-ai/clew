@@ -9,6 +9,10 @@ import type { StatusKind } from '@clew/ui/status-words';
  */
 export function executionStatus(execution: ExecutionSummary | null | undefined, silent = false): string | null {
   if (!execution) return null;
+  if (execution.reason === 'assistant-mandate-missing')
+    return execution.state === 'unknown'
+      ? 'Assistenten saknar mandat att skicka igen. Kontrollera utfallet i källsystemet.'
+      : 'Assistenten saknar mandat. Inget skickades. Du kan själv granska och bekräfta åtgärden.';
   // A started action whose user name moved to someone else, or away, before it was sent (D122).
   if (execution.reason === SUBJECT_CHANGED)
     return execution.state === 'unknown'

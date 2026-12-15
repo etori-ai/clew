@@ -15,60 +15,21 @@ import {
 } from '@clew/contracts';
 import { askRefusal, CapabilityError } from '@clew/connectors';
 import { InputError } from '../context';
-import { threadAccess } from '../threads/access';
+import { isStandingItem, threadAccess } from '../threads/access';
 import { HandoverHeld, TurnStopped } from './domain';
 import { peopleInTurn } from './people';
 import { matchCards } from './router';
-import type { ClewTool } from './model';
 import type { AssistantDeps } from './ports';
+import { clippedTitle } from './title';
 
 /** The step a handed-over turn shows while the other system's assistant answers; no capability of that name exists. */
 export const HANDOVER_STEP = 'clew.handover';
 const connectorOf = (assistant: string) => assistant.slice(0, assistant.indexOf(':'));
-/** The tool Clew's own model hands a question over with (D125 item 11). Clew's own, never a capability. */
-export const HANDOVER_TOOL = 'clew.handOver';
 /** The most assistants Clew's model is told of in one turn; with more, the source's own finding read is the way. */
 export const ROUTABLE_MAX = 12;
 /** One assistant as the model's prompt lists it: the id the tool takes, its name, its system and what it is for. */
 export const assistantLine = (a: HandoverAssistant) =>
   `${a.id}: ${a.name} i ${a.source}${a.description ? `. ${a.description}` : ''}`;
-/**
- * The handover tool for one turn: the model names one of the assistants the person may ask, and that is all it does.
- * The question is not the model's to write: the turn is handed over afterwards with the person's own words, and the
- * model's text for the turn is dropped. `picked` hears the choice; an id the person may not ask is refused. The choice
- * is a suggestion: the person is asked before anything leaves Clew.
- */
-export function handoverTool(
-  assistants: HandoverAssistant[],
-  picked: (assistant: HandoverAssistant) => void,
-): ClewTool {
-  return {
-    name: HANDOVER_TOOL,
-    description:
-      'Föreslå att personens fråga lämnas till en assistent i ett annat system, som då svarar personen direkt. Använd ' +
-      'det för frågor om regler, avtal, villkor, rutiner och annan allmän kunskap inom assistentens område enligt dess ' +
-      'beskrivning, före sökning. Aldrig för frågor om personens egna uppgifter här. Personen får först välja om ' +
-      'frågan ska skickas dit, precis som den skrevs. Skriv inget eget svar efter anropet.',
-    input: {
-      type: 'object',
-      properties: {
-        assistant: {
-          type: 'string',
-          enum: assistants.map(a => a.id),
-          description: 'Assistentens id, som det står under "Assistenter du kan lämna frågan till".',
-        },
-      },
-      required: ['assistant'],
-      additionalProperties: false,
-    },
-    execute: input => {
-      const found = assistants.find(a => a.id === input.assistant);
-      if (!found) return { handed: false, note: 'Den assistenten finns inte för personen. Svara själv.' };
-      picked(found);
-      return { handed: true, note: `Personen får välja om frågan ska lämnas till ${found.name}. Skriv inget mer.` };
-    },
-  };
-}
 
 /**
  * One turn handed to an assistant of another system (the assistants profile). The person chose it: `input.assistant`
@@ -127,14 +88,17 @@ export function handoverPath(
     // Before the words leave Clew (D125 item 13): a question that names someone the person manages, or one of their
     // open cards, is most likely meant for Clew, and what it says is not another system's to have by mistake. It is
     // held and the person is asked, by what Clew can tell without a model. Their answer, sent with `confirmed`, lets
-    // it through, and is recorded.
+    // it through, and is recorded. The cards are those a question names in Clew's own turn: the item a standing task
+    // left is the assistant's answer under what the person asked it to do, and holds nothing (D176 item 9).
     if (!input.confirmed) {
       const named = (await peopleInTurn(deps, persona, input.text, [])).named.length > 0;
       const carded =
         !named &&
         matchCards(
           input.text,
-          (await access.list(persona, clock().toISOString())).filter(t => t.state === 'open' && t.kind === 'pushed'),
+          (await access.list(persona, clock().toISOString())).filter(
+            t => t.state === 'open' && t.kind === 'pushed' && !isStandingItem(t),
+          ),
         ).length > 0;
       if (named || carded) {
         if (!observer.offers) throw new InputError('Frågan nämner något som hör hemma här och skickas inte vidare.');
@@ -168,62 +132,15 @@ export function handoverPath(
     emit({ type: 'handed', assistant: { id: picked, name: listed.name, source: listed.source } });
     emit({ type: 'step', step: { ...step, status: 'running' } });
     const continued = mine?.session;
-    let body = '';
-    let cut = false;
-    const cites: AssistantAskSource[] = [];
-    let session = continued;
-    let link = mine?.link;
-    let failed: CapabilityError['code'] | undefined;
-    // A source may still end its answer with `handback` (D125 item 12). Clew no longer acts on it (the product owner,
-    // 2026-11-16): the answer stands as any other, and an assistant that declined without a word did not answer.
-    let silent = false;
-    try {
-      for await (const event of outside.ask(
-        persona,
-        picked,
-        { question: input.text, ...(continued ? { session: continued } : {}) },
-        observer.signal,
-      )) {
-        if (event.type === 'text') {
-          const room = ASK_ANSWER_MAX - body.length;
-          const delta = event.delta.slice(0, Math.max(0, room));
-          if (delta.length < event.delta.length) cut = true;
-          if (delta) {
-            body += delta;
-            emit({ type: 'text', delta });
-          }
-        } else if (event.type === 'source') {
-          if (
-            cites.length < ASK_SOURCES_MAX &&
-            !cites.some(c => c.label === event.source.label && c.link === event.source.link)
-          )
-            cites.push(event.source);
-        } else if (event.type === 'done') {
-          session = event.session;
-          link = event.link ?? link;
-        } else if (event.type === 'handback') {
-          silent = event.reason === 'declined';
-          session = event.session ?? session;
-          link = event.link ?? link;
-        }
-      }
-      // An answer without a word is no answer: the source failing, or an assistant that declined and wrote nothing.
-      if (!body.trim()) throw new CapabilityError('no answer', 'unavailable');
-    } catch (error) {
-      if (observer.signal?.aborted) throw new TurnStopped();
-      if (!(error instanceof CapabilityError)) throw error;
-      failed = error.code ?? 'unavailable';
-      // Clew's own words by the kind of failure: a refusal the connector worded itself (a listing it refused, an ask it
-      // failed with its own message) is never what the person reads or what Clew's model hears later.
-      const silently = silent && !body.trim();
-      body = silently
-        ? `${listed.name} svarade inte på frågan.`
-        : askRefusal(failed === 'invalid' ? 'unknown' : failed, listed.source);
-      cut = false;
-      cites.length = 0;
-      emit({ type: 'text', delta: body, reset: true });
-    }
-    if (observer.signal?.aborted) throw new TurnStopped();
+    const { body, cut, cites, session, link, failed } = await askAssistant(
+      outside,
+      persona,
+      { id: picked, name: listed.name, source: listed.source },
+      input.text,
+      mine,
+      (delta, reset) => emit(reset ? { type: 'text', delta, reset: true } : { type: 'text', delta }),
+      observer.signal,
+    );
     emit({ type: 'step', step: { ...step, status: failed ? 'error' : 'complete', ms: took() } });
     const at = clock().toISOString();
     const conversationId = existing?.id ?? ids();
@@ -266,7 +183,7 @@ export function handoverPath(
             personId: persona.id,
             kind: 'question',
             topic: 'question',
-            title: input.text.slice(0, 80),
+            title: clippedTitle(input.text),
             state: 'open',
             week: null,
             connector: 'clew',
@@ -359,4 +276,134 @@ export function handoverPath(
       followUps: [],
     };
   };
+}
+
+/** What one question to another system's assistant came to (`askAssistant`). */
+export interface AskedAnswer {
+  /** The answer as Clew keeps it, at most `ASK_ANSWER_MAX` characters, or Clew's own words for a failure. */
+  body: string;
+  /** The answer was longer than Clew keeps. */
+  cut: boolean;
+  /** The sources it cites, each once, at most `ASK_SOURCES_MAX`; none when it failed. */
+  cites: AssistantAskSource[];
+  /** The source's key for the conversation it keeps, to continue in. */
+  session?: string;
+  /** Where the same conversation continues in the source's own interface. */
+  link?: string;
+  /** The kind of failure; `body` is then Clew's words for it. */
+  failed?: CapabilityError['code'];
+}
+/**
+ * One question to one assistant of another system, the person's text as they wrote it and nothing else, and its answer
+ * gathered as Clew keeps it (D125 items 2, 7 and 8): the text up to `ASK_ANSWER_MAX` and marked cut beyond it, the
+ * sources it cites up to `ASK_SOURCES_MAX` and each once, the session to continue in and the way on in its own system.
+ * `kept` is what the conversation remembers of an earlier exchange with the same assistant, so a follow-up continues
+ * the source's conversation. `heard` hears the text as it arrives, and once more with `reset` when a failure takes back
+ * what was heard. A failure, an answer without a word and an assistant that declined without one are said in Clew's
+ * own words by the kind of failure (`askRefusal`), never the source's. The person stopping the turn (`stop`) is
+ * `TurnStopped`. A hand-over passes no `limitMs`: the source's own bounds hold (D125 item 2). A consult passes its own
+ * (D177 item 9): the source is told to stop then, and an answer that has not ended by then is a failure, whether or not
+ * the source heard. Used by the hand-over (`handoverPath`) and by a consult (`consult.ts`) alike.
+ */
+export async function askAssistant(
+  outside: NonNullable<AssistantDeps['handover']>,
+  persona: AuthenticatedContext,
+  assistant: Pick<HandoverAssistant, 'id' | 'name' | 'source'>,
+  question: string,
+  kept: { session?: string; link?: string } | undefined,
+  heard: (delta: string, reset?: boolean) => void,
+  stop?: AbortSignal,
+  limitMs?: number,
+): Promise<AskedAnswer> {
+  const limit = limitMs === undefined ? undefined : AbortSignal.timeout(limitMs);
+  const signal = limit ? AbortSignal.any([...(stop ? [stop] : []), limit]) : stop;
+  const continued = kept?.session;
+  let body = '';
+  let cut = false;
+  const cites: AssistantAskSource[] = [];
+  let session = continued;
+  let link = kept?.link;
+  let failed: CapabilityError['code'] | undefined;
+  // A source may still end its answer with `handback` (D125 item 12). Clew no longer acts on it (the product owner,
+  // 2026-11-16): the answer stands as any other, and an assistant that declined without a word did not answer.
+  let silent = false;
+  try {
+    const events = outside.ask(
+      persona,
+      assistant.id,
+      { question, ...(continued ? { session: continued } : {}) },
+      signal,
+    );
+    for await (const event of limit ? within(events, limit, assistant.source) : events) {
+      if (event.type === 'text') {
+        const room = ASK_ANSWER_MAX - body.length;
+        const delta = event.delta.slice(0, Math.max(0, room));
+        if (delta.length < event.delta.length) cut = true;
+        if (delta) {
+          body += delta;
+          heard(delta);
+        }
+      } else if (event.type === 'source') {
+        if (
+          cites.length < ASK_SOURCES_MAX &&
+          !cites.some(c => c.label === event.source.label && c.link === event.source.link)
+        )
+          cites.push(event.source);
+      } else if (event.type === 'done') {
+        session = event.session;
+        link = event.link ?? link;
+      } else if (event.type === 'handback') {
+        silent = event.reason === 'declined';
+        session = event.session ?? session;
+        link = event.link ?? link;
+      }
+    }
+    // An answer without a word is no answer: the source failing, or an assistant that declined and wrote nothing.
+    if (!body.trim()) throw new CapabilityError('no answer', 'unavailable');
+  } catch (error) {
+    if (stop?.aborted) throw new TurnStopped();
+    if (!(error instanceof CapabilityError)) throw error;
+    failed = error.code ?? 'unavailable';
+    // Clew's own words by the kind of failure: a refusal the connector worded itself (a listing it refused, an ask it
+    // failed with its own message) is never what the person reads or what Clew's model hears later.
+    const silently = silent && !body.trim();
+    body = silently
+      ? `${assistant.name} svarade inte på frågan.`
+      : askRefusal(failed === 'invalid' ? 'unknown' : failed, assistant.source);
+    cut = false;
+    cites.length = 0;
+    heard(body, true);
+  }
+  if (stop?.aborted) throw new TurnStopped();
+  return {
+    body,
+    cut,
+    cites,
+    ...(session ? { session } : {}),
+    ...(link ? { link } : {}),
+    ...(failed ? { failed } : {}),
+  };
+}
+/**
+ * The events of an answer until `limit` fires: then the answer is a failure (`unavailable`), whether the source heard
+ * the signal or not, since a source in the process may never look at it. The iteration is closed either way.
+ */
+async function* within<T>(events: AsyncIterable<T>, limit: AbortSignal, source: string): AsyncGenerator<T> {
+  const iterator = events[Symbol.asyncIterator]();
+  const expired = new Promise<never>((_, reject) => {
+    const fail = () => reject(new CapabilityError(askRefusal('unavailable', source), 'unavailable'));
+    if (limit.aborted) fail();
+    else limit.addEventListener('abort', fail, { once: true });
+  });
+  // Heard by the race below, or by nobody once the answer has ended in time.
+  expired.catch(() => undefined);
+  try {
+    for (;;) {
+      const next = await Promise.race([iterator.next(), expired]);
+      if (next.done) return;
+      yield next.value;
+    }
+  } finally {
+    iterator.return?.()?.then(undefined, () => undefined);
+  }
 }

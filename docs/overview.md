@@ -40,6 +40,7 @@ The job API, per-system execution ledger and bounded watches are implemented and
 | Search and conversation | Find objects across eligible sources; optionally ask a model to explain results or prepare a proposal. |
 | Views | Inspect source data as a table, list, detail or text, on a tool page or beside the current conversation/page. |
 | Receipts and reminders | Understand confirmed outcomes, revisit unresolved work and bring work back at the agreed time. |
+| Audience entrances | Open a page made for one's profession or task: what that group needs from every connected system, and guidance its department writes ([D178](decisions/D178-an-entrance-is-a-page-per-profession-that-its-department-keeps-from-closed-kinds-of-item-and-block.md), [how it works](architecture/entrances.md)). |
 
 Clew owns these surfaces. A connector declares the meaning of its data and the supported view to use; it does not send frontend code or choose the application's layout.
 
@@ -90,6 +91,8 @@ Buttons, declared views, deterministic reads and approval flows work without a m
 
 Operators can configure an OpenAI-compatible model endpoint, including a self-hosted model. Eneo can add document retrieval through an optional connector. Clew runs independently of Eneo; it does not ingest documents or manage knowledge bases.
 
+The direction from here is one assistant over one catalogue ([D176](decisions/D176-one-assistant-over-one-catalogue-an-entrance-sets-out-what-the-assistant-also-reaches-and-min-ai-is-its-window.md), decided 2026-12-11 and mostly not built): everything a person may open or start is one catalogue, an audience entrance sets out a selection of it and the assistant reaches the same, a file handed to the assistant is computed on by a workbench of Clew's own, and Eneo is where tools and specialists are made. [The assistant and the catalogue](architecture/assistant-and-catalogue.md) says what exists of it today.
+
 A view's `modelReads: "summary"` keeps that view's rows out of the model response and supplies a summary/count instead. It does not redact search hits, other capabilities, stored answers or the person's own text. Model release policy must account for every path that supplies context.
 
 ## Product boundaries
@@ -98,6 +101,6 @@ Clew orchestrates a person's tasks across systems, including work that needs mul
 
 Within one approved job, steps currently run independently from the same fact. The planned chain of confirmed results and subsequent approvals handles work that depends on an earlier outcome. There is no atomic transaction across the source systems: Clew keeps each outcome visible rather than treating a partial result as all done.
 
-Clew searches through connectors rather than building a cross-source content index. It is not an intranet authoring system, document store, data warehouse, query engine or page builder. New integrations implement Clew's HTTP contract; they do not require a vendor-specific change to the browser.
+Clew searches through connectors rather than building a cross-source content index. It is not an intranet authoring system, document store, data warehouse, query engine or page builder; the one thing authored in Clew is the guidance of an [audience entrance](architecture/entrances.md), bounded as the [vision](vision.md#what-clew-is-not) says. New integrations implement Clew's HTTP contract; they do not require a vendor-specific change to the browser.
 
 The [vision](vision.md) explains why these boundaries matter. For the implementation, continue to [How Clew works](architecture/overview.md), then choose the relevant [connector guide](guides/README.md).

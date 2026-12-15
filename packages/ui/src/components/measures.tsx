@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Grid } from '@astryxdesign/core/Grid';
+import { Grid, type GridColumns } from '@astryxdesign/core/Grid';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 
 /**
@@ -11,12 +11,18 @@ import { useMediaQuery } from '@astryxdesign/core/hooks';
 /** Between a page's sections: a register's key figures and its card. An Astryx spacing step, 24 px. */
 export const SECTION_GAP = 6;
 /** Between cards that stand together: a board's blocks and its columns, and key figures in their row. 20 px. */
-export const CARD_GAP = 5;
+export const CARD_GAP = 5 as const;
 /**
  * A card's content from the card's sides, its foot and, where the card has no heading, its top: 24 px, as `BoardCard`
  * insets what stands under its heading. A register's table stands inside it, never flush to the card's edge.
  */
 export const CARD_INSET = 6;
+/**
+ * The column a guidance page's entries stand in, in pixels: 860 at most (canvas board 12), so a line of text stays
+ * readable beside the page's menu. The reader's page draws its entries at it, and the page's editor draws each block at
+ * it on its canvas, so a block is written at the width it is read at.
+ */
+export const READING_COLUMN = 860;
 /**
  * A list's rows from the card's edges: 12 px, as `BoardCard` insets a `list`. A row insets its own words, so they
  * still stand on the line a heading would.
@@ -26,7 +32,24 @@ export const LIST_INSET = 3;
 export const FIGURES_IN_A_ROW = 4;
 
 /** Below this a key figure has a row to itself: two side by side leave each a 154 px card on a 375 px phone. */
-const FIGURES_STACK_QUERY = '(max-width: 479px)';
+export const FIGURES_STACK_QUERY = '(max-width: 479px)';
+/** The narrowest a key figure's column is, where four do not fit. */
+const FIGURE_MIN_WIDTH = 140;
+/** The narrowest a card's column is in a board's grid (`CardGrid`). */
+export const CARD_MIN_WIDTH = 340;
+
+/**
+ * The grid the things of a section stand in (`SectionGrid`), figures and cards alike in one grid in their order: where
+ * the section holds a key figure, the figures' columns (four across where they fit, `CARD_GAP` apart, one on a phone),
+ * so a card stands as one cell among the figures; else the card grid's (at least 340 px, 12 px apart).
+ */
+export function sectionMeasure(
+  hasFigures: boolean,
+  stacked: boolean,
+): { columns: GridColumns; gap: 3 | typeof CARD_GAP } {
+  if (!hasFigures) return { columns: { minWidth: CARD_MIN_WIDTH }, gap: 3 };
+  return { columns: stacked ? 1 : { minWidth: FIGURE_MIN_WIDTH, max: FIGURES_IN_A_ROW }, gap: CARD_GAP };
+}
 
 /**
  * Key figures in their row: four to a row where they fit, two on a narrow window, and one under the other on a phone,
@@ -35,9 +58,9 @@ const FIGURES_STACK_QUERY = '(max-width: 479px)';
  * 2026-11-23); a figure is read at a glance only when its value stands on one line.
  */
 export function FigureRow({ children }: { children: ReactNode }) {
-  const stacked = useMediaQuery(FIGURES_STACK_QUERY);
+  const { columns, gap } = sectionMeasure(true, useMediaQuery(FIGURES_STACK_QUERY));
   return (
-    <Grid columns={stacked ? 1 : { minWidth: 140, max: FIGURES_IN_A_ROW }} gap={CARD_GAP}>
+    <Grid columns={columns} gap={gap}>
       {children}
     </Grid>
   );

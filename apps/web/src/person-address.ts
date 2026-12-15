@@ -2,6 +2,7 @@ import { sameSubject, type EntityPage, type PanelViewSpec, type Subject } from '
 import { pageOnly } from './panel-address';
 import { TALK_PARAM, sourcePageHref } from './talk-address';
 import { DIALOGUE_PARAM } from './dialogue-address';
+import { MIN_AI_PAGES } from './min-ai-address';
 
 /**
  * Where a person or a unit is (D97, D43, D83 rule 4, D111 rule 3): `/people/<key>` is the person as a page, by Clew's key,
@@ -156,6 +157,9 @@ export function originLabel(path: string | null): string | null {
   // The rail's names for the registers it ends its lists with (D126 rule 7).
   if (pathname === '/tools') return 'Alla verktyg';
   if (pathname === '/conversations') return 'Alla samtal';
+  // Min AI's own pages (D176 item 10): a work item opened from Aktivitet or Uppdrag leads back to it by its name.
+  if (pathname === MIN_AI_PAGES.tasks) return 'Uppdrag';
+  if (pathname === MIN_AI_PAGES.activity) return 'Aktivitet';
   if (pathname.startsWith('/conversations/')) return 'Samtalet';
   if (pathname === '/units') return 'Läget';
   if (pathname.startsWith('/competence/matrix')) return 'Kompetens';

@@ -1,6 +1,7 @@
 import type { MessageMeta, ThreadMessage } from '@clew/contracts';
 import { isSide } from './conversation-about';
 import { DOT } from './dot';
+import { actedItems } from './receipt-state';
 
 /**
  * The answer under Hem's line (D138 item 9): what the card draws of a conversation asked there, decided without
@@ -76,9 +77,11 @@ export function answerEyebrow(
  * The work items an answer names, as the card draws them, as the rows "Behöver dig" has (D138 item 9): the items it is
  * about (`MessageMeta.cards`), the work items among the rows of a read it names (`MessageMeta.viewItems`: the rows of
  * Att göra the model's answer is about), the item an action it filled in is on, and the item a proposal answer made
- * (the turn's `forslag`); each once, in that order.
+ * (the turn's `forslag`); each once, in that order. An item the assistant carried an action out on in the turn is
+ * none of them: the answer's receipt says it (`actedItems`).
  */
 export function namedItems(meta: MessageMeta | undefined, proposals?: string | null): string[] {
+  const acted = actedItems(meta?.acts);
   return [
     ...new Set([
       ...(meta?.cards ?? []),
@@ -86,5 +89,5 @@ export function namedItems(meta: MessageMeta | undefined, proposals?: string | n
       ...(meta?.draft ? [meta.draft.threadId] : []),
       ...(proposals ? [proposals] : []),
     ]),
-  ];
+  ].filter(id => !acted.has(id));
 }

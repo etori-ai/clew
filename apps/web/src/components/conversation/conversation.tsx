@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { stockholmDate, type AskValues } from '@clew/contracts';
+import { sameSubject, stockholmDate, type AskValues } from '@clew/contracts';
 import type {
   HandoverAssistant,
   CalendarEvent,
   Draft,
+  MaterialRef,
   MessageMeta,
   Prepared,
   RecordDraft,
@@ -24,6 +25,7 @@ import {
   Button,
   Card,
   Collapsible,
+  DocumentTextIcon,
   ChatMessage,
   ChatMessageBubble,
   ChatMessageList,
@@ -59,6 +61,7 @@ import { dayLabel, displayDate, timeRange, weekNumber } from '@clew/calendar/dat
 import { areasQuery, calendarWeekQuery, entityDetailQuery, threadQuery, viewQuery } from '../../queries';
 import { DeclaredView } from '../views/view';
 import { useConversation, type ChipRef, type PendingTurn } from './conversation-context';
+import { consulting, type ConsultOnWay } from './turns';
 import { reviewLabel, staleLabel } from '../views/panel-labels';
 import { useMarks, useObjectMark } from '../../marks';
 import { FigureLines } from './figure-line';
@@ -67,14 +70,43 @@ import { api, ApiError } from '../../api';
 import { useDecisionSend } from '../../mutations';
 import { filledIn, type ActionStep } from '../../action-path';
 import { sameDraft } from '../../record-actions';
-import { DraftCard, Drafted, REPLACED, RecordDraftCard, type DraftState } from './drafted';
+import {
+  DraftCard,
+  Drafted,
+  PreparedTool,
+  REPLACED,
+  RecordDraftCard,
+  type Concerned,
+  type DraftState,
+} from './drafted';
+import { entityHref } from '../../person-address';
+import { useSubjectNames } from '../../subject-names';
+import { preparedToolOf } from '../../tool-prefill';
 import { executionStatus } from '../../execution-status';
-import { answerCard, figureBelongs, rowsSummary, type AnswerCard, type ViewRows } from '../../answer-card';
-import { isSide, sentWords, shownLatest, sideCount, suggestedWords } from '../../conversation-about';
+import {
+  answerCard,
+  figureBelongs,
+  rowsSummary,
+  systemSaidBy,
+  type AnswerCard,
+  type ViewRows,
+} from '../../answer-card';
+import { consultedWords, isSide, sentWords, shownLatest, sideCount, suggestedWords } from '../../conversation-about';
 import { DOT } from '../../dot';
+import {
+  CHART_GONE,
+  MATERIAL_STEPS,
+  chartTableGone,
+  keptWords,
+  materialNames,
+  materialStepWords,
+} from '../../working-material';
 import { itemPageHref, openItemId, rowFacts, rowLine } from '../../work-items';
 import { isWebAddress } from '../../web-address';
 import { withEntry } from '../../panel-address';
+import { AnswerActs } from './acts';
+import { OWN_STEPS } from './acts-state';
+import { actedItems } from '../../receipt-state';
 
 /** An action the assistant filled in (D112 item 8), as the transcript keeps it. */
 export type ActionDraftRef = Draft & { kind: 'action'; actionId: string };
@@ -116,7 +148,17 @@ function ActionDraftCard({
   shownNow.current = item.data;
   const [typed, setTyped] = useState<AskValues | null>(null);
   const decision = useDecisionSend();
+  // Whom the item's rows name, as the item's own "Berör" says them: read before the item is, so the hooks keep their order.
+  const named = (thread?.items ?? []).filter(
+    (i, n, all) => i.subject && all.findIndex(j => j.subject && sameSubject(j.subject, i.subject!)) === n,
+  );
+  const { nameOf } = useSubjectNames(named.map(i => i.subject!));
   if (!thread || !action) return null;
+  const here = window.location.pathname + window.location.search;
+  const concerns: Concerned[] = named.flatMap(i => {
+    const name = nameOf(i.subject!);
+    return name ? [{ name, href: entityHref(i.subject!, here) }] : [];
+  });
   const asks = action.path?.asks ?? [];
   const values = typed ?? draft.values ?? {};
   // What the person did after the draft was written: the receipt read back, a decision on its way, or the item gone.
@@ -168,7 +210,14 @@ function ActionDraftCard({
   if (compact)
     return (
       <>
-        <Drafted title={action.label} filled={filled} state={state} detail={detail} onReview={() => open('effect')} />
+        <Drafted
+          title={action.label}
+          concerns={concerns}
+          filled={filled}
+          state={state}
+          detail={detail}
+          onReview={() => open('effect')}
+        />
         {actionDialog}
       </>
     );
@@ -177,9 +226,10 @@ function ActionDraftCard({
       about={{
         source: thread.trigger.source,
         name: thread.title,
-        href: itemPageHref(thread.id, window.location.pathname + window.location.search),
+        href: itemPageHref(thread.id, here),
       }}
       title={action.label}
+      concerns={concerns}
       filled={filled}
       state={state}
       detail={detail}
@@ -444,6 +494,171 @@ function AssistantAnswer({
   );
 }
 type HandoverMeta = Pick<NonNullable<MessageMeta['handover']>, 'source' | 'cites' | 'cut' | 'link'>;
+/**
+ * Over Clew's words about another system's assistant that did not answer, in the place of that assistant's name: the
+ * words are Clew's, never an answer in the assistant's name (D125 item 6).
+ */
+function NotAnswered({ name }: { name: string }) {
+  return (
+    <HStack gap={1} vAlign="center">
+      <Icon icon="warning" size="sm" color="warning" />
+      <Text type="supporting">{`Clew · ${name} svarade inte`}</Text>
+    </HStack>
+  );
+}
+/**
+ * The way on with another system's assistant under its answer (D128 item 3): its exchange beside the transcript, on the
+ * conversation's page only, with how many questions were asked of it there.
+ */
+export interface AsideWay {
+  href: (assistant: string) => string;
+  /** The assistant whose exchange stands beside the transcript now. */
+  open: string | null | undefined;
+  /** How many questions were asked of an assistant in its panel. */
+  asked: (assistant: string) => number;
+}
+/**
+ * Another system's assistant's answer as its own message (D125 item 6, board SamtalEneo): its mark beside it, its name
+ * and its system's over it, its answer on its surface (`AssistantAnswer`) and, on the conversation's page, the way on
+ * with it (`AsideWay`). A handed answer and a consulted one (D177 item 9) are drawn alike. In the assistant's own panel
+ * (`aside`) the panel's heading names it, so its name is unseen and the answer has no link of its own. On its way
+ * (`onWay`) the text is revealed as it is written and the time is not said yet.
+ */
+function OtherAnswer({
+  answer,
+  at,
+  onWay = false,
+  aside = false,
+  headingStart,
+  way,
+}: {
+  answer: { assistant: string; name: string; source: string; body: string } & HandoverMeta;
+  at?: string | undefined;
+  onWay?: boolean;
+  aside?: boolean;
+  headingStart: 2 | 3;
+  way?: AsideWay | undefined;
+}) {
+  const asked = way?.asked(answer.assistant) ?? 0;
+  return (
+    <ChatMessage
+      sender="assistant"
+      avatar={aside ? undefined : <AssistantMark name={answer.name} />}
+      name={
+        aside ? (
+          <VisuallyHidden>{answer.name}</VisuallyHidden>
+        ) : (
+          <AssistantName assistant={answer.assistant} name={answer.name} source={answer.source} />
+        )
+      }
+      metadata={
+        at ? <ChatMessageMetadata timestamp={<Timestamp value={at} format="time" hasTooltip={false} />} /> : undefined
+      }
+    >
+      <AssistantAnswer handover={aside ? { ...answer, link: undefined } : answer} isHeld={onWay && !answer.body}>
+        {!onWay ? (
+          <UntrustedMarkdown headingLevelStart={headingStart}>{keepLines(answer.body)}</UntrustedMarkdown>
+        ) : answer.body ? (
+          <StreamingAnswer text={keepLines(answer.body)} headingLevelStart={headingStart} />
+        ) : (
+          <HeldAnswer />
+        )}
+      </AssistantAnswer>
+      {way && !onWay && (
+        <HStack gap={3} vAlign="center" wrap="wrap">
+          <Button
+            size="sm"
+            variant="secondary"
+            label={`Fortsätt med ${answer.name}`}
+            isDisabled={way.open === answer.assistant}
+            href={way.href(answer.assistant)}
+          />
+          {asked > 0 && (
+            <Text type="supporting">{asked === 1 ? '1 fråga i sidofältet' : `${asked} frågor i sidofältet`}</Text>
+          )}
+        </HStack>
+      )}
+    </ChatMessage>
+  );
+}
+/**
+ * The answers of other systems' assistants that Clew's assistant consulted in its turn without asking first (D177 item
+ * 9; D176 item 3), in the order asked, above Clew's own words. Each is that assistant's own message, drawn as a handed
+ * answer is (`OtherAnswer`): unchanged, with its sources and the way on to its panel. Over it one line says that Clew's
+ * assistant put the person's question to it, so the transcript never reads as the person having sent it there. One
+ * that did not answer is Clew's words under Clew's line for that, as a handed question's is, with no line over it:
+ * whether the question reached that system at all is not known.
+ *
+ * On its way (`onWay`) an answer grows in place as it is written and settles as it is kept, and the rows stand where the
+ * written ones will, so the log speaks each answer once (D36, 4.1.3). The transcript, the pane beside a page and the
+ * answer under Hem's line draw these the same; only the conversation's page has the way on (`way`).
+ */
+export function ConsultedAnswers({
+  consulted,
+  onWay = false,
+  at,
+  headingStart,
+  way,
+}: {
+  consulted: readonly ConsultOnWay[];
+  onWay?: boolean;
+  /** When the turn was written; absent on its way. */
+  at?: string | undefined;
+  headingStart: 2 | 3;
+  way?: AsideWay | undefined;
+}) {
+  return (
+    <>
+      {consulted.flatMap((c, k) =>
+        c.failed
+          ? [
+              <ChatMessage key={`answer-${k}`} sender="assistant" name={<NotAnswered name={c.name} />}>
+                <ChatMessageBubble
+                  variant="ghost"
+                  width="100%"
+                  metadata={
+                    at ? (
+                      <ChatMessageMetadata timestamp={<Timestamp value={at} format="time" hasTooltip={false} />} />
+                    ) : undefined
+                  }
+                >
+                  <UntrustedMarkdown headingLevelStart={headingStart}>{c.body}</UntrustedMarkdown>
+                </ChatMessageBubble>
+              </ChatMessage>,
+            ]
+          : [
+              <ChatSystemMessage key={`line-${k}`}>{consultedWords(c)}</ChatSystemMessage>,
+              <OtherAnswer
+                key={`answer-${k}`}
+                // While it is written nothing but its words is known; its sources and the way on come as it is kept.
+                answer={c.writing ? { assistant: c.assistant, name: c.name, source: c.source, body: c.body } : c}
+                at={at}
+                onWay={onWay}
+                headingStart={headingStart}
+                way={way}
+              />,
+            ],
+      )}
+    </>
+  );
+}
+/**
+ * Whether Clew's assistant added nothing of its own under the answers it consulted (D177 item 9): no words and nothing
+ * else an answer of its draws. Then no empty bubble is drawn, and no message of Clew's at all where it read nothing.
+ */
+export const addsNothing = (m: ThreadMessage): boolean =>
+  !!m.meta?.consulted?.length &&
+  !m.body.trim() &&
+  !m.meta.prepared &&
+  !m.meta.toolStart &&
+  !m.meta.draft &&
+  !m.meta.recordDraft &&
+  !m.meta.sources?.length &&
+  !m.meta.cards?.length &&
+  !m.meta.acts?.length &&
+  !m.meta.view;
+/** Whether a message of Clew's is drawn for a written turn: not one that consulted, added nothing and read nothing. */
+export const drawsOwn = (m: ThreadMessage): boolean => !addsNothing(m) || !!m.meta?.reads?.length;
 
 /** The sources an answer cites (D26): `[n]` in the body becomes a numbered citation that opens the document; the first source's owner and review date are named under the answer, in supporting (artboard 7). */
 function Sources({ sources }: { sources: SourceCitation[] }) {
@@ -491,12 +706,18 @@ const seconds = (ms: number) =>
 /** The step a handed-over turn shows (`HANDOVER_STEP` on the server): no capability of that name exists. */
 const HANDOVER_STEP = 'clew.handover';
 /**
- * What a call did, in words (board SamtalVerktyg): a read is "Läser …" while it runs and "Läste …" once it has
- * answered; one that failed says so. A question handed to another system's assistant is already said as a verb
- * ("Frågar …").
+ * A step whose title is already its whole sentence, as the server words it for each status: a question handed to
+ * another system's assistant ("Frågar …"), what the turn did with its working material ("Tittar på …", D176 item 5)
+ * and what the assistant did in its own data ("Sätter en påminnelse", D176 item 8).
  */
-const callWords = (title: string, status: TurnStep['status'], handover = false) =>
-  handover
+const saysItself = (capability: string) =>
+  capability === HANDOVER_STEP || MATERIAL_STEPS.has(capability) || OWN_STEPS.has(capability);
+/**
+ * What a call did, in words (board SamtalVerktyg): a read is "Läser …" while it runs and "Läste …" once it has
+ * answered; one that failed says so. A step that says itself (`saysItself`) is its title alone.
+ */
+const callWords = (title: string, status: TurnStep['status'], own = false) =>
+  own
     ? title
     : status === 'running'
       ? `Läser ${title}`
@@ -510,7 +731,7 @@ const callWords = (title: string, status: TurnStep['status'], handover = false) 
  */
 const stepCall = (s: TurnStep): ChatToolCallItem => ({
   key: s.id,
-  name: callWords(s.title, s.status, s.capability === HANDOVER_STEP),
+  name: callWords(s.title, s.status, saysItself(s.capability)),
   target: s.source,
   status: s.status,
   ...(s.ms !== undefined && s.status !== 'running' ? { duration: seconds(s.ms) } : {}),
@@ -634,7 +855,8 @@ function TurnCard({ id, render }: { id: string; render: (thread: Thread) => Reac
  * names, every one of them; or, where the answer is about the read as a whole, its first few. The rows come from the
  * source in the order it gives them, which is the order the answer's sentence implies; the web never sorts them again.
  * They never come from the model's text or the stored conversation. A read that fails leaves the button alone, so the
- * whole view can still be opened. A figure is drawn above it only where the figure belongs to this read (`opens`) and
+ * whole view can still be opened, except a chart whose table is gone (`chartTableGone`), which says so in its place. A
+ * figure is drawn above it only where the figure belongs to this read (`opens`) and
  * the card is the read as a whole (D54).
  */
 /**
@@ -686,6 +908,11 @@ function TurnCardRows({ ids, hrefFor }: { ids: string[]; hrefFor: (id: string) =
   );
 }
 const EMBED_ROWS = 5;
+/** The read an answer's open card makes, once: the card and the answer's calls ask for it by the same key. */
+const embedRead = (view: Pick<ViewRef, 'capability' | 'input'>) => ({
+  ...viewQuery(view.capability, Object.keys(view.input).length ? JSON.stringify(view.input) : null),
+  retry: false as const,
+});
 function ViewEmbed({
   view,
   rows,
@@ -704,15 +931,20 @@ function ViewEmbed({
   hrefFor?: ((view: ViewRef) => string) | undefined;
   onShowAll: () => void;
 }) {
-  const read = useQuery({
-    ...viewQuery(view.capability, Object.keys(view.input).length ? JSON.stringify(view.input) : null),
-    retry: false,
-  });
+  const read = useQuery(embedRead(view));
   const figure = figureBelongs(view, rows);
   // A cut list unfolds in the card on the person's own press (the product owner, 2026-11-16): the answer no longer
   // repeats the rows, so the card is where all of them are read.
   const [whole, setWhole] = useState(false);
   if (read.isPending) return null;
+  // A chart of the working material whose table has expired or was taken away (D176 item 5) cannot be drawn again, and
+  // its whole read would be refused too: the answer says so in a line of its own, as it says a table it kept.
+  if (chartTableGone(view.capability, read.error))
+    return (
+      <Text type="supporting" as="p">
+        {CHART_GONE}
+      </Text>
+    );
   if (!read.data?.view)
     return (
       <HStack>
@@ -823,18 +1055,24 @@ function AnswerView({
 /**
  * What a written turn read (D122 item 8, `MessageMeta.reads`), as the calls its pending turn showed (D126 item 5): the
  * read's title, the system it went to and whether it answered. What the read held is never kept, so nothing more is
- * said. A turn from before the reads were kept names its view, when it had one.
+ * said. The read the answer's card is (`said`, `systemSaidBy`) names no system here: the card under it does. A turn from before the reads were kept names its view, when it had one. After the reads, what the turn did with
+ * its working material (`MessageMeta.materialSteps`, D176 item 5), in the words its steps ended with, each item named
+ * as the conversation names it (`nameOf`); the answer keeps no system for them, so they name none.
  */
 function readCalls(
   m: ThreadMessage,
   titleOf: (capability: string) => string | undefined,
   systemOf: (capability: string) => string | undefined,
+  nameOf: Parameters<typeof materialStepWords>[1],
+  said?: string,
 ): ChatToolCallItem[] {
-  const reads = m.meta?.reads ?? (m.meta?.view ? [{ capability: m.meta.view.capability }] : []);
-  return reads.map((r, i) => {
+  // A turn that kept its material steps kept its reads too: its chart is a step of the material, never a read.
+  const reads =
+    m.meta?.reads ?? (m.meta?.view && !m.meta.materialSteps ? [{ capability: m.meta.view.capability }] : []);
+  const calls = reads.map((r, i) => {
     const status = 'failed' in r && r.failed ? ('error' as const) : ('complete' as const);
     const title = titleOf(r.capability) ?? (m.meta?.view?.capability === r.capability ? m.meta.view.title : undefined);
-    const target = systemOf(r.capability);
+    const target = r.capability === said ? undefined : systemOf(r.capability);
     return {
       key: `${m.id}:${i}`,
       name: title ? callWords(title, status) : status === 'error' ? 'Kunde inte läsa' : 'Läste',
@@ -842,6 +1080,12 @@ function readCalls(
       status,
     };
   });
+  const material = (m.meta?.materialSteps ?? []).map((s, i) => ({
+    key: `${m.id}:material:${i}`,
+    name: materialStepWords(s, nameOf),
+    status: s.failed ? ('error' as const) : ('complete' as const),
+  }));
+  return [...calls, ...material];
 }
 /** Clew's own turn names itself (boards Samtal and SamtalVerktyg); what it read is said by its calls. */
 const CLEW = 'Assistenten';
@@ -872,11 +1116,11 @@ function HeldAnswer() {
  * On its way (`pending`): every read as a call with its own status, and its time once it has answered; the answer's
  * place held until something is known, then its text as it is written; another system's assistant's on a surface of its
  * own. Written (`message`, Clew's own answer): the reads it made, its words with the sources it cites as numbered
- * citations, a prepared decision's row, then what the answer is about. On the conversation's page (`room` `page`) that
- * is the source line, the work items, the view's card and an action's draft as a card under the answer; beside a page
- * (`pane`, `aside`) an action the assistant filled in is a row in the answer, the work items are rows, and a view and
- * the sources need room: one row says what they are and leads to the conversation's page (`wholeHref`). A place that
- * draws the work items its own way gives them as `items` (Hem's rows).
+ * citations, a prepared decision's row, a prepared tool start's row (D176 item 3), then what the answer is about. On the
+ * conversation's page (`room` `page`) that is the source line, the work items, the view's card and an action's draft as
+ * a card under the answer; beside a page (`pane`, `aside`) an action the assistant filled in is a row in the answer,
+ * the work items are rows, and a view and the sources need room: one row says what they are and leads to the
+ * conversation's page (`wholeHref`). A place that draws the work items its own way gives them as `items` (Hem's rows).
  *
  * The parts stand in the same places on the way and once written, so the calls and the answer's place become the
  * written ones in place: the log speaks the answer once (D36, 4.1.3) and the calls stay as the person left them. `bare`
@@ -929,6 +1173,14 @@ export function AssistantTurn({
   const views = useQuery(areasQuery).data?.views;
   const titleOf = (capability: string) => views?.find(v => v.capability === capability)?.title;
   const systemOf = (capability: string) => marks.system(capability.slice(0, capability.indexOf('.')))?.source;
+  // The card is drawn under a written answer on the conversation's own page. Its read is the card's own, asked for by
+  // the same key, so the calls know whether the card came back with its head, which says the system.
+  const card = answerCard(m?.meta, latest);
+  const drawsCard = !!m && room === 'page' && m.meta?.withheld !== 'about' && !addsNothing(m);
+  const opened = useQuery({
+    ...embedRead(card?.view ?? { capability: '', input: {} }),
+    enabled: drawsCard && card?.kind === 'open',
+  });
   if (pending)
     return (
       <>
@@ -939,7 +1191,9 @@ export function AssistantTurn({
             label={`Assistenten arbetar · ${pending.steps.length} steg`}
           />
         )}
-        {pending.handed ? (
+        {/* While another system's assistant writes the answer Clew's assistant asked for (D177 item 9), that answer's
+            place is the one held, above this; Clew's own words come under it once it is kept. */}
+        {consulting(pending) && !pending.answer ? null : pending.handed ? (
           <AssistantAnswer handover={{ source: pending.handed.source }} isHeld={!pending.answer}>
             {pending.answer ? (
               <StreamingAnswer text={keepLines(pending.answer)} headingLevelStart={headingStart} />
@@ -968,14 +1222,21 @@ export function AssistantTurn({
   // D150: an answer the server no longer sends is a line in its place, wherever an answer is drawn.
   if (m.meta?.withheld === 'about') return <ChatSystemMessage>{WITHHELD_ANSWER}</ChatSystemMessage>;
   const pane = room !== 'page';
-  const calls = readCalls(m, titleOf, systemOf);
-  const card = answerCard(m.meta, latest);
+  // The items a step of the working material names, by the names the conversation gave them (D176 item 5).
+  const nameOf = materialNames([...(talk.conversation?.messages ?? []), m], talk.material.listed);
+  // An answer that adds nothing draws no card, and beside a page the card is not drawn: there the calls keep their systems.
+  const unread = opened.isError || (opened.isSuccess && !opened.data?.view);
+  const calls = readCalls(m, titleOf, systemOf, nameOf, drawsCard ? systemSaidBy(card, unread) : undefined);
+  // Clew's assistant may add nothing under the answers it consulted (D177 item 9): what it read, and no empty bubble.
+  if (addsNothing(m)) return <>{calls.length > 0 && <ChatToolCalls calls={calls} />}</>;
   // The item a turn's draft belongs to is not drawn whole above the draft (the product owner, 2026-11-16): the draft
   // names it and opens the action's dialog itself.
   const drafted = isActionDraft(m.meta?.draft) ? m.meta!.draft!.threadId : null;
   // Beside a work item, the item itself is no row of the answer: the row would lead to the page the person is on.
   const here = pane ? openItemId(window.location.pathname, window.location.search) : null;
-  const cards = (m.meta?.cards ?? []).filter(id => id !== drafted && id !== here);
+  // Nor is an item the assistant carried an action out on: the receipt's row is that item (`actedItems`).
+  const acted = actedItems(m.meta?.acts);
+  const cards = (m.meta?.cards ?? []).filter(id => id !== drafted && id !== here && !acted.has(id));
   const sources = m.meta?.sources ?? [];
   const time = (
     <ChatMessageMetadata
@@ -996,6 +1257,10 @@ export function AssistantTurn({
       compact={pane}
     />
   ) : null;
+  // A tool's start the answer prepared (D176 item 3): one card in the answer wherever it stands, with what was filled in
+  // as the message keeps it, live and read again alike (`preparedToolOf`).
+  const tool = preparedToolOf(m);
+  const kept = (m.meta?.material?.items ?? []).filter(i => i.kind === 'table');
   // Beside a page, what needs room is said in one row that leads to the conversation's page (D141 rule 7).
   const roomy = pane
     ? [...(card && card.kind !== 'button' ? [viewWords(card)] : []), ...(sources.length ? [sourceWords(sources)] : [])]
@@ -1011,6 +1276,16 @@ export function AssistantTurn({
         {m.body}
       </UntrustedMarkdown>
       {m.meta?.prepared && (prepared ? prepared(m.meta.prepared) : <PreparedRow prepared={m.meta.prepared} />)}
+      {tool && <PreparedTool start={tool} animatedLayout={animatedLayout} />}
+      {/* A read too long for the model that the turn kept as a table of the working material (D176 item 5): facts only. */}
+      {kept.map(t => (
+        <Text key={t.ref} type="supporting" as="p">
+          {keptWords(t)}
+        </Text>
+      ))}
+      {/* What the assistant carried out alone in the turn (D176 item 8): its receipt, with the way back while there is
+          one, part of the answer wherever it is drawn. */}
+      {m.meta?.acts && m.meta.acts.length > 0 && <AnswerActs acts={m.meta.acts} />}
       {pane && actionDraft}
       {pane && recordDraft}
       {!pane && m.meta?.sources && m.meta.sources.length > 0 && <Sources sources={m.meta.sources} />}
@@ -1280,8 +1555,16 @@ export function Transcript({
     const handed = m.role === 'user' ? m.meta?.handed : undefined;
     if (!handed?.side) return;
     if (everything.slice(0, at).some(x => x.meta?.handed?.side && x.meta.handed.assistant === handed.assistant)) return;
-    // Its answer in the transcript already leads to the panel and counts what was asked there.
-    if (everything.some(x => !isSide(x) && answeredBy(x)?.assistant === handed.assistant)) return;
+    // Its answer in the transcript already leads to the panel and counts what was asked there, a consulted one too.
+    if (
+      everything.some(
+        x =>
+          !isSide(x) &&
+          (answeredBy(x)?.assistant === handed.assistant ||
+            x.meta?.consulted?.some(c => !c.failed && c.assistant === handed.assistant)),
+      )
+    )
+      return;
     const before = everything.slice(0, at).filter(x => !isSide(x)).length;
     joined.set(before, [...(joined.get(before) ?? []), handed]);
   });
@@ -1320,14 +1603,25 @@ export function Transcript({
   // So is a draft of the same action about the same record (D137).
   const recordReplaced = (i: number, draft: RecordDraft) =>
     messages.slice(i + 1).some(m => !!m.meta?.recordDraft && sameDraft(m.meta.recordDraft, draft));
-  const chipRow = (chips: { ref: string; label: string }[] | undefined) =>
-    tokens(chips).length > 0 && (
+  // What the question pointed at, and the files the person handed in with it (D176 item 5), one quiet token each.
+  const chipRow = (chips: { ref: string; label: string }[] | undefined, files: MaterialRef[] = []) =>
+    tokens(chips).length + files.length > 0 && (
       <HStack gap={1} wrap="wrap">
         {tokens(chips).map(c => (
           <Token key={c.ref} size="sm" label={c.label} icon={glyph(c.ref)} />
         ))}
+        {files.map(f => (
+          // The icon at Astryx's own small size: a bare one grows to the row's width and leaves the name no room.
+          <Token
+            key={f.ref}
+            size="sm"
+            label={f.name}
+            icon={<Icon icon={DocumentTextIcon} color="secondary" size="sm" />}
+          />
+        ))}
       </HStack>
     );
+  const filesOf = (m: ThreadMessage) => (m.meta?.material?.items ?? []).filter(i => i.kind === 'file');
   // The first question of the conversation says whom it is about; every later one is under it.
   const firstAsked = messages.findIndex(m => m.role === 'user');
   const isFirst = (key: string) => key === `turn-${firstAsked === -1 ? n : firstAsked}`;
@@ -1338,11 +1632,12 @@ export function Transcript({
     at: string,
     chips: { ref: string; label: string }[] | undefined,
     sent?: string,
+    files?: MaterialRef[],
   ) => {
     const footer = [isFirst(key) ? firstLine : undefined, sent].filter(Boolean).join(DOT);
     return (
       <ChatMessage key={key} sender="user" name={<VisuallyHidden>Du</VisuallyHidden>}>
-        {chipRow(chips)}
+        {chipRow(chips, files)}
         <ChatMessageBubble
           variant="filled"
           metadata={
@@ -1359,14 +1654,13 @@ export function Transcript({
   };
   /** Clew's name over its own turn; the other system's failure to answer is said in Clew's words, never under its name. */
   const clewName = (m?: ThreadMessage) =>
-    m?.meta?.handover?.failed ? (
-      <HStack gap={1} vAlign="center">
-        <Icon icon="warning" size="sm" color="warning" />
-        <Text type="supporting">{`Clew · ${m.meta.handover.name} svarade inte`}</Text>
-      </HStack>
-    ) : (
-      CLEW
-    );
+    m?.meta?.handover?.failed ? <NotAnswered name={m.meta.handover.name} /> : CLEW;
+  // The way on with another system's assistant under its answer, on the conversation's page only (D128 item 3).
+  const way: AsideWay | undefined = asideHref && {
+    href: asideHref,
+    open: asideOpen,
+    asked: assistant => sideCount(everything, assistant),
+  };
   /** Another system's assistant over its own answer: its mark, its name and its system's; in its panel, its name unseen. */
   const otherName = (who: { assistant: string; name: string; source: string }) =>
     aside ? (
@@ -1380,43 +1674,22 @@ export function Transcript({
       const handed = m.meta?.handed;
       // In the panel a question says only that Clew sent it on from the conversation; one asked there says nothing.
       const sent = aside ? (handed?.side ? undefined : FROM_CONVERSATION) : handed ? sentWords(handed) : undefined;
-      return question(`turn-${i}`, m.body, m.createdAt, m.meta?.chips, sent);
+      return question(`turn-${i}`, m.body, m.createdAt, m.meta?.chips, sent, filesOf(m));
     }
     const other = answeredBy(m);
     if (other)
       return (
-        <ChatMessage
+        <OtherAnswer
           key={`turn-${i}`}
-          sender="assistant"
-          avatar={otherMark(other.name)}
-          name={otherName(other)}
-          metadata={
-            <ChatMessageMetadata timestamp={<Timestamp value={m.createdAt} format="time" hasTooltip={false} />} />
-          }
-        >
-          <AssistantAnswer handover={aside ? { ...other, link: undefined } : other}>
-            <UntrustedMarkdown headingLevelStart={headingStart}>{keepLines(m.body)}</UntrustedMarkdown>
-          </AssistantAnswer>
-          {asideHref && (
-            <HStack gap={3} vAlign="center" wrap="wrap">
-              <Button
-                size="sm"
-                variant="secondary"
-                label={`Fortsätt med ${other.name}`}
-                isDisabled={asideOpen === other.assistant}
-                href={asideHref(other.assistant)}
-              />
-              {sideCount(everything, other.assistant) > 0 && (
-                <Text type="supporting">
-                  {sideCount(everything, other.assistant) === 1
-                    ? '1 fråga i sidofältet'
-                    : `${sideCount(everything, other.assistant)} frågor i sidofältet`}
-                </Text>
-              )}
-            </HStack>
-          )}
-        </ChatMessage>
+          answer={{ ...other, body: m.body }}
+          at={m.createdAt}
+          aside={aside}
+          headingStart={headingStart}
+          way={way}
+        />
       );
+    // Clew's assistant consulted and added nothing of its own, and read nothing: the consulted answers above are the turn.
+    if (!drawsOwn(m)) return null;
     return (
       <ChatMessage key={`turn-${i}`} sender="assistant" name={clewName(m)}>
         <AssistantTurn
@@ -1447,9 +1720,23 @@ export function Transcript({
             // system's assistant, or back to Clew, the transcript says so once, above the question (D125 item 5).
             const routed = !aside && m.role === 'user' && m.meta?.handed?.routed ? m.meta.handed : null;
             const line = aside || routed ? undefined : (switchLine(messages, i) ?? handedBackLine(m));
+            // What Clew's assistant consulted other systems' assistants for in this turn stands above its own words
+            // (D177 item 9); in an assistant's own panel that answer is the panel's message (`sideMessages`).
+            const consulted = !aside && m.role === 'assistant' ? (m.meta?.consulted ?? []) : [];
             return [
               ...joinedLines(i),
               ...(line ? [<TurnLine key={`switch-${i}`} line={line} />] : []),
+              ...(consulted.length
+                ? [
+                    <ConsultedAnswers
+                      key={`consulted-${i}`}
+                      consulted={consulted}
+                      at={m.createdAt}
+                      headingStart={headingStart}
+                      way={way}
+                    />,
+                  ]
+                : []),
               written(m, i),
               ...(routed ? [<SuggestedLine key={`suggested-${i}`} name={routed.name} source={routed.source} />] : []),
             ];
@@ -1468,9 +1755,22 @@ export function Transcript({
                   pending.at,
                   pending.chips,
                   !aside && pending.handed ? sentWords({ ...pending.handed, routed: pending.suggested }) : undefined,
+                  pending.handedIn,
                 ),
                 ...(pending.handed && pending.suggested
                   ? [<SuggestedLine key={`suggested-${n}`} name={pending.handed.name} source={pending.handed.source} />]
+                  : []),
+                // Where the written turn's consulted answers will stand (`consulted-<i>` of the answer's index), so each
+                // grows and settles in its place and the log speaks it once (D36, D177 item 9).
+                ...(!aside && pending.consulted?.length
+                  ? [
+                      <ConsultedAnswers
+                        key={`consulted-${n + 1}`}
+                        consulted={pending.consulted}
+                        onWay
+                        headingStart={headingStart}
+                      />,
+                    ]
                   : []),
                 pending.offer ? (
                   <ChatMessage key={`turn-${n + 1}`} sender="assistant" name={CLEW}>

@@ -1169,6 +1169,11 @@ describe('a capability about an entity (D97)', () => {
         { path: 'capabilities[3].effect', field: 'capabilities[].effect', anchor: 'rule-effect-is-a-read' },
       ],
       [
+        'an undo on a propose (D176)',
+        edited(talks, m => (m.capabilities[3].undo = { capability: 'appraisals.commitments', minutes: 10 })),
+        { path: 'capabilities[3].undo', field: 'capabilities[].undo', anchor: 'rule-undo-is-an-execute' },
+      ],
+      [
         'a person param on a read about a person',
         edited(talks, m => (m.capabilities[0].person = { param: 'keys', admits: ['managed'] })),
         { path: 'capabilities[0].person.param', anchor: 'rule-person-param' },
@@ -1222,6 +1227,26 @@ describe('a capability about an entity (D97)', () => {
           m.installation[0].output.properties.rows.items.properties.name = { type: 'string' };
         }),
         { path: 'installation[0].output', anchor: 'rule-installation-holdings-output' },
+      ],
+      [
+        'tools that name a read the manifest does not have (D179)',
+        edited(talks, m => {
+          m.tools = { list: 'appraisals.nothing', describe: 'appraisals.nothing', result: 'appraisals.nothing' };
+        }),
+        { path: 'tools.describe', anchor: 'rule-tools-reads' },
+      ],
+      [
+        'a workbench that names a read the manifest does not have (D176)',
+        edited(talks, m => {
+          m.workbench = {
+            material: 'appraisals.nothing',
+            inspect: 'appraisals.nothing',
+            query: 'appraisals.nothing',
+            bars: 'appraisals.nothing',
+            lines: 'appraisals.nothing',
+          };
+        }),
+        { path: 'workbench.material', anchor: 'rule-workbench-reads' },
       ],
       [
         'a setting declared twice',
@@ -1303,6 +1328,9 @@ test('preview, parsing and registry registration share all manifest-local rules'
     m => (m.capabilities[0].output = { $ref: '#/$defs/missing' }),
     m => (m.facts = [{ kind: 'hello:fact', title: 'Fact', attributes: { type: 'invalid' } }]),
     m => m.areas[0].standing.push('hello.missing'),
+    // An undo (D176 item 8) on a read, and an execute's undo that names itself.
+    m => (m.capabilities[0].undo = { capability: 'hello.undo', minutes: 10 }),
+    m => (m.capabilities.find((c: any) => c.name === 'hello.markDone').undo.capability = 'hello.markDone'),
   ];
   for (const change of mutations) {
     const document = edited(hello, change);

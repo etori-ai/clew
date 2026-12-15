@@ -1,0 +1,93 @@
+[
+ [
+  "R1-Hem.dc.html",
+  "HemAI-a",
+  "6 · Hem",
+  1440,
+  1100
+ ],
+ [
+  "R2-Ingang.dc.html",
+  "IngangAI-a",
+  "7 · Ingången med Fråga AI",
+  1440,
+  1000
+ ],
+ [
+  "R3-Fil.dc.html",
+  "MinAI-fil",
+  "8 · Min AI: nytt samtal med en fil",
+  1440,
+  860
+ ],
+ [
+  "R4-Svar.dc.html",
+  "MinAI-svar",
+  "9 · Min AI: svaret",
+  1440,
+  1300
+ ],
+ [
+  "R5-Verktyg.dc.html",
+  "MinAI-verktyg",
+  "10 · Min AI: förberedd verktygsstart",
+  1440,
+  860
+ ],
+ [
+  "R6-Specialist.dc.html",
+  "MinAI-specialist",
+  "11 · Min AI: en rådfrågad specialist",
+  1440,
+  820
+ ],
+ [
+  "R7-Kvitto.dc.html",
+  "MinAI-kvitto",
+  "12 · Min AI: kvitto med Ångra",
+  1440,
+  700
+ ],
+ [
+  "R8-Uppdrag.dc.html",
+  "MinAISidor-uppdrag",
+  "13 · Min AI: Uppdrag",
+  1440,
+  720
+ ],
+ [
+  "R8b-Aktivitet.dc.html",
+  "MinAISidor-aktivitet",
+  "14 · Min AI: Aktivitet",
+  1440,
+  640
+ ],
+ [
+  "R8c-Minne.dc.html",
+  "MinAISidor-minne",
+  "15 · Min AI: Minne",
+  1440,
+  620
+ ],
+ [
+  "R9-Admin.dc.html",
+  "AdminAI-a",
+  "16 · Administration: vad assistenten får",
+  1440,
+  960
+ ],
+ [
+  "R10-FilMobil.dc.html",
+  "MinAI-fil-mobil",
+  "17 · Min AI på telefon: nytt samtal",
+  390,
+  760
+ ],
+ [
+  "R11-SvarMobil.dc.html",
+  "MinAI-svar-mobil",
+  "18 · Min AI på telefon: svaret",
+  390,
+  1560
+ ]
+]

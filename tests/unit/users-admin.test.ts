@@ -373,6 +373,7 @@ describe('Användare', () => {
       'admin.competence',
       'admin.boarding',
       'admin.yearplan',
+      'admin.entrances',
     ]);
     // D121: the relation a group may give is offered beside the capabilities, and is none of them.
     expect(o.groupRelations).toEqual([]);

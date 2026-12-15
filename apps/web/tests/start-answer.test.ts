@@ -73,6 +73,14 @@ describe('the work items an answer names', () => {
     expect(namedItems(meta, 'forslag')).toEqual(['t1', 't2', 't4', 'forslag']);
     expect(namedItems({ draft: { kind: 'select', threadId: 't3' } })).toEqual(['t3']);
   });
+  test('an item the assistant carried an action out on is the receipt’s, not a row', () => {
+    const acts = [
+      { kind: 'action' as const, thread: 't1', capability: 'hr.approveLeave', connector: 'hr' },
+      { kind: 'note' as const, id: 't2', text: 'Sitter i hus B' },
+    ];
+    expect(namedItems({ cards: ['t1', 't2'], acts })).toEqual(['t2']);
+    expect(namedItems({ cards: ['t1'], acts }, 't1')).toEqual([]);
+  });
   test('an answer that names none draws no rows', () => {
     expect(namedItems(undefined)).toEqual([]);
     expect(namedItems({ cards: [] }, null)).toEqual([]);

@@ -26,6 +26,7 @@ import type {
   DirectoryPhoto,
   UnitIdentifier,
   InstallationTheme,
+  MandateKind,
   LogoMediaType,
   ConnectorHealth,
   ExecutionSummary,
@@ -36,11 +37,13 @@ import type {
   AskedBeside,
   HandOn,
   Handover,
+  Recurrence,
   ThreadAction,
   ThreadItem,
   YearPlanLink,
   YearPlanTime,
 } from '@clew/contracts';
+import type { EntranceDocument } from '@clew/contracts/entrances';
 
 // Identity. Ported from startsidan: canonical person, explicit subject binding, server-side session with sealed tokens.
 export const people = pgTable(
@@ -383,6 +386,8 @@ export const sessions = pgTable(
   },
   t => [
     index('auth_session_sid').on(t.issuer, t.clientId, t.sid),
+    // A person's most recently active session (D103 item 4): whether they are present for a standing task's run.
+    index('auth_session_person').on(t.personId, t.idleExpiresAt),
     check('auth_session_refresh_claim_pair', sql`(${t.refreshClaim} is null) = (${t.refreshClaimUntil} is null)`),
   ],
 );
@@ -416,7 +421,7 @@ export const threads = pgTable(
     topic: text('topic').notNull(),
     title: text('title').notNull(),
     state: text('state').$type<'open' | 'handled' | 'dismissed'>().notNull().default('open'),
-    trigger: jsonb('trigger').$type<{ reason: string; source: string; at: string }>().notNull(),
+    trigger: jsonb('trigger').$type<{ reason: string; source: string; at: string; standing?: true }>().notNull(),
     week: text('week'),
     decisionRevision: integer('decision_revision').notNull().default(0),
     // Generic cards (D1, D12): the connector, a lead sentence, rows with refs, action slots, waiting state and the receipt.
@@ -598,7 +603,15 @@ export const audit = pgTable(
     details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  t => [index('audit_subject').on(t.subject, t.createdAt)],
+  t => [
+    index('audit_subject').on(t.subject, t.createdAt),
+    // What the assistant did for a person (D176 items 8 and 9), the newest first: the rows of its three actors
+    // (`ASSISTANT_ACTORS` in `apps/server/src/threads/domain.ts`) by the person they name as `owner`. The activity's read
+    // writes the same three actors out, so the planner sees that its condition is the index's.
+    index('audit_assistant_owner')
+      .on(sql`(${t.details} ->> 'owner')`, t.createdAt.desc().nullsFirst(), t.id.desc().nullsFirst())
+      .where(sql`${t.actor} IN ('assistant:turn', 'assistant:reminder', 'assistant:task')`),
+  ],
 );
 // The scheduler's jobs (D15): a nightly scan and a timer per undo window. The durable engine runs them since D85; the
 // status value `temporal` is the engine owner's historical name (see jobs.ts).
@@ -652,10 +665,27 @@ export const connectors = pgTable(
     // The one connector that gives Clew its shared header (D88), chosen by an administrator; at most one row, which the
     // partial unique index below holds as well as the use case.
     headerHolder: boolean('header_holder').notNull().default(false),
-    // Per capability: the narrowing switches, `menu: true` when its view is in the menu (D40) and `row: true` when that
-    // view stands in the row under the header (D152).
+    // Per capability: the narrowing switches, `menu: true` when its view is in the menu (D40), `row: true` when that
+    // view stands in the row under the header (D152), on the assistants profile's listing read `consult: true` when
+    // its assistants may be consulted without the person being asked first (D177 item 9), and on a read that answers
+    // rows `compute: true` when its answers may be handed to the workbench to be computed on (D176 item 5).
     capabilities: jsonb('capabilities')
-      .$type<Record<string, { enabled?: false; model?: false; menu?: true; row?: true }>>()
+      .$type<
+        Record<
+          string,
+          {
+            enabled?: false;
+            model?: false;
+            menu?: true;
+            row?: true;
+            consult?: true;
+            compute?: true;
+            alone?: true;
+            mandateKinds?: MandateKind[];
+            mandateRevision?: string;
+          }
+        >
+      >()
       .notNull()
       .default({}),
     // Per area: `figure: false` when the administrator switched the area's figure off on Hem (D54).
@@ -790,6 +820,10 @@ export const executions = pgTable(
       actionId: string;
       newTitle?: string;
       decisionRevision?: number;
+      // The server decided it for the assistant under an administrator's rule (D176 item 8); absent for a person's.
+      by?: 'assistant';
+      // On an undo: the decision it takes back was the assistant's, so the item is not opened again.
+      undoes?: 'assistant';
     } | null>(),
     id: text('id').primaryKey(),
     decisionId: text('decision_id').notNull(),
@@ -949,6 +983,14 @@ export const changeSignals: ReadonlyArray<{ table: string; trigger: string; fn: 
   { table: 'attention_delivery', trigger: 'delivery_content_changed', fn: 'clew_content_changed' },
   { table: 'followup_policy', trigger: 'followup_content_changed', fn: 'clew_content_changed' },
   { table: 'model_choice', trigger: 'model_choice_content_changed', fn: 'clew_content_changed' },
+  // A person's stars (D178): what "Mina verktyg" on their Start and the stars on an entrance's cards draw.
+  { table: 'entrance_star', trigger: 'entrance_star_content_changed', fn: 'clew_content_changed' },
+  // The assistant's reminders and notes for a person (D176 item 9): what the person's own list of them draws.
+  { table: 'assistant_task', trigger: 'assistant_task_content_changed', fn: 'clew_content_changed' },
+  { table: 'assistant_note', trigger: 'assistant_note_content_changed', fn: 'clew_content_changed' },
+  // The person's switch that stops new notes (D176 item 9), which their page of notes draws.
+  { table: 'assistant_memory', trigger: 'assistant_memory_content_changed', fn: 'clew_content_changed' },
+  { table: 'assistant_mandate', trigger: 'assistant_mandate_content_changed', fn: 'clew_content_changed' },
   {
     table: 'competence_holding',
     trigger: 'competence_holding_content_changed',
@@ -1089,6 +1131,15 @@ export const changeSignals: ReadonlyArray<{ table: string; trigger: string; fn: 
     fn: 'clew_shared_changed',
     args: ['appearance'],
   },
+  // Everyone (D178): an entrance made, published, given other editors or removed changes what a reader's page and the
+  // places entrances are reached from draw. A change of the draft alone draws nothing for a reader, so it moves nothing;
+  // its editors' pages read the draft again when opened, and a stale change is refused by its revision.
+  {
+    table: 'entrance',
+    trigger: 'entrance_changed',
+    fn: 'clew_shared_changed',
+    args: ['entrances', 'draft', 'draft_revision', 'updated_at'],
+  },
   // Those who hold `admin.users`: the organisation as provisioned and mapped, once a transaction however many rows it
   // writes. SCIM has no bulk request, so a push of ten thousand people is ten thousand transactions and as many moves,
   // which take no lock that one of them holds to its commit. A person's own access moves with their grant, and a
@@ -1163,6 +1214,7 @@ export const unsignalledTables: Readonly<Record<string, string>> = {
   dispatch_outbox: 'the dispatch queue of an execution, drawn through the execution',
   job: 'scheduled work, drawn through what it changes',
   connector_signing_key: 'key material, never drawn',
+  assistant_mandate_use: 'the grant bound to an execution, drawn through the execution',
   person_change: 'a change counter',
   policy_change: 'a change counter',
 };
@@ -1332,6 +1384,212 @@ export const installationAppearance = pgTable(
       'installation_appearance_logo',
       sql`(${t.logoLight} IS NULL) = (${t.logoAlt} IS NULL) AND (${t.logoLight} IS NULL) = (${t.logoLightType} IS NULL) AND (${t.logoDark} IS NULL) = (${t.logoDarkType} IS NULL) AND (${t.logoDark} IS NULL OR ${t.logoLight} IS NOT NULL)`,
     ),
+  ],
+);
+// Audience entrances (D178): one row per entrance, installation-wide as the appearance is, with its document twice, the
+// draft its editors change and the published one its readers get (`EntranceDocument` in `@clew/contracts/entrances`),
+// and a revision of each: the published revision is the draft revision that was published, so the draft differs from
+// what is published unless the two are equal. Editors are an audience of units, groups and roles; nothing about a person
+// is kept here, not even who changed what, which the audit rows say.
+export const entrances = pgTable(
+  'entrance',
+  {
+    id: text('id').primaryKey(),
+    // The address name: the reader's page is `/entrances/<slug>`.
+    slug: text('slug').notNull(),
+    draft: jsonb('draft').$type<EntranceDocument>().notNull(),
+    draftRevision: integer('draft_revision').notNull(),
+    published: jsonb('published').$type<EntranceDocument>(),
+    publishedRevision: integer('published_revision'),
+    editors: jsonb('editors').$type<ConnectorAudience>().notNull(),
+    // Publishing is kept to those who hold `admin.entrances` (D178 item 6).
+    publishKept: boolean('publish_kept').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+    publishedAt: timestamp('published_at', { withTimezone: true }),
+  },
+  t => [
+    uniqueIndex('entrance_slug').on(t.slug),
+    check(
+      'entrance_published',
+      sql`(${t.published} IS NULL) = (${t.publishedRevision} IS NULL) AND (${t.published} IS NULL) = (${t.publishedAt} IS NULL)`,
+    ),
+    check(
+      'entrance_revisions',
+      sql`${t.draftRevision} >= 1 AND (${t.publishedRevision} IS NULL OR ${t.publishedRevision} BETWEEN 1 AND ${t.draftRevision})`,
+    ),
+  ],
+);
+// A person's stars on things of entrances, "Mina verktyg" on their Start: the entrance and the thing's reference in it
+// (`entranceItemRef`), nothing of the thing, which is resolved for the person whenever their stars are read, so a star
+// gives no access. A row goes with its person and with its entrance. `id` rises with every star, so it is also the order
+// the person starred in. A thing is starred once per person and entrance, compared by the SHA-256 of its reference in
+// hex (`ref_hash`, written by the store's adapter), since a link's reference holds an address of up to two thousand
+// characters, more than an index entry may hold.
+export const entranceStars = pgTable(
+  'entrance_star',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    personId: text('person_id')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
+    entranceId: text('entrance_id')
+      .notNull()
+      .references(() => entrances.id, { onDelete: 'cascade' }),
+    ref: text('ref').notNull(),
+    refHash: text('ref_hash').notNull(),
+    starredAt: timestamp('starred_at', { withTimezone: true }).notNull(),
+  },
+  t => [
+    uniqueIndex('entrance_star_thing').on(t.personId, t.entranceId, t.refHash),
+    index('entrance_star_person').on(t.personId, t.id),
+    index('entrance_star_entrance').on(t.entranceId),
+  ],
+);
+// The assistant's own data in Clew, which is the person's (D176 item 9): the tasks it keeps for them and the notes it
+// writes because they asked it to remember something. Each row goes with its person; the conversation it was written in
+// is a reference that goes when the conversation does. The person reads and removes every one (`GET /api/assistant/own`).
+//
+// A task is a reminder or a standing task ("uppdrag"). A reminder: at `due_at` its text comes to the person as a work
+// item, and with `every` it is set again for the next time. It is no `timer_intent`, which is a slot on a thread: a
+// reminder has no thread while it waits. Each generation that has a time has one scheduled job,
+// `assistant-task:<id>:<generation>`, written in the transaction that sets the generation (D86), and the job does
+// nothing unless the row is `active` with that generation and due. `first_due_at` is the first time it was due, which a
+// recurrence keeps its local time and day of month from; `item_id` the work item its latest occurrence became, while
+// that item exists, so an occurrence that finds it open brings it forward instead of making a second.
+//
+// A standing task is set off by a time (`due_at`, again with `every`) or by a connection (`on_connector`: a new work
+// item of that connection for the person), never both; `seen_at` is the creation of the newest such item that has set
+// it off. Set off, it is pending (`pending_since`) until it is carried out as the person, which waits for them to be
+// present (D103 item 4; `waiting_since` says since when). `last_*` is how its last run went and the conversation its
+// answer stands in. Nothing of a session is kept here.
+export const assistantTasks = pgTable(
+  'assistant_task',
+  {
+    id: text('id').primaryKey(),
+    personId: text('person_id')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<'reminder' | 'task'>().notNull(),
+    text: text('text').notNull(),
+    dueAt: timestamp('due_at', { withTimezone: true }),
+    firstDueAt: timestamp('first_due_at', { withTimezone: true }),
+    every: text('every').$type<Recurrence>(),
+    onConnector: text('on_connector'),
+    state: text('state').$type<'active' | 'done' | 'cancelled' | 'blocked'>().notNull(),
+    generation: integer('generation').notNull(),
+    conversationId: text('conversation_id').references(() => threads.id, { onDelete: 'set null' }),
+    itemId: text('item_id').references(() => threads.id, { onDelete: 'set null' }),
+    pendingSince: timestamp('pending_since', { withTimezone: true }),
+    runUntil: timestamp('run_until', { withTimezone: true }),
+    waitingSince: timestamp('waiting_since', { withTimezone: true }),
+    seenAt: timestamp('seen_at', { withTimezone: true }),
+    lastAt: timestamp('last_at', { withTimezone: true }),
+    lastOutcome: text('last_outcome').$type<'answered' | 'failed'>(),
+    lastConversationId: text('last_conversation_id').references(() => threads.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+  },
+  t => [
+    // A person's active reminders and standing tasks, the soonest first, and how many they have.
+    index('assistant_task_person').on(t.personId, t.state, t.dueAt),
+    index('assistant_task_conversation').on(t.conversationId),
+    index('assistant_task_item').on(t.itemId),
+    index('assistant_task_last_conversation').on(t.lastConversationId),
+    check('assistant_task_kind', sql`${t.kind} IN ('reminder', 'task')`),
+    check('assistant_task_state', sql`${t.state} IN ('active', 'done', 'cancelled', 'blocked')`),
+    check('assistant_task_every', sql`${t.every} IS NULL OR ${t.every} IN ('day', 'weekday', 'week', 'month')`),
+    check('assistant_task_generation', sql`${t.generation} >= 1`),
+    // A reminder has a time; a standing task has a time or a connection, never both; only a time recurs.
+    check(
+      'assistant_task_set_off',
+      sql`(${t.kind} = 'reminder' AND ${t.dueAt} IS NOT NULL AND ${t.onConnector} IS NULL) OR (${t.kind} = 'task' AND (${t.dueAt} IS NULL) <> (${t.onConnector} IS NULL))`,
+    ),
+    check('assistant_task_first_due', sql`(${t.dueAt} IS NULL) = (${t.firstDueAt} IS NULL)`),
+    check('assistant_task_every_timed', sql`${t.every} IS NULL OR ${t.dueAt} IS NOT NULL`),
+    check('assistant_task_last_outcome', sql`${t.lastOutcome} IS NULL OR ${t.lastOutcome} IN ('answered', 'failed')`),
+  ],
+);
+// Whether the assistant may keep new notes about the person (D176 item 9): their switch on Min AI › Minne, on unless
+// they turn it off, so a person without a row has it on. The notes already kept stay either way.
+export const assistantMemory = pgTable('assistant_memory', {
+  personId: text('person_id')
+    .primaryKey()
+    .references(() => people.id, { onDelete: 'cascade' }),
+  keepNotes: boolean('keep_notes').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+});
+// A grant belongs to one registration and revision of one action. A one-off grant names the digest of
+// the approved intent, never the form values. An immutable grant id distinguishes a replacement after revocation.
+export const assistantMandates = pgTable(
+  'assistant_mandate',
+  {
+    id: text('id').primaryKey(),
+    personId: text('person_id')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
+    connector: text('connector')
+      .notNull()
+      .references(() => connectors.id, { onDelete: 'cascade' }),
+    registrationId: uuid('registration_id').notNull(),
+    capability: text('capability').notNull(),
+    mandateRevision: text('mandate_revision').notNull(),
+    kind: text('kind').$type<MandateKind>().notNull(),
+    conversationId: text('conversation_id').references(() => threads.id, { onDelete: 'cascade' }),
+    requestId: text('request_id'),
+    reservedBy: text('reserved_by'),
+    from: timestamp('valid_from', { withTimezone: true }),
+    until: timestamp('valid_until', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  },
+  t => [
+    index('assistant_mandate_owner').on(t.personId, t.connector, t.capability),
+    index('assistant_mandate_conversation').on(t.conversationId),
+    check('assistant_mandate_kind', sql`${t.kind} IN ('once', 'conversation', 'period', 'ongoing')`),
+    check(
+      'assistant_mandate_once',
+      sql`(${t.kind} = 'once') = (${t.requestId} IS NOT NULL) AND (${t.kind} = 'once' OR ${t.reservedBy} IS NULL)`,
+    ),
+    check(
+      'assistant_mandate_conversation_scope',
+      sql`(${t.kind} = 'conversation') = (${t.conversationId} IS NOT NULL)`,
+    ),
+    check(
+      'assistant_mandate_period',
+      sql`(${t.kind} = 'period' AND ${t.from} IS NOT NULL AND ${t.until} IS NOT NULL AND ${t.from} < ${t.until}) OR (${t.kind} <> 'period' AND ${t.from} IS NULL AND ${t.until} IS NULL)`,
+    ),
+  ],
+);
+// A queued action never inherits a replacement mandate, even if it would otherwise match the same operation.
+export const assistantMandateUses = pgTable(
+  'assistant_mandate_use',
+  {
+    executionId: text('execution_id')
+      .primaryKey()
+      .references(() => executions.id, { onDelete: 'cascade' }),
+    mandateId: text('mandate_id')
+      .notNull()
+      .references(() => assistantMandates.id, { onDelete: 'cascade' }),
+    conversationId: text('conversation_id').notNull(),
+  },
+  t => [index('assistant_mandate_use_grant').on(t.mandateId)],
+);
+export const assistantNotes = pgTable(
+  'assistant_note',
+  {
+    id: text('id').primaryKey(),
+    personId: text('person_id')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
+    text: text('text').notNull(),
+    conversationId: text('conversation_id').references(() => threads.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  },
+  // A person's notes, the newest first, and how many they have.
+  t => [
+    index('assistant_note_person').on(t.personId, t.createdAt),
+    index('assistant_note_conversation').on(t.conversationId),
   ],
 );
 // Talks (D96): Clew's first owned domain. A round is the period in which everyone on a unit is due a talk with the

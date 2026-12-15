@@ -1042,6 +1042,7 @@ test.describe('users administration', () => {
         'Administrera kompetenskatalogen',
         'Administrera introduktion och avslut',
         'Administrera årshjulet',
+        'Administrera ingångar',
       ]);
       await page.getByRole('option', { name: 'Administrera användare', exact: true }).click();
       await expect(page).toHaveURL(/\/admin\/users\?capability=admin\.users$/);

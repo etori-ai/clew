@@ -46,6 +46,7 @@ export const capabilityLabel: Record<Capability, string> = {
   'admin.competence': 'Administrera kompetenskatalogen',
   'admin.boarding': 'Administrera introduktion och avslut',
   'admin.yearplan': 'Administrera årshjulet',
+  'admin.entrances': 'Administrera ingångar',
 };
 /**
  * The relations to people a group may give by grant (D121), in the administrator's words: what the grant lets a person
@@ -128,6 +129,7 @@ export const capabilityFieldLabel: Record<string, string> = {
   creates: 'uppgift den skapar',
   asks: 'frågor till personen',
   effect: 'förhandsvisning av ändringen',
+  undo: 'om och hur länge den kan ångras',
 };
 /** An area's fields as the review names them. */
 export const areaFieldLabel: Record<string, string> = {
@@ -168,6 +170,11 @@ export const actionLabel: Record<string, string> = {
   'connector.audience': 'Vem ser det ändrat',
   'connector.scan': 'Kortutskick ändrat',
   'connector.tools': 'Assistentens verktyg ändrade',
+  'connector.consult': 'Rådfrågan utan att fråga först ändrad',
+  'connector.compute': 'Svar får räknas på ändrat',
+  'connector.mandates-invalidated': 'Tidigare mandat har slutat gälla',
+  'connector.mandate-kinds': 'Tillåtna mandattyper ändrade',
+  'connector.alone': 'Får utföras av assistenten ändrat',
   'connector.header': 'Sidhuvudet ändrat',
   'connector.menu': 'Verktyg i menyn ändrat',
   'connector.row': 'Flik under sidhuvudet ändrad',

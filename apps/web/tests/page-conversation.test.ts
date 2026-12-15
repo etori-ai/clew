@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import { OPEN_THING_INPUT_MAX, stableJson, type Chip, type EntitySource, type Thread } from '@clew/contracts';
+import {
+  OPEN_PAGE_KEY_MAX,
+  OPEN_THING_INPUT_MAX,
+  stableJson,
+  type Chip,
+  type EntitySource,
+  type Thread,
+} from '@clew/contracts';
 import {
   SUBJECT_MAX,
   UNNAMED_PERSON,
@@ -8,6 +15,7 @@ import {
   itemPageSubject,
   listSubject,
   pageSubject,
+  pageThing,
   paneBoxName,
   PANE_PLACEHOLDER,
   paneReach,
@@ -16,6 +24,7 @@ import {
   recordSubject,
   recordThing,
   sourceReads,
+  withPageThing,
 } from '../src/components/conversation/page-conversation';
 import { turnInput } from '../src/components/conversation/turns';
 
@@ -461,6 +470,43 @@ describe('a record is one conversation per record, by its read and its input (D1
     const mine = { key: recordKey('supplier.card', { id: '43' }), chips: [chip], thing: { kind: 'record' as const } };
     expect(conversationFor([other], mine)).toBeNull();
     expect(conversationFor([other], { ...mine, key: recordKey('supplier.card', { id: '42' }) })?.id).toBe('om-42');
+  });
+});
+
+describe('a page that holds several things stands open as itself, by its key and the part shown (D136 item 1)', () => {
+  const entrance = () => pageSubject({ key: 'entrance:chef', title: 'Chef', reads: [], views: [] })!;
+  test('an entrance at its view: the page by its subject’s key and the view as the part, nothing it shows', () => {
+    expect(pageThing('entrance:chef', 'ny-som-chef')).toEqual({
+      kind: 'page',
+      page: 'entrance:chef',
+      part: 'ny-som-chef',
+    });
+    // No part, as a guidance page has none.
+    expect(pageThing('entrance-page:chef/rehabilitering')).toEqual({
+      kind: 'page',
+      page: 'entrance-page:chef/rehabilitering',
+    });
+    expect(pageThing('entrance:chef', null)).toEqual({ kind: 'page', page: 'entrance:chef' });
+  });
+  test('a key longer than the server takes is told as nothing, and the subject stays without a thing', () => {
+    const long = 'entrance:' + 'a'.repeat(OPEN_PAGE_KEY_MAX);
+    expect(pageThing(long, 'chef')).toBeUndefined();
+    const subject = { ...entrance(), key: long };
+    expect(withPageThing(subject, 'chef')).toEqual(subject);
+    expect(withPageThing(null, 'chef')).toBeNull();
+  });
+  test('every question in the pane goes with the page as what stands open and the view shown, one conversation for every view', () => {
+    const atNew = withPageThing(entrance(), 'ny-som-chef')!;
+    expect(pageTurn(atNew)).toEqual({
+      chips: [],
+      page: { subject: 'entrance:chef', label: 'Om Chef' },
+      thing: { kind: 'page', page: 'entrance:chef', part: 'ny-som-chef' },
+    });
+    // Another view is another part of the same page: the same subject, so the same conversation, told what is open now.
+    const atChef = withPageThing(entrance(), 'chef')!;
+    expect(atChef.key).toBe(atNew.key);
+    expect(pageTurn(atChef).thing).toEqual({ kind: 'page', page: 'entrance:chef', part: 'chef' });
+    expect(pageTurn(atChef).page).toEqual(pageTurn(atNew).page);
   });
 });
 

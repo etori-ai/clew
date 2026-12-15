@@ -5,6 +5,14 @@ import { Value } from 'typebox/value';
 import { DocumentReviewSchema, ReviewEvidenceSchema } from './presentation';
 import { ASK_SOURCES_MAX, AssistantAskSourceSchema, HandoverAssistantSchema, HandoverSchema } from './handover';
 import {
+  WORKBENCH_ITEMS_MAX,
+  WORKBENCH_JOINED_MAX,
+  WorkbenchItemSchema,
+  WorkbenchKindSchema,
+  WorkbenchRefSchema,
+  WorkbenchSpaceSchema,
+} from './workbench';
+import {
   COMPETENCE_CATALOGUE_MAX,
   COMPETENCE_IMPORT_FORMATS,
   COMPETENCE_IMPORT_REQUEST_MAX,
@@ -3088,6 +3096,35 @@ export const RecordActionInputSchema = object({
 });
 export type RecordActionInput = Static<typeof RecordActionInputSchema>;
 /**
+ * A propose or an execute that stands by itself (the system design for entrances, section 3): about nobody, its required
+ * input filled entirely by its asks (`standsAlone` in `@clew/connectors`), listed for a person who may use it now
+ * (`Registry.standaloneActions`, `GET /api/actions`). An entrance places it as a card with its title and description;
+ * the action dialog draws it from `path`, whose asks are the capability's own, since nothing else fills them.
+ */
+export const StandaloneActionSchema = object({
+  capability: Type.String(),
+  connector: Type.String(),
+  source: Type.String(),
+  title: Type.String(),
+  description: Type.String(),
+  kind: Type.Union([Type.Literal('propose'), Type.Literal('execute')]),
+  /** The way to the decision (D112 item 10): every ask the capability declares, its effect, its description. */
+  path: ActionPathSchema,
+  own,
+});
+export type StandaloneAction = Static<typeof StandaloneActionSchema>;
+/** `GET /api/actions`: the actions that stand by themselves which the person may start now, by connector and name. */
+export const StandaloneActionsSchema = object({ actions: Type.Array(StandaloneActionSchema) });
+export type StandaloneActions = Static<typeof StandaloneActionsSchema>;
+/**
+ * `POST /api/actions`, `/api/actions/decide` and `/api/actions/effect`: start, decide or read "Det här händer" of an
+ * action that stands by itself, named as `StandaloneAction.capability`, with the person's answers to its asks. As for an
+ * action about an entity (`EntityActionInput`), `values` answers a propose's asks when it starts and an execute's when
+ * it is decided; nothing else, and nothing that names a person, a unit or a record.
+ */
+export const StandaloneActionInputSchema = EntityActionInputSchema;
+export type StandaloneActionInput = EntityActionInput;
+/**
  * What a competence type is (D108 item 2, D120 item 1). A closed list: a certificate, a competence and a skill are one
  * record, a holding, and the kind says which the type is.
  */
@@ -4119,6 +4156,78 @@ export const PreparedSchema = Type.Union([
   }),
 ]);
 export type Prepared = Static<typeof PreparedSchema>;
+/**
+ * An answer of another system's assistant that Clew's own assistant asked for in the middle of its turn (D176 item 3,
+ * step 3; D177 item 9): which assistant, its answer unchanged, the sources it cites and the way on in its own system.
+ * It is kept with Clew's answer of that turn and drawn as that assistant's own, above what Clew's assistant wrote.
+ * `failed`: the assistant did not answer, and `body` is Clew's words for that, never the source's. `cut`: the answer
+ * was longer than Clew keeps.
+ */
+export const ConsultedAnswerSchema = object({
+  assistant: HandoverAssistantSchema.properties.id,
+  name: HandoverAssistantSchema.properties.name,
+  source: HandoverAssistantSchema.properties.source,
+  body: Type.String({ maxLength: 60_000 }),
+  link: Type.Optional(HandoverSchema.properties.link),
+  cites: Type.Optional(Type.Array(AssistantAskSourceSchema, { maxItems: ASK_SOURCES_MAX })),
+  failed: Type.Optional(Type.Literal(true)),
+  cut: Type.Optional(Type.Literal(true)),
+});
+export type ConsultedAnswer = Static<typeof ConsultedAnswerSchema>;
+/** The most assistants one turn consults (D177 item 9). */
+export const CONSULTS_MAX = 2;
+/**
+ * A tool start the assistant prepared (D176 item 3): which tool of a connected system, by its connector and the
+ * source's own key for it, with the tool's name and its system as the person reads them. The part of a prepared start
+ * that an audit row may name; what the assistant filled in is `ToolStartSchema`'s.
+ */
+export const ToolStartRefSchema = object({
+  connector: Type.String({ pattern: '^[a-z][a-z0-9-]*$', minLength: 1, maxLength: 40 }),
+  /** The source's key for the tool: the bounds of `ToolRefSchema` (`./tools`). */
+  tool: Type.String({ minLength: 1, maxLength: 120, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]*$' }),
+  name: Type.String({ minLength: 1, maxLength: 120 }),
+  source: Type.String({ minLength: 1, maxLength: 200 }),
+});
+export type ToolStartRef = Static<typeof ToolStartRefSchema>;
+/** The most characters of one filled-in value as the answer's card words it (`ToolStartSchema.filled`). */
+export const TOOL_START_SHOWN_MAX = 300;
+/**
+ * A prepared tool start as it is kept with the answer that prepared it (D176 item 3, as the product owner changed it
+ * on 2026-12-11: a person who returns to a conversation must see what was filled in, and the card must open the form
+ * filled in after a reload). The tool; `values`, what the assistant filled in, each checked against the tool's form
+ * when it was prepared, which the tool's page fills its form with and checks again against the form it reads; `filled`,
+ * the same fields in the form's order as a person reads them, each by its label and its value in words (an option by
+ * its label, a list joined, a long text cut to `TOOL_START_SHOWN_MAX` and marked `cut`); `remaining`, the labels of the
+ * required fields still empty; and `files`, the labels of the file slots, which the person fills themself. It is what
+ * the assistant filled in, never what the person finally sent: the person presses Kör, and a model never starts a tool
+ * (D179 item 6). The values are kept in the message and nowhere else: never in an audit row, a log line or an address.
+ * `values` has the shape of `ToolValuesSchema` (`./tools`), which this file cannot import since that file imports this
+ * one; `tests/unit/tool-start-contract.test.ts` holds the two to the same bounds.
+ */
+export const ToolStartSchema = object({
+  ...ToolStartRefSchema.properties,
+  filled: Type.Array(
+    object({
+      key: Type.String({ minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' }),
+      label: Type.String({ minLength: 1, maxLength: 200 }),
+      value: Type.String({ maxLength: TOOL_START_SHOWN_MAX }),
+      cut: Type.Optional(Type.Literal(true)),
+    }),
+    { maxItems: 30 },
+  ),
+  remaining: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 200 }), { minItems: 1, maxItems: 30 })),
+  files: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 200 }), { minItems: 1, maxItems: 10 })),
+  values: Type.Record(
+    Type.String({ minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' }),
+    Type.Union([
+      Type.String({ maxLength: 20_000 }),
+      Type.Number(),
+      Type.Array(Type.String({ maxLength: 400 }), { maxItems: 50 }),
+    ]),
+    { maxProperties: 30, additionalProperties: false },
+  ),
+});
+export type ToolStart = Static<typeof ToolStartSchema>;
 /** A verb about one chipped object, derived from its actions and Clew's standard actions, never from the model. */
 export const VerbSchema = object({
   id: Type.String(),
@@ -4138,7 +4247,10 @@ export type Verb = Static<typeof VerbSchema>;
 /**
  * What one model call cost and where its trace is (D91): the provider, the wall time, the steps, the tokens, how the
  * model stopped and the OpenTelemetry trace id when the turn was traced. A call that failed or was stopped has what is
- * known of it: the provider, the wall time and the trace. Metadata only: never the prompt or the answer.
+ * known of it: the provider, the wall time and the trace. Metadata only: never the prompt or the answer. `tools` and
+ * `toolChars` are how many tool definitions the turn's first step carried and how many characters they were, and
+ * `indexed` how many of the person's reads stood in the index instead (D176 item 4): the measure the tool budget is
+ * judged by.
  */
 export const ModelCallSchema = object({
   providerId: Type.String({ maxLength: 60 }),
@@ -4148,9 +4260,279 @@ export const ModelCallSchema = object({
   outputTokens: Type.Optional(Type.Integer({ minimum: 0 })),
   finishReason: Type.Optional(Type.String({ maxLength: 40 })),
   traceId: Type.Optional(Type.String({ maxLength: 32 })),
+  tools: Type.Optional(Type.Integer({ minimum: 0 })),
+  toolChars: Type.Optional(Type.Integer({ minimum: 0 })),
+  /** Largest serialized request in the turn (including a rejected step) and its byte ceiling, never its body. */
+  peakRequestBytes: Type.Optional(Type.Integer({ minimum: 0 })),
+  requestByteLimit: Type.Optional(Type.Integer({ minimum: 1 })),
+  indexed: Type.Optional(Type.Integer({ minimum: 0 })),
+  /**
+   * The bounds of a turn that computed on working material (D176 item 5), present only then: how many steps the model
+   * could call tools in and how long the turn could take, in milliseconds.
+   */
+  toolSteps: Type.Optional(Type.Integer({ minimum: 0 })),
+  turnMs: Type.Optional(Type.Integer({ minimum: 0 })),
 });
 export type ModelCall = Static<typeof ModelCallSchema>;
 /** Per-message memory of a conversation: what was pointed at, what came back, and how it was produced. */
+/**
+ * One item of a conversation's working material as Clew keeps it with a message (D176 item 5): the reference, which
+ * expires, and what the person reads of it, so a conversation read again can say which item is gone. Never the
+ * material, its size or its checksum.
+ */
+export const MaterialRefSchema = object({
+  ref: WorkbenchRefSchema,
+  kind: WorkbenchKindSchema,
+  name: WorkbenchItemSchema.properties.name,
+  rows: Type.Optional(Type.Integer({ minimum: 0 })),
+});
+export type MaterialRef = Static<typeof MaterialRefSchema>;
+/**
+ * The working material a message brought to its conversation: on the person's message the files they handed in with
+ * it, on the assistant's the tables the turn kept from reads too long to hand a model. `space` is the conversation's
+ * key at the workbench; a conversation has one, the first its messages name.
+ */
+export const MessageMaterialSchema = object({
+  space: WorkbenchSpaceSchema,
+  items: Type.Array(MaterialRefSchema, { minItems: 1, maxItems: WORKBENCH_ITEMS_MAX }),
+});
+export type MessageMaterial = Static<typeof MessageMaterialSchema>;
+/**
+ * One item of working material as the browser gets it: what the workbench answers of it without its checksum, which
+ * is the audit row's.
+ */
+export const MaterialItemSchema = object({
+  ref: WorkbenchRefSchema,
+  kind: WorkbenchKindSchema,
+  name: WorkbenchItemSchema.properties.name,
+  size: WorkbenchItemSchema.properties.size,
+  rows: WorkbenchItemSchema.properties.rows,
+  columns: WorkbenchItemSchema.properties.columns,
+  sheets: WorkbenchItemSchema.properties.sheets,
+  expires: WorkbenchItemSchema.properties.expires,
+});
+export type MaterialItem = Static<typeof MaterialItemSchema>;
+/**
+ * A conversation's working material as the browser reads it: the space and what it holds now. `gone` names the items
+ * the conversation's messages refer to that the workbench no longer has (expired or removed), so the page can say so.
+ */
+export const ConversationMaterialSchema = object({
+  space: WorkbenchSpaceSchema,
+  items: Type.Array(MaterialItemSchema, { maxItems: WORKBENCH_ITEMS_MAX }),
+  gone: Type.Optional(Type.Array(MaterialRefSchema, { maxItems: WORKBENCH_ITEMS_MAX })),
+});
+export type ConversationMaterial = Static<typeof ConversationMaterialSchema>;
+/** Whether, and what, the person may hand the assistant: the file names by their endings and the largest file. Absent, nothing. */
+export const MaterialOfferSchema = object({
+  endings: Type.Array(Type.String({ maxLength: 12 }), { minItems: 1, maxItems: 12 }),
+  maxBytes: Type.Integer({ minimum: 1 }),
+});
+export type MaterialOffer = Static<typeof MaterialOfferSchema>;
+/**
+ * One thing a turn did with its conversation's working material (D176 item 5), for the step its answer shows when the
+ * conversation is read again, as the live turn showed it: looked at an item (`inspect`), counted on items (`query`, the
+ * item asked of first), drew a chart (`chart`) or kept a read's answer too long for the model as a table (`keep`). The
+ * items by their refs, named in the conversation's `material`; never a query, a column or a value.
+ */
+/**
+ * The assistant's own data in Clew, which is the person's (D176 items 8 and 9): reminders it set for them and notes
+ * it keeps about them. The person reads and removes every one; nothing is kept that they cannot see.
+ */
+export const OWN_REMINDERS_MAX = 50;
+export const OWN_NOTES_MAX = 50;
+export const OWN_REMINDER_TEXT_MAX = 300;
+export const OWN_NOTE_TEXT_MAX = 300;
+/** How far ahead a reminder may be set, in days. */
+export const OWN_REMINDER_DAYS_MAX = 730;
+/** How often a reminder comes back: every day, every working day (Monday to Friday), every week or every month, at the same local time. */
+export const RecurrenceSchema = Type.Union([
+  Type.Literal('day'),
+  Type.Literal('weekday'),
+  Type.Literal('week'),
+  Type.Literal('month'),
+]);
+export type Recurrence = Static<typeof RecurrenceSchema>;
+/**
+ * A task of the assistant's for the person (D176 item 9). The one kind built is a reminder: at `dueAt` the text comes
+ * to the person as a work item in Att göra, and with `every` it is set again for the next time. `state` is `active`
+ * while it waits, `done` once a reminder without `every` has come, `cancelled` when the person or the assistant took
+ * it away and `blocked` when it could not be delivered to the person.
+ */
+export const AssistantTaskSchema = object({
+  id,
+  kind: Type.Literal('reminder'),
+  text: Type.String({ minLength: 1, maxLength: OWN_REMINDER_TEXT_MAX }),
+  dueAt: instant,
+  every: Type.Optional(RecurrenceSchema),
+  state: Type.Union([Type.Literal('active'), Type.Literal('done'), Type.Literal('cancelled'), Type.Literal('blocked')]),
+  createdAt: instant,
+  /** The conversation it was set in, while that conversation exists. */
+  conversation: Type.Optional(id),
+});
+export type AssistantTask = Static<typeof AssistantTaskSchema>;
+/** How many standing tasks a person may have that are still active, and how long one's text may be. */
+export const OWN_TASKS_MAX = 10;
+export const OWN_TASK_TEXT_MAX = 300;
+/**
+ * A standing task ("uppdrag") of the assistant's for the person (D176 item 9): `text` is what the person asked to have
+ * done, and it is set off either by a time (`dueAt`, again with `every`) or by a connected system (`on`: a new work
+ * item of that connection for the person). Set off, it is carried out as the person only while they are present
+ * (D103 item 4); until then it waits and says so (`waiting`). What it answered arrives as a work item in Att göra
+ * (`last.thread`), and the answer itself stands in a conversation of the person's (`last.conversation`). `state` is
+ * `active` while it stands, `done` once a task with one time has been carried out, `cancelled` when the person or the
+ * assistant took it away and `blocked` when Clew may no longer bring anything to the person.
+ */
+export const StandingTaskSchema = object({
+  id,
+  kind: Type.Literal('task'),
+  text: Type.String({ minLength: 1, maxLength: OWN_TASK_TEXT_MAX }),
+  /** When its time next sets it off; absent on a task a system sets off. */
+  dueAt: Type.Optional(instant),
+  every: Type.Optional(RecurrenceSchema),
+  /** The connection whose new work item sets it off, and that system's name as the person knows it. */
+  on: Type.Optional(
+    object({ connector: Type.String({ maxLength: 40 }), system: Type.String({ minLength: 1, maxLength: 120 }) }),
+  ),
+  state: Type.Union([Type.Literal('active'), Type.Literal('done'), Type.Literal('cancelled'), Type.Literal('blocked')]),
+  /** Since when it has been set off and not yet carried out. */
+  pendingSince: Type.Optional(instant),
+  /** It was set off while the person was away, and is carried out when they are next here. */
+  waiting: Type.Optional(Type.Literal(true)),
+  /** The last time it was carried out: when, how it went, and the work item and conversation it left while they exist. */
+  last: Type.Optional(
+    object({
+      at: instant,
+      outcome: Type.Union([Type.Literal('answered'), Type.Literal('failed')]),
+      thread: Type.Optional(id),
+      conversation: Type.Optional(id),
+    }),
+  ),
+  createdAt: instant,
+  /** The conversation it was set in, while that conversation exists. */
+  conversation: Type.Optional(id),
+});
+export type StandingTask = Static<typeof StandingTaskSchema>;
+/** A note the assistant keeps about the person because they asked it to remember something (D176 item 9). */
+export const AssistantNoteSchema = object({
+  id,
+  text: Type.String({ minLength: 1, maxLength: OWN_NOTE_TEXT_MAX }),
+  createdAt: instant,
+  /** The conversation it was written in, while that conversation exists. */
+  conversation: Type.Optional(id),
+});
+export type AssistantNote = Static<typeof AssistantNoteSchema>;
+/**
+ * `GET /api/assistant/own`: the person's active reminders, the soonest first, their active standing tasks, the ones
+ * that wait first and then the soonest, every note, the newest first, and whether the assistant may keep new notes
+ * (`memory.on`; switched off, the notes already kept stay and are still told to the assistant until removed).
+ */
+export const AssistantOwnSchema = object({
+  reminders: Type.Array(AssistantTaskSchema, { maxItems: OWN_REMINDERS_MAX }),
+  tasks: Type.Array(StandingTaskSchema, { maxItems: OWN_TASKS_MAX }),
+  notes: Type.Array(AssistantNoteSchema, { maxItems: OWN_NOTES_MAX }),
+  memory: object({ on: Type.Boolean() }),
+});
+export type AssistantOwn = Static<typeof AssistantOwnSchema>;
+/** `PUT /api/assistant/memory`: whether the assistant may keep new notes about the person. */
+export const AssistantMemoryInputSchema = object({ on: Type.Boolean() });
+export type AssistantMemoryInput = Static<typeof AssistantMemoryInputSchema>;
+/** How many rows one page of the assistant's activity holds. */
+export const ASSISTANT_ACTIVITY_PAGE = 50;
+/**
+ * One thing the assistant did for the person outside what they pressed themselves (D176 items 8 and 9), read from the
+ * audit rows whose actor is the assistant: a reminder or a note it wrote or took away, a reminder that came or could
+ * not be brought, a standing task it set, took away, carried out, left waiting or failed at, and an action of a
+ * connected system the server carried out under an administrator's rule. What the person did themselves is not here.
+ */
+export const AssistantActivityKindSchema = Type.Union([
+  Type.Literal('reminder-set'),
+  Type.Literal('reminder-removed'),
+  Type.Literal('reminder-came'),
+  Type.Literal('reminder-blocked'),
+  Type.Literal('note-added'),
+  Type.Literal('note-removed'),
+  Type.Literal('task-set'),
+  Type.Literal('task-removed'),
+  Type.Literal('task-ran'),
+  Type.Literal('task-waiting'),
+  Type.Literal('task-failed'),
+  Type.Literal('task-blocked'),
+  Type.Literal('action'),
+]);
+export type AssistantActivityKind = Static<typeof AssistantActivityKindSchema>;
+export const AssistantActivitySchema = object({
+  /** The audit row's id. */
+  id: Type.String({ minLength: 1, maxLength: 80 }),
+  at: instant,
+  kind: AssistantActivityKindSchema,
+  /** The reminder's, the note's or the task's text, while the person still has it: an audit row holds no text. */
+  text: Type.Optional(Type.String({ maxLength: OWN_REMINDER_TEXT_MAX })),
+  /** The work item it brought or was carried out on, while the person may see it; an action is taken back from there. */
+  thread: Type.Optional(object({ id, title: Type.String() })),
+  /** For an action: the system and the action of the administrator's rule that let the assistant carry it out. */
+  rule: Type.Optional(object({ system: Type.String(), action: Type.String() })),
+  /** The conversation it happened in or left its answer in, while that conversation exists. */
+  conversation: Type.Optional(id),
+});
+export type AssistantActivity = Static<typeof AssistantActivitySchema>;
+/** `GET /api/assistant/activity`: one page, the newest first; `next` is what `after` takes for the page after it. */
+export const AssistantActivityPageSchema = object({
+  items: Type.Array(AssistantActivitySchema, { maxItems: ASSISTANT_ACTIVITY_PAGE }),
+  next: Type.Optional(Type.String({ maxLength: 200 })),
+});
+export type AssistantActivityPage = Static<typeof AssistantActivityPageSchema>;
+/**
+ * The audit actor of what the assistant did alone in a turn (D176 item 8): a reminder or a note it wrote, and a
+ * decision the server made for it under an administrator's rule. The row's details say whose turn it was (`owner`).
+ */
+export const ASSISTANT_ACTOR = 'assistant:turn';
+/** How many acts one answer keeps. */
+export const ACTS_MAX = 10;
+/**
+ * One thing the assistant carried out alone in a turn (D176 item 8), kept on its answer so the conversation read later
+ * draws the receipt: a reminder set, a note written, one of them taken away, or an action of a connected system
+ * decided under an administrator's rule (`thread` is the work item the decision was made on, whose receipt and undo
+ * are the item's own). What stands now, whether the reminder still waits or the action was undone, is read from the
+ * person's own data, never from here.
+ */
+export const AssistantActSchema = Type.Union([
+  object({
+    kind: Type.Literal('reminder'),
+    id,
+    text: Type.String({ maxLength: OWN_REMINDER_TEXT_MAX }),
+    dueAt: instant,
+    every: Type.Optional(RecurrenceSchema),
+  }),
+  object({ kind: Type.Literal('note'), id, text: Type.String({ maxLength: OWN_NOTE_TEXT_MAX }) }),
+  /** A standing task set: by a time (`dueAt`, `every`) or by a system, named as the person knows it. */
+  object({
+    kind: Type.Literal('task'),
+    id,
+    text: Type.String({ maxLength: OWN_TASK_TEXT_MAX }),
+    dueAt: Type.Optional(instant),
+    every: Type.Optional(RecurrenceSchema),
+    system: Type.Optional(Type.String({ maxLength: 120 })),
+  }),
+  object({
+    kind: Type.Literal('removed'),
+    of: Type.Union([Type.Literal('reminder'), Type.Literal('note'), Type.Literal('task')]),
+    id,
+    text: Type.String({ maxLength: OWN_REMINDER_TEXT_MAX }),
+  }),
+  object({
+    kind: Type.Literal('action'),
+    thread: id,
+    capability: Type.String({ maxLength: 80 }),
+    connector: Type.String({ maxLength: 40 }),
+  }),
+]);
+export type AssistantAct = Static<typeof AssistantActSchema>;
+export const MaterialStepSchema = object({
+  kind: Type.Union([Type.Literal('inspect'), Type.Literal('query'), Type.Literal('chart'), Type.Literal('keep')]),
+  items: Type.Array(WorkbenchRefSchema, { maxItems: 1 + WORKBENCH_JOINED_MAX }),
+  failed: Type.Optional(Type.Literal(true)),
+});
+export type MaterialStep = Static<typeof MaterialStepSchema>;
 export const MessageMetaSchema = object({
   access: Type.Optional(
     object({
@@ -4209,6 +4591,22 @@ export const MessageMetaSchema = object({
   recordDraft: Type.Optional(RecordDraftSchema),
   /** A decision of Clew's own, filled in by the assistant and not sent (`PreparedSchema`). */
   prepared: Type.Optional(PreparedSchema),
+  /**
+   * The tool start the assistant prepared in this answer, with what it filled in (`ToolStartSchema`). A message written
+   * before the values were kept holds the tool alone, which readers must bear.
+   */
+  toolStart: Type.Optional(Type.Union([ToolStartSchema, ToolStartRefSchema])),
+  /**
+   * The answers of other systems' assistants that Clew's assistant asked for in this turn (`ConsultedAnswerSchema`), in
+   * the order they were asked: each drawn as that assistant's own above Clew's own words, which may be empty.
+   */
+  consulted: Type.Optional(Type.Array(ConsultedAnswerSchema, { minItems: 1, maxItems: CONSULTS_MAX })),
+  /** The working material this message brought to the conversation (`MessageMaterialSchema`, D176 item 5). */
+  material: Type.Optional(MessageMaterialSchema),
+  /** What the turn did with the working material, in order (`MaterialStepSchema`, D176 item 5); on the answer. */
+  materialSteps: Type.Optional(Type.Array(MaterialStepSchema, { maxItems: 20 })),
+  /** What the assistant carried out alone in this turn, in order (`AssistantActSchema`, D176 item 8); on the answer. */
+  acts: Type.Optional(Type.Array(AssistantActSchema, { minItems: 1, maxItems: ACTS_MAX })),
   toolCalls: Type.Optional(Type.Array(object({ capability: Type.String(), input: Type.Unknown() }))),
   /**
    * Every read the turn made through the registry (D122 item 8): which capability, how many rows it answered, or that
@@ -4245,6 +4643,12 @@ export const MessageMetaSchema = object({
    */
   modelCall: Type.Optional(ModelCallSchema),
   /**
+   * What the call that wrote the conversation's title cost (D91), beside `modelCall`: on the answer of the turn that
+   * started the conversation, when Clew's model was asked for a title from the question (the provider, the wall time,
+   * and the tokens and how the model stopped when known), also when the call failed. Never the title or the question.
+   */
+  titleCall: Type.Optional(ModelCallSchema),
+  /**
    * What the answer's text was written from besides its `reads` (D115, D122 item 4): `items`, the work items whose own
    * text beyond their title (a summary, rows, a receipt, why now) it was given or quotes; `connectors`, every connector
    * whose data it was given or quotes; and `capabilities`, the reads of the earlier answers it was handed. An answer
@@ -4254,6 +4658,9 @@ export const MessageMetaSchema = object({
    */
   basis: Type.Optional(
     object({
+      /** Inputs made available to this answer. Model history requires them to be available again. */
+      material: Type.Optional(Type.Array(WorkbenchRefSchema, { maxItems: WORKBENCH_ITEMS_MAX })),
+      notes: Type.Optional(Type.Array(id, { maxItems: OWN_NOTES_MAX })),
       items: Type.Optional(Type.Array(id, { maxItems: 100 })),
       connectors: Type.Optional(Type.Array(Type.String({ maxLength: 60 }), { maxItems: 100 })),
       capabilities: Type.Optional(Type.Array(Type.String({ maxLength: 200 }), { maxItems: 100 })),
@@ -4503,11 +4910,14 @@ export const ExecutionSummarySchema = object({
 export type ExecutionSummary = Static<typeof ExecutionSummarySchema>;
 /** The longest a record's input may be as JSON for it to be sent as the open thing (D136 item 1). */
 export const OPEN_THING_INPUT_MAX = 2000;
+/** The longest key a page that holds several things may be named by as the open thing (`OpenThing` of kind `page`). */
+export const OPEN_PAGE_KEY_MAX = 200;
 /**
  * The thing that stands open on the page a question is asked beside (D136 item 1): a person or a unit by Clew's id, a
- * record by its read and the input that draws it. It says only which thing: the server resolves it again on every turn,
- * as the asker, and a thing it cannot resolve for them is told to the model as nothing. A work item and a calendar entry
- * are not sent this way: they go as the chip that stands open (`ConversationInput.beside`).
+ * record by its read and the input that draws it, or a page that holds several things by its subject's key and the
+ * part of it shown. It says only which thing: the server resolves it again on every turn, as the asker, and a thing it
+ * cannot resolve for them is told to the model as nothing. A work item and a calendar entry are not sent this way: they
+ * go as the chip that stands open (`ConversationInput.beside`).
  */
 export const OpenThingSchema = Type.Union([
   object({ kind: Type.Literal('person'), id: Type.String({ minLength: 1, maxLength: ENTITY_KEY_MAX }) }),
@@ -4517,6 +4927,18 @@ export const OpenThingSchema = Type.Union([
     capability: Type.String({ minLength: 1, maxLength: 120 }),
     /** The read's input as the page's address holds it; refused when its JSON is longer than `OPEN_THING_INPUT_MAX`. */
     input: Type.Record(Type.String(), Type.Unknown()),
+  }),
+  object({
+    kind: Type.Literal('page'),
+    /**
+     * The page, by the key its subject has (`AskedBeside.subject`): the kind of page before the colon and the page's
+     * own key after it (`entrance:chef`, `entrance-page:chef/rehabilitering`). The server tells the model what is on a
+     * page of a kind it has a resolver for, read for the asker by the page's own module; any other key, and a page the
+     * asker may not read, is told as nothing. What the page shows is never sent.
+     */
+    page: Type.String({ minLength: 3, maxLength: OPEN_PAGE_KEY_MAX, pattern: '^[a-z][a-z-]*:\\S+$' }),
+    /** The part of the page shown, by the page's own key for it (an entrance's view, `?view=`). */
+    part: Type.Optional(Type.String({ minLength: 1, maxLength: 40, pattern: '^[a-z0-9][a-z0-9-]*$' })),
   }),
 ]);
 export type OpenThing = Static<typeof OpenThingSchema>;
@@ -4556,7 +4978,16 @@ export const ThreadSchema = object({
   topic: Type.String(),
   title: Type.String(),
   state: ThreadState,
-  trigger: object({ reason: Type.String(), source: Type.String(), at: instant }),
+  trigger: object({
+    reason: Type.String(),
+    source: Type.String(),
+    at: instant,
+    /**
+     * A question conversation that is there because a standing task the person gave the assistant was carried out
+     * (D176 item 9), not because the person asked: Alla samtal lists it as "Uppdrag". Absent on every other thread.
+     */
+    standing: Type.Optional(Type.Literal(true)),
+  }),
   createdAt: instant,
   updatedAt: instant,
   handledAt: Type.Union([instant, Type.Null()]),
@@ -4621,6 +5052,21 @@ export const ANSWER_CARD_TOPIC = 'answer:';
  */
 export const isAnswerCard = (thread: Pick<Thread, 'kind' | 'connector' | 'topic'>): boolean =>
   thread.kind === 'pushed' && thread.connector === CLEW_CONNECTOR && thread.topic.startsWith(ANSWER_CARD_TOPIC);
+/**
+ * The id of the connector of the assistant's own work items (D176 item 9): a reminder the assistant set, and what a
+ * standing task of its answered, come to the person as work items of this connector.
+ */
+export const ASSISTANT_CONNECTOR = 'assistant';
+/** The topic of the work item a standing task of the assistant's left (D176 item 9), before the task's id. */
+export const STANDING_TOPIC = 'assistant:task:';
+/**
+ * Whether a work item is the one a standing task of the assistant's left (D176 item 9): the assistant's own, under a
+ * task's topic. Its title is what the person asked the assistant to do and its summary the assistant's answer, so it is
+ * no case from a system: a question's words never name it, and its page leads with the answer. A reminder's item, under
+ * another topic of the same connector, is not one.
+ */
+export const isStandingItem = (thread: Pick<Thread, 'kind' | 'connector' | 'topic'>): boolean =>
+  thread.kind === 'pushed' && thread.connector === ASSISTANT_CONNECTOR && thread.topic.startsWith(STANDING_TOPIC);
 /** The timestamp and the content revision of the card on which the person decided. */
 export const cardDecisionVersion = (thread: Pick<Thread, 'updatedAt' | 'decisionRevision'>): string =>
   thread.decisionRevision ? `${thread.updatedAt}/${thread.decisionRevision}` : thread.updatedAt;
@@ -5378,6 +5824,15 @@ export const CapabilitySwitchSchema = object({
   enabled: Type.Optional(Type.Literal(false)),
   model: Type.Optional(Type.Literal(false)),
 });
+/** D180. The types of delegation that an administrator can offer per action. */
+export const MANDATE_KINDS = ['once', 'conversation', 'period', 'ongoing'] as const;
+export type MandateKind = (typeof MANDATE_KINDS)[number];
+const mandateKinds = Type.Array(literals(MANDATE_KINDS), {
+  minItems: 1,
+  maxItems: MANDATE_KINDS.length,
+  uniqueItems: true,
+});
+const mandateRevision = Type.String({ minLength: 1, maxLength: 100 });
 /**
  * What is stored per capability: the two narrowing switches, and `menu: true` when the administrator put the capability's
  * view in the menu (D40). The menu is a place, not access, so it is the one value that is switched on, and only for a
@@ -5393,6 +5848,21 @@ export const CapabilityOverrideSchema = object({
   row: Type.Optional(Type.Literal(true)),
   lens: Type.Optional(Type.Literal(true)),
   column: Type.Optional({ ...viewKey, description: 'The key of the field of the view shown as a column on "Alla".' }),
+  /**
+   * On the listing read of the assistants profile only (D177 item 9): the administrator lets Clew's assistant consult
+   * this connection's assistants without the person being asked first. Switched on, never a default.
+   */
+  consult: Type.Optional(Type.Literal(true)),
+  /**
+   * On a read that answers rows: an administrator has let its answer be handed to the workbench as a table when it is
+   * too long to hand a model (D176 item 5, "Svar får räknas på"). Switched on for a connection's reads together,
+   * never a default.
+   */
+  compute: Type.Optional(Type.Literal(true)),
+  /** D180: administrative eligibility only. A personal mandate is also required. */
+  alone: Type.Optional(Type.Literal(true)),
+  mandateKinds: Type.Optional(mandateKinds),
+  mandateRevision: Type.Optional(mandateRevision),
 });
 export type CapabilityOverride = Static<typeof CapabilityOverrideSchema>;
 /** What is stored per area of a connector (D54): `figure: false` when the administrator switched its figure off on Hem. Narrowing only. */
@@ -5402,6 +5872,40 @@ const connectorId = Type.String({ pattern: '^[a-z][a-z0-9-]*$', minLength: 1, ma
 const connectorUrl = Type.String({ pattern: '^https?://[^\\s]+$', minLength: 8, maxLength: 500 });
 const registrationId = Type.String({ pattern: '^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$' });
 const connectorSecret = Type.String({ minLength: 16, maxLength: 500 });
+const mandateAction = {
+  connector: connectorId,
+  capability: Type.String({ minLength: 1, maxLength: 80 }),
+  registrationId,
+  mandateRevision,
+};
+const mandateTime = Type.Integer({ minimum: 0, maximum: 8640000000000000 });
+export interface MandateInput {
+  connector: string;
+  capability: string;
+  registrationId: string;
+  mandateRevision: string;
+  kind: MandateKind;
+  requestId?: string;
+  conversationId?: string;
+  from?: number;
+  until?: number;
+}
+export type MandateView = MandateInput & { id: string; createdAt: string; reserved?: boolean };
+export type MandateOffer = Pick<MandateInput, 'connector' | 'capability' | 'registrationId' | 'mandateRevision'> & {
+  title: string;
+  source: string;
+  kinds: MandateKind[];
+};
+export const MandateInputSchema = Type.Union([
+  object({ ...mandateAction, kind: Type.Literal('once'), requestId: Type.String({ pattern: '^[a-f0-9]{64}$' }) }),
+  object({
+    ...mandateAction,
+    kind: Type.Literal('conversation'),
+    conversationId: Type.String({ minLength: 1, maxLength: 120 }),
+  }),
+  object({ ...mandateAction, kind: Type.Literal('period'), from: mandateTime, until: mandateTime }),
+  object({ ...mandateAction, kind: Type.Literal('ongoing') }),
+]);
 /** Administration inputs (D23). Validated again on the server; a secret never comes back out. */
 export const AddConnectorInput = object({ id: connectorId, url: connectorUrl, secret: connectorSecret });
 export type AddConnectorInput = Static<typeof AddConnectorInput>;
@@ -5416,6 +5920,13 @@ export const ConnectorPatchInput = object({
   audience: Type.Optional(ConnectorAudienceSchema),
   scanEnabled: Type.Optional(Type.Boolean()),
   toolsEnabled: Type.Optional(Type.Boolean()),
+  /**
+   * "Assistenter får rådfrågas utan att fråga först" (D177 item 9), for a connection with the assistants profile: true
+   * lets Clew's assistant consult its assistants in the middle of a turn, false asks the person first again.
+   */
+  consultUnasked: Type.Optional(Type.Boolean()),
+  /** Whether the connection's answers may be handed to the workbench to be computed on (D176 item 5). */
+  computeOn: Type.Optional(Type.Boolean()),
   /** The shared header (D88): true makes this connector the one that gives it, taking it from the previous holder; false gives it up. */
   header: Type.Optional(Type.Boolean()),
   capabilities: Type.Optional(Type.Record(Type.String({ maxLength: 80 }), CapabilitySwitchSchema)),
@@ -5427,6 +5938,13 @@ export const ConnectorPatchInput = object({
    * false moves it back under Verktyg. At most `ROW_TOOLS_MAX` across the installation.
    */
   row: Type.Optional(Type.Record(Type.String({ maxLength: 80 }), Type.Boolean())),
+  /**
+   * "Får utföras av assistenten" (D176 item 8), by capability name: true allows the administrator to
+   * offer kinds of personal mandates for this action (D180). Only an `execute` that declares
+   * its `undo`; any other name is refused.
+   */
+  alone: Type.Optional(Type.Record(Type.String({ maxLength: 80 }), Type.Boolean())),
+  mandateKinds: Type.Optional(Type.Record(Type.String({ maxLength: 80 }), mandateKinds)),
   /** Lenses on an entity's list (D97), by capability name: true offers the read under Visa, false takes it out. */
   lens: Type.Optional(Type.Record(Type.String({ maxLength: 80 }), Type.Boolean())),
   /** Columns on "Alla" (D97), by capability name: the key of the view field shown, null takes the column out. */
@@ -5519,6 +6037,12 @@ export interface ConnectorCapabilityView {
    * installation, which the server enforces.
    */
   column?: { fields: Array<{ key: string; label: string }>; on: string | null };
+  /**
+   * An `execute` that declares its `undo` (D176 item 8): whether the administrator has let the assistant carry it out
+   * alone, and for how many minutes the connector says it can be undone. Absent for every other capability, which
+   * cannot be switched on.
+   */
+  alone?: { on: boolean; minutes: number; kinds?: MandateKind[] };
 }
 export interface ConnectorAreaView {
   id: string;
@@ -5545,6 +6069,13 @@ export interface ConnectorSummary {
   audience: ConnectorAudience;
   scanEnabled: boolean;
   toolsEnabled: boolean;
+  /**
+   * Present only for a connection with the assistants profile (D177 item 9): whether Clew's assistant may consult its
+   * assistants without the person being asked first.
+   */
+  consultUnasked?: boolean;
+  /** Present for a connection that has reads answering rows: whether their answers may be computed on (D176 item 5). */
+  computeOn?: boolean;
   /** The connector that gives Clew its shared header (D88): at most one row holds it. */
   header: boolean;
   /** Registered in the live registry right now (a remote draft with no manifest is not). */
@@ -5595,8 +6126,12 @@ export interface ConnectorDetail extends ConnectorSummary {
   uses: string[];
   /** The audience whose token the connector is handed (`delegation`), or null when it is handed none. */
   delegation: string | null;
-  /** The manifest the service offers when it differs from the approved one: since when, and what it would change. Never live until approved. */
-  offered: { at: string; revision: string; diff: ManifestDiff } | null;
+  /**
+   * The manifest the service offers when it differs from the approved one: since when, and what it would change. Never
+   * live until approved. `breaks` names the items of audience entrances it would break (D178), and is absent when it
+   * would break none.
+   */
+  offered: { at: string; revision: string; diff: ManifestDiff; breaks?: ManifestBreak[] } | null;
   /** The read the manifest names as the header's source (D88), or null when the connector cannot give one. */
   headerCapability: string | null;
   createdBy: string;
@@ -5634,6 +6169,38 @@ export interface ManifestDiff {
   /** Every other top-level field of the manifest that changed, by its name in the protocol. */
   fields: string[];
   same: boolean;
+}
+/**
+ * Why a thing an audience entrance places (D178) would stop resolving once an offered manifest is accepted (the system
+ * design for entrances, section 4): what it points at goes (`removed`), a view would no longer open without input
+ * (`not-a-view`), an action would no longer stand by itself (`not-standalone`), an area would lose its figure
+ * (`no-figure`), or a connector that keeps its tools would no longer serve documents (`no-documents`, D179 item 10), so a
+ * tool of it that answers a document stops working; which of its tools do, only the source knows, per person.
+ */
+export type ManifestBreakReason = 'removed' | 'not-a-view' | 'not-standalone' | 'no-figure' | 'no-documents';
+/**
+ * What of a connector an offered manifest takes away that something placed elsewhere may point at: a view or an action by
+ * its capability, an area's figure by the area, every assistant of the connector when its assistants' list goes, and
+ * every tool of it when its tools profile goes (D179). Only what qualifies under the approved manifest and would not
+ * under the offered one.
+ */
+export type ManifestLoss =
+  | { kind: 'view' | 'action'; capability: string; reason: ManifestBreakReason }
+  | { kind: 'figure'; area: string; reason: ManifestBreakReason }
+  | { kind: 'assistant' | 'tool'; reason: ManifestBreakReason };
+/**
+ * An item of an audience entrance (D178) that an offered manifest would break: the entrance by its address name and its
+ * draft's name, the documents it is placed in, what it points at (`entranceItemRef`: `view:<capability>`,
+ * `figure:<connector>/<area>`, `action:<capability>`, `assistant:<connector>:<ref>`, `tool:<connector>:<ref>`) and why.
+ * Names no person. Accepting the offer is still allowed and nothing repairs the item: the administrator tells the
+ * entrance's editors.
+ */
+export interface ManifestBreak {
+  entrance: { slug: string; name: string };
+  placed: Array<'draft' | 'published'>;
+  kind: 'view' | 'figure' | 'action' | 'assistant' | 'tool';
+  ref: string;
+  reason: ManifestBreakReason;
 }
 
 /**
@@ -5852,6 +6419,17 @@ export const ActInput = object({
   values: Type.Optional(AskValuesSchema),
 });
 export type ActInput = Static<typeof ActInput>;
+/** A person delegates a single proposal as reviewed. Only the server computes the bound request digest. */
+export const OnceMandateInputSchema = object({
+  ...mandateAction,
+  kind: Type.Literal('once'),
+  threadId: id,
+  action: ActInput,
+});
+export type OnceMandateInput = Static<typeof OnceMandateInputSchema>;
+export type MandateGrant =
+  (Omit<MandateInput, 'requestId' | 'kind'> & { kind: Exclude<MandateKind, 'once'> }) | OnceMandateInput;
+export type PersonalMandates = { grants: MandateView[]; offers: MandateOffer[] };
 /** `POST /api/threads/:id/effect`: what the action would write with these rows and answers; nothing is written (D112). */
 export const EffectInput = object({
   actionId: id,
@@ -5978,6 +6556,12 @@ export const ConversationInput = object({
    * written. Unique per question, never reused for other words.
    */
   turn: Type.Optional(TurnKey),
+  /**
+   * The space of the working material the person handed in for this question before a conversation existed (D176
+   * item 5), as the upload answered it. A conversation that has a space keeps its own and this says nothing. Never
+   * trusted for access: a space of another person holds nothing for the asker.
+   */
+  material: Type.Optional(WorkbenchSpaceSchema),
 });
 export type ConversationInput = Static<typeof ConversationInput>;
 /**
@@ -6141,6 +6725,20 @@ export const TurnEventSchema = Type.Union([
       source: HandoverAssistantSchema.properties.source,
     }),
   }),
+  // Clew's assistant is consulting another system's assistant in the middle of its turn (D177 item 9): the answer as
+  // it is written, for a surface of that assistant's own above Clew's words. `reset` replaces what was heard so far.
+  object({
+    type: Type.Literal('consult'),
+    assistant: object({
+      id: HandoverAssistantSchema.properties.id,
+      name: HandoverAssistantSchema.properties.name,
+      source: HandoverAssistantSchema.properties.source,
+    }),
+    delta: Type.String(),
+    reset: Type.Optional(Type.Boolean()),
+  }),
+  // The consulted assistant's answer as it is kept: it replaces what `consult` drew for that assistant.
+  object({ type: Type.Literal('consulted'), answer: ConsultedAnswerSchema }),
 ]);
 export type TurnEvent = Static<typeof TurnEventSchema>;
 /** One server-sent event of `POST /api/conversation/stream` (D36): the turn's events, then the finished turn or the Swedish error. */

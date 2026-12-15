@@ -103,8 +103,9 @@ function FullWidthImage({ src, alt }: { src: string; alt: string }) {
  * under the title once something has happened (`ActionRow`); the rows are the steps under that (a `Stepper` below five
  * rows, with Skicka last until it is sent; a `ProgressBar` from five, with the rows as a list in the end panel); the
  * row's decision and its document are in the column; the item's facts, "Varför ser jag detta?" and "Händelser" are in
- * the end panel (after the row where the window is narrow); and the decision's buttons, then Skicka, are in the pinned
- * footer until it is sent. On a phone nothing is pinned above the step; on a short screen nothing is pinned at all.
+ * the end panel (after the row where the window is narrow); and the decision's buttons, then Skicka, are in the footer
+ * until it is sent. The page scrolls as one and the footer stays at the window's foot (the product owner, 2026-12-04);
+ * on a phone the head scrolls with the step; on a short screen nothing stays at all.
  *
  * An address that names no step opens where the next press is: the first row not yet judged, or once it is sent the
  * first row the source refused or left unanswered. The decisions are the person's draft for the session

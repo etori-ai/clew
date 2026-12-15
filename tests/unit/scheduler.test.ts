@@ -367,6 +367,41 @@ describe('the scheduled jobs', () => {
     );
     expect(w.calls).toEqual(['undo:t1', 'receipt:t2']);
   });
+  test('a task of the assistant’s reaches its use case with its generation; a malformed one changes nothing, and without the use case the kind is refused', async () => {
+    const due: Array<[string, number]> = [];
+    const base = {
+      jobs: memoryJobs(),
+      clock: () => new Date(T0),
+      signIns: { removeExpired: async () => undefined },
+      log: () => undefined,
+      people: { granted: async () => [], personaFor: async () => undefined },
+      threads: { ensureThreads: async () => undefined, closeReceiptWindow: async () => undefined },
+      calendar: { closeUndoWindow: async () => undefined },
+    };
+    const scheduler = createScheduler({
+      ...base,
+      own: {
+        due: async (taskId, generation) => {
+          due.push([taskId, generation]);
+        },
+      },
+    });
+    await scheduler.run({
+      id: 'assistant-task:t1:2',
+      kind: 'assistant-task',
+      payload: { taskId: 't1', generation: 2 },
+    });
+    await scheduler.run({
+      id: 'assistant-task:t2:x',
+      kind: 'assistant-task',
+      payload: { taskId: 't2', generation: 'x' },
+    });
+    await scheduler.run({ id: 'assistant-task:-:1', kind: 'assistant-task', payload: { generation: 1 } });
+    expect(due).toEqual([['t1', 2]]);
+    await expect(
+      createScheduler(base).run({ id: 'a', kind: 'assistant-task', payload: { taskId: 't1', generation: 1 } }),
+    ).rejects.toThrow('Unsupported scheduled job kind: assistant-task');
+  });
   test('the nightly scan runs for everyone with a grant, skips a gone grant, logs a failed person and reschedules itself', async () => {
     const w = world();
     await w.scheduler.run({ id: 'scan:2026-11-04', kind: NIGHTLY, payload: {} });
