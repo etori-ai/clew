@@ -1,3 +1,4 @@
+import { collectWithinBudget, TIMEOUT, withinBudget } from '@clew/connectors/read-budget';
 import type { Actor, SourceOptions } from '@clew/connectors';
 import { NewsOutputSchema, checkContract, openRef, type NewsResult } from '@clew/contracts';
 import { merge, type SourceOutcome } from './domain';
@@ -11,13 +12,6 @@ import { DEFAULT_BUDGET, type NewsCall, type NewsDeps, type NewsSourceRef } from
  */
 export function newsUsecases(deps: NewsDeps) {
   const budget = { ...DEFAULT_BUDGET, ...deps.budget };
-  const withinBudget = <T>(work: Promise<T>, ms: number): Promise<T | typeof TIMEOUT> => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<typeof TIMEOUT>(resolve => {
-      timer = setTimeout(() => resolve(TIMEOUT), ms);
-    });
-    return Promise.race([work, late]).finally(() => clearTimeout(timer));
-  };
   async function askSource(source: NewsSourceRef, call: NewsCall): Promise<SourceOutcome> {
     const base = { id: source.connectorId, source: source.source };
     try {
@@ -34,12 +28,8 @@ export function newsUsecases(deps: NewsDeps) {
   async function list(actor: Actor, call: NewsCall, options: SourceOptions = {}): Promise<NewsResult> {
     const sources = deps.sources(actor, options);
     const pending = sources.map(s => askSource(s, call));
-    const settled = await withinBudget(Promise.all(pending), budget.totalMs);
-    // The total budget ended first: take what has answered and let the stragglers finish unobserved.
-    const outcomes =
-      settled === TIMEOUT
-        ? (await Promise.all(pending.map(p => withinBudget(p, 0)))).filter((o): o is SourceOutcome => o !== TIMEOUT)
-        : settled;
+    const answers = await collectWithinBudget(pending, budget.totalMs);
+    const outcomes = answers.filter(answer => answer !== undefined);
     // A row opens in Clew in the source it came from, when it has no link out and the source declares the read (D38).
     const opens = new Map(sources.filter(s => s.open).map(s => [s.connectorId, s]));
     const rows = merge(outcomes).map(row => {
@@ -51,5 +41,4 @@ export function newsUsecases(deps: NewsDeps) {
   }
   return { list };
 }
-const TIMEOUT = Symbol('timeout');
 export type NewsUsecases = ReturnType<typeof newsUsecases>;

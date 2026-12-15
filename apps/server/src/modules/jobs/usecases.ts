@@ -1,3 +1,4 @@
+import { collectWithinBudget, TIMEOUT, withinBudget } from '@clew/connectors/read-budget';
 import { Value } from 'typebox/value';
 import type { AuthenticatedContext } from '@clew/contracts';
 import { audiencedActorOf, type AudiencedActor } from '@clew/connectors';
@@ -15,7 +16,6 @@ import { applies, classify, connectorOf, ledgerSteps, partial, stepProblem } fro
 import { DEFAULT_BUDGET, type JobCall, type JobDeps } from './model';
 
 export const ADMIN_CAPABILITY = 'admin.connectors';
-const TIMEOUT = Symbol('timeout');
 /**
  * Jobs (D55). `assemble` is the composite that replaces per-flow code: for one fact it takes every binding of the fact's
  * kind that the person is inside the audience of, and of its connector (`applies`), asks those followers all at once
@@ -27,13 +27,6 @@ export function jobUsecases(deps: JobDeps) {
   const budget = { ...DEFAULT_BUDGET, ...deps.budget };
   const bindingRevision = (b: FollowBinding) =>
     deps.digest([b.id, b.kind, b.capability, b.audience, b.within ?? null, b.enabled, b.updatedAt]);
-  const withinBudget = <T>(work: Promise<T>, ms: number): Promise<T | typeof TIMEOUT> => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<typeof TIMEOUT>(resolve => {
-      timer = setTimeout(() => resolve(TIMEOUT), ms);
-    });
-    return Promise.race([work, late]).finally(() => clearTimeout(timer));
-  };
   /** The bindings of a fact kind that are there for this person (`applies`); the rest are not named to them. */
   const bindingsFor = async (actor: AudiencedActor, kind: string) =>
     (await deps.bindings.list(kind)).filter(b => applies(b, actor, id => deps.inConnectorAudience(actor, id)));
@@ -105,11 +98,7 @@ export function jobUsecases(deps: JobDeps) {
       }
       pending.push(ask(b, connectorId, source, fact, call));
     }
-    const settled = await withinBudget(Promise.all(pending), budget.totalMs);
-    const outcomes =
-      settled === TIMEOUT
-        ? await Promise.all(pending.map(p => withinBudget(p, 0).then(o => (o === TIMEOUT ? undefined : o))))
-        : settled;
+    const outcomes = await collectWithinBudget(pending, budget.totalMs);
     const asked = bindings.filter(b => !sources.some(s => s.binding === b.id));
     const steps: JobStepDraft[] = [];
     outcomes.forEach((o, i) => {

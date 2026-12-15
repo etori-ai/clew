@@ -1,3 +1,4 @@
+import { collectWithinBudget, TIMEOUT, withinBudget } from '@clew/connectors/read-budget';
 import { CapabilityError, type Actor, type SourceOptions } from '@clew/connectors';
 import { RequestsOutputSchema, checkContract, openRef } from '@clew/contracts';
 import { merge, systemReport, unanswered, type RequestList, type SystemOutcome } from './domain';
@@ -11,13 +12,6 @@ import { DEFAULT_BUDGET, type RequestCall, type RequestDeps, type RequestSourceR
  */
 export function requestUsecases(deps: RequestDeps) {
   const budget = { ...DEFAULT_BUDGET, ...deps.budget };
-  const withinBudget = <T>(work: Promise<T>, ms: number): Promise<T | typeof TIMEOUT> => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<typeof TIMEOUT>(resolve => {
-      timer = setTimeout(() => resolve(TIMEOUT), ms);
-    });
-    return Promise.race([work, late]).finally(() => clearTimeout(timer));
-  };
   async function askSystem(source: RequestSourceRef, call: RequestCall): Promise<SystemOutcome> {
     const base = { id: source.connectorId, source: source.source };
     try {
@@ -34,18 +28,10 @@ export function requestUsecases(deps: RequestDeps) {
   async function list(actor: Actor, call: RequestCall, options: SourceOptions = {}): Promise<RequestList> {
     const sources = deps.sources(actor, options);
     const pending = sources.map(s => askSystem(s, call));
-    const settled = await withinBudget(Promise.all(pending), budget.totalMs);
-    let outcomes: SystemOutcome[];
-    if (settled === TIMEOUT) {
-      // The total budget ended first: take what has answered, call the rest timed out, and let the stragglers finish unobserved.
-      outcomes = await Promise.all(
-        pending.map(p => withinBudget(p, 0).then(o => (o === TIMEOUT ? undefined : o))),
-      ).then(partial =>
-        partial.map(
-          (o, i) => o ?? { id: sources[i]!.connectorId, source: sources[i]!.source, status: 'timeout' as const },
-        ),
-      );
-    } else outcomes = settled;
+    const answers = await collectWithinBudget(pending, budget.totalMs);
+    const outcomes: SystemOutcome[] = answers.map(
+      (answer, i) => answer ?? { id: sources[i]!.connectorId, source: sources[i]!.source, status: 'timeout' },
+    );
     // An empty list must mean "nothing ordered or reported", never "nobody answered".
     if (sources.length > 0 && outcomes.every(o => o.status !== 'ok'))
       throw new CapabilityError(
@@ -64,5 +50,4 @@ export function requestUsecases(deps: RequestDeps) {
   }
   return { list };
 }
-const TIMEOUT = Symbol('timeout');
 export type RequestUsecases = ReturnType<typeof requestUsecases>;
