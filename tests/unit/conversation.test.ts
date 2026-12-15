@@ -1413,6 +1413,22 @@ describe('the assistant drafts, the person decides (D112 item 8)', () => {
     await w.assistant.converse(hillevi, { text: 'Vad händer i dag?' });
     expect(offered.at(-1)).not.toContain('clew__draftAction');
   });
+  test('a draft waits for a decision or a partial result but may retry after a complete failure', async () => {
+    const w = world();
+    const card = await rehab(w);
+    for (const state of ['pending', 'running', 'unknown', 'partial', 'failed'] as const) {
+      const execution = {
+        id: 'one',
+        decisionId: 'book',
+        operation: 'hr.bookTalk',
+        state,
+        reason: null,
+        compensates: null,
+      };
+      const actions = draftableActions(w.registry, hillevi, { ...card, execution });
+      expect(actions.map(a => a.id)).toEqual(state === 'failed' ? ['book'] : []);
+    }
+  });
   test('only what the person may do is offered, and only on an open item', async () => {
     const w = world();
     const card = await rehab(w);

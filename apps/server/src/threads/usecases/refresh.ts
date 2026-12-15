@@ -1,4 +1,4 @@
-import type { AuthenticatedContext } from '@clew/contracts';
+import { type AuthenticatedContext, executionPending } from '@clew/contracts';
 import type { ScanObservation, ThreadDraft } from '@clew/connectors';
 import {
   PRESENCE_MS,
@@ -10,6 +10,20 @@ import {
 } from '../refresh-model';
 import { inOneOrder as canonical } from '../domain';
 import { keyedDrafts } from './keys';
+import { cancelPersonalTimers } from './reminders';
+
+/** A source that resolves or replaces a card also ends its hand-off, snooze and personal reminder in this transaction. */
+export async function closeSourceCard(tx: RefreshTx, threadId: string, at: string) {
+  await tx.updateThread(threadId, {
+    state: 'handled',
+    handledAt: at,
+    waitingOn: null,
+    handedOn: null,
+    snoozedUntil: null,
+    updatedAt: at,
+  });
+  await cancelPersonalTimers(tx, threadId, at);
+}
 
 const assignment = (p: AuthenticatedContext) => p.unitId + ':' + p.role;
 /**
@@ -47,8 +61,7 @@ export function refreshUsecases({
    * when a scan under their current authority makes the card for the same work (D135), with its audit row.
    */
   async function supersede(tx: RefreshTx, threadId: string, connector: string, at: string) {
-    await tx.updateThread(threadId, { state: 'handled', handledAt: at, waitingOn: null, updatedAt: at });
-    await tx.cancelTimer(`snooze:${threadId}`, at);
+    await closeSourceCard(tx, threadId, at);
     await tx.writeAudit({
       actor: 'system:refresh',
       action: 'thread.superseded',
@@ -193,7 +206,7 @@ export function refreshUsecases({
         const changed = occurrences.some(o => (o.old ? o.old.revision !== o.value.revision : !!oldThreadId));
         if (thread && thread.sourceAuthorization !== job.authorizationVersion) {
           // Changing authority must not create another approval for an unresolved or already-confirmed occurrence.
-          if (thread.execution && ['pending', 'running', 'unknown'].includes(thread.execution.state)) continue;
+          if (executionPending(thread.execution?.state)) continue;
           if ((thread.receipt || thread.state === 'dismissed') && !changed) continue;
           // D135: an open card made under other authority is superseded by the one this scan makes for the same work, so
           // a change of the person's assignments leaves no hidden open card behind. A receipt or a dismissal is history.
@@ -201,11 +214,7 @@ export function refreshUsecases({
           thread = undefined;
         }
         // An action accepted during this scan wins. A newer observation may try again on the next refresh.
-        if (
-          thread &&
-          (baseline[thread.id] !== projectionVersion(thread) ||
-            (thread.execution && ['pending', 'running', 'unknown'].includes(thread.execution.state)))
-        )
+        if (thread && (baseline[thread.id] !== projectionVersion(thread) || executionPending(thread.execution?.state)))
           continue;
         if (thread?.state === 'dismissed' && !changed) {
           for (const o of occurrences)
@@ -224,12 +233,7 @@ export function refreshUsecases({
           // the receipt stays on the closed card as history, and no row is offered on two cards.
           if (left && thread.state === 'open') await supersede(tx, thread.id, job.connector, at);
           const retry = left && thread.execution && (await tx.lockThread(job.personId, `retry:${thread.execution.id}`));
-          if (
-            retry &&
-            retry.state === 'open' &&
-            !retry.receipt &&
-            !(retry.execution && ['pending', 'running', 'unknown'].includes(retry.execution.state))
-          )
+          if (retry && retry.state === 'open' && !retry.receipt && !executionPending(retry.execution?.state))
             await supersede(tx, retry.id, job.connector, at);
           thread = undefined;
         }
@@ -367,8 +371,7 @@ export function refreshUsecases({
         const t = o.threadId ? await tx.lockThread(job.personId, o.threadId) : undefined;
         if (
           t &&
-          ((!touched.has(t.id) && baseline[t.id] !== projectionVersion(t)) ||
-            (t.execution && ['pending', 'running', 'unknown'].includes(t.execution.state)))
+          ((!touched.has(t.id) && baseline[t.id] !== projectionVersion(t)) || executionPending(t.execution?.state))
         )
           continue;
         await tx.saveOccurrence({ ...o, sourceState: 'resolved', observedAt });
@@ -384,19 +387,8 @@ export function refreshUsecases({
       for (const threadId of [...new Set(after.filter(o => o.threadId).map(o => o.threadId!))]) {
         if (after.some(o => o.threadId === threadId && o.sourceState === 'open')) continue;
         const t = await tx.lockThread(job.personId, threadId);
-        if (
-          t?.state !== 'open' ||
-          t.receipt ||
-          (t.execution && ['pending', 'running', 'unknown'].includes(t.execution.state))
-        )
-          continue;
-        await tx.updateThread(threadId, {
-          state: 'handled',
-          handledAt: at,
-          waitingOn: null,
-          ...(t.handedOn ? { handedOn: null } : {}),
-          updatedAt: at,
-        });
+        if (t?.state !== 'open' || t.receipt || executionPending(t.execution?.state)) continue;
+        await closeSourceCard(tx, threadId, at);
         await tx.writeAudit({
           actor: 'system:refresh',
           action: 'thread.source_resolved',

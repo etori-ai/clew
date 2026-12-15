@@ -5,6 +5,7 @@
   "version": "0.0.1",
   "exports": {
     ".": "./src/index.ts",
+    "./read-budget": "./src/read-budget.ts",
     "./protocol": "./src/protocol.ts",
     "./remote": "./src/remote.ts",
     "./preview": "./src/preview.ts",

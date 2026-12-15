@@ -119,6 +119,7 @@ export function followupContract(name: string, make: (options?: { answered?: boo
         clock: () => new Date(at),
         readReplies: async () => {
           if (unreadable.replies) throw new Error('calendar unavailable');
+          return { pending: [h.id + ':proposal'] };
         },
       }),
     };

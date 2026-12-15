@@ -1,5 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
-import type { Thread } from '@clew/contracts';
+import { TALK_PLANNING_TOPIC, type Thread } from '@clew/contracts';
 import type { api } from './api';
 import { isLoggedQuery } from './logged-reads';
 import { keys } from './query-keys';
@@ -10,13 +10,22 @@ type ThreadList = Awaited<ReturnType<typeof api.threads>>;
 export const upsertThread = (list: Thread[], thread: Thread): Thread[] =>
   list.some(t => t.id === thread.id) ? list.map(t => (t.id === thread.id ? thread : t)) : [thread, ...list];
 
-/** A refetch of a key that already has data is cancelled, so an older answer cannot land after the write; a first load is left alone. */
-const settleFetches = async (client: QueryClient, id: string) => {
-  if (client.getQueryState(keys.threads)?.data !== undefined)
-    await client.cancelQueries({ queryKey: keys.threads, exact: true });
-  if (client.getQueryState(keys.thread(id))?.data !== undefined)
-    await client.cancelQueries({ queryKey: keys.thread(id), exact: true });
-};
+/**
+ * A preview can be rolled back, so let first loads complete. A confirmed answer replaces even a pending first
+ * detail read. If the stream is still loading, restart its active read to get the other cards and source metadata.
+ */
+async function settleFetches(client: QueryClient, id: string, write: 'preview' | 'confirmed') {
+  const list = client.getQueryState(keys.threads);
+  const initialList = list?.data === undefined && (list?.fetchStatus === 'fetching' || list?.fetchStatus === 'paused');
+  const confirmed = write === 'confirmed';
+  await Promise.all(
+    [keys.threads, keys.thread(id)].map(queryKey => {
+      if (confirmed || client.getQueryData(queryKey) !== undefined)
+        return client.cancelQueries({ queryKey, exact: true });
+    }),
+  );
+  if (confirmed && initialList) void client.invalidateQueries({ queryKey: keys.threads, exact: true });
+}
 const writeThread = (client: QueryClient, thread: Thread) => {
   client.setQueryData(keys.thread(thread.id), thread);
   client.setQueryData<ThreadList>(keys.threads, current =>
@@ -44,7 +53,7 @@ export const invalidateCalendar = (client: QueryClient) =>
  * before the mutation is cancelled first, so an older answer cannot land afterwards and put the old thread back.
  */
 export async function applyThread(client: QueryClient, thread: Thread): Promise<void> {
-  await settleFetches(client, thread.id);
+  await settleFetches(client, thread.id, 'confirmed');
   writeThread(client, thread);
   void client.invalidateQueries({ queryKey: keys.areas });
   void client.invalidateQueries({ queryKey: keys.attention });
@@ -63,7 +72,7 @@ export async function applyThread(client: QueryClient, thread: Thread): Promise<
  * no answer from the server is ever the same object.
  */
 export async function previewThread(client: QueryClient, thread: Thread): Promise<() => void> {
-  await settleFetches(client, thread.id);
+  await settleFetches(client, thread.id, 'preview');
   const one = keys.thread(thread.id);
   const before = {
     entry: client.getQueryData<ThreadList>(keys.threads)?.threads.find(t => t.id === thread.id),
@@ -71,11 +80,12 @@ export async function previewThread(client: QueryClient, thread: Thread): Promis
   };
   writeThread(client, thread);
   const predicted = client.getQueryData<ThreadList>(keys.threads)?.threads.find(t => t.id === thread.id);
-  const written = client.getQueryState(one)?.dataUpdatedAt;
+  const written = client.getQueryData<Thread>(one);
   return () => {
-    if (client.getQueryState(one)?.dataUpdatedAt === written) {
+    if (client.getQueryData<Thread>(one) === written) {
       if (before.one) client.setQueryData(one, before.one);
-      else client.removeQueries({ queryKey: one, exact: true });
+      // Removing an observed first load disconnects its observer and leaves the refused preview on screen.
+      else void client.resetQueries({ queryKey: one, exact: true });
     }
     if (!predicted) return;
     client.setQueryData<ThreadList>(keys.threads, current =>
@@ -150,6 +160,6 @@ export function readItemsAgain(client: QueryClient): void {
 
 /** The proposal thread the calendar page sits beside: the open one, else the latest one on the topic. */
 export const pickProposalThread = (list: Thread[]): Thread | null =>
-  list.find(t => t.state === 'open' && t.topic === 'utvecklingssamtal') ??
-  list.find(t => t.topic === 'utvecklingssamtal') ??
+  list.find(t => t.state === 'open' && t.topic === TALK_PLANNING_TOPIC) ??
+  list.find(t => t.topic === TALK_PLANNING_TOPIC) ??
   null;

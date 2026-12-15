@@ -1,3 +1,4 @@
+import { talkAgenda } from '../apps/server/src/modules/calendar/usecases/reads';
 import { describe, expect, test } from 'bun:test';
 import type {
   AuditEntry,
@@ -30,6 +31,7 @@ const plus = (iso: string, ms: number) => new Date(Date.parse(iso) + ms).toISOSt
 const unique = () => Math.random().toString(36).slice(2, 10);
 const draft = (personId: string, overrides: Partial<NewProposalThread> = {}): NewProposalThread => ({
   id: `t-${unique()}`,
+  sourceAuthorization: 'v1',
   personId,
   topic: `utvecklingssamtal-${unique()}`,
   title: 'Planera utvecklingssamtal vecka 46',
@@ -117,6 +119,7 @@ export function proposalStoreContract(name: string, make: () => Promise<Proposal
       const read = (await store.readThread(a, t.id))!;
       expect(read.thread).toMatchObject({
         id: t.id,
+        sourceAuthorization: t.sourceAuthorization,
         kind: 'pushed',
         state: 'open',
         topic: t.topic,
@@ -194,7 +197,7 @@ export function proposalStoreContract(name: string, make: () => Promise<Proposal
         people: [a, b],
       } = await make();
       const t1 = draft(a),
-        t2 = draft(a),
+        t2 = draft(a, { sourceAuthorization: 'v2' }),
         other = draft(b);
       const mine = ['proposed', 'confirmed', 'final', 'declined', 'undone', 'superseded'].map((status, i) =>
         proposal(i % 2 ? t1.id : t2.id, a, 'P' + i, { status: status as ProposalRecord['status'] }),
@@ -204,6 +207,13 @@ export function proposalStoreContract(name: string, make: () => Promise<Proposal
         await tx.insertProposals([...mine, proposal(other.id, b, 'Q')]);
       });
       expect((await store.activeProposals(a)).map(p => p.status).sort()).toEqual(['confirmed', 'final', 'proposed']);
+      const agenda = async (version: string) =>
+        (await talkAgenda(store, { id: a, authorizationVersion: version })).proposals.map(p => p.status).sort();
+      expect(await agenda('v1')).toEqual(['confirmed']);
+      expect(await agenda('v2')).toEqual(['final', 'proposed']);
+      expect(await agenda('v3')).toEqual([]);
+      await store.transaction(tx => tx.updateThread(t2.id, { state: 'handled', handledAt: T0, updatedAt: T0 }));
+      expect(await agenda('v2')).toEqual(['final']);
     });
     test('booked proposals are the confirmed, final and accepted ones that invite these people by id, whoever owns them (M1, N3)', async () => {
       const {

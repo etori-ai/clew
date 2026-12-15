@@ -1,4 +1,5 @@
 import {
+  executionPending,
   suggestedAnswers,
   type Ask,
   type AskSuggestion,
@@ -78,7 +79,7 @@ export function draftableActions(
   thread: Thread,
 ): DraftableAction[] {
   if (thread.kind !== 'pushed' || thread.state !== 'open' || thread.receipt) return [];
-  if (thread.execution && ['pending', 'running', 'unknown', 'partial'].includes(thread.execution.state)) return [];
+  if (executionPending(thread.execution?.state) || thread.execution?.state === 'partial') return [];
   const actor = audiencedActorOf(persona);
   return thread.actions.flatMap(action => {
     if (action.kind === 'read') return [];

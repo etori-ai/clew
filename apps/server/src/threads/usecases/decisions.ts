@@ -10,6 +10,7 @@ import {
   type DocumentReview,
   type ReviewEvidence,
   type Thread,
+  executionPending,
 } from '@clew/contracts';
 import { answersOf, asksFor, CapabilityError, givenBy, type Registry } from '@clew/connectors';
 import { Value } from 'typebox/value';
@@ -274,7 +275,7 @@ export function cardDecisions({
       throw new InputError('Ångerfönstret har gått ut.');
     if (!t.execution)
       throw new InputError('Det äldre kvittot behöver kontrolleras i källsystemet innan det kan ångras.');
-    if (['pending', 'running', 'unknown'].includes(t.execution.state) && !t.execution.compensates)
+    if (executionPending(t.execution.state) && !t.execution.compensates)
       throw new InputError('Kontrollera källans besked innan åtgärden kan ångras.');
     const originalId = t.execution.compensates ?? t.execution.id;
     await approve(persona, {

@@ -153,14 +153,16 @@ export function memoryBoardingStore(seed: { persons?: PersonRef[] } = {}) {
       if (!card) return;
       Object.assign(card, { state: 'open', dueOn, timer: schedule(threadId, dueOn, at) });
     },
-    async fire(threadId, generation, at) {
+    async fire(threadId, generation, at, action) {
       fail('fire');
       const card = state.cards.get(threadId);
       const timer = state.timers.get(threadId);
-      const fired = !!card && dueTimerFires(timer, 'boarding', generation, at);
-      if (fired) {
-        timer!.state = 'fired';
-        Object.assign(card!, { state: 'open', timer: false });
+      const due = !!card && dueTimerFires(timer, 'boarding', generation, at);
+      const fired = due && action === 'deliver';
+      if (due) {
+        timer.state = fired ? 'fired' : 'cancelled';
+        card.timer = false;
+        if (fired) card.state = 'open';
       }
       state.calls.push({ op: 'fire', threadId, generation, at, fired });
       return fired;

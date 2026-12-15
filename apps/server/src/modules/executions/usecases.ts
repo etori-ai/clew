@@ -1,6 +1,9 @@
 import type { CardExecutionResult } from './model';
 import {
   ASSISTANT_ACTOR,
+  JOB_STEPS_MAX,
+  JOB_DECISION_ID,
+  JOB_STEP_ID,
   foldSourceKey,
   RELEASED_BY_PERSON,
   SUBJECT_CHANGED,
@@ -48,11 +51,8 @@ const unavailable = (error: unknown) =>
 
 const LEASE_MS = 120_000,
   APPROVAL_MS = 24 * 3600_000,
-  MAX_STEPS = 10,
   MAX_CHECKS = 3;
-const DECISION = /^[A-Za-z0-9:_.-]{1,200}$/,
-  JOB_DECISION = /^[A-Za-z0-9:_.-]{1,150}$/,
-  STEP_ID = /^[A-Za-z0-9_-]{1,40}$/;
+const DECISION = /^[A-Za-z0-9:_.-]{1,200}$/;
 type ApproveInput = {
   decisionId: string;
   operation: string;
@@ -260,12 +260,12 @@ export function executionUsecases({
    */
   async function approveJob(persona: AuthenticatedContext, input: JobInput, authorizeApproval?: () => Promise<void>) {
     await persona.authorize();
-    if (!JOB_DECISION.test(input.decisionId)) throw new ExecutionError('Ogiltigt beslut.');
-    if (!input.steps.length || input.steps.length > MAX_STEPS)
+    if (!JOB_DECISION_ID.test(input.decisionId)) throw new ExecutionError('Ogiltigt beslut.');
+    if (!input.steps.length || input.steps.length > JOB_STEPS_MAX)
       throw new ExecutionError('Ett jobb har mellan ett och tio steg.');
     const stepIds = new Set<string>();
     for (const step of input.steps) {
-      if (!STEP_ID.test(step.id) || stepIds.has(step.id)) throw new ExecutionError('Ogiltigt steg.');
+      if (!JOB_STEP_ID.test(step.id) || stepIds.has(step.id)) throw new ExecutionError('Ogiltigt steg.');
       stepIds.add(step.id);
     }
     const at = clock().toISOString();

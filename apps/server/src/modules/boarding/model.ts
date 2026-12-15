@@ -151,10 +151,10 @@ export interface WorkItemTx {
   /** Open the card again and schedule its timer as `open` does: none when the morning after `dueOn` has passed. */
   reopen(threadId: string, dueOn: string, at: string): Promise<void>;
   /**
-   * The timer fired at `generation`: when it is still active at that generation and due by `at`, mark it fired, bring
-   * the card back (open, through a reminder delivery) and return true. Otherwise change nothing and return false.
+   * Only a due, active timer of this generation can be consumed. A drop cancels that timer alone (D124).
+   * Return true only if a reminder actually brought the card back.
    */
-  fire(threadId: string, generation: number, at: string): Promise<boolean>;
+  fire(threadId: string, generation: number, at: string, action: 'deliver' | 'drop'): Promise<boolean>;
   /** Erasure: the cards gone with their messages, deliveries and timers (their workflows cancelled after commit). */
   remove(threadIds: readonly string[]): Promise<void>;
 }

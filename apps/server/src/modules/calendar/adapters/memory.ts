@@ -1,5 +1,5 @@
-import type { Proposal, Thread } from '@clew/contracts';
-import { unplacedRow } from '../domain';
+import type { Thread } from '@clew/contracts';
+import { toProposal, unplacedRow } from '../domain';
 import type {
   AuditEntry,
   InvitationNotice,
@@ -29,18 +29,7 @@ interface Row {
   thread: Omit<Thread, 'proposals'>;
   proposals: ProposalRecord[];
 }
-const toProposal = (p: ProposalRecord): Proposal => ({
-  id: p.id,
-  threadId: p.threadId,
-  status: p.status,
-  start: p.start,
-  end: p.end,
-  participant: { email: p.participant.email, name: p.participant.name },
-  eventRef: p.eventRef,
-  undoUntil: p.undoUntil,
-  reminders: p.reminders,
-  remindedAt: p.remindedAt,
-});
+
 /**
  * `invitations` is the port the store tells, as `postgresProposalStore`'s option is: a test that runs the talks module
  * beside the calendar passes the talks module's, which is told when the change commits. Every call is recorded in
@@ -106,6 +95,7 @@ export function memoryProposalStore(options: { invitations?: InvitationsTx } = {
         thread: {
           id: t.id,
           kind: 'pushed',
+          sourceAuthorization: t.sourceAuthorization,
           topic: t.topic,
           title: t.title,
           state: 'open',
@@ -223,7 +213,11 @@ export function memoryProposalStore(options: { invitations?: InvitationsTx } = {
       return copy(
         [...rows.values()]
           .filter(r => r.personId === personId)
-          .flatMap(r => r.proposals.filter(p => ['proposed', 'confirmed', 'final', 'accepted'].includes(p.status))),
+          .flatMap(({ thread, proposals }) =>
+            proposals
+              .filter(p => ['proposed', 'confirmed', 'final', 'accepted'].includes(p.status))
+              .map(p => ({ ...p, plan: { state: thread.state, sourceAuthorization: thread.sourceAuthorization } })),
+          ),
       );
     },
     async bookedProposals(participantIds) {

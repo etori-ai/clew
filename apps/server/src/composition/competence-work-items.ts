@@ -3,6 +3,7 @@ import type { ThreadAction } from '@clew/contracts';
 import { COMPETENCE_CONNECTOR } from '@clew/connectors';
 import { schema, type Transaction } from '@clew/db';
 import type { ThreadTx } from '../threads/model';
+import { cancelPersonalTimers } from '../threads/usecases/reminders';
 import { APPROVAL_READ } from '../modules/competence/domain';
 import type { ApprovalOutcome, ApprovalWorkItemTx } from '../modules/competence/model';
 import { removeCards } from './card-removal';
@@ -71,11 +72,6 @@ export function competenceWorkItems(
   options: CompetenceWorkItemOptions,
 ): ApprovalWorkItemTx {
   const { threads } = schema;
-  /** The person's own snooze and reminder end with the card's state: they would otherwise reopen it as "Du bad …". */
-  async function endOwnTimers(threadId: string, at: string) {
-    await thread.cancelTimer(`snooze:${threadId}`, at);
-    await thread.cancelTimer(`reminder:${threadId}`, at);
-  }
   /** Every card of one approval, whichever stream it is in, locked in one order. */
   const lockCards = (threadId: string) =>
     tx
@@ -130,7 +126,7 @@ export function competenceWorkItems(
       const aside = SET_ASIDE[outcome];
       for (const card of await lockCards(threadId)) {
         if (only && !only.includes(card.personId)) continue;
-        await endOwnTimers(card.id, at);
+        await cancelPersonalTimers(thread, card.id, at);
         // One its owner already put away (handled or dismissed) stays as they left it.
         if (card.state !== 'open') continue;
         await thread.updateThread(card.id, {

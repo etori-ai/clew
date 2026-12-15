@@ -1,13 +1,17 @@
+import { collectWithinBudget, TIMEOUT, withinBudget } from '@clew/connectors/read-budget';
 import { Value } from 'typebox/value';
-import type { AuthenticatedContext } from '@clew/contracts';
+import { JOB_DECISION_ID_MAX, JOB_STEPS_MAX, type AuthenticatedContext } from '@clew/contracts';
 import { audiencedActorOf, type AudiencedActor } from '@clew/connectors';
 import { FollowResponseSchema } from '@clew/connectors/protocol';
 import {
+  JOB_APPROVAL_MAX,
+  JobApprovalInput,
   JobError,
   type Fact,
   type FollowBinding,
   type FollowBindingInput,
   type JobProposal,
+  type JobApproval,
   type JobSource,
   type JobStepDraft,
 } from './contracts';
@@ -15,7 +19,6 @@ import { applies, classify, connectorOf, ledgerSteps, partial, stepProblem } fro
 import { DEFAULT_BUDGET, type JobCall, type JobDeps } from './model';
 
 export const ADMIN_CAPABILITY = 'admin.connectors';
-const TIMEOUT = Symbol('timeout');
 /**
  * Jobs (D55). `assemble` is the composite that replaces per-flow code: for one fact it takes every binding of the fact's
  * kind that the person is inside the audience of, and of its connector (`applies`), asks those followers all at once
@@ -27,13 +30,6 @@ export function jobUsecases(deps: JobDeps) {
   const budget = { ...DEFAULT_BUDGET, ...deps.budget };
   const bindingRevision = (b: FollowBinding) =>
     deps.digest([b.id, b.kind, b.capability, b.audience, b.within ?? null, b.enabled, b.updatedAt]);
-  const withinBudget = <T>(work: Promise<T>, ms: number): Promise<T | typeof TIMEOUT> => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<typeof TIMEOUT>(resolve => {
-      timer = setTimeout(() => resolve(TIMEOUT), ms);
-    });
-    return Promise.race([work, late]).finally(() => clearTimeout(timer));
-  };
   /** The bindings of a fact kind that are there for this person (`applies`); the rest are not named to them. */
   const bindingsFor = async (actor: AudiencedActor, kind: string) =>
     (await deps.bindings.list(kind)).filter(b => applies(b, actor, id => deps.inConnectorAudience(actor, id)));
@@ -105,11 +101,7 @@ export function jobUsecases(deps: JobDeps) {
       }
       pending.push(ask(b, connectorId, source, fact, call));
     }
-    const settled = await withinBudget(Promise.all(pending), budget.totalMs);
-    const outcomes =
-      settled === TIMEOUT
-        ? await Promise.all(pending.map(p => withinBudget(p, 0).then(o => (o === TIMEOUT ? undefined : o))))
-        : settled;
+    const outcomes = await collectWithinBudget(pending, budget.totalMs);
     const asked = bindings.filter(b => !sources.some(s => s.binding === b.id));
     const steps: JobStepDraft[] = [];
     outcomes.forEach((o, i) => {
@@ -129,10 +121,17 @@ export function jobUsecases(deps: JobDeps) {
       sources.push(o.source);
       steps.push(...o.steps);
     });
-    return { fact, steps, sources, partial: partial(sources) };
+    if (steps.length > JOB_STEPS_MAX) throw new JobError('Ett jobb får innehålla högst tio steg.');
+    const proposal = { fact, steps, sources, partial: partial(sources) };
+    // Check the whole echo before offering a decision. Leave room for any legal decision id.
+    const approval = { decisionId: 'x'.repeat(JOB_DECISION_ID_MAX), proposal };
+    if (!Value.Check(JobApprovalInput, approval)) throw new JobError('Jobbet kan inte godkännas i den här formen.');
+    if (JSON.stringify(approval).length > JOB_APPROVAL_MAX)
+      throw new JobError('Jobbet är för stort för att godkännas.');
+    return proposal;
   }
   /** One decision over the proposal's steps; the ledger makes each step its own execution or watch. */
-  async function approve(persona: AuthenticatedContext, input: { decisionId: string; proposal: JobProposal }) {
+  async function approve(persona: AuthenticatedContext, input: JobApproval) {
     if (!input.proposal.steps.length) throw new JobError('Jobbet har inga steg.');
     const proposal = structuredClone(input.proposal);
     const validate = async () => {

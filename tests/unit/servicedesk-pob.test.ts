@@ -166,8 +166,8 @@ function madeUpPob({
 }: {
   /** The cases POB holds; one made by `PUT /case` joins them with the next number. */
   cases?: Envelope[];
-  /** One question POB takes its time with: the filter as it is asked, and how long. */
-  slow?: { filter: string; ms: number };
+  /** Hold one answer until the test has observed the pending state on every page. */
+  slow?: { filter: string; until: Promise<void> };
   agreements?: Envelope[];
   customers?: Envelope[];
   items?: Envelope[];
@@ -185,7 +185,7 @@ function madeUpPob({
       authorization: new Headers(init?.headers).get('authorization'),
     });
     if (status !== 200) return new Response('no', { status });
-    if (slow && filter === slow.filter) await new Promise(resolve => setTimeout(resolve, slow.ms));
+    if (slow && filter === slow.filter) await slow.until;
     if (url.pathname.endsWith('/case') && init?.method === 'PUT') {
       const made = JSON.parse(String(init.body)) as Envelope & { Memo?: unknown };
       const filed = { ...made, Data: { ...made.Data, Id: String(5001 + cases.length) } };
@@ -935,40 +935,44 @@ describe('a manager of several units', () => {
   });
 
   test('a cost centre still being read says so on its row, is never summed, and is there when asked again', async () => {
-    const pob = both({ slow: { filter: `Account.Id=${PRESCHOOL}%`, ms: 120 } });
+    const answer = Promise.withResolvers<void>();
+    const pob = both({ slow: { filter: `Account.Id=${PRESCHOOL}%`, until: answer.promise } });
     const { overview, costs, costsByPerson } = stack({ pob, unitAccounts, connector: { budgetMs: 30 } });
-    // Nothing is read beforehand. POB is asked one thing at a time, and the units are read in turn, so the school is
-    // whole before the slow cost centre is asked for; asked for all together, the school's people stood behind the
-    // slow read and no unit was whole in time.
-    const part = await costs(several);
-    expect((await overview(several)).rows.map(r => [r.name, r.count, r.status])).toEqual([
-      ['Förskolan Björken', undefined, 'Hämtas fortfarande'],
-      ['Skolan', 3, undefined],
-    ]);
-    // The page of services shows the unit that is read and names the other; every figure and the sum say which part.
-    expect(part).toMatchObject({
-      title: '1 av 2 enheter',
-      units: 'Skolan',
-      pending: 'Förskolan Björken. Visas när sidan läses in igen.',
-    });
-    expect(part.metrics.map(m => [m.id, m.value, m.period])).toEqual([
-      ['month', expect.any(Number), 'Avtal som gäller i dag, 1 av 2 enheter'],
-      ['cost', expect.any(Number), 'Avtal som gäller i dag, 1 av 2 enheter'],
-      ['count', 3, 'Avtal som gäller i dag, 1 av 2 enheter'],
-      ['gone', 0, 'Avtal som gäller i dag, 1 av 2 enheter'],
-    ]);
-    expect(part.series?.period).toBe('Avtal som gäller i dag, 1 av 2 enheter');
-    expect(part.rows.every(r => r.unitName === undefined || r.unitName === 'Skolan')).toBe(true);
-    expect(part.rows.at(-1)).toMatchObject({ model: 'Summa för 1 av 2 enheter', count: 3 });
-    // By person the unit still being read is a row that says so, and nothing is summed.
-    const people = await costsByPerson(several);
-    expect(people.rows.at(-1)).toEqual({
-      ref: expect.stringContaining('costs:servicedesk:pending:'),
-      name: 'Hämtas fortfarande',
-      unitName: 'Förskolan Björken',
-    });
-    expect(people.rows.some(r => r.name === 'Summa')).toBe(false);
-    await new Promise(resolve => setTimeout(resolve, 200));
+    try {
+      // Nothing is read beforehand. POB is asked one thing at a time, and the units are read in turn, so the school is
+      // whole before the slow cost centre is asked for; asked for all together, the school's people stood behind the
+      // slow read and no unit was whole in time.
+      const part = await costs(several);
+      expect((await overview(several)).rows.map(r => [r.name, r.count, r.status])).toEqual([
+        ['Förskolan Björken', undefined, 'Hämtas fortfarande'],
+        ['Skolan', 3, undefined],
+      ]);
+      // The page of services shows the unit that is read and names the other; every figure and the sum say which part.
+      expect(part).toMatchObject({
+        title: '1 av 2 enheter',
+        units: 'Skolan',
+        pending: 'Förskolan Björken. Visas när sidan läses in igen.',
+      });
+      expect(part.metrics.map(m => [m.id, m.value, m.period])).toEqual([
+        ['month', expect.any(Number), 'Avtal som gäller i dag, 1 av 2 enheter'],
+        ['cost', expect.any(Number), 'Avtal som gäller i dag, 1 av 2 enheter'],
+        ['count', 3, 'Avtal som gäller i dag, 1 av 2 enheter'],
+        ['gone', 0, 'Avtal som gäller i dag, 1 av 2 enheter'],
+      ]);
+      expect(part.series?.period).toBe('Avtal som gäller i dag, 1 av 2 enheter');
+      expect(part.rows.every(r => r.unitName === undefined || r.unitName === 'Skolan')).toBe(true);
+      expect(part.rows.at(-1)).toMatchObject({ model: 'Summa för 1 av 2 enheter', count: 3 });
+      // By person the unit still being read is a row that says so, and nothing is summed.
+      const people = await costsByPerson(several);
+      expect(people.rows.at(-1)).toEqual({
+        ref: expect.stringContaining('costs:servicedesk:pending:'),
+        name: 'Hämtas fortfarande',
+        unitName: 'Förskolan Björken',
+      });
+      expect(people.rows.some(r => r.name === 'Summa')).toBe(false);
+    } finally {
+      answer.resolve();
+    }
     expect((await overview(several)).rows.map(r => [r.name, r.count])).toEqual([
       ['Förskolan Björken', 2],
       ['Skolan', 3],
@@ -985,10 +989,15 @@ describe('a manager of several units', () => {
     expect(pob.calls.filter(c => c.path === '/sla')).toHaveLength(2);
   });
   test('with no cost centre read yet a page of services has nothing to show and says the desk does not answer', async () => {
-    const pob = both({ slow: { filter: `Account.Id=${PRESCHOOL}%`, ms: 120 } });
+    const answer = Promise.withResolvers<void>();
+    const pob = both({ slow: { filter: `Account.Id=${PRESCHOOL}%`, until: answer.promise } });
     const { costs, costsByPerson } = stack({ pob, unitAccounts, connector: { budgetMs: 30 } });
-    await expect(costs(several, 'unit-forskola')).rejects.toThrow(UNAVAILABLE);
-    await expect(costsByPerson(several, 'unit-forskola')).rejects.toThrow(UNAVAILABLE);
+    try {
+      await expect(costs(several, 'unit-forskola')).rejects.toThrow(UNAVAILABLE);
+      await expect(costsByPerson(several, 'unit-forskola')).rejects.toThrow(UNAVAILABLE);
+    } finally {
+      answer.resolve();
+    }
   });
 });
 

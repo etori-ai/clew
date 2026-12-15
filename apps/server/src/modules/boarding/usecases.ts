@@ -982,7 +982,7 @@ export function boardingUsecases(deps: BoardingDeps) {
      * put it away, and gets a timer again only when the item is ticked back. Returns whether the card came back.
      */
     async itemDue(threadId: string, generation: number): Promise<boolean> {
-      if (deps.switchedOn && !(await deps.switchedOn())) return false;
+      const action = deps.switchedOn && !(await deps.switchedOn()) ? 'drop' : 'deliver';
       const at = now().toISOString();
       return deps.store.transaction(async tx => {
         // The plan first, then the item (the module's lock order): the card names the item, the item its plan.
@@ -990,7 +990,7 @@ export function boardingUsecases(deps: BoardingDeps) {
         const plan = found && (await tx.plan(found.planId, true));
         const item = plan && (await tx.item(found.id, true));
         if (!plan || !item || item.doneAt !== null || plan.closedAt !== null) return false;
-        const fired = await tx.workItems.fire(threadId, generation, at);
+        const fired = await tx.workItems.fire(threadId, generation, at, action);
         if (fired)
           await tx.audit({
             actor: TIMER_ACTOR,

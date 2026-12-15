@@ -2,6 +2,7 @@ import { Registry } from '../registry';
 import { invoiceInput } from '../document-fixtures';
 import { describe, expect, test } from 'bun:test';
 import { openGovernance, receipt, type Actor, type Connector } from '../../packages/connectors/src/index';
+import { collectWithinBudget } from '../../packages/connectors/src/read-budget';
 import { suggestedAnswers, type ThreadItem } from '../../packages/contracts/src/index';
 import { fixtureConnectors } from '../fixture-connectors';
 
@@ -26,6 +27,24 @@ const registry = () => {
   for (const m of connectors) r.register(m);
   return { r, states };
 };
+
+test('the total read budget takes one snapshot in source order without a second timer window', async () => {
+  let reply!: (value: string) => void;
+  const late = new Promise<string>(resolve => {
+    reply = resolve;
+  });
+  const result = collectWithinBudget([Promise.resolve('first'), late, Promise.resolve('last')], 0);
+  // This callback is queued after the budget timer, before any second pass over the sources.
+  const delivered = new Promise<void>(resolve =>
+    setTimeout(() => {
+      reply('too late');
+      resolve();
+    }, 0),
+  );
+  const snapshot = await result;
+  await delivered;
+  expect(snapshot).toEqual(['first', undefined, 'last']);
+});
 
 describe('registry', () => {
   test('refuses an execute capability exposed as a tool (D8)', () => {
