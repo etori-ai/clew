@@ -42,6 +42,15 @@ const esco = (uri: string, label: string, status = 'released', alt = 'en annan e
 const uri = (n: number) => `http://data.europa.eu/esco/skill/0000000${n}-aaaa-bbbb-cccc-dddddddddddd`;
 
 describe('the format is recognised by the first row (D120 item 7)', () => {
+  test('the first numbered record determines the delimiter even after blank lines', () => {
+    for (const delimiter of [',', ';']) {
+      const text =
+        ['name', 'area', 'kind'].join(delimiter) + '\r\n' + ['Engelska', 'Språk', 'färdighet'].join(delimiter);
+      const result = parseCompetenceImport('\uFEFF\r\r\n' + text);
+      expect(result.problems).toEqual([]);
+      expect(result.rows).toMatchObject([{ row: 2, name: 'Engelska', kind: 'skill' }]);
+    }
+  });
   test("ESCO's skills file: a released row is a skill named by its preferredLabel and kept by its conceptUri", () => {
     const text = [
       ESCO_HEADER,

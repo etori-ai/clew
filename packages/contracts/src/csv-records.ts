@@ -9,7 +9,10 @@ export function readCsv(
   text: string,
   max: number,
 ): { records: CsvRecord[]; unterminated: number | null; tooMany: boolean } {
-  const delimiter = delimiterOf(text);
+  // Empty lines have no record number. Detect the delimiter on the same record we will read as the header.
+  let start = 0;
+  while (text[start] === '\r' || text[start] === '\n') start++;
+  const delimiter = delimiterOf(text, start);
   const records: CsvRecord[] = [];
   let fields: string[] = [],
     field = '',
@@ -26,7 +29,7 @@ export function readCsv(
     malformed = false;
     started = false;
   };
-  for (let i = 0; i < text.length;) {
+  for (let i = start; i < text.length;) {
     if (records.length > max) return { records: [], unterminated: null, tooMany: true };
     const c = text[i]!;
     if (quoted) {
@@ -69,11 +72,12 @@ export function readCsv(
   return { records, unterminated: null, tooMany: false };
 }
 /** `;` when the first row has more of them than of `,`, outside quotes. */
-function delimiterOf(text: string): string {
+function delimiterOf(text: string, start: number): string {
   let commas = 0,
     semicolons = 0,
     quoted = false;
-  for (const c of text) {
+  for (let i = start; i < text.length; i++) {
+    const c = text[i];
     if (c === '"') quoted = !quoted;
     else if (!quoted && (c === '\n' || c === '\r')) break;
     else if (!quoted && c === ',') commas++;
