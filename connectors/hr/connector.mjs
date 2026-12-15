@@ -16,25 +16,18 @@ const TALK_UNDO_MINUTES = 10;
 /** The realism switches, process configuration only (never a route): what a real source does to a connector now and then. */
 export const FAULTS = ['', 'unavailable', 'slow', 'unauthorized', 'conflict', 'crash-after-commit'];
 
-/** A talk's time as a manager reads it, in Swedish time: "torsdag 19 november kl. 13:15". */
-const meetingTime = instant =>
-  new Intl.DateTimeFormat('sv-SE', {
-    timeZone: 'Europe/Stockholm',
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(instant));
-/** When something came in: the day, the month in full and the time, in Swedish time: "10 november kl. 16:40". */
-const arrivalTime = instant =>
-  new Intl.DateTimeFormat('sv-SE', {
-    timeZone: 'Europe/Stockholm',
-    day: 'numeric',
-    month: 'long',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(instant));
+// The date and clock use Stockholm time. Some hosts omit “kl.” when Intl joins them.
+const localTime = options => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', ...options });
+const clock = localTime({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const dayAndTime = options => {
+  const day = localTime({ day: 'numeric', month: 'long', ...options });
+  return instant => {
+    const at = new Date(instant);
+    return `${day.format(at)} kl. ${clock.format(at)}`;
+  };
+};
+const meetingTime = dayAndTime({ weekday: 'long' });
+const arrivalTime = dayAndTime({});
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const fail = (code, message, status) => json({ error: { code, message } }, status);
