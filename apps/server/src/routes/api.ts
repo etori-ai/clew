@@ -61,7 +61,7 @@ import { Type } from 'typebox';
 import { executions } from '../composition/executions';
 import { organisation, withFollowedUnits } from '../composition/people';
 import { jobs } from '../composition/jobs-across-systems';
-import { JobApprovalInput, type JobApproval } from '../modules/jobs/contracts';
+import { JOB_APPROVAL_MAX, JobApprovalInput, type JobApproval } from '../modules/jobs/contracts';
 import { FactEnvelopeSchema, type FactEnvelope } from '@clew/connectors/protocol';
 import { changesFor } from '../composition/changes';
 import { personKeys } from '../composition/person-keys';
@@ -192,7 +192,7 @@ api.post('/jobs/assemble', async c => {
   );
 });
 api.post('/jobs', async c => {
-  const input = await body(c.req.raw, validators.jobApproval);
+  const input = await body(c.req.raw, validators.jobApproval, JOB_APPROVAL_MAX);
   return c.json(await jobs.approve(c.get('session').context, input), 202);
 });
 api.get('/jobs/:id', async c => {

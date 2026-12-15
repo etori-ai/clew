@@ -1,8 +1,10 @@
 import { Value } from 'typebox/value';
-import type { AuthenticatedContext } from '@clew/contracts';
+import { JOB_DECISION_ID_MAX, JOB_STEPS_MAX, type AuthenticatedContext } from '@clew/contracts';
 import { audiencedActorOf, type AudiencedActor } from '@clew/connectors';
 import { FollowResponseSchema } from '@clew/connectors/protocol';
 import {
+  JOB_APPROVAL_MAX,
+  JobApprovalInput,
   JobError,
   type Fact,
   type FollowBinding,
@@ -130,7 +132,14 @@ export function jobUsecases(deps: JobDeps) {
       sources.push(o.source);
       steps.push(...o.steps);
     });
-    return { fact, steps, sources, partial: partial(sources) };
+    if (steps.length > JOB_STEPS_MAX) throw new JobError('Ett jobb får innehålla högst tio steg.');
+    const proposal = { fact, steps, sources, partial: partial(sources) };
+    // Check the whole echo before offering a decision. Leave room for any legal decision id.
+    const approval = { decisionId: 'x'.repeat(JOB_DECISION_ID_MAX), proposal };
+    if (!Value.Check(JobApprovalInput, approval)) throw new JobError('Jobbet kan inte godkännas i den här formen.');
+    if (JSON.stringify(approval).length > JOB_APPROVAL_MAX)
+      throw new JobError('Jobbet är för stort för att godkännas.');
+    return proposal;
   }
   /** One decision over the proposal's steps; the ledger makes each step its own execution or watch. */
   async function approve(persona: AuthenticatedContext, input: JobApproval) {

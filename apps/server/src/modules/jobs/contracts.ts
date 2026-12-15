@@ -1,5 +1,5 @@
 import { Type, type Static } from 'typebox';
-import { ConnectorAudienceSchema } from '@clew/contracts';
+import { ConnectorAudienceSchema, JOB_DECISION_ID, JOB_STEP_ID, JOB_STEPS_MAX } from '@clew/contracts';
 import { FactEnvelopeSchema, FactKindName, StepDraftSchema } from '@clew/connectors/protocol';
 
 /**
@@ -29,16 +29,17 @@ export interface FollowBinding extends FollowBindingInput {
   updatedAt: string;
 }
 // A job (D55): the fact Clew fans out, and the proposal the person approves once, echoed back as it was assembled; the ledger re-authorizes every step.
+export const JOB_APPROVAL_MAX = 64_000;
 export const JobApprovalInput = Type.Object(
   {
-    decisionId: Type.String({ minLength: 1, maxLength: 200 }),
+    decisionId: Type.String({ pattern: JOB_DECISION_ID.source }),
     proposal: Type.Object(
       {
         fact: FactSchema,
         steps: Type.Array(
           Type.Object(
             {
-              id: Type.String({ minLength: 1, maxLength: 40 }),
+              id: Type.String({ pattern: JOB_STEP_ID.source }),
               binding: Type.String({ minLength: 1, maxLength: 80 }),
               connector: Type.String({ maxLength: 80 }),
               source: Type.String({ maxLength: 80 }),
@@ -46,7 +47,7 @@ export const JobApprovalInput = Type.Object(
             },
             { additionalProperties: false },
           ),
-          { maxItems: 10 },
+          { maxItems: JOB_STEPS_MAX },
         ),
         sources: Type.Array(
           Type.Object(

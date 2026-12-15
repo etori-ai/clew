@@ -14,7 +14,10 @@ import type { ExecutionSource, WatchSource } from '../../apps/server/src/modules
 import { jobUsecases } from '../../apps/server/src/modules/jobs/usecases';
 import { memoryFollowBindingStore } from '../../apps/server/src/modules/jobs/adapters/memory';
 import { durationMs, watchSchedule } from '../../apps/server/src/modules/jobs/domain';
-import type { JobProposal } from '../../apps/server/src/modules/jobs/contracts';
+import Ajv from 'ajv';
+import addFormats from 'ajv-formats';
+import { textOfAtMost } from '../../apps/server/src/bounded-body';
+import { JobApprovalInput, JOB_APPROVAL_MAX, type JobProposal } from '../../apps/server/src/modules/jobs/contracts';
 
 /**
  * The stress-test scenario (D55, canvas J): an employee is sick today. The HR system writes the sick report, time reporting
@@ -323,6 +326,49 @@ describe('a job across systems is assembled from what connectors follow', () => 
     expect(() =>
       new Registry().register({ ...pollsConnector, facts: [{ kind: 'hr:answer', title: 'Svar', attributes: {} }] }),
     ).toThrow('prefixed with polls:');
+  });
+  const manySteps =
+    (count: number, padding = 300) =>
+    async (name: string) => {
+      const operation = name === 'hr.proposeAbsence' ? 'hr.reportAbsence' : 'timesheet.markAbsence';
+      const steps =
+        name === 'payroll.followAbsence'
+          ? []
+          : Array.from({ length: count }, (_, i) => ({
+              kind: 'execute',
+              operation,
+              payload: { note: 'a'.repeat(padding), index: i },
+              title: 'Registrera frånvaro',
+            }));
+      return { steps };
+    };
+  test('a ten-step proposal can be echoed intact for a single decision above the default request limit', async () => {
+    const w = world();
+    await w.bindAll();
+    const proposal = await w.jobs.assemble(manager, fact, manySteps(5));
+    const input = { proposal, decisionId: 'd'.repeat(150) };
+    const body = JSON.stringify(input);
+    expect(body.length).toBeGreaterThan(4000);
+    const request = new Request('https://clew.test/api/jobs', { method: 'POST', body });
+    const text = await textOfAtMost(request, JOB_APPROVAL_MAX);
+    expect(text).toBe(body);
+    const accepts = addFormats(new Ajv()).compile(JobApprovalInput);
+    expect(accepts(JSON.parse(text!))).toBe(true);
+    expect(accepts({ ...input, decisionId: input.decisionId + 'd' })).toBe(false);
+    const job = await w.approve(proposal, input.decisionId);
+    expect(job.steps).toHaveLength(10);
+    expect(w.store.audit().filter(e => e.action === 'job.approved')).toHaveLength(1);
+  });
+  test('two valid six-step replies cannot produce a job that approval must refuse', async () => {
+    const w = world();
+    await w.bindAll();
+    await expect(w.jobs.assemble(manager, fact, manySteps(6))).rejects.toThrow('tio steg');
+    expect(w.systems.hr.writes() + w.systems.timesheet.writes()).toBe(0);
+  });
+  test('reject an oversized job before presenting it for a decision, without dropping any steps', async () => {
+    const w = world();
+    await w.bindAll();
+    await expect(w.jobs.assemble(manager, fact, manySteps(5, 7000))).rejects.toThrow('stort');
   });
   test('three bound followers give one proposal with a step per system; a system that follows nothing is not asked', async () => {
     const w = world();
