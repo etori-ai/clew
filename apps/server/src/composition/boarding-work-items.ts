@@ -3,6 +3,7 @@ import { dueTimerFires, type BoardingEvent, type ThreadAction } from '@clew/cont
 import { BOARDING_CONNECTOR } from '@clew/connectors';
 import { schema, type Transaction } from '@clew/db';
 import type { ThreadTx } from '../threads/model';
+import { cancelPersonalTimers } from '../threads/usecases/reminders';
 import { reminderStart } from '../threads/domain';
 import { authorizationVersion } from '../auth-crypto';
 import type { WorkItemTx } from '../modules/boarding/model';
@@ -104,11 +105,6 @@ export function boardingWorkItems(tx: Transaction, thread: ThreadTx, options: Bo
     const [row] = await tx.select().from(schema.threads).where(eq(schema.threads.id, threadId)).for('update');
     return row;
   }
-  /** The person's own snooze and reminder end with the card's state: they would otherwise reopen it as "Du bad …". */
-  async function endOwnTimers(threadId: string, at: string) {
-    await thread.cancelTimer(`snooze:${threadId}`, at);
-    await thread.cancelTimer(`reminder:${threadId}`, at);
-  }
   return {
     async open({ threadId, personId, itemId, planId, event, title, dueOn, at, subject }) {
       const summary = summaryFor(event, dueOn);
@@ -155,7 +151,7 @@ export function boardingWorkItems(tx: Transaction, thread: ThreadTx, options: Bo
       const card = await lock(threadId);
       if (!card) return;
       const cancelled = await thread.cancelTimer(boardingTimerId(threadId), at);
-      await endOwnTimers(threadId, at);
+      await cancelPersonalTimers(thread, threadId, at);
       if (card.state === 'handled' && !cancelled) return;
       await thread.updateThread(threadId, {
         state: 'handled',
