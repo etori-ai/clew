@@ -174,11 +174,10 @@ export interface ProposalStore {
   readThreadById(id: string): Promise<ProposalThread | undefined>;
   latestThread(personId: string, topic: string): Promise<ProposalThread | undefined>;
   openThread(personId: string, topic: string): Promise<ProposalThread | undefined>;
-  /** All active slots still block scheduling. The agenda only shows the original grant's rows and open drafts. */
+  /** A standing invitation still holds its slot even where the plan's snapshot may no longer be shown. */
   activeProposals(
     personId: string,
-    forAgenda?: Pick<AuthenticatedContext, 'authorizationVersion'>,
-  ): Promise<ProposalRecord[]>;
+  ): Promise<Array<ProposalRecord & { plan: Pick<Thread, 'state' | 'sourceAuthorization'> }>>;
   /**
    * The proposals that book these people, whoever owns them (M1): confirmed, final or accepted, across threads, by the
    * participant's person id. A manager learns from them that a co-manager booked the person, never when.

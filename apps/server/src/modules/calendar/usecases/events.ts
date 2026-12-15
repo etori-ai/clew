@@ -17,8 +17,8 @@ import { collides, freeSlots, type Interval } from '@clew/calendar/proposals';
 import { CalendarError, type EventOccurrence } from '@clew/calendar/model';
 import { InputError } from '../../../context';
 import { currentPlan } from '../domain';
-import type { CalendarBinder, ProposalRecord, ProposalStore, Team } from '../model';
-import { talkIds, toEvent } from './reads';
+import type { CalendarBinder, ProposalStore, Team } from '../model';
+import { talkAgenda, toEvent } from './reads';
 
 /**
  * Calendar reads and local proposal edits (D28). Source writes are approved decisions in decisions.ts (D45/D47).
@@ -37,18 +37,7 @@ const DAY_MS = 86_400_000;
 const FREE_DAYS = 14;
 /** A suggested time starts at least this long from now. */
 const FREE_LEAD_MS = 60 * 60_000;
-const toProposal = (p: ProposalRecord): Thread['proposals'][number] => ({
-  id: p.id,
-  threadId: p.threadId,
-  status: p.status,
-  start: p.start,
-  end: p.end,
-  participant: { email: p.participant.email, name: p.participant.name },
-  eventRef: p.eventRef,
-  undoUntil: p.undoUntil,
-  reminders: p.reminders,
-  remindedAt: p.remindedAt,
-});
+
 const interval = (p: { start: string; end: string }): Interval => ({ start: p.start, end: p.end });
 
 export function eventUsecases({ store, bind, team, clock, ids }: EventDeps) {
@@ -82,15 +71,16 @@ export function eventUsecases({ store, bind, team, clock, ids }: EventDeps) {
     if (!isCalendarDate(date)) throw new InputError('Ogiltigt datum.');
     const binding = await bind(persona);
     // The person's proposals are read once: the day's own and the talks' meetings among the events both come from them.
-    const [events, members, own, invited] = await Promise.all([
+    const [events, members, agenda] = await Promise.all([
       binding.provider.list(dayStart(date), dayStart(addDays(date, 1))),
       team(persona),
-      store.activeProposals(persona.id),
-      store.bookedProposals([persona.id]),
+      talkAgenda(store, persona),
     ]);
-    const talks = talkIds(own, invited);
-    const proposals = own.filter(p => displayDate(p.start) === date).map(toProposal);
-    return { from: date, events: events.map(e => toEvent(e, binding, persona.name, members, talks)), proposals };
+    return {
+      from: date,
+      events: events.map(e => toEvent(e, binding, persona.name, members, agenda.meetings)),
+      proposals: agenda.proposals.filter(p => displayDate(p.start) === date),
+    };
   }
   /**
    * Free times for a meeting a write asks the person to set (D112 item 10): `count` of `durationMinutes` in the person's

@@ -1,3 +1,4 @@
+import { talkAgenda } from '../apps/server/src/modules/calendar/usecases/reads';
 import { describe, expect, test } from 'bun:test';
 import type {
   AuditEntry,
@@ -206,8 +207,8 @@ export function proposalStoreContract(name: string, make: () => Promise<Proposal
         await tx.insertProposals([...mine, proposal(other.id, b, 'Q')]);
       });
       expect((await store.activeProposals(a)).map(p => p.status).sort()).toEqual(['confirmed', 'final', 'proposed']);
-      const agenda = async (authorizationVersion: string) =>
-        (await store.activeProposals(a, { authorizationVersion })).map(p => p.status).sort();
+      const agenda = async (version: string) =>
+        (await talkAgenda(store, { id: a, authorizationVersion: version })).proposals.map(p => p.status).sort();
       expect(await agenda('v1')).toEqual(['confirmed']);
       expect(await agenda('v2')).toEqual(['final', 'proposed']);
       expect(await agenda('v3')).toEqual([]);

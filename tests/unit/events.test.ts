@@ -198,6 +198,8 @@ describe('the day and the free-busy check', () => {
     expect(day.proposals).toEqual([]);
     const first = t.proposals[0]!;
     expect((await w.dayView(hillevi, first.start.slice(0, 10))).proposals.map(p => p.id)).toContain(first.id);
+    const changed = { ...hillevi, authorizationVersion: 'v2' };
+    expect((await w.dayView(changed, first.start.slice(0, 10))).proposals).toEqual([]);
     await expect(w.dayView(hillevi, 'next week')).rejects.toThrow('Ogiltigt datum.');
     async function draw(w: ReturnType<typeof world>) {
       return { t: (await w.samtal.ensureProposalThread(hillevi))! };

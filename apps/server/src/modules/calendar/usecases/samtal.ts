@@ -3,7 +3,6 @@ import {
   replySummary,
   TALK_PLANNING_TOPIC as TOPIC,
   type AuthenticatedContext,
-  type Proposal,
   type Thread,
   type ThreadItem,
   type TodayView,
@@ -41,7 +40,7 @@ import type {
   UnitMember,
 } from '../model';
 import { chunks, currentPlan, dueLabel, proposalRow, unplacedRow } from '../domain';
-import { talkMeetings, toEvent } from './reads';
+import { talkAgenda, toEvent } from './reads';
 import {
   ALREADY_HELD,
   BOOKED,
@@ -96,18 +95,7 @@ const interval = (p: { start: string; end: string }): Interval => ({ start: p.st
 const participantOf = (m: UnitMember): ProposalParticipant => ({ personId: m.personId, email: m.email, name: m.name });
 /** A decision on its way: the card waits for its answer and nothing else changes it meanwhile. */
 const deciding = (t: Thread) => !!t.execution && ['pending', 'running', 'unknown'].includes(t.execution.state);
-const toProposal = (p: ProposalRecord): Proposal => ({
-  id: p.id,
-  threadId: p.threadId,
-  status: p.status,
-  start: p.start,
-  end: p.end,
-  participant: { email: p.participant.email, name: p.participant.name },
-  eventRef: p.eventRef,
-  undoUntil: p.undoUntil,
-  reminders: p.reminders,
-  remindedAt: p.remindedAt,
-});
+
 /** Rows with refs for the card (D12): one per drawn proposal, all selected until the person or the conversation changes that. */
 const proposalItems = (rows: ProposalRecord[], selected?: (id: string) => boolean) =>
   rows.map(p => ({
@@ -151,9 +139,14 @@ export function calendarUsecases(deps: CalendarDeps) {
     const [events, members, talks] = await Promise.all([
       binding.provider.list(dayStart(from), dayStart(addDays(from, days))),
       team(persona),
-      talkMeetings(store, persona.id),
+      talkAgenda(store, persona),
     ]);
-    return { binding, events, view: events.map(e => toEvent(e, binding, persona.name, members, talks)) };
+    return {
+      binding,
+      events,
+      view: events.map(e => toEvent(e, binding, persona.name, members, talks.meetings)),
+      proposals: talks.proposals,
+    };
   }
   async function readToday(persona: AuthenticatedContext): Promise<TodayView> {
     const date = todayDate();
@@ -167,17 +160,16 @@ export function calendarUsecases(deps: CalendarDeps) {
       ),
     };
   }
-  /** The week's events for the agenda and the model; `from` is any date in the week, this week when absent. */
-  async function weekView(persona: AuthenticatedContext, from?: string): Promise<Omit<WeekView, 'proposals'>> {
+  /** The week's events and the agenda's proposals come from one reading of the calendar. */
+  async function weekOverview(persona: AuthenticatedContext, from?: string): Promise<WeekView> {
     if (from && !isCalendarDate(from)) throw new InputError('Ogiltigt datum.');
     const start = weekStart(from || todayDate());
-    return { from: start, events: (await listWeek(persona, start, 7)).view };
+    const { view, proposals } = await listWeek(persona, start);
+    return { from: start, events: view, proposals };
   }
-  /** The week view with the person's live proposals for the agenda. */
-  async function weekOverview(persona: AuthenticatedContext, from?: string): Promise<WeekView> {
-    const view = await weekView(persona, from);
-    const visible = await store.activeProposals(persona.id, persona);
-    return { ...view, proposals: visible.map(toProposal) };
+  async function weekView(persona: AuthenticatedContext, from?: string): Promise<Omit<WeekView, 'proposals'>> {
+    const { from: start, events } = await weekOverview(persona, from);
+    return { from: start, events };
   }
   /** Who among these people another of their current managers booked through Clew inside a period (M1, Q12). */
   const elsewhereOf = bookedElsewhere({ store, team, people });
