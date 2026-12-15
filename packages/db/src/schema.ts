@@ -38,6 +38,8 @@ import type {
   Handover,
   ThreadAction,
   ThreadItem,
+  YearPlanLink,
+  YearPlanTime,
 } from '@clew/contracts';
 
 // Identity. Ported from startsidan: canonical person, explicit subject binding, server-side session with sealed tokens.
@@ -1006,6 +1008,8 @@ export const changeSignals: ReadonlyArray<{ table: string; trigger: string; fn: 
   },
   // Everyone's revision folds these in.
   { table: 'talk_round', trigger: 'talk_round_changed', fn: 'clew_shared_changed', args: ['talk-round'] },
+  // The year plan's entries (D168): what a manager's Hem and year are drawn from.
+  { table: 'year_plan_entry', trigger: 'year_plan_entry_changed', fn: 'clew_shared_changed', args: ['year-plan'] },
   // What a person's own model menu draws (its name, description, state, audience and the default): not the model the
   // provider runs, its tools or reasoning, or who changed it when. A provider draws nothing there; its models do.
   {
@@ -2220,5 +2224,33 @@ export const linkedAccountServers = pgTable(
   t => [
     check('linked_account_server_origin', sql`${t.origin} IN ('discovered', 'entered')`),
     check('linked_account_server_client', sql`${t.clientSecret} IS NULL OR ${t.clientId} IS NOT NULL`),
+  ],
+);
+
+/**
+ * D168: one entry of an organisation's year plan, what recurs over its year: template text an administrator wrote,
+ * when it is on (`time`, a `YearPlanTime`), from how many days before it shows and the unit whose managers it is for
+ * (null for every manager). Nothing about a person: whom it reaches is worked out when a page is read.
+ */
+export const yearPlanEntries = pgTable(
+  'year_plan_entry',
+  {
+    id: text('id').primaryKey(),
+    organisationId: text('organisation_id').notNull(),
+    revision: integer('revision').notNull(),
+    title: text('title').notNull(),
+    body: text('body'),
+    link: jsonb('link').$type<YearPlanLink>(),
+    time: jsonb('time').$type<YearPlanTime>().notNull(),
+    showDaysBefore: integer('show_days_before').notNull(),
+    unitId: text('unit_id'),
+    focus: boolean('focus').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+  },
+  t => [
+    index('year_plan_entry_organisation').on(t.organisationId, t.createdAt, t.id),
+    check('year_plan_entry_revision', sql`${t.revision} >= 1`),
+    check('year_plan_entry_show_days', sql`${t.showDaysBefore} BETWEEN 0 AND 90`),
   ],
 );

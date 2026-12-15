@@ -53,6 +53,8 @@ import { competenceRoutes } from './routes/competence';
 import { competence, startCompetenceCopy } from './composition/competence';
 import { boardingRoutes } from './routes/boarding';
 import { boarding } from './composition/boarding';
+import { yearPlanRoutes } from './routes/year-plan';
+import { yearPlan } from './composition/year-plan';
 
 // Local secrets written by `bun run auth:setup`. Never committed, never read by the browser bundle.
 for (const file of ['.env.local']) {
@@ -137,6 +139,8 @@ app.route('/api/dialogue', dialogueRoutes({ dialogue, writable: dialogueWritable
 app.route('/api/competence', competenceRoutes({ competence, writable: competenceWritable }));
 // Introduction and leaving plans (D124), only while the built-in module is switched on for the person.
 app.route('/api/boarding', boardingRoutes({ boarding, writable: boardingWritable }));
+// The year plan (D168): what a manager's Hem shows today, and their year.
+app.route('/api/year-plan', yearPlanRoutes(yearPlan));
 // The shared header (D88): what the person's header connector lists for them.
 app.route('/api/header', headerRoutes);
 app.route('/api', api);

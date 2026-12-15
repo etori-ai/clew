@@ -62,7 +62,8 @@ import { silentLine, staleWhy, useSaySilent, useSilentSources } from '../compone
 import { Lage } from '../components/hem/lage';
 import { AccountLines, useAccountLines } from '../components/accounts/account-lines';
 import { NewsBlock } from '../components/hem/news';
-import { FocusNews, focusOf } from '../components/hem/focus-news';
+import { YearPlanBlock, YearPlanFocus, useYearPlanOnHem } from '../components/hem/year-plan';
+import { FocusNews, focusDay, focusOf } from '../components/hem/focus-news';
 import { HemAnswer } from '../components/hem/answer';
 import { usePageTitle } from '../page-title';
 import { useMarks } from '../marks';
@@ -206,8 +207,25 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
   const needsYou = useMemo(() => needsYouOf(all), [all]);
   // Fokusnyhet (D112, amended 2026-11-11): the most urgent item that asks for a read receipt stands above the blocks,
   // and is not a row under them too; any other such item stays an ordinary row.
-  const focus = useMemo(() => focusOf(needsYou), [needsYou]);
-  const first = useMemo(() => needsYou.filter(t => t.id !== focus?.id).slice(0, ON_HEM), [needsYou, focus]);
+  const news = useMemo(() => focusOf(needsYou), [needsYou]);
+  // Årshjulet (D168): an entry that asks the manager to do something takes the focus surface while it is on. The
+  // surface holds one thing, the newer of that entry and the focus news; the other is a row, the news under "Behöver
+  // dig" and the entry beside the board, as every other entry is.
+  const yearPlan = useYearPlanOnHem(user.id, {
+    newsDay: focusDay(news),
+    ready: !loadingThreads,
+    manager: user.role === 'manager',
+  });
+  // Until the year plan has answered it is not known which of the two has the surface, so neither is drawn: the news
+  // would stand there for a moment and then give way.
+  const focus = yearPlan.settled && !yearPlan.lifted ? news : undefined;
+  // A focus news that gave the surface to the year plan stands first among what needs the person (D168 item 13), so a
+  // notice that asks for a read receipt never leaves Hem.
+  const gaveWay = yearPlan.lifted ? news : undefined;
+  const first = useMemo(() => {
+    const rest = needsYou.filter(t => t.id !== news?.id);
+    return (gaveWay ? [gaveWay, ...rest] : rest).slice(0, ON_HEM);
+  }, [needsYou, news, gaveWay]);
 
   // The page's one alert: a read that failed before it had anything to show. A failed refetch keeps the old data and says nothing; the day and the model's status are extras.
   const failed = [threadsQ, areasQ].find(q => q.isError && q.data === undefined);
@@ -313,7 +331,7 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
               <Text as="p" color="secondary">
                 {sourcesLine || silent.list.length
                   ? 'Inväntar källornas besked.'
-                  : focus
+                  : news
                     ? 'Inget mer behöver dig just nu.'
                     : 'Inget behöver dig just nu.'}
               </Text>
@@ -408,6 +426,16 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
       )}
       {/* Fokusnyhet (board Hem10): one callout above the blocks, while an item asks for the person's read receipt. */}
       {focus && <FocusNews thread={focus} href={itemHref(focus.id)} />}
+      {yearPlan.lifted && (
+        <YearPlanFocus
+          item={yearPlan.lifted}
+          onClose={() => {
+            yearPlan.close();
+            // The button leaves with the card: the focus goes to the box, as the reference's does.
+            focusBox();
+          }}
+        />
+      )}
       {/* Läget (D54, D117) before the work, as the reference's board has its key figures (D130): a manager's unit, each
           tile leading to the page of what it counts. On a phone the work comes first: Läget's tiles stand one under
           the other there, a screen of them, and what needs the person is what Hem is for. */}
@@ -419,6 +447,7 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
           {needsBlock}
           {mobile ? lage : null}
           {dayBlock}
+          <YearPlanBlock items={yearPlan.listed} />
           <NewsBlock hrefFor={pageHref} />
           <MyCommitments />
         </VStack>
@@ -433,6 +462,8 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
           </StackItem>
           <VStack gap={CARD_GAP} width="clamp(360px, 28%, 400px)">
             {dayBlock}
+            {/* Årshjulet (D168): what recurs over the year, under the day; what asks the manager to do something is lifted above. */}
+            <YearPlanBlock items={yearPlan.listed} />
             <NewsBlock hrefFor={pageHref} />
           </VStack>
         </HStack>

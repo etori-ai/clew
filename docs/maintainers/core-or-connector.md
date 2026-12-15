@@ -142,7 +142,7 @@ row.
 |---|---|---|
 | Medarbetarsamtal and 1:1 | Core, first | Passes Part 3 once question 6 is answered; booking and follow-up are built, and the manager's Personal section (D94) is where it will sit |
 | Onboarding and offboarding | Core | Passes; offboarding adds two things: closing access is a job step in another system, and it is the event that starts the retention clock of question 6 for every other domain |
-| Annual plan | Core | Passes; rounds and checklists on a recurrence |
+| Annual plan | Core | Passes; rounds and checklists on a recurrence. First build: entries an administrator writes, shown to managers (D168) |
 | Deviation reporting | Core, to confirm | Question 2 and the sector-law hard stop: a general workplace deviation passes, a care deviation under patient-safety law does not |
 | Absence request and approval | Unsure | The ledger hard stop (leave balances) and question 7 (payroll must still be fed) |
 | Internal errands and service desk | Unsure | Question 4: a service desk grows queues, categories and service levels |

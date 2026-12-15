@@ -45,7 +45,7 @@ export const START_PAGE_ID = 'start';
 
 /** The administration's sections (D45). The rail has one row for all of them; the administration lists them itself. */
 export type AdminSection =
-  'anslutningar' | 'modeller' | 'anvandare' | 'organisation' | 'utseende' | 'kompetens' | 'introduktion';
+  'anslutningar' | 'modeller' | 'anvandare' | 'organisation' | 'utseende' | 'kompetens' | 'introduktion' | 'arshjul';
 /**
  * Each section of the administration with the capability its page is behind on the server (D85), so a section is
  * offered only to a person who holds it and none leads to a refusal. Kompetens and Introduktion och avslut also need
@@ -79,6 +79,7 @@ export const ADMIN_ROWS: ReadonlyArray<{
     capability: 'admin.boarding',
     system: 'boarding',
   },
+  { section: 'arshjul', label: 'Årshjul', href: '/admin/year-plan', capability: 'admin.yearplan' },
 ];
 /** What the header marks as current among Clew's pages: the place, and within the start page the conversation. */
 export interface NavCurrent {

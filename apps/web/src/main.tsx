@@ -73,6 +73,8 @@ import { AdminCompetenceImportPage } from './pages/admin/competence-import';
 import { BoardingPage, BoardingPersonReadPage, BoardingPlanReadPage } from './pages/boarding';
 import { BoardingListPage } from './pages/boarding-list';
 import { AdminBoardingPage } from './pages/admin/boarding';
+import { AdminYearPlanPage } from './pages/admin/year-plan';
+import { YearPlanPage } from './pages/year-plan';
 import { AdminBoardingImportPage } from './pages/admin/boarding-import';
 import { loadBranding, useBranding } from './branding';
 
@@ -411,6 +413,11 @@ function App() {
         path="/tools"
         element={<Protected>{shell => <ToolsPage user={shell.user} admin={shell.admin} />}</Protected>}
       />
+      {/* Årshjulet (D168): a manager's next twelve months of the year plan; the page tells anyone else it is not for them. */}
+      <Route
+        path="/year-plan"
+        element={<Protected>{shell => <YearPlanPage user={shell.user} admin={shell.admin} />}</Protected>}
+      />
       {/* Personal (D94): a manager's destination; the page itself tells anyone else, and the server refuses the read. */}
       <Route
         path="/staff"
@@ -537,6 +544,12 @@ function App() {
         path="/admin/boarding"
         element={admin(shell => (
           <AdminBoardingPage user={shell.user} />
+        ))}
+      />
+      <Route
+        path="/admin/year-plan"
+        element={admin(shell => (
+          <AdminYearPlanPage user={shell.user} />
         ))}
       />
       <Route
