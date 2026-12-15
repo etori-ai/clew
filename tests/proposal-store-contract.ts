@@ -30,6 +30,7 @@ const plus = (iso: string, ms: number) => new Date(Date.parse(iso) + ms).toISOSt
 const unique = () => Math.random().toString(36).slice(2, 10);
 const draft = (personId: string, overrides: Partial<NewProposalThread> = {}): NewProposalThread => ({
   id: `t-${unique()}`,
+  sourceAuthorization: 'v1',
   personId,
   topic: `utvecklingssamtal-${unique()}`,
   title: 'Planera utvecklingssamtal vecka 46',
@@ -117,6 +118,7 @@ export function proposalStoreContract(name: string, make: () => Promise<Proposal
       const read = (await store.readThread(a, t.id))!;
       expect(read.thread).toMatchObject({
         id: t.id,
+        sourceAuthorization: t.sourceAuthorization,
         kind: 'pushed',
         state: 'open',
         topic: t.topic,

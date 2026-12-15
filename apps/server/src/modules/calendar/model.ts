@@ -62,6 +62,7 @@ export interface ProposalThread {
   proposals: ProposalRecord[];
 }
 export interface NewProposalThread {
+  sourceAuthorization: string;
   id: string;
   personId: string;
   topic: string;

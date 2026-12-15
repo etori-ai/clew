@@ -127,6 +127,7 @@ function world() {
       await tx.insertThread({
         id: threadId,
         personId: owner.id,
+        sourceAuthorization: owner.authorizationVersion,
         topic: 'utvecklingssamtal:' + threadId,
         title: 'Planera utvecklingssamtal',
         week: '2026-11-16',

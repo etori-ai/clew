@@ -205,6 +205,7 @@ async function seedThread(w: Awaited<ReturnType<typeof world>>) {
     await tx.insertThread({
       id: threadId,
       personId: w.id,
+      sourceAuthorization: w.actor.authorizationVersion,
       topic: threadId,
       title: 'Samtal',
       week: '2098-11-10',
@@ -338,6 +339,7 @@ async function cardFor(w: Awaited<ReturnType<typeof world>>, member: UnitMember,
     await tx.insertThread({
       id: threadId,
       personId: w.id,
+      sourceAuthorization: w.actor.authorizationVersion,
       topic: threadId,
       title: 'Samtal',
       week: '2098-11-10',

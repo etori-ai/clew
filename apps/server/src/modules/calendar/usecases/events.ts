@@ -16,6 +16,7 @@ import { addDays, dayStart, displayDate, isCalendarDate, shortDayLabel, timeRang
 import { collides, freeSlots, type Interval } from '@clew/calendar/proposals';
 import { CalendarError, type EventOccurrence } from '@clew/calendar/model';
 import { InputError } from '../../../context';
+import { currentPlan } from '../domain';
 import type { CalendarBinder, ProposalRecord, ProposalStore, Team } from '../model';
 import { talkIds, toEvent } from './reads';
 
@@ -156,6 +157,7 @@ export function eventUsecases({ store, bind, team, clock, ids }: EventDeps) {
   ): Promise<Thread> {
     const current = await store.readThread(persona.id, threadId);
     if (!current || current.thread.state !== 'open') throw new InputError('Ärendet är redan hanterat.');
+    if (!currentPlan(persona, current.thread)) throw new InputError('Ärendet finns inte.');
     const proposal = current.proposals.find(p => p.id === proposalId && p.status === 'proposed');
     if (!proposal) throw new InputError('Förslaget är inte längre aktuellt. Läs om sidan.');
     window(input.start, input.end);

@@ -106,6 +106,7 @@ export function memoryProposalStore(options: { invitations?: InvitationsTx } = {
         thread: {
           id: t.id,
           kind: 'pushed',
+          sourceAuthorization: t.sourceAuthorization,
           topic: t.topic,
           title: t.title,
           state: 'open',

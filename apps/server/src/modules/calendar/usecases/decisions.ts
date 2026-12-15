@@ -10,6 +10,7 @@ import { instantBefore, sameInstant } from '@clew/calendar/dates';
 import { CalendarError, type EventOccurrence, type MeetingInput } from '@clew/calendar/model';
 import { InputError } from '../../../context';
 import type { CalendarBinder, People, ProposalStore, RoundReader, Team, UnitMember } from '../model';
+import { currentPlan } from '../domain';
 import { SAMTAL_TITLE } from './reads';
 import {
   alreadyBookedSentence,
@@ -111,7 +112,8 @@ export function calendarDecisions({
   const elsewhereOf = bookedElsewhere({ store, team, people });
   const required = async (p: AuthenticatedContext, id: string) => {
     const t = await store.readThread(p.id, id);
-    if (!t) throw new InputError('Ärendet finns inte.');
+    // Planning cards are snapshots of a team. Standalone calendar events have no planning proposals.
+    if (!t || (t.proposals.length > 0 && !currentPlan(p, t.thread))) throw new InputError('Ärendet finns inte.');
     return t;
   };
   async function existing(

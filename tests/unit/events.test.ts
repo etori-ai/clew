@@ -348,6 +348,7 @@ describe('whose meeting it is, and which is a talk’s (DE-M8, WA-L5)', () => {
       await tx.insertThread({
         id: 'talks',
         personId: hillevi.id,
+        sourceAuthorization: hillevi.authorizationVersion,
         topic: 'utvecklingssamtal:talks',
         title: 'Planera utvecklingssamtal',
         week: '2026-11-02',

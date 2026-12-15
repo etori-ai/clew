@@ -111,6 +111,7 @@ const txOf = (tx: Transaction, durable: DurableQueue, invitations: InvitationsTx
         id: t.id,
         personId: t.personId,
         kind: 'pushed',
+        sourceAuthorization: t.sourceAuthorization,
         topic: t.topic,
         title: t.title,
         state: 'open',
