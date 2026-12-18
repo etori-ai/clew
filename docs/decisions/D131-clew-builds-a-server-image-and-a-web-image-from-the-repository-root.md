@@ -8,7 +8,7 @@
    `apps/web/Dockerfile` is the web app. The root is the Bun workspace: the server needs `packages/` and `bun.lock`,
    which no narrower context reaches. `.dockerignore` at the root keeps out what neither needs. A connector's image
    is unchanged: it builds from its own folder.
-2. **The server image is the workspace as the development container runs it.** Node 26.13.0 runs the server through
+2. **The server image is the workspace as the development container runs it.** Node 26.15.1 runs the server through
    tsx (D16), and Bun 1.4.4 is in the image because the operator's scripts run inside the app container
    (`bun run db:init`, `bun scripts/workflows-move.ts`, `bun scripts/provisioner-token.ts`). The whole workspace is
    installed, development dependencies included. Nothing is written under `/app`, `HOME` is `/tmp`, and the image
