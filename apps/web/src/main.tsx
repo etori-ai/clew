@@ -73,7 +73,7 @@ import { AdminBoardingPage } from './pages/admin/boarding';
 import { AdminYearPlanPage } from './pages/admin/year-plan';
 import { YearPlanPage } from './pages/year-plan';
 import { AdminBoardingImportPage } from './pages/admin/boarding-import';
-import { loadBranding, useBranding } from './branding';
+import { forgetBranding, loadBranding, refreshBranding, useBranding } from './branding';
 
 type Shell = {
   session: BrowserSession;
@@ -163,6 +163,8 @@ function Protected({ children }: { children: (shell: Shell) => React.ReactNode }
     stopStream.current();
     void client.cancelQueries();
     client.clear();
+    // They may have moved to a company with a look of its own (D169).
+    void refreshBranding();
     setShell('loading');
   }, [client]);
   // The session, on the first load and again after a change to the person's access. Only an explicit denial is the
@@ -275,11 +277,14 @@ function Protected({ children }: { children: (shell: Shell) => React.ReactNode }
     };
   }, [client, shell, readAgain]);
   // Nobody is signed in: nothing of a session before stays in this tab's storage, no review's draft
-  // (`review-session.ts`) and nothing a conversation showed (`conversation-shown.ts`).
+  // (`review-session.ts`) and nothing a conversation showed (`conversation-shown.ts`). The sign-in page is the
+  // installation's, not the last person's company's (D169).
   useEffect(() => {
     if (shell === 'anonymous') {
       clearDrafts();
       forgetShown();
+      forgetBranding();
+      void refreshBranding();
     }
   }, [shell]);
   // Clew did not answer the session's read: said in the page's place, and asked again (D46), never a sign-out.
@@ -307,6 +312,7 @@ function Protected({ children }: { children: (shell: Shell) => React.ReactNode }
         client.clear();
         clearDrafts();
         forgetShown();
+        forgetBranding();
       }}
     >
       <QueryClientProvider client={client}>

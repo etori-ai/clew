@@ -10,7 +10,12 @@ import {
   resourceTypes,
   schemaDocuments,
 } from '../../apps/server/src/modules/people/domain';
-import { organisationUsecases, scimUsecases, staffUsecases } from '../../apps/server/src/modules/people/usecases';
+import {
+  companyUsecases,
+  organisationUsecases,
+  scimUsecases,
+  staffUsecases,
+} from '../../apps/server/src/modules/people/usecases';
 import { refusingNul } from '../refusing-nul';
 import { hold } from '../held-units';
 
@@ -1793,5 +1798,27 @@ describe('the tree in any order (D99)', () => {
       expect(created).toBeGreaterThan(0);
       expect(refusals).toBeGreaterThan(created);
     }
+  });
+});
+describe('the companies of an organisation (D169)', () => {
+  test('are the units with none above them, and every unit below one leads to it', async () => {
+    const h = harness();
+    await h.unit('kommun', 'Kommunen', null);
+    await h.unit('forvaltning', 'Förvaltningen', 'kommun');
+    await h.unit('skola', 'Skolan', 'forvaltning');
+    await h.unit('bolag', 'Bolaget', null);
+    const companies = companyUsecases({ store: h.store });
+    expect(await companies.companies(ORG)).toEqual([
+      { unitId: 'bolag', unitLabel: 'Bolaget' },
+      { unitId: 'kommun', unitLabel: 'Kommunen' },
+    ]);
+    expect(await companies.companyOf(ORG, 'skola')).toBe('kommun');
+    expect(await companies.companyOf(ORG, 'kommun')).toBe('kommun');
+    expect(await companies.companyOf(ORG, 'bolag')).toBe('bolag');
+    // A unit the directory never pushed, another organisation's and no unit id at all have none.
+    expect(await companies.companyOf(ORG, 'okand')).toBeNull();
+    expect(await companies.companyOf('annan', 'skola')).toBeNull();
+    expect(await companies.companyOf(ORG, 'a\u0000')).toBeNull();
+    expect(await companies.companies('annan')).toEqual([]);
   });
 });

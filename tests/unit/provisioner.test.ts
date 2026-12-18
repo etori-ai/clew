@@ -29,7 +29,7 @@ import { plan, planOrganisation, push as reconcile, type PushOptions } from '../
 import { unitsHeld } from '../held-units';
 
 /**
- * Most tests here push the whole development directory, two hundred and fifty people in over a hundred groups, two or
+ * Most tests here push the whole development directory, two hundred and fifty-nine people in over a hundred groups, two or
  * three times through the routes. That is a second and a half on a developer's machine and four to six on CI's
  * runner, which is on both sides of the five seconds a test gets by default: the suite failed there on a slow day
  * without anything being wrong. So the tests of this file get the time a slow runner needs.
@@ -122,17 +122,17 @@ describe('the synthetic provisioner', () => {
     await push(client, { ...directory, people: [{ ...person, phoneNumbers: [secondWork, onCall] }] });
     expect(store.state.users.get(id)).toMatchObject({ employments, phoneNumbers: [secondWork, onCall] });
   });
-  test('plans D68 groups from units, manager flags, plain groups, capabilities and positions, two hundred and fifty-one people in forty-eight units', () => {
+  test('plans D68 groups from units, manager flags, plain groups, capabilities and positions, two hundred and sixty people in fifty-one units', () => {
     const p = plan(developmentDirectory),
       by = (externalId: string) => p.groups.find(g => g.externalId === externalId)!,
       keyed = (key: string) => p.groups.filter(g => g.externalId.startsWith(key));
-    expect(p.users).toHaveLength(251);
+    expect(p.users).toHaveLength(260);
     expect(p.users.slice(0, 3).map(u => u.body.userName)).toEqual(['hillevi', 'hassan', 'mikael']);
-    expect(new Set(p.users.map(u => u.body.userName)).size).toBe(251);
-    expect(keyed('unit:')).toHaveLength(48);
+    expect(new Set(p.users.map(u => u.body.userName)).size).toBe(260);
+    expect(keyed('unit:')).toHaveLength(51);
     // One unit has no manager group: the department nobody leads. The fritidshem has one of its own, which holds the
     // rektor of the school above it: a unit is led by whoever is pushed as its manager and by nobody else (D147).
-    expect(keyed('unit-manager:')).toHaveLength(47);
+    expect(keyed('unit-manager:')).toHaveLength(50);
     expect(keyed('capability:').map(g => g.externalId)).toEqual([
       'capability:admin.appearance',
       'capability:admin.boarding',
@@ -143,7 +143,7 @@ describe('the synthetic provisioner', () => {
     ]);
     // Plain groups of every size: everyone in an administration, a handful in a team, and one nobody is in yet.
     expect(Object.fromEntries(keyed('ad:').map(g => [g.externalId, g.members.length]))).toEqual({
-      'ad:alla-chefer': 46,
+      'ad:alla-chefer': 49,
       'ad:elevhalsa': 6,
       'ad:fackliga-fortroendevalda': 10,
       'ad:forvaltning-kultur': 17,
@@ -239,7 +239,7 @@ describe('the synthetic provisioner', () => {
       if (g.parent) expect(planned.has(g.parent)).toBe(true);
       planned.add(g.externalId);
     }
-    expect(units.filter(g => !g.parent).map(g => g.externalId)).toEqual(['unit:unit-kommun']);
+    expect(units.filter(g => !g.parent).map(g => g.externalId)).toEqual(['unit:unit-energi', 'unit:unit-kommun']);
     // Six levels at the deepest: the municipality, an administration, a department, an area, a unit and a group under
     // it. Each has a manager of its own, and the line runs through five managers above the group's because the
     // directory says so on each manager's employment, which names the manager of the level above. Clew reads the line
@@ -328,10 +328,10 @@ describe('the synthetic provisioner', () => {
     const { store, client, grantOf } = stack();
     const first = await reconcile(client, developmentDirectory, developmentScope);
     expect(first).toEqual({
-      created: 251,
+      created: 260,
       replaced: 0,
       deactivated: 0,
-      groupsCreated: 126,
+      groupsCreated: 132,
       groupsReplaced: 0,
       groupsRemoved: 0,
       refused: [],
@@ -376,7 +376,7 @@ describe('the synthetic provisioner', () => {
     expect(twoJobs).toEqual(heldJobs(store, twoUnits));
     expect(twoJobs.every(job => job.managerId && job.managerId !== ekonomiId(store, twoUnits.externalId))).toBe(true);
     // A unit row is for a unit somebody is assigned to: every node but the department nobody is placed on.
-    expect(store.state.units.size).toBe(47);
+    expect(store.state.units.size).toBe(50);
     expect([...store.state.groups.values()].find(g => g.externalId === 'unit:unit-skola')?.parentUnitId).toBe(
       'unit-grundskola',
     );
@@ -398,10 +398,10 @@ describe('the synthetic provisioner', () => {
     const second = await push(client, developmentDirectory);
     expect(second).toEqual({
       created: 0,
-      replaced: 251,
+      replaced: 260,
       deactivated: 0,
       groupsCreated: 0,
-      groupsReplaced: 126,
+      groupsReplaced: 132,
       groupsRemoved: 0,
       refused: [],
       groupsRefused: [],
@@ -463,7 +463,7 @@ describe('the synthetic provisioner', () => {
     const summary = await push(client, changed);
     // The users, appearance, competence, boarding and year plan key groups lose their only holder; Hillevi's manager
     // group its only manager.
-    expect(summary).toMatchObject({ created: 0, replaced: 250, deactivated: 1, groupsRemoved: 6 });
+    expect(summary).toMatchObject({ created: 0, replaced: 259, deactivated: 1, groupsRemoved: 6 });
     // Hillevi leads no unit any more, and is a manager still: the employments of her school's people name her, and
     // whoever people report to is a manager whether or not they lead a unit (D149). Her grant says both.
     expect(grantOf('hillevi')).toMatchObject({
@@ -482,7 +482,7 @@ describe('the synthetic provisioner', () => {
     expect(remaining).not.toContain('unit-manager:unit-skola');
     expect(remaining).not.toContain('capability:admin.users');
     expect(remaining).toContain('unit:unit-omsorg');
-    expect(remaining).toHaveLength(120);
+    expect(remaining).toHaveLength(126);
     // When no employment names her either, she is nobody's manager: one unit, and an employee on it.
     const unnamed: Directory = {
       ...changed,
@@ -734,17 +734,17 @@ describe('the synthetic provisioner', () => {
     await push(client, developmentDirectory);
     const audited = store.state.audit.length;
     await expect(push(client, { complete: true, units: [], groups: [], people: [] })).rejects.toThrow(
-      'The source lists 0 people and Clew holds 251 active ones from it, so this push would deactivate 251. Nothing was written.',
+      'The source lists 0 people and Clew holds 260 active ones from it, so this push would deactivate 260. Nothing was written.',
     );
     // Truncated: more than a fifth of the people are missing from the export.
     const truncated: Directory = { ...developmentDirectory, people: developmentDirectory.people.slice(0, 190) };
-    await expect(push(client, truncated)).rejects.toThrow('would deactivate 61. Nothing was written.');
+    await expect(push(client, truncated)).rejects.toThrow('would deactivate 70. Nothing was written.');
     expect(store.state.audit.length).toBe(audited);
     expect([...store.state.users.values()].every(u => u.enabled)).toBe(true);
-    expect(store.state.grants.size).toBe(251);
+    expect(store.state.grants.size).toBe(260);
     // A person may decide that the source is right.
-    expect(await push(client, truncated, { force: true })).toMatchObject({ deactivated: 61 });
-    expect([...store.state.users.values()].filter(u => !u.enabled)).toHaveLength(61);
+    expect(await push(client, truncated, { force: true })).toMatchObject({ deactivated: 70 });
+    expect([...store.state.users.values()].filter(u => !u.enabled)).toHaveLength(70);
   });
   test('a group with a foreign key is left alone, and a person Clew refuses is reported while everybody else is sent', async () => {
     const { store, client } = stack();
@@ -2610,7 +2610,7 @@ describe('the synthetic provisioner', () => {
     expect(await lineOf(p => p.employments?.map(({ primary: _primary, ...job }) => job))).toEqual([
       [
         'ok',
-        "The directory's id on 255 of the active users' 255 employments. A main employment is marked for 0 of the 251 active users with an employment, 0 of the 4 with several; where none is marked it is the first one sent.",
+        "The directory's id on 264 of the active users' 264 employments. A main employment is marked for 0 of the 260 active users with an employment, 0 of the 4 with several; where none is marked it is the first one sent.",
       ],
     ]);
     // Marks and no id, one employment each: the line says the marks arrived, and not only that no id did.
@@ -2619,7 +2619,7 @@ describe('the synthetic provisioner', () => {
     ).toEqual([
       [
         'ok',
-        "The directory's id on 0 of the active users' 251 employments. A main employment is marked for 251 of the 251 active users with an employment; where none is marked it is the first one sent.",
+        "The directory's id on 0 of the active users' 260 employments. A main employment is marked for 260 of the 260 active users with an employment; where none is marked it is the first one sent.",
       ],
     ]);
     // Neither: a directory that has no ids and marks nothing is told nothing of them.
@@ -2658,53 +2658,56 @@ describe('the synthetic provisioner', () => {
     const { client, app, store } = stack();
     const anonymous = (input: string, init?: RequestInit) => app.request(input, init);
     await push(client, developmentDirectory);
-    // The one person the directory names no manager for is the municipality's own head.
+    // The two people the directory names no manager for are the heads of the municipality and of its company.
     expect(
       developmentDirectory.people
         .filter(p => !p.employments?.some(job => job.manager))
         .map(p => [p.userName, p.department]),
-    ).toEqual([['yusuf.lundgren', 'unit-kommun']]);
+    ).toEqual([
+      ['yusuf.lundgren', 'unit-kommun'],
+      ['vera.akesson', 'unit-energi'],
+    ]);
     const clean = await checkProvisioning('http://clew.local', client, anonymous);
     expect(clean.filter(f => f.level !== 'ok')).toEqual([]);
     expect(clean.map(f => f.text)).toEqual([
       'Without a token the endpoint answers 401 with the SCIM error resource.',
       'The token is accepted. PATCH yes, filter yes (at most 200 rows a page), bulk no, sort no, ETags no.',
       // More than the two hundred a page carries, so the check reads a full page of users and one more.
-      '251 users: 251 active, 0 deactivated.',
+      '260 users: 260 active, 0 deactivated.',
       expect.stringMatching(
-        /^\d+ groups: 48 unit, \d+ unit-manager, \d+ capability, 9 position, \d+ plain \(0 without an externalId\)\.$/,
+        /^\d+ groups: 51 unit, \d+ unit-manager, \d+ capability, 9 position, \d+ plain \(0 without an externalId\)\.$/,
       ),
       'Every active user is in a unit.',
       // D110: a title Clew cannot read is left out and never refused, so the check is where a broken mapping shows.
-      '250 of 251 active users have a title.',
+      '259 of 260 active users have a title.',
       // D114: what Clew cannot read of a number or an employment is left out, so the counts are where that shows.
-      'Phone numbers on 3 of 251 active users, employments on 251.',
+      'Phone numbers on 3 of 260 active users, employments on 260.',
       // D159: the directory's id and its mark on the main employment are optional, so a mapping that means to send
-      // them and does not shows here. The development directory sends both: 255 employments, 4 people with several.
-      "The directory's id on 255 of the active users' 255 employments. A main employment is marked for 251 of the 251 active users with an employment, 4 of the 4 with several; where none is marked it is the first one sent.",
+      // them and does not shows here. The development directory sends both: 264 employments, 4 people with several.
+      "The directory's id on 264 of the active users' 264 employments. A main employment is marked for 260 of the 260 active users with an employment, 4 of the 4 with several; where none is marked it is the first one sent.",
       // D108 item 5: a position gives no access, so a mapping that sends none shows here.
-      'Positions on 101 of 251 active users, from 9 positions.',
+      'Positions on 101 of 260 active users, from 9 positions.',
       // D147: whom a person reports to is the manager an employment of theirs names. The head of an organisation
-      // reports to nobody by right, so one person without a manager is no warning.
-      '250 of 251 active users on a unit report to a manager their employment names. One reports to nobody, with no manager named, only a deactivated one, or one who names them back: yusuf.lundgren.',
+      // reports to nobody by right, so the heads of the two companies are no warning.
+      '258 of 260 active users on a unit report to a manager their employment names. 2 report to nobody, with no manager named, only a deactivated one, or one who names them back: yusuf.lundgren, vera.akesson.',
       // D149: who leads a unit, and that two of them lead a unit they do not belong to, which the directory means: the
       // manager of one unit leads another too. The one who leads none is the project leader of Gata och park, whom two
       // of its people report to.
-      '47 managers: 46 lead a unit, 2 of them a unit they do not belong to, and 1 leads none and has people who report to them.',
+      '50 managers: 49 lead a unit, 2 of them a unit they do not belong to, and 1 leads none and has people who report to them.',
       // The area nobody is placed on has units below it, so it is a heading and not an emptied unit (D99).
-      'The units form a tree: 1 root, 6 levels deep.',
+      'The units form a tree: 2 roots, 6 levels deep.',
       // D148: every unit people work on carries the code its costs are booked on; the heading nobody is on has none,
       // which is no warning, since nobody is on it.
-      "Units carry identifiers for other systems: 'ansvar' on 47 of 48.",
+      "Units carry identifiers for other systems: 'ansvar' on 50 of 51.",
       // No line follows about a unit that people are on and nobody leads (D147): that area has nobody on it, and the
       // fritidshem has the rektor of the school above it as a manager of its own.
     ]);
     expect(
-      (await checkProvisioning('http://clew.local', client, anonymous, { roots: 1 })).filter(f => f.level !== 'ok'),
+      (await checkProvisioning('http://clew.local', client, anonymous, { roots: 2 })).filter(f => f.level !== 'ok'),
     ).toEqual([]);
-    expect(await checkProvisioning('http://clew.local', client, anonymous, { roots: 2 })).toContainEqual({
+    expect(await checkProvisioning('http://clew.local', client, anonymous, { roots: 1 })).toContainEqual({
       level: 'warn',
-      text: 'The tree has 1 root where 2 were expected. Check the parent links. Roots: unit:unit-kommun.',
+      text: 'The tree has 2 roots where 1 was expected. Check the parent links. Roots: unit:unit-energi, unit:unit-kommun.',
     });
     // A person the mapping forgot, a managed unit nobody named, an emptied unit and a key stored before D96.
     const lost = await client.request('POST', '/Users', {
@@ -2771,7 +2774,7 @@ describe('the synthetic provisioner', () => {
       // Counted as Administration › Organisation counts it, of the people placed on a unit: `lost` is on none and is
       // named above. The municipality's director heads the organisation and is named without being a warning; the
       // other one has no manager and leads nothing, which is what a mapping that sends no manager looks like.
-      '250 of 252 active users on a unit report to a manager their employment names. 2 report to nobody, with no manager named, only a deactivated one, or one who names them back: yusuf.lundgren, adrift.',
+      '258 of 261 active users on a unit report to a manager their employment names. 3 report to nobody, with no manager named, only a deactivated one, or one who names them back: yusuf.lundgren, vera.akesson, adrift.',
       '1 unit has a unit-manager: group and no unit: group, so the unit is shown by its id instead of a name: unit-nameless.',
       // D148: nearly every unit with people carries the code its costs are booked on, so the one that does not is named.
       "1 unit with people carries no 'ansvar' identifier, so a system that reads it answers nothing for it: unit-adrift.",
@@ -2781,11 +2784,11 @@ describe('the synthetic provisioner', () => {
     ]);
     // More roots than the source has: a unit written without its parent became one (D99).
     expect(
-      (await checkProvisioning('http://clew.local', client, anonymous, { roots: 1 }))
+      (await checkProvisioning('http://clew.local', client, anonymous, { roots: 2 }))
         .filter(f => f.level === 'warn')
         .map(f => f.text),
     ).toContain(
-      'The tree has 3 roots where 1 was expected. Check the parent links. Roots: unit:unit-kommun, unit:unit-empty, unit:unit-led.',
+      'The tree has 4 roots where 2 were expected. Check the parent links. Roots: unit:unit-energi, unit:unit-kommun, unit:unit-empty, unit:unit-led.',
     );
     // A unit with one person on it, whose employment names the manager who leads the unit.
     const person = (userName: string) =>
@@ -2821,7 +2824,7 @@ describe('the synthetic provisioner', () => {
     expect(reporting(await checkProvisioning('http://clew.local', client, anonymous))).toEqual([
       {
         level: 'warn',
-        text: '251 of 254 active users on a unit report to a manager their employment names. 3 report to nobody, with no manager named, only a deactivated one, or one who names them back: yusuf.lundgren, adrift, former.',
+        text: '259 of 263 active users on a unit report to a manager their employment names. 4 report to nobody, with no manager named, only a deactivated one, or one who names them back: yusuf.lundgren, vera.akesson, adrift, former.',
       },
       {
         level: 'warn',
@@ -2835,7 +2838,7 @@ describe('the synthetic provisioner', () => {
     expect(reporting(await checkProvisioning('http://clew.local', client, anonymous))).toEqual([
       {
         level: 'warn',
-        text: '250 of 253 active users on a unit report to a manager their employment names. 3 report to nobody, with no manager named, only a deactivated one, or one who names them back: yusuf.lundgren, adrift, stranded.',
+        text: '258 of 262 active users on a unit report to a manager their employment names. 4 report to nobody, with no manager named, only a deactivated one, or one who names them back: yusuf.lundgren, vera.akesson, adrift, stranded.',
       },
       {
         level: 'warn',
@@ -2863,7 +2866,7 @@ describe('the synthetic provisioner', () => {
       });
     expect(reporting(await checkProvisioning('http://clew.local', client, anonymous))[0]).toEqual({
       level: 'warn',
-      text: '250 of 255 active users on a unit report to a manager their employment names. 5 report to nobody, with no manager named, only a deactivated one, or one who names them back: yusuf.lundgren, adrift, stranded, one, other.',
+      text: '258 of 264 active users on a unit report to a manager their employment names. 6 report to nobody, with no manager named, only a deactivated one, or one who names them back: yusuf.lundgren, vera.akesson, adrift, stranded, one (and 1 more).',
     });
   });
   test("the check counts a unit's people by their employments, for a directory that sends no unit membership (D149)", async () => {

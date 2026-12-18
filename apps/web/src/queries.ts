@@ -511,6 +511,15 @@ export const adminQueries = {
   usersPage: (query: UsersAdminQueryType) =>
     queryOptions({ queryKey: keys.admin.usersPage(query), queryFn: () => api.admin.usersPage(query) }),
   appearance: queryOptions({ queryKey: keys.admin.appearance, queryFn: () => api.admin.appearance() }),
+  appearanceCompanies: queryOptions({
+    queryKey: keys.admin.appearanceCompanies,
+    queryFn: () => api.admin.appearanceCompanies(),
+  }),
+  companyAppearance: (unitId: string) =>
+    queryOptions({
+      queryKey: keys.admin.companyAppearance(unitId),
+      queryFn: () => api.admin.companyAppearance(unitId),
+    }),
   /** Årshjul (D168): a refusal is the page's own state (the capability is missing), so it is not retried. */
   yearPlan: queryOptions({ queryKey: keys.admin.yearPlan, queryFn: () => api.admin.yearPlan(), retry: false }),
   yearPlanPreview: (input: YearPlanPreviewInput) =>

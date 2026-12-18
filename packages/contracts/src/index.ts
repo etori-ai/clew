@@ -6602,6 +6602,35 @@ export interface AppearanceAdminView extends InstallationAppearance {
   updatedAt: string | null;
   updatedBy: string | null;
 }
+/**
+ * What one person's pages are drawn with (D169): the installation's appearance, with the theme and the logo of their
+ * company where it has its own. `personal` is true when something in it is a company's, so the browser keeps it for the
+ * tab it was read in and never draws it for whoever comes next; false for a signed-in person whose look is the
+ * installation's; absent when nobody is signed in.
+ */
+export interface PersonalAppearance extends InstallationAppearance {
+  personal?: boolean;
+}
+/**
+ * A company: a unit of the organisation's tree with none above it (D99), which may have a theme and a logo of its own.
+ * `theme` and `logo` say which of the two it has; what it lacks is the installation's.
+ */
+export interface AppearanceCompany {
+  unitId: string;
+  unitLabel: string;
+  theme: boolean;
+  logo: boolean;
+}
+/** What one company has of its own, with who saved it and when: null is what it takes from the installation. */
+export interface CompanyAppearanceView {
+  unitId: string;
+  unitLabel: string;
+  revision: number;
+  theme: InstallationTheme | null;
+  logo: InstallationAppearance['logo'];
+  updatedAt: string | null;
+  updatedBy: string | null;
+}
 /** A refused theme file names every problem found, for the page to list under the upload (D98). */
 export interface ThemeRefusal {
   error: string;

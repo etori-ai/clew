@@ -4,7 +4,9 @@ import {
   EMPTY_APPEARANCE,
   type AppearanceRecord,
   type AppearanceStore,
+  type CompanyAppearances,
 } from '../apps/server/src/modules/appearance/ports';
+import { lookOf } from '../apps/server/src/modules/appearance/domain';
 
 /**
  * The appearance store contract (D25, D98): one suite, two adapters. `tests/unit/appearance-store.test.ts` runs it
@@ -35,6 +37,7 @@ export function appearanceStoreContract(name: string, make: () => Promise<Appear
     test('an installation nobody has configured reads as revision 0 with no theme and no logo', async () => {
       const { store } = await make();
       expect(await store.read()).toEqual(EMPTY_APPEARANCE);
+      expect(await store.look()).toEqual(lookOf(EMPTY_APPEARANCE));
       expect(await store.transaction(tx => tx.read())).toEqual(EMPTY_APPEARANCE);
     });
 
@@ -45,6 +48,8 @@ export function appearanceStoreContract(name: string, make: () => Promise<Appear
         await tx.audit({ actor: 'person:mikael', action: 'appearance.theme.set', subject, details: { revision: 1 } });
       });
       expect(await store.read()).toEqual(record(1));
+      // The same without the images: what a page is drawn from.
+      expect(await store.look()).toEqual({ ...record(1), logo: { alt: 'Exempelkommunen', dark: false } });
       const next = record(2, {
         theme: null,
         logo: {
@@ -55,8 +60,10 @@ export function appearanceStoreContract(name: string, make: () => Promise<Appear
       });
       await store.transaction(tx => tx.write(next));
       expect(await store.read()).toEqual(next);
+      expect(await store.look()).toEqual({ ...next, logo: { alt: 'Annan kommun', dark: true } });
       await store.transaction(tx => tx.write(record(3, { theme: null, logo: null })));
       expect(await store.read()).toEqual(record(3, { theme: null, logo: null }));
+      expect(await store.look()).toEqual(lookOf(record(3, { theme: null, logo: null })));
       expect((await audit()).map(a => [a.actor, a.action, a.details])).toEqual([
         ['person:mikael', 'appearance.theme.set', { revision: 1 }],
       ]);
@@ -129,6 +136,30 @@ export function appearanceStoreContract(name: string, make: () => Promise<Appear
         });
       expect((await Promise.all([save(), save(), save()])).sort()).toEqual([1, 2, 3]);
       expect((await store.read()).revision).toBe(3);
+    });
+  });
+}
+
+/** What companies have of their own (D169): a record for each, held to the same contract, and which have anything. */
+export function companyAppearancesContract(name: string, make: () => Promise<CompanyAppearances>) {
+  describe(`${name} company appearances`, () => {
+    test('each company has its own record, and only those with a theme or a logo are listed', async () => {
+      const companies = await make();
+      expect(await companies.saved()).toEqual([]);
+      expect(await companies.of('unit-a').read()).toEqual(EMPTY_APPEARANCE);
+      await companies.of('unit-b').transaction(tx => tx.write(record(1, { logo: null })));
+      await companies.of('unit-a').transaction(tx => tx.write(record(1)));
+      await companies.of('unit_c%').transaction(tx => tx.write(record(1, { theme: null })));
+      expect(await companies.saved()).toEqual([
+        { unitId: 'unit-a', theme: true, logo: true },
+        { unitId: 'unit-b', theme: true, logo: false },
+        { unitId: 'unit_c%', theme: false, logo: true },
+      ]);
+      // One that gave both back is not listed, and its revision goes on from where it was.
+      await companies.of('unit-a').transaction(tx => tx.write(record(2, { theme: null, logo: null })));
+      expect((await companies.saved()).map(c => c.unitId)).toEqual(['unit-b', 'unit_c%']);
+      expect((await companies.of('unit-a').read()).revision).toBe(2);
+      expect(await companies.of('unit-b').read()).toEqual(record(1, { logo: null }));
     });
   });
 }

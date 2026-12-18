@@ -122,6 +122,17 @@ The logo keeps its proportions at the header row's height
 ([D37](../decisions/D37-header-logo-is-installation-branding.md), [D39](../decisions/D39-compact-header-profile-and-reminders.md)).
 The account row › Inställningar offers light and dark mode, saved as a local display preference.
 
+### A company of its own look
+
+Where the directory has several companies, units with none above them, **Gäller för** at the top of the page chooses
+whose look is changed: the whole installation's, or one company's
+([D169](../decisions/D169-a-company-may-have-a-theme-and-a-logo-of-its-own.md)). A company may have a theme, a logo or
+both, and has the installation's for what it lacks; **Använd installationens tema** and **Använd installationens
+logotyp** give one back. The name is always the installation's. A person has the look of the company their main
+employment is in, from the next page they load. The sign-in page and a header embedded on another site are always
+the installation's, and a header connector's logo goes before a company's too. A browser keeps a company's look only
+for the tab it was read in, so the next person at a shared computer is not shown it.
+
 ### From the command line
 
 Where the database is reachable (inside the app container), the same changes without a browser:
@@ -139,13 +150,19 @@ its appearance before anyone has signed in, and how a developer tries the Sundsv
 
 ### Over HTTP
 
-`GET /api/appearance` is public and answers the name, the saved theme and the logo's address. The changes are
+`GET /api/appearance` is public and answers the installation's name, saved theme and logo address.
+`GET /api/appearance/mine` answers the same with the signed-in person's company's theme and logo where it has them, and
+`personal` saying whether it has; it is what the web app reads. The changes are
 `PUT /api/admin/appearance/name` with `{ "name" }`, `DELETE /api/admin/appearance/name`,
 `PUT /api/admin/appearance/theme` with `{ "file": <the theme file> }`, `DELETE /api/admin/appearance/theme`,
 `PUT /api/admin/appearance/logo` with `{ "alt", "light": { "mediaType", "data" }, "dark" }` (images in base64) and
 `DELETE /api/admin/appearance/logo`, each as a signed-in administrator. Every change writes an audit row
 (`appearance.name.set`, `appearance.name.cleared`, `appearance.theme.set`, `appearance.theme.cleared`,
 `appearance.logo.set`, `appearance.logo.cleared`).
+
+`GET /api/admin/appearance/companies` lists the companies and what each has of its own. Under
+`/api/admin/appearance/companies/<unitId>` the same `theme` and `logo` are changed for one company, and `theme-file`
+downloads the theme its people have. The audit rows are the same actions with the subject `unit:<unitId>:appearance`.
 
 ## Where it lives
 
