@@ -2,6 +2,7 @@ import { photoOrigins, readDirectoryPortrait } from '../modules/people/adapters/
 import { postgresProvisionStore, postgresUserReads } from '../modules/people/adapters/postgres';
 import type { UserReads } from '../modules/people/ports';
 import {
+  companyUsecases,
   directoryUsecases,
   directoryPhotoUsecase,
   organisationUsecases,
@@ -116,6 +117,8 @@ export const personErasure = personErasureUsecases({
 });
 /** Administration › Organisation (D99): the organisation tree as the provisioner pushed it, read only. */
 export const organisation = organisationUsecases({ store: postgresProvisionStore() });
+/** The companies, the roots of the tree (D169): what the appearance asks whose look a person has. */
+export const companies = companyUsecases({ store: postgresProvisionStore() });
 /** Personal (D94, D99): the signed-in manager's reports, read only. */
 export const staff = staffUsecases({ store: postgresProvisionStore() });
 

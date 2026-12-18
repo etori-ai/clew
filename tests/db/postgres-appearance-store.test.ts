@@ -1,8 +1,11 @@
 import { afterAll } from 'bun:test';
 import { asc, eq, like } from 'drizzle-orm';
 import { closeDatabase, database, schema } from '../../packages/db/src/index';
-import { postgresAppearanceStore } from '../../apps/server/src/modules/appearance/adapters/postgres';
-import { appearanceStoreContract } from '../appearance-store-contract';
+import {
+  postgresAppearanceStore,
+  postgresCompanyAppearances,
+} from '../../apps/server/src/modules/appearance/adapters/postgres';
+import { appearanceStoreContract, companyAppearancesContract } from '../appearance-store-contract';
 
 /**
  * The appearance store contract against Postgres (D25, D98). `bun run test:db` inside the devcontainer. Each case
@@ -32,3 +35,4 @@ appearanceStoreContract('postgres', async () => {
       ).map(a => ({ actor: a.actor, action: a.action, subject: a.subject, details: a.details })),
   };
 });
+companyAppearancesContract('postgres', async () => postgresCompanyAppearances(`${prefix}${++n}:`));

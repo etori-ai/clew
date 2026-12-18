@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
+  byUnitId,
   CAPABILITIES,
   ENTITY_PAGE_SIZES,
   entitySearchTerms,
@@ -2261,6 +2262,40 @@ export function organisationUsecases(deps: { store: ProvisionStore }) {
   };
 }
 export type OrganisationUsecases = ReturnType<typeof organisationUsecases>;
+
+/**
+ * The companies of an organisation (D158, D169): the units pushed with none above them, by name in Swedish order, and
+ * which of them a unit stands under. For Clew's own modules, which the composition binds to it; it names units and no
+ * person, so it takes no actor.
+ */
+export function companyUsecases(deps: { store: ProvisionStore }) {
+  return {
+    companies: (organisationId: string): Promise<Array<{ unitId: string; unitLabel: string }>> =>
+      deps.store.transaction(async tx =>
+        (await tx.unitTree(organisationId))
+          .filter(unit => unit.parentId === null)
+          .map(unit => ({ unitId: unit.id, unitLabel: unit.label }))
+          .sort((a, b) => bySwedish(a.unitLabel, b.unitLabel) || byUnitId(a.unitId, b.unitId)),
+      ),
+    /**
+     * Walks up from the unit, over one read of the tree. Null for a unit the directory has not pushed, or under one it
+     * has not.
+     */
+    companyOf: (organisationId: string, unitId: string): Promise<string | null> =>
+      deps.store.transaction(async tx => {
+        const above = new Map((await tx.unitTree(organisationId)).map(unit => [unit.id, unit.parentId]));
+        const passed = new Set<string>();
+        for (let at = unitId; !passed.has(at);) {
+          passed.add(at);
+          const parent = above.get(at);
+          if (parent === undefined) return null;
+          if (parent === null) return at;
+          at = parent;
+        }
+        return null;
+      }),
+  };
+}
 
 /**
  * An operator's erasure of a person (Q7 of the 2026-11-12 users review, D123): `scripts/person-erase.ts` is its one

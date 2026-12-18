@@ -161,6 +161,9 @@ export const keys = {
     organisationReporting: ['admin', 'organisation', 'reporting'] as const,
     organisationUnit: (unitId: string) => ['admin', 'organisation', 'unit', unitId] as const,
     appearance: ['admin', 'appearance'] as const,
+    /** Under `appearance`, so a save of either reads what it changed again (D169). */
+    appearanceCompanies: ['admin', 'appearance', 'companies'] as const,
+    companyAppearance: (unitId: string) => ['admin', 'appearance', 'company', unitId] as const,
     yearPlan: ['admin', 'year-plan'] as const,
     yearPlanPreview: (today: string, unitId: string | null) =>
       ['admin', 'year-plan', 'preview', today, unitId] as const,

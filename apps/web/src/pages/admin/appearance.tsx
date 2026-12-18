@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router';
+import { useQuery } from '@tanstack/react-query';
 import {
   LOGO_ALT_MAX,
   LOGO_MAX_BYTES,
@@ -15,6 +16,7 @@ import {
   themeFromAccent,
   type AppearanceAdminView,
   type AppearanceLogoInputType,
+  type CompanyAppearanceView,
   type InstallationTheme,
   type LogoMediaType,
   type SessionUser,
@@ -33,6 +35,7 @@ import {
   ListItem,
   ProgressBar,
   Section,
+  Selector,
   SegmentedControl,
   SegmentedControlItem,
   Text,
@@ -44,13 +47,14 @@ import {
   useAnnounce,
 } from '@clew/ui';
 import { createClewTheme, createHeaderBandTheme } from '@clew/ui/theme';
-import { api } from '../../api';
+import { api, companyAppearancePath } from '../../api';
 import { adminQueries } from '../../queries';
 import { keys } from '../../query-keys';
 import { errorMessage } from '../../query-policy';
 import { useAdminAction } from '../../mutations';
 import { usePageTitle } from '../../page-title';
-import { setBranding } from '../../branding';
+import { refreshBranding } from '../../branding';
+import { AsyncContent, ContentSkeleton } from '../../components/shell/loading';
 import { AdminShell } from './shell';
 
 /**
@@ -60,7 +64,42 @@ import { AdminShell } from './shell';
  * either is read and checked in the browser with the code the server refuses a file with (`parseThemeFile`), shown in
  * both appearances, and saved only when it holds. A save redraws the whole app at once. Only Astryx: the preview is a
  * nested `Theme`, and the logo is seen where it is used, in the header, since Astryx has no general image component.
+ *
+ * Where the directory has several companies the page first asks whose look is changed (D169): the whole installation's,
+ * or one company's, which has a theme and a logo of its own or takes the installation's. The same two cards serve both
+ * through a `Target`; the name is the installation's alone.
  */
+/** Whose theme and logo the cards change: how it is saved and what the cards say of it. */
+type Target = {
+  setTheme: (file: unknown) => Promise<unknown>;
+  clearTheme: () => Promise<unknown>;
+  setLogo: (input: AppearanceLogoInputType) => Promise<unknown>;
+  clearLogo: () => Promise<unknown>;
+  themeFile: string;
+  /** The company, with what it is drawn with where it has nothing of its own; absent for the installation. */
+  company?: { label: string; inherits: AppearanceAdminView };
+};
+type Own = Pick<AppearanceAdminView, 'theme' | 'logo'>;
+const INSTALLATION: Target = {
+  setTheme: file => api.admin.setTheme(file),
+  clearTheme: () => api.admin.clearTheme(),
+  setLogo: input => api.admin.setLogo(input),
+  clearLogo: () => api.admin.clearLogo(),
+  themeFile: '/api/appearance/theme-file',
+};
+const companyTarget = (view: CompanyAppearanceView, inherits: AppearanceAdminView): Target => ({
+  setTheme: file => api.admin.setCompanyTheme(view.unitId, file),
+  clearTheme: () => api.admin.clearCompanyTheme(view.unitId),
+  setLogo: input => api.admin.setCompanyLogo(view.unitId, input),
+  clearLogo: () => api.admin.clearCompanyLogo(view.unitId),
+  themeFile: companyAppearancePath(view.unitId) + '/theme-file',
+  company: { label: view.unitLabel, inherits },
+});
+const themeWords = (theme: InstallationTheme | null) =>
+  theme ? `${theme.name ?? 'Eget tema'}, ${Object.keys(theme.colors).length} färger` : 'Neutral, Clews standardtema';
+/** The selector's values: the whole installation, and a company by its unit id behind a prefix, so none is taken for it. */
+const WHOLE = 'installation';
+const COMPANY = 'unit:';
 type Candidate = { theme: InstallationTheme } | { problems: ThemeProblem[] } | null;
 type Source = 'file' | 'colors';
 const kB = (bytes: number) => Math.round(bytes / 1000);
@@ -116,7 +155,7 @@ function Preview({ theme, mode, label }: { theme: InstallationTheme; mode: 'ligh
  * The installation's name (D98 as amended 2026-11-24): one line, checked here with the server's own `checkSiteName`
  * once a save is tried, so a person typing is not told off for an empty field before they have written anything.
  */
-function NameCard({ data, onSaved }: { data: AppearanceAdminView; onSaved: (view: AppearanceAdminView) => void }) {
+function NameCard({ data, onSaved }: { data: AppearanceAdminView; onSaved: () => void }) {
   const [name, setName] = useState(data.name);
   const [tried, setTried] = useState(false);
   const field = useRef<HTMLInputElement>(null);
@@ -131,7 +170,7 @@ function NameCard({ data, onSaved }: { data: AppearanceAdminView; onSaved: (view
     if (unchanged) return;
     return action.run(async () => {
       const view = await api.admin.setName(name);
-      onSaved(view);
+      onSaved();
       setName(view.name);
       setTried(false);
       return `Namnet är sparat. Installationen heter nu ${view.name}.`;
@@ -140,7 +179,7 @@ function NameCard({ data, onSaved }: { data: AppearanceAdminView; onSaved: (view
   const reset = () =>
     action.run(async () => {
       const view = await api.admin.clearName();
-      onSaved(view);
+      onSaved();
       setName(view.name);
       setTried(false);
       // The button goes with the name it took back; the focus goes to the field, which now holds the default.
@@ -194,7 +233,8 @@ function NameCard({ data, onSaved }: { data: AppearanceAdminView; onSaved: (view
   );
 }
 
-function ThemeCard({ data, onSaved }: { data: AppearanceAdminView; onSaved: (view: AppearanceAdminView) => void }) {
+function ThemeCard({ data, target, onSaved }: { data: Own; target: Target; onSaved: () => void }) {
+  const { company } = target;
   const announce = useAnnounce();
   const [source, setSource] = useState<Source>('file');
   const [file, setFile] = useState<File | null>(null);
@@ -247,15 +287,19 @@ function ThemeCard({ data, onSaved }: { data: AppearanceAdminView; onSaved: (vie
   const save = () =>
     ready &&
     action.run(async () => {
-      onSaved(await api.admin.setTheme(themeFileOf(ready)));
+      await target.setTheme(themeFileOf(ready));
+      onSaved();
       setFile(null);
       setCandidate(null);
-      return 'Temat är sparat och gäller nu för alla.';
+      return company
+        ? `Temat är sparat och gäller nu för alla i ${company.label}.`
+        : 'Temat är sparat och gäller nu för alla.';
     });
   const reset = () =>
     action.run(async () => {
-      onSaved(await api.admin.clearTheme());
-      return 'Temat är återställt till Neutral.';
+      await target.clearTheme();
+      onSaved();
+      return company ? `${company.label} har nu installationens tema.` : 'Temat är återställt till Neutral.';
     });
   return (
     <Card padding={0}>
@@ -267,8 +311,10 @@ function ThemeCard({ data, onSaved }: { data: AppearanceAdminView; onSaved: (vie
           <VStack gap={0}>
             <Text weight="semibold">Tema</Text>
             <Text type="supporting">
-              Färgerna som hela Clew ritas i, för alla som använder installationen. Typsnitt, storlekar och färgerna för
-              varning och fel är alltid Clews egna.
+              {company
+                ? `Färgerna som Clew ritas i för dem som arbetar i ${company.label}.`
+                : 'Färgerna som hela Clew ritas i, för alla som använder installationen.'}{' '}
+              Typsnitt, storlekar och färgerna för varning och fel är alltid Clews egna.
             </Text>
           </VStack>
         }
@@ -276,9 +322,9 @@ function ThemeCard({ data, onSaved }: { data: AppearanceAdminView; onSaved: (vie
       <Section variant="transparent" padding={4}>
         <VStack gap={4}>
           <Text>
-            {data.theme
-              ? `Nuvarande tema: ${data.theme.name ?? 'Eget tema'}, ${Object.keys(data.theme.colors).length} färger.`
-              : 'Nuvarande tema: Neutral, Clews standardtema.'}
+            {company && !data.theme
+              ? `Inget eget tema. Installationens tema används: ${themeWords(company.inherits.theme)}.`
+              : `Nuvarande tema: ${themeWords(data.theme)}.`}
           </Text>
           <SegmentedControl
             label="Så anges temat"
@@ -310,7 +356,7 @@ function ThemeCard({ data, onSaved }: { data: AppearanceAdminView; onSaved: (vie
                   label="Stark färg"
                   value={accent}
                   onChange={setAccent}
-                  description="Kommunens huvudfärg, till exempel #1b1b1b. Vit text ska gå att läsa på den."
+                  description="Organisationens huvudfärg, till exempel #1b1b1b. Vit text ska gå att läsa på den."
                   placeholder="#1b1b1b"
                   autoComplete="off"
                   hasAutoCorrect={false}
@@ -375,10 +421,16 @@ function ThemeCard({ data, onSaved }: { data: AppearanceAdminView; onSaved: (vie
             />
             <Button
               variant="secondary"
-              label={data.theme ? 'Hämta nuvarande temafil' : 'Hämta mall för temafil'}
-              href="/api/appearance/theme-file"
+              label={(data.theme ?? company?.inherits.theme) ? 'Hämta nuvarande temafil' : 'Hämta mall för temafil'}
+              href={target.themeFile}
             />
-            {data.theme && <Button variant="secondary" label="Återställ till Neutral" onClick={() => void reset()} />}
+            {data.theme && (
+              <Button
+                variant="secondary"
+                label={company ? 'Använd installationens tema' : 'Återställ till Neutral'}
+                onClick={() => void reset()}
+              />
+            )}
           </HStack>
         </VStack>
       </Section>
@@ -386,7 +438,8 @@ function ThemeCard({ data, onSaved }: { data: AppearanceAdminView; onSaved: (vie
   );
 }
 
-function LogoCard({ data, onSaved }: { data: AppearanceAdminView; onSaved: (view: AppearanceAdminView) => void }) {
+function LogoCard({ data, target, onSaved }: { data: Own; target: Target; onSaved: () => void }) {
+  const { company } = target;
   const [light, setLight] = useState<File | null>(null);
   const [dark, setDark] = useState<File | null>(null);
   const [alt, setAlt] = useState(data.logo?.alt ?? '');
@@ -410,21 +463,26 @@ function LogoCard({ data, onSaved }: { data: AppearanceAdminView; onSaved: (view
         ...(light ? { light: await image(light) } : {}),
         ...(dark ? { dark: await image(dark) } : {}),
       };
-      onSaved(await api.admin.setLogo(input));
+      await target.setLogo(input);
+      onSaved();
       setLight(null);
       setDark(null);
-      return 'Logotypen är sparad och visas nu i sidhuvudet.';
+      return company
+        ? `Logotypen är sparad och visas nu i sidhuvudet för alla i ${company.label}.`
+        : 'Logotypen är sparad och visas nu i sidhuvudet.';
     });
   const remove = () =>
     action.run(async () => {
-      onSaved(await api.admin.clearLogo());
+      await target.clearLogo();
+      onSaved();
       setAlt('');
-      return 'Logotypen är borttagen.';
+      return company ? `${company.label} har nu installationens logotyp.` : 'Logotypen är borttagen.';
     });
   const removeDark = () =>
     data.logo &&
     action.run(async () => {
-      onSaved(await api.admin.setLogo({ alt: data.logo!.alt, dark: null }));
+      await target.setLogo({ alt: data.logo!.alt, dark: null });
+      onSaved();
       return 'Varianten för mörkt läge är borttagen.';
     });
   const description = `PNG eller SVG, högst ${kB(LOGO_MAX_BYTES)} kB. Använd originalfilen från den grafiska profilen.`;
@@ -438,8 +496,10 @@ function LogoCard({ data, onSaved }: { data: AppearanceAdminView; onSaved: (view
           <VStack gap={0}>
             <Text weight="semibold">Logotyp</Text>
             <Text type="supporting">
-              Visas i sidhuvudet på varje sida, även på inloggningssidan. Ger ett anslutet system sidhuvudet en egen
-              logotyp visas den i stället.
+              {company
+                ? `Visas i sidhuvudet för dem som arbetar i ${company.label}. Inloggningssidan har installationens logotyp.`
+                : 'Visas i sidhuvudet på varje sida, även på inloggningssidan.'}{' '}
+              Ger ett anslutet system sidhuvudet en egen logotyp visas den i stället.
             </Text>
           </VStack>
         }
@@ -449,7 +509,9 @@ function LogoCard({ data, onSaved }: { data: AppearanceAdminView; onSaved: (view
           <Text>
             {data.logo
               ? `Nuvarande logotyp: ${data.logo.alt}${data.logo.darkSrc ? ', med en variant för mörkt läge' : ''}.`
-              : 'Ingen logotyp är vald.'}
+              : company
+                ? `Ingen egen logotyp. ${company.inherits.logo ? `Installationens logotyp används: ${company.inherits.logo.alt}.` : 'Installationen har ingen logotyp.'}`
+                : 'Ingen logotyp är vald.'}
           </Text>
           <Grid columns={{ minWidth: 280, max: 2 }} gap={3}>
             <FileInput
@@ -479,7 +541,7 @@ function LogoCard({ data, onSaved }: { data: AppearanceAdminView; onSaved: (view
             label="Logotypens namn"
             value={alt}
             onChange={setAlt}
-            description="Läses upp av skärmläsare i stället för bilden, till exempel kommunens namn."
+            description="Läses upp av skärmläsare i stället för bilden, till exempel organisationens namn."
             isRequired
             status={
               alt.trim().length > LOGO_ALT_MAX
@@ -499,7 +561,13 @@ function LogoCard({ data, onSaved }: { data: AppearanceAdminView; onSaved: (view
             {data.logo?.darkSrc && (
               <Button variant="secondary" label="Ta bort varianten för mörkt läge" onClick={() => void removeDark()} />
             )}
-            {data.logo && <Button variant="secondary" label="Ta bort logotypen" onClick={() => void remove()} />}
+            {data.logo && (
+              <Button
+                variant="secondary"
+                label={company ? 'Använd installationens logotyp' : 'Ta bort logotypen'}
+                onClick={() => void remove()}
+              />
+            )}
           </HStack>
         </VStack>
       </Section>
@@ -508,16 +576,33 @@ function LogoCard({ data, onSaved }: { data: AppearanceAdminView; onSaved: (view
 }
 
 export function AdminAppearancePage({ user }: { user: SessionUser }) {
-  const client = useQueryClient();
+  const [search, setSearch] = useSearchParams();
   const query = useQuery(adminQueries.appearance);
+  const companies = useQuery(adminQueries.appearanceCompanies);
+  const listed = companies.data ?? [];
+  // A company is chosen once the list holds it. One the address names and the list does not (a unit that is no longer
+  // a root, a mistyped address) is nobody's: the page is the installation's and the address is put right.
+  const asked = search.get('company') || null;
+  const chosen = asked !== null && listed.some(c => c.unitId === asked) ? asked : null;
+  const unknown = asked !== null && companies.isSuccess && chosen === null;
+  useEffect(() => {
+    if (!unknown) return;
+    const next = new URLSearchParams(search);
+    next.delete('company');
+    setSearch(next, { replace: true });
+  }, [unknown, search, setSearch]);
+  const own = useQuery({ ...adminQueries.companyAppearance(chosen ?? ''), enabled: chosen !== null });
   usePageTitle('Utseende');
-  const data = query.data;
-  const error = query.isError && !data ? errorMessage(query.error, 'Utseendet kunde inte läsas.') : null;
-  // A save is drawn at once: the page's own copy, and the theme and logo of the whole app.
-  const onSaved = (view: AppearanceAdminView) => {
-    client.setQueryData(keys.admin.appearance, view);
-    setBranding(view);
-  };
+  const shared = query.data;
+  const company = chosen === null ? undefined : own.data;
+  const failed = [query, companies, ...(chosen === null ? [] : [own])].find(q => q.isError && !q.data);
+  const error = failed ? errorMessage(failed.error, 'Utseendet kunde inte läsas.') : null;
+  // One company alone is the installation. It is offered while it still has something of its own, so that can go.
+  const offered = listed.length > 1 || listed.some(c => c.theme || c.logo) || chosen !== null;
+  // The cards read what was saved again (`useAdminAction`); the app is redrawn in what its own reader now has, which is
+  // not always what was saved: an administrator's company may have its own look, or be another than the one changed.
+  const onSaved = () => void refreshBranding();
+  const saved = chosen === null ? shared : company;
   return (
     <AdminShell
       user={user}
@@ -525,25 +610,85 @@ export function AdminAppearancePage({ user }: { user: SessionUser }) {
       title="Utseende"
       meta={
         <Text type="supporting" color="secondary">
-          Namnet, temat och logotypen gäller hela installationen och ändras direkt, utan omstart.
-          {data?.updatedAt && data.updatedBy ? (
+          {company
+            ? `Temat och logotypen gäller alla i ${company.unitLabel} och ändras direkt, utan omstart.`
+            : 'Namnet, temat och logotypen gäller hela installationen och ändras direkt, utan omstart.'}
+          {saved?.updatedAt && saved.updatedBy ? (
             <>
               {' '}
-              Senast ändrat av {data.updatedBy} <Timestamp value={data.updatedAt} format="date_time" />.
+              Senast ändrat av {saved.updatedBy} <Timestamp value={saved.updatedAt} format="date_time" />.
             </>
           ) : null}
         </Text>
       }
-      pending={query.isPending}
+      pending={query.isPending || companies.isPending}
     >
       {error && (
         <Text as="p" role="alert" color="accent">
           {error}
         </Text>
       )}
-      {data && <NameCard data={data} onSaved={onSaved} />}
-      {data && <ThemeCard data={data} onSaved={onSaved} />}
-      {data && <LogoCard key={data.logo?.alt ?? ''} data={data} onSaved={onSaved} />}
+      {offered && (
+        <Selector
+          label="Gäller för"
+          description="Ett företag utan eget tema eller egen logotyp har installationens. Den som arbetar i flera företag har utseendet från sin huvudanställning."
+          presentation="adaptive"
+          options={[
+            { value: WHOLE, label: 'Hela installationen' },
+            ...listed.map(c => ({
+              value: COMPANY + c.unitId,
+              label: c.unitLabel,
+              ...(c.theme || c.logo
+                ? {
+                    description:
+                      c.theme && c.logo ? 'Eget tema och egen logotyp' : c.theme ? 'Eget tema' : 'Egen logotyp',
+                  }
+                : {}),
+            })),
+          ]}
+          value={chosen === null ? WHOLE : COMPANY + chosen}
+          // A company's name may be longer than a phone is wide: it wraps in the field instead of being cut off.
+          renderValue={option => <Text wordBreak="break-word">{option.label ?? option.value}</Text>}
+          onChange={value => {
+            const next = new URLSearchParams(search);
+            if (value.startsWith(COMPANY)) next.set('company', value.slice(COMPANY.length));
+            else next.delete('company');
+            setSearch(next);
+          }}
+        />
+      )}
+      {shared && chosen === null && (
+        <>
+          <NameCard data={shared} onSaved={onSaved} />
+          <ThemeCard data={shared} target={INSTALLATION} onSaved={onSaved} />
+          <LogoCard key={shared.logo?.alt ?? ''} data={shared} target={INSTALLATION} onSaved={onSaved} />
+        </>
+      )}
+      {/* The choice stays while a company's look is read, so the focus stays on it; the cards' place says it is read. */}
+      {chosen !== null && (
+        <AsyncContent
+          pending={own.isPending}
+          fallback={<ContentSkeleton label="Hämtar företagets utseende …" heading={false} />}
+          gap={5}
+        >
+          {shared && company && (
+            <>
+              <ThemeCard
+                key={'theme:' + company.unitId}
+                data={company}
+                target={companyTarget(company, shared)}
+                onSaved={onSaved}
+              />
+              <LogoCard
+                key={'logo:' + company.unitId + ':' + (company.logo?.alt ?? '')}
+                data={company}
+                target={companyTarget(company, shared)}
+                onSaved={onSaved}
+              />
+            </>
+          )}
+        </AsyncContent>
+      )}
     </AdminShell>
   );
 }
