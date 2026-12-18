@@ -47,6 +47,17 @@ function boundClaims(binding: AssertionBinding) {
     },
   };
 }
+/**
+ * An assertion's two minutes, from one reading of the clock. A connector's verifier refuses a span over 120 seconds
+ * (`exp - iat > 120`), and the signing library reads the clock once for `iat` and again for a relative `exp`: when the
+ * second turns between the two the span is 121, and a valid request is refused as "Ogiltigt behörighetsbevis.". So both
+ * ends are given as numbers.
+ */
+const ASSERTION_SECONDS = 120;
+const lifetime = () => {
+  const iat = Math.floor(Date.now() / 1000);
+  return { iat, exp: iat + ASSERTION_SECONDS };
+};
 /** Only Clew holds the private key. Connectors verify requests with public keys and cannot mint callback grants. */
 export async function connectorAuthority(pem: string, kid: string, previous: JSONWebKeySet['keys'] = []) {
   const privateKey = await importPKCS8(pem, 'RS256');
@@ -62,8 +73,9 @@ export async function connectorAuthority(pem: string, kid: string, previous: JSO
   // (`actorOf`: nothing is worked out here). All optional, so a grant signed without them still verifies. The callback
   // grant carries neither: Clew answers a callback from the person's current record, and what is signed twice is
   // what makes a header too large (issue 64).
-  const sign = (audience: string, actor: Actor, claims: Record<string, unknown>, assignments = false) =>
-    new SignJWT({
+  const sign = (audience: string, actor: Actor, claims: Record<string, unknown>, assignments = false) => {
+    const issued = lifetime();
+    return new SignJWT({
       actor: {
         id: actor.id,
         name: actor.name,
@@ -89,9 +101,10 @@ export async function connectorAuthority(pem: string, kid: string, previous: JSO
       .setAudience(audience)
       .setSubject(actor.id)
       .setJti(randomUUID())
-      .setIssuedAt()
-      .setExpirationTime('2m')
+      .setIssuedAt(issued.iat)
+      .setExpirationTime(issued.exp)
       .sign(privateKey);
+  };
   return {
     jwks,
     /**
@@ -134,14 +147,15 @@ export async function connectorAuthority(pem: string, kid: string, previous: JSO
         throw new AssertionError(
           'An installation assertion is bound to its request on the installation route or the settings route.',
         );
+      const issued = lifetime();
       return new SignJWT({ caller: INSTALLATION_CALLER, ...bound.claims })
         .setProtectedHeader({ alg: 'RS256', typ: 'JWT', kid })
         .setIssuer('clew')
         .setAudience(connectorId)
         .setSubject(INSTALLATION_SUBJECT)
         .setJti(randomUUID())
-        .setIssuedAt()
-        .setExpirationTime('2m')
+        .setIssuedAt(issued.iat)
+        .setExpirationTime(issued.exp)
         .sign(privateKey);
     },
     async verify(token: string): Promise<CallbackGrant> {

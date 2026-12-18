@@ -16,6 +16,7 @@ import {
   ArrowRightStartOnRectangleIcon,
   ChevronRightIcon,
   ComputerDesktopIcon,
+  LinkIcon,
   MoonIcon,
   SunIcon,
   UserIcon,
@@ -46,6 +47,11 @@ type PersonProps = AvatarPerson & {
    * Without a rail the band's person is the one place of the shell that leads there.
    */
   pageHref?: string;
+  /**
+   * Further pages of the person's own in the host, after "Min sida": the web app's "Kopplade konton" (D154), when the
+   * person has a system to link. Each is a way on through the host's router, as `pageHref` is.
+   */
+  ways?: ReadonlyArray<{ label: string; href: string }> | undefined;
   /** What the settings open in: under the person (the web app), or a dialog where a popover cannot hold the focus (the embed). */
   surface?: 'popover' | 'dialog';
 };
@@ -71,6 +77,7 @@ export function SiteHeaderPerson({
   onSignOut,
   appearance,
   pageHref,
+  ways: more,
   detail,
   surface = 'popover',
   ...person
@@ -101,6 +108,19 @@ export function SiteHeaderPerson({
           endContent={<Icon icon={ChevronRightIcon} size="sm" />}
         />
       ) : null}
+      {/* The further pages are rows as "Min sida" is. The mark is a link's: the one such page is "Kopplade konton". */}
+      {more?.map(way => (
+        <Item
+          key={way.href}
+          as={PageLink}
+          role="link"
+          href={way.href}
+          onClick={close}
+          label={<Text weight="bold">{way.label}</Text>}
+          startContent={<Icon icon={LinkIcon} />}
+          endContent={<Icon icon={ChevronRightIcon} size="sm" />}
+        />
+      ))}
       {appearance ? <AppearanceChoice appearance={appearance} embedded={surface === 'dialog'} /> : null}
       {onSignOut ? (
         <>
@@ -164,7 +184,7 @@ export function SiteHeaderPerson({
       }
       content={
         <>
-          {pageHref || appearance ? <Divider /> : null}
+          {pageHref || more?.length || appearance ? <Divider /> : null}
           {accountRows}
         </>
       }

@@ -57,6 +57,13 @@
       "when": 1796984001170,
       "tag": "0007_year_plan",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797322468406,
+      "tag": "0008_linked_accounts",
+      "breakpoints": true
     }
   ]
 }
