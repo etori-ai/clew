@@ -42,9 +42,21 @@
    Oliver Borgström; first written as an action about the unit that changed the items, and a move by the manager who
    received the person). Both are actions about a record, the services registered to one person on one unit
    (`servicedesk.holder`), so they stand on that page and Clew fills the unit and the person from it.
-   - **An order is a case in the desk, never a change of an agreement.** The connector creates one case that names the
-     agreements; the desk ends or moves them, and the receipt says ordered, with the case's number. Clew changes no
-     price, date or cost centre itself, so the desk sees every change before it is made and handles the hardware.
+   - **An order is a case in the desk, never a change of an agreement.** The connector creates a case a service, each
+     naming its agreement and, where the desk keeps one, the item it is for; the desk ends or moves them, and the
+     receipt says ordered, with each case's number. Clew changes no price, date or cost centre itself, so the desk
+     sees every change before it is made and handles the hardware. (Amended 2026-12-18 by Oliver Borgström; first one
+     case that named every agreement. The desk's own cases for ending and changing a service, read in POB's test
+     environment that day, are one a device, filed from its e-service's forms.)
+   - **The cases are filed where the desk's first line takes them in, and the desk sorts them on** (Oliver Borgström,
+     2026-12-18). POB has no case type for ending a service; the installation names the type, category and group its
+     desk receives such cases under, and the handlers there classify each as they do the forms' own.
+   - **A case is ordered once, and what is not known is never called failed.** One order is at most twenty cases,
+     and what is over is left for the next. A case that was sent and not answered may be there all the same: the
+     order is then an outcome Clew does not know (D45) and the read-back says which cases the desk has, a row a
+     service. An order that outlasts the time Clew waits is answered the same way and goes on being made.
+   - **Ending asks what the desk's form asks**: where the equipment is fetched, and whom to contact about it. The
+     contact is the manager who asks, with what Clew's directory has for them (D165), unless they name someone else.
    - **Ending is for a person the desk no longer has** (item 6); **moving is for a person it still has**, whom the
      manager says no longer belongs to the unit. The desk moves the services to the cost centre the person belongs to
      now; the manager names none, and may add what they know.
@@ -61,6 +73,19 @@
      the manager is told where it has the person before they decide. The order names that organisation to the desk.
    - **Orders are off until the installation turns them on** (`POB_ORDERS`), with the case fields its desk uses. `dry`
      walks the whole way and sends nothing, and says so before and after.
+   - **The manager is told on Hem, not only on the pages** (Oliver Borgström, 2026-12-18, after the startsidan
+     prototype's notice and row in "Att agera på"). Where orders are on, the scan gives a card for each person who has
+     left, with the order to end their services as its button, and one card a unit for those the desk has elsewhere:
+     those can be most of a unit, so they are rows of one card, which the manager ticks, never ticked beforehand,
+     since the desk may be behind. The move for those ticked is the card's button (Oliver Borgström, 2026-12-18: an
+     order is placed from Att göra, not several pages further in), a case a service and a receipt of a row a person.
+     What is ordered raises no card.
+   - **The assistant prepares an order and is never told who** (Oliver Borgström, 2026-12-21, after asking it for a
+     change of cost centre and getting a search of the routines). Where orders are on the model has a read that says
+     how many have left or belong elsewhere, a row a unit and no person, and two proposes that take nothing: one
+     answers the card about those the desk has elsewhere, for every unit of the manager's and with nobody ticked, the
+     other the work item of the one person who has left. The manager picks the people on the work item and decides
+     there; an order is never a tool (D8), and a name the manager writes to the assistant picks nobody.
    - The person is named in the page's facts and never in its heading, since a work item started from the page
      carries the heading (item 10). A row leads to the page by a word of the connector's own, never an account.
 8. **A write the source cannot make in one call is made in several, under

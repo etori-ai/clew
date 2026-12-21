@@ -61,7 +61,10 @@ function pobAt(url, authorization) {
  */
 const caseFieldsProblem = api =>
   api.cases.missingFields().then(
-    missing => (missing.length ? `POB has no such case fields; set them in POB_FIELDS: ${missing.join(', ')}.` : ''),
+    missing =>
+      missing.length
+        ? `POB has no such case fields; set them in POB_FIELDS, or in the fault and order settings that name them: ${missing.join(', ')}.`
+        : '',
     () => 'POB could not be asked for the fields of a case: it did not answer, or it refused the credential.',
   );
 

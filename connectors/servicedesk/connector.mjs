@@ -42,7 +42,7 @@ import {
   yearlyCost,
 } from './desk.mjs';
 import { ACCOUNT_PATTERN, createTokenVerifier } from './identity.mjs';
-import { Ambiguous, SourceUnavailable } from './pob.mjs';
+import { Ambiguous, OutcomeUnknown, SourceUnavailable } from './pob.mjs';
 import { memoryState } from './state.mjs';
 
 export { manifest };
@@ -127,6 +127,38 @@ const PERIOD = 'Avtal som gäller i dag';
 const sentence = words => words.charAt(0).toUpperCase() + words.slice(1) + '.';
 /** A cost centre whose read has not come back within the time a page has. */
 const PENDING = Symbol('pending');
+/** A unit whose read failed, where the caller goes on with the other units. */
+const FAILED = Symbol('failed');
+/**
+ * How long the assistant's tools wait for a unit's services when the scan has every unit kept: what is kept stands in
+ * for a unit that takes longer, so the person is not kept waiting for it.
+ */
+const ASSIST_WAIT_MS = 5_000;
+/** The area of a manager's cards about what a unit still pays for, as the manifest names it. */
+const COSTS_AREA = 'it-costs';
+/** How long the scan keeps a unit's services: an hour, so a manager's visits do not each read every cost centre. */
+const SCAN_UNIT_TTL = 3_600_000;
+/** How long what the scan last read of a unit stands in for a unit that cannot be read again: a day. */
+const SCAN_UNIT_STALE = 86_400_000;
+/** How long a unit that could not be read is left alone before a scan reads it again. */
+const SCAN_RETRY_MS = 300_000;
+/** The assistant's two proposes, by the titles the manifest gives them: what the model is told to prepare with. */
+const PREPARE_MOVE = 'Byt kostnadsställe för IT-tjänster';
+const PREPARE_END = 'Säg upp IT-tjänster';
+/** How many words of people are remembered with their unit before the memory is started again. */
+const WORDS_KEPT = 20_000;
+/** The most rows a card carries; its summary counts them all. */
+const CARD_ROWS_MAX = 50;
+/**
+ * The most services one order takes. Each is a case of its own at the desk, read by its first line and answered with
+ * the desk's own mail, so one press is not let make any number of them; what is over is ordered with the next press.
+ */
+const ORDER_SERVICES_MAX = 20;
+/**
+ * How long after a case was sent without an answer the desk is believed when it has no such case. Before that the
+ * case may still be on its way in, and calling it not ordered would have it ordered twice.
+ */
+const ORDER_SETTLE_MS = 120_000;
 const money = amount => Math.round(amount * 100) / 100;
 /** The same under a label that says they are not counted: "Inte medräknat: 1 tjänst med annat pris än per år". */
 const notPerYear = n => `${n} ${n === 1 ? 'tjänst' : 'tjänster'} med annat pris än per år`;
@@ -162,6 +194,7 @@ export function createConnector({
   accountClaim = 'preferred_username',
   log,
   budgetMs = 20_000,
+  orderAnswerMs = 20_000,
   verifier,
 } = {}) {
   if (!FAULTS.includes(fault)) throw new Error(`FIXTURE_FAULT must be one of ${FAULTS.filter(Boolean).join(', ')}`);
@@ -180,6 +213,7 @@ export function createConnector({
     audience: verifyToken ? audience : undefined,
     prices: !!source.prices,
   });
+  const declares = name => declared.capabilities.some(c => c.name === name);
   /**
    * Who the request is for, when the person's own token is checked: the token is there, the identity provider signed
    * it for this audience and it has not expired, and its account is the person Clew signed for. Nothing here calls the
@@ -229,9 +263,9 @@ export function createConnector({
    * one, the page had nothing to show within its time and said the desk did not answer, each time what was kept had
    * grown too old. Read in turn, the first unit is whole after its own calls, and the page shows it and names the rest.
    */
-  async function unitCosts(units, read) {
+  async function unitCosts(units, read, waitMs = budgetMs, tolerant = false) {
     let timer;
-    const late = new Promise(resolve => (timer = setTimeout(() => resolve(PENDING), budgetMs)));
+    const late = new Promise(resolve => (timer = setTimeout(() => resolve(PENDING), waitMs)));
     const lanes = Math.max(1, source.parallel ?? units.length);
     const reads = [];
     for (const [i, unit] of units.entries()) {
@@ -248,7 +282,8 @@ export function createConnector({
     // A read that fails after the answer was given is the desk's to forget, not an unhandled failure.
     for (const one of reads) one.catch(() => {});
     try {
-      return await Promise.all(reads.map(one => Promise.race([one, late])));
+      // A caller that goes on without a unit (`tolerant`) is answered FAILED for one that could not be read.
+      return await Promise.all(reads.map(one => Promise.race([tolerant ? one.catch(() => FAILED) : one, late])));
     } finally {
       clearTimeout(timer);
     }
@@ -323,7 +358,16 @@ export function createConnector({
   const holderWord = (unitId, customer) => `holder:${CONNECTOR}:${hash([unitId, customer]).slice(0, 24)}`;
   /** What this connector ordered for an agreement, if anything: the kind of order, the desk's case and the day. */
   const orderedFor = id => state.get('order:' + id);
-  const orderWords = order => `${ORDER_KIND[order.kind]} ${order.at.slice(0, 10)}, ärende ${order.number}`;
+  /** The desk's cases in words: one by its number, several by theirs, and beyond five by how many they are. */
+  const caseWords = numbers =>
+    numbers.length === 1
+      ? `ärende ${numbers[0]}`
+      : numbers.length <= 5
+        ? `ärenden ${numbers.join(', ')}`
+        : `${numbers.length} ärenden`;
+  /** What is ordered, said of one order or of the orders of a person's services: an order is a case a service. */
+  const orderWords = (...orders) =>
+    `${ORDER_KIND[orders[0].kind]}${orders[0].at ? ' ' + orders[0].at.slice(0, 10) : ''}, ${caseWords([...new Set(orders.map(o => o.number))])}`;
   /** An amount in a sentence, as Swedish writes it: a space between the thousands, a comma before the öre. */
   const kronor = amount => new Intl.NumberFormat('sv-SE').format(amount).replace(/\u00a0/g, ' ');
   /**
@@ -366,13 +410,139 @@ export function createConnector({
       throw new Invalid(
         'Personen finns inte längre kvar hos IT-servicedesken, så det finns inget kostnadsställe att flytta till. Säg upp tjänsterna i stället.',
       );
-    const services = found.items.filter(i => !orderedFor(i.Data.Id));
-    if (!services.length) throw new Invalid('Alla tjänsterna är redan beställda hos IT-servicedesken.');
+    const open = found.items.filter(i => !orderedFor(i.Data.Id));
+    if (!open.length) throw new Invalid('Alla tjänsterna är redan beställda hos IT-servicedesken.');
+    // One order is at most ORDER_SERVICES_MAX cases; the rest are said to be left, and the next order takes them.
+    const services = open.slice(0, ORDER_SERVICES_MAX);
     const note = input.note === undefined ? undefined : nonEmptyText(input.note);
     if (note && note.length > NOTE_MAX) throw new Invalid(`Meddelandet får vara högst ${NOTE_MAX} tecken.`);
     const yearly = services.filter(i => i.Data.PricePeriod === 'år').reduce((n, i) => n + i.Data.Price, 0);
-    return { ...found, services, yearly: money(yearly), note };
+    return {
+      ...found,
+      services,
+      left: open.length - services.length,
+      yearly: money(yearly),
+      note,
+      ...(kind === 'end' ? { place: fetchPlaceOf(input) } : {}),
+      contact: contactOf(kind, actor, input),
+    };
   }
+  /**
+   * What a move for several people of one unit would be about (D151 item 7): the people the card's ticked rows name,
+   * each with what of theirs is not ordered. Only a person the desk has on another unit is taken, as the card lists
+   * only them; one who is no longer that, or whose services are all ordered, is counted (`gone`) and nothing is
+   * ordered for them. An order is at most ORDER_SERVICES_MAX cases: a person is taken whole while they fit, and the
+   * first is cut there if they alone are more. Those not taken are left for the next order.
+   */
+  async function selectedToOrder(actor, input) {
+    if (!source.orders || source.orders === 'off')
+      throw new Denied('Beställningar till IT-servicedesken är inte påslagna.');
+    const refs = input.refs;
+    const named = input.unit !== undefined;
+    if ((named && typeof input.unit !== 'string') || !Array.isArray(refs) || refs.some(ref => typeof ref !== 'string'))
+      throw new NotFound(NO_HOLDER);
+    if (!refs.length) throw new Invalid('Välj minst en person att begära byte av kostnadsställe för.');
+    if (refs.length > CARD_ROWS_MAX) throw new Invalid('Ogiltig förfrågan.');
+    const asked = new Set(refs);
+    // The card of one unit names it. The card a person asked the assistant for is about every unit they are manager
+    // of, and a row's word is one unit's: the units the ticked rows were last seen on are read, or every unit where
+    // that is not known for each of them. A unit that cannot be read holds the order up only when a ticked row is not
+    // found among those that were.
+    let read;
+    let unread = 0;
+    if (named) ({ read } = await unitDetail(actor, { unit: input.unit }, 'listUnitHolders'));
+    else {
+      const mine = unitsOf(actor);
+      const seenOn = refs.map(ref => unitOfWord.get(ref));
+      const seenUnits = seenOn.every(Boolean) ? mine.filter(unit => seenOn.includes(unit.unitId)) : [];
+      const units = seenUnits.length ? seenUnits : mine;
+      const answers = await unitCosts(units, 'listUnitHolders', budgetMs, true);
+      read = units.map((unit, i) => ({ unit, held: answers[i] })).filter(({ held }) => isWhole(held));
+      unread = answers.filter(held => held === PENDING || held === FAILED || (held && !held.complete)).length;
+    }
+    const theirs = new Map();
+    const unitOf = new Map();
+    for (const { unit, held } of read)
+      for (const item of held.items) {
+        const word = item.Data.Customer ? holderWord(unit.unitId, item.Data.Customer) : undefined;
+        if (!word || !asked.has(word)) continue;
+        theirs.set(word, [...(theirs.get(word) ?? []), item]);
+        unitOf.set(word, unit);
+      }
+    if (unread && [...asked].some(word => !theirs.has(word)))
+      throw new SourceUnavailable('The cost centre of a ticked row could not be read.');
+    const people = [];
+    const services = [];
+    let open = 0;
+    let gone = 0;
+    for (const word of [...asked].sort()) {
+      const items = theirs.get(word) ?? [];
+      const first = items[0]?.Data;
+      const mine =
+        first && !first.HolderInactive && first.HolderElsewhere ? items.filter(i => !orderedFor(i.Data.Id)) : [];
+      if (!mine.length) {
+        gone++;
+        continue;
+      }
+      open += mine.length;
+      const room = ORDER_SERVICES_MAX - services.length;
+      const taken = services.length && mine.length > room ? [] : mine.slice(0, room);
+      const of = { word, unit: unitOf.get(word), customer: first.Customer, organisation: first.HolderOrganisation };
+      for (const item of taken) services.push({ Data: item.Data, of });
+      people.push({ word, label: belongsTo(of.organisation), total: mine.length });
+    }
+    if (!services.length)
+      throw new Invalid(
+        'Ingen av de valda har tjänster kvar att begära byte för. Tjänsterna är redan beställda, eller så har IT-servicedesken inte längre personen på en annan enhet.',
+      );
+    const note = input.note === undefined ? undefined : nonEmptyText(input.note);
+    if (note && note.length > NOTE_MAX) throw new Invalid(`Meddelandet får vara högst ${NOTE_MAX} tecken.`);
+    const yearly = services.filter(i => i.Data.PricePeriod === 'år').reduce((n, i) => n + i.Data.Price, 0);
+    return {
+      unit: services[0].of.unit,
+      services,
+      left: open - services.length,
+      yearly: money(yearly),
+      note,
+      contact: contactOf('move', actor, input),
+      people,
+      gone,
+    };
+  }
+  /** Where the equipment of an ended service is fetched, as the desk's own form asks it: said, or nothing is ordered. */
+  function fetchPlaceOf(input) {
+    const place = nonEmptyText(input.place);
+    if (!place) throw new Invalid('Var finns utrustningen? Fyll i platsen där IT-servicedesken hämtar den.');
+    if (place.length > PLACE_MAX) throw new Invalid(`Platsen får vara högst ${PLACE_MAX} tecken.`);
+    return place;
+  }
+  /**
+   * Whom the desk contacts about an order. The manager who asks, with the phone number and the address Clew's
+   * directory has for them (D165), unless they name someone else for the fetching of an ended service's equipment:
+   * then nothing of the manager's own is filled in for that person. An ended service needs a name and a number, since
+   * the desk fetches the equipment from someone; a move is sent with what is known.
+   */
+  function contactOf(kind, actor, input) {
+    const said = key => (kind === 'end' ? nonEmptyText(input[key]) : undefined);
+    const own = key => (typeof actor[key] === 'string' ? nonEmptyText(actor[key]) : undefined);
+    const other = said('contactName');
+    const contact = {
+      name: other ?? own('name'),
+      phone: said('contactPhone') ?? (other ? undefined : own('phone')),
+      email: said('contactEmail') ?? (other ? undefined : own('email')),
+    };
+    if (kind !== 'end') return contact;
+    if (!contact.name) throw new Invalid('Kontaktperson: fyll i vem IT-servicedesken ska kontakta om hämtningen.');
+    if (!contact.phone)
+      throw new Invalid('Telefonnummer: fyll i ett nummer som IT-servicedesken når kontaktpersonen på.');
+    return {
+      name: clip(contact.name, NAME_MAX),
+      phone: clip(contact.phone, PHONE_MAX),
+      ...(contact.email ? { email: clip(contact.email, EMAIL_MAX) } : {}),
+    };
+  }
+  /** A unit's services as the desk answered them whole: read, with a cost centre, and not a list that may be cut. */
+  const isWhole = held => !!held && held !== PENDING && held !== FAILED && !!held.complete;
   const countOf = n => `${n} ${n === 1 ? 'tjänst' : 'tjänster'}`;
   /**
    * How many services some agreements are: one agreement may be for several of a service (POB's `Quantity`, D166), and
@@ -385,62 +555,289 @@ export function createConnector({
     kind === 'end' ? `${countOf(n)} sägs upp hos IT-servicedesken` : `Byte av kostnadsställe begärs för ${countOf(n)}`;
   const orderDetail = (kind, yearly) =>
     kind === 'end'
-      ? `De kostar ${kronor(yearly)} kr per år. IT-servicedesken avslutar dem och hör av sig om utrustning som ska lämnas in`
+      ? `De kostar ${kronor(yearly)} kr per år. IT-servicedesken avslutar dem och hör av sig om hämtning av utrustningen`
       : `De kostar ${kronor(yearly)} kr per år. IT-servicedesken flyttar dem till det kostnadsställe personen hör till nu`;
-  /** The receipt of an order: one row a service, and the desk's case number where one was made. */
-  const orderReceiptOf = (kind, services, placed, unitId) => ({
-    headline: placed.dry
-      ? 'Provläge: beställningen skickades inte till IT-servicedesken.'
-      : `Beställt hos IT-servicedesken, ärende ${placed.number}.`,
-    rows: services.slice(0, 50).map(({ Data: data }) => ({
-      ref: `service:${CONNECTOR}:${hash([unitId, data.Id]).slice(0, 16)}`,
-      label: data.Model,
-      outcome: placed.dry ? 'skipped' : 'done',
-      detail: placed.dry ? 'inget skickat' : ORDERED[kind].toLowerCase(),
+  /** How many cases an order becomes, said before it is sent: one a service in the list, when they are several. */
+  const casesRow = services =>
+    services.length > 1
+      ? [
+          {
+            label: `${services.length} ärenden skapas hos IT-servicedesken`,
+            detail: 'Ett för varje tjänst i listan, så att var och en kan hanteras för sig',
+          },
+        ]
+      : [];
+  /** What is over the most one order takes, said before and after: it is ordered with the next order. */
+  const leftWords = left => `${countOf(left)} står kvar att beställa efter den här beställningen`;
+  const leftRow = left =>
+    left ? [{ label: `Högst ${ORDER_SERVICES_MAX} tjänster beställs åt gången`, detail: leftWords(left) }] : [];
+  /** What the receipt says first: the case, the cases, or how far the order came. */
+  const orderHeadline = (placed, total) => {
+    if (placed.some(p => p.dry)) return 'Provläge: beställningen skickades inte till IT-servicedesken.';
+    const numbers = placed.filter(p => p.number).map(p => p.number);
+    if (placed.some(p => p.unsure))
+      return `${numbers.length} av ${total} tjänster är beställda hos IT-servicedesken. Resten är inte bekräftade än.`;
+    if (numbers.length < total)
+      return `${numbers.length} av ${total} tjänster är beställda hos IT-servicedesken. Beställ de övriga igen.`;
+    return numbers.length === 1
+      ? `Beställt hos IT-servicedesken, ärende ${numbers[0]}.`
+      : `Beställt hos IT-servicedesken, ${numbers.length} ärenden.`;
+  };
+  /**
+   * The receipt of an order: one row a service (`rows`, each an agreement's id and what it is), with the desk's case
+   * number where one was made, and what is left to order when the order took the most it takes.
+   */
+  const orderReceiptOf = (kind, rows, placed, unitId, left = 0, people) => ({
+    headline: orderHeadline(placed, rows.length) + (left ? ` ${sentence(leftWords(left))}` : ''),
+    rows: (people ? [] : rows.slice(0, 50)).map(({ id, model }, i) => ({
+      ref: `service:${CONNECTOR}:${hash([unitId, id]).slice(0, 16)}`,
+      label: model,
+      outcome: placed[i].dry ? 'skipped' : placed[i].number ? 'done' : placed[i].unsure ? 'unknown' : 'failed',
+      detail: placed[i].dry
+        ? 'inget skickat'
+        : placed[i].number
+          ? `${ORDERED[kind].toLowerCase()}, ärende ${placed[i].number}`
+          : placed[i].unsure
+            ? 'inte bekräftad än'
+            : 'inte beställd, försök igen',
     })),
+    ...(people ? { rows: people.map(person => personRow(kind, person, rows, placed)) } : {}),
   });
   /**
-   * An order to the desk, placed once (D45): the desk is asked under a reference made from Clew's operation id, and
-   * what was ordered is remembered a service, so the page says it and the same service is not ordered twice. The
-   * memory is this connector's own store: kept in a file it outlives a restart, in memory it does not, and then a
-   * service ordered before the restart can be ordered again, as a second case the desk sees beside the first.
+   * One person's row of the receipt of an order about several (D151 item 7), under the word the card's row has, so
+   * that the card knows whom the order is done for. Done only when every service of theirs that was not ordered is
+   * now: a person the order did not reach is skipped, and one with something left can be ordered again.
    */
-  async function placeOrder(kind, actor, input, operationId) {
-    const found = await servicesToOrder(kind, actor, input);
-    const { unit, services, customer, note } = found;
-    const reference = 'clew-' + hash(operationId ?? [actorKey(actor), kind, input, now()]).slice(0, 32);
-    const text = [
+  const personRow = (kind, { word, label, total }, rows, placed) => {
+    const mine = placed.filter((_, i) => rows[i].of === word);
+    const numbers = mine.filter(p => p.number).map(p => p.number);
+    const ordered = numbers.length ? `, ${caseWords(numbers)}` : '';
+    const [outcome, detail] = !mine.length
+      ? ['skipped', 'inte beställd än, beställ igen']
+      : mine.some(p => p.dry)
+        ? ['skipped', 'inget skickat']
+        : mine.some(p => p.unsure)
+          ? ['unknown', 'inte bekräftad än']
+          : numbers.length === total
+            ? ['done', `${ORDERED[kind].toLowerCase()}${ordered}`]
+            : numbers.length
+              ? ['failed', `${numbers.length} av ${countOf(total)} beställda${ordered}. Beställ resten igen`]
+              : ['failed', 'inte beställd, försök igen'];
+    return { ref: word, label, outcome, detail };
+  };
+  /** The part of a reference that is one decision's: every case of the decision is filed under it and an agreement. */
+  const orderPrefix = of => `clew-${hash(of).slice(0, 24)}-`;
+  /**
+   * An agreement's part of a reference: the kind of order (`e` for ending, `m` for moving) and the agreement's id
+   * where that can stand in a filter, else a word made from it. The part is read again (`orderedOf`), so that cases
+   * read back from the desk say what was ordered for which agreement.
+   */
+  const agreementPart = (kind, id) =>
+    `${kind === 'end' ? 'e' : 'm'}${/^[A-Za-z0-9]{1,40}$/.test(id) ? '-' + id : 'x' + hash(id).slice(0, 16)}`;
+  const orderedOf = (prefix, reference) => {
+    const [, letter, id] = /^(e|m)-([A-Za-z0-9]{1,40})$/.exec(reference.slice(prefix.length)) ?? [];
+    return id ? { kind: letter === 'e' ? 'end' : 'move', id } : undefined;
+  };
+  /** `Label: value` lines, each only where it says something, as the desk's own forms write an answer. */
+  const answered = pairs => pairs.filter(([, value]) => value).map(([label, value]) => `${label}: ${value}`);
+  /**
+   * The text of one case, laid out as the desk's own forms for ending and changing a service lay theirs out, so its
+   * handlers read it as they read the rest: what it is about, the agreement and the equipment, where the equipment is
+   * fetched and whom to contact, and what the manager added. A block is there only when it says something.
+   */
+  function orderText(kind, { unit, customer, organisation, note, place, contact }, data, item, address, nth, total) {
+    const equipment = [
+      item?.designation,
+      item?.article,
+      item?.serial ? `serienummer ${item.serial}` : undefined,
+    ].filter(Boolean);
+    return [
       kind === 'end'
-        ? 'Uppsägning av IT-tjänster, beställd i Clew av enhetens chef.'
-        : 'Begäran om byte av kostnadsställe för IT-tjänster, beställd i Clew av chefen för enheten som betalar.',
-      kind === 'end'
-        ? 'Personen tjänsterna är registrerade på finns inte längre kvar som aktiv kund.'
-        : 'Personen tjänsterna är registrerade på hör inte längre till enheten. Flytta tjänsterna till det kostnadsställe personen hör till nu.',
-      `Enhet: ${unit.name}`,
-      `Kostnadsställe: ${[...new Set(services.map(i => i.Data.Account))].join(', ')}`,
-      `Kundpost: ${customer}`,
-      ...(kind === 'move' && found.organisation
         ? [
-            `Personens organisation enligt POB: ${found.organisation.id}${found.organisation.name ? ' ' + found.organisation.name : ''}`,
+            'Uppsägning av en IT-tjänst, beställd i Clew av enhetens chef.',
+            'Personen tjänsten är registrerad på finns inte längre kvar som aktiv kund.',
           ]
-        : []),
-      'Avtal:',
-      ...services.map(({ Data: data }) => `- ${data.Id}: ${data.Model}`),
-      ...(note ? ['Meddelande från chefen:', note] : []),
-    ].join('\n');
-    const placed = await source.placeOrder({
-      kind,
-      reference,
-      summary: `${orderLine(kind, countIn(services))} (${unit.name})`,
-      text,
-      requester: await source.requesterOf(me(actor)),
-    });
-    // A dry run sent nothing, so nothing is ordered: Clew is told every row was skipped, and the page stays as it was.
-    if (!placed.dry) {
-      const at = now();
-      for (const { Data: data } of services) state.set('order:' + data.Id, { kind, at, number: placed.number });
+        : [
+            'Begäran om byte av kostnadsställe för en IT-tjänst, beställd i Clew av chefen för enheten som betalar.',
+            'Personen tjänsten är registrerad på hör inte längre till enheten. Flytta tjänsten till det kostnadsställe personen hör till nu.',
+          ],
+      answered([
+        [kind === 'end' ? 'Vad avser uppsägningen' : 'Vad avser förändringen', data.Model],
+        ['Avtal', data.Id],
+        ['Antal', howMany(data) > 1 ? String(howMany(data)) : undefined],
+        ['Utrustning', equipment.join(', ')],
+        ['Enhet', unit.name],
+        [kind === 'end' ? 'Kostnadsställe' : 'Nuvarande kostnadsställe', data.Account],
+        ['Kundpost', customer],
+        [
+          'Personens organisation enligt POB',
+          kind === 'move' && organisation
+            ? `${organisation.id}${organisation.name ? ' ' + organisation.name : ''}`
+            : undefined,
+        ],
+      ]),
+      kind === 'end'
+        ? [
+            'UPPGIFTER INFÖR INHÄMTNING',
+            ...answered([
+              ['Plats', place],
+              ['Gatuadress', address?.street],
+              ['Postnummer', address?.postcode],
+              ['Postort', address?.town],
+            ]),
+          ]
+        : [],
+      contact.name || contact.phone || contact.email
+        ? [
+            kind === 'end' ? 'KONTAKTUPPGIFTER VID UPPHÄMTNING' : 'KONTAKTUPPGIFT',
+            ...answered([
+              [kind === 'end' ? 'För- och efternamn' : 'Kontaktperson', contact.name],
+              [kind === 'end' ? 'Mobilnummer/Telefonnummer' : 'Telefonnummer', contact.phone],
+              ['E-postadress', contact.email],
+            ]),
+          ]
+        : [],
+      note ? [kind === 'end' ? 'Ytterligare information:' : 'Meddelande från chefen:', note] : [],
+      total > 1 ? [`Ärende ${nth} av ${total} i samma beställning.`] : [],
+    ]
+      .filter(block => block.length)
+      .map(block => block.join('\n'))
+      .join('\n\n');
+  }
+  /** The decisions whose orders are being sent, by their reference: asked again meanwhile, each is the one sending. */
+  const placing = new Map();
+  /**
+   * An order to the desk, placed once (D45) and as one case a service, as the desk's own forms file one: each is
+   * filed under a reference made from Clew's operation id and the agreement, and what was ordered is remembered a
+   * service, so the page says it and the same service is not ordered twice. The memory is this connector's own store:
+   * kept in a file it outlives a restart, in memory it does not, and then a service ordered before the restart can be
+   * ordered again, as a second case the desk sees beside the first.
+   *
+   * Clew waits twenty-five seconds for this connector and a case takes several, so the answer is given within
+   * `orderAnswerMs`: an order that is not done by then is answered as an outage, which Clew records as an outcome it
+   * does not know and reads back (`servicedesk.lookup`), and the cases go on being made. The read-back says the desk
+   * does not answer until they are, and then answers with the receipt.
+   */
+  function placeOrder(kind, actor, input, operationId, digest, several = false) {
+    if (!operationId) return sendOrder(kind, actor, input, orderPrefix([actorKey(actor), kind, input, now()]), several);
+    const prefix = orderPrefix(operationId);
+    const mine = hash([actorKey(actor), kind, input]);
+    let sending = placing.get(prefix);
+    // One operation id is one decision: the same id with another content is refused, as the operation log refuses it.
+    if (sending && sending.digest !== mine) return Promise.reject(new Conflict(SAME_ID));
+    if (!sending) {
+      const person = actorKey(actor);
+      const name = several
+        ? 'servicedesk.moveSelected'
+        : kind === 'end'
+          ? 'servicedesk.endServices'
+          : 'servicedesk.moveServices';
+      const sent = sendOrder(kind, actor, input, prefix, several);
+      sending = { digest: mine, sent };
+      placing.set(prefix, sending);
+      // Kept as `execute` keeps a write's answer, also when the answer came after Clew stopped waiting for it.
+      sent
+        .then(
+          result => state.set('op:' + operationId, { person, name, digest, result, at: now() }),
+          () => {},
+        )
+        .finally(() => placing.delete(prefix));
     }
-    return orderReceiptOf(kind, services, placed, unit.unitId);
+    let timer;
+    const late = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new SourceUnavailable('The order is still being sent.')), orderAnswerMs);
+    });
+    return Promise.race([sending.sent, late]).finally(() => clearTimeout(timer));
+  }
+  /**
+   * The cases of one order, made in as many lanes as the desk takes calls in (`parallel`; one after another where it
+   * does not say). What each case came to:
+   *
+   * - **made**, and remembered for its agreement;
+   * - **not made**: the desk answered no, or was not asked. A desk that stopped taking the cases is not asked for the
+   *   rest, each of which would wait as long as the one that failed; they can be ordered again;
+   * - **not known**: the case was sent and the desk did not say what became of it. It may be there, so nothing is
+   *   called failed: the order is answered as an outage, and the read-back says which cases the desk has.
+   *
+   * A desk that takes none of the cases is an outage too, and nothing is ordered. What the order was about is kept
+   * under its reference (`sent:`), so that the read-back answers a row a service.
+   */
+  async function sendOrder(kind, actor, input, prefix, several = false) {
+    const found = several ? await selectedToOrder(actor, input) : await servicesToOrder(kind, actor, input);
+    const { unit, services, left, people } = found;
+    const links = source.orderLinks ?? {};
+    // What each item is, for the text, and the place's address and its record at the desk: none of it holds an order
+    // up, and an order is sent with the words alone when the desk does not say.
+    const ids = [...new Set(services.map(i => i.Data.InventoryNumber).filter(Boolean))];
+    const [what, where, requester] = await Promise.all([
+      source.describeItems && ids.length ? source.describeItems(ids).catch(() => new Map()) : new Map(),
+      found.place ? linksOf(undefined, { place: found.place }, { place: !!links.place }) : {},
+      source.requesterOf(me(actor)),
+    ]);
+    // An order about several people says of each case whose it is, by the word the card's row has.
+    const rows = services.map(({ Data: data, of }) => ({
+      id: data.Id,
+      model: data.Model,
+      reference: prefix + agreementPart(kind, data.Id),
+      ...(of ? { of: of.word } : {}),
+    }));
+    const run = {
+      person: actorKey(actor),
+      kind,
+      unitId: unit.unitId,
+      at: now(),
+      left,
+      services: rows,
+      ...(people ? { people } : {}),
+    };
+    if (source.orders === 'send') state.set('sent:' + prefix, run);
+    const placed = new Array(services.length);
+    let failure;
+    let next = 0;
+    const lane = async () => {
+      while (next < services.length) {
+        const i = next++;
+        const { Data: data, of } = services[i];
+        if (failure) {
+          placed[i] = { failed: true };
+          continue;
+        }
+        try {
+          const made = await source.placeOrder({
+            kind,
+            reference: rows[i].reference,
+            summary: clip(`${ORDER_KIND[kind]} ${data.Model}`, TITLE_MAX),
+            text: orderText(
+              kind,
+              of ? { ...found, ...of } : found,
+              data,
+              what.get(data.InventoryNumber),
+              where.address,
+              i + 1,
+              services.length,
+            ),
+            requester,
+            ...(links.item && data.InventoryNumber ? { itemId: data.InventoryNumber } : {}),
+            ...(where.place ? { placeId: where.place.id } : {}),
+          });
+          // A dry run sent nothing, so nothing is ordered: Clew is told the row was skipped, and the page stays as it was.
+          if (!made.dry) state.set('order:' + data.Id, { kind, at: now(), number: made.number });
+          placed[i] = made;
+        } catch (error) {
+          failure ??= error;
+          placed[i] = error instanceof OutcomeUnknown ? { unsure: true } : { failed: true };
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(source.parallel ?? 1, services.length)) }, lane));
+    const unsure = rows.filter((_, i) => placed[i].unsure).map(row => row.id);
+    if (unsure.length) {
+      state.set('sent:' + prefix, { ...run, unsure, unsureAt: now() });
+      throw new SourceUnavailable('What became of a case is not known yet.');
+    }
+    // Nothing was made: the order did not go through, and the same decision may be sent again.
+    if (!placed.some(p => p.number || p.dry)) throw failure;
+    return orderReceiptOf(kind, rows, placed, unit.unitId, left, people);
   }
 
   /** The person as the desk knows them: their user name, or nobody. */
@@ -698,8 +1095,7 @@ export function createConnector({
    * and so is everything when the desk does not answer within LINK_MS: a report is never held up by what it links to.
    * Nobody else's computer is looked up, so the name of a colleague's links nothing.
    */
-  async function linksOf(reporter, { place, computer }) {
-    const wanted = source.faultLinks ?? {};
+  async function linksOf(reporter, { place, computer }, wanted = source.faultLinks ?? {}) {
     // The place is looked up for its address as well (D165), whether or not the desk keeps a reference to it.
     let timer;
     const late = new Promise(resolve => (timer = setTimeout(resolve, LINK_MS)));
@@ -953,16 +1349,26 @@ export function createConnector({
     // What ending or moving a person's services on a unit will order (D112), checked as the order checks it; nothing
     // is sent. A dry run says so before the person decides.
     'servicedesk.endServicesEffect': async (actor, input) => {
-      const { services, yearly } = await servicesToOrder('end', actor, input);
+      const { services, left, yearly, note, place, contact } = await servicesToOrder('end', actor, input);
       return {
         rows: [
-          { label: orderLine('end', countIn(services)), detail: orderDetail('end', yearly) },
+          {
+            label: orderLine('end', countIn(services)),
+            detail: orderDetail('end', yearly) + (note ? ', med det du har lagt till' : ''),
+          },
+          ...casesRow(services),
+          ...leftRow(left),
+          // Where the equipment is fetched and whom the desk contacts, as every case will say it.
+          {
+            label: `Utrustningen hämtas på ${place}`,
+            detail: `IT-servicedesken kontaktar ${[contact.name, contact.phone, contact.email].filter(Boolean).join(', ')}`,
+          },
           ...(source.orders === 'dry' ? [{ label: DRY_RUN }] : []),
         ],
       };
     },
     'servicedesk.moveServicesEffect': async (actor, input) => {
-      const { services, yearly, note, elsewhere, organisation, tellsElsewhere } = await servicesToOrder(
+      const { services, left, yearly, note, elsewhere, organisation, tellsElsewhere } = await servicesToOrder(
         'move',
         actor,
         input,
@@ -973,6 +1379,8 @@ export function createConnector({
             label: orderLine('move', countIn(services)),
             detail: orderDetail('move', yearly) + (note ? ', med ditt meddelande' : ''),
           },
+          ...casesRow(services),
+          ...leftRow(left),
           // Where the desk has the person, said before the manager decides: the desk may be behind, or the manager.
           ...(elsewhere
             ? [{ label: elsewhereWords(organisation) }]
@@ -986,6 +1394,115 @@ export function createConnector({
               : []),
           ...(source.orders === 'dry' ? [{ label: DRY_RUN }] : []),
         ],
+      };
+    },
+    // The same for the people ticked on a card (D151 item 7): how many services of how many people, and how many of
+    // the ticked nothing is ordered for, said before the manager decides.
+    'servicedesk.moveSelectedEffect': async (actor, input) => {
+      const { services, left, yearly, note, gone } = await selectedToOrder(actor, input);
+      const taken = new Set(services.map(service => service.of.word)).size;
+      return {
+        rows: [
+          {
+            label: `${orderLine('move', countIn(services))}, för ${taken === 1 ? 'en person' : `${taken} personer`}`,
+            detail:
+              `De kostar ${kronor(yearly)} kr per år. IT-servicedesken flyttar dem till det kostnadsställe ${taken === 1 ? 'personen' : 'var och en'} hör till nu` +
+              (note ? ', med ditt meddelande' : ''),
+          },
+          ...casesRow(services),
+          ...leftRow(left),
+          ...(gone
+            ? [
+                {
+                  label:
+                    gone === 1
+                      ? 'En av de valda är inte längre aktuell'
+                      : `${gone} av de valda är inte längre aktuella`,
+                  detail:
+                    'Inget beställs för dem: tjänsterna är redan beställda, eller så har IT-servicedesken inte längre personen på en annan enhet',
+                },
+              ]
+            : []),
+          ...(source.orders === 'dry' ? [{ label: DRY_RUN }] : []),
+        ],
+      };
+    },
+    // What the assistant may know before it prepares anything (D151 item 7): how many people have left or belong
+    // elsewhere and still have services on the caller's units, a row a unit, and what the manager can do about it in
+    // words it can pass on. No person is in it, by name, account or word: the manager picks the people on the card.
+    // It is a table of its own, so that a person who is shown it without a model reads a row a unit and not the
+    // assistant's instructions; those are a fact beside the rows, which only the model is given.
+    'servicedesk.toActOn': async actor => {
+      const { away, pending, cut, none } = await awayOf(actor);
+      if (!away.length && pending) throw new SourceUnavailable('A cost centre is still being read.');
+      const left = away.filter(p => p.left);
+      const moved = away.filter(p => !p.left);
+      const rows = [...new Map(away.map(p => [p.unit.unitId, p.unit])).values()].map(unit => {
+        const here = away.filter(p => p.unit.unitId === unit.unitId);
+        const services = here.flatMap(p => p.services);
+        return {
+          ref: `away:${CONNECTOR}:unit:${hash(unit.unitId).slice(0, 16)}`,
+          unit: unit.unitId,
+          name: unit.name,
+          left: here.filter(p => p.left).length,
+          moved: here.filter(p => !p.left).length,
+          count: countIn(services),
+          cost: money(services.filter(i => i.Data.PricePeriod === 'år').reduce((n, i) => n + i.Data.Price, 0)),
+        };
+      });
+      return {
+        rows,
+        left: left.length,
+        moved: moved.length,
+        advice: [
+          ...(none
+            ? ['Inga kostnadsställen är inställda för chefens enheter, så IT-tjänsterna kan inte läsas här.']
+            : []),
+          moved.length
+            ? `För dem som har bytt enhet: förbered ett ärende med verktyget "${PREPARE_MOVE}". Chefen väljer personerna i ärendet och bekräftar.`
+            : 'IT-servicedesken har ingen av enheternas personer på en annan enhet. Har en medarbetare ändå bytt enhet begär chefen bytet från personens sida: Verktyg, IT-kostnader per person, personen, Åtgärder, Begär byte av kostnadsställe.',
+          left.length === 1 && !pending && !cut
+            ? `En person har slutat: förbered uppsägningen med verktyget "${PREPARE_END}". Chefen säger var utrustningen hämtas och bekräftar.`
+            : left.length
+              ? `${left.length === 1 ? 'En person har slutat och har' : `${left.length} personer har slutat. Varje person har`} ett eget ärende i Att göra under IT-kostnader, med knappen Säg upp tjänsterna.`
+              : 'Ingen som har slutat har tjänster kvar på enheterna.',
+          ...(pending ? ['Alla enheter har inte hunnit läsas än, så det kan finnas fler.'] : []),
+          ...(cut ? ['En enhet har fler tjänster än som kan läsas här och är inte medräknad.'] : []),
+          ...(source.orders === 'dry' ? [DRY_RUN] : []),
+        ].join(' '),
+      };
+    },
+    // The work item the assistant prepares when a manager asks to move services (D151 item 7): the card about those
+    // the desk has elsewhere, on every unit of theirs, with nobody ticked. It writes nothing and is given no person.
+    // Nobody to choose among is a refusal, which the model is told in Clew's own words; the tool's description says
+    // what it means. A unit that could not be read is said on the card, and with nobody found it is an outage.
+    'servicedesk.prepareMove': async actor => {
+      const { away, pending, cut } = await awayOf(actor);
+      const moved = away.filter(p => !p.left);
+      if (!moved.length && (pending || cut)) throw new SourceUnavailable('A cost centre could not be read.');
+      if (!moved.length) throw new NotFound('IT-servicedesken har ingen av enheternas personer på en annan enhet.');
+      return movedDraft(moved, undefined, pending + cut > 0);
+    },
+    // The same for ending, for the one person who has left: the order asks where that person's equipment is fetched,
+    // so it is about one person, and the assistant is told nothing that could pick one of several. Whether they are
+    // the only one is known only when every unit was read.
+    'servicedesk.prepareEnd': async actor => {
+      const { away, pending, cut } = await awayOf(actor);
+      const left = away.filter(p => p.left);
+      if (left.length < 2 && (pending || cut)) throw new SourceUnavailable('A cost centre could not be read.');
+      if (left.length !== 1)
+        throw new NotFound(
+          left.length
+            ? 'Flera personer har slutat: var och en har ett eget ärende i Att göra.'
+            : 'Ingen som har slutat har tjänster kvar på enheterna.',
+        );
+      const { occurrences: _scanned, ...draft } = leftDraft(left[0]);
+      return {
+        ...draft,
+        topic: `servicedesk:end:${left[0].word.split(':').pop()}`,
+        title: 'Säg upp IT-tjänster',
+        summary: `${draft.summary} Inget är skickat: fyll i var utrustningen hämtas och skicka.`,
+        reason: 'Du bad om att säga upp IT-tjänster',
       };
     },
     // The services a manager has reason to act on (D151 item 7): each service whose person the desk no longer has, or
@@ -1068,7 +1585,7 @@ export function createConnector({
               ordered:
                 (orders.length < items.length
                   ? `${countIn(items.filter(i => orderedFor(i.Data.Id)))} av ${countIn(items)}: `
-                  : '') + orderWords(orders[0]),
+                  : '') + orderWords(...orders),
             }
           : {}),
         ...(other ? { excluded: notPerYear(other) } : {}),
@@ -1086,7 +1603,8 @@ export function createConnector({
               ...(howMany(data) > 1 ? { quantity: howMany(data) } : {}),
               ...(data.PricePeriod === 'år' ? { cost: money(data.Price) } : {}),
               account: data.Account,
-              ...(order ? { ordered: ORDER_KIND[order.kind] } : {}),
+              // Each service is a case of its own at the desk: its row says which.
+              ...(order ? { ordered: `${ORDER_KIND[order.kind]}, ärende ${order.number}` } : {}),
             };
           }),
       };
@@ -1203,17 +1721,59 @@ export function createConnector({
     'servicedesk.lookup': async (actor, input) => {
       const op = state.get('op:' + input.operationId);
       if (op) return op.person === actorKey(actor) ? { found: true, result: op.result } : { found: false };
-      // A desk that takes orders to end or move services files each under a reference made from the operation id.
-      if (source.findOrder) {
-        const placed = await source.findOrder('clew-' + hash(input.operationId).slice(0, 32));
-        if (placed)
+      // A desk that takes orders to end or move services files a case a service, each under a reference that begins
+      // with the operation id's. While the cases are being made the answer is not known yet: an outage, asked again.
+      if (source.findOrders) {
+        const prefix = orderPrefix(input.operationId);
+        if (placing.has(prefix)) throw new SourceUnavailable('The order is still being sent.');
+        const run = state.get('sent:' + prefix);
+        if (run && run.person !== actorKey(actor)) return { found: false };
+        const filed = await source.findOrders(prefix);
+        if (run) {
+          // What the order was about is known: a row a service, each as the desk has it now. A case that was sent
+          // without an answer is not called failed until the desk has had time to file it.
+          const numbers = new Map(filed.map(f => [f.reference, f.number]));
+          const soon =
+            !!run.unsureAt && clock().getTime() - Date.parse(run.unsureAt) < ORDER_SETTLE_MS ? run.unsure : [];
+          const placed = run.services.map(row =>
+            numbers.has(row.reference)
+              ? { number: numbers.get(row.reference) }
+              : soon.includes(row.id)
+                ? { unsure: true }
+                : { failed: true },
+          );
+          for (const [i, row] of run.services.entries())
+            if (placed[i].number && !orderedFor(row.id))
+              state.set('order:' + row.id, { kind: run.kind, at: run.at, number: placed[i].number });
+          if (placed.some(p => p.number))
+            return {
+              found: true,
+              result: orderReceiptOf(run.kind, run.services, placed, run.unitId, run.left, run.people),
+            };
+          if (placed.some(p => p.unsure)) throw new SourceUnavailable('What became of a case is not known yet.');
+        } else if (filed.length) {
+          // A connector that lost what the order was about (its store is in memory and it was started again) knows
+          // the cases the desk has and not how many there should be: it says those, never that the order is whole,
+          // and remembers each agreement as ordered again, so the page says it and it is not ordered twice.
+          for (const { number, reference } of filed) {
+            const ordered = orderedOf(prefix, reference);
+            if (ordered && !orderedFor(ordered.id)) state.set('order:' + ordered.id, { kind: ordered.kind, number });
+          }
           return {
             found: true,
             result: {
-              headline: `Beställt hos IT-servicedesken, ärende ${placed.number}.`,
-              rows: [{ ref: `order:${CONNECTOR}:${placed.number}`, label: 'Beställning', outcome: 'done', detail: '' }],
+              headline: `${
+                filed.length === 1 ? `Ärende ${filed[0].number} finns` : `${filed.length} ärenden finns`
+              } hos IT-servicedesken för beställningen. Kontrollera på personens sida att allt är beställt.`,
+              rows: filed.map(({ number }) => ({
+                ref: `order:${CONNECTOR}:${number}`,
+                label: 'Beställning',
+                outcome: 'done',
+                detail: `ärende ${number}`,
+              })),
             },
           };
+        }
       }
       // A desk that files orders from the catalogue under the operation id (the fixture).
       const filed = source.findByReference ? await source.findByReference(input.operationId) : null;
@@ -1634,9 +2194,13 @@ export function createConnector({
   // Each write is one filing in the desk. The fault `conflict` is the desk answering that it took nothing.
   const writes = {
     // Orders to the desk about one person's services on a unit (D151 item 7): a case there, never a change here.
-    'servicedesk.endServices': (actor, input, _relations, operationId) => placeOrder('end', actor, input, operationId),
-    'servicedesk.moveServices': (actor, input, _relations, operationId) =>
-      placeOrder('move', actor, input, operationId),
+    'servicedesk.endServices': (actor, input, _relations, operationId, digest) =>
+      placeOrder('end', actor, input, operationId, digest),
+    'servicedesk.moveServices': (actor, input, _relations, operationId, digest) =>
+      placeOrder('move', actor, input, operationId, digest),
+    // The same for the people ticked on the card about a unit's people who belong elsewhere.
+    'servicedesk.moveSelected': (actor, input, _relations, operationId, digest) =>
+      placeOrder('move', actor, input, operationId, digest, true),
     // A fault report: a case at the desk with the caller as its reporter. Nothing in the input can make the reporter
     // someone else. What was reported is the person's request from now on: the receipt names it as their list will.
     'servicedesk.createCase': async (actor, input, _relations, operationId) => {
@@ -1739,7 +2303,7 @@ export function createConnector({
    * resolves (D45). A caller the desk cannot know is refused before this (`handle`): an empty, complete answer would
    * resolve every card they have.
    */
-  async function scan(actor, person) {
+  async function requestDrafts(actor, person) {
     const open = (await source.listRequests({ requester: person })).filter(isOpen);
     return open.map(serviceCase => {
       const row = requestRow(serviceCase);
@@ -1791,6 +2355,340 @@ export function createConnector({
         ],
       };
     });
+  }
+
+  /**
+   * What each unit pays for, as the scan reads it: the desk's answer kept for SCAN_UNIT_TTL, so that a manager's visits
+   * do not each read every cost centre again. Who has left or moved changes by the day, and what this connector has
+   * ordered is read from its own store each time. A unit without a cost centre has nothing.
+   *
+   * Each unit is read and kept on its own, so one that cannot be read takes nothing from the others, and a read that
+   * outlasts the time a scan has (`budgetMs`) is kept when it comes, for the next scan. The reads are the desk's
+   * background work (`background`): a person's own call to the desk goes before them.
+   *
+   * A unit that cannot be read, or whose list may be cut, is answered with what was last read of it, for up to
+   * SCAN_UNIT_STALE: its cards stand as they were. One that was never read here is `undefined`, and nothing is said
+   * about it, for SCAN_UNIT_TTL from the first failure; after that the scan answers without it, so that one unit that
+   * is never read does not keep every other card of the person from being resolved. A failed unit is tried again
+   * after SCAN_RETRY_MS, not at every scan.
+   */
+  const scanned = new Map();
+  const scanning = new Map();
+  const unread = new Map();
+  async function unitsScanned(units) {
+    const at = clock().getTime();
+    for (const [unitId, kept] of scanned) if (at - kept.readAt >= SCAN_UNIT_STALE) scanned.delete(unitId);
+    const due = units.filter(unit => {
+      const kept = scanned.get(unit.unitId);
+      if ((kept && at - kept.readAt < SCAN_UNIT_TTL) || scanning.has(unit.unitId)) return false;
+      const failed = unread.get(unit.unitId);
+      return !failed || at - failed.triedAt >= SCAN_RETRY_MS;
+    });
+    const behind = source.background ?? (read => read());
+    const lanes = Math.max(1, source.parallel ?? due.length);
+    const started = [];
+    for (const [i, unit] of due.entries()) {
+      const one = (started[i - lanes] ?? Promise.resolve())
+        .then(() => behind(() => source.listUnitHolders(unit.unitId)))
+        .then(held => {
+          // A list that may be cut says nothing whole about the unit.
+          if (held && !held.complete) throw new SourceUnavailable('A list that may have been cut.');
+          scanned.set(unit.unitId, { held: held ?? { items: [] }, readAt: clock().getTime() });
+          unread.delete(unit.unitId);
+        })
+        .catch(() => {
+          const failedAt = clock().getTime();
+          unread.set(unit.unitId, {
+            ...unread.get(unit.unitId),
+            since: unread.get(unit.unitId)?.since ?? failedAt,
+            triedAt: failedAt,
+          });
+        })
+        .finally(() => scanning.delete(unit.unitId));
+      scanning.set(unit.unitId, one);
+      started.push(one);
+    }
+    const awaited = units.map(unit => scanning.get(unit.unitId)).filter(Boolean);
+    if (awaited.length) {
+      let timer;
+      await Promise.race([Promise.all(awaited), new Promise(resolve => (timer = setTimeout(resolve, budgetMs)))]);
+      clearTimeout(timer);
+    }
+    const after = clock().getTime();
+    return units.map(unit => {
+      const kept = scanned.get(unit.unitId);
+      if (kept) return kept.held;
+      const failed = unread.get(unit.unitId);
+      if (!failed || after - failed.since < SCAN_UNIT_TTL) return undefined;
+      if (!failed.said) {
+        unread.set(unit.unitId, { ...failed, said: true });
+        // Said once a unit, for the operator: never which unit a person leads.
+        log?.({
+          at: now(),
+          capability: 'scan',
+          outcome: 'unit-unread',
+          reason: 'A unit could not be read for an hour.',
+        });
+      }
+      return { items: [] };
+    });
+  }
+  /** What some services cost a year, as a sentence of a card; nothing where none of them is priced by the year. */
+  const yearlyWords = services => {
+    const perYear = services.filter(i => i.Data.PricePeriod === 'år');
+    if (!perYear.length) return '';
+    const sum = `${kronor(money(perYear.reduce((n, i) => n + i.Data.Price, 0)))} kr per år`;
+    return countIn(services) === 1 ? `Den kostar ${sum}.` : `De kostar ${sum}.`;
+  };
+  /**
+   * A manager's cards about what a unit still pays for (D151 item 7), for the units Clew signed them as manager of:
+   *
+   * - **A card a person who has left**, with the order to end their services as its button, since the desk fetches
+   *   the equipment of each from somewhere. Its rows are the services.
+   * - **One card a unit for those the desk has in another unit**, a row a person: they can be many, the desk may be
+   *   behind, and the manager looks at each before asking for a move. Its button opens the list.
+   *
+   * No card names a person in its text (item 10): a row names the person by their account where the desk's record
+   * carries one, which Clew shows to a reader who may open them. A service that is already ordered is left out, and a
+   * person with nothing left to order raises no card, so the card the order was placed from stands as its receipt.
+   * `complete` is false when a unit could not be read whole: the answer then says nothing about what is gone.
+   */
+  async function costDrafts(actor) {
+    const units = managed(actor);
+    if (!units.length) return { drafts: [], complete: true };
+    const read = await unitsScanned(units);
+    const drafts = [];
+    for (const [i, unit] of units.entries()) {
+      if (!read[i]) continue;
+      const away = awayOn(unit, read[i]);
+      drafts.push(...away.filter(person => person.left).map(leftDraft));
+      const moved = away.filter(person => !person.left);
+      if (moved.length) drafts.push(movedDraft(moved, unit));
+    }
+    return { drafts, complete: read.every(Boolean) };
+  }
+  /**
+   * The people whose services stand on one unit though the desk no longer has them (`left`) or has them in another
+   * unit: each with what of theirs is not ordered, under the word their row of "per person" carries, and by their
+   * account where the desk's record has one. A person with nothing left to order is not among them. Which unit each
+   * word is of is remembered (`unitOfWord`), so that an order from a card about several units reads only the units its
+   * ticked rows are of; it only ever narrows the reading to units the caller is manager of.
+   */
+  const unitOfWord = new Map();
+  function awayOn(unit, held) {
+    const people = new Map();
+    for (const item of held.items) {
+      const data = item.Data;
+      if (!data.Customer || !(data.HolderInactive || data.HolderElsewhere) || orderedFor(data.Id)) continue;
+      people.set(data.Customer, [...(people.get(data.Customer) ?? []), item]);
+    }
+    return [...people.values()]
+      .map(services => {
+        const { Customer: customer, HolderAccount: account, HolderInactive: inactive } = services[0].Data;
+        const word = holderWord(unit.unitId, customer);
+        if (unitOfWord.size >= WORDS_KEPT) unitOfWord.clear();
+        unitOfWord.set(word, unit.unitId);
+        return {
+          unit,
+          services,
+          word,
+          left: !!inactive,
+          ...(account ? { subject: { entity: 'person', key: account } } : {}),
+        };
+      })
+      .sort((a, b) => a.word.localeCompare(b.word));
+  }
+  /** The card about one person who has left: a row a service, and the order to end them as its button. */
+  function leftDraft({ unit, services, word, subject }) {
+    const input = { unit: unit.unitId, holder: word };
+    return {
+      topic: `servicedesk:left:${word.split(':').pop()}`,
+      area: COSTS_AREA,
+      title: 'Säg upp IT-tjänster för en person som har slutat',
+      summary: [
+        `En person som har slutat har ${countOf(countIn(services))} kvar på ${unit.name}.`,
+        yearlyWords(services),
+        source.orders === 'dry' ? DRY_RUN : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
+      reason: 'IT-servicedesken har inte längre personen, men tjänsterna står kvar på enhetens kostnadsställe',
+      items: [...services]
+        .sort((a, b) => b.Data.Price - a.Data.Price || a.Data.Model.localeCompare(b.Data.Model, 'sv'))
+        .slice(0, CARD_ROWS_MAX)
+        .map(({ Data: data }) => ({
+          ref: `service:${CONNECTOR}:${hash([unit.unitId, data.Id]).slice(0, 16)}`,
+          label: data.Model,
+          detail: data.PricePeriod === 'år' ? `${kronor(money(data.Price))} kr per år` : (data.Kind ?? ''),
+          selectable: false,
+          selected: true,
+          ...(subject ? { subject } : {}),
+        })),
+      actions: [
+        {
+          id: 'end',
+          label: 'Säg upp tjänsterna',
+          capability: 'servicedesk.endServices',
+          kind: 'execute',
+          role: 'primary',
+          input,
+        },
+        {
+          id: 'open',
+          label: 'Visa tjänsterna',
+          capability: 'servicedesk.holder',
+          kind: 'read',
+          role: 'secondary',
+          target: 'panel',
+          input,
+        },
+      ],
+      waitingOn: null,
+      deadline: null,
+      subjects: [{ entity: 'unit', key: unit.unitId }],
+      occurrences: [{ key: word, revision: hash(['end', services.map(i => i.Data.Id).sort()]), period: 'once' }],
+    };
+  }
+  /**
+   * The card about those the desk has in another unit, a row a person, ticked by the manager and never beforehand:
+   * the desk may be behind, and each person is theirs to judge. Its button is the move for those ticked. For one
+   * `unit` it is the scan's card for that unit; without one it is the card a person asked for (`prepareMove`), about
+   * every unit they are manager of, where a row says which unit it is about and the order finds the unit by the row;
+   * `partial` says on that card that a unit could not be read.
+   */
+  function movedDraft(moved, unit, partial = false) {
+    const all = moved.flatMap(p => p.services);
+    const many = moved.length > 1;
+    const units = [...new Map(moved.map(p => [p.unit.unitId, p.unit])).values()];
+    const input = unit ? { unit: unit.unitId } : {};
+    const people = `${many ? `${moved.length} personer` : 'En person'} som IT-servicedesken har på en annan enhet`;
+    const choose = `${many ? 'Välj dem som inte längre hör till enheten och begär' : 'Hör personen inte längre till enheten, välj raden och begär'} byte av kostnadsställe.`;
+    const dry = source.orders === 'dry' ? DRY_RUN : '';
+    return {
+      area: COSTS_AREA,
+      // Those who cost the most first, so that the rows a long card leaves out are the cheapest.
+      items: moved
+        .map(p => ({
+          ...p,
+          yearly: p.services.reduce((n, i) => n + (i.Data.PricePeriod === 'år' ? i.Data.Price : 0), 0),
+        }))
+        .sort((a, b) => b.yearly - a.yearly || a.word.localeCompare(b.word))
+        .slice(0, CARD_ROWS_MAX)
+        .map(({ services, word, subject, yearly, unit: on }) => ({
+          ref: word,
+          label: belongsTo(services[0].Data.HolderOrganisation),
+          detail: [
+            units.length > 1 ? `På ${on.name}` : '',
+            countOf(countIn(services)),
+            yearly ? `${kronor(money(yearly))} kr per år` : '',
+          ]
+            .filter(Boolean)
+            .join(', '),
+          selectable: true,
+          selected: false,
+          ...(subject ? { subject } : {}),
+        })),
+      actions: [
+        {
+          id: 'move',
+          label: 'Begär byte av kostnadsställe',
+          capability: 'servicedesk.moveSelected',
+          kind: 'execute',
+          role: 'primary',
+          usesItems: true,
+          input,
+        },
+        {
+          id: 'open',
+          label: 'Visa tjänsterna',
+          capability: 'servicedesk.attention',
+          kind: 'read',
+          role: 'secondary',
+          target: 'panel',
+          input,
+        },
+      ],
+      waitingOn: null,
+      deadline: null,
+      subjects: units.map(u => ({ entity: 'unit', key: u.unitId })),
+      ...(unit
+        ? {
+            topic: `servicedesk:moved:${hash(unit.unitId).slice(0, 24)}`,
+            title: many
+              ? 'IT-tjänster för personer som har bytt enhet'
+              : 'IT-tjänster för en person som har bytt enhet',
+            summary: [`${people} har ${countOf(countIn(all))} kvar på ${unit.name}.`, yearlyWords(all), choose, dry]
+              .filter(Boolean)
+              .join(' '),
+            reason: 'Tjänsterna står på enhetens kostnadsställe, men IT-servicedesken har personen på en annan enhet',
+            // One occurrence for the unit: who it is about and what of theirs is not ordered. A person more or fewer,
+            // or an order placed, is a change of it.
+            occurrences: [
+              {
+                key: `moved:${CONNECTOR}:${hash(unit.unitId).slice(0, 24)}`,
+                revision: hash(moved.map(p => [p.word, p.services.map(i => i.Data.Id).sort()])),
+                period: 'once',
+              },
+            ],
+          }
+        : {
+            topic: 'servicedesk:move',
+            title: 'Begär byte av kostnadsställe för IT-tjänster',
+            summary: [
+              `${people} har ${countOf(countIn(all))} kvar på ${units.length === 1 ? units[0].name : 'dina enheter'}.`,
+              yearlyWords(all),
+              `Inget är skickat. ${choose}`,
+              partial ? 'Alla enheter kunde inte läsas, så fler kan saknas: be assistenten igen om en stund.' : '',
+              dry,
+            ]
+              .filter(Boolean)
+              .join(' '),
+            reason: 'Du bad om att byta kostnadsställe för IT-tjänster',
+          }),
+    };
+  }
+  /**
+   * Everyone away from the units the caller is manager of (`awayOn`), for the assistant's tools, which a person is
+   * waiting for. Each unit is read as a page reads it and taken on its own: one that is not read in time, or cannot
+   * be read, is answered with what the scan last kept of it, and where every unit is kept the wait is short. What is
+   * left is counted, never an error of its own: `pending` units that were not read at all, `cut` units whose list may
+   * have been cut, and `none` when no unit has a cost centre.
+   */
+  async function awayOf(actor) {
+    const units = unitsOf(actor);
+    const wait = units.every(unit => scanned.has(unit.unitId)) ? Math.min(budgetMs, ASSIST_WAIT_MS) : budgetMs;
+    const answers = await unitCosts(units, 'listUnitHolders', wait, true);
+    const away = [];
+    let pending = 0;
+    let cut = 0;
+    let read = 0;
+    for (const [i, unit] of units.entries()) {
+      const fresh = answers[i];
+      const held = fresh === PENDING || fresh === FAILED ? scanned.get(unit.unitId)?.held : fresh;
+      if (fresh === PENDING || fresh === FAILED ? !held : held && !held.complete) {
+        if (held) cut++;
+        else pending++;
+        continue;
+      }
+      // A unit without a cost centre has nothing, and is not one that was read.
+      if (!held) continue;
+      read++;
+      away.push(...awayOn(unit, held));
+    }
+    return { away, pending, cut, none: !read && !pending && !cut };
+  }
+  /**
+   * Everything the scan answers for one person, read at once: their open requests where the desk lists them, and a
+   * manager's cards about what their units still pay for where the desk takes orders. A desk that does not answer
+   * about the requests fails the scan; a unit that could not be read makes it partial, so that no card is resolved
+   * on an answer that says nothing about it.
+   */
+  async function scan(actor, person) {
+    const [requests, costs] = await Promise.all([
+      declares('servicedesk.requests') ? requestDrafts(actor, person) : [],
+      declares('servicedesk.endServices') ? costDrafts(actor) : { drafts: [], complete: true },
+    ]);
+    return { drafts: [...requests, ...costs.drafts], complete: costs.complete };
   }
 
   /** The fixture's own route (outside the protocol, behind its key): move a request forward as the desk's staff would. */
@@ -1851,16 +2749,17 @@ export function createConnector({
         if (!declared.scan) return fail('not-found', 'Okänd adress.', 404);
         // Nobody to scan for is a failure, never a complete observation of nothing.
         if (!me(actor)) return fail('denied', UNKNOWN_CALLER, 403);
-        const drafts = await scan(actor, me(actor));
-        said('answered', { rows: drafts.length });
+        const { drafts, complete } = await scan(actor, me(actor));
+        said('answered', { rows: drafts.length, ...(complete ? {} : { partial: true }) });
         return json({
           drafts,
           observation: {
             scope: actor.unitId + ':' + actor.role,
             observedAt: now(),
             version: hash(drafts),
-            completeness: 'complete',
-            exhausted: true,
+            // A unit still being read says nothing about its cards: Clew then resolves none (D45).
+            completeness: complete ? 'complete' : 'partial',
+            exhausted: complete,
           },
         });
       }
