@@ -91,6 +91,11 @@ What is instrumented:
   `chat {model}` and `execute_tool {tool}` spans with the GenAI semantic conventions (`gen_ai.operation.name`,
   `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`,
   `gen_ai.response.finish_reasons`) and the `gen_ai.client.inference.duration` metric.
+  Each streaming `chat` span with output reports `gen_ai.client.operation.time_to_first_chunk` in seconds,
+  even with content recording off. Compare steps for the same model. The first output can be reasoning or a tool
+  request, before any text is visible. This duration includes the wait for HTTP headers, while the SDK's
+  `firstChunkMs` timer starts once the stream opens. Count failed and cancelled calls separately. A call that
+  never produced output has no such duration. Do not infer a safe timeout from successful calls alone.
 
 The resource names the instance: `service.name=clew`, `service.version` from `CLEW_RELEASE`, `service.instance.id`
 from `CLEW_EXECUTOR_ID` (the same name the durable engine uses), else the host name.

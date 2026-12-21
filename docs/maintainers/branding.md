@@ -170,7 +170,7 @@ step-up, the body and its Swedish refusals); `tests/appearance-store-contract.ts
 one build serves every profile. To run the header and theme checks on another saved appearance:
 
 ```sh
-CLEW_A11Y_BRAND_PROFILE=custom sh scripts/a11y.sh branding.spec.ts
+CLEW_A11Y_BRAND_PROFILE=custom sh scripts/a11y.sh --project=app branding.spec.ts
 ```
 
 The fixture names are `sundsvall` (the example theme file and the dragon from `themes/sundsvall/`), `neutral` and `custom`
