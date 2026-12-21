@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { collides, freeSlots, planWeek, withinOfficeHours, type Interval } from '../../packages/calendar/src/proposals';
 import { displayDate, localInstant } from '../../packages/calendar/src/dates';
 
@@ -38,7 +38,7 @@ const input = fc.record({ managerBusy: calendar, candidates, notBefore });
 
 describe('planWeek', () => {
   test('never collides with the manager, the candidate or another slot, stays in office hours and never looks back', () => {
-    fc.assert(
+    return fc.assert(
       fc.property(input, ({ managerBusy, candidates, notBefore }) => {
         const planned = planWeek({ week, managerBusy, candidates, notBefore });
         for (const slot of planned) {
@@ -62,7 +62,7 @@ describe('planWeek', () => {
     );
   });
   test('is deterministic and only ever leaves a candidate out when no slot is free for them', () => {
-    fc.assert(
+    return fc.assert(
       fc.property(input, ({ managerBusy, candidates, notBefore }) => {
         const planned = planWeek({ week, managerBusy, candidates, notBefore });
         expect(planWeek({ week, managerBusy, candidates, notBefore })).toEqual(planned);
@@ -80,7 +80,7 @@ describe('planWeek', () => {
 
 describe('freeSlots', () => {
   test("a suggested time (D112) never collides with the person's own calendar, stays in office hours and the window, never looks back, and is no more than asked for", () => {
-    fc.assert(
+    return fc.assert(
       fc.property(
         calendar,
         notBefore,
