@@ -10,12 +10,11 @@ import { brandingFixtures } from './branding-fixtures';
  * serves at `/intranat/…`, whose own CSS is deliberately loud. Playwright's locators and axe both reach into the
  * element's open shadow root.
  */
-const intranet = 'http://localhost:4175/intranat';
 
 async function openIntranet(page: Page, path: string, theme = brandingFixtures.sundsvall.theme) {
   // The element asks the installation for its saved theme (D98).
   await page.route('**/api/appearance', route => route.fulfill({ json: { revision: 1, theme, logo: null } }));
-  await page.goto(`${intranet}${path}`);
+  await page.goto(`/intranat${path}`);
   await expect(page.getByRole('navigation', { name: 'Huvudmeny' })).toBeVisible();
   await page.waitForLoadState('networkidle');
 }
@@ -57,9 +56,9 @@ test.describe('shared header on the intranet', () => {
     }
   });
 
-  test('a signed-in visitor gets the sections Sitevision lists for them', async ({ page, context }) => {
+  test('a signed-in visitor gets the sections Sitevision lists for them', async ({ page, context, baseURL }) => {
     await page.setViewportSize(desktop);
-    await context.addCookies([{ name: 'site-header-demo', value: 'signed-in', url: 'http://localhost:4175' }]);
+    await context.addCookies([{ name: 'site-header-demo', value: 'signed-in', url: baseURL }]);
     await openIntranet(page, '/ekonomi-styrning');
     const nav = page.getByRole('navigation', { name: 'Huvudmeny' });
     await expect(nav.getByRole('link', { name: 'Ekonomi och styrning' })).toHaveAttribute('aria-current', 'page');
@@ -71,9 +70,10 @@ test.describe('shared header on the intranet', () => {
   test('an optional directory portrait follows the signed-in identity and falls back to initials', async ({
     page,
     context,
+    baseURL,
   }) => {
     await page.setViewportSize(desktop);
-    await context.addCookies([{ name: 'site-header-demo', value: 'signed-in', url: 'http://localhost:4175' }]);
+    await context.addCookies([{ name: 'site-header-demo', value: 'signed-in', url: baseURL }]);
     const reads: string[] = [];
     let annaPublished = false;
     await page.route('**/api/people/*/photo', route => {
@@ -127,13 +127,13 @@ test.describe('shared header on the intranet', () => {
     await expect(person.locator('img')).toHaveCount(0);
   });
 
-  test('the same header reads its places from a WordPress site when the page says so', async ({ page }) => {
+  test('the same header reads its places from a WordPress site when the page says so', async ({ page, baseURL }) => {
     await page.setViewportSize(desktop);
     await openIntranet(page, '/organisation?source=wordpress');
     const nav = page.getByRole('navigation', { name: 'Huvudmeny' });
     const current = nav.getByRole('link', { name: 'Organisation' });
     // WordPress's links are absolute with a trailing slash; the page without one is still the current section.
-    await expect(current).toHaveAttribute('href', 'http://localhost:4175/intranat/organisation/');
+    await expect(current).toHaveAttribute('href', new URL('/intranat/organisation/', baseURL).href);
     await expect(current).toHaveAttribute('aria-current', 'page');
     await expect(nav.getByRole('link', { name: 'Ekonomi och styrning' })).toHaveCount(0);
   });
@@ -189,10 +189,11 @@ test.describe('shared header on the intranet', () => {
   test('a signed-in visitor changes the colour by keyboard in their settings, and the dialog stays open', async ({
     page,
     context,
+    baseURL,
   }) => {
     await page.setViewportSize(desktop);
     await page.emulateMedia({ colorScheme: 'light' });
-    await context.addCookies([{ name: 'site-header-demo', value: 'signed-in', url: 'http://localhost:4175' }]);
+    await context.addCookies([{ name: 'site-header-demo', value: 'signed-in', url: baseURL }]);
     await openIntranet(page, '/organisation');
     const person = page.getByRole('button', { name: 'Kim Andersson, inställningar' });
     await person.focus();
