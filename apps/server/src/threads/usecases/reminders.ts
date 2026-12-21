@@ -1,6 +1,6 @@
-import type { AuthenticatedContext, Thread } from '@clew/contracts';
+import { type AuthenticatedContext, type Thread, executionPending } from '@clew/contracts';
 import { InputError } from '../../context';
-import type { ReminderInput, ThreadStore, TimerIntent } from '../model';
+import type { ReminderInput, ThreadStore, ThreadTx, TimerIntent } from '../model';
 import { reminderStart, reminderWorkflowId } from '../domain';
 
 export const MAX_REMINDER_SECONDS = 30 * 24 * 60 * 60;
@@ -8,6 +8,12 @@ const clock = (d: Date) => d.toLocaleTimeString('sv-SE', { timeZone: 'Europe/Sto
 /** The waiting label of a card that waits on nothing else while a reminder is pending; it sits under "Pågår utan dig" until the timer brings it back. */
 export const reminderWaiting = (fireAt: Date) => `påminnelsen ${clock(fireAt)}`;
 const isReminderWaiting = (waitingOn: string | null) => !!waitingOn && waitingOn.startsWith('påminnelsen ');
+
+/** A closed card must not come back through a personal snooze or reminder. Its domain owns the due timer. */
+export async function cancelPersonalTimers(tx: ThreadTx, threadId: string, at: string) {
+  await tx.cancelTimer(`snooze:${threadId}`, at);
+  await tx.cancelTimer(`reminder:${threadId}`, at);
+}
 
 export interface ReminderDeps {
   store: ThreadStore;
@@ -148,8 +154,7 @@ export function reminderUsecases(deps: ReminderDeps) {
           details: { generation, owner: input.personId },
         });
       }
-      if (row.receipt || (row.execution && ['pending', 'running', 'unknown'].includes(row.execution.state)))
-        return 'skipped';
+      if (row.receipt || executionPending(row.execution?.state)) return 'skipped';
       const fireAt = Date.parse(input.requestedAt) + input.seconds * 1000;
       // A snooze woken earlier, or snoozed again to another time: nothing to do.
       if (input.silent && (!row.snoozedUntil || Math.abs(Date.parse(row.snoozedUntil) - fireAt) > 1000))

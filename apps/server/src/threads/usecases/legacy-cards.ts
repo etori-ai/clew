@@ -1,4 +1,6 @@
+import { executionPending } from '@clew/contracts';
 import type { RefreshStore, Occurrence } from '../refresh-model';
+import { closeSourceCard } from './refresh';
 
 /** What a reset of a connector's topic-only cards found, or did with `confirm`. Counts only. */
 export interface LegacyReset {
@@ -49,10 +51,7 @@ export function legacyCardsUsecases({ store, clock }: { store: RefreshStore; clo
             result.left += legacy.length;
             continue;
           }
-          if (
-            thread.receipt ||
-            (thread.execution && ['pending', 'running', 'unknown'].includes(thread.execution.state))
-          ) {
+          if (thread.receipt || executionPending(thread.execution?.state)) {
             result.skipped++;
             continue;
           }
@@ -60,10 +59,7 @@ export function legacyCardsUsecases({ store, clock }: { store: RefreshStore; clo
           result.occurrences += legacy.length;
           if (!options.confirm) continue;
           for (const o of legacy) await tx.saveOccurrence({ ...o, sourceState: 'resolved', observedAt: at });
-          await tx.updateThread(threadId, { state: 'handled', handledAt: at, waitingOn: null, updatedAt: at });
-          // The person's own snooze and reminder end with the card, as they do when a card is closed elsewhere.
-          await tx.cancelTimer(`snooze:${threadId}`, at);
-          await tx.cancelTimer(`reminder:${threadId}`, at);
+          await closeSourceCard(tx, threadId, at);
           await tx.writeAudit({
             actor,
             action: 'thread.source_resolved',

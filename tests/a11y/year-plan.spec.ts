@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { yearPlanEntries, type YearPlanStored } from './year-plan';
-import { asNotice } from './data';
+import { NOW, asNotice, thread } from './data';
 import {
   SITE,
   desktop,
@@ -42,6 +42,33 @@ const toDo = (): YearPlanStored => ({
   audience: { unitId: null },
   focus: true,
 });
+/**
+ * The work item the scan made of that entry (D168 item 14): the core connector's, its topic the entry and the
+ * occurrence's first day, its deadline the last day.
+ */
+const toDoWork = (state: 'open' | 'handled' | 'dismissed' = 'open', more: Partial<ReturnType<typeof thread>> = {}) =>
+  thread({
+    id: 'arshjul-betyg',
+    title: 'Betyg och omdömen',
+    topic: 'yearplan:yp-betyg:2026-11-04:scope',
+    connector: 'clew',
+    area: 'yearplan',
+    state,
+    summary: 'Se till att terminens betyg är satta och signerade.',
+    deadline: '2026-11-18',
+    trigger: { reason: 'Pågår i årshjulet', source: 'Clew', at: NOW },
+    actions: [
+      {
+        id: 'year',
+        label: 'Visa i årshjulet',
+        capability: 'clew.yearplan',
+        kind: 'read',
+        role: 'primary',
+        target: 'panel',
+      },
+    ],
+    ...more,
+  });
 const block = (page: Page) => page.getByRole('region', { name: 'Återkommande händelser' });
 const section = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
 /** The line that says why the reader has an occurrence, where it is drawn: a closed row holds its line undrawn. */
@@ -130,6 +157,165 @@ test.describe('Årshjulet', () => {
       await open(page, '/');
       await expect(block(page).getByRole('listitem').first()).toContainText('Betyg och omdömen');
       await expect(lifted(page)).toHaveCount(0);
+    });
+    test('an entry that is also a work item is said once on Hem: lifted, then a row under "Behöver dig", and not lifted once the manager is done with it', async ({
+      page,
+      api,
+    }) => {
+      api.yearPlan = [...yearPlanEntries(), toDo()];
+      api.threads = [toDoWork(), ...api.threads];
+      await open(page, '/');
+      const needs = page.getByRole('region', { name: 'Behöver dig' });
+      // While the entry has the surface its work item is no row under it, and it is no row beside the board.
+      await expect(lifted(page).getByRole('heading', { level: 2, name: 'Betyg och omdömen' })).toBeVisible();
+      await expect(needs.getByRole('listitem').first()).toBeVisible();
+      await expect(needs).not.toContainText('Betyg och omdömen');
+      await expect(block(page).getByText('Betyg och omdömen')).toHaveCount(0);
+      await expectNoAxeViolations(page);
+      // Closed, it is its work item among the rows Hem draws, and so still not a row in "Återkommande händelser".
+      await lifted(page).getByRole('button', { name: 'Stäng', exact: true }).click();
+      await expect(lifted(page)).toHaveCount(0);
+      await expect(needs).toContainText('Betyg och omdömen');
+      await expect(block(page).getByText('Betyg och omdömen')).toHaveCount(0);
+      await expect(block(page).getByRole('listitem')).toHaveCount(2);
+      await expectNoAxeViolations(page);
+      const { unmarked } = await hiddenFocusStops(page);
+      expect(unmarked).toEqual([]);
+      // Dismissed in Att göra, in a browser that never closed the card: it is not lifted, and is a quiet row with the rest.
+      await page.evaluate(() => {
+        for (const key of Object.keys(window.localStorage))
+          if (key.startsWith('clew:year-plan-closed:')) window.localStorage.removeItem(key);
+      });
+      api.threads = api.threads.map(t => (t.id === 'arshjul-betyg' ? toDoWork('dismissed') : t));
+      await open(page, '/');
+      await expect(block(page).getByRole('listitem').first()).toContainText('Betyg och omdömen');
+      await expect(lifted(page)).toHaveCount(0);
+      await expect(needs).not.toContainText('Betyg och omdömen');
+      // A week on the list of work items no longer holds the dismissed item, and the occurrence is still on: the
+      // browser that saw it dismissed keeps the entry down.
+      api.threads = api.threads.filter(t => t.id !== 'arshjul-betyg');
+      await open(page, '/');
+      await expect(block(page).getByRole('listitem').first()).toContainText('Betyg och omdömen');
+      await expect(lifted(page)).toHaveCount(0);
+    });
+    test('under a lifted entry whose work item is the only thing that needs the person, Hem says nothing more does', async ({
+      page,
+      api,
+    }) => {
+      api.yearPlan = [...yearPlanEntries(), toDo()];
+      api.threads = [toDoWork()];
+      await open(page, '/');
+      const needs = page.getByRole('region', { name: 'Behöver dig' });
+      await expect(lifted(page).getByRole('heading', { level: 2, name: 'Betyg och omdömen' })).toBeVisible();
+      await expect(needs.getByText('Inget mer behöver dig just nu.')).toBeVisible();
+      await expect(needs.getByText('Inget behöver dig just nu.')).toHaveCount(0);
+      await expectNoAxeViolations(page);
+    });
+    test('an entry never leaves Hem: listed when its work item is past the rows Hem draws, set aside or handed on, and lifted again when the scan closed the item', async ({
+      page,
+      api,
+    }) => {
+      const needs = page.getByRole('region', { name: 'Behöver dig' });
+      const others = api.threads;
+      api.yearPlan = [...yearPlanEntries(), toDo()];
+      // Four items due today stand before it, and Hem draws four rows: closed, the entry is a row beside the board.
+      const today = ['a', 'b', 'c', 'd'].map(n =>
+        thread({ id: 'i-dag-' + n, title: 'Attest ' + n, deadline: NOW.slice(0, 10) }),
+      );
+      api.threads = [toDoWork(), ...today, ...others];
+      await open(page, '/');
+      await lifted(page).getByRole('button', { name: 'Stäng', exact: true }).click();
+      await expect(lifted(page)).toHaveCount(0);
+      await expect(needs.getByRole('listitem')).toHaveCount(4);
+      await expect(needs).not.toContainText('Betyg och omdömen');
+      await expect(block(page).getByRole('listitem').first()).toContainText('Betyg och omdömen');
+      await expectNoAxeViolations(page);
+      await page.evaluate(() => {
+        for (const key of Object.keys(window.localStorage))
+          if (key.startsWith('clew:year-plan-closed:')) window.localStorage.removeItem(key);
+      });
+      // Set aside with "Inte nu", or handed on, the item is open but needs nobody now: not lifted, and listed.
+      for (const away of [{ snoozedUntil: '2026-11-06T07:00:00.000Z' }, { waitingOn: 'din chef' }]) {
+        api.threads = [toDoWork('open', away), ...others];
+        await open(page, '/');
+        await expect(block(page).getByRole('listitem').first()).toContainText('Betyg och omdömen');
+        await expect(lifted(page)).toHaveCount(0);
+        await expect(needs).not.toContainText('Betyg och omdömen');
+      }
+      // An item the scan closed says nothing of the person: the entry is lifted as if it had none.
+      api.threads = [toDoWork('handled', { handledAt: NOW }), ...others];
+      await open(page, '/');
+      await expect(lifted(page).getByRole('heading', { level: 2, name: 'Betyg och omdömen' })).toBeVisible();
+      await expect(block(page).getByText('Betyg och omdömen')).toHaveCount(0);
+    });
+    test('the work item in Att göra leads straight to the entry’s link out of Clew, and the year’s page is its other read', async ({
+      page,
+      api,
+    }) => {
+      const out = /^Öppna betygssystemet\s*\(öppnas i ny flik\)$/;
+      api.threads = [
+        toDoWork('open', {
+          actions: [
+            {
+              id: 'link',
+              label: 'Öppna betygssystemet',
+              capability: 'clew.yearplanLink',
+              kind: 'read',
+              role: 'primary',
+              target: 'link',
+              input: { entry: 'yp-betyg' },
+            },
+            {
+              id: 'year',
+              label: 'Visa i årshjulet',
+              capability: 'clew.yearplan',
+              kind: 'read',
+              role: 'secondary',
+              target: 'panel',
+            },
+          ],
+        }),
+        ...api.threads,
+      ];
+      // The year's read as the server declares it: its rows are read on the year's page.
+      api.views = [
+        ...api.views,
+        { capability: 'clew.yearplan', title: 'Årshjul', kind: 'list', page: '/year-plan', assistant: true },
+      ];
+      // The address is read when the button is pressed (`clew.yearplanLink`), never held by the item.
+      await page.route('**/api/threads/arshjul-betyg/act', route =>
+        route.fulfill({ json: { kind: 'read', output: { url: 'https://betyg.example.se/terminen' } } }),
+      );
+      // The system the link leads to is not there in the suite: the new tab is answered here.
+      await page
+        .context()
+        .route('https://betyg.example.se/**', route =>
+          route.fulfill({ contentType: 'text/html', body: '<title>Betyg</title>' }),
+        );
+      await open(page, '/todo?item=arshjul-betyg');
+      const item = page.getByRole('complementary', { name: 'Valt ärende' }).locator('#card-arshjul-betyg');
+      const link = item.getByRole('button', { name: out });
+      // Nothing to decide: the link is the item's read, none filled, with the two ways out beside it.
+      await expect(link).toBeVisible();
+      await expect(item.getByRole('button', { name: 'Inte nu' })).toBeVisible();
+      await expect(item.getByRole('button', { name: 'Avfärda' })).toBeVisible();
+      await expect(item.getByText('Se till att terminens betyg är satta och signerade').first()).toBeVisible();
+      await expectNoAxeViolations(page);
+      const { unmarked } = await hiddenFocusStops(page);
+      expect(unmarked).toEqual([]);
+      // By keyboard: it opens the entry's address in a new tab, and the item stays as it was.
+      const opened = page.waitForEvent('popup');
+      await link.focus();
+      await page.keyboard.press('Enter');
+      const tab = await opened;
+      await tab.waitForURL('https://betyg.example.se/terminen');
+      await tab.close();
+      await expect(link).toBeVisible();
+      // The year's page is one step away, under ⋯.
+      await item.getByRole('button', { name: 'Fler åtgärder' }).click();
+      await page.getByRole('menuitem', { name: 'Visa i årshjulet' }).click();
+      await expect(page).toHaveURL(/\/year-plan$/);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     });
     test('the surface holds the newer of the entry and the focus news, the other is a row; nothing is lifted before it begins', async ({
       page,
@@ -245,6 +431,10 @@ test.describe('Årshjulet', () => {
       await expect(now).toContainText('Verksamhetsplan för nästa år');
       await expect(now).toContainText('1–30 november 2026 · 26 dagar kvar');
       await expect(now.getByRole('link', { name: 'Öppna Att göra' })).toHaveAttribute('href', '/todo');
+      // A list, so a screen reader says how many are on and where one ends: its link is inside its own item.
+      const on = now.getByRole('list', { name: 'Pågår nu' }).getByRole('listitem');
+      await expect(on).toHaveCount(1);
+      await expect(on.first().getByRole('link', { name: 'Öppna Att göra' })).toBeVisible();
       // The timeline is a picture of the list: drawn, said to be so, and nothing of it is in the accessibility tree.
       const ahead = section(page, 'Året framåt');
       await expect(ahead).toContainText('Tidslinjen visar samma poster som listan månad för månad.');

@@ -1,12 +1,12 @@
 import {
-  obligationStep,
   replySummary,
+  TALK_PLANNING_TOPIC as TOPIC,
   type AuthenticatedContext,
-  type Proposal,
   type Thread,
   type ThreadItem,
   type TodayView,
   type WeekView,
+  executionPending,
 } from '@clew/contracts';
 import {
   addDays,
@@ -22,7 +22,7 @@ import {
 } from '@clew/calendar/dates';
 import { collides, freeGaps, planWeek, unplacedReasons, type Interval, type PlanInput } from '@clew/calendar/proposals';
 import { FREE_BUSY_TARGETS, type CalendarProvider, type ParticipantResponse } from '@clew/calendar/model';
-import { FOLLOW_UP, obligationPlan, returnAt, stepOf, waitingOnInvitee, type ObligationPlan } from './obligation';
+import { waitingOnInvitee } from './obligation';
 import { CalendarError } from '@clew/calendar/model';
 import { InputError } from '../../../context';
 import type {
@@ -39,8 +39,8 @@ import type {
   Team,
   UnitMember,
 } from '../model';
-import { chunks, dueLabel, proposalRow, unplacedRow } from '../domain';
-import { talkMeetings, toEvent } from './reads';
+import { chunks, currentPlan, dueLabel, proposalRow, unplacedRow } from '../domain';
+import { talkAgenda, toEvent } from './reads';
 import {
   ALREADY_HELD,
   BOOKED,
@@ -73,7 +73,6 @@ export interface CalendarDeps {
   notify: Notifier;
   obligations: ObligationTimers;
 }
-export const TOPIC = 'utvecklingssamtal';
 export const UNDO_MS = 10 * 60_000;
 const SAMTAL_MINUTES = 60;
 /** The row reasons that a talk settled outside the card gave, which say "behöver en tid" once it no longer holds. */
@@ -94,20 +93,7 @@ async function freeBusyOf(provider: CalendarProvider, start: string, end: string
 const interval = (p: { start: string; end: string }): Interval => ({ start: p.start, end: p.end });
 /** Whom a member is invited as (N3): their id beside the address and name the team has for them now. */
 const participantOf = (m: UnitMember): ProposalParticipant => ({ personId: m.personId, email: m.email, name: m.name });
-/** A decision on its way: the card waits for its answer and nothing else changes it meanwhile. */
-const deciding = (t: Thread) => !!t.execution && ['pending', 'running', 'unknown'].includes(t.execution.state);
-const toProposal = (p: ProposalRecord): Proposal => ({
-  id: p.id,
-  threadId: p.threadId,
-  status: p.status,
-  start: p.start,
-  end: p.end,
-  participant: { email: p.participant.email, name: p.participant.name },
-  eventRef: p.eventRef,
-  undoUntil: p.undoUntil,
-  reminders: p.reminders,
-  remindedAt: p.remindedAt,
-});
+
 /** Rows with refs for the card (D12): one per drawn proposal, all selected until the person or the conversation changes that. */
 const proposalItems = (rows: ProposalRecord[], selected?: (id: string) => boolean) =>
   rows.map(p => ({
@@ -151,9 +137,14 @@ export function calendarUsecases(deps: CalendarDeps) {
     const [events, members, talks] = await Promise.all([
       binding.provider.list(dayStart(from), dayStart(addDays(from, days))),
       team(persona),
-      talkMeetings(store, persona.id),
+      talkAgenda(store, persona),
     ]);
-    return { binding, events, view: events.map(e => toEvent(e, binding, persona.name, members, talks)) };
+    return {
+      binding,
+      events,
+      view: events.map(e => toEvent(e, binding, persona.name, members, talks.meetings)),
+      proposals: talks.proposals,
+    };
   }
   async function readToday(persona: AuthenticatedContext): Promise<TodayView> {
     const date = todayDate();
@@ -167,15 +158,16 @@ export function calendarUsecases(deps: CalendarDeps) {
       ),
     };
   }
-  /** The week's events for the agenda and the model; `from` is any date in the week, this week when absent. */
-  async function weekView(persona: AuthenticatedContext, from?: string): Promise<Omit<WeekView, 'proposals'>> {
+  /** The week's events and the agenda's proposals come from one reading of the calendar. */
+  async function weekOverview(persona: AuthenticatedContext, from?: string): Promise<WeekView> {
     if (from && !isCalendarDate(from)) throw new InputError('Ogiltigt datum.');
     const start = weekStart(from || todayDate());
-    return { from: start, events: (await listWeek(persona, start, 7)).view };
+    const { view, proposals } = await listWeek(persona, start);
+    return { from: start, events: view, proposals };
   }
-  /** The week view with the person's live proposals for the agenda. */
-  async function weekOverview(persona: AuthenticatedContext, from?: string): Promise<WeekView> {
-    return { ...(await weekView(persona, from)), proposals: (await store.activeProposals(persona.id)).map(toProposal) };
+  async function weekView(persona: AuthenticatedContext, from?: string): Promise<Omit<WeekView, 'proposals'>> {
+    const { from: start, events } = await weekOverview(persona, from);
+    return { from: start, events };
   }
   /** Who among these people another of their current managers booked through Clew inside a period (M1, Q12). */
   const elsewhereOf = bookedElsewhere({ store, team, people });
@@ -224,6 +216,35 @@ export function calendarUsecases(deps: CalendarDeps) {
     );
     return { held: held.size, booked: pending.size, members: everyone.length, deadline: dueLabel(current.dueOn) };
   }
+  /** Build one availability snapshot per week. A redraw frees this card's slots, a replacement keeps them reserved. */
+  async function planningInput(
+    persona: AuthenticatedContext,
+    provider: CalendarProvider,
+    week: string,
+    members: UnitMember[],
+    excludeThread?: string,
+  ): Promise<PlanInput<ProposalParticipant>> {
+    const start = dayStart(week),
+      end = dayStart(addDays(week, 5));
+    const [events, busy, existing] = await Promise.all([
+      provider.list(start, end),
+      freeBusyOf(provider, start, end, members),
+      store.activeProposals(persona.id),
+    ]);
+    return {
+      week,
+      managerBusy: [
+        ...events.filter(e => !e.allDay).map(interval),
+        ...existing.filter(p => p.threadId !== excludeThread).map(interval),
+      ],
+      candidates: members.flatMap(m => {
+        const periods = busy.find(b => b.ref === m.ref);
+        return periods?.state === 'known' ? [{ participant: participantOf(m), busy: periods.busy }] : [];
+      }),
+      notBefore: new Date(clock().getTime() + 3600_000).toISOString(),
+      durationMinutes: SAMTAL_MINUTES,
+    };
+  }
   /** Draw proposals for one week. Reads the manager's calendar and the unit's free-busy, nothing is written to any source. */
   async function draw(persona: AuthenticatedContext, current: PlanningRound, week: string, excludeThread?: string) {
     const { binding, members } = await remaining(persona, current);
@@ -233,31 +254,9 @@ export function calendarUsecases(deps: CalendarDeps) {
         planned: [] as ReturnType<typeof planWeek<ProposalParticipant>>,
         unplaced: [] as ReturnType<typeof unplacedReasons<ProposalParticipant>>,
       };
-    const start = dayStart(week),
-      end = dayStart(addDays(week, 5));
-    const [events, busy, existing] = await Promise.all([
-      binding.provider.list(start, end),
-      freeBusyOf(binding.provider, start, end, members),
-      store.activeProposals(persona.id),
-    ]);
-    const managerBusy: Interval[] = [
-      ...events.filter(e => !e.allDay).map(interval),
-      ...existing.filter(p => p.threadId !== excludeThread).map(interval),
-    ];
-    const candidates = members.map(m => {
-      const periods = busy.find(b => b.ref === m.ref);
-      if (!periods || periods.state === 'unknown')
-        throw new CalendarError('Medarbetarnas kalendrar kunde inte läsas just nu.');
-      return { participant: participantOf(m), busy: periods.busy };
-    });
-    const notBefore = new Date(clock().getTime() + 3600_000).toISOString();
-    const input: PlanInput<ProposalParticipant> = {
-      week,
-      managerBusy,
-      candidates,
-      notBefore,
-      durationMinutes: SAMTAL_MINUTES,
-    };
+    const input = await planningInput(persona, binding.provider, week, members, excludeThread);
+    if (input.candidates.length !== members.length)
+      throw new CalendarError('Medarbetarnas kalendrar kunde inte läsas just nu.');
     const planned = planWeek(input);
     return { members, planned, unplaced: unplacedReasons(input, planned) };
   }
@@ -304,8 +303,12 @@ export function calendarUsecases(deps: CalendarDeps) {
    */
   async function roundThread(persona: AuthenticatedContext, current: PlanningRound) {
     const latest = await store.latestThread(persona.id, TOPIC);
-    if (latest && (latest.thread.state === 'open' || displayDate(latest.thread.createdAt) >= current.opensOn))
-      return latest;
+    if (latest?.thread.state === 'open') return latest;
+    // The superseded card can tie its replacement on creation time. Prefer the open draft under today's grant.
+    if (latest && displayDate(latest.thread.createdAt) >= current.opensOn) {
+      if (currentPlan(persona, latest.thread)) return latest;
+      return (await store.openThread(persona.id, TOPIC)) ?? latest;
+    }
     return store.openThread(persona.id, TOPIC);
   }
   /**
@@ -328,7 +331,7 @@ export function calendarUsecases(deps: CalendarDeps) {
    * Whether anything changed.
    */
   async function settleCard(persona: AuthenticatedContext, current: PlanningRound, card: ProposalThread) {
-    if (card.thread.state !== 'open' || deciding(card.thread)) return false;
+    if (card.thread.state !== 'open' || executionPending(card.thread.execution?.state)) return false;
     const proposed = card.proposals.filter(p => p.status === 'proposed');
     const rowOf = (i: ThreadItem) => (i.ref.startsWith('unplaced:') ? i.ref.slice('unplaced:'.length) : undefined);
     const rowed = (items: readonly ThreadItem[]) => items.flatMap(i => rowOf(i) ?? []);
@@ -399,7 +402,7 @@ export function calendarUsecases(deps: CalendarDeps) {
         !locked ||
         locked.thread.updatedAt !== card.thread.updatedAt ||
         locked.thread.state !== 'open' ||
-        deciding(locked.thread)
+        executionPending(locked.thread.execution?.state)
       )
         return false;
       if (gone.length)
@@ -425,6 +428,14 @@ export function calendarUsecases(deps: CalendarDeps) {
       return true;
     });
   }
+  /** Never retire a sent invitation or a decision. A fresh draft copies no items or history from the prior grant. */
+  const unsentDraft = ({ thread, proposals }: ProposalThread) =>
+    thread.state === 'open' &&
+    !thread.execution &&
+    !thread.receipt &&
+    !thread.waitingOn &&
+    !thread.snoozedUntil &&
+    proposals.every(p => p.status === 'proposed' || p.status === 'superseded');
   /**
    * The nightly scan (and the first visit): one open thread per topic and round. Re-running keeps an open thread in step
    * with what its count says (`settleCard`); it never silently changes confirmed ones. Without an open round, or while the round cannot be read,
@@ -439,7 +450,9 @@ export function calendarUsecases(deps: CalendarDeps) {
     const current = await roundFor(persona);
     if (!current) return undefined;
     const existing = await roundThread(persona, current);
-    if (existing) {
+    const stale = existing && !currentPlan(persona, existing.thread) ? existing : undefined;
+    if (stale && !unsentDraft(stale)) return undefined;
+    if (existing && !stale) {
       // A thread drawn before rows existed gets them now, so the card and the conversation see one draft mechanism.
       const proposed = existing.proposals.filter(p => p.status === 'proposed');
       if (!existing.thread.items.length && proposed.length) {
@@ -462,25 +475,46 @@ export function calendarUsecases(deps: CalendarDeps) {
       return (await settleCard(persona, current, existing)) ? thread(persona, existing.thread.id) : existing.thread;
     }
     const week = nextWeekStart(todayDate());
-    const { members, planned, unplaced } = await draw(persona, current, week);
+    const { members, planned, unplaced } = await draw(persona, current, week, stale?.thread.id);
     if (!members.length) return undefined;
     const at = clock().toISOString(),
       id = ids();
     await persona.authorize();
     const inserted = await store.transaction(async tx => {
+      if (stale) {
+        const previous = await tx.lockThread(persona.id, stale.thread.id);
+        if (
+          !previous ||
+          previous.thread.updatedAt !== stale.thread.updatedAt ||
+          !unsentDraft(previous) ||
+          currentPlan(persona, previous.thread)
+        )
+          return false;
+        await tx.transition(previous.thread.id, 'proposed', { status: 'superseded' });
+        await tx.updateThread(previous.thread.id, { state: 'handled', handledAt: at, updatedAt: at });
+        await tx.writeAudit({
+          actor: 'assistant:scan',
+          action: 'thread.superseded',
+          subject: 'thread:' + previous.thread.id,
+          at,
+          details: { connector: 'calendar' },
+        });
+      }
       const summary = explain(current, week, planned.length, members.length);
       const created = await tx.insertThread({
         id,
         personId: persona.id,
+        sourceAuthorization: persona.authorizationVersion,
         topic: TOPIC,
         title: `Planera utvecklingssamtal vecka ${weekNumber(week)}`,
         week,
-        area: 'utvecklingssamtal',
+        area: TOPIC,
         summary,
         trigger: { reason: `${members.length} samtal saknar tid före ${dueLabel(current.dueOn)}`, source, at },
         createdAt: at,
         updatedAt: at,
       });
+      if (!created && stale) throw new InputError('Förslaget har ändrats. Läs om sidan.');
       if (!created) return false;
       await tx.addMessage(id, { role: 'assistant', body: summary, at });
       const rows = records(persona, id, planned);
@@ -495,7 +529,9 @@ export function calendarUsecases(deps: CalendarDeps) {
       });
       return true;
     });
-    return inserted ? thread(persona, id) : (await store.latestThread(persona.id, TOPIC))?.thread;
+    if (inserted) return thread(persona, id);
+    const winner = await store.openThread(persona.id, TOPIC);
+    return winner && currentPlan(persona, winner.thread) ? winner.thread : undefined;
   }
   /**
    * "Vecka 47 i stället": redraw every unconfirmed proposal of the thread in another week, and count again who lacks a
@@ -504,6 +540,7 @@ export function calendarUsecases(deps: CalendarDeps) {
   async function replan(persona: AuthenticatedContext, threadId: string, week: string) {
     const current = await store.readThread(persona.id, threadId);
     if (!current || current.thread.state !== 'open') throw new InputError('Ärendet är redan hanterat.');
+    if (!currentPlan(persona, current.thread)) throw new InputError('Ärendet finns inte.');
     // Only the planning card is redrawn (DE-L6): the store reads every card of the calendar's, a follow-up, an obligation
     // or a calendar decision's too, and one handed here by its id would be rewritten as a proposal thread.
     if (current.thread.topic !== TOPIC) throw new InputError('Ärendet finns inte.');
@@ -519,7 +556,7 @@ export function calendarUsecases(deps: CalendarDeps) {
       if (
         !locked ||
         locked.thread.updatedAt !== current.thread.updatedAt ||
-        (locked.thread.execution && ['pending', 'running', 'unknown'].includes(locked.thread.execution.state))
+        executionPending(locked.thread.execution?.state)
       )
         throw new InputError('Förslaget har ändrats. Läs om sidan.');
       await tx.transition(threadId, 'proposed', { status: 'superseded' });
@@ -568,7 +605,8 @@ export function calendarUsecases(deps: CalendarDeps) {
    */
   async function readReplies(threadId: string) {
     const found = await owned(threadId);
-    if (!found) return { accepted: [] as string[], declined: [] as string[] };
+    const pending: string[] = [];
+    if (!found) return { accepted: [], declined: [], pending };
     const { current, persona, binding } = found;
     const accepted: ProposalRecord[] = [],
       declined: ProposalRecord[] = [];
@@ -580,7 +618,8 @@ export function calendarUsecases(deps: CalendarDeps) {
         const event = ref ? await binding.provider.lookup(ref) : null;
         const invitee = event?.participants.find(x => x.email.toLowerCase() === p.participant.email.toLowerCase());
         const status = responseOf(invitee?.response);
-        if (status === 'accepted') accepted.push(p);
+        if (invitee?.response === 'needs-action' || invitee?.response === 'tentative') pending.push(p.id);
+        else if (status === 'accepted') accepted.push(p);
         else if (status === 'declined-by-invitee') {
           declined.push(p);
           if (event) revisions.set(p.id, event.revision);
@@ -589,55 +628,26 @@ export function calendarUsecases(deps: CalendarDeps) {
         /* a calendar that cannot answer now is asked again at the next check */
       }
     }
-    if (!accepted.length && !declined.length) return { accepted: [], declined: [] };
+    if (!accepted.length && !declined.length) return { accepted: [], declined: [], pending };
     const everyone = declined.length ? await team(persona) : [];
     const now = clock(),
       at = now.toISOString();
-    // Two alternatives per no, drawn like any proposal: the person's own busy time and the manager's, this week or the next.
+    // Give each current invitee a first choice before anyone gets a second. Keep both rounds conflict-free.
     const alternatives: ProposalRecord[] = [];
-    for (const p of declined) {
-      // The person by id (N3); a new invitation goes to the address the team has for them now.
-      const member = everyone.find(m => m.personId === p.participant.personId);
+    const firstAlternative = new Set<string>();
+    const affected = new Set(declined.map(p => p.participant.personId));
+    const members = everyone.filter(m => affected.has(m.personId));
+    if (members.length) {
       const week =
-        Date.parse(dayStart(current.thread.week ?? todayDate())) > now.getTime()
-          ? current.thread.week!
+        current.thread.week && Date.parse(dayStart(current.thread.week)) > now.getTime()
+          ? current.thread.week
           : nextWeekStart(todayDate());
-      const start = dayStart(week),
-        end = dayStart(addDays(week, 5));
-      const [events, busy, existing] = await Promise.all([
-        binding.provider.list(start, end),
-        member ? freeBusyOf(binding.provider, start, end, [member]) : Promise.resolve([]),
-        store.activeProposals(persona.id),
-      ]);
-      const periods = busy[0];
-      if (!periods || periods.state === 'unknown') continue;
-      // The declined time stays busy: the old invitation is in the calendar until the new one is read back, and the person said no to it.
-      const managerBusy: Interval[] = [
-        ...events.filter(e => !e.allDay).map(interval),
-        ...existing.filter(x => x.id !== p.id).map(interval),
-      ];
-      const candidate = {
-        participant: member ? participantOf(member) : { ...p.participant },
-        busy: periods && periods.state === 'known' ? periods.busy : [],
-      };
-      const notBefore = new Date(now.getTime() + 3600_000).toISOString();
-      const first = planWeek({
-        week,
-        managerBusy,
-        candidates: [candidate],
-        notBefore,
-        durationMinutes: SAMTAL_MINUTES,
-      })[0];
-      const second = first
-        ? planWeek({
-            week,
-            managerBusy: [...managerBusy, interval(first)],
-            candidates: [candidate],
-            notBefore,
-            durationMinutes: SAMTAL_MINUTES,
-          })[0]
-        : undefined;
-      for (const slot of [first, second]) if (slot) alternatives.push(...records(persona, threadId, [slot]));
+      const input = await planningInput(persona, binding.provider, week, members);
+      const first = planWeek(input);
+      const second = planWeek({ ...input, managerBusy: [...input.managerBusy, ...first.map(interval)] });
+      const defaults = records(persona, threadId, first);
+      for (const row of defaults) firstAlternative.add(row.id);
+      alternatives.push(...defaults, ...records(persona, threadId, second));
     }
     await persona.authorize();
     await store.transaction(async tx => {
@@ -645,7 +655,18 @@ export function calendarUsecases(deps: CalendarDeps) {
       if (
         !locked ||
         locked.thread.updatedAt !== current.thread.updatedAt ||
-        (locked.thread.execution && ['pending', 'running', 'unknown'].includes(locked.thread.execution.state))
+        executionPending(locked.thread.execution?.state)
+      )
+        return;
+      // Two checks can share updatedAt. A reply already recorded or a slot moved under the lock invalidates
+      // this whole drawing, even when the other check saw a different subset of the replies.
+      const observed = new Map(current.proposals.map(p => [p.id, p]));
+      if (
+        locked.proposals.length !== observed.size ||
+        locked.proposals.some(p => {
+          const prior = observed.get(p.id);
+          return !prior || prior.status !== p.status || prior.start !== p.start || prior.end !== p.end;
+        })
       )
         return;
       if (accepted.length)
@@ -679,12 +700,14 @@ export function calendarUsecases(deps: CalendarDeps) {
             p => `${p.participant.name} kan inte ${shortDayLabel(displayDate(p.start))} ${timeRange(p.start, p.end)}`,
           )
           .join('. ');
-        const summary = alternatives.length
-          ? `${names}. Jag har ritat ${alternatives.length === 1 ? 'en annan tid' : 'två andra tider'} som är ${alternatives.length === 1 ? 'ledig' : 'lediga'} för er båda; välj en så skickar jag en ny inbjudan och tar bort den gamla.`
-          : `${names}. Jag hittade ingen annan tid den här veckan; prova en annan vecka.`;
-        const firstAlternative = new Set(
-          declined.map(d => alternatives.find(a => a.participant.personId === d.participant.personId)?.id),
-        );
+        const summary =
+          declined.length > 1 && alternatives.length
+            ? `${names}. Jag har hittat ${alternatives.length} nya tidsförslag. Välj högst en tid per medarbetare.`
+            : alternatives.length
+              ? `${names}. Jag har ritat ${alternatives.length === 1 ? 'en annan tid' : 'två andra tider'} som är ${alternatives.length === 1 ? 'ledig' : 'lediga'} för er båda; välj en så skickar jag en ny inbjudan och tar bort den gamla.`
+              : `${names}. Jag hittade ingen annan tid den här veckan; prova en annan vecka.`;
+        const earlier = locked.proposals.filter(p => p.status === 'proposed');
+        const selected = new Set(locked.thread.items.filter(i => i.selected).map(i => i.ref));
         await tx.updateThread(threadId, {
           state: 'open',
           handledAt: null,
@@ -693,8 +716,9 @@ export function calendarUsecases(deps: CalendarDeps) {
           summary,
           updatedAt: at,
           items: [
+            ...proposalItems(earlier, id => selected.has(proposalRow(id))),
             ...proposalItems(alternatives, id => firstAlternative.has(id)),
-            ...keepUnplaced(current.thread.items),
+            ...keepUnplaced(locked.thread.items),
           ],
         });
         await tx.addMessage(threadId, { role: 'assistant', body: summary, at });
@@ -724,7 +748,7 @@ export function calendarUsecases(deps: CalendarDeps) {
         },
       });
     });
-    return { accepted: accepted.map(p => p.id), declined: declined.map(p => p.id) };
+    return { accepted: accepted.map(p => p.id), declined: declined.map(p => p.id), pending };
   }
   /** Timer: after ten minutes a confirmation becomes final and the thread shows it under "Redan hanterat". */
   async function closeUndoWindow(threadId: string) {
@@ -753,6 +777,7 @@ export function calendarUsecases(deps: CalendarDeps) {
   async function dismiss(persona: AuthenticatedContext, threadId: string) {
     const current = await store.readThread(persona.id, threadId);
     if (!current || current.thread.state !== 'open') throw new InputError('Ärendet är redan hanterat.');
+    if (!currentPlan(persona, current.thread)) throw new InputError('Ärendet finns inte.');
     const at = clock().toISOString();
     await persona.authorize();
     await store.transaction(async tx => {
@@ -761,7 +786,7 @@ export function calendarUsecases(deps: CalendarDeps) {
         !locked ||
         locked.thread.state !== 'open' ||
         locked.thread.updatedAt !== current.thread.updatedAt ||
-        (locked.thread.execution && ['pending', 'running', 'unknown'].includes(locked.thread.execution.state))
+        executionPending(locked.thread.execution?.state)
       )
         throw new InputError('Ärendet har ändrats. Läs om sidan.');
       await tx.transition(threadId, 'proposed', { status: 'declined' });

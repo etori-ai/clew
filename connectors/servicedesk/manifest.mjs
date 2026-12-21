@@ -1240,9 +1240,25 @@ const moveInput = object(
   },
   ['unit', 'holder'],
 );
+/**
+ * What an order to end services takes besides the page's own input: where the equipment is fetched and whom the desk
+ * contacts about it, as the desk's own form for ending a service asks, and what the manager adds. The contact is the
+ * manager unless they name someone else.
+ */
+const endInput = object(
+  {
+    ...moveInput.properties,
+    place: { type: 'string', minLength: 1, maxLength: 200, description: 'Platsen där utrustningen hämtas.' },
+    contactName: { type: 'string', minLength: 1, maxLength: 120 },
+    contactPhone: { type: 'string', minLength: 1, maxLength: 40 },
+    contactEmail: { type: 'string', minLength: 1, maxLength: 254 },
+  },
+  ['unit', 'holder', 'place'],
+);
 // An order to the desk to end the services of a person the desk no longer has (D151 item 7): an action about the
 // record `servicedesk.holder`, so it stands on that page and Clew fills the unit and the person from it. The desk is
-// asked to end them; nothing is ended here, and the receipt says ordered, with the desk's case number.
+// asked to end them, a case a service; nothing is ended here, and the receipt says ordered, with the desk's case
+// numbers.
 const endServices = {
   name: 'servicedesk.endServices',
   kind: 'execute',
@@ -1253,8 +1269,21 @@ const endServices = {
   scope: { roles: ['manager'] },
   about: { record: 'servicedesk.holder', params: { unit: 'unit', holder: 'holder' } },
   execution: deduplicated,
-  input: holderInput,
+  input: endInput,
   output: executeResult,
+  asks: [
+    {
+      kind: 'text',
+      property: 'place',
+      label: 'Var finns utrustningen?',
+      required: true,
+      search: 'servicedesk.places',
+    },
+    { kind: 'text', property: 'contactName', label: 'Kontaktperson vid hämtning, om inte du', required: false },
+    { kind: 'text', property: 'contactPhone', label: 'Telefonnummer till kontaktpersonen', required: false },
+    { kind: 'text', property: 'contactEmail', label: 'E-postadress till kontaktpersonen', required: false },
+    { kind: 'long-text', property: 'note', label: 'Ytterligare information', required: false },
+  ],
   effect: 'servicedesk.endServicesEffect',
 };
 const endServicesEffect = {
@@ -1264,7 +1293,7 @@ const endServicesEffect = {
   description: 'Vad en uppsägning beställer hos IT-servicedesken, utan att något skickas.',
   model: false,
   scope: { roles: ['manager'] },
-  input: holderInput,
+  input: endInput,
   output: effectOutput,
 };
 // An order to the desk to move the services of a person who no longer belongs to the unit to the cost centre the person
@@ -1282,7 +1311,9 @@ const moveServices = {
   execution: deduplicated,
   input: moveInput,
   output: executeResult,
-  asks: [{ kind: 'long-text', property: 'note', label: 'Meddelande till IT-servicedesken', required: false }],
+  // The label is short because Clew's dialog makes a button of it ("Lägg till meddelande"), which is cut at 320 px
+  // when it is longer; whom the message is to is said by the dialog's own heading.
+  asks: [{ kind: 'long-text', property: 'note', label: 'Meddelande', required: false }],
   effect: 'servicedesk.moveServicesEffect',
 };
 const moveServicesEffect = {
@@ -1294,6 +1325,137 @@ const moveServicesEffect = {
   scope: { roles: ['manager'] },
   input: moveInput,
   output: effectOutput,
+};
+// The same order for several people at once, from the card about a unit's people who belong elsewhere (D151 item 7):
+// the card's rows are the people, the manager ticks those the move is asked for, and Clew sends their rows' words as
+// `refs`. A case a service, as for one person; the receipt is a row a person, so the card knows whom it is done for.
+const moveSelectedInput = object(
+  {
+    // The card of one unit names it; a card about every unit of the manager's names none.
+    unit: holderInput.properties.unit,
+    refs: {
+      ...array(holderRef),
+      minItems: 1,
+      maxItems: 50,
+      description: 'Personerna, som kortets rader anger dem.',
+    },
+    note: moveInput.properties.note,
+  },
+  ['refs'],
+);
+const moveSelected = {
+  name: 'servicedesk.moveSelected',
+  kind: 'execute',
+  title: 'Begär byte av kostnadsställe',
+  description:
+    'Beställer hos IT-servicedesken att tjänsterna flyttas till det kostnadsställe var och en hör till nu, för de valda personerna som har bytt enhet. Servicedesken gör flytten; inget flyttas direkt.',
+  model: false,
+  scope: { roles: ['manager'] },
+  execution: deduplicated,
+  input: moveSelectedInput,
+  output: executeResult,
+  asks: [{ kind: 'long-text', property: 'note', label: 'Meddelande', required: false }],
+  effect: 'servicedesk.moveSelectedEffect',
+};
+const moveSelectedEffect = {
+  name: 'servicedesk.moveSelectedEffect',
+  kind: 'read',
+  title: 'Det här händer när byte av kostnadsställe begärs för flera',
+  description:
+    'Vad en begäran om byte av kostnadsställe för de valda personerna beställer hos IT-servicedesken, utan att något skickas.',
+  model: false,
+  scope: { roles: ['manager'] },
+  input: moveSelectedInput,
+  output: effectOutput,
+};
+// What the assistant may use (D151 item 7). None of it takes or answers a person: the read says how many there are
+// and what the manager can do, and each propose answers a work item on which the manager picks and decides. The orders
+// themselves are never the model's (D8).
+// The read is a table a unit, so that a person who is shown it without a model reads rows with labels; what the
+// assistant is advised to do is a fact beside the rows, which a table does not draw.
+const toActOn = {
+  name: 'servicedesk.toActOn',
+  kind: 'read',
+  title: 'IT-tjänster att säga upp eller flytta',
+  description:
+    'Per enhet hur många som har slutat eller bytt enhet men har IT-tjänster kvar, utan namn, och råd om vad chefen kan göra. Läs först när chefen vill säga upp IT-tjänster eller byta kostnadsställe.',
+  model: true,
+  scope: { roles: ['manager'] },
+  input: empty,
+  output: object(
+    {
+      rows: {
+        type: 'array',
+        maxItems: 100,
+        items: object(
+          {
+            ref: { type: 'string', maxLength: 200 },
+            unit: { type: 'string', minLength: 1, maxLength: 256 },
+            name: text(200),
+            left: { type: 'integer', minimum: 0 },
+            moved: { type: 'integer', minimum: 0 },
+            count: { type: 'integer', minimum: 0 },
+            cost: { type: 'number', minimum: 0 },
+          },
+          ['ref', 'name'],
+        ),
+      },
+      left: { type: 'integer', minimum: 0 },
+      moved: { type: 'integer', minimum: 0 },
+      advice: { type: 'string', maxLength: 2000 },
+    },
+    ['rows', 'left', 'moved', 'advice'],
+  ),
+  view: {
+    kind: 'table',
+    title: 'name',
+    ref: 'ref',
+    subject: { entity: 'unit', key: 'unit' },
+    noun: { one: 'enhet', other: 'enheter' },
+    empty: 'Ingen som har slutat eller bytt enhet har IT-tjänster kvar på dina enheter.',
+    open: { capability: 'servicedesk.attention', title: 'Slutat eller bytt enhet', params: { unit: 'unit' } },
+    fields: [
+      { key: 'name', label: 'Enhet' },
+      { key: 'left', label: 'Har slutat', format: 'number' },
+      { key: 'moved', label: 'Har bytt enhet', format: 'number' },
+      { key: 'count', label: 'Tjänster', format: 'number' },
+      { key: 'cost', label: 'Pris per år', ...money },
+    ],
+  },
+};
+// A propose answers a work item or is refused: with nobody to choose among it is refused, and Clew tells the model so
+// in its own words, never in the connector's. Each description therefore says what a refusal means and what to read.
+const prepareMove = {
+  name: 'servicedesk.prepareMove',
+  kind: 'propose',
+  title: 'Byt kostnadsställe för IT-tjänster',
+  description:
+    'Förbereder ett ärende där chefen väljer bland dem som bytt enhet och begär byte av kostnadsställe. Tar inga namn, skickar inget. Nekas när ingen bytt enhet: läs då råden i läsningen om IT-tjänster.',
+  model: true,
+  scope: { roles: ['manager'] },
+  input: empty,
+  output: reportFault.output,
+};
+const prepareEnd = {
+  name: 'servicedesk.prepareEnd',
+  kind: 'propose',
+  title: 'Säg upp IT-tjänster',
+  description:
+    'Förbereder uppsägning av IT-tjänsterna för den enda som har slutat. Tar inga namn, skickar inget. Nekas när ingen eller flera har slutat: läs då råden i läsningen om IT-tjänster.',
+  model: true,
+  scope: { roles: ['manager'] },
+  input: empty,
+  output: reportFault.output,
+};
+// The area of a manager's cards about services a unit still pays for though the person has left or belongs elsewhere
+// (D151 item 7). Declared only by a desk that takes orders: without them a manager could do nothing about the card.
+const costsArea = {
+  id: 'it-costs',
+  title: 'IT-kostnader',
+  icon: 'people',
+  roles: ['manager'],
+  standing: ['servicedesk.attention'],
+  schedules: [{ label: 'IT-tjänster där personen har slutat eller bytt enhet', when: 'Varje vardag 06:00' }],
 };
 /** What only a desk that invoices its services answers; declared when the desk names them in `supports`. */
 const invoicedOnly = [
@@ -1308,12 +1470,17 @@ const invoicedOnly = [
   endServicesEffect,
   moveServices,
   moveServicesEffect,
+  moveSelected,
+  moveSelectedEffect,
+  toActOn,
+  prepareMove,
+  prepareEnd,
 ];
 
 /**
  * The manifest of a connector over a given desk. `supports` names the capabilities the desk stands behind (every one,
- * when it is left out): nothing else is declared, the scan is on only when the desk lists requests, and the area with
- * its standing read goes with them. `audience` is set when the connector checks the person's own token (D151 item 3):
+ * when it is left out): nothing else is declared, the scan is on only when the desk lists requests or takes a
+ * manager's orders, and each of the two areas, with its standing read, goes with its own. `audience` is set when the connector checks the person's own token (D151 item 3):
  * Clew then trades the person's session for a token bound to it. `prices: true` words what a person holds as services
  * with a price.
  */
@@ -1331,15 +1498,19 @@ export function manifestFor({ supports, audience, prices = false } = {}) {
         : c,
     );
   const requestsToo = declared.some(c => c.name === 'servicedesk.requests');
+  const ordersToo = declared.some(c => c.name === 'servicedesk.endServices');
   return {
     ...manifest,
-    scan: requestsToo,
-    areas: requestsToo ? manifest.areas : [],
+    scan: requestsToo || ordersToo,
+    areas: [...(requestsToo ? manifest.areas : []), ...(ordersToo ? [costsArea] : [])],
     ...(audience ? { delegation: { audience } } : {}),
     // A manager of several units is answered for each of them (D135).
     ...(declared.some(c => c.name === 'servicedesk.costs') ? { assignments: true } : {}),
-    // The fault report is filled in with the person's own address and phone number from Clew's directory (D165).
-    ...(declared.some(c => c.name === 'servicedesk.createCase') ? { contact: true } : {}),
+    // The fault report is filled in with the person's own address and phone number from Clew's directory (D165), and
+    // an order to end or move services names the manager who asked as the one to contact.
+    ...(declared.some(c => c.name === 'servicedesk.createCase' || c.name === 'servicedesk.endServices')
+      ? { contact: true }
+      : {}),
     capabilities: declared,
   };
 }

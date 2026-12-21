@@ -3,6 +3,7 @@ import { dueTimerFires, type BoardingEvent, type ThreadAction } from '@clew/cont
 import { BOARDING_CONNECTOR } from '@clew/connectors';
 import { schema, type Transaction } from '@clew/db';
 import type { ThreadTx } from '../threads/model';
+import { cancelPersonalTimers } from '../threads/usecases/reminders';
 import { reminderStart } from '../threads/domain';
 import { authorizationVersion } from '../auth-crypto';
 import type { WorkItemTx } from '../modules/boarding/model';
@@ -104,11 +105,6 @@ export function boardingWorkItems(tx: Transaction, thread: ThreadTx, options: Bo
     const [row] = await tx.select().from(schema.threads).where(eq(schema.threads.id, threadId)).for('update');
     return row;
   }
-  /** The person's own snooze and reminder end with the card's state: they would otherwise reopen it as "Du bad …". */
-  async function endOwnTimers(threadId: string, at: string) {
-    await thread.cancelTimer(`snooze:${threadId}`, at);
-    await thread.cancelTimer(`reminder:${threadId}`, at);
-  }
   return {
     async open({ threadId, personId, itemId, planId, event, title, dueOn, at, subject }) {
       const summary = summaryFor(event, dueOn);
@@ -155,7 +151,7 @@ export function boardingWorkItems(tx: Transaction, thread: ThreadTx, options: Bo
       const card = await lock(threadId);
       if (!card) return;
       const cancelled = await thread.cancelTimer(boardingTimerId(threadId), at);
-      await endOwnTimers(threadId, at);
+      await cancelPersonalTimers(thread, threadId, at);
       if (card.state === 'handled' && !cancelled) return;
       await thread.updateThread(threadId, {
         state: 'handled',
@@ -202,11 +198,23 @@ export function boardingWorkItems(tx: Transaction, thread: ThreadTx, options: Bo
         details: { owner: personId, timer: timer?.id ?? null, generation: timer?.generation ?? null },
       });
     },
-    async fire(threadId, generation, at) {
+    async fire(threadId, generation, at, action) {
       const card = await lock(threadId);
       if (!card) return false;
       const timer = await thread.readTimer(boardingTimerId(threadId));
       if (!dueTimerFires(timer, 'boarding', generation, at)) return false;
+      // This is the running workflow. Settle its row without asking the engine to cancel itself.
+      if (action === 'drop') {
+        await thread.updateTimer({
+          ...timer,
+          state: 'cancelled',
+          reason: null,
+          nextAt: at,
+          leaseUntil: null,
+          attempt: 0,
+        });
+        return false;
+      }
       await thread.updateTimer({ ...timer, state: 'fired', reason: null, leaseUntil: null });
       if (card.snoozedUntil) await thread.cancelTimer(`snooze:${threadId}`, at);
       const day = card.deadline ? swedishDay(card.deadline) : undefined;

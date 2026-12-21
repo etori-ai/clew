@@ -31,6 +31,12 @@ const row = (extra: Partial<BoardingImportRow> = {}): BoardingImportRow => ({
 });
 
 describe('reading a file of layers', () => {
+  test('empty lines before the header do not select a different delimiter or shift row numbers', () => {
+    const contents = file('A;introduction;all;;"Beställ dator; telefon";todo;manager;1;');
+    const result = parseBoardingImport('\uFEFF\r\n\n' + contents);
+    expect(result.problems).toEqual([]);
+    expect(result.rows).toEqual([row({ layer: 'A', title: 'Beställ dator; telefon', kind: 'todo', offsetDays: 1 })]);
+  });
   test('Clew’s columns with `;`, a byte order mark, the page’s Swedish words and a quoted field are read as ids', () => {
     const result = parseBoardingImport(
       '﻿' +

@@ -36,6 +36,8 @@ import { dialogueConnector } from '../modules/dialogue/capabilities';
 import { dialogue } from '../composition/dialogue';
 import { boardingConnector } from '../modules/boarding/capabilities';
 import { boarding } from '../composition/boarding';
+import { yearPlanCapabilities } from '../modules/yearplan/capabilities';
+import { yearPlan } from '../composition/year-plan';
 import { logger } from '../logging';
 import { relations } from '../composition/relations';
 
@@ -98,8 +100,8 @@ const talkSeam = talkSeamUsecases({
 /**
  * Clew's own connector is assembled here, the only file that names connectors: the composite search owns the id and the
  * question area, the errand list adds its read and its area, the request list its read and its area, the news list its
- * read, Att göra, Alla samtal and Alla verktyg one read each, the talks seam its two reads. The modules never import
- * each other (D20).
+ * read, Att göra, Alla samtal and Alla verktyg one read each, the talks seam its two reads, the year plan its read, its
+ * area and the connector's one scan (D168 items 14 and 15). The modules never import each other (D20).
  */
 const core = searchConnector(search, answerCards);
 /**
@@ -126,9 +128,10 @@ const errandPart = errandCapabilities(errands, actor => registry.errandSources(a
 const requestPart = requestCapabilities(requests, actor => registry.requestSources(actor).length > 0);
 const newsPart = newsCapabilities(news, actor => registry.newsSources(actor).length > 0);
 const talkPart = talkSeamCapabilities(talkSeam, actor => !!registry.talkSource(actor));
+const yearPart = yearPlanCapabilities(yearPlan);
 const clewConnector = {
   ...core,
-  areas: [...core.areas, ...errandPart.areas, ...requestPart.areas],
+  areas: [...core.areas, ...errandPart.areas, ...requestPart.areas, ...yearPart.areas],
   capabilities: [
     ...core.capabilities,
     ...errandPart.capabilities,
@@ -138,7 +141,10 @@ const clewConnector = {
     ...conversationPart.capabilities,
     ...toolPart.capabilities,
     ...talkPart.capabilities,
+    ...yearPart.capabilities,
   ],
+  // What the year plan asks a manager to do is a work item while it is on: the core connector's only scan.
+  scan: yearPart.scan,
 };
 // The built-in talks module (D96 item 9) is bundled, not internal: it gets an administrable row, enabled by default,
 // and an administrator can switch it off so that another system answers the profile.

@@ -1,7 +1,27 @@
-import type { CalendarEvent, StaffOverview, ThreadItem } from '@clew/contracts';
-import type { UnitMember } from './model';
+import type { AuthenticatedContext, CalendarEvent, Proposal, StaffOverview, Thread, ThreadItem } from '@clew/contracts';
+import type { ProposalRecord, UnitMember } from './model';
 
 /** Pure helpers of the calendar module (D20): no I/O, no clock, no runtime library. */
+
+/** A planning draft can only be used under the authority it was drawn with (D75). */
+export const currentPlan = (
+  person: Pick<AuthenticatedContext, 'authorizationVersion'>,
+  card: Pick<Thread, 'sourceAuthorization'>,
+) => !!card.sourceAuthorization && card.sourceAuthorization === person.authorizationVersion;
+
+/** Only the fields shown on a calendar card, without the internal person id or plan authority. */
+export const toProposal = (p: ProposalRecord): Proposal => ({
+  id: p.id,
+  threadId: p.threadId,
+  status: p.status,
+  start: p.start,
+  end: p.end,
+  participant: { email: p.participant.email, name: p.participant.name },
+  eventRef: p.eventRef,
+  undoUntil: p.undoUntil,
+  reminders: p.reminders,
+  remindedAt: p.remindedAt,
+});
 
 /** A planning card's row of a drawn time (D12): the proposal by its id. */
 export const proposalRow = (proposalId: string) => 'proposal:' + proposalId;

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { DocumentReview } from '@clew/contracts';
+import { type DocumentReview, executionPending } from '@clew/contracts';
 import { Button, Card, CompletionFeedback, Heading, HStack, Link, Text, TextInput, VStack, useToast } from '@clew/ui';
 import { api } from '../../api';
 import { errorMessage } from '../../query-policy';
@@ -58,7 +58,7 @@ export function ReviewRecovery({
     });
     void latest.current().catch(e => setError(errorMessage(e, 'Underlaget kunde inte läsas om.')));
   }, [operation, result.data, toast]);
-  const pending = !!operation && (!result.data || ['pending', 'running', 'unknown'].includes(result.data.state));
+  const pending = !!operation && (!result.data || executionPending(result.data.state));
   const save = async () => {
     if (!correction || busy || pending) return;
     setBusy(true);

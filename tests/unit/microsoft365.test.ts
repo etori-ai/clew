@@ -525,6 +525,7 @@ describe('a talk’s meeting in the invitee’s calendar on Microsoft 365 (WA-L5
       await tx.insertThread({
         id: 'talks',
         personId: hillevi.id,
+        sourceAuthorization: hillevi.authorizationVersion,
         topic: 'utvecklingssamtal:talks',
         title: 'Planera utvecklingssamtal',
         week: '2030-05-06',

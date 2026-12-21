@@ -1146,6 +1146,8 @@ describe('what the model reads of a read, for every connector', () => {
     expect(dateWords('2027-11-27')).toBe('27 november 2027');
     expect(dateWords('2026-11-16T08:00:00.000Z')).toBe('måndag 16 november 2026 kl. 09:00');
     expect(dateWords('2026-07-01T08:00:00+02:00')).toBe('onsdag 1 juli 2026 kl. 08:00');
+    // The local date and clock cross midnight together.
+    expect(dateWords('2026-03-28T23:30:00Z')).toBe('söndag 29 mars 2026 kl. 00:30');
     // A day sent as the midnight of UTC is the day.
     expect(dateWords('2026-03-12T00:00:00Z')).toBe('12 mars 2026');
     expect(dateWords('27 november')).toBeUndefined();

@@ -35,6 +35,8 @@ export declare function createConnector(options?: {
   log?: (line: Record<string, unknown>) => void;
   /** How long a page about several units waits for their cost centres before it says which are still read. */
   budgetMs?: number;
+  /** How long an order is waited for before it is answered as not known yet; its cases go on being made. */
+  orderAnswerMs?: number;
   /**
    * The verifier of a connector built before (`createVerifier` in verification.mjs), kept when the connector is built
    * again because its settings changed (D167), so an assertion taken once stays taken. One of its own when left out.

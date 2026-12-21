@@ -52,6 +52,7 @@ followupContract('postgres follow-up', async ({ answered = false } = {}) => {
     await tx.insertThread({
       id,
       personId: id,
+      sourceAuthorization: fixture.policy!.authorizationVersion,
       topic: id,
       title: 'Test',
       week: '2026-11-02',

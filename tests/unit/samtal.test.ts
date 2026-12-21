@@ -18,12 +18,15 @@ import {
   returnAt,
 } from '../../apps/server/src/modules/calendar/usecases/obligation';
 import { dayLoad, unplacedReasons, planWeek } from '../../packages/calendar/src/proposals';
-import { obligationStep, replySummary } from '../../packages/contracts/src/index';
-import { calendarUsecases, TOPIC } from '../../apps/server/src/modules/calendar/usecases/samtal';
+import { obligationStep, replySummary, TALK_PLANNING_TOPIC as TOPIC } from '../../packages/contracts/src/index';
+import { calendarUsecases } from '../../apps/server/src/modules/calendar/usecases/samtal';
 import { calendarDecisions, type CalendarApproval } from '../../apps/server/src/modules/calendar/usecases/decisions';
 import { INVITEE_ERASED, inviteeErasure } from '../../apps/server/src/modules/calendar/usecases/erasure';
 import { chunks, dueLabel, teamFromStaff } from '../../apps/server/src/modules/calendar/domain';
 import { talksRound } from '../../apps/server/src/modules/calendar/adapters/talks-round';
+import { memoryFollowupStore } from '../../apps/server/src/modules/calendar/adapters/followup-memory';
+import { followupUsecases } from '../../apps/server/src/modules/calendar/usecases/followups';
+import { followupFixture } from '../followup-contract';
 import { InputError } from '../../apps/server/src/context';
 
 /**
@@ -143,6 +146,36 @@ async function seedConfirmed(w: ReturnType<typeof world>, threadId: string, ids:
     });
   }
   return (await w.store.readThread(hillevi.id, threadId))!.thread;
+}
+/** The two in-memory stores are separate. Reload the persisted replies at the transaction boundary, as in Postgres. */
+async function checkInvitations(w: ReturnType<typeof world>, id: string) {
+  const fixture = followupFixture(id);
+  const load = async () => {
+    const card = (await w.store.readThread(hillevi.id, id))!;
+    return memoryFollowupStore({ ...fixture, ...card });
+  };
+  const initial = (await w.store.readThread(hillevi.id, id))!;
+  Object.assign(fixture.policy!, {
+    personId: hillevi.id,
+    unitId: hillevi.unitId,
+    proposalIds: initial.proposals.filter(p => p.status !== 'proposed').map(p => p.id),
+  });
+  fixture.timer!.dueAt = T0;
+  let store = await load();
+  const checks = followupUsecases({
+    current: w.deps.people.personaFor,
+    team: w.deps.team,
+    clock: w.clock,
+    store: { read: key => store.read(key), transaction: fn => store.transaction(fn) },
+    async readReplies(key) {
+      const result = await w.readReplies(key);
+      store = await load();
+      return result;
+    },
+  });
+  await checks.fire(id, 1);
+  await checks.fire(id, 1);
+  return { ...(await store.read(id))!, delivered: store.deliveries(), audit: store.audits() };
 }
 const actions = (store: ReturnType<typeof memoryProposalStore>, id: string) =>
   store.audit.filter(e => e.subject === 'thread:' + id).map(e => e.action);
@@ -286,12 +319,77 @@ describe('another week', () => {
     await expect(w.replan(hillevi, t.id, '2026-11-31')).rejects.toBeInstanceOf(InputError);
     await expect(w.replan(hassan, t.id, '2026-11-16')).rejects.toThrow('Ärendet är redan hanterat.');
   });
+  test('a change of authority replaces an unsent draft once, with a new card and no copied history', async () => {
+    const w = world({ team: members.slice(0, 1) });
+    const old = (await w.ensureProposalThread(hillevi))!;
+    const changed = { ...hillevi, authorizationVersion: 'v2', authorize: async () => ({ version: 'v2' }) };
+    expect((await w.weekOverview(changed)).proposals).toEqual([]);
+    await expect(w.replan(changed, old.id, '2026-11-16')).rejects.toThrow('Ärendet finns inte.');
+    const { confirm, approved } = deciding(w);
+    await expect(confirm(changed, old.id, [old.proposals[0]!.id])).rejects.toThrow('Ärendet finns inte.');
+    expect(approved).toHaveLength(0);
+    // Replacement and original may share a timestamp.
+    w.setting.team = members.slice(1, 2);
+    const [replacement, concurrent] = await Promise.all([
+      w.ensureProposalThread(changed),
+      w.ensureProposalThread(changed),
+    ]);
+    expect(replacement?.id).not.toBe(old.id);
+    expect(concurrent?.id).toBe(replacement?.id);
+    expect((await w.ensureProposalThread(changed))?.id).toBe(replacement?.id);
+    expect(replacement).toMatchObject({ state: 'open', sourceAuthorization: 'v2' });
+    expect(replacement?.items.map(i => i.label)).toEqual(['Erik Sandström']);
+    expect((await w.weekOverview(changed)).proposals).toEqual(replacement!.proposals);
+    const history = (await w.store.readThread(hillevi.id, old.id))!;
+    expect(history.thread).toMatchObject({ state: 'handled', sourceAuthorization: 'v1', messages: old.messages });
+    expect(history.proposals.map(p => p.status)).toEqual(['superseded']);
+    expect(actions(w.store, old.id)).toEqual(['thread.pushed', 'thread.superseded']);
+    expect(w.calendar.events).toHaveLength(0);
+  });
+  test('an unversioned draft is replaced without adopting its history', async () => {
+    const w = world({ team: members.slice(0, 1) });
+    const original = {
+      id: 'old',
+      personId: hillevi.id,
+      topic: TOPIC,
+      area: TOPIC,
+      week: '2026-11-09',
+      title: 'Tidigare plan',
+      summary: 'Tidigare uppdrag',
+      trigger: { reason: '', source: '', at: T0 },
+      createdAt: T0,
+      updatedAt: T0,
+      sourceAuthorization: '',
+    };
+    await w.store.transaction(tx => tx.insertThread(original));
+    const next = (await w.ensureProposalThread(hillevi))!;
+    expect(next.id).not.toBe(original.id);
+    expect(next.sourceAuthorization).toBe(hillevi.authorizationVersion);
+    expect(actions(w.store, original.id).at(-1)).toBe('thread.superseded');
+  });
+  test('a new authority cannot adopt a card whose invitation has already gone out', async () => {
+    const w = world({ team: members.slice(0, 1) });
+    const old = (await w.ensureProposalThread(hillevi))!;
+    await seedConfirmed(w, old.id, [old.proposals[0]!.id]);
+    const before = await w.store.readThread(hillevi.id, old.id);
+    const changed = { ...hillevi, authorizationVersion: 'v2', authorize: async () => ({ version: 'v2' }) };
+    expect(await w.ensureProposalThread(changed)).toBeUndefined();
+    expect((await w.weekOverview(changed, old.week!)).proposals).toEqual([]);
+    const original = await w.weekOverview(hillevi, old.week!);
+    expect(original.proposals.map(p => p.status)).toEqual(['confirmed']);
+    expect((await w.weekOverview(changed, old.week!)).events).toEqual(original.events);
+    expect(original.events).toHaveLength(1);
+    expect(await w.store.readThread(hillevi.id, old.id)).toEqual(before);
+    expect(w.calendar.events).toHaveLength(1);
+    expect(w.store.invitations).toHaveLength(0);
+  });
   test('redraws the planning card only: another card of the calendar’s, handed by its id, is left as it was (DE-L6)', async () => {
     const w = world();
     await w.ensureProposalThread(hillevi);
     // A follow-up card is the calendar's too, and the store reads it.
     const followup = {
       id: 'followup:p1:1',
+      sourceAuthorization: hillevi.authorizationVersion,
       personId: hillevi.id,
       topic: 'followup:p1:1',
       title: 'Påminn om utvecklingssamtalet',
@@ -405,7 +503,7 @@ describe('the obligation (D30)', () => {
       t.proposals.map(p => p.id),
     );
     expect(obligationStep(done.proposals)).toBe('inbjudningar');
-    expect(await w.readReplies(t.id)).toEqual({ accepted: [], declined: [] });
+    expect(await w.readReplies(t.id)).toEqual({ accepted: [], declined: [], pending: t.proposals.map(p => p.id) });
     accept(w, 'anna@clew.test', 'accepted');
     accept(w, 'erik@clew.test', 'accepted');
     const read = await w.readReplies(t.id);
@@ -427,11 +525,87 @@ describe('the obligation (D30)', () => {
       subject: 'thread:' + t.id,
       details: { accepted: read.accepted, declined: [], alternatives: [] },
     });
-    expect(await w.readReplies(t.id)).toEqual({ accepted: [], declined: [] });
+    expect(await w.readReplies(t.id)).toEqual({
+      accepted: [],
+      declined: [],
+      pending: after.proposals.filter(p => p.status === 'confirmed').map(p => p.id),
+    });
     // Sent and answered is booked, never held: held is the manager's mark in the round.
     expect(await w.samtalStatus(hillevi)).toEqual({ held: 0, booked: 4, members: 4, deadline: '28 november' });
     // A yes leaves the booking as it is: the talks domain is told nothing.
     expect(w.store.invitations).toEqual([]);
+  });
+  test('simultaneous declines reserve one choice each before alternatives, and a later no keeps both choices', async () => {
+    const w = world({ team: members.slice(0, 3) });
+    const t = (await w.ensureProposalThread(hillevi))!;
+    await seedConfirmed(
+      w,
+      t.id,
+      t.proposals.map(p => p.id),
+    );
+    const choices = async () => {
+      const { thread, proposals } = (await w.store.readThread(hillevi.id, t.id))!;
+      const active = proposals.filter(p => p.status === 'proposed');
+      expect(thread.items.map(i => i.ref).sort()).toEqual(active.map(p => 'proposal:' + p.id).sort());
+      const selected = active.filter(p => thread.items.some(i => i.ref === 'proposal:' + p.id && i.selected));
+      expect(new Set(active.map(p => p.start)).size).toBe(active.length);
+      return { thread, selected };
+    };
+    accept(w, 'anna@clew.test', 'declined');
+    accept(w, 'erik@clew.test', 'declined');
+    await w.readReplies(t.id);
+    const first = await choices();
+    expect(first.thread.summary).toContain('4');
+    expect(first.thread.items).toHaveLength(4);
+    expect(first.selected.map(p => p.participant.personId).sort()).toEqual(['anna', 'erik']);
+    accept(w, 'maria@clew.test', 'declined');
+    await w.readReplies(t.id);
+    const last = await choices();
+    expect(last.thread.items).toHaveLength(6);
+    expect(last.selected).toHaveLength(3);
+    expect(last.selected).toEqual(expect.arrayContaining(first.selected));
+    expect(actions(w.store, t.id).filter(a => a === 'proposals.replies')).toHaveLength(2);
+  });
+  test('concurrent reads of the same decline at one timestamp offer one set of choices and end the booking once', async () => {
+    const w = world({ team: members.slice(0, 1) });
+    const t = (await w.ensureProposalThread(hillevi))!;
+    await seedConfirmed(w, t.id, [t.proposals[0]!.id]);
+    accept(w, 'anna@clew.test', 'declined');
+    await Promise.all([w.readReplies(t.id), w.readReplies(t.id)]);
+    const after = (await w.store.readThread(hillevi.id, t.id))!;
+    expect(after.proposals.filter(p => p.status === 'proposed')).toHaveLength(2);
+    expect(after.thread.items.filter(i => i.selected)).toHaveLength(1);
+    expect(w.store.invitations.filter(i => i.op === 'ended')).toHaveLength(1);
+    expect(actions(w.store, t.id).filter(a => a === 'proposals.replies')).toHaveLength(1);
+  });
+  test('the last two hours go to two people before anyone gets a second option', async () => {
+    const team = members.slice(0, 2);
+    const w = world({ team });
+    const t = (await w.ensureProposalThread(hillevi))!;
+    await seedConfirmed(
+      w,
+      t.id,
+      t.proposals.map(p => p.id),
+    );
+    for (const member of team) {
+      w.calendar.options.busy[member.ref] = [
+        { start: localInstant('2026-11-09T08:00'), end: localInstant('2026-11-13T14:00') },
+      ];
+      accept(w, member.email, 'declined');
+    }
+    await w.readReplies(t.id);
+    const after = (await w.store.readThread(hillevi.id, t.id))!;
+    const slots = after.proposals.filter(p => p.status === 'proposed');
+    expect(slots.map(p => p.participant.personId).sort()).toEqual(['anna', 'erik']);
+    expect(slots.map(p => p.start).sort()).toEqual([
+      localInstant('2026-11-13T14:00'),
+      localInstant('2026-11-13T15:00'),
+    ]);
+    expect(after.thread.items.filter(i => i.selected)).toHaveLength(2);
+    expect(w.store.audit.at(-1)).toMatchObject({
+      action: 'proposals.replies',
+      details: { alternatives: slots.map(p => p.id) },
+    });
   });
   test('a no draws two other times for that one person and puts the thread back under Nu', async () => {
     const w = world();
@@ -462,6 +636,83 @@ describe('the obligation (D30)', () => {
     );
     expect(back.thread.items.filter(i => i.ref.startsWith('proposal:')).map(i => i.selected)).toEqual([true, false]);
     expect(obligationStep(back.thread.proposals)).toBe('forslag');
+  });
+  test('a final no ends the wait, leaving the choice and its explanation with the manager', async () => {
+    const w = world({ team: members.slice(0, 1) });
+    const t = (await w.ensureProposalThread(hillevi))!;
+    await seedConfirmed(w, t.id, [t.proposals[0]!.id]);
+    accept(w, 'anna@clew.test', 'declined');
+    const result = await checkInvitations(w, t.id);
+    expect(result.thread).toMatchObject({ state: 'open', handledAt: null, waitingOn: null });
+    expect(result.thread.summary).toContain('två andra tider');
+    expect(result.thread.items.filter(i => i.selected)).toHaveLength(1);
+    expect(result.policy?.state).toBe('finished');
+    expect(result.timer?.state).toBe('cancelled');
+    expect(result.audit.map(e => e.action)).toEqual(['obligation.returned']);
+    expect(actions(w.store, t.id).filter(a => a === 'proposals.replies')).toHaveLength(1);
+  });
+  test('a later yes cannot close a previous no, even when no alternative was available', async () => {
+    const w = world({ team: members.slice(0, 2) });
+    const t = (await w.ensureProposalThread(hillevi))!;
+    await seedConfirmed(
+      w,
+      t.id,
+      t.proposals.map(p => p.id),
+    );
+    accept(w, 'anna@clew.test', 'declined');
+    w.setting.team = members.slice(1, 2);
+    await w.readReplies(t.id);
+    accept(w, 'erik@clew.test', 'accepted');
+    const result = await checkInvitations(w, t.id);
+    expect(result.thread.state).toBe('open');
+    expect(result.thread.summary).toContain('prova en annan vecka');
+    expect(result.delivered).toHaveLength(0);
+    expect(result.audit.map(e => e.action)).toEqual(['obligation.returned']);
+  });
+  for (const [end, at] of [
+    ['Friday review', '2026-11-06T05:00:00.000Z'],
+    ['policy expiry', '2026-12-01T05:00:00.000Z'],
+  ] as const) {
+    test('a decline stays actionable when another invitee is silent at the ' + end, async () => {
+      const w = world({ team: members.slice(0, 2) });
+      const t = (await w.ensureProposalThread(hillevi))!;
+      await seedConfirmed(
+        w,
+        t.id,
+        t.proposals.map(p => p.id),
+      );
+      accept(w, 'anna@clew.test', 'declined');
+      await w.readReplies(t.id);
+      const before = (await w.store.readThread(hillevi.id, t.id))!.thread;
+      w.clock.advance(Date.parse(at) - Date.parse(T0));
+      const result = await checkInvitations(w, t.id);
+      expect(result.thread).toMatchObject({ state: 'open', summary: before.summary, items: before.items });
+      expect(result.policy?.state).toBe('finished');
+      expect(result.timer?.state).toBe('cancelled');
+      expect(result.delivered).toEqual([]);
+      expect(result.audit.map(e => e.action)).toEqual(['obligation.returned']);
+    });
+  }
+  test('only a verified outstanding reply can cause a reminder, and the next check respects Friday morning', async () => {
+    const w = world({ team: members.slice(0, 3) });
+    const t = (await w.ensureProposalThread(hillevi))!;
+    const ids = t.proposals.map(p => p.id);
+    await seedConfirmed(w, t.id, ids);
+    await w.store.transaction(async tx => {
+      await tx.updateProposals(ids, { confirmedAt: '2026-11-02T08:00:00.000Z' });
+    });
+    const lookup = w.calendar.lookup;
+    w.calendar.lookup = async ref => {
+      const event = await lookup(ref);
+      if (event?.participants[0]?.email === 'anna@clew.test') throw new Error('unavailable');
+      if (event?.participants[0]?.email === 'erik@clew.test') return null;
+      return event;
+    };
+    w.clock.advance(Date.parse('2026-11-05T16:30:00.000Z') - Date.parse(T0));
+    const result = await checkInvitations(w, t.id);
+    expect(result.delivered.map(d => d.personId)).toEqual(['maria']);
+    expect(result.timer).toMatchObject({ generation: 2, dueAt: '2026-11-06T05:00:00.000Z' });
+    expect(result.audit.at(-1)).toMatchObject({ action: 'obligation.checked', details: { unread: ['replies'] } });
   });
   test('the follow-up policy calculates workdays, office hours, reminder limits and the Friday review', async () => {
     const w = world();

@@ -4480,6 +4480,11 @@ export const SUBJECT_CHANGED = 'subject-changed';
  * did not go through and let it go, so the item can be decided again (DE-M1). Clew sent nothing more.
  */
 export const RELEASED_BY_PERSON = 'released-by-person';
+/** The ledger appends a colon and the step id to a job decision (D55). The result must fit one execution id. */
+export const JOB_STEPS_MAX = 10;
+export const JOB_DECISION_ID_MAX = 150;
+export const JOB_DECISION_ID = new RegExp(`^[A-Za-z0-9:_.-]{1,${JOB_DECISION_ID_MAX}}$`);
+export const JOB_STEP_ID = /^[A-Za-z0-9_-]{1,40}$/;
 export const ExecutionSummarySchema = object({
   id,
   decisionId: Type.String(),
@@ -4606,6 +4611,8 @@ export const ThreadSchema = object({
 export type Thread = Static<typeof ThreadSchema>;
 /** The id of Clew's own connector: the composite search, the question area, and the cards Clew makes itself. */
 export const CLEW_CONNECTOR = 'clew';
+/** Calendar plans carry a team snapshot, unlike the owner's ordinary meeting cards. */
+export const TALK_PLANNING_TOPIC = 'utvecklingssamtal';
 /** The topic of a card a person made from an answer (D26), before the answer's message id. */
 export const ANSWER_CARD_TOPIC = 'answer:';
 /**
@@ -4617,8 +4624,18 @@ export const isAnswerCard = (thread: Pick<Thread, 'kind' | 'connector' | 'topic'
 /** The timestamp and the content revision of the card on which the person decided. */
 export const cardDecisionVersion = (thread: Pick<Thread, 'updatedAt' | 'decisionRevision'>): string =>
   thread.decisionRevision ? `${thread.updatedAt}/${thread.decisionRevision}` : thread.updatedAt;
+/** These outcomes still block a new decision, including one whose result is unknown (D45, D47). */
+export const PENDING_EXECUTION_STATES = [
+  'pending',
+  'running',
+  'unknown',
+] as const satisfies readonly ExecutionSummary['state'][];
+/** Projection reads can also supply a raw state from the ledger's text column. */
+export const executionPending = (state: string | undefined): state is (typeof PENDING_EXECUTION_STATES)[number] =>
+  PENDING_EXECUTION_STATES.some(pending => pending === state);
+/** Failed and partial work remains visible for recovery, even though its outcome is known. */
 export const unresolvedExecution = (t: Pick<Thread, 'execution'>) =>
-  !!t.execution && ['pending', 'running', 'unknown', 'partial', 'failed'].includes(t.execution.state);
+  executionPending(t.execution?.state) || t.execution?.state === 'partial' || t.execution?.state === 'failed';
 
 /**
  * What happened to a work item, as its "Händelser" lists it (D112 item 4): read from the audit rows the item's own

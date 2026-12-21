@@ -3,6 +3,7 @@ import { dueTimerFires, morningAfterDue, type ThreadAction } from '@clew/contrac
 import { TALKS_CONNECTOR } from '@clew/connectors';
 import { schema, type Transaction } from '@clew/db';
 import type { ThreadTx } from '../threads/model';
+import { cancelPersonalTimers } from '../threads/usecases/reminders';
 import { reminderStart } from '../threads/domain';
 import { authorizationVersion } from '../auth-crypto';
 import type { WorkItemTx } from '../modules/talks/model';
@@ -84,11 +85,6 @@ export function talkWorkItems(tx: Transaction, thread: ThreadTx, options: TalkWo
     const [row] = await tx.select().from(schema.threads).where(eq(schema.threads.id, threadId)).for('update');
     return row;
   }
-  /** The person's own snooze and reminder end with the card's state: they would otherwise reopen it as "Du bad …". */
-  async function endOwnTimers(threadId: string, at: string) {
-    await thread.cancelTimer(`snooze:${threadId}`, at);
-    await thread.cancelTimer(`reminder:${threadId}`, at);
-  }
   return {
     async open({ threadId, personId, commitmentId, dueOn, at, subject }) {
       const summary = summaryFor(dueOn);
@@ -129,7 +125,7 @@ export function talkWorkItems(tx: Transaction, thread: ThreadTx, options: TalkWo
       const card = await lock(threadId);
       if (!card) return;
       const cancelled = await thread.cancelTimer(dueTimerId(threadId), at);
-      await endOwnTimers(threadId, at);
+      await cancelPersonalTimers(thread, threadId, at);
       if (card.state === 'handled' && !cancelled) return;
       await thread.updateThread(threadId, {
         state: 'handled',

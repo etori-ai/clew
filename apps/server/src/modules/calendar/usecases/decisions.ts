@@ -1,15 +1,16 @@
-import type {
-  AuthenticatedContext,
-  CancelEventInput,
-  CreateEventInput,
-  RescheduleEventInput,
-  Thread,
+import {
+  type AuthenticatedContext,
+  type CancelEventInput,
+  type CreateEventInput,
+  type RescheduleEventInput,
+  executionPending,
 } from '@clew/contracts';
 import type { ExecuteResult } from '@clew/connectors';
 import { instantBefore, sameInstant } from '@clew/calendar/dates';
 import { CalendarError, type EventOccurrence, type MeetingInput } from '@clew/calendar/model';
 import { InputError } from '../../../context';
 import type { CalendarBinder, People, ProposalStore, RoundReader, Team, UnitMember } from '../model';
+import { currentPlan } from '../domain';
 import { SAMTAL_TITLE } from './reads';
 import {
   alreadyBookedSentence,
@@ -87,7 +88,6 @@ const window = (start: string, end: string) => {
   if (b <= a) throw new InputError('Sluttiden måste vara efter starttiden.');
   if (b - a > 86_400_000) throw new InputError('Ett möte kan vara högst ett dygn.');
 };
-const active = (t: Thread) => t.execution && ['pending', 'running', 'unknown'].includes(t.execution.state);
 const recipientIsCurrent = (members: readonly UnitMember[], personId: string, address: string | undefined) => {
   const email = address?.toLowerCase();
   const holders = members.filter(m => m.email.toLowerCase() === email);
@@ -111,7 +111,8 @@ export function calendarDecisions({
   const elsewhereOf = bookedElsewhere({ store, team, people });
   const required = async (p: AuthenticatedContext, id: string) => {
     const t = await store.readThread(p.id, id);
-    if (!t) throw new InputError('Ärendet finns inte.');
+    // Planning cards are snapshots of a team. Standalone calendar events have no planning proposals.
+    if (!t || (t.proposals.length > 0 && !currentPlan(p, t.thread))) throw new InputError('Ärendet finns inte.');
     return t;
   };
   async function existing(
@@ -213,7 +214,7 @@ export function calendarDecisions({
     await p.authorize();
     const current = await required(p, threadId),
       t = current.thread;
-    if (active(t)) return t;
+    if (executionPending(t.execution?.state)) return t;
     if (t.state !== 'open') throw new InputError('Ärendet är redan hanterat.');
     if (version !== undefined && version !== t.updatedAt)
       throw new InputError('Ärendet har ändrats sedan du öppnade det. Se över det och besluta igen.');

@@ -11,12 +11,22 @@ import {
   type YearPlanAdminView,
   type YearPlanEntryInput,
   type YearPlanExport,
+  type YearPlanItem,
   type YearPlanNow,
   type YearPlanPreviewInput,
   type YearPlanYear,
 } from '@clew/contracts';
 import { ForbiddenError, InputError } from '../../context';
-import { adminEntries, itemsNow, itemsOfYear, readerOf, unitChoices, unitsUpward, type Reader } from './domain';
+import {
+  adminEntries,
+  itemsNow,
+  itemsOfYear,
+  readerOf,
+  tasksNow,
+  unitChoices,
+  unitsUpward,
+  type Reader,
+} from './domain';
 import type { EntryRecord, YearPlanDeps } from './model';
 
 /**
@@ -202,6 +212,17 @@ export function yearPlanUsecases(deps: YearPlanDeps) {
         applies: true,
         items: itemsOfYear(entries, readerOf(persona, tree), tree, day, until),
       };
+    },
+    /**
+     * What the year plan asks the person to do today (D168 item 14), for the scan that makes a work item of each: the
+     * entries marked `focus` that are on. Read whole and now, so the scan's observation is complete, and a read that
+     * fails throws, so it is never a complete observation of nothing. Empty for someone the year plan is not for.
+     */
+    async tasks(persona: AuthenticatedContext): Promise<{ observedAt: string; items: YearPlanItem[] }> {
+      const observedAt = deps.clock().toISOString();
+      if (persona.role !== 'manager') return { observedAt, items: [] };
+      const { entries, tree } = await read(persona.organisationId);
+      return { observedAt, items: tasksNow(entries, readerOf(persona, tree), tree, stockholmDate(observedAt)) };
     },
     async adminRead(persona: AuthenticatedContext): Promise<YearPlanAdminView> {
       require(persona);

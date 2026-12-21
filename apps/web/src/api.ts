@@ -89,6 +89,7 @@ import type {
   ConversationEvent,
   ConversationInput,
   ConversationResponse,
+  ExecutionSummary,
   ItemEvents,
   InviteePhoto,
   TurnEvent,
@@ -177,7 +178,7 @@ import { matrixQuery } from './competence-address';
 export { ApiError };
 export interface CorrectionExecution {
   id: string;
-  state: 'pending' | 'running' | 'unknown' | 'failed' | 'partial' | 'succeeded';
+  state: ExecutionSummary['state'];
   result: { headline: string; rows: Array<{ ref: string; outcome: string; detail: string }> } | null;
 }
 

@@ -50,6 +50,19 @@ describe('the images Clew builds and starts', () => {
         if (!PINNED.test(image!) && !LOCAL.test(image!)) unpinned.push(`${file}: ${line.trim()}`);
     expect(unpinned).toEqual([]);
   });
+  test('use the Node version in .mise.toml and one digest per image variant', () => {
+    const version = /^node\s*=\s*"([^"]+)"/m.exec(read('.mise.toml'))?.[1];
+    expect(version).toBeDefined();
+    const images = new Map<string, string>();
+    for (const file of [...dockerfiles, ...composeFiles]) {
+      for (const [image, tag] of read(file).matchAll(/docker\.io\/library\/node:([\w.-]+)@sha256:[0-9a-f]{64}/g)) {
+        expect(tag!.split('-')[0], file).toBe(version);
+        expect(image, file).toBe(images.get(tag!) ?? image);
+        images.set(tag!, image);
+      }
+    }
+    expect(images.size).toBeGreaterThan(0);
+  });
   test('take Bun from its own image, never from npm', () => {
     const fromNpm = dockerfiles.filter(file =>
       /\b(npm|npx|yarn|pnpm)\b[^\n]*\b(install|add|i)\b[^\n]*\bbun(@|\s|$)/m.test(read(file)),

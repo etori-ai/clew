@@ -1,15 +1,45 @@
 import { draft } from '../store-contract';
 import { Registry } from '../registry';
 import { describe, expect, test } from 'bun:test';
-import type { AuthenticatedContext, Thread } from '../../packages/contracts/src/index';
+import {
+  executionPending,
+  unresolvedExecution,
+  type ExecutionSummary,
+  type AuthenticatedContext,
+  type Thread,
+} from '../../packages/contracts/src/index';
 import { audiencedActorOf, type Connector } from '../../packages/connectors/src/index';
 import { fixtureConnectors } from '../fixture-connectors';
 import { refreshScan } from '../refresh-scan';
 import { memoryThreadStore } from '../../apps/server/src/threads/adapters/memory';
 import { ATTENTION_BUDGET, threadUsecases, type ThreadDeps } from '../../apps/server/src/threads/usecases/cards';
-import { reminderUsecases } from '../../apps/server/src/threads/usecases/reminders';
+import { cancelPersonalTimers, reminderUsecases } from '../../apps/server/src/threads/usecases/reminders';
 import { searchConnector } from '../../apps/server/src/modules/search/connector';
 import { searchUsecases } from '../../apps/server/src/modules/search/usecases';
+
+test('a pending decision blocks replacement while known failures stay visible for recovery', () => {
+  const outcomes: Record<ExecutionSummary['state'], [boolean, boolean]> = {
+    pending: [true, true],
+    running: [true, true],
+    unknown: [true, true],
+    failed: [false, true],
+    partial: [false, true],
+    succeeded: [false, false],
+  };
+  for (const state of Object.keys(outcomes) as ExecutionSummary['state'][]) {
+    const execution = {
+      id: 'id',
+      decisionId: 'decision',
+      operation: 'test.act',
+      state,
+      reason: null,
+      compensates: null,
+    };
+    expect([executionPending(state), unresolvedExecution({ execution })]).toEqual(outcomes[state]);
+  }
+  expect(executionPending(undefined)).toBe(false);
+  expect(unresolvedExecution({})).toBe(false);
+});
 
 /**
  * The stream end to end without a server, a database or a timer service (D25): the fixture connectors over the
@@ -92,6 +122,21 @@ function world(doneOnCards: ThreadDeps['doneOnCards'] = async () => new Map()) {
   const scan = refreshScan({ store, registry, clock });
   return { registry, store, clock, calendar, deps, threads, reminders, scan };
 }
+test('a calendar plan without its original authority is withheld while an ordinary core calendar card stays visible', async () => {
+  const w = world();
+  const ordinary = draft(hillevi.id, { connector: 'calendar' });
+  const plan = draft(hillevi.id, { connector: 'calendar', topic: 'utvecklingssamtal' });
+  delete ordinary.sourceAuthorization;
+  delete plan.sourceAuthorization;
+  await w.store.transaction(async tx => {
+    await tx.insertThread(ordinary);
+    await tx.insertThread(plan);
+  });
+  expect(await w.threads.threadFor(hillevi, ordinary.id)).toMatchObject({ id: ordinary.id });
+  expect(await w.threads.threadFor(hillevi, plan.id)).toBeUndefined();
+  expect(await w.threads.inviteePhotos(hillevi, plan.id)).toBeUndefined();
+});
+
 test('an invitation portrait roster is withheld when its calendar card is outside the current authority', async () => {
   const w = world();
   const card = draft(hillevi.id, { connector: 'calendar', sourceAuthorization: hillevi.authorizationVersion });
@@ -610,6 +655,35 @@ describe('attention and areas', () => {
 });
 
 describe('påminn mig', () => {
+  test('closing a work item retires both personal timers and leaves a domain timer to its owner', async () => {
+    const w = world(),
+      card = await invoices(w);
+    const set = await w.reminders.remind(hillevi, card.id, 600);
+    await w.threads.snoozeThread(hillevi, card.id);
+    const at = w.clock().toISOString();
+    await w.store.transaction(async tx => {
+      await tx.scheduleTimer({
+        id: 'due:' + card.id,
+        kind: 'due',
+        personId: hillevi.id,
+        threadId: card.id,
+        unitId: hillevi.unitId,
+        authorizationVersion: hillevi.authorizationVersion,
+        dueAt: set.fireAt,
+        requestedAt: at,
+      });
+      await tx.updateThread(card.id, { state: 'handled', handledAt: at });
+      await cancelPersonalTimers(tx, card.id, at);
+    });
+    w.clock.advance(24 * 60 * MINUTE);
+    for (const kind of ['snooze', 'reminder']) {
+      const id = kind + ':' + card.id;
+      expect((await w.store.readTimer(id))?.state).toBe('cancelled');
+      expect(await w.reminders.fire(id, 1)).toBe('skipped');
+    }
+    expect((await w.store.readTimer('due:' + card.id))?.state).toBe('active');
+    expect(await w.threads.threadFor(hillevi, card.id)).toMatchObject({ state: 'handled' });
+  });
   test('saves a timer intent, parks the card and audits; the public id identifies the generation', async () => {
     const w = world();
     const card = await invoices(w);

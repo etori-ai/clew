@@ -22,6 +22,7 @@ import {
   type SnoozeInput,
   type SnoozePreset,
   type Thread,
+  executionPending,
 } from '@clew/contracts';
 import {
   CONVERSATION_PAGE,
@@ -300,7 +301,7 @@ export function threadUsecases(deps: ThreadDeps) {
         !locked ||
         locked.state !== 'open' ||
         locked.updatedAt !== thread.updatedAt ||
-        (locked.execution && ['pending', 'running', 'unknown'].includes(locked.execution.state))
+        executionPending(locked.execution?.state)
       )
         throw new InputError('Ärendet har ändrats. Läs om sidan.');
       await tx.updateThread(threadId, { state: 'dismissed', handledAt: at, updatedAt: at });
@@ -436,12 +437,7 @@ export function threadUsecases(deps: ThreadDeps) {
     await store.transaction(async tx => {
       const current = await tx.lockThread(persona.id, threadId);
       if (!current || current.state !== 'open') throw new InputError('Ärendet är redan hanterat.');
-      if (
-        !current.handOn ||
-        current.waitingOn ||
-        current.receipt ||
-        (current.execution && ['pending', 'running', 'unknown'].includes(current.execution.state))
-      )
+      if (!current.handOn || current.waitingOn || current.receipt || executionPending(current.execution?.state))
         throw new InputError('Ärendet har ändrats. Läs om sidan.');
       const to = current.handOn.waitingOn;
       // Set aside meanwhile (Inte nu): the snooze ends, since the card now waits on someone and not on a time.

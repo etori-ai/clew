@@ -9,6 +9,7 @@ import { ScanResponseSchema } from '../../packages/connectors/src/protocol';
 import type { ScanObservation, ThreadDraft } from '../../packages/connectors/src';
 import { memoryRefreshStore } from '../../apps/server/src/threads/adapters/refresh-memory';
 import { refreshUsecases } from '../../apps/server/src/threads/usecases/refresh';
+import { reminderUsecases } from '../../apps/server/src/threads/usecases/reminders';
 import type { PersonKeys } from '../../apps/server/src/threads/model';
 import type { UserRecord } from '../../apps/server/src/modules/people/domain';
 import { memoryPersonKeys } from '../person-keys';
@@ -490,6 +491,48 @@ test('a change the source makes to a card that is not snoozed says nothing of wa
   await w.uc.tick();
   expect(w.store.threads.audit.map(a => a.action)).not.toContain('thread.woken');
 });
+async function parkCard(store: ReturnType<typeof memoryRefreshStore>, threadId: string, at: Date) {
+  const dueAt = new Date(at.getTime() + 180_000).toISOString();
+  await store.threads.transaction(async tx => {
+    await tx.updateThread(threadId, { snoozedUntil: dueAt });
+    for (const kind of ['reminder', 'snooze'] as const) {
+      await tx.scheduleTimer({
+        id: kind + ':' + threadId,
+        threadId,
+        personId: actor.id,
+        kind,
+        unitId: actor.unitId,
+        authorizationVersion: actor.authorizationVersion,
+        requestedAt: at.toISOString(),
+        dueAt,
+      });
+    }
+  });
+}
+test('a late personal timer cannot reopen a card resolved at the source', async () => {
+  const w = world();
+  w.set([draft()]);
+  await w.uc.request(actor);
+  await w.uc.tick();
+  const id = w.store.threads.dump()[0]!.thread.id;
+  await parkCard(w.store, id, w.clock());
+  w.advance();
+  w.set([], 'partial');
+  await w.uc.tick();
+  const timers = ['snooze:' + id, 'reminder:' + id];
+  for (const timer of timers) expect((await w.store.threads.readTimer(timer))?.state).toBe('active');
+  w.advance();
+  w.set([], 'complete');
+  await w.uc.tick();
+  w.advance();
+  const reminders = reminderUsecases({ store: w.store.threads, clock: w.clock, authorized: async () => true });
+  for (const timer of timers) {
+    expect(await reminders.fire(timer, 1)).toBe('skipped');
+    expect((await w.store.threads.readTimer(timer))?.state).toBe('cancelled');
+  }
+  expect(w.store.threads.dump()[0]!.thread).toMatchObject({ state: 'handled', snoozedUntil: null });
+  expect(w.store.threads.audit.filter(e => e.action === 'thread.source_resolved')).toHaveLength(1);
+});
 test('only an exhausted complete snapshot or an explicit tombstone resolves missing work', async () => {
   const w = world();
   w.set([draft()]);
@@ -594,7 +637,11 @@ test('a change of assignments closes the open card made under the old authority 
   const cards = () => store.threads.dump().map(r => [r.thread.sourceAuthorization, r.thread.state]);
   await scanAs('v1');
   expect(cards()).toEqual([['v1', 'open']]);
+  const old = store.threads.dump()[0]!.thread.id;
+  await parkCard(store, old, new Date(time));
   await scanAs('v2');
+  for (const kind of ['snooze', 'reminder'])
+    expect((await store.threads.readTimer(kind + ':' + old))?.state).toBe('cancelled');
   expect(cards()).toEqual([
     ['v1', 'handled'],
     ['v2', 'open'],
