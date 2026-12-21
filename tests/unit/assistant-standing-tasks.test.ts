@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   AssistantOwnSchema,
+  MessageMetaSchema,
   checkContract,
   OWN_REMINDER_DAYS_MAX,
   OWN_TASK_TEXT_MAX,
@@ -10,13 +11,18 @@ import {
   type Thread,
 } from '../../packages/contracts/src/index';
 import { memoryThreadStore } from '../../apps/server/src/threads/adapters/memory';
+import { assistantUsecases } from '../../apps/server/src/assistant';
+import { assistantFunctions } from '../../apps/server/src/assistant/functions';
+import { answerCopy, historySources, startedTopic } from '../../apps/server/src/threads/domain';
 import { ownUsecases, TASK_FAILED_LINE, type TaskAnswer } from '../../apps/server/src/threads/usecases/own';
+import { reminderUsecases } from '../../apps/server/src/threads/usecases/reminders';
 import { OWN_CONNECTOR, ownConnector } from '../../apps/server/src/threads/own-connector';
-import { visibleThread, withholding } from '../../apps/server/src/threads/access';
+import { threadAccess, visibleThread, withholding } from '../../apps/server/src/threads/access';
 import { PRESENCE_MS } from '../../apps/server/src/threads/refresh-model';
 import { memoryJobTable } from '../../apps/server/src/scheduler/adapters/memory';
 import { createScheduler } from '../../apps/server/src/scheduler/usecases';
 import { draft } from '../store-contract';
+import { fixtureConnectors } from '../fixture-connectors';
 import { Registry } from '../registry';
 
 /**
@@ -33,7 +39,7 @@ const persona = (id: string): AuthenticatedContext => ({
   name: id,
   unitId: 'unit-skola',
   unitLabel: 'Skola',
-  role: 'employee',
+  role: id === 'hillevi' ? 'manager' : 'employee',
   organisationId: 'org',
   principal: { id: 'person:' + id, kind: 'person' },
   capabilities: [],
@@ -51,15 +57,16 @@ const MINUTE = 60_000,
 /** What the assistant's stored answer was saved with: whom it is about and what it read (D150). */
 const META: MessageMeta = {
   access: { connectors: ['finance'], capabilities: ['finance.invoices'], authorizationVersion: 'v1' },
-  reads: [{ capability: 'finance.invoices', connector: 'finance' }] as never,
+  reads: [{ capability: 'finance.invoices' }],
   basis: { connectors: ['finance'] },
 };
 const ANSWER = 'Två nya fakturor väntar på din attest.';
 
-async function world() {
+async function world(presentPerson = persona) {
   let now = Date.parse(T0),
     n = 0;
   const store = memoryThreadStore();
+  const registry = new Registry().register(ownConnector());
   const reached = new Set(['hillevi', 'hassan']);
   // When each person was last active in a session of theirs; absent, they have none.
   const here = new Map<string, string>();
@@ -73,13 +80,14 @@ async function world() {
   let timesOut = false;
   const own = ownUsecases({
     store,
+    registry,
     clock: () => new Date(now),
     ids: () => `id-${++n}`,
     reaches: async id => reached.has(id),
     standing: async () => 'inactive',
     sources: async p => (p.id === 'hillevi' ? ['finance', 'hr', OWN_CONNECTOR] : ['hr']),
     system: connector => ({ finance: 'Ekonomisystemet', hr: 'HR-systemet' })[connector] ?? connector,
-    presence: async id => (here.has(id) ? { lastActiveAt: here.get(id)!, persona: persona(id) } : undefined),
+    presence: async id => (here.has(id) ? { lastActiveAt: here.get(id)!, persona: presentPerson(id) } : undefined),
     answer: async (p, input, signal) => {
       asked.push({ persona: p.id, ...input });
       return answering(signal);
@@ -100,6 +108,7 @@ async function world() {
   await store.transaction(tx => tx.insertThread(conversation));
   return {
     store,
+    registry,
     own,
     by: { conversation: conversation.id, model: 'model-a' },
     reached,
@@ -130,7 +139,7 @@ async function world() {
             connector,
             createdAt: at,
             updatedAt: at,
-            trigger: { reason: 'Två fakturor väntar', source: 'Ekonomisystemet', at },
+            trigger: { reason: 'Två fakturor väntar', source: 'Ekonomisystemet', at, sourceRaisedAt: at },
           }),
         ),
       ),
@@ -430,6 +439,7 @@ describe('the assistant’s standing tasks (D176 item 9)', () => {
 
   test('present at its time, again every working day: the next generation’s job, and the open item of the last time brought forward', async () => {
     const w = await world();
+    w.registry.register(fixtureConnectors({ only: ['finance'] }).connectors[0]!);
     const friday = '2026-12-18T08:00:00.000Z'; // Friday 18 December, 09:00 in Stockholm.
     const monday = '2026-12-21T08:00:00.000Z';
     const task = await w.own.task(hillevi, { text: 'Läs dagens inkorg', dueAt: friday, every: 'weekday' });
@@ -473,6 +483,172 @@ describe('the assistant’s standing tasks (D176 item 9)', () => {
       `task-${task.id}-${Date.parse(friday)}`,
       `task-${task.id}-${Date.parse(monday)}`,
     ]);
+  });
+
+  for (const change of ['authority', 'capability'] as const) {
+    test(
+      'a change of ' + change + ' between runs leaves the old answer closed and the latest one readable',
+      async () => {
+        let reader = hillevi;
+        const w = await world(() => reader);
+        w.registry.register(fixtureConnectors({ only: ['finance'] }).connectors[0]!);
+        const access = threadAccess(w.store, w.registry);
+        const first = plus(T0, DAY),
+          second = plus(first, DAY);
+        const task = await w.own.task(reader, { text: 'Läs dagens inkorg', dueAt: first, every: 'day' });
+        w.at(first);
+        w.here.set(reader.id, first);
+        expect(await w.own.due(task.id, 1)).toBe('ran');
+        const old = w.items()[0]!;
+        expect((await access.read(reader, old.id))?.summary).toBe(ANSWER);
+
+        if (change === 'authority') {
+          reader = { ...reader, authorizationVersion: 'v2', authorize: async () => ({ version: 'v2' }) };
+        } else {
+          w.registry.govern('finance', {
+            ...w.registry.governance('finance'),
+            capabilities: { 'finance.invoices': { enabled: false } },
+          });
+        }
+        expect(await access.read(reader, old.id)).toBeUndefined();
+        w.at(second);
+        w.here.set(reader.id, second);
+        const body = 'Inget nytt i dag.';
+        w.answer(async () => ({
+          conversation: 'conversation-1',
+          body,
+          meta: { access: { connectors: [], capabilities: [], authorizationVersion: reader.authorizationVersion } },
+        }));
+        expect(await w.own.due(task.id, 2)).toBe('ran');
+        const latest = (await w.own.list(reader)).tasks[0]!.last!;
+        expect(latest.thread).not.toBe(old.id);
+        const card = await access.read(reader, latest.thread!);
+        expect(card?.summary).toBe(body);
+        expect(card?.messages.map(m => m.body)).toEqual([body]);
+        expect(
+          w
+            .items()
+            .filter(item => item.state === 'open')
+            .map(item => item.id),
+        ).toEqual([card!.id]);
+        expect(await w.store.readThread(reader.id, old.id)).toMatchObject({
+          state: 'handled',
+          handledAt: second,
+          summary: ANSWER,
+        });
+        expect(await access.read(reader, old.id)).toBeUndefined();
+        expect(w.audit('thread.superseded')).toMatchObject([{ subject: 'thread:' + old.id }]);
+      },
+    );
+  }
+
+  test('a locally prepared action does not start a task or delay the next source signal', async () => {
+    const w = await world();
+    const task = await w.own.task(hillevi, { text: 'Meddela nya ärenden', on: 'finance' }, w.by);
+    const at = plus(T0, MINUTE);
+    await w.store.transaction(tx =>
+      tx.insertThread(
+        draft(hillevi.id, {
+          topic: startedTopic('finance.report', 'draft'),
+          trigger: { reason: 'Du förberedde ett utkast', source: 'Ekonomisystemet', at },
+          createdAt: at,
+          updatedAt: at,
+        }),
+      ),
+    );
+    w.at(plus(T0, 2 * MINUTE));
+    w.here.set(hillevi.id, w.now());
+    await w.own.present(hillevi);
+    expect(w.audit('assistant.task.due')).toEqual([]);
+    expect(w.store.jobs).toEqual([]);
+    expect(await w.store.readTask(task.id)).toMatchObject({ seenAt: T0, pendingSince: null });
+    w.at(plus(T0, 3 * MINUTE));
+    await w.pushed('finance', w.now());
+    await w.own.present(hillevi);
+    expect(await w.store.readTask(task.id)).toMatchObject({ seenAt: w.now(), pendingSince: w.now() });
+  });
+
+  test('a copied answer keeps the restriction from local inputs, steps and receipts without copying their contents', () => {
+    const inputs: MessageMeta[] = [
+      { basis: { notes: ['note1'] } },
+      { basis: { material: ['table1'] } },
+      { materialSteps: [{ kind: 'query', items: ['table1'] }] },
+      { acts: [{ kind: 'note', id: 'note1', text: 'Möten efter lunch' }] },
+      { acts: [{ kind: 'removed', of: 'note', id: 'note1', text: 'Möten efter lunch' }] },
+    ];
+    for (const input of inputs) {
+      const copy = answerCopy({ ...input, access: META.access });
+      expect(checkContract(MessageMetaSchema, copy)).toBe(true);
+      expect(copy.basis).toEqual({ local: true });
+      expect(copy).not.toHaveProperty('acts');
+      expect(copy).not.toHaveProperty('materialSteps');
+      expect(historySources(['table1'], ['note1']).available(copy)).toBe(false);
+      expect(historySources().available(answerCopy(copy))).toBe(false);
+    }
+    expect(historySources().available(answerCopy(META))).toBe(true);
+  });
+
+  test('asking about a standing task card after deleting a note keeps the copied answer out of the model prompt', async () => {
+    const w = await world();
+    const note = await w.own.note(hillevi, { text: 'Jag föredrar möten efter lunch.' });
+    const dueAt = plus(T0, MINUTE);
+    const task = await w.own.task(hillevi, { text: 'Sammanfatta mina önskemål', dueAt });
+    const body = 'Boka möten efter lunch.';
+    w.answer(async () => ({
+      conversation: 'conversation-1',
+      body,
+      meta: {
+        access: { connectors: [], capabilities: [], authorizationVersion: 'v1' },
+        basis: { notes: [note.id] },
+      },
+    }));
+    w.at(dueAt);
+    w.here.set(hillevi.id, dueAt);
+    expect(await w.own.due(task.id, 1)).toBe('ran');
+    await w.own.removeNote(hillevi, note.id);
+    expect((await w.own.list(hillevi)).notes).toEqual([]);
+    const card = w.items()[0]!;
+    expect(card.summary).toBe(body);
+    expect(card.messages.at(-1)?.body).toBe(body);
+    const calendar = async () => {
+      throw new Error('Unexpected calendar read');
+    };
+    const prompts: string[] = [];
+    const assistant = assistantUsecases({
+      store: w.store,
+      registry: w.registry,
+      ...assistantFunctions({ registry: w.registry }),
+      own: w.own,
+      calendar: {
+        listWeek: calendar,
+        readToday: calendar,
+        samtalStatus: calendar,
+        ensureProposalThread: calendar,
+        replan: calendar,
+      },
+      models: {
+        resolve: async () => ({
+          id: 'local',
+          title: 'Test',
+          providerId: 'test',
+          tools: true,
+          generate: async req => {
+            prompts.push(req.system);
+            return { text: 'Klar.', toolCalls: [] };
+          },
+        }),
+        health: { available: () => true, mark: () => undefined },
+      },
+      clock: () => new Date(dueAt),
+      ids: () => crypto.randomUUID(),
+      log: () => undefined,
+    });
+    await assistant.converse(hillevi, {
+      text: 'Vad vet du om detta?',
+      chips: [{ kind: 'thread', ref: 'thread:' + card.id, label: card.title }],
+    });
+    expect(prompts.join(' ')).toContain('som du inte får läsa');
+    expect(prompts.join(' ')).not.toContain('efter lunch');
   });
 
   test('set off by a connection: a new work item of it, not an old one, not another connection’s, and not again within the hour', async () => {
@@ -530,6 +706,33 @@ describe('the assistant’s standing tasks (D176 item 9)', () => {
     w.noText('Säg till om nya fakturor');
   });
 
+  test('a reminder before the next visit preserves an unseen source signal without setting the task off twice', async () => {
+    const w = await world();
+    const task = await w.own.task(hillevi, { text: 'Säg till om nya fakturor', on: 'finance' }, w.by);
+    const raised = plus(T0, MINUTE);
+    w.at(raised);
+    await w.pushed('finance', raised);
+    const card = w.store.dump().find(r => r.thread.connector === 'finance')!.thread;
+    const reminders = reminderUsecases({
+      store: w.store,
+      clock: () => new Date(w.now()),
+      authorized: async () => true,
+    });
+    const { fireAt } = await reminders.remind(hillevi, card.id, 60);
+    w.at(fireAt);
+    expect(await reminders.fire('reminder:' + card.id, 1)).toBe('surfaced');
+
+    w.here.set(hillevi.id, w.now());
+    await w.own.present(hillevi);
+    expect(await w.store.readTask(task.id)).toMatchObject({ pendingSince: fireAt, seenAt: raised });
+    expect(await w.own.run(task.id)).toBe('ran');
+    // Past the one-hour limit, a second signal would set it off again.
+    w.at(plus(fireAt, HOUR + MINUTE));
+    w.here.set(hillevi.id, w.now());
+    await w.own.present(hillevi);
+    expect(w.audit('assistant.task.due')).toHaveLength(1);
+  });
+
   test('set off by a connection: an item made before the task was set, which its source raises again, sets it off once', async () => {
     const w = await world();
     // An item of the connection the person had, and had put away, before the task was set.
@@ -539,7 +742,7 @@ describe('the assistant’s standing tasks (D176 item 9)', () => {
       state: 'handled',
       createdAt: made,
       updatedAt: made,
-      trigger: { reason: 'Två fakturor väntar', source: 'Ekonomisystemet', at: made },
+      trigger: { reason: 'Två fakturor väntar', source: 'Ekonomisystemet', at: made, sourceRaisedAt: made },
     });
     await w.store.transaction(tx => tx.insertThread(item));
     const text = 'När det kommer något nytt från Ekonomisystemet: sammanfatta det åt mig';
@@ -557,7 +760,12 @@ describe('the assistant’s standing tasks (D176 item 9)', () => {
         handledAt: null,
         snoozedUntil: null,
         summary: 'Tre fakturor väntar.',
-        trigger: { reason: 'Källan har ändrat uppgiften. Tre fakturor väntar', source: 'Ekonomisystemet', at: raised },
+        trigger: {
+          reason: 'Källan har ändrat uppgiften. Tre fakturor väntar',
+          source: 'Ekonomisystemet',
+          at: raised,
+          sourceRaisedAt: raised,
+        },
         updatedAt: raised,
       }),
     );

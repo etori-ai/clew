@@ -184,7 +184,12 @@ export function threadUsecases(deps: ThreadDeps) {
         waitingOn: d.waitingOn ?? null,
         ...(d.handOn ? { handOn: d.handOn } : {}),
         deadline: d.deadline ?? null,
-        trigger: { reason: d.reason, source: registry.connector(d.connector)?.source ?? d.connector, at },
+        trigger: {
+          reason: d.reason,
+          source: registry.connector(d.connector)?.source ?? d.connector,
+          at,
+          sourceRaisedAt: at,
+        },
         createdAt: at,
         updatedAt: at,
       });

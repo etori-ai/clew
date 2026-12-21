@@ -171,8 +171,8 @@ export function reminderUsecases(deps: ReminderDeps) {
         remindedAt: at,
         updatedAt: at,
         trigger: {
+          ...row.trigger,
           reason: `Du bad ${asked} om en påminnelse · ${waited}${row.trigger.reason}`,
-          source: row.trigger.source,
           at,
         },
       });

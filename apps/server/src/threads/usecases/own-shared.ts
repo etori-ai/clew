@@ -8,6 +8,7 @@ import {
 } from '@clew/contracts';
 import { InputError } from '../../context';
 import { ownEdits, type OwnBy, type OwnEdit } from '../own-edits';
+import type { AuthorityRegistry } from '../access';
 import type { AssistantTaskRow, ThreadStore } from '../model';
 
 /**
@@ -26,6 +27,8 @@ export interface OwnDeps {
    * its authority reader.
    */
   reaches?: (personId: string) => Promise<boolean>;
+  /** Current read policy for an earlier task card. Without it no earlier answer is reused. */
+  registry?: AuthorityRegistry;
   /** An operator's erasure: whether the installation holds the person, and whether they are still active. */
   standing?: (personId: string) => Promise<'unknown' | 'active' | 'inactive'>;
   /**

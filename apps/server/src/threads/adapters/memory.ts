@@ -481,21 +481,16 @@ export function memoryThreadStore(): MemoryThreadStore {
       return memoryRows.get(personId)?.on ?? true;
     },
     async newestPushed(personId, connector, after) {
-      // When the source last raised an item is the instant in its trigger: its making, or the source's last change.
-      // The person's own reminder on an item moves the trigger too, to the instant it marks the item reminded at, and
-      // that is no raising by the source.
-      const raised = [...threads.values()]
-        .filter(
-          r =>
-            r.personId === personId &&
-            r.thread.kind === 'pushed' &&
-            r.thread.state === 'open' &&
-            r.thread.connector === connector &&
-            Date.parse(r.thread.trigger.at) > Date.parse(after) &&
-            !(r.thread.remindedAt && Date.parse(r.thread.remindedAt) === Date.parse(r.thread.trigger.at)),
-        )
-        .map(r => Date.parse(r.thread.trigger.at));
-      return raised.length ? new Date(Math.max(...raised)).toISOString() : undefined;
+      const since = Date.parse(after);
+      let newest: number | undefined;
+      for (const { personId: owner, thread } of threads.values()) {
+        if (owner !== personId || thread.kind !== 'pushed' || thread.state !== 'open' || thread.connector !== connector)
+          continue;
+        if (!thread.trigger.sourceRaisedAt) continue;
+        const raised = Date.parse(thread.trigger.sourceRaisedAt);
+        if (raised > (newest ?? since)) newest = raised;
+      }
+      return newest === undefined ? undefined : new Date(newest).toISOString();
     },
     async assistantActivity(personId, { after, limit }) {
       // An audit row's id is its place in the log, counted from 1, as Postgres's serial counts.

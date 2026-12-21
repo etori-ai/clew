@@ -510,7 +510,12 @@ export function calendarUsecases(deps: CalendarDeps) {
         week,
         area: TOPIC,
         summary,
-        trigger: { reason: `${members.length} samtal saknar tid före ${dueLabel(current.dueOn)}`, source, at },
+        trigger: {
+          reason: `${members.length} samtal saknar tid före ${dueLabel(current.dueOn)}`,
+          source,
+          at,
+          sourceRaisedAt: at,
+        },
         createdAt: at,
         updatedAt: at,
       });

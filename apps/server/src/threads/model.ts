@@ -395,10 +395,8 @@ export interface ThreadStore {
   memoryOn(personId: string): Promise<boolean>;
   /**
    * When the source last raised the newest of the person's open pushed work items of this connector, among those it
-   * raised strictly after `after`; undefined when there is none. An item's raising is its `trigger.at`: the instant it
-   * was made, moved when the source changes the item, which also reopens it (`refresh.ts`). An item the person's own
-   * reminder brought back (`reminders.ts`, its trigger at its `remindedAt`) is not raised by that. What sets off a standing
-   * task on that connection (D176 item 9), so an item the source raises again counts as new as one it makes.
+   * raised strictly after `after`; undefined when there is none. Only the source moves `trigger.sourceRaisedAt`.
+   * A personal reminder changes `trigger.at` without losing or repeating the signal (D176 item 9).
    */
   newestPushed(personId: string, connector: string, after: string): Promise<string | undefined>;
   /**

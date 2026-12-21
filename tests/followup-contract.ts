@@ -220,7 +220,12 @@ export function followupContract(name: string, make: (options?: { answered?: boo
           personId: h.id + ':invitee',
           title: 'Svara på inbjudan till utvecklingssamtal',
           summary: 'Sender väntar på ditt svar om utvecklingssamtalet. Svara i din kalender.',
-          trigger: { reason: 'Inbjudan väntar på svar · påminnelse 1 av 2', source: 'Kalendern', at: followupAt },
+          trigger: {
+            reason: 'Inbjudan väntar på svar · påminnelse 1 av 2',
+            source: 'Kalendern',
+            at: followupAt,
+            sourceRaisedAt: followupAt,
+          },
         },
       ]);
       expect(await h.details('thread.pushed', 'thread:' + card)).toEqual([

@@ -9,6 +9,8 @@ import {
   type StandingTask,
 } from '@clew/contracts';
 import { InputError } from '../../context';
+import { visibleThread } from '../access';
+import { closeSourceCard } from './refresh';
 import type { AssistantTaskRow, ThreadTx } from '../model';
 import { PRESENCE_MS } from '../refresh-model';
 import {
@@ -242,12 +244,13 @@ export function standingTaskUsecases(deps: OwnDeps) {
   }
 
   /**
-   * What the task's run brings to the person: the work item of an earlier run brought forward while it is still open,
+   * What the task's run brings to the person: the work item of an earlier run brought forward while open and readable,
    * with the new message added, or a new one. Either way it is admitted as an ordinary delivery, inside the day's
    * attention budget (D47), and the item's own history says how it came. The id of the item.
    */
   async function bring(
     tx: ThreadTx,
+    persona: AuthenticatedContext,
     task: AssistantTaskRow & { pendingSince: string },
     at: string,
     message: { body: string; meta?: MessageMeta },
@@ -275,8 +278,9 @@ export function standingTaskUsecases(deps: OwnDeps) {
       at,
       ...(message.meta ? { meta: message.meta } : {}),
     };
-    const earlier = task.itemId ? await tx.lockThread(owner, task.itemId) : undefined;
-    if (earlier?.state === 'open' && earlier.topic === topic) {
+    const previous = task.itemId ? await tx.lockThread(owner, task.itemId) : undefined;
+    const earlier = previous?.state === 'open' && previous.topic === topic ? previous : undefined;
+    if (earlier && deps.registry && visibleThread(deps.registry, persona, earlier)) {
       // One open item a task: the earlier one comes back to the top of the queue with the new answer, set aside or not.
       if (earlier.snoozedUntil) await tx.cancelTimer(`snooze:${earlier.id}`, at);
       await tx.updateThread(earlier.id, {
@@ -296,6 +300,18 @@ export function standingTaskUsecases(deps: OwnDeps) {
         details: { reason: 'assistant-task', task: task.id, owner },
       });
       return earlier.id;
+    }
+    if (earlier) {
+      // One inaccessible answer hides the entire card. Keep its history under its original authority and free
+      // the topic for this run, atomically with the new card and the task's pointer to it.
+      await closeSourceCard(tx, earlier.id, at);
+      await tx.writeAudit({
+        actor: TASK_ACTOR,
+        action: 'thread.superseded',
+        subject: 'thread:' + earlier.id,
+        at,
+        details: { connector: OWN_CONNECTOR, task: task.id, owner },
+      });
     }
     const id = deps.ids();
     const inserted = await tx.insertThread({
@@ -422,6 +438,7 @@ export function standingTaskUsecases(deps: OwnDeps) {
     return fenced(async (tx, task) => {
       const thread = await bring(
         tx,
+        current,
         task,
         at,
         ok ? { body: answered.body, meta: answerCopy(answered.meta) } : { body: TASK_FAILED_LINE },

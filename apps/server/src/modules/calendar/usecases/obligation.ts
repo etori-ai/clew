@@ -101,6 +101,7 @@ export const reminderCard = (proposalId: string, ordinal: number, sender: string
   trigger: {
     reason: `Inbjudan väntar på svar · påminnelse ${ordinal} av ${FOLLOW_UP.maxReminders}`,
     source: 'Kalendern',
+    sourceRaisedAt: at,
     at,
   },
 });

@@ -1642,17 +1642,27 @@ export function storeContract(name: string, make: () => Promise<StoreHarness>) {
           connector: 'finance',
           createdAt: at(made),
           updatedAt: at(raised),
-          trigger: { reason: 'Ny', source: 'Ekonomisystemet', at: at(raised) },
+          trigger: { reason: 'Ny', source: 'Ekonomisystemet', at: at(raised), sourceRaisedAt: at(raised) },
           ...overrides,
         });
       await store.transaction(async tx => {
         for (const t of [
           item(a, 1),
-          item(a, 2),
+          // Source topics are free text, even when they happen to start like local topics.
+          item(a, 2, { topic: 'started:source:activity' }),
           // Handled, another connection's, a conversation, another person's: none of them sets a task off.
           item(a, 3, { state: 'handled' }),
           item(a, 4, { connector: 'hr' }),
           item(a, 5, { kind: 'question', topic: 'question' }),
+          // A local draft or retry is also pushed, but the connection did not raise it.
+          item(a, 6, {
+            topic: 'started:finance.report:draft',
+            trigger: { reason: 'Utkast', source: 'Ekonomisystemet', at: at(6) },
+          }),
+          item(a, 7, {
+            topic: 'retry:attempt',
+            trigger: { reason: 'Nytt försök', source: 'Ekonomisystemet', at: at(7) },
+          }),
           item(b, 6),
           // Made long before and raised again by its source since: by when it was raised, never when it was made.
           item(b, 8, {}, -60),
@@ -1677,25 +1687,40 @@ export function storeContract(name: string, make: () => Promise<StoreHarness>) {
         tx.updateThread(old.id, {
           state: 'open',
           handledAt: null,
-          trigger: { reason: 'Källan har ändrat uppgiften. Ny', source: 'Avvikelsesystemet', at: at(10) },
+          trigger: {
+            reason: 'Källan har ändrat uppgiften. Ny',
+            source: 'Avvikelsesystemet',
+            at: at(10),
+            sourceRaisedAt: at(10),
+          },
           updatedAt: at(10),
         }),
       );
       expect(await store.newestPushed(a, 'incidents', T0)).toBe(at(10));
       expect(await store.newestPushed(a, 'incidents', at(10))).toBeUndefined();
-      // The person's own reminder brings an item back and moves its trigger to the instant it is reminded at: the
-      // source raised nothing. A change of the source's after that does.
+      // A reminder neither hides a source change the task has yet to see nor repeats one it already saw.
       await store.transaction(tx =>
         tx.updateThread(old.id, {
           remindedAt: at(20),
-          trigger: { reason: 'Du bad om en påminnelse · Ny', source: 'Avvikelsesystemet', at: at(20) },
+          trigger: {
+            reason: 'Du bad om en påminnelse · Ny',
+            source: 'Avvikelsesystemet',
+            at: at(20),
+            sourceRaisedAt: at(10),
+          },
           updatedAt: at(20),
         }),
       );
+      expect(await store.newestPushed(a, 'incidents', T0)).toBe(at(10));
       expect(await store.newestPushed(a, 'incidents', at(10))).toBeUndefined();
       await store.transaction(tx =>
         tx.updateThread(old.id, {
-          trigger: { reason: 'Källan har ändrat uppgiften. Nyare', source: 'Avvikelsesystemet', at: at(30) },
+          trigger: {
+            reason: 'Källan har ändrat uppgiften. Nyare',
+            source: 'Avvikelsesystemet',
+            at: at(30),
+            sourceRaisedAt: at(30),
+          },
           updatedAt: at(30),
         }),
       );

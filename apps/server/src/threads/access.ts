@@ -17,7 +17,7 @@ import type { ConversationCursor, ThreadStore } from './model';
  */
 export { isStandingItem };
 
-type AuthorityRegistry = Pick<Registry, 'visible' | 'allowed' | 'connector'>;
+export type AuthorityRegistry = Pick<Registry, 'visible' | 'allowed' | 'connector'>;
 type AccessRegistry = AuthorityRegistry & Pick<Registry, 'stands'>;
 /** Conservative snapshot policy: historical source content requires its original authority today. */
 export function visibleThread(

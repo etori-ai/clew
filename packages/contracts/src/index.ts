@@ -5018,6 +5018,8 @@ export const ThreadSchema = object({
     reason: Type.String(),
     source: Type.String(),
     at: instant,
+    /** When the source last raised the item. A local reminder moves `at` but keeps this instant for standing tasks. */
+    sourceRaisedAt: Type.Optional(instant),
     /**
      * A question conversation that is there because a standing task the person gave the assistant was carried out
      * (D176 item 9), not because the person asked: Alla samtal lists it as "Uppdrag". Absent on every other thread.

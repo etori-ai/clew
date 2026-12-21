@@ -402,6 +402,7 @@ export const models = modelUsecases({
 const ownFailed = logPort('assistant', 'warn');
 export const own = ownUsecases({
   store,
+  registry,
   clock,
   ids,
   reaches: async personId => {

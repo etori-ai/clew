@@ -95,7 +95,7 @@ export function dialogueWorkItems(
         actions: [ACTION],
         waitingOn: null,
         deadline: dueOn,
-        trigger: { reason: 'Lades till i uppföljningsdialogen', source: SOURCE, at },
+        trigger: { reason: 'Lades till i uppföljningsdialogen', source: SOURCE, at, sourceRaisedAt: at },
         createdAt: at,
         updatedAt: at,
       });
@@ -197,8 +197,8 @@ export function dialogueWorkItems(
         remindedAt: at,
         updatedAt: at,
         trigger: {
+          ...card.trigger,
           reason: day ? `Skulle vara klar ${day}` : 'Slutdatumet har passerat',
-          source: SOURCE,
           at,
         },
       });

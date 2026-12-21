@@ -105,7 +105,7 @@ export function talkWorkItems(tx: Transaction, thread: ThreadTx, options: TalkWo
         actions: [ACTION],
         waitingOn: null,
         deadline: dueOn,
-        trigger: { reason: 'Lades till efter ditt utvecklingssamtal', source: SOURCE, at },
+        trigger: { reason: 'Lades till efter ditt utvecklingssamtal', source: SOURCE, at, sourceRaisedAt: at },
         createdAt: at,
         updatedAt: at,
       });
@@ -182,8 +182,8 @@ export function talkWorkItems(tx: Transaction, thread: ThreadTx, options: TalkWo
         remindedAt: at,
         updatedAt: at,
         trigger: {
+          ...card.trigger,
           reason: day ? `Skulle vara klar ${day}` : 'Förfallodagen har passerat',
-          source: SOURCE,
           at,
         },
       });

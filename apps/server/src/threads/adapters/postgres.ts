@@ -554,9 +554,7 @@ export function postgresThreadStore(options: ThreadStoreOptions): ThreadStore {
     async newestPushed(personId, connector, after) {
       // By `thread_person_state`: the person's open threads, of the connection's pushed ones those its source raised
       // after `after`. When it last raised one is the instant in its trigger, which is not indexed and need not be.
-      // The person's own reminder on an item moves the trigger too, to the instant it marks the item reminded at, and
-      // that is no raising by the source.
-      const raised = sql`(${threads.trigger} ->> 'at')::timestamptz`;
+      const raised = sql`(${threads.trigger} ->> 'sourceRaisedAt')::timestamptz`;
       const [row] = await database()
         .select({ newest: sql<Date | null>`max(${raised})`.mapWith(threads.createdAt) })
         .from(threads)
@@ -567,7 +565,6 @@ export function postgresThreadStore(options: ThreadStoreOptions): ThreadStore {
             eq(threads.kind, 'pushed'),
             eq(threads.connector, connector),
             sql`${raised} > ${new Date(after).toISOString()}::timestamptz`,
-            sql`${threads.remindedAt} is distinct from ${raised}`,
           ),
         );
       return row?.newest ? row.newest.toISOString() : undefined;

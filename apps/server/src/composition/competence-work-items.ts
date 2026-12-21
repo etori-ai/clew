@@ -106,7 +106,7 @@ export function competenceWorkItems(
           actions: [reviewAction(holdingId)],
           waitingOn: null,
           deadline: null,
-          trigger: { reason: WAITING, source: SOURCE, at },
+          trigger: { reason: WAITING, source: SOURCE, at, sourceRaisedAt: at },
           createdAt: at,
           updatedAt: at,
         });
@@ -164,7 +164,7 @@ export function competenceWorkItems(
           handledAt: null,
           snoozedUntil: null,
           updatedAt: at,
-          trigger: { reason: WAITING, source: SOURCE, at },
+          trigger: { reason: WAITING, source: SOURCE, at, sourceRaisedAt: at },
         });
         await thread.addMessage(card.id, {
           role: 'assistant',

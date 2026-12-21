@@ -38,6 +38,7 @@ import type {
   HandOn,
   Handover,
   Recurrence,
+  Thread,
   ThreadAction,
   ThreadItem,
   YearPlanLink,
@@ -421,7 +422,7 @@ export const threads = pgTable(
     topic: text('topic').notNull(),
     title: text('title').notNull(),
     state: text('state').$type<'open' | 'handled' | 'dismissed'>().notNull().default('open'),
-    trigger: jsonb('trigger').$type<{ reason: string; source: string; at: string; standing?: true }>().notNull(),
+    trigger: jsonb('trigger').$type<Thread['trigger']>().notNull(),
     week: text('week'),
     decisionRevision: integer('decision_revision').notNull().default(0),
     // Generic cards (D1, D12): the connector, a lead sentence, rows with refs, action slots, waiting state and the receipt.
