@@ -127,7 +127,13 @@ async function turn(recordContent: boolean) {
 test('a turn that reads holdings puts no prompt, argument, row or answer on a span unless the operator says so', async () => {
   const recorded = await turn(false);
   // The turn was traced: the spans are there, with the model, the tool's name and the token counts.
-  assert.ok(spans.length > 0, 'no span was recorded');
+  // Both the tool request and the final reply have a first output, even when recording content is off.
+  const calls = spans.filter(span => span.name === 'chat open-model');
+  assert.equal(calls.length, 2);
+  for (const call of calls) {
+    const seconds = call.attributes['gen_ai.client.operation.time_to_first_chunk'];
+    assert.ok(typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0);
+  }
   assert.ok(recorded.includes('competence__holdings'), 'the tool call is not on a span');
   for (const marker of ['SYSTEM-MARKER', 'FRÅGA-MARKER', 'ARG-MARKER', 'ROW-MARKER', 'SVAR-MARKER'])
     assert.ok(!recorded.includes(marker), `${marker} is on a span`);
