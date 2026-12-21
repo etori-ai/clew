@@ -95,6 +95,24 @@ export function itemsNow(
     ...shown.filter(i => i.state === 'upcoming').sort(inOrder),
   ];
 }
+/**
+ * What asks a reader to do something on `today` (D168 item 14): the entries an administrator marked `focus` that are
+ * on, by the day they end. Each is a work item among what needs the manager for as long as it is on.
+ */
+export const tasksNow = (entries: readonly EntryRecord[], reader: Reader, tree: readonly UnitNode[], today: string) =>
+  itemsNow(entries, reader, tree, today).filter(i => i.focus === true && i.state === 'ongoing');
+/**
+ * The identity of such a work item (D47): one for each occurrence of an entry, so the next occurrence is a new item
+ * and one the manager dismissed stays dismissed while its occurrence lasts. Its revision is the last day: a last day
+ * the administrator moved is the one change that brings the item back to the manager, where a reworded title or text
+ * only rewrites it.
+ */
+export const taskCard = (item: Pick<YearPlanItem, 'id' | 'from' | 'to'>) => ({
+  topic: `yearplan:${item.id}:${item.from}`,
+  key: `yearplan:${item.id}`,
+  period: item.from,
+  revision: item.to,
+});
 /** A reader's year: every occurrence that lies wholly or partly from `today` to `until`, by first day. */
 export function itemsOfYear(
   entries: readonly EntryRecord[],
