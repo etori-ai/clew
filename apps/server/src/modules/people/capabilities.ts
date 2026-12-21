@@ -50,12 +50,30 @@ export function userCapabilities(reads: UserReads): Connector {
         description: 'Användare i den inloggades enhet, med roll. Inte HR-data; det finns i personalsystemet.',
         input: Type.Object({}, { additionalProperties: false }),
         output: Type.Object({
-          rows: Type.Array(Type.Object({ id: Type.String(), name: Type.String(), role: Type.String() })),
+          rows: Type.Array(
+            Type.Object({ id: Type.String(), name: Type.String(), role: Type.String(), roleLabel: Type.String() }),
+          ),
         }),
+        // Declared (D38) so the read can be opened again under an answer that rests on it ("Underlag"; the product
+        // owner, 2026-12-21): a read without a view is only named there. The model is handed how many users are shown
+        // and none of them (`modelReads`, the product owner the same day): the names and roles reach the person through
+        // the view. A row names no subject: its `id` is Clew's own, where a view's person key is a user name (D97).
+        view: {
+          kind: 'table',
+          title: 'name',
+          modelReads: 'summary',
+          noun: { one: 'användare', other: 'användare' },
+          empty: 'Ingen användare finns på din enhet.',
+          fields: [
+            { key: 'name', label: 'Namn' },
+            { key: 'roleLabel', label: 'Roll' },
+          ],
+        },
         scope: () => true,
         run: async actor => {
           const rows = await reads.directory(actor.unitId, actor.id);
-          return { rows };
+          // The role in the word the table shows; `role` stays the key other reads take.
+          return { rows: rows.map(row => ({ ...row, roleLabel: row.role === 'manager' ? 'Chef' : 'Medarbetare' })) };
         },
       },
     ],
