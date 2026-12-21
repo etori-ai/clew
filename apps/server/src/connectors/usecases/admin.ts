@@ -792,7 +792,7 @@ export function connectorUsecases(deps: AdminDeps) {
         }
       }
     }
-    // A grant must not silently revive after the action, its inverse or its source was disabled.
+    // A grant must not silently revive after the action, its inverse, its source or all its tools were disabled.
     // Keep the administrator's scope choices, but require a new personal grant on reactivation.
     for (const { name, undo } of undoable) {
       const current = (next.capabilities ?? row.capabilities)[name];
@@ -801,7 +801,8 @@ export function connectorUsecases(deps: AdminDeps) {
         patch.capabilities?.[name]?.enabled === false ||
         patch.capabilities?.[name]?.model === false ||
         patch.capabilities?.[undo.capability]?.enabled === false;
-      if (!next.url && !(next.state && next.state !== 'enabled') && !(disabled && next.capabilities)) continue;
+      const sourceDisabled = next.toolsEnabled === false || (next.state && next.state !== 'enabled');
+      if (!next.url && !sourceDisabled && !(disabled && next.capabilities)) continue;
       next.capabilities = {
         ...(next.capabilities ?? row.capabilities),
         [name]: { ...current, mandateRevision: revisionAt(row.registrationId, row.version + 1) },

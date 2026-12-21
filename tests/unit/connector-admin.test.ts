@@ -1242,6 +1242,28 @@ describe('an action the assistant may carry out alone (D176 item 8)', () => {
     await admin.update(mikael, 'hello', enable);
     expect((await read())?.mandateRevision).not.toEqual(first?.mandateRevision);
   });
+  test('switching all tools off invalidates existing mandates once and keeps the configured kinds on reactivation', async () => {
+    const { admin, store, registry } = world();
+    await admin.add(mikael, { id: 'hello', url: 'http://hello', secret: SECRET });
+    await admin.update(mikael, 'hello', { state: 'enabled' });
+    const name = 'hello.markDone';
+    const rule = async () => (await store.read('hello'))!.capabilities[name]!;
+    await admin.update(mikael, 'hello', { alone: { [name]: true }, mandateKinds: { [name]: ['ongoing'] } });
+    const prior = await rule();
+    expect(prior.mandateRevision).toBeTruthy();
+    await admin.update(mikael, 'hello', { toolsEnabled: false });
+    expect(registry.aloneRule('hello', name)).toBeUndefined();
+    const disabled = await rule();
+    expect(disabled.mandateRevision).toBeTruthy();
+    expect(disabled.mandateRevision).not.toBe(prior.mandateRevision);
+    await admin.update(mikael, 'hello', { toolsEnabled: false });
+    await admin.update(mikael, 'hello', { toolsEnabled: true });
+    expect(registry.aloneRule('hello', name)).toBeDefined();
+    expect(await rule()).toEqual({ ...prior, mandateRevision: disabled.mandateRevision });
+    expect(store.audit.filter(entry => entry.action === 'connector.mandates-invalidated')).toEqual([
+      row('connector.mandates-invalidated', { capability: name }),
+    ]);
+  });
   test('the switch is off by default and only on an execute that declares its undo; one audit row per action that changed; the registry answers the rule', async () => {
     const { admin, store, registry } = world();
     await admin.add(mikael, { id: 'hello', url: 'http://hello', secret: SECRET });

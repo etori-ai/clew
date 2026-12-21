@@ -31,6 +31,7 @@ const policyColumns = {
   id: connectors.id,
   registrationId: connectors.registrationId,
   state: connectors.state,
+  toolsEnabled: connectors.toolsEnabled,
   capabilities: connectors.capabilities,
   audience: connectors.audience,
 };
@@ -124,6 +125,7 @@ export function postgresMandates(registry: Registry, clock: () => Date, ids: () 
       found.capability.review ||
       !found.capability.undo ||
       policy.state !== 'enabled' ||
+      !policy.toolsEnabled ||
       !inAudience(policy.audience, actor) ||
       !rule?.alone ||
       !rule.mandateRevision ||

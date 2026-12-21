@@ -295,6 +295,21 @@ test('a period can expire between approval and dispatch', async () => {
   expect(w.sent).toEqual([]);
 });
 
+test('a stale registry cannot offer, grant, approve or dispatch after the connector tools were switched off', async () => {
+  const w = await world();
+  const grant = () => w.mandates.grant(w.owner, { ...w.scope, kind: 'ongoing' });
+  await grant();
+  const e = await w.approve();
+  // Change only the locked policy, leaving the registry and the recorded revision as they were at approval.
+  await db.update(schema.connectors).set({ toolsEnabled: false }).where(eq(schema.connectors.id, w.scope.connector));
+  expect(await w.mandates.offers(w.owner)).toEqual([]);
+  await expect(grant()).rejects.toThrow('Åtgärden kan inte delegeras');
+  await expect(w.approve(w.conversation, 'Sal 13')).rejects.toThrow('saknar mandat');
+  await w.ledger.progress(e.id);
+  expect(w.sent).toEqual([]);
+  expect(await w.store.read(e.id)).toMatchObject({ state: 'failed', dispatchedAt: null });
+});
+
 for (const change of ['registration', 'rule', 'authority'])
   test('a change of ' + change + ' stops dispatch', async () => {
     const w = await world();
