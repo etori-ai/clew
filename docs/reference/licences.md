@@ -12,6 +12,8 @@ Clew is open source and is shared with other municipalities and governments, so 
 
 Newest first. Entries up to 2026-11-11 were moved here unchanged from section 3 of the handover file ([history](../history/README.md)); a version named in an old entry may since have been upgraded or removed by a later one.
 
+Documentation diagrams, 2026-12-21. Checked each exact version with `npm view <package>@<version> license`. `mermaid@12.4.1` (MIT). `dompurify@3.5.2` (MPL-2.0 OR Apache-2.0). The site pins DOMPurify to the patched release within Mermaid’s range. Remove the override when Mermaid no longer needs it.
+
 Connector protocol viewer, 2026-12-21. Checked each exact version with `npm view <package>@<version> license`. `@scalar/api-reference@1.89.0` (MIT). The standalone script bundles a modified `pbkit@0.0.72` (MIT or Apache-2.0). [Its MIT text](../../licences/pbkit.txt) is LICENSE-MIT from the npm archive. It replaces the former proto-parser and unist-util-find-after entries. The exact bundled versions that differ from the install are recorded with their checked licences in [the viewer inventory](../../packages/notices/src/viewer.ts).
 
 Type checking, formatting, bundling and test tooling, 2026-12-21. Checked each exact version with `npm view <package>@<version> license`. `@swc/core@1.16.32`, `typescript@7.1.2` (Apache-2.0). `@types/react@19.3.4`, `@vitejs/plugin-react@6.3.1`, `dependency-cruiser@18.9.1`, `fast-check@4.11.1`, `prettier@3.10.3`, `vite@8.4.5` (MIT).
