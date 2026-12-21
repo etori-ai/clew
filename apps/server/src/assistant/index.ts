@@ -2368,6 +2368,7 @@ export function assistantUsecases(deps: AssistantDeps) {
     // answer. A turn written whole after the person pressed Stoppa keeps the question, clipped, as its title.
     const titled = turn.title ? await turn.title.done : undefined;
     const title = stopped ? undefined : titled?.title;
+    const evidence = turn.evidence(produced.view);
     const assistantMeta: MessageMeta = {
       shape: produced.shape,
       assistant: produced.assistant,
@@ -2445,6 +2446,10 @@ export function assistantUsecases(deps: AssistantDeps) {
         : {}),
       // What the turn read and how much, for the next turn's prompt; never a row (D122 item 8).
       ...(turn.reads.length ? { reads: turn.reads.slice(0, 20) } : {}),
+      // What the answer rests on, each read with the input to open it again under the answer ("Underlag"; the product
+      // owner, 2026-12-21), the one its view was read with kept among them. The saved answer's alone: the audit row
+      // below and the next turn's prompt have `reads`, never an input.
+      ...(evidence.length ? { evidence } : {}),
       ...(produced.sources?.length ? { sources: produced.sources } : {}),
       ...(produced.followUps.length ? { followUps: produced.followUps.slice(0, 3) } : {}),
       ...(cards.length ? { cards } : {}),

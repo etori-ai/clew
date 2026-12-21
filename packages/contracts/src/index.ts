@@ -4533,6 +4533,25 @@ export const MaterialStepSchema = object({
   failed: Type.Optional(Type.Literal(true)),
 });
 export type MaterialStep = Static<typeof MaterialStepSchema>;
+/** The most reads an answer keeps for what it rests on (`MessageMeta.evidence`): as many as it keeps of `reads`. */
+export const EVIDENCE_MAX = 20;
+/** The longest input, as JSON, an answer keeps of a read (`EvidenceReadSchema`): a longer one is not kept. */
+export const EVIDENCE_INPUT_MAX = 1000;
+/**
+ * One read an answer rests on, kept so the person can open it again under the answer ("Underlag"; the product owner,
+ * 2026-12-21): which capability, how many rows it answered or that it failed, and, only for a capability that declares
+ * its view (D38) and whose input is short enough (`EVIDENCE_INPUT_MAX`), the input it was asked with. Never what it
+ * answered: opening it is a new read, made as the person who opens it, and the reference gives no access. Two reads of
+ * one capability with different inputs are two of these; the same request made twice is one, and a failure never
+ * stands in for a request that also answered.
+ */
+export const EvidenceReadSchema = object({
+  capability: Type.String({ maxLength: 120 }),
+  input: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+  rows: Type.Optional(Type.Integer({ minimum: 0 })),
+  failed: Type.Optional(Type.Literal(true)),
+});
+export type EvidenceRead = Static<typeof EvidenceReadSchema>;
 export const MessageMetaSchema = object({
   access: Type.Optional(
     object({
@@ -4622,6 +4641,13 @@ export const MessageMetaSchema = object({
       { maxItems: 20 },
     ),
   ),
+  /**
+   * What the answer rests on, read by read in the order the turn made them (`EvidenceReadSchema`): what "Underlag"
+   * under the answer draws, each read to be opened again by the person. For the browser alone: the audit row, the next
+   * turn's prompt and a log line carry `reads`, never an input. Absent on an answer written before it was kept, which
+   * is drawn from `view` and `reads`.
+   */
+  evidence: Type.Optional(Type.Array(EvidenceReadSchema, { maxItems: EVIDENCE_MAX })),
   assistant: Type.Optional(AssistantMode),
   source: Type.Optional(Type.String()),
   /** The sources a document answer cites (D26), numbered as `[n]` in the body; refs only. */

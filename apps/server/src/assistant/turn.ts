@@ -2,6 +2,7 @@ import type {
   AboutSubject,
   AskValues,
   AuthenticatedContext,
+  EvidenceRead,
   ModelCall,
   ModelRef,
   StandaloneAction,
@@ -23,6 +24,7 @@ import { ACTION_MISSING, ACTION_UNSTARTED, parseActionId } from './actions';
 import type { ClewTool } from './model';
 import { PREPARE_TOOL } from './tools';
 import type { itemDrafts, StartedItem } from './item-drafts';
+import { evidenceOf, type EvidenceRequest } from './evidence';
 
 /** What a caller hears while a turn runs (D36): the capabilities it reads and the model's text so far; `signal` is the person pressing Stoppa. */
 export interface TurnObserver {
@@ -56,6 +58,13 @@ export interface Turn {
    */
   run: <O = unknown>(name: string, input: unknown, by?: { model: string }) => Promise<O>;
   reads: TurnRead[];
+  /**
+   * What the answer rests on (`MessageMeta.evidence`, `evidenceOf`): every read the turn asked for, in the order first
+   * asked and the same request once, with its count or that it failed, and the input of a read that declares its view,
+   * so the person can open it again under the answer. At most `EVIDENCE_MAX`, the request the answer's `view` was read
+   * with among them. The saved answer's alone: the audit row, a log line and a later prompt have `reads`, never an input.
+   */
+  evidence: (view?: { capability: string; input: unknown }) => EvidenceRead[];
   /**
    * Whom the turn was about (D150): every person and unit a read of the turn named that the asker may ask about, as
    * the registry resolved them, nested reads included, and the people the turn itself brought in (a name the question
@@ -262,6 +271,9 @@ export function turnRunner(
     const reads: TurnRead[] = [],
       about: AboutSubject[] = [],
       titled: Thread[] = [];
+    // Every read request as it was asked and how it ended, for what the answer rests on (`Turn.evidence`): kept in the
+    // turn and never told to anybody but the saved answer.
+    const asked: EvidenceRequest[] = [];
     const run = async <O = unknown>(name: string, input: unknown, by?: { model: string }): Promise<O> => {
       known ??= registry.tools(audiencedActorOf(persona));
       const info = known.find(t => t.name === name);
@@ -276,6 +288,11 @@ export function turnRunner(
       emit({ type: 'step', step: { ...step, status: 'running' } });
       const proposed = info?.kind === 'propose' && !!deps.start;
       if (!proposed) turn.decisionContext.requireReview();
+      // A read's place among what the answer rests on is where it was asked, whenever it answers.
+      const request: EvidenceRequest | undefined = proposed
+        ? undefined
+        : { capability: name, input, declared: !!registry.find(name)?.capability.view };
+      if (request) asked.push(request);
       try {
         // A propose is never run as a read: asked for in a conversation it becomes a work item the person decides on,
         // through the same use case as an item the person starts themselves. What it was given is kept for the draft.
@@ -297,6 +314,7 @@ export function turnRunner(
         const view = registry.find(name)?.capability.view;
         const rows = rowCount(view, output);
         reads.push({ capability: name, ...(rows !== undefined ? { rows } : {}) });
+        if (request) request.outcome = rows !== undefined ? { rows } : {};
         // D150: rows that are the person's own work items (`clew.work`) are items the turn was given the title of. Clew
         // holds each of them and whom it names, so an answer that lists them is about those people.
         const listed = workRefs(view, output);
@@ -306,6 +324,8 @@ export function turnRunner(
       } catch (e) {
         emit({ type: 'step', step: { ...step, status: 'error', ms: took() } });
         if (!proposed) reads.push({ capability: name, failed: true });
+        // A read that answered stays the answer when what follows it fails.
+        if (request && !request.outcome) request.outcome = { failed: true };
         throw e;
       } finally {
         // The output of even a proposal can contain a source's suggestions or error text.
@@ -518,6 +538,7 @@ export function turnRunner(
       signal: observer.signal,
       run,
       reads,
+      evidence: view => evidenceOf(asked, view),
       about,
       items: [],
       titled,

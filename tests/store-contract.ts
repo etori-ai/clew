@@ -576,15 +576,33 @@ export function storeContract(name: string, make: () => Promise<StoreHarness>) {
       ]);
       expect(read.updatedAt).toBe(plus(T0, 2000));
       // A conversation turn writes the question and the answer at the same instant (assistant/index.ts); they come back
-      // in the order they were written, never the answer first.
+      // in the order they were written, never the answer first. The answer's meta comes back whole, what it rests on
+      // included: each read with its input, its count or that it failed.
+      const answered = {
+        reads: [
+          { capability: 'finance.invoices', rows: 3 },
+          { capability: 'finance.note', rows: 0 },
+          { capability: 'finance.invoices', failed: true as const },
+        ],
+        evidence: [
+          { capability: 'finance.invoices', input: { status: 'open', due: { before: '2026-11-30' } }, rows: 3 },
+          { capability: 'finance.note', rows: 0 },
+          { capability: 'finance.invoices', failed: true as const },
+        ],
+      };
       await store.transaction(async tx => {
         await tx.addMessage(t.id, { role: 'user', body: 'Vad är detta?', at: plus(T0, 2000) });
-        await tx.addMessage(t.id, { role: 'assistant', body: 'Ett meddelande om en ny rutin.', at: plus(T0, 2000) });
+        await tx.addMessage(t.id, {
+          role: 'assistant',
+          body: 'Ett meddelande om en ny rutin.',
+          at: plus(T0, 2000),
+          meta: answered,
+        });
       });
-      expect((await store.readThread(a, t.id))!.messages.slice(1).map(m => [m.role, m.body])).toEqual([
-        ['user', 'Attestera valda'],
-        ['user', 'Vad är detta?'],
-        ['assistant', 'Ett meddelande om en ny rutin.'],
+      expect((await store.readThread(a, t.id))!.messages.slice(1).map(m => [m.role, m.body, m.meta])).toEqual([
+        ['user', 'Attestera valda', { refs: ['finance:inv:1'] }],
+        ['user', 'Vad är detta?', undefined],
+        ['assistant', 'Ett meddelande om en ny rutin.', answered],
       ]);
       const receipt = {
         at: plus(T0, 3000),

@@ -979,6 +979,14 @@ describe('with a model', () => {
         { capability: 'hr.whoIsOn', input: {} },
         { capability: 'hr.absentToday', input: {} },
       ]);
+      // What the answer rests on, for the person to open again: each read with the input it was asked with and its
+      // count, and nothing of what it held.
+      const evidence = turn.thread.messages.at(-1)!.meta?.evidence;
+      expect(evidence).toEqual([
+        { capability: 'hr.whoIsOn', input: {}, rows: onDuty },
+        { capability: 'hr.absentToday', input: {}, rows: absent },
+      ]);
+      expect(leaks(JSON.stringify(evidence), /\d{1,2}:\d{2}/g, { asker: asker.id })).toEqual([]);
       // A question that follows is sent the earlier answer and what it read, and nothing of the rows.
       await w.assistant.converse(asker, { text: 'Och i morgon?', conversationId: turn.conversationId });
       const next = sent.at(-1)!;
@@ -4218,5 +4226,221 @@ describe('Alla samtal (WD-L1)', () => {
     expect(second.conversations.map(t => t.id)).toEqual(older.map(t => t.id).reverse());
     expect(second.next).toBeNull();
     expect(w.store.audit).toEqual([]);
+  });
+});
+
+/**
+ * What an answer rests on, read by read (`MessageMeta.evidence`; the product owner, 2026-12-21): kept with the saved
+ * answer so the person can open each read again under it, whichever path answered, and nowhere else. The turn's audit
+ * row keeps `reads` as before, a later turn's model is sent nothing of an input, and an answer withheld (D150) serves
+ * none of it. The rule itself is `tests/unit/assistant-evidence.test.ts`.
+ */
+describe('what an answer rests on, read by read (the product owner, 2026-12-21)', () => {
+  /** How many shifts each day has; another day the schedule does not answer. */
+  const SHIFTS: Record<string, number> = { '2027-03-15': 3, '2027-03-16': 2 };
+  const long = 'ord '.repeat(300);
+  /**
+   * A schedule as a connector: a day's shifts, a read that declares its view and takes the day; a note that declares
+   * none; and a swap of shifts the model may propose, which becomes a work item.
+   */
+  const schedule = (): Connector =>
+    ({
+      id: 'schema',
+      kind: 'passthrough',
+      source: 'Schemat',
+      areas: [],
+      capabilities: [
+        {
+          name: 'schema.day',
+          kind: 'read',
+          title: 'Dagens pass',
+          description: 'Passen en dag.',
+          model: true,
+          scope: {},
+          input: {
+            type: 'object',
+            properties: { day: { type: 'string' }, words: { type: 'string' } },
+            required: ['day'],
+            additionalProperties: false,
+          } as never,
+          output: { type: 'object' } as never,
+          view: { kind: 'table', title: 'pass', fields: [{ key: 'pass', label: 'Pass' }] },
+          run: async (_actor: unknown, input: { day: string }) => {
+            const shifts = SHIFTS[input.day];
+            if (shifts === undefined) throw new CapabilityError('Schemat svarar inte för dagen.', 'unavailable');
+            return { rows: Array.from({ length: shifts }, (_, i) => ({ pass: `Pass ${i + 1}` })) };
+          },
+        },
+        {
+          name: 'schema.note',
+          kind: 'read',
+          title: 'Schemats anteckning',
+          description: 'En anteckning om schemat en dag.',
+          model: true,
+          scope: {},
+          input: { type: 'object', properties: { day: { type: 'string' } }, additionalProperties: false } as never,
+          output: { type: 'object' } as never,
+          run: async () => ({ rows: [{ text: 'Planeringsdag' }, { text: 'Personalmöte' }] }),
+        },
+        {
+          name: 'schema.swap',
+          kind: 'propose',
+          title: 'Byt pass',
+          description: 'Förbereder ett passbyte som ett utkast åt personen.',
+          model: true,
+          scope: {},
+          input: { type: 'object', properties: { day: { type: 'string' } }, additionalProperties: false } as never,
+          output: { type: 'object' } as never,
+          run: async () => ({
+            topic: 'schema:swap',
+            area: 'schema',
+            title: 'Byt pass',
+            summary: 'Ett utkast till ett passbyte. Inget är skickat.',
+            reason: 'Källans egen anledning',
+            items: [],
+            actions: [{ id: 'send', label: 'Skicka', capability: 'schema.sendSwap', kind: 'execute', role: 'primary' }],
+          }),
+        },
+        {
+          name: 'schema.sendSwap',
+          kind: 'execute',
+          title: 'Skicka passbyte',
+          description: 'Skickar passbytet.',
+          model: false,
+          scope: {},
+          input: { type: 'object', properties: {}, additionalProperties: false } as never,
+          output: { type: 'object' } as never,
+          run: async () => ({ headline: 'Skickat.', rows: [] }),
+        },
+      ],
+    }) as unknown as Connector;
+  /** A model that makes the calls it is given, in order, as tool calls, and then answers in words that hold none of them. */
+  const reading =
+    (calls: Array<[capability: string, input: Record<string, unknown>]>): ModelGenerate =>
+    async ({ tools }) => {
+      const toolCalls = [];
+      for (const [capability, input] of calls) {
+        const output = await (tools[toToolName(capability)] as Callable).execute(input, {});
+        toolCalls.push({ capability, input, output });
+      }
+      return { text: 'Så ser schemat ut.', toolCalls };
+    };
+  const answerOf = (turn: { thread: Thread }) => turn.thread.messages.at(-1)!;
+
+  test('each read the answer rests on is kept in the order asked, the same request once, with the input of a read that declares its view and is short enough; a failure never hides another day that answered', async () => {
+    const sent: Array<{ system: string; messages: unknown; tools: unknown }> = [];
+    const first = reading([
+      ['schema.day', { day: '2027-03-15' }],
+      ['schema.day', { day: '2027-03-16' }],
+      ['schema.note', { day: '2027-03-15' }],
+      ['schema.day', { day: '2027-03-17' }],
+      ['schema.day', { day: '2027-03-15', words: long }],
+      ['schema.day', { day: '2027-03-16' }],
+    ]);
+    let calls = 0;
+    const generate: ModelGenerate = async args => {
+      if (calls++ === 0) return first(args);
+      sent.push({ system: args.system, messages: args.messages, tools: args.tools });
+      return { text: 'Inget nytt.', toolCalls: [] };
+    };
+    const w = world({ generate, extra: [schedule()] });
+    const turn = await w.assistant.converse(hillevi, { text: 'Hur ser passen ut i veckan?' });
+    const meta = answerOf(turn).meta!;
+    expect(meta.evidence).toEqual([
+      { capability: 'schema.day', input: { day: '2027-03-15' }, rows: 3 },
+      { capability: 'schema.day', input: { day: '2027-03-16' }, rows: 2 },
+      // A read that declares no view is not drawn again from an input: it keeps none.
+      { capability: 'schema.note', rows: 2 },
+      { capability: 'schema.day', failed: true },
+      // An input longer than the limit is not kept.
+      { capability: 'schema.day', rows: 3 },
+    ]);
+    // `reads` is as it was: every read, the same request each time it was made.
+    const reads = [
+      { capability: 'schema.day', rows: 3 },
+      { capability: 'schema.day', rows: 2 },
+      { capability: 'schema.note', rows: 2 },
+      { capability: 'schema.day', failed: true as const },
+      { capability: 'schema.day', rows: 3 },
+      { capability: 'schema.day', rows: 2 },
+    ];
+    expect(meta.reads).toEqual(reads);
+    // The turn's audit row holds the reads and nothing of what the answer rests on: no input of any of them.
+    const row = w.store.audit.at(-1)!;
+    expect(row).toMatchObject({ action: 'conversation.asked', details: { reads } });
+    expect(row.details).not.toHaveProperty('evidence');
+    expect(JSON.stringify(w.store.audit)).not.toMatch(/2027-03-1\d|ord ord/);
+    // A question that follows: its model is told what was read and how much, and is sent no input of the first turn's.
+    await w.assistant.converse(hillevi, { text: 'Och nästa vecka?', conversationId: turn.conversationId });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.system).toContain('Dagens pass (3 rader)');
+    expect(JSON.stringify(sent[0]!.messages)).toContain('Så ser schemat ut.');
+    expect(JSON.stringify(sent[0]!.tools)).toContain('Passen en dag.');
+    expect(JSON.stringify(sent[0])).not.toMatch(/2027-03-1\d|ord ord/);
+  });
+
+  test('the router’s read is kept when no model is configured, and when the model failed after a read of its own', async () => {
+    const router = world();
+    const routed = await router.assistant.converse(hillevi, { text: 'Vem är på plats?' });
+    expect(routed.assistant).toBe('router');
+    expect(answerOf(routed).meta?.evidence).toEqual([{ capability: 'hr.whoIsOn', input: {}, rows: 4 }]);
+    expect(router.store.audit.at(-1)!.details).toMatchObject({ reads: [{ capability: 'hr.whoIsOn', rows: 4 }] });
+    expect(router.store.audit.at(-1)!.details).not.toHaveProperty('evidence');
+    // The model reads a day and writes nothing: the router answers, and the answer rests on both reads.
+    const empty: ModelGenerate = async args => ({
+      ...(await reading([['schema.day', { day: '2027-03-15' }]])(args)),
+      text: ' ',
+    });
+    const w = world({ generate: empty, extra: [schedule()] });
+    const fallen = await w.assistant.converse(hillevi, { text: 'Vem är på plats?' });
+    expect(fallen.assistant).toBe('unavailable');
+    expect(answerOf(fallen).meta?.evidence).toEqual([
+      { capability: 'schema.day', input: { day: '2027-03-15' }, rows: 3 },
+      { capability: 'hr.whoIsOn', input: {}, rows: 4 },
+    ]);
+    expect(JSON.stringify(w.store.audit)).not.toContain('2027-03-15');
+  });
+
+  test('a turn stopped after its propose became a work item keeps what its answer rests on, the propose not among it', async () => {
+    const stop = new AbortController();
+    const generate: ModelGenerate = async ({ tools, signal }) => {
+      await (tools[toToolName('schema.day')] as Callable).execute({ day: '2027-03-16' }, {});
+      await (tools[toToolName('schema.swap')] as Callable).execute({ day: '2027-03-16' }, {});
+      stop.abort();
+      if (signal?.aborted) throw new Error('aborted');
+      return { text: 'Klart.', toolCalls: [] };
+    };
+    const w = world({ generate, extra: [schedule()] });
+    const turn = await w.assistant.converse(hillevi, { text: 'Byt mitt pass på tisdag' }, { signal: stop.signal });
+    // The work item the propose became is the answer, Clew's own words; the read before it is what the answer rests on.
+    expect(answerOf(turn).meta).toMatchObject({ assistant: 'router', shape: 'forslag' });
+    expect(answerOf(turn).meta?.evidence).toEqual([
+      { capability: 'schema.day', input: { day: '2027-03-16' }, rows: 2 },
+    ]);
+    expect(w.store.audit.at(-1)).toMatchObject({
+      action: 'conversation.asked',
+      details: { stopped: true, reads: [{ capability: 'schema.day', rows: 2 }] },
+    });
+    expect(w.store.audit.at(-1)!.details).not.toHaveProperty('evidence');
+  });
+
+  test('an answer withheld (D150) serves nothing of what it rests on', async () => {
+    const generate: ModelGenerate = async args => {
+      const input = { name: 'Per' };
+      const output = await (args.tools['clew__findPerson'] as Callable).execute(input, {});
+      const read = await reading([['schema.day', { day: '2027-03-15' }]])(args);
+      return { ...read, toolCalls: [{ capability: 'clew.findPerson', input, output }, ...read.toolCalls] };
+    };
+    const w = world({ generate, extra: [schedule()] });
+    const turn = await w.assistant.converse(hillevi, { text: 'Hur ser pers pass ut?' });
+    expect(answerOf(turn).meta?.evidence).toEqual([
+      { capability: 'schema.day', input: { day: '2027-03-15' }, rows: 3 },
+    ]);
+    // Per has another manager: the answer is about him, and nothing of it is sent, what it rests on least of all.
+    w.moved.add('per');
+    const read = (await w.threads.threadFor(hillevi, turn.conversationId))!;
+    expect(read.messages.at(-1)).toMatchObject({ role: 'assistant', body: '', meta: { withheld: 'about' } });
+    expect(read.messages.at(-1)!.meta).toEqual({ withheld: 'about' });
+    expect(JSON.stringify(read)).not.toContain('2027-03-15');
   });
 });
