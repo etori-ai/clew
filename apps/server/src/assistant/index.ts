@@ -30,6 +30,7 @@ import {
   ABOUT_SUBJECTS_MAX,
   ACTS_MAX,
   CONSULTS_MAX,
+  isAnswerCard,
   withHandover,
   matchesWrittenTurn,
   OPEN_THING_INPUT_MAX,
@@ -40,7 +41,7 @@ import {
   viewRows,
   type AboutSubject,
 } from '@clew/contracts';
-import { namedSubjects } from '../threads/domain';
+import { answerCopy, historySources, namedSubjects } from '../threads/domain';
 import { modelCall } from './model-call';
 import { citationsOf, parseAnswer } from './answer';
 import {
@@ -122,7 +123,6 @@ import { draftSelection, parseVerb, verbsFor } from './verbs';
 import { isStandingItem, sentAsRead, threadAccess } from '../threads/access';
 import { HandoverHeld, HandoverOffered, TurnStopped } from './domain';
 import { assistantLine, handoverPath, ROUTABLE_MAX } from './handover';
-import { historySources } from './history-sources';
 import { MATERIAL_STEPS, MATERIAL_TOOLS, MATERIAL_TURN_MS, openMaterial, type MaterialSession } from './material';
 import { consultation, consultAudit, consultTool, CONSULT_MS, CONSULT_TOOL, modelTime, type HeldFor } from './consult';
 import { askTitle, clippedTitle } from './title';
@@ -1097,6 +1097,12 @@ export function assistantUsecases(deps: AssistantDeps) {
    */
   function cardPath(named: Thread[], assistant: 'router' | 'unavailable'): Produced {
     const first = named[0]!;
+    // A card made from an answer still quotes its first message after later replies or reminders. A router
+    // answer quoting that summary must carry the same restrictions into the next turn as the card itself.
+    const copied =
+      named.length === 1 && isAnswerCard(first)
+        ? answerCopy(first.messages.find(message => message.role === 'assistant')?.meta).basis
+        : undefined;
     const body =
       named.length === 1
         ? [first.summary, first.trigger.reason]
@@ -1111,10 +1117,13 @@ export function assistantUsecases(deps: AssistantDeps) {
       assistant,
       clewActions: [],
       followUps: [],
-      basis: basisOf(
-        named.length === 1 ? [first.id] : [],
-        named.map(t => t.connector),
-      ),
+      basis: {
+        ...copied,
+        ...basisOf(named.length === 1 ? [...(copied?.items ?? []), first.id] : [], [
+          ...(copied?.connectors ?? []),
+          ...named.map(t => t.connector),
+        ]),
+      },
     };
   }
   /**

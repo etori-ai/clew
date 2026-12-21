@@ -371,6 +371,30 @@ export function standingOrder(a: AssistantTaskRow, b: AssistantTaskRow): number 
   );
 }
 /**
+ * An answer may repeat anything in the prompt, including a table name or a note the model never explicitly
+ * quoted. Require those same inputs on the next turn. This also covers a follow-up that paraphrases an answer:
+ * its own prompt must include every source of the earlier text. A failed lookup supplies no ids.
+ */
+export function historySources(material: string[] = [], notes: string[] = []) {
+  const basis = {
+    ...(material.length ? { material } : {}),
+    ...(notes.length ? { notes } : {}),
+  };
+  const available = (meta: MessageMeta | undefined): boolean =>
+    !meta?.basis?.local &&
+    (meta?.basis?.material ?? []).every(ref => material.includes(ref)) &&
+    (meta?.basis?.notes ?? []).every(id => notes.includes(id)) &&
+    // Receipts and steps can predate the basis fields or record something created during the turn.
+    (meta?.materialSteps ?? []).every(step => step.items.every(ref => material.includes(ref))) &&
+    (meta?.acts ?? []).every(act => {
+      if (act.kind === 'note') return notes.includes(act.id);
+      return act.kind !== 'removed' || act.of !== 'note';
+    });
+  return { basis, available };
+}
+const noLocalSources = historySources();
+
+/**
  * What a copy of an answer keeps of it (D150, D122 item 4): whom it is about, and the reads, the systems and the items
  * it was read from, so the copy is closed to a model and to a reader when the answer would be. A work item made from an
  * answer (`cardFromAnswer`) and a standing task's work item keep their message's `meta` this way.
@@ -383,6 +407,8 @@ export function answerCopy(meta: MessageMeta | undefined): Pick<MessageMeta, 'ac
     ...(meta?.basis?.capabilities ?? []),
   ];
   const basis = {
+    // A card travels outside the original conversation. Keep the restriction, never the notes or receipts themselves.
+    ...(!noLocalSources.available(meta) ? { local: true as const } : {}),
     ...(meta?.basis?.items?.length ? { items: meta.basis.items } : {}),
     ...(meta?.basis?.connectors?.length ? { connectors: meta.basis.connectors } : {}),
     ...(read.length ? { capabilities: [...new Set(read)].slice(-100) } : {}),

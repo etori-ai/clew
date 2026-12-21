@@ -1,4 +1,4 @@
-import { isAnswerCard, isSnoozed, type Thread } from '@clew/contracts';
+import { isAnswerCard, isSnoozed, isStandingItem, type Thread } from '@clew/contracts';
 
 /**
  * A person's own work items as one list the assistant can read (the product owner, 2026-11-16): the piles of Att göra,
@@ -61,8 +61,10 @@ export const aboutSomeone = (t: Thread): boolean =>
   // summary whatever was replied in it: the summary is the source's.
   (isAnswerCard(t) && t.messages.some(m => !!m.meta?.access?.about?.length || !!m.meta?.access?.aboutMore));
 /** One item as a row: `today` is the Stockholm date an overdue last day is told against. */
-export function workRow(t: Thread, pile: Pile, today: string): WorkRow {
+export function workRow(t: Thread, pile: Pile, today: string, forModel = false): WorkRow {
   const day = t.deadline && /^\d{4}-\d{2}-\d{2}/.test(t.deadline) ? t.deadline.slice(0, 10) : undefined;
+  // An answer's text can depend on sources this list cannot verify, including deleted notes and material.
+  const copiedAnswer = isAnswerCard(t) || isStandingItem(t);
   return {
     ref: 'thread:' + t.id,
     label: t.title,
@@ -72,26 +74,26 @@ export function workRow(t: Thread, pile: Pile, today: string): WorkRow {
     ...(day ? { deadline: day } : {}),
     ...(day && day < today ? { late: 'försenad' } : {}),
     came: t.trigger.at,
-    ...(!aboutSomeone(t) && t.summary ? { fact: t.summary } : {}),
+    ...(t.summary && !aboutSomeone(t) && !(forModel && copiedAnswer) ? { fact: t.summary } : {}),
   };
 }
 /**
- * The pile as the read answers it. `open` says which items' systems the reader may have; an item it closes is left out
- * and counted in `withheld` (the model's read, D122 item 4).
+ * The person's pile. For a model, `forModel` says which items' systems it may have. An item it closes is left out
+ * and counted in `withheld` (D122 item 4).
  */
 export function workList(
   threads: Thread[],
   pile: Pile,
   now: string,
   today: string,
-  open: (t: Thread) => boolean = () => true,
+  forModel?: (t: Thread) => boolean,
 ): WorkResult {
   const all = pileOf(threads, pile, now);
-  const items = all.filter(open);
+  const items = forModel ? all.filter(forModel) : all;
   return {
     pile: PILE_WORDS[pile],
     total: items.length,
-    rows: items.slice(0, WORK_MAX).map(t => workRow(t, pile, today)),
+    rows: items.slice(0, WORK_MAX).map(t => workRow(t, pile, today, !!forModel)),
     ...(items.length < all.length ? { withheld: all.length - items.length } : {}),
   };
 }

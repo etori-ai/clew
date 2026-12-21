@@ -162,7 +162,7 @@ including its material listing. Notes belong to the person across units. Switchi
 already kept available. An upload addressed separately by its space still follows the workbench's person scope.
 
 For new model answers, `MessageMeta.basis` records the references of the material and the ids of the notes
-actually listed in the prompt. The [history check](../../apps/server/src/assistant/history-sources.ts) withholds an
+actually listed in the prompt. The [history check](../../apps/server/src/threads/domain.ts) withholds an
 answer unless every one of those sources is available in the new prompt. This includes paraphrases and the case
 where one source fails to respond. It can withhold an unrelated sentence that shared the same prompt. On older
 answers, material steps and note receipts provide partial evidence. Unrecorded dependencies cannot be reconstructed.

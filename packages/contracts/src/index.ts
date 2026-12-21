@@ -4687,6 +4687,9 @@ export const MessageMetaSchema = object({
       /** Inputs made available to this answer. Model history requires them to be available again. */
       material: Type.Optional(Type.Array(WorkbenchRefSchema, { maxItems: WORKBENCH_ITEMS_MAX })),
       notes: Type.Optional(Type.Array(id, { maxItems: OWN_NOTES_MAX })),
+      /** A card copied from an answer that used local material or notes, including steps and receipts. Its text
+       * stays out of model context without carrying the original inputs or receipts into the copy. */
+      local: Type.Optional(Type.Literal(true)),
       items: Type.Optional(Type.Array(id, { maxItems: 100 })),
       connectors: Type.Optional(Type.Array(Type.String({ maxLength: 60 }), { maxItems: 100 })),
       capabilities: Type.Optional(Type.Array(Type.String({ maxLength: 200 }), { maxItems: 100 })),

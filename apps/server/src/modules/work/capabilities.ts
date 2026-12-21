@@ -82,7 +82,7 @@ export function workCapabilities(deps: {
     },
     run: async (actor, input, clew): Promise<WorkResult> => {
       const now = deps.clock().toISOString();
-      const open = clew.forModel && deps.forModel ? (t: Thread) => deps.forModel!(t.connector) : undefined;
+      const open = clew.forModel ? (t: Thread) => deps.forModel?.(t.connector) ?? true : undefined;
       return workList(await deps.list(actor, now), input.pile ?? 'needs-you', now, stockholmDate(now), open);
     },
   };
