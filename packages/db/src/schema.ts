@@ -1307,7 +1307,8 @@ export const deliveries = pgTable(
 );
 
 // The installation's appearance (D98): one row for the whole installation, `installation`, absent until an
-// administrator saves; the store contract's Postgres run writes rows of its own beside it and removes them. The
+// administrator saves, and one row for each company that has a theme or a logo of its own, `unit:<unit id>`, with no
+// name (D169). A company's row outlives the unit; a page is drawn from it only while the unit is a root of the tree, and its logo's address answers while the row holds one. The store contract's Postgres run writes rows of its own beside it and removes them. The
 // theme is the normalised colours of an uploaded theme file, never the file; a logo image is its bytes in base64, at
 // most 256 kB each, served from Clew's own origin. `revision` rises with every save and is what a browser's cached copy
 // and a logo's address are compared by.

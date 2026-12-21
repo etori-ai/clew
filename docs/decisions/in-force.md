@@ -4,7 +4,7 @@
 
 Which decisions bind work today, one line each. This page is drawn from the first word of every record's status; the [full index](README.md) lists every record with its complete status, and each record holds the reasoning.
 
-**169 in force**: 99 accepted and 70 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 6 no longer in force.
+**170 in force**: 99 accepted and 71 provisional (chosen, but tested by nothing outside the repository, [D102](D102-a-decision-is-provisional-until-something-outside-the-repository-has-tested-it.md)). 12 proposed and not decided. 6 no longer in force.
 
 In force does not mean built: [implementation status](../reference/status.md) says what works. "Read with" names the later decisions that a record's status says refine, amend or replace part of it.
 
@@ -177,7 +177,7 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D88 · The web app draws the shared header above its rail, a connector gives Clew its content, and Clew has one front end](D88-the-web-app-draws-the-shared-header-and-an-administrator-owns-its-content.md) | 2026-11-09 | accepted | [D98](D98-the-installations-theme-and-logo-are-saved-in-clew-by-an-administrator.md), [D116](README.md) |
 | [D90 · Mina ärenden is a section on Hem, after the day's work](D90-mina-arenden-is-a-section-on-hem.md) | 2026-11-09 | accepted |  |
 | [D92 · What goes into the box enters on Astryx's entry motion](D92-what-goes-into-the-box-enters-on-astryxs-entry-motion.md) | 2026-11-09 | accepted |  |
-| [D98 · The installation's theme and logo are saved in Clew by an administrator, the theme as a design tokens file](D98-the-installations-theme-and-logo-are-saved-in-clew-by-an-administrator.md) | 2026-11-10 | accepted | [D145](D145-the-web-app-is-served-under-a-content-security-policy-and-keeps-its-cookies-to-its-own-host.md) |
+| [D98 · The installation's theme and logo are saved in Clew by an administrator, the theme as a design tokens file](D98-the-installations-theme-and-logo-are-saved-in-clew-by-an-administrator.md) | 2026-11-10 | accepted | [D145](D145-the-web-app-is-served-under-a-content-security-policy-and-keeps-its-cookies-to-its-own-host.md), [D169](D169-a-company-may-have-a-theme-and-a-logo-of-its-own.md) |
 | [D100 · The people list is read a page at a time and narrowed on the server](D100-the-people-list-is-read-a-page-at-a-time-and-narrowed-on-the-server.md) | 2026-11-11 | provisional | [D110](D110-a-persons-title-is-pushed-as-scims-title-and-kept-apart-from-the-role.md), [D114](D114-person-profiles-show-employments-and-categorised-phone-numbers.md) |
 | [D111 · Where something opens is decided by what it is, never by the page it was clicked on](D111-where-something-opens-is-decided-by-what-it-is.md) | 2026-11-11 | provisional | [D112](D112-the-interface-is-rebuilt-on-astryx-templates-a-queue-one-detail-shape-one-panel.md), [D116](README.md) |
 | [D112 · The interface is rebuilt on Astryx's templates: a queue, one detail shape, and one panel with the assistant in it](D112-the-interface-is-rebuilt-on-astryx-templates-a-queue-one-detail-shape-one-panel.md) | 2026-11-11 | provisional | [D116](README.md), [D124](README.md), [D126](D126-one-page-per-thing-one-astryx-template-per-page-type.md) |
@@ -198,6 +198,7 @@ In force does not mean built: [implementation status](../reference/status.md) sa
 | [D161 · The server cuts the pages of a list of people, and searches everybody](D161-the-server-cuts-the-pages-of-a-list-of-people-and-searches-everybody.md) | 2026-12-02 | provisional |  |
 | [D164 · Free text in a record is read in the page's column](D164-free-text-in-a-record-is-read-in-the-pages-column.md) | 2026-12-04 | provisional |  |
 | [D166 · A view may have several choices, and a record's items open as rows do](D166-a-view-may-have-several-choices-and-a-records-items-open-as-rows-do.md) | 2026-12-04 | provisional |  |
+| [D169 · A company may have a theme and a logo of its own](D169-a-company-may-have-a-theme-and-a-logo-of-its-own.md) | 2026-12-17 | provisional |  |
 
 ## Assistant
 

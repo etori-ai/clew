@@ -8,11 +8,14 @@ import {
   expect,
   expectNoAxeViolations,
   hiddenFocusStops,
+  hemLine,
+  hold,
   narrow,
   open,
   phone,
   reflowProblems,
   test,
+  type MockApi,
 } from './support';
 import { savedBranding } from './branding-fixtures';
 
@@ -323,6 +326,257 @@ test.describe('appearance administration', () => {
       expect(await page.evaluate(() => getComputedStyle(document.body).getPropertyValue('--color-accent'))).toContain(
         '#5b1f78',
       );
+    });
+  });
+
+  test.describe('a company of its own look (D169)', () => {
+    test.use({ viewport: desktop });
+    const company = (unitId: string, unitLabel: string) => ({
+      unitId,
+      unitLabel,
+      revision: 0,
+      theme: null,
+      logo: null,
+      updatedAt: null,
+      updatedBy: null,
+    });
+    const two = () => [company('unit-energi', 'Energibolaget'), company('unit-kommun', 'Kommunen')];
+    const picker = (page: Page) => page.getByRole('combobox', { name: 'Gäller för' });
+    const ownCopy = (page: Page) => page.evaluate(() => sessionStorage.getItem('clew:appearance:own'));
+    const signInAtEnergyCompany = (api: MockApi) => {
+      const [energi, kommun] = two();
+      api.companyAppearances = [
+        { ...energi!, revision: 1, theme: savedBranding('sundsvall').appearance.theme },
+        kommun!,
+      ];
+      api.company = 'unit-energi';
+    };
+
+    test('a directory of one tree has no choice; one of several chooses by keyboard and the address holds it', async ({
+      page,
+      api,
+    }) => {
+      api.admin = true;
+      await open(page, '/admin/appearance');
+      await expect(page.getByRole('textbox', { name: 'Installationens namn' })).toBeVisible();
+      await expect(picker(page)).toHaveCount(0);
+
+      api.companyAppearances = two();
+      await page.reload();
+      await expect(picker(page)).toContainText('Hela installationen');
+      await picker(page).focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('option', { name: 'Energibolaget' })).toBeVisible();
+      await expectNoAxeViolations(page);
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      await expect(page).toHaveURL('/admin/appearance?company=unit-energi');
+      await expect(picker(page)).toBeFocused();
+      await expect(picker(page)).toContainText('Energibolaget');
+      // The name is the installation's alone, and what the company lacks is said to be the installation's.
+      await expect(page.getByRole('textbox', { name: 'Installationens namn' })).toHaveCount(0);
+      await expect(
+        page.getByText('Inget eget tema. Installationens tema används: Neutral, Clews standardtema.'),
+      ).toBeVisible();
+      await expectNoAxeViolations(page);
+      await page.goBack();
+      await expect(page.getByRole('textbox', { name: 'Installationens namn' })).toBeVisible();
+    });
+
+    test("a company's theme and logo redraw the pages of its own people and nobody else's", async ({ page, api }) => {
+      api.admin = true;
+      api.companyAppearances = two();
+      api.company = 'unit-kommun';
+      await open(page, '/admin/appearance?company=unit-energi');
+      await themeFile(page, sundsvall);
+      await page.getByRole('button', { name: 'Använd temat' }).click();
+      await expect
+        .poll(() => announcements(page))
+        .toContainEqual(expect.stringContaining('Temat är sparat och gäller nu för alla i Energibolaget.'));
+      await expect(page.getByText(/Nuvarande tema: Sundsvalls kommun, \d+ färger\./)).toBeVisible();
+      // The administrator works in the other company, so their own pages keep the installation's look.
+      expect(await accent(page)).toContain('#1b1b1b');
+
+      api.company = 'unit-energi';
+      await page.reload();
+      await expect.poll(() => accent(page)).toContain('#005595');
+      await upload(page, logoField, 'bolaget.svg', 'image/svg+xml', svg);
+      await page.getByRole('textbox', { name: 'Logotypens namn' }).fill('Energibolaget');
+      await page.getByRole('button', { name: 'Spara logotypen' }).click();
+      const logo = page.getByRole('banner').getByRole('img', { name: 'Energibolaget', exact: true });
+      await expect(logo).toHaveAttribute('src', '/api/appearance/companies/unit-energi/logo/light?v=2');
+      await expect(logo).toHaveJSProperty('complete', true);
+
+      // Given back, the installation's applies again at once.
+      await page.getByRole('button', { name: 'Använd installationens tema' }).click();
+      await expect
+        .poll(() => announcements(page))
+        .toContainEqual(expect.stringContaining('Energibolaget har nu installationens tema.'));
+      await expect.poll(() => accent(page)).toContain('#1b1b1b');
+    });
+
+    test('the sign-in page has the installation’s look, whatever company was signed in last', async ({ page, api }) => {
+      signInAtEnergyCompany(api);
+      await open(page, '/');
+      await expect.poll(() => accent(page)).toContain('#005595');
+      // A company's look is kept for this tab alone. What the browser keeps for the next visit, which may be anyone's,
+      // holds none of it: a person who closes the browser without signing out leaves no trace of where they work.
+      const keptIn = (where: 'localStorage' | 'sessionStorage', key: string) =>
+        page.evaluate(([w, k]) => window[w as 'localStorage'].getItem(k as string), [where, key]);
+      expect(await keptIn('sessionStorage', 'clew:appearance:own')).toContain('#005595');
+      expect((await keptIn('localStorage', 'clew:appearance')) ?? '').not.toContain('#005595');
+      // It keeps a mark that the last person's look was a company's, so their next tab waits for it.
+      expect(await keptIn('localStorage', 'clew:appearance:own-seen')).toBe('1');
+      // The cookie is still live on a direct visit to /login. Only the public endpoint belongs here.
+      api.appearance.theme = savedBranding('custom').appearance.theme;
+      const bodyAccent = () => page.evaluate(() => getComputedStyle(document.body).getPropertyValue('--color-accent'));
+      await open(page, '/login');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(SITE);
+      await expect.poll(bodyAccent).toContain('#5b1f78');
+      expect(await ownCopy(page)).toBeNull();
+      // The same at an address of the app, where the sign-in page stands in the page's place, and nothing is kept.
+      api.signedIn = false;
+      await page.goto('/calendar');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(SITE);
+      await expect.poll(bodyAccent).toContain('#5b1f78');
+      expect(await keptIn('sessionStorage', 'clew:appearance:own')).toBeNull();
+      // The sign-in page says nothing of who comes next, so the mark stays; a person with the installation's look ends it.
+      expect(await keptIn('localStorage', 'clew:appearance:own-seen')).toBe('1');
+      api.signedIn = true;
+      api.company = 'unit-kommun';
+      await open(page, '/');
+      await expect.poll(() => keptIn('localStorage', 'clew:appearance:own-seen')).toBeNull();
+      expect(await accent(page)).toContain('#5b1f78');
+    });
+
+    test('a slow first answer can still colour the page after the first frame', async ({ page, api }) => {
+      signInAtEnergyCompany(api);
+      const release = await hold(page, '**/api/appearance/mine');
+      let requests = 0;
+      page.on('request', request => {
+        if (request.url().endsWith('/api/appearance/mine')) requests++;
+      });
+      await page.goto('/');
+      await expect(hemLine(page)).toBeVisible();
+      expect(await accent(page)).toContain('#1b1b1b');
+      release();
+      await expect.poll(() => accent(page)).toContain('#005595');
+      expect(requests).toBe(1);
+    });
+
+    test('a transient 503 on a first visit is retried and the company theme is drawn without a reload', async ({
+      page,
+      api,
+    }) => {
+      signInAtEnergyCompany(api);
+      await page.route('**/api/appearance/mine', route => route.fulfill({ status: 503 }), { times: 1 });
+      await page.goto('/');
+      await expect.poll(() => accent(page)).toContain('#005595');
+      expect(await ownCopy(page)).toContain('#005595');
+    });
+
+    test('a personal response from a different session never reaches the page or the tab cache', async ({
+      page,
+      api,
+    }) => {
+      const { appearance } = savedBranding('sundsvall');
+      await page.route('**/api/appearance/mine', route =>
+        route.fulfill({
+          json: { ...appearance, personal: true, sessionKey: 'previous', policyVersion: api.policyVersion },
+        }),
+      );
+      await open(page, '/');
+      expect(await accent(page)).toContain('#1b1b1b');
+      await expect(page.getByRole('banner').getByRole('img', { name: appearance.logo!.alt })).toHaveCount(0);
+      expect(await ownCopy(page)).toBeNull();
+    });
+
+    for (const change of ['sessionKey', 'policyVersion'] as const) {
+      test(`a saved company look survives an outage only with the same ${change}`, async ({ page, api }) => {
+        signInAtEnergyCompany(api);
+        await open(page, '/');
+        await expect.poll(() => accent(page)).toContain('#005595');
+        await page.route('**/api/appearance/mine', route => route.fulfill({ status: 503 }));
+        await open(page, '/');
+        expect(await accent(page)).toContain('#005595');
+        api[change] = 'replacement';
+        api.company = 'unit-kommun';
+        await open(page, '/');
+        expect(await accent(page)).toContain('#1b1b1b');
+        expect(await ownCopy(page)).toBeNull();
+      });
+    }
+
+    test('a session ending restores the installation immediately and a late response cannot put the company back', async ({
+      page,
+      api,
+    }) => {
+      signInAtEnergyCompany(api);
+      api.appearance.theme = savedBranding('custom').appearance.theme;
+      await open(page, '/');
+      const release = await hold(page, '**/api/appearance/mine');
+      const response = page.waitForResponse('**/api/appearance/mine');
+      await page.reload();
+      await expect(hemLine(page)).toBeVisible();
+      await expect.poll(() => accent(page)).toContain('#005595');
+      await page.evaluate(() => window.dispatchEvent(new Event('clew-session-ended')));
+      await expect(page.getByRole('link', { name: 'Logga in igen' })).toBeVisible();
+      await expect.poll(() => accent(page)).toContain('#5b1f78');
+      release();
+      await (await response).finished();
+      await page.waitForLoadState('networkidle');
+      expect(await accent(page)).toContain('#5b1f78');
+      expect(await ownCopy(page)).toBeNull();
+    });
+
+    test('a failed company list never offers installation-wide changes at a company address', async ({ page, api }) => {
+      api.admin = true;
+      api.companyAppearances = two();
+      const url = '/admin/appearance?company=unit-energi';
+      const list = '**/api/admin/appearance/companies';
+      await page.route(list, route => route.fulfill({ status: 503, json: { error: 'Företagen kunde inte läsas.' } }));
+      await page.goto(url);
+      await expect(page.getByRole('alert')).toHaveText('Företagen kunde inte läsas.');
+      await expect(page).toHaveURL(url);
+      await expect(page.getByRole('textbox', { name: 'Installationens namn' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Använd temat' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Spara logotypen' })).toHaveCount(0);
+      await page.setViewportSize(narrow);
+      await expectNoAxeViolations(page);
+      expect(await reflowProblems(page)).toEqual([]);
+      await page.unroute(list);
+      await page.getByRole('button', { name: 'Försök igen' }).focus();
+      await page.keyboard.press('Enter');
+      await expect(picker(page)).toContainText('Energibolaget');
+      await themeFile(page, sundsvall);
+      await page.getByRole('button', { name: 'Använd temat' }).click();
+      await expect(page.getByText(/Nuvarande tema: Sundsvalls kommun/)).toBeVisible();
+      expect(api.companyAppearances[0]?.theme?.name).toBe('Sundsvalls kommun');
+      expect(api.appearance.revision).toBe(0);
+    });
+
+    test('a company the address names and the directory does not hold is the installation’s page, at its own address', async ({
+      page,
+      api,
+    }) => {
+      api.admin = true;
+      api.companyAppearances = two();
+      await open(page, '/admin/appearance?company=unit-nedlagd');
+      await expect(page).toHaveURL('/admin/appearance');
+      await expect(picker(page)).toContainText('Hela installationen');
+      await expect(page.getByRole('textbox', { name: 'Installationens namn' })).toBeVisible();
+      await expect(page.getByRole('alert')).toHaveCount(0);
+    });
+
+    test('the page of a company reflows at 320 px', async ({ page, api }) => {
+      api.admin = true;
+      api.companyAppearances = [company('unit-energi', 'Energi- och vattenbolaget i Exempelkommunen AB'), two()[1]!];
+      await page.setViewportSize(narrow);
+      await open(page, '/admin/appearance?company=unit-energi');
+      await expect(picker(page)).toBeVisible();
+      expect(await reflowProblems(page)).toEqual([]);
+      const { unmarked } = await hiddenFocusStops(page);
+      expect(unmarked).toEqual([]);
     });
   });
 

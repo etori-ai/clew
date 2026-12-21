@@ -1,5 +1,11 @@
 import { LOGO_MAX_BYTES, type LogoMediaType } from '@clew/contracts';
-import type { LogoImage } from './ports';
+import type { AppearanceLook, AppearanceRecord, LogoImage } from './ports';
+
+/** A record as a page is drawn from it: everything but the images. */
+export const lookOf = (record: AppearanceRecord): AppearanceLook => ({
+  ...record,
+  logo: record.logo && { alt: record.logo.alt, dark: record.logo.dark !== null },
+});
 
 /**
  * What an uploaded logo must be (D98). A PNG is recognised by its signature. An SVG is text a browser may run, so one

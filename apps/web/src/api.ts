@@ -1,4 +1,4 @@
-import { cardDecisionVersion, ENTITY_ROWS_KEYS_MAX } from '@clew/contracts';
+import { cardDecisionVersion, companyAppearanceSegment, ENTITY_ROWS_KEYS_MAX } from '@clew/contracts';
 import type {
   CommitmentAddBody,
   DialogueActivityAddBody,
@@ -76,6 +76,7 @@ import type {
   RescheduleEventInput,
   CheckReport,
   ClewObject,
+  CompanyAppearanceView,
   ConnectorDetail,
   ConnectorHealth,
   ConnectorSettingsOutcome,
@@ -100,6 +101,7 @@ import type {
 import { sessionFetch } from '@clew/ui';
 import type {
   AppearanceAdminView,
+  AppearanceCompany,
   YearPlanAdminView,
   YearPlanEntryInput,
   YearPlanNow,
@@ -307,6 +309,8 @@ const commitmentPath = (id: string) => `/api/talks/commitments/${encodeURICompon
 const dialogueUnitPath = (unitId: string) => `/api/dialogue/units/${encodeURIComponent(unitId)}`;
 const dialogueActivityPath = (id: string) => `/api/dialogue/activities/${encodeURIComponent(id)}`;
 const dialogueNotePath = (id: string) => `/api/dialogue/notes/${encodeURIComponent(id)}`;
+export const companyAppearancePath = (unitId: string) =>
+  `/api/admin/appearance/companies/${companyAppearanceSegment(unitId)}`;
 export const api = {
   organisation: {
     overview: () => call<{ units: OrganisationUnitSummary[] }>('/api/organisation'),
@@ -793,6 +797,21 @@ export const api = {
     setLogo: (input: AppearanceLogoInputType) =>
       call<AppearanceAdminView>('/api/admin/appearance/logo', { method: 'PUT', body: JSON.stringify(input) }),
     clearLogo: () => del<AppearanceAdminView>('/api/admin/appearance/logo'),
+    // What a company has of its own (D169).
+    appearanceCompanies: () => call<AppearanceCompany[]>('/api/admin/appearance/companies'),
+    companyAppearance: (unitId: string) => call<CompanyAppearanceView>(companyAppearancePath(unitId)),
+    setCompanyTheme: (unitId: string, file: unknown) =>
+      call<CompanyAppearanceView>(companyAppearancePath(unitId) + '/theme', {
+        method: 'PUT',
+        body: JSON.stringify({ file }),
+      }),
+    clearCompanyTheme: (unitId: string) => del<CompanyAppearanceView>(companyAppearancePath(unitId) + '/theme'),
+    setCompanyLogo: (unitId: string, input: AppearanceLogoInputType) =>
+      call<CompanyAppearanceView>(companyAppearancePath(unitId) + '/logo', {
+        method: 'PUT',
+        body: JSON.stringify(input),
+      }),
+    clearCompanyLogo: (unitId: string) => del<CompanyAppearanceView>(companyAppearancePath(unitId) + '/logo'),
     // Årshjul (D168): the year plan's entries, behind `admin.yearplan`. Every change answers with the list.
     yearPlan: () => call<YearPlanAdminView>('/api/admin/year-plan'),
     yearPlanPreview: (input: YearPlanPreviewInput) =>

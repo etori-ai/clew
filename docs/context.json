@@ -1176,7 +1176,7 @@
       "number": 98,
       "path": "docs/decisions/D98-the-installations-theme-and-logo-are-saved-in-clew-by-an-administrator.md",
       "title": "D98 · The installation's theme and logo are saved in Clew by an administrator, the theme as a design tokens file",
-      "status": "accepted, built 2026-11-10 and tried signed in on the development stack the same day; no manual screen-reader pass yet; item 5's check of an SVG amended by [D145](D145-the-web-app-is-served-under-a-content-security-policy-and-keeps-its-cookies-to-its-own-host.md) (2026-11-23: the file is read as XML, held to what a drawing needs and to UTF-8, so a namespace prefix, a character reference, a CSS escape or another encoding hides nothing); the installation's name added as item 11 and items 9 and 10 amended 2026-11-24 (`WA-L6`, `AM-12`, `BL-9`: the name is part of the appearance, one line of at most 60 characters in Unicode's composed form, with nothing invisible, nothing that turns the text's direction and at least one letter or digit, `Clew` until an administrator names it, audited as `appearance.name.set` and `appearance.name.cleared`, and it is what the tab titles, the sign-in page, the session's words, the sentences that say where something is kept or who sent an invitation, and Clew's own header call the installation, never the model, whose instructions a person trusted with the colours must not reach; the command line sets the name and `--reset` clears it; the dragon moved to `themes/sundsvall/` and the web image carries no logo); rule 3 amended 2026-11-24 in the fixes of the review of 2026-11-23 (`WA-M1`, batch 16 and its review): a colour the file leaves alone is the base theme's except a status icon (`icon-info`, `icon-success`), which Astryx draws in its status's text colour until it is set, so it is checked in the file's text colour and a refusal names that colour once, never the icon; text is held at 4.5:1 and the accent (the focus ring), the icons and the status marks at 3:1 on the page, a surface, a card and a popover, the secondary words, a link, the secondary icon and the accent on the muted ground too; the words on `info-muted`, `success-muted` and a selected item's `accent-muted` at 4.5:1, a translucent base tint laid over the surface before it is measured; and the template a file starts from (`THEME_TEMPLATE`) pins neither status icon",
+      "status": "accepted, built 2026-11-10 and tried signed in on the development stack the same day; no manual screen-reader pass yet; item 5's check of an SVG amended by [D145](D145-the-web-app-is-served-under-a-content-security-policy-and-keeps-its-cookies-to-its-own-host.md) (2026-11-23: the file is read as XML, held to what a drawing needs and to UTF-8, so a namespace prefix, a character reference, a CSS escape or another encoding hides nothing); the installation's name added as item 11 and items 9 and 10 amended 2026-11-24 (`WA-L6`, `AM-12`, `BL-9`: the name is part of the appearance, one line of at most 60 characters in Unicode's composed form, with nothing invisible, nothing that turns the text's direction and at least one letter or digit, `Clew` until an administrator names it, audited as `appearance.name.set` and `appearance.name.cleared`, and it is what the tab titles, the sign-in page, the session's words, the sentences that say where something is kept or who sent an invitation, and Clew's own header call the installation, never the model, whose instructions a person trusted with the colours must not reach; the command line sets the name and `--reset` clears it; the dragon moved to `themes/sundsvall/` and the web image carries no logo); rule 3 amended 2026-11-24 in the fixes of the review of 2026-11-23 (`WA-M1`, batch 16 and its review): a colour the file leaves alone is the base theme's except a status icon (`icon-info`, `icon-success`), which Astryx draws in its status's text colour until it is set, so it is checked in the file's text colour and a refusal names that colour once, never the icon; text is held at 4.5:1 and the accent (the focus ring), the icons and the status marks at 3:1 on the page, a surface, a card and a popover, the secondary words, a link, the secondary icon and the accent on the muted ground too; the words on `info-muted`, `success-muted` and a selected item's `accent-muted` at 4.5:1, a translucent base tint laid over the surface before it is measured; and the template a file starts from (`THEME_TEMPLATE`) pins neither status icon; amended by [D169](D169-a-company-may-have-a-theme-and-a-logo-of-its-own.md) (2026-12-17, provisional): a company, a root of the organisation's tree, may have a theme and a logo of its own, and the web app reads `GET /api/appearance/mine`",
       "date": "2026-11-10",
       "area": "ui"
     },
@@ -1908,6 +1908,15 @@
       "status": "provisional (five statements by Oliver Borgström on 2026-12-11 and one on 2026-12-14, paraphrased below; everything else is this build's choice; built 2026-12-11 to 2026-12-15 on synthetic data, the server side and the three places a person meets it; items 14 and 15, which he asked for on 2026-12-21, built that day as this build's choice and not yet seen by him; nothing outside the repository has tested it and no screen reader pass has been made)",
       "date": "2026-12-11",
       "area": "product, people"
+    },
+    {
+      "key": "D169-a-company-may-have-a-theme-and-a-logo-of-its-own",
+      "number": 169,
+      "path": "docs/decisions/D169-a-company-may-have-a-theme-and-a-logo-of-its-own.md",
+      "title": "D169 · A company may have a theme and a logo of its own",
+      "status": "provisional (Oliver Borgström, 2026-12-17, who asked for different themes depending on where in the tree a person is placed, set at the root, and chose a theme per company over one on any unit; the rest is this build's choice; built the same day on synthetic data; accepted once an installation with several companies has given one of them a look of its own and its people have worked in it)",
+      "date": "2026-12-17",
+      "area": "ui"
     }
   ],
   "documents": [
@@ -2970,6 +2979,12 @@
     {
       "path": "docs/decisions/D168-the-year-plan-is-an-owned-domain-entries-an-administrator-writes-shown-to-the-managers-they-are-for.md",
       "title": "D168 · The year plan is an owned domain: entries an administrator writes, shown to the managers they are for",
+      "category": "decision-history",
+      "headings": []
+    },
+    {
+      "path": "docs/decisions/D169-a-company-may-have-a-theme-and-a-logo-of-its-own.md",
+      "title": "D169 · A company may have a theme and a logo of its own",
       "category": "decision-history",
       "headings": []
     },

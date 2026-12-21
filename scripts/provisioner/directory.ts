@@ -6,16 +6,17 @@ import type { Capability } from '../../packages/contracts/src/scim-group-key';
  * `unit-manager:` groups; may work in or manage further units; may be in plain directory groups, which mean nothing in
  * Clew until an administrator maps one to a capability (D85) or names it in an audience (D23); and may hold Clew
  * capabilities that become `capability:` groups; may hold positions from the source's own list, which become
- * `position:` groups and grant nothing (D108 item 5); and may have several current employments, each with its own unit and title (D114), the source's id for it and a mark on the main one (D159). Two hundred and fifty people in forty-eight
+ * `position:` groups and grant nothing (D108 item 5); and may have several current employments, each with its own unit and title (D114), the source's id for it and a mark on the main one (D159). Two hundred and fifty-nine people in fifty-one
  * units: four personas with a Keycloak account (`login`), seven written by hand for the names a real directory
- * holds, and the rest generated deterministically, one of them with an account too (`GENERATED_LOGINS`), so every manager has a team, the users page has something to page
+ * holds, and the rest generated deterministically, two of them with an account too (`GENERATED_LOGINS`), so every manager has a team, the users page has something to page
  * and a group has anything from no members to eighty.
  *
  * The units are a tree (D99), as a municipality's line organisation is, six levels at its deepest: the municipality
  * and its director; five administrations, each with a head; under three of them departments, each with a head of its
  * own who reports to the administration's (the managers below the managers); an area between a department and its
  * units; the units people work in, each with its manager; and a group under a unit. The depth differs between
- * branches, as it does in an organisation: two administrations have their units directly under them. A unit names the
+ * branches, as it does in an organisation: two administrations have their units directly under them. Beside the
+ * municipality stands its company, a second root with two units under its own head. A unit names the
  * unit above it and nothing else. There is a department nobody leads, a unit with two managers, whose people are
  * divided between them, two units led by the manager of another unit, who is pushed as theirs too, and a project leader
  * two people report to who leads no unit (`WORK_LED`). Who reports to
@@ -158,6 +159,8 @@ interface UnitPlan extends DirectoryUnit {
   managedBy?: string;
 }
 const ROOT = 'unit-kommun';
+/** The municipality's company, a root beside it. */
+const COMPANY = 'unit-energi';
 const areaUnit = (area: Area) => 'unit-forvaltning-' + area;
 /** A department: a unit under an administration with one person on it, its head. */
 const dept = (id: string, label: string, area: Area): UnitPlan => ({
@@ -262,6 +265,11 @@ const UNITS: UnitPlan[] = [
   { id: 'unit-aldreboende-natt', label: 'Lindgården natt', area: 'omsorg', size: 4, parent: 'unit-aldreboende' },
   { id: 'unit-daglig-verksamhet', label: 'Daglig verksamhet', area: 'omsorg', size: 5, parent: 'unit-funktionsstod' },
   { id: 'unit-park', label: 'Parkskötsel', area: 'stadsbyggnad', size: 4, parent: 'unit-gata' },
+  // A second root, as a municipality's company is beside it: a tree of its own under a head who reports to nobody, so
+  // the stack has what differs between companies to try (D158, D169). Last, so nobody above changes name.
+  { id: COMPANY, label: 'Energibolaget', size: 1 },
+  { id: 'unit-energi-elnat', label: 'Elnät', size: 4, parent: COMPANY },
+  { id: 'unit-energi-kundservice', label: 'Kundservice energi', size: 4, parent: COMPANY },
 ];
 /**
  * The units of the tree above and below the first twenty-five, the ones people were generated for before the tree: the
@@ -270,9 +278,11 @@ const UNITS: UnitPlan[] = [
 const TREE_UNITS = new Set(UNITS.slice(UNITS.findIndex(u => u.id === ROOT)).map(u => u.id));
 /**
  * Generated people who get a Keycloak account like the personas (D135): `sara.nystrom` leads the finance and the HR
- * department, so the stack has someone who signs in with two units. Her person row keeps the id provisioning gave her.
+ * department, so the stack has someone who signs in with two units; `ebba.jakobsson` leads the customer service of the
+ * municipality's company, so it has someone who signs in under another root (D169). Their person rows keep the ids
+ * provisioning gave them.
  */
-const GENERATED_LOGINS = new Set(['sara.nystrom']);
+const GENERATED_LOGINS = new Set(['sara.nystrom', 'ebba.jakobsson']);
 /**
  * The second generated person in each of these units holds another employment and is assigned to both units. Each is
  * written with the source's id for it (D159), as every employment beside a person's first is.
@@ -386,6 +396,12 @@ const TITLES: Record<string, { lead: string[]; staff: string[] }> = {
   'unit-kommunikation': { lead: ['Kommunikationschef'], staff: ['Kommunikatör', 'Webbredaktör'] },
   'unit-kansli': { lead: ['Kanslichef'], staff: ['Kommunsekreterare', 'Registrator', 'Nämndsekreterare', 'Jurist'] },
   [ROOT]: { lead: ['Kommundirektör'], staff: [] },
+  [COMPANY]: { lead: ['Verkställande direktör'], staff: [] },
+  'unit-energi-elnat': { lead: ['Elnätschef'], staff: ['Elnätstekniker', 'Elnätsingenjör', 'Elnätstekniker'] },
+  'unit-energi-kundservice': {
+    lead: ['Kundservicechef'],
+    staff: ['Kundrådgivare', 'Kundrådgivare', 'Fakturahandläggare'],
+  },
   ...Object.fromEntries((Object.keys(AREAS) as Area[]).map(area => [areaUnit(area), DIRECTOR])),
 };
 /**

@@ -49,7 +49,7 @@ import {
 import { newsItemOutput, newsItemSpec, newsSpec } from './data';
 import { SITE } from './branding-fixtures';
 export { SITE } from './branding-fixtures';
-import { ENTITY_NAMES_MAX, providerAddressProblem, turnPageHash } from '@clew/contracts';
+import { companyAppearanceUnitId, ENTITY_NAMES_MAX, providerAddressProblem, turnPageHash } from '@clew/contracts';
 import {
   yearPlanBetween,
   yearPlanDaysBetween,
@@ -104,6 +104,7 @@ import {
 } from './data';
 import type {
   AppearanceAdminView,
+  CompanyAppearanceView,
   Capability,
   CompetenceApproval,
   CompetenceDecisionBody,
@@ -426,6 +427,7 @@ export class MockApi {
   askMore = false;
   sessionDelay = 0;
   signedIn = true;
+  sessionKey = session.sessionKey;
   /** The session's authorization version (`policyVersion`): a spec moves it as a change of the person's access does. */
   policyVersion = 'test';
   /** The development sign-in (D6): the personas the sign-in page lists, or undefined for the server's 404 when it is off. */
@@ -507,6 +509,13 @@ export class MockApi {
   };
   /** The logo images a test has uploaded, by variant, as the mock would serve them. */
   logos: Partial<Record<'light' | 'dark', { mediaType: string; data: string }>> = {};
+  /**
+   * The directory's companies with what each has of its own (D169): none until a test sets them, as in a directory of
+   * one tree. `company` is the one the signed-in person is in.
+   */
+  companyAppearances: CompanyAppearanceView[] = [];
+  company: string | null = null;
+  companyLogos: Record<string, { mediaType: string; data: string }> = {};
   /** Utseende for someone without `admin.appearance`: the server refuses. */
   appearanceForbidden = false;
   /** Personal (D94): the units the test person manages and their people. */
@@ -1090,6 +1099,7 @@ export class MockApi {
       return this.signedIn
         ? json({
             ...session,
+            sessionKey: this.sessionKey,
             policyVersion: this.policyVersion,
             user: {
               ...user,
@@ -1108,13 +1118,30 @@ export class MockApi {
     if (path === '/auth/dev')
       return this.devAccounts ? json({ accounts: this.devAccounts }) : route.fulfill({ status: 404, body: '' });
     // The installation's appearance (D98), public: its name, the theme and the logo's address, and the logo itself.
-    if (path === '/appearance') {
+    if (path === '/appearance' || path === '/appearance/mine') {
       const { revision, name, theme, logo } = this.appearance;
-      return json({ revision, name, theme, logo });
+      // The person's company's where it has its own (D169); without a session the installation's.
+      const own =
+        path === '/appearance/mine' && this.signedIn
+          ? this.companyAppearances.find(c => c.unitId === this.company)
+          : undefined;
+      const answer = { revision, name, theme: own?.theme ?? theme, logo: own?.logo ?? logo };
+      if (path !== '/appearance/mine' || !this.signedIn) return json(answer);
+      if (!own || (!own.theme && !own.logo)) return json({ ...answer, personal: false });
+      return json({
+        ...answer,
+        revision: revision + own.revision,
+        personal: true,
+        sessionKey: this.sessionKey,
+        policyVersion: this.policyVersion,
+      });
     }
     if (path === '/appearance/theme-file') return json(themeFileOf(this.appearance.theme ?? THEME_TEMPLATE));
-    if (path.startsWith('/appearance/logo/')) {
-      const image = this.logos[path.endsWith('/dark') ? 'dark' : 'light'];
+    if (/^\/appearance\/(companies\/[^/]+\/)?logo\//.test(path)) {
+      const owner = path.startsWith('/appearance/companies/')
+        ? companyAppearanceUnitId(decodeURIComponent(path.split('/')[3]!))
+        : null;
+      const image = owner ? this.companyLogos[owner] : this.logos[path.endsWith('/dark') ? 'dark' : 'light'];
       return image
         ? route.fulfill({ status: 200, contentType: image.mediaType, body: Buffer.from(image.data, 'base64') })
         : route.fulfill({ status: 404, json: { error: 'Logotypen finns inte.' } });
@@ -1224,6 +1251,34 @@ export class MockApi {
           return json(this.appearance);
         };
         if (path === '/admin/appearance' && method === 'GET') return json(this.appearance);
+        if (path === '/admin/appearance/companies')
+          return json(
+            this.companyAppearances.map(({ unitId, unitLabel, theme, logo }) => ({
+              unitId,
+              unitLabel,
+              theme: theme !== null,
+              logo: logo !== null,
+            })),
+          );
+        const [, unitId, part] = /^\/admin\/appearance\/companies\/([^/]+)(?:\/(theme|logo))?$/.exec(path) ?? [];
+        if (unitId) {
+          const company = this.companyAppearances.find(
+            c => c.unitId === companyAppearanceUnitId(decodeURIComponent(unitId)),
+          );
+          if (!company) return route.fulfill({ status: 400, json: { error: 'Företaget finns inte.' } });
+          if (method === 'GET') return json(company);
+          if (part === 'theme') {
+            const parsed = method === 'PUT' && parseThemeFile((request.postDataJSON() as { file: unknown }).file);
+            company.theme = parsed && parsed.ok ? parsed.theme : null;
+          } else {
+            const input = method === 'PUT' ? (request.postDataJSON() as AppearanceLogoInputType) : null;
+            if (input?.light) this.companyLogos[company.unitId] = input.light;
+            const src = `/api/appearance/companies/${unitId}/logo/light?v=${company.revision + 1}`;
+            company.logo = input && { alt: input.alt, src };
+          }
+          Object.assign(company, { revision: company.revision + 1, updatedAt: NOW, updatedBy: 'Mikael Lund' });
+          return json(company);
+        }
         if (path === '/admin/appearance/name' && method === 'PUT') {
           // The server's own check of the name, so a spec sees its refusal of a name the page let through.
           const checked = checkSiteName((request.postDataJSON() as { name: unknown }).name);
@@ -3799,6 +3854,19 @@ const dockOf = (page: Page) =>
       return el ? (el.getBoundingClientRect().toJSON() as DOMRect) : null;
     });
 export { dockOf };
+
+/** Release responses explicitly: slow-loading assertions must not race an arbitrary timeout. */
+export async function hold(page: Page, url: string) {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route(url, async route => {
+    await gate;
+    await route.fallback();
+  });
+  return release;
+}
 
 /** Renders a route and waits for its data, so a check never runs against the empty shell. */
 export async function open(page: Page, path: string) {

@@ -1,10 +1,24 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { SITE_NAME_MAX, type AppearanceAdminView, type AuthenticatedContext } from '@clew/contracts';
+import {
+  SITE_NAME_MAX,
+  companyAppearanceSegment,
+  themeFileOf,
+  themeFromAccent,
+  type AppearanceAdminView,
+  type AppearanceCompany,
+  type AuthenticatedContext,
+  type CompanyAppearanceView,
+} from '@clew/contracts';
 import { protectedRoute } from '../../apps/server/src/context';
 import { AuthError, type Session } from '../../apps/server/src/auth';
-import { memoryAppearanceStore } from '../../apps/server/src/modules/appearance/adapters/memory';
+import {
+  memoryAppearanceStore,
+  memoryCompanyAppearances,
+} from '../../apps/server/src/modules/appearance/adapters/memory';
+import { companyDirectory } from '../company-directory';
 import { appearanceUsecases } from '../../apps/server/src/modules/appearance/usecases';
 import { appearanceAdminRoutes } from '../../apps/server/src/routes/appearance-admin';
+import { appearanceRoutes } from '../../apps/server/src/routes/appearance';
 
 /**
  * The installation's name over HTTP (D98 item 11): `PUT` and `DELETE /api/admin/appearance/name` behind the
@@ -36,8 +50,9 @@ const CSRF = 'csrf-1';
 const DENIED = 'Du saknar behörighet för åtgärden.';
 const INVALID = 'Ogiltig förfrågan.';
 
-function stack() {
-  const store = memoryAppearanceStore();
+function stack(directory = companyDirectory) {
+  const store = memoryAppearanceStore(),
+    companies = memoryCompanyAppearances();
   let stepUps = 0;
   const persona = (
     capabilities: string[],
@@ -72,17 +87,24 @@ function stack() {
     if (!context) throw new AuthError(401, 'expired');
     return { context, csrfToken: CSRF, sessionKey: 'key', policyVersion: 'version', row: {} } as never;
   };
-  const routes = appearanceAdminRoutes(
-    appearanceUsecases({ store, clock: () => new Date('2026-11-24T08:00:00.000Z') }),
-    protectedRoute(read),
-  );
+  const appearance = appearanceUsecases({
+    store,
+    companies,
+    directory,
+    clock: () => new Date('2026-11-24T08:00:00.000Z'),
+  });
+  const routes = appearanceAdminRoutes(appearance, protectedRoute(read));
   /** Served at the part of the path after `/api/admin/appearance`, as the administration mounts it. */
   const send = (
-    method: 'PUT' | 'DELETE',
+    method: 'GET' | 'PUT' | 'DELETE',
     body?: unknown,
-    { as = 'admin', headers = {} }: { as?: string; headers?: Record<string, string> } = {},
+    {
+      as = 'admin',
+      headers = {},
+      path = '/name',
+    }: { as?: string; headers?: Record<string, string>; path?: string } = {},
   ) =>
-    routes.request('http://clew.test/name', {
+    routes.request('http://clew.test' + path, {
       method,
       headers: {
         cookie: `__Host-clew-session=${as}`,
@@ -93,7 +115,7 @@ function stack() {
       },
       ...(body === undefined ? {} : { body: typeof body === 'string' ? body : JSON.stringify(body) }),
     });
-  return { store, send, stepUps: () => stepUps };
+  return { store, companies, send, publicRoutes: appearanceRoutes(appearance), stepUps: () => stepUps };
 }
 async function refused(response: Response, status: number, body: Record<string, unknown>) {
   expect(response.status).toBe(status);
@@ -213,5 +235,74 @@ describe('`DELETE /api/admin/appearance/name`', () => {
     await refused(await send('DELETE', undefined, { as: 'moved' }), 403, { error: DENIED, code: 'denied' });
     expect(await store.readName()).toBe('Intranätet');
     expect(store.audit).toHaveLength(1);
+  });
+});
+
+describe('`/api/admin/appearance/companies` (D169)', () => {
+  const file = themeFileOf(themeFromAccent('#5b1f78', '#d7dbf2', 'Energibolaget'));
+  const path = '/companies/unit-energi';
+  test('company edits and the public logo keep opaque unit ids distinct through URL parsing', async () => {
+    const ids = ['.', '..', '~.', '~..', '~', 'a/b%20'];
+    const { send, publicRoutes, store } = stack({
+      companies: async () => ids.map(unitId => ({ unitId, unitLabel: unitId })),
+      companyOf: async (_, unitId) => unitId,
+    });
+    for (const [i, unitId] of ids.entries()) {
+      const path = '/companies/' + companyAppearanceSegment(unitId);
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${i + 1}"/>`;
+      const light = { mediaType: 'image/svg+xml', data: Buffer.from(svg).toString('base64') };
+      expect((await send('PUT', { alt: 'Logo', light }, { path: path + '/logo' })).status).toBe(200);
+      const company = (await (await send('GET', undefined, { path })).json()) as CompanyAppearanceView;
+      expect(company.unitId).toBe(unitId);
+      expect(company.revision).toBe(1);
+      const logo = new URL(company.logo!.src, ORIGIN);
+      expect(logo.pathname.startsWith('/api/appearance/companies/')).toBe(true);
+      const image = await publicRoutes.request(logo.pathname.slice('/api/appearance'.length) + logo.search);
+      expect(await image.text()).toBe(svg);
+    }
+    expect(store.audit).toEqual([]);
+  });
+  test('lists the companies, saves and clears the theme and the logo of one, and gives its theme as a file', async () => {
+    const { send, companies, store } = stack();
+    const listed = (await (await send('GET', undefined, { path: '/companies' })).json()) as AppearanceCompany[];
+    expect(listed.map(c => [c.unitLabel, c.theme, c.logo])).toEqual([
+      ['Energibolaget', false, false],
+      ['Kommunen', false, false],
+    ]);
+    const saved = (await (await send('PUT', { file }, { path: path + '/theme' })).json()) as CompanyAppearanceView;
+    expect(saved).toMatchObject({ unitLabel: 'Energibolaget', revision: 1, theme: { name: 'Energibolaget' } });
+    const download = await send('GET', undefined, { path: path + '/theme-file' });
+    expect(download.headers.get('content-disposition')).toBe('attachment; filename="clew-theme.tokens.json"');
+    expect(await download.json()).toEqual(file);
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>').toString('base64');
+    const logo = { alt: 'Energibolaget', light: { mediaType: 'image/svg+xml', data: svg } };
+    expect((await send('PUT', logo, { path: path + '/logo' })).status).toBe(200);
+    expect((await send('DELETE', undefined, { path: path + '/theme' })).status).toBe(200);
+    expect((await send('DELETE', undefined, { path: path + '/logo' })).status).toBe(200);
+    expect(await (await send('GET', undefined, { path })).json()).toMatchObject({
+      revision: 4,
+      theme: null,
+      logo: null,
+    });
+    expect(companies.audit()).toHaveLength(4);
+    expect(store.audit).toEqual([]);
+  });
+  test('refuses a unit that is no company, a file that does not hold, the capability missing and the token missing', async () => {
+    const { send, companies } = stack();
+    await refused(await send('PUT', { file }, { path: '/companies/unit-elnat/theme' }), 400, {
+      error: 'Företaget finns inte.',
+    });
+    const bad = await send('PUT', { file: { light: {} } }, { path: path + '/theme' });
+    expect(bad.status).toBe(400);
+    expect(((await bad.json()) as { problems: unknown[] }).problems.length).toBeGreaterThan(0);
+    await refused(await send('PUT', { file }, { path: path + '/theme', as: 'other' }), 403, {
+      error: DENIED,
+      code: 'denied',
+    });
+    await refused(await send('PUT', { file }, { path: path + '/theme', headers: { 'x-csrf-token': '' } }), 403, {
+      error: DENIED,
+      code: 'invalid',
+    });
+    expect(companies.audit()).toEqual([]);
   });
 });

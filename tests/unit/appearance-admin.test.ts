@@ -9,12 +9,17 @@ import {
   type AuthenticatedContext,
 } from '@clew/contracts';
 import { ForbiddenError, InputError } from '../../apps/server/src/context';
-import { memoryAppearanceStore } from '../../apps/server/src/modules/appearance/adapters/memory';
+import {
+  memoryAppearanceStore,
+  memoryCompanyAppearances,
+} from '../../apps/server/src/modules/appearance/adapters/memory';
+import { companyDirectory } from '../company-directory';
 import { logoImageOf } from '../../apps/server/src/modules/appearance/domain';
 import {
   APPEARANCE_SUBJECT,
   ThemeFileError,
   appearanceUsecases,
+  companySubject,
 } from '../../apps/server/src/modules/appearance/usecases';
 
 /**
@@ -31,7 +36,8 @@ const svg = (text = SVG) => ({ mediaType: 'image/svg+xml' as const, data: base64
 const theme = themeFromAccent('#005595', '#daeff1', 'Exempelkommunen');
 
 function stack() {
-  const store = memoryAppearanceStore();
+  const store = memoryAppearanceStore(),
+    companies = memoryCompanyAppearances();
   let authorized = 0;
   const persona = (capabilities: string[]): AuthenticatedContext => ({
     id: 'mikael',
@@ -52,7 +58,8 @@ function stack() {
   });
   return {
     store,
-    usecases: appearanceUsecases({ store, clock: () => new Date(T) }),
+    companies,
+    usecases: appearanceUsecases({ store, companies, directory: companyDirectory, clock: () => new Date(T) }),
     admin: persona(['admin.appearance']),
     other: persona(['admin.connectors', 'admin.users']),
     authorized: () => authorized,
@@ -425,5 +432,136 @@ describe('Utseende', () => {
       expect(saved.theme !== null).toBe(manifest.theme !== undefined);
       expect(saved.logo?.alt).toBe(manifest.logo?.alt);
     }
+  });
+});
+
+describe('Utseende per company (D169)', () => {
+  const other = themeFromAccent('#5b1f78', '#d7dbf2', 'Energibolaget');
+  const at = (unitId: string, organisationId = 'poc') => ({ unitId, organisationId });
+
+  test("a person has their company's theme and logo where it has them, and the installation's where it has not", async () => {
+    const { usecases, admin } = stack();
+    await usecases.setName(admin, 'Intranätet');
+    await usecases.setTheme(admin, themeFileOf(theme));
+    await usecases.setLogo(admin, { alt: 'Exempelkommunen', light: png });
+    // A signed-in person's answer says whether anything in it is a company's; the public read says nothing of it.
+    const open = await usecases.read();
+    const shared = { ...open, personal: false };
+    // Nobody has a look of their own until a company is given one.
+    expect(await usecases.mine(at('unit-elnat'))).toEqual(shared);
+    await usecases.setCompanyTheme(admin, 'unit-energi', themeFileOf(other));
+    // Every depth below the root has it, the root's own people too; the name is the installation's.
+    for (const unitId of ['unit-energi', 'unit-elnat', 'unit-elnat-jour'])
+      expect(await usecases.mine(at(unitId))).toEqual({ ...shared, revision: 4, theme: other, personal: true });
+    // Nobody signed in has the installation's, whatever any company has.
+    expect(await usecases.mine(null)).toEqual(open);
+    // The municipality, a unit the tree does not hold and another organisation's unit have the installation's.
+    expect(await usecases.mine(at('unit-it'))).toEqual(shared);
+    expect(await usecases.mine(at('unit-okand'))).toEqual(shared);
+    expect(await usecases.mine(at('unit-elnat', 'annan'))).toEqual(shared);
+    // A logo of its own joins the theme, at an address of its own.
+    await usecases.setCompanyLogo(admin, 'unit-energi', { alt: 'Energibolaget', light: svg(), dark: png });
+    expect((await usecases.mine(at('unit-elnat'))).logo).toEqual({
+      src: '/api/appearance/companies/unit-energi/logo/light?v=2',
+      darkSrc: '/api/appearance/companies/unit-energi/logo/dark?v=2',
+      alt: 'Energibolaget',
+    });
+    expect(await usecases.logo('light', 'unit-energi')).toMatchObject({ mediaType: 'image/svg+xml', revision: 2 });
+    expect(await usecases.logo('light', 'unit-kommun')).toBeNull();
+    expect(await usecases.logo('light', 'unit\u0000')).toBeNull();
+    // Nobody who has not signed in is told of a company: the public read is as it was.
+    expect(await usecases.read()).toEqual(open);
+    // Given back, the installation's theme applies again, and the logo stays the company's: still a look of its own.
+    await usecases.clearCompanyTheme(admin, 'unit-energi');
+    expect(await usecases.mine(at('unit-elnat'))).toMatchObject({
+      theme,
+      logo: { alt: 'Energibolaget' },
+      personal: true,
+    });
+    await usecases.clearCompanyLogo(admin, 'unit-energi');
+    expect(await usecases.mine(at('unit-elnat'))).toEqual(shared);
+  });
+
+  test('a change is audited on the company, after the step-up, and leaves the installation alone', async () => {
+    const { usecases, admin, store, companies, authorized } = stack();
+    const view = await usecases.setCompanyTheme(admin, 'unit-energi', themeFileOf(other));
+    expect(view).toEqual({
+      unitId: 'unit-energi',
+      unitLabel: 'Energibolaget',
+      revision: 1,
+      theme: other,
+      logo: null,
+      updatedAt: T,
+      updatedBy: 'Mikael Lund',
+    });
+    expect(authorized()).toBe(1);
+    expect(await usecases.company(admin, 'unit-energi')).toEqual(view);
+    await usecases.setCompanyLogo(admin, 'unit-energi', { alt: 'Energibolaget', light: png });
+    await usecases.clearCompanyTheme(admin, 'unit-energi');
+    await usecases.clearCompanyLogo(admin, 'unit-energi');
+    // Nothing left to clear writes nothing.
+    await usecases.clearCompanyLogo(admin, 'unit-energi');
+    expect(companies.audit().map(row => [row.actor, row.action, row.subject, row.details.revision])).toEqual([
+      ['person:mikael', 'appearance.theme.set', companySubject('unit-energi'), 1],
+      ['person:mikael', 'appearance.logo.set', companySubject('unit-energi'), 2],
+      ['person:mikael', 'appearance.theme.cleared', companySubject('unit-energi'), 3],
+      ['person:mikael', 'appearance.logo.cleared', companySubject('unit-energi'), 4],
+    ]);
+    expect(store.audit).toEqual([]);
+    expect((await usecases.read()).revision).toBe(0);
+  });
+
+  test('the companies are listed with what each has of its own, and a theme file is the one its people have', async () => {
+    const { usecases, admin } = stack();
+    await usecases.setCompanyTheme(admin, 'unit-energi', themeFileOf(other));
+    expect(await usecases.companies(admin)).toEqual([
+      { unitId: 'unit-energi', unitLabel: 'Energibolaget', theme: true, logo: false },
+      { unitId: 'unit-kommun', unitLabel: 'Kommunen', theme: false, logo: false },
+    ]);
+    expect(await usecases.companyThemeFile(admin, 'unit-energi')).toEqual(themeFileOf(other));
+    expect(await usecases.companyThemeFile(admin, 'unit-kommun')).toEqual(themeFileOf(THEME_TEMPLATE));
+    await usecases.setTheme(admin, themeFileOf(theme));
+    expect(await usecases.companyThemeFile(admin, 'unit-kommun')).toEqual(themeFileOf(theme));
+  });
+
+  test('a unit that is no root, another organisation and a person without the capability change nothing', async () => {
+    const { usecases, admin, other: outsider, companies, authorized } = stack();
+    const file = themeFileOf(other);
+    for (const unitId of ['unit-elnat', 'unit-okand', ''])
+      await expect(usecases.setCompanyTheme(admin, unitId, file)).rejects.toThrow('Företaget finns inte.');
+    const elsewhere = { ...admin, organisationId: 'annan' };
+    await expect(usecases.company(elsewhere, 'unit-energi')).rejects.toBeInstanceOf(InputError);
+    await expect(usecases.clearCompanyTheme(elsewhere, 'unit-energi')).rejects.toBeInstanceOf(InputError);
+    await expect(usecases.companies(outsider)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(usecases.company(outsider, 'unit-energi')).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(usecases.companyThemeFile(outsider, 'unit-energi')).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(usecases.setCompanyTheme(outsider, 'unit-energi', file)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(usecases.clearCompanyTheme(outsider, 'unit-energi')).rejects.toBeInstanceOf(ForbiddenError);
+    const logo = { alt: 'X', light: png };
+    await expect(usecases.setCompanyLogo(outsider, 'unit-energi', logo)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(usecases.clearCompanyLogo(outsider, 'unit-energi')).rejects.toBeInstanceOf(ForbiddenError);
+    // A file that does not hold is refused as the installation's is.
+    await expect(usecases.setCompanyTheme(admin, 'unit-energi', { light: {} })).rejects.toBeInstanceOf(ThemeFileError);
+    expect(companies.audit()).toEqual([]);
+    expect(authorized()).toBe(0);
+  });
+
+  test('a saved company that is no longer a root gives its look to nobody, and has it again as one', async () => {
+    const { store, companies, usecases, admin } = stack();
+    await usecases.setCompanyTheme(admin, 'unit-energi', themeFileOf(other));
+    const moved = appearanceUsecases({
+      store,
+      companies,
+      directory: {
+        companies: async () => [{ unitId: 'unit-kommun', unitLabel: 'Kommunen' }],
+        companyOf: async () => 'unit-kommun',
+      },
+      clock: () => new Date(T),
+    });
+    expect((await moved.mine(at('unit-elnat'))).theme).toBeNull();
+    expect(await moved.companies(admin)).toEqual([
+      { unitId: 'unit-kommun', unitLabel: 'Kommunen', theme: false, logo: false },
+    ]);
+    expect((await usecases.mine(at('unit-elnat'))).theme).toEqual(other);
   });
 });

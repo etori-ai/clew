@@ -1,4 +1,11 @@
-import { EMPTY_APPEARANCE, type AppearanceAuditEntry, type AppearanceRecord, type AppearanceStore } from '../ports';
+import {
+  EMPTY_APPEARANCE,
+  type AppearanceAuditEntry,
+  type AppearanceRecord,
+  type AppearanceStore,
+  type CompanyAppearances,
+} from '../ports';
+import { lookOf } from '../domain';
 
 /**
  * The appearance store in memory (D25, D98): the unit tests' adapter, held to Postgres by
@@ -14,6 +21,9 @@ export function memoryAppearanceStore(): MemoryAppearanceStore {
     audit: [],
     async read() {
       return structuredClone(record);
+    },
+    async look() {
+      return lookOf(structuredClone(record));
     },
     async readName() {
       return record.name;
@@ -43,4 +53,26 @@ export function memoryAppearanceStore(): MemoryAppearanceStore {
     },
   };
   return self;
+}
+/** The companies' records in memory, one store each, with the audit rows of all of them in one list. */
+export function memoryCompanyAppearances(): CompanyAppearances & { audit(): AppearanceAuditEntry[] } {
+  const stores = new Map<string, MemoryAppearanceStore>();
+  const of = (unitId: string) => {
+    const held = stores.get(unitId) ?? memoryAppearanceStore();
+    stores.set(unitId, held);
+    return held;
+  };
+  return {
+    of,
+    async saved() {
+      const rows = await Promise.all(
+        [...stores].map(async ([unitId, store]) => {
+          const { theme, logo } = await store.look();
+          return { unitId, theme: theme !== null, logo: logo !== null };
+        }),
+      );
+      return rows.filter(row => row.theme || row.logo).sort((a, b) => (a.unitId < b.unitId ? -1 : 1));
+    },
+    audit: () => [...stores.values()].flatMap(store => store.audit),
+  };
 }

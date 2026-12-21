@@ -1,7 +1,8 @@
-import { Hono, type MiddlewareHandler } from 'hono';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import Ajv from 'ajv';
 import {
   AppearanceLogoInput,
+  companyAppearanceUnitId,
   type AppearanceLogoInputType,
   AppearanceNameInput,
   type AppearanceNameInputType,
@@ -17,9 +18,9 @@ import { textOfAtMost } from '../bounded-body';
 /**
  * Administration › Utseende (D98), mounted under `/api/admin/appearance` behind the administration's session guard,
  * which asks a change for the session's origin and CSRF token: the installation's name, theme file and logo, behind
- * `admin.appearance`. Thin: parse, validate, call one use case, which checks the capability and the step-up and writes
- * the audit row. A factory over the use cases, so the routes are tested without the composition
- * (`tests/unit/appearance-admin-routes.test.ts`).
+ * `admin.appearance`, and under `/companies/:unitId` the theme and the logo one company has of its own (D169). Thin:
+ * parse, validate, call one use case, which checks the capability and the step-up and writes the audit row. A factory
+ * over the use cases, so the routes are tested without the composition (`tests/unit/appearance-admin-routes.test.ts`).
  */
 const ajv = new Ajv({ allErrors: false });
 const validators = {
@@ -42,7 +43,20 @@ async function body<T>(request: Request, validate: (value: unknown) => boolean, 
 export function appearanceAdminRoutes(
   appearance: Pick<
     AppearanceUsecases,
-    'adminRead' | 'setName' | 'clearName' | 'setTheme' | 'clearTheme' | 'setLogo' | 'clearLogo'
+    | 'adminRead'
+    | 'setName'
+    | 'clearName'
+    | 'setTheme'
+    | 'clearTheme'
+    | 'setLogo'
+    | 'clearLogo'
+    | 'companies'
+    | 'company'
+    | 'companyThemeFile'
+    | 'setCompanyTheme'
+    | 'clearCompanyTheme'
+    | 'setCompanyLogo'
+    | 'clearCompanyLogo'
   >,
   /** Who is signed in, for a test: the administration mounts these routes behind its own session guard. */
   guard?: MiddlewareHandler<Env>,
@@ -63,27 +77,62 @@ export function appearanceAdminRoutes(
     ),
   );
   routes.delete('/name', async c => c.json(await appearance.clearName(c.get('session').context)));
-  routes.put('/theme', async c => {
+  const setTheme = async (c: Context<Env>, save: (file: unknown) => Promise<object>) => {
     const input = await body<AppearanceThemeInputType>(c.req.raw, validators.theme, THEME_FILE_MAX_BYTES + 1000);
     try {
-      return c.json(await appearance.setTheme(c.get('session').context, input.file));
+      return c.json(await save(input.file));
     } catch (error) {
       // A refused file is answered with every problem it has, so the page can list them under the upload.
       if (error instanceof ThemeFileError)
         return c.json({ error: error.message, problems: error.problems } satisfies ThemeRefusal, 400);
       throw error;
     }
-  });
-  routes.delete('/theme', async c => c.json(await appearance.clearTheme(c.get('session').context)));
+  };
   // Two images of at most 256 kB each, in base64, and the name.
-  routes.put('/logo', async c =>
+  const logoInput = (c: Context<Env>) => body<AppearanceLogoInputType>(c.req.raw, validators.logo, 730_000);
+  routes.put('/theme', c => setTheme(c, file => appearance.setTheme(c.get('session').context, file)));
+  routes.delete('/theme', async c => c.json(await appearance.clearTheme(c.get('session').context)));
+  routes.put('/logo', async c => c.json(await appearance.setLogo(c.get('session').context, await logoInput(c))));
+  routes.delete('/logo', async c => c.json(await appearance.clearLogo(c.get('session').context)));
+  routes.get('/companies', async c => c.json(await appearance.companies(c.get('session').context)));
+  routes.get('/companies/:unitId', async c =>
+    c.json(await appearance.company(c.get('session').context, companyAppearanceUnitId(c.req.param('unitId')))),
+  );
+  routes.get('/companies/:unitId/theme-file', async c =>
+    c.body(
+      JSON.stringify(
+        await appearance.companyThemeFile(c.get('session').context, companyAppearanceUnitId(c.req.param('unitId'))),
+        null,
+        2,
+      ) + '\n',
+      200,
+      {
+        'Content-Type': 'application/design-tokens+json; charset=utf-8',
+        'Content-Disposition': 'attachment; filename="clew-theme.tokens.json"',
+      },
+    ),
+  );
+  routes.put('/companies/:unitId/theme', c =>
+    setTheme(c, file =>
+      appearance.setCompanyTheme(c.get('session').context, companyAppearanceUnitId(c.req.param('unitId')), file),
+    ),
+  );
+  routes.delete('/companies/:unitId/theme', async c =>
     c.json(
-      await appearance.setLogo(
+      await appearance.clearCompanyTheme(c.get('session').context, companyAppearanceUnitId(c.req.param('unitId'))),
+    ),
+  );
+  routes.put('/companies/:unitId/logo', async c =>
+    c.json(
+      await appearance.setCompanyLogo(
         c.get('session').context,
-        await body<AppearanceLogoInputType>(c.req.raw, validators.logo, 730_000),
+        companyAppearanceUnitId(c.req.param('unitId')),
+        await logoInput(c),
       ),
     ),
   );
-  routes.delete('/logo', async c => c.json(await appearance.clearLogo(c.get('session').context)));
+  routes.delete('/companies/:unitId/logo', async c =>
+    c.json(await appearance.clearCompanyLogo(c.get('session').context, companyAppearanceUnitId(c.req.param('unitId')))),
+  );
   return routes;
 }

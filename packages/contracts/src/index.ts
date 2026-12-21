@@ -6602,6 +6602,55 @@ export interface AppearanceAdminView extends InstallationAppearance {
   updatedAt: string | null;
   updatedBy: string | null;
 }
+/**
+ * What one person's pages are drawn with (D169): the installation's appearance, with the theme and the logo of their
+ * company where it has its own. `personal` is true when something in it is a company's, so the browser keeps it for the
+ * tab it was read in and never draws it for whoever comes next; false for a signed-in person whose look is the
+ * installation's; absent when nobody is signed in.
+ */
+export interface PersonalAppearance extends InstallationAppearance {
+  personal?: boolean;
+}
+/** The identifiers already returned by /auth/session. Neither is a session credential. */
+export interface SessionVersion {
+  sessionKey: string;
+  policyVersion: string;
+}
+/** Only a company-specific answer to GET /api/appearance/mine needs to name its reader. */
+export type AppearanceResponse = InstallationAppearance &
+  ({ personal?: false } | ({ personal: true } & SessionVersion));
+/**
+ * One company in an appearance URL. A URL parser removes "." and ".." even when percent-encoded.
+ * Prefix those ids and escape the prefix itself, leaving ordinary company addresses unchanged.
+ */
+export function companyAppearanceSegment(unitId: string): string {
+  const escape = unitId === '.' || unitId === '..' || unitId.startsWith('~');
+  return (escape ? '~' : '') + encodeURIComponent(unitId);
+}
+/** The router has already percent-decoded the segment. */
+export function companyAppearanceUnitId(segment: string): string {
+  return segment.startsWith('~') ? segment.slice(1) : segment;
+}
+/**
+ * A company: a unit of the organisation's tree with none above it (D99), which may have a theme and a logo of its own.
+ * `theme` and `logo` say which of the two it has; what it lacks is the installation's.
+ */
+export interface AppearanceCompany {
+  unitId: string;
+  unitLabel: string;
+  theme: boolean;
+  logo: boolean;
+}
+/** What one company has of its own, with who saved it and when: null is what it takes from the installation. */
+export interface CompanyAppearanceView {
+  unitId: string;
+  unitLabel: string;
+  revision: number;
+  theme: InstallationTheme | null;
+  logo: InstallationAppearance['logo'];
+  updatedAt: string | null;
+  updatedBy: string | null;
+}
 /** A refused theme file names every problem found, for the page to list under the upload (D98). */
 export interface ThemeRefusal {
   error: string;

@@ -1,19 +1,5 @@
-import type { Page } from '@playwright/test';
-import { composer, expect, expectNoAxeViolations, hemLine, narrow, open, reflowProblems, test } from './support';
+import { composer, expect, expectNoAxeViolations, hemLine, hold, narrow, open, reflowProblems, test } from './support';
 import { menuRows } from './phonebook';
-
-/** Release responses explicitly: slow-loading assertions must not race an arbitrary timeout. */
-async function hold(page: Page, url: string) {
-  let release!: () => void;
-  const gate = new Promise<void>(resolve => {
-    release = resolve;
-  });
-  await page.route(url, async route => {
-    await gate;
-    await route.fallback();
-  });
-  return release;
-}
 
 for (const viewport of [{ width: 1440, height: 1000 }, narrow]) {
   test(`a cold load and hard refresh reserve the home sections at ${viewport.width}px`, async ({ page, api: _ }) => {
