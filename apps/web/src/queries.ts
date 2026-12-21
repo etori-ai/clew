@@ -286,6 +286,17 @@ export const documentQuery = (request: DocumentRequest) =>
   });
 
 /**
+ * The systems the person can link an account at (D154), with what each link is: read by the shell on every page (the
+ * person's menu leads to their list only when there is one, and a return from a system is said by the system's name),
+ * by Hem and by the list itself. The person's own presses write the cache; a link lost meanwhile is read again when the
+ * cards' read says a system needs the account (`useFollowAccounts`).
+ */
+export const linkedAccountsQuery = queryOptions({
+  queryKey: keys.linkedAccounts,
+  queryFn: () => api.linkedAccounts(),
+  staleTime: 60_000,
+});
+/**
  * Hem's "Årshjulet" and the year's page (D168): what the year plan holds for the person. Everyone may ask, and someone
  * it is not for is answered with nothing; a failed read leaves Hem without the block, so it is not retried there.
  */
@@ -521,6 +532,13 @@ export const adminQueries = {
     }),
   connector: (id: string) =>
     queryOptions({ queryKey: keys.admin.connector(id), queryFn: () => api.admin.connector(id) }),
+  /** Where the connector's people link their own account (D154); the system is asked what it names, so never retried. */
+  connectorAccount: (id: string) =>
+    queryOptions({
+      queryKey: keys.admin.connectorAccount(id),
+      queryFn: async () => (await api.admin.account(id)).account,
+      retry: false,
+    }),
   preview: (id: string, role: Role) =>
     queryOptions({ queryKey: keys.admin.preview(id, role), queryFn: () => api.admin.preview(id, role) }),
   /** Modeller (D24): the list, one model, one provider. A 400 on a detail is "finns inte", as for a connector. */

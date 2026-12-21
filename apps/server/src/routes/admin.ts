@@ -38,6 +38,8 @@ import { appearance } from '../composition/appearance';
 import { yearPlan } from '../composition/year-plan';
 import { provisionerKeyRoutes } from './provisioner-keys';
 import { appearanceAdminRoutes } from './appearance-admin';
+import { linkedAccountAdminRoutes } from './linked-accounts';
+import { linkedAccounts } from '../composition/linked-accounts';
 import { yearPlanAdminRoutes } from './year-plan';
 import { textOfAtMost } from '../bounded-body';
 
@@ -176,6 +178,8 @@ adminRoutes.post('/connectors/:id/secret', async c =>
     ),
   ),
 );
+// Where a connector's people link their own account, as approved and as the system names it (D154 items 3 and 4).
+adminRoutes.route('/connectors', linkedAccountAdminRoutes(linkedAccounts));
 // The values for the settings the connector's manifest declares (D167): a secret goes in and never comes out.
 adminRoutes.put('/connectors/:id/settings', async c =>
   c.json(
