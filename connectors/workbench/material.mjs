@@ -4,6 +4,7 @@
 // the pinned engine does not read, so it is stored as CSV. Pure functions over bytes: nothing here touches a disk.
 import { createHash } from 'node:crypto';
 import { COLUMNS_MAX, FILE_ENDINGS, TABLE_ROWS_MAX } from './manifest.mjs';
+import { clip } from './shapes.mjs';
 
 /** A refusal with the protocol's error code, its HTTP status and a Swedish message for the person. */
 export class Refusal extends Error {
@@ -60,20 +61,42 @@ const text = value => {
 /** A field quoted when it must be (RFC 4180), and every header so that a name is never read as a value. */
 const field = (value, always = false) =>
   always || /[",\r\n]/.test(value) || value !== value.trim() ? '"' + value.replaceAll('"', '""') + '"' : value;
-/** A row's keys and values with nested objects as dotted names, as the engine reads JSON Lines itself. */
-function flatten(row, prefix = '', into = new Map()) {
+/**
+ * Two fields whose paths of keys differ but make the same dotted name, `{"order.amount":12}` and `{"order":{"amount":
+ * 45}}`: one column could hold only one of them. Named by the column alone, cut to fit the protocol's message, and never
+ * by a value.
+ */
+function ambiguous(name) {
+  const shown = clip(name, 80);
+  return invalid(
+    `Tabellen har två olika fält som båda skulle bli kolumnen "${shown}${shown.length < name.length ? '…' : ''}". Byt namn på det ena av dem.`,
+  );
+}
+/**
+ * A row's keys and values with nested objects as dotted names, as the engine reads JSON Lines itself, and the path of
+ * keys each name came by, written as the lengths of its keys: with the name they are the path, `12` for
+ * `{"order.amount":…}` and `5,6` for `{"order":{"amount":…}}`. A name that two paths make in one row is refused.
+ */
+function flatten(row, into = { values: new Map(), paths: new Map() }, prefix = '', path = '') {
   for (const [key, value] of Object.entries(row)) {
     const name = prefix + key;
-    if (value && typeof value === 'object' && !Array.isArray(value)) flatten(value, name + '.', into);
-    else into.set(name, value);
+    const at = path + key.length;
+    if (value && typeof value === 'object' && !Array.isArray(value)) flatten(value, into, name + '.', at + ',');
+    else {
+      // An object's keys are unique, so a name met twice in one row came by two paths.
+      if (into.values.has(name)) throw ambiguous(name);
+      into.values.set(name, value);
+      into.paths.set(name, at);
+    }
   }
   return into;
 }
 
 /**
  * A table Clew put, JSON Lines in UTF-8 with one object per line, as CSV in UTF-8: one column per key in the order
- * they first appear, nested objects as dotted names, arrays as JSON text. A table that is not that, is empty or is
- * larger than the profile allows is refused, with Swedish words for the person.
+ * they first appear, nested objects as dotted names, arrays as JSON text. A column is the same path of keys in every
+ * row: two paths that make one name, in one row or in two and in either order, are refused. A table that is not that,
+ * is empty or is larger than the profile allows is refused, with Swedish words for the person.
  */
 export function tableAsCsv(bytes) {
   let source;
@@ -99,10 +122,15 @@ export function tableAsCsv(bytes) {
       throw invalid('Tabellen går inte att läsa.');
     }
     if (!row || typeof row !== 'object' || Array.isArray(row)) throw invalid('Tabellen går inte att läsa.');
-    const flat = flatten(row);
-    for (const name of flat.keys()) if (!columns.has(name)) columns.set(name, columns.size);
+    const { values, paths } = flatten(row);
+    // A column is one path of keys, the one its name first came by: another path to it in a later row is refused.
+    for (const [name, path] of paths) {
+      const first = columns.get(name);
+      if (first === undefined) columns.set(name, path);
+      else if (first !== path) throw ambiguous(name);
+    }
     if (columns.size > COLUMNS_MAX) throw invalid(`Tabellen har fler än ${COLUMNS_MAX} kolumner.`);
-    rows.push(flat);
+    rows.push(values);
     if (rows.length > TABLE_ROWS_MAX) throw invalid('Tabellen har fler än 50 000 rader.');
   }
   if (!rows.length || !columns.size) throw invalid('Tabellen är tom.');

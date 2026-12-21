@@ -82,7 +82,10 @@ The runtime pinned here (Eneo v2.3.4) reads `.csv`, `.tsv` and `.xlsx` only; it 
 `UNSUPPORTED_FILE` (tried against the running image). Its newer source reads JSON Lines, but no published image has it
 yet. So a `table`'s JSON Lines are written as a CSV before the engine sees them: one column per key in the order the
 keys first appear, a nested object's keys as dotted names (`chef.namn`), an array or a value of another kind as its
-JSON text, a missing key or a `null` as an empty field. The engine then guesses each column's type from the text, so a
+JSON text, a missing key or a `null` as an empty field. A column is one path of keys in every row: two fields that
+would make the same name by different paths, a key with a dot (`{"order.amount":12}`) and a nested one
+(`{"order":{"amount":45}}`), in one row or in two, are refused with the column's name, since one column could hold only
+one of them. The engine then guesses each column's type from the text, so a
 code such as `0012` may be read as a number where JSON Lines would have kept it text. When an image that reads JSON
 Lines is pinned, `tableAsCsv` in `material.mjs` can go and a table be stored as it came.
 

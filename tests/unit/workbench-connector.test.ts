@@ -370,6 +370,73 @@ describe('a put', () => {
     ]);
   });
 
+  test('refuses two fields that would make one dotted column, in one row or in two and in either order, naming the column and no value', async () => {
+    const w = bench();
+    const table = { kind: 'table', mediaType: 'application/x-ndjson' };
+    const message = (column: string) =>
+      `Tabellen har två olika fält som båda skulle bli kolumnen "${column}". Byt namn på det ena av dem.`;
+    const cases: Array<[string, string]> = [
+      // The review's line, and its fields the other way round.
+      ['{"order.amount":12,"order":{"amount":45}}', 'order.amount'],
+      ['{"order":{"amount":45},"order.amount":12}', 'order.amount'],
+      // In two rows, either first, and with a row between them that has neither.
+      ['{"order.amount":12}\n{"order":{"amount":45}}', 'order.amount'],
+      ['{"order":{"amount":45}}\n{"order.amount":12}', 'order.amount'],
+      ['{"order.amount":12,"x":1}\n{"x":2}\n{"order":{"amount":45},"x":3}', 'order.amount'],
+      // Dots at several levels: three paths to a.b.c, any two of them meeting.
+      ['{"a.b":{"c":1}}\n{"a":{"b.c":2}}', 'a.b.c'],
+      ['{"a":{"b.c":1}}\n{"a":{"b":{"c":2}}}', 'a.b.c'],
+      ['{"a.b":{"c":1},"a":{"b":{"c":2}}}', 'a.b.c'],
+      // An empty key is a path of its own too.
+      ['{"a":{"":1}}\n{"a.":2}', 'a.'],
+      ['{"":{"a":1},".a":2}', '.a'],
+    ];
+    for (const [lines, column] of cases) {
+      const refused = await refusal(await w.put('Rader', enc(lines + '\n'), table));
+      expect([lines, refused]).toEqual([lines, { status: 400, code: 'invalid', message: message(column) }]);
+      expect(refused.message).not.toMatch(/\d/);
+    }
+    // A long name is cut, so that the message stays within the protocol's 200 characters.
+    const long = 'k'.repeat(150);
+    const cut = await refusal(
+      await w.put('Rader', enc(JSON.stringify({ [long + '.' + long]: 1, [long]: { [long]: 2 } })), table),
+    );
+    expect(cut.message).toBe(message('k'.repeat(80) + '…'));
+    expect(cut.message.length).toBeLessThanOrEqual(200);
+    expect(w.played.calls).toEqual([]);
+    expect(w.files()).toEqual([]);
+  });
+
+  test('keeps a column that is one path in every row: dotted names alone, nested ones alone, and a key that is a value in one row and an object in another', async () => {
+    const w = bench();
+    const table = { kind: 'table', mediaType: 'application/x-ndjson' };
+    const cases: Array<[string, string[][]]> = [
+      ['{"order.amount":12}\n{"order.amount":45}', [['order.amount'], ['12'], ['45']]],
+      ['{"order":{"amount":12}}\n{"order":{"amount":45}}', [['order.amount'], ['12'], ['45']]],
+      ['{"a.b":{"c":1}}\n{"a.b":{"c":2}}', [['a.b.c'], ['1'], ['2']]],
+      [
+        '{"order":5}\n{"order":{"amount":1}}',
+        [
+          ['order', 'order.amount'],
+          ['5', ''],
+          ['', '1'],
+        ],
+      ],
+      [
+        '{"order":{"amount":1}}\n{"order":5}',
+        [
+          ['order.amount', 'order'],
+          ['1', ''],
+          ['', '5'],
+        ],
+      ],
+    ];
+    for (const [i, [lines, expected]] of cases.entries()) {
+      await w.putItem('Rader ' + i, enc(lines + '\n'), table);
+      expect([lines, parseCsv(w.played.downloads[i]!.text)]).toEqual([lines, expected]);
+    }
+  });
+
   test('typed tables protect every cell before inference and expose the requested names and types', async () => {
     const w = bench();
     const columns = [
