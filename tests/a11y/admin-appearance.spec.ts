@@ -439,6 +439,28 @@ test.describe('appearance administration', () => {
       expect(await accent(page)).toContain('#1b1b1b');
     });
 
+    test('a failed company list never offers installation-wide changes at a company address', async ({ page, api }) => {
+      api.admin = true;
+      api.companyAppearances = two();
+      const url = '/admin/appearance?company=unit-energi';
+      const list = '**/api/admin/appearance/companies';
+      await page.route(list, route => route.fulfill({ status: 503, json: { error: 'Företagen kunde inte läsas.' } }));
+      await page.goto(url);
+      await expect(page.getByRole('alert')).toHaveText('Företagen kunde inte läsas.');
+      await expect(page).toHaveURL(url);
+      await expect(page.getByRole('textbox', { name: 'Installationens namn' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Använd temat' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Spara logotypen' })).toHaveCount(0);
+      await page.unroute(list);
+      await page.getByRole('button', { name: 'Försök igen' }).click();
+      await expect(picker(page)).toContainText('Energibolaget');
+      await themeFile(page, sundsvall);
+      await page.getByRole('button', { name: 'Använd temat' }).click();
+      await expect(page.getByText(/Nuvarande tema: Sundsvalls kommun/)).toBeVisible();
+      expect(api.companyAppearances[0]?.theme?.name).toBe('Sundsvalls kommun');
+      expect(api.appearance.revision).toBe(0);
+    });
+
     test('a company the address names and the directory does not hold is the installation’s page, at its own address', async ({
       page,
       api,

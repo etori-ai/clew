@@ -580,11 +580,11 @@ export function AdminAppearancePage({ user }: { user: SessionUser }) {
   const query = useQuery(adminQueries.appearance);
   const companies = useQuery(adminQueries.appearanceCompanies);
   const listed = companies.data ?? [];
-  // A company is chosen once the list holds it. One the address names and the list does not (a unit that is no longer
-  // a root, a mistyped address) is nobody's: the page is the installation's and the address is put right.
+  // Only an address without a company may offer installation-wide writes. A failed list cannot resolve a company.
   const asked = search.get('company') || null;
+  const installation = asked === null;
   const chosen = asked !== null && listed.some(c => c.unitId === asked) ? asked : null;
-  const unknown = asked !== null && companies.isSuccess && chosen === null;
+  const unknown = !installation && companies.isSuccess && !companies.isFetching && chosen === null;
   useEffect(() => {
     if (!unknown) return;
     const next = new URLSearchParams(search);
@@ -595,40 +595,46 @@ export function AdminAppearancePage({ user }: { user: SessionUser }) {
   usePageTitle('Utseende');
   const shared = query.data;
   const company = chosen === null ? undefined : own.data;
-  const failed = [query, companies, ...(chosen === null ? [] : [own])].find(q => q.isError && !q.data);
+  const unresolved = !installation && chosen === null;
+  const failed = [query, companies, ...(chosen === null ? [] : [own])].find(q => q.isError && (!q.data || unresolved));
   const error = failed ? errorMessage(failed.error, 'Utseendet kunde inte läsas.') : null;
   // One company alone is the installation. It is offered while it still has something of its own, so that can go.
   const offered = listed.length > 1 || listed.some(c => c.theme || c.logo) || chosen !== null;
   // The cards read what was saved again (`useAdminAction`); the app is redrawn in what its own reader now has, which is
   // not always what was saved: an administrator's company may have its own look, or be another than the one changed.
   const onSaved = () => void refreshBranding();
-  const saved = chosen === null ? shared : company;
+  const saved = installation ? shared : company;
   return (
     <AdminShell
       user={user}
       section="utseende"
       title="Utseende"
       meta={
-        <Text type="supporting" color="secondary">
-          {company
-            ? `Temat och logotypen gäller alla i ${company.unitLabel} och ändras direkt, utan omstart.`
-            : 'Namnet, temat och logotypen gäller hela installationen och ändras direkt, utan omstart.'}
-          {saved?.updatedAt && saved.updatedBy ? (
-            <>
-              {' '}
-              Senast ändrat av {saved.updatedBy} <Timestamp value={saved.updatedAt} format="date_time" />.
-            </>
-          ) : null}
-        </Text>
+        saved && (
+          <Text type="supporting" color="secondary">
+            {company
+              ? `Temat och logotypen gäller alla i ${company.unitLabel} och ändras direkt, utan omstart.`
+              : 'Namnet, temat och logotypen gäller hela installationen och ändras direkt, utan omstart.'}
+            {saved.updatedAt && saved.updatedBy ? (
+              <>
+                {' '}
+                Senast ändrat av {saved.updatedBy} <Timestamp value={saved.updatedAt} format="date_time" />.
+              </>
+            ) : null}
+          </Text>
+        )
       }
-      pending={query.isPending || companies.isPending}
+      pending={query.isPending || companies.isPending || (unresolved && companies.isFetching)}
     >
       {error && (
         <Text as="p" role="alert" color="accent">
           {error}
         </Text>
       )}
-      {offered && (
+      {unresolved && companies.isError && (
+        <Button variant="secondary" label="Försök igen" onClick={() => void companies.refetch()} />
+      )}
+      {offered && !unresolved && (
         <Selector
           label="Gäller för"
           description="Ett företag utan eget tema eller egen logotyp har installationens. Den som arbetar i flera företag har utseendet från sin huvudanställning."
@@ -657,7 +663,7 @@ export function AdminAppearancePage({ user }: { user: SessionUser }) {
           }}
         />
       )}
-      {shared && chosen === null && (
+      {shared && installation && (
         <>
           <NameCard data={shared} onSaved={onSaved} />
           <ThemeCard data={shared} target={INSTALLATION} onSaved={onSaved} />
