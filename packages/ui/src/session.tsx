@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import type { SessionVersion } from '@clew/contracts';
 import { Card } from '@astryxdesign/core/Card';
 import { Heading } from '@astryxdesign/core/Heading';
 import { Text } from '@astryxdesign/core/Text';
@@ -13,10 +14,8 @@ import { tabTitle } from './tab-title';
  * What the browser holds of its session. `sessionKey` names the session and stays while it stands; `policyVersion`
  * changes with the person's access, which the provisioner can move at any time (a unit, a role, a capability).
  */
-export interface BrowserSession {
+export interface BrowserSession extends SessionVersion {
   csrfToken: string;
-  sessionKey: string;
-  policyVersion: string;
   expiresAt: string;
 }
 /** The least an answer of `GET /api/auth/session` holds to be one: the session and whose it is. */
@@ -140,10 +139,7 @@ export async function readSession<T extends SessionShape = SessionShape>(
  * stream's word of a new policy does and never ends it, and `same` otherwise.
  */
 export type SessionStanding = 'same' | 'access-changed' | 'ended' | 'unreachable';
-export function sessionStanding(
-  known: Pick<BrowserSession, 'sessionKey' | 'policyVersion'>,
-  answer: SessionAnswer<Pick<BrowserSession, 'sessionKey' | 'policyVersion'>>,
-): SessionStanding {
+export function sessionStanding(known: SessionVersion, answer: SessionAnswer<SessionVersion>): SessionStanding {
   if (answer.state === 'signed-out') return 'ended';
   if (answer.state === 'unreachable') return 'unreachable';
   if (answer.session.sessionKey !== known.sessionKey) return 'ended';

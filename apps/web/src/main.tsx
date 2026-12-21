@@ -11,7 +11,17 @@ import {
 } from 'react';
 import { keys } from './query-keys';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Link, Navigate, Routes, Route, useLocation, useParams, useSearchParams } from 'react-router';
+import {
+  BrowserRouter,
+  Link,
+  Navigate,
+  Routes,
+  Route,
+  matchRoutes,
+  useLocation,
+  useParams,
+  useSearchParams,
+} from 'react-router';
 import { QueryClientProvider } from '@tanstack/react-query';
 import '@clew/ui/styles.css';
 import { createQueryClient } from './query-client';
@@ -73,7 +83,7 @@ import { AdminBoardingPage } from './pages/admin/boarding';
 import { AdminYearPlanPage } from './pages/admin/year-plan';
 import { YearPlanPage } from './pages/year-plan';
 import { AdminBoardingImportPage } from './pages/admin/boarding-import';
-import { forgetBranding, loadBranding, refreshBranding, useBranding } from './branding';
+import { confirmBranding, forgetBranding, loadBranding, useBranding } from './branding';
 
 type Shell = {
   session: BrowserSession;
@@ -164,7 +174,7 @@ function Protected({ children }: { children: (shell: Shell) => React.ReactNode }
     void client.cancelQueries();
     client.clear();
     // They may have moved to a company with a look of its own (D169).
-    void refreshBranding();
+    forgetBranding();
     setShell('loading');
   }, [client]);
   // The session, on the first load and again after a change to the person's access. Only an explicit denial is the
@@ -190,11 +200,13 @@ function Protected({ children }: { children: (shell: Shell) => React.ReactNode }
         }
         window.clearTimeout(timer);
         if (result.state === 'signed-out') {
+          confirmBranding(null);
           setShell('anonymous');
           return true;
         }
         await headerRead.current;
         if (cancelled || attempt !== latest) return false;
+        confirmBranding(result.session);
         setShell(shellOf(result.session));
         return true;
       });
@@ -283,8 +295,6 @@ function Protected({ children }: { children: (shell: Shell) => React.ReactNode }
     if (shell === 'anonymous') {
       clearDrafts();
       forgetShown();
-      forgetBranding();
-      void refreshBranding();
     }
   }, [shell]);
   // Clew did not answer the session's read: said in the page's place, and asked again (D46), never a sign-out.
@@ -312,7 +322,7 @@ function Protected({ children }: { children: (shell: Shell) => React.ReactNode }
         client.clear();
         clearDrafts();
         forgetShown();
-        forgetBranding();
+        confirmBranding(null);
       }}
     >
       <QueryClientProvider client={client}>
@@ -619,7 +629,8 @@ function Root() {
     </Providers>
   );
 }
-void loadBranding().then(() =>
+const signIn = matchRoutes([{ path: '/login' }], window.location.pathname);
+void loadBranding(signIn ? null : firstSession).then(() =>
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <Root />

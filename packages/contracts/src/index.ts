@@ -6611,6 +6611,14 @@ export interface AppearanceAdminView extends InstallationAppearance {
 export interface PersonalAppearance extends InstallationAppearance {
   personal?: boolean;
 }
+/** The identifiers already returned by /auth/session. Neither is a session credential. */
+export interface SessionVersion {
+  sessionKey: string;
+  policyVersion: string;
+}
+/** Only a company-specific answer to GET /api/appearance/mine needs to name its reader. */
+export type AppearanceResponse = InstallationAppearance &
+  ({ personal?: false } | ({ personal: true } & SessionVersion));
 /**
  * One company in an appearance URL. A URL parser removes "." and ".." even when percent-encoded.
  * Prefix those ids and escape the prefix itself, leaving ordinary company addresses unchanged.

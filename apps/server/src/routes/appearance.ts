@@ -1,5 +1,5 @@
 import { Hono, type Context } from 'hono';
-import { companyAppearanceUnitId } from '@clew/contracts';
+import { companyAppearanceUnitId, type AppearanceResponse } from '@clew/contracts';
 import { AuthError, authenticate, type Session } from '../auth';
 import { privateHeaders, sessionCookie } from '../context';
 import type { AppearanceUsecases } from '../modules/appearance/usecases';
@@ -18,7 +18,9 @@ const open = { 'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'no
 export function appearanceRoutes(
   appearance: Pick<AppearanceUsecases, 'read' | 'mine' | 'logo' | 'themeFile'>,
   /** How the session is read: the database's `authenticate`, or a test's own. */
-  session: (raw: string | undefined) => Promise<Pick<Session, 'context'>> = authenticate,
+  session: (
+    raw: string | undefined,
+  ) => Promise<Pick<Session, 'context' | 'sessionKey' | 'policyVersion'>> = authenticate,
 ) {
   const routes = new Hono();
   routes.get('/', async c => c.json(await appearance.read(), 200, { ...open, 'Cache-Control': 'no-cache' }));
@@ -27,13 +29,27 @@ export function appearanceRoutes(
     const raw = sessionCookie(c);
     if (!raw) return null;
     try {
-      return (await session(raw)).context;
+      return await session(raw);
     } catch (error) {
       if (error instanceof AuthError && (error.status === 401 || error.status === 403)) return null;
       throw error;
     }
   };
-  routes.get('/mine', async c => c.json(await appearance.mine(await asking(c)), 200, privateHeaders));
+  routes.get('/mine', async c => {
+    const reader = await asking(c);
+    const look = await appearance.mine(reader?.context ?? null);
+    // The session and appearance reads run in parallel. Only the two public identifiers from /auth/session
+    // travel with a personal response so the browser can discard it if the session changed between reads.
+    if (reader && look.personal) {
+      const { sessionKey, policyVersion } = reader;
+      return c.json(
+        { ...look, personal: true, sessionKey, policyVersion } satisfies AppearanceResponse,
+        200,
+        privateHeaders,
+      );
+    }
+    return c.json(look, 200, privateHeaders);
+  });
   /** The saved theme as a `.tokens.json` file to keep or change, or a template when none is saved. */
   routes.get('/theme-file', async c =>
     c.body(JSON.stringify(await appearance.themeFile(), null, 2) + '\n', 200, {

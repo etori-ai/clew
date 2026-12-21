@@ -131,7 +131,8 @@ both, and has the installation's for what it lacks; **Använd installationens te
 logotyp** give one back. The name is always the installation's. A person has the look of the company their main
 employment is in, from the next page they load. The sign-in page and a header embedded on another site are always
 the installation's, and a header connector's logo goes before a company's too. A browser keeps a company's look only
-for the tab it was read in, so the next person at a shared computer is not shown it.
+in the tab it was read in. The tab checks the session and its access version before showing the copy or a new personal
+answer. A company link whose list could not be read offers **Försök igen** before the administrator can edit.
 
 ### From the command line
 
@@ -152,7 +153,8 @@ its appearance before anyone has signed in, and how a developer tries the Sundsv
 
 `GET /api/appearance` is public and answers the installation's name, saved theme and logo address.
 `GET /api/appearance/mine` answers the same with the signed-in person's company's theme and logo where it has them, and
-`personal` saying whether it has; it is what the web app reads. The changes are
+`personal` saying whether it has. A personal response includes the `sessionKey` and `policyVersion` from
+`GET /api/auth/session`. The sign-in page at `/login` always reads the public appearance. The changes are
 `PUT /api/admin/appearance/name` with `{ "name" }`, `DELETE /api/admin/appearance/name`,
 `PUT /api/admin/appearance/theme` with `{ "file": <the theme file> }`, `DELETE /api/admin/appearance/theme`,
 `PUT /api/admin/appearance/logo` with `{ "alt", "light": { "mediaType", "data" }, "dark" }` (images in base64) and

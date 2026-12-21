@@ -427,6 +427,7 @@ export class MockApi {
   askMore = false;
   sessionDelay = 0;
   signedIn = true;
+  sessionKey = session.sessionKey;
   /** The session's authorization version (`policyVersion`): a spec moves it as a change of the person's access does. */
   policyVersion = 'test';
   /** The development sign-in (D6): the personas the sign-in page lists, or undefined for the server's 404 when it is off. */
@@ -1098,6 +1099,7 @@ export class MockApi {
       return this.signedIn
         ? json({
             ...session,
+            sessionKey: this.sessionKey,
             policyVersion: this.policyVersion,
             user: {
               ...user,
@@ -1124,11 +1126,15 @@ export class MockApi {
           ? this.companyAppearances.find(c => c.unitId === this.company)
           : undefined;
       const answer = { revision, name, theme: own?.theme ?? theme, logo: own?.logo ?? logo };
-      return json(
-        path === '/appearance/mine' && this.signedIn
-          ? { ...answer, personal: own !== undefined && (own.theme !== null || own.logo !== null) }
-          : answer,
-      );
+      if (path !== '/appearance/mine' || !this.signedIn) return json(answer);
+      if (!own || (!own.theme && !own.logo)) return json({ ...answer, personal: false });
+      return json({
+        ...answer,
+        revision: revision + own.revision,
+        personal: true,
+        sessionKey: this.sessionKey,
+        policyVersion: this.policyVersion,
+      });
     }
     if (path === '/appearance/theme-file') return json(themeFileOf(this.appearance.theme ?? THEME_TEMPLATE));
     if (/^\/appearance\/(companies\/[^/]+\/)?logo\//.test(path)) {
@@ -3848,6 +3854,19 @@ const dockOf = (page: Page) =>
       return el ? (el.getBoundingClientRect().toJSON() as DOMRect) : null;
     });
 export { dockOf };
+
+/** Release responses explicitly: slow-loading assertions must not race an arbitrary timeout. */
+export async function hold(page: Page, url: string) {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route(url, async route => {
+    await gate;
+    await route.fallback();
+  });
+  return release;
+}
 
 /** Renders a route and waits for its data, so a check never runs against the empty shell. */
 export async function open(page: Page, path: string) {

@@ -33,7 +33,7 @@ function stack() {
   const routes = appearanceRoutes(usecases, async raw => {
     if (raw === 'down') throw new Error('connection refused');
     if (raw !== 'live') throw new AuthError(401, 'expired');
-    return { context: admin };
+    return { context: admin, sessionKey: 'live-key', policyVersion: 'active-policy' };
   });
   return {
     usecases,
@@ -101,7 +101,15 @@ describe('public appearance routes', () => {
     await usecases.setTheme(admin, themeFileOf(theme));
     await usecases.setCompanyTheme(admin, 'unit-energi', themeFileOf(own));
     const mine = await get('/mine', 'live');
-    expect(await mine.json()).toMatchObject({ theme: own, personal: true });
+    expect(await mine.json()).toEqual({
+      theme: own,
+      personal: true,
+      sessionKey: 'live-key',
+      policyVersion: 'active-policy',
+      name: 'Clew',
+      revision: 2,
+      logo: null,
+    });
     expect(mine.headers.get('cache-control')).toBe('no-store, private');
     expect(mine.headers.get('access-control-allow-origin')).toBeNull();
     // No session, or one that has ended: the sign-in page's look, never a refusal.
@@ -111,6 +119,8 @@ describe('public appearance routes', () => {
       const body = (await answer.json()) as Record<string, unknown>;
       expect(body.theme).toEqual(theme);
       expect(body).not.toHaveProperty('personal');
+      expect(body).not.toHaveProperty('sessionKey');
+      expect(body).not.toHaveProperty('policyVersion');
     }
     // The public read is the installation's whoever asks: it is what another site's header is drawn with.
     expect(((await (await get('/', 'live')).json()) as { theme: unknown }).theme).toEqual(theme);
