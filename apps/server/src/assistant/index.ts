@@ -65,7 +65,7 @@ import {
   type PageKind,
   type PageThing,
 } from './context';
-import { FIND_TOOL, findTool, FOUND_MAX, indexLines, planTools, toolSize, type CatalogueRead } from './catalogue';
+import { FIND_TOOL, findTool, indexLines, planTools, toolSize, type CatalogueRead } from './catalogue';
 import { ACTION_MISSING, actionAsks, actionValues } from './actions';
 import { routeFixed } from './fixed';
 import {
@@ -460,11 +460,7 @@ export function assistantUsecases(deps: AssistantDeps) {
    * Whether a read's data may reach the model now (D122 item 4): its connector's assistant switch and its own, as
    * `Registry.tools` asks them. A read the registry no longer has is closed.
    */
-  const readOpen = (capability: string) => {
-    if (OWN_TOOLS.has(capability)) return true;
-    const found = registry.find(capability);
-    return !!found && registry.forModel(found.connector.id, capability);
-  };
+  const readOpen = (capability: string) => OWN_TOOLS.has(capability) || registry.modelReadOpen(capability);
   /** The reads an answer made or was written from, by capability, Clew's own tools left out. */
   const readsOf = (meta: MessageMeta | undefined) =>
     [
@@ -1163,7 +1159,6 @@ export function assistantUsecases(deps: AssistantDeps) {
     materialSpace?: string,
     materialRefs?: string[],
   ): Promise<Produced | ModelUnavailableOutcome | HandedOutcome> {
-    if (!models.health.available(model.providerId)) return { unavailable: 'provider marked down' };
     const tools: CatalogueRead[] = model.tools ? registry.tools(audiencedActorOf(persona)) : [];
     const now = clock();
     // The assistant's own tools over the person's own data (D176 item 9), on a turn the model answers with tools: what
@@ -1364,11 +1359,11 @@ export function assistantUsecases(deps: AssistantDeps) {
       );
     // A tool of a system that gives the person tools may have its start prepared (D176 item 3): `clew.prepare` reads its
     // form when the model chooses it, once per tool in the turn, as the person, and the last start it prepared is the
-    // answer's. It is one of the turn's own tools, counted in the budget below. The connectors whose forms the model was
-    // given are what the answer was written from (`basis`), so closing one to the assistant later withholds the answer
-    // from the history (D122 item 4).
+    // answer's. Keep the profile reads behind what the model saw: a search hit needs the listing, a form needs
+    // both the listing and the declaration. Closing one withholds the answer and its follow-ups (D122 item 4).
     const starts: { last?: ToolStart } = {};
-    const formsRead = new Set<string>();
+    const toolConnectors = new Set<string>();
+    const toolReads = new Set<string>();
     // An action that stands by itself, by its id (D176 item 3): with its id alone, what it asks; with values, its work
     // item, started through the person's own start with the answers that fit, and nothing sent. A propose runs with its
     // answers, so the ones it requires are asked first; an execute's are completed by the person, or carried out under
@@ -1403,7 +1398,8 @@ export function assistantUsecases(deps: AssistantDeps) {
           prepares
             ? async tool => {
                 const form = await catalogue!.form(persona, tool, turn.signal);
-                formsRead.add(form.connector);
+                toolConnectors.add(form.connector);
+                for (const read of form.reads) toolReads.add(read);
                 return form;
               }
             : undefined,
@@ -1437,33 +1433,20 @@ export function assistantUsecases(deps: AssistantDeps) {
       open: openReads,
     });
     const searching = plan.indexed.length > 0 || toolSources.length > 0 || standalone.length > 0;
-    // What the turn's searches found, for this turn alone: the step the generator is in (`stepReads` hears it before
-    // each step) and the reads found in it. The searches of one step add up to at most `FOUND_MAX` reads together, so
-    // no step carries more than the budget; a search in a later step replaces them; a search that finds no read leaves
-    // them, since the model was told it has them.
-    const finding = { step: 0, at: -1, found: [] as string[] };
-    if (searching)
-      own.push(
-        findTool(
-          {
-            reads: plan.indexed,
-            ...(toolSources.length && deps.catalogue
-              ? { tools: () => deps.catalogue!.tools(persona, turn.signal) }
-              : {}),
-            ...(prepares ? { prepares: true } : {}),
-            ...(standalone.length ? { actions: standalone } : {}),
+    const search = searching
+      ? findTool({
+          reads: plan.indexed,
+          ...(toolSources.length && catalogue ? { tools: () => catalogue.tools(persona, turn.signal) } : {}),
+          listed: connector => {
+            toolConnectors.add(connector);
+            const list = registry.connector(connector)?.tools?.list;
+            if (list) toolReads.add(list);
           },
-          found => {
-            if (!found.length) return;
-            const names = found.map(r => r.name);
-            finding.found = (finding.at === finding.step ? [...new Set([...finding.found, ...names])] : names).slice(
-              0,
-              FOUND_MAX,
-            );
-            finding.at = finding.step;
-          },
-        ),
-      );
+          ...(prepares ? { prepares: true } : {}),
+          ...(standalone.length ? { actions: standalone } : {}),
+        })
+      : undefined;
+    if (search) own.push(search);
     const index = indexLines(plan.indexed, toolSources, standalone);
     // What the first step carries: the tools of the working material only when there is material to ask.
     const carried = toolSize(
@@ -1575,13 +1558,8 @@ export function assistantUsecases(deps: AssistantDeps) {
         // What another system's assistant answered stands with the person: a model that adds nothing has answered.
         emptyStands: () => turn.consulted.some(c => !c.failed),
         ...(guardedOwn.length ? { own: guardedOwn } : {}),
-        ...(plan.indexed.length
-          ? {
-              stepReads: (step: number) => {
-                finding.step = step;
-                return [...plan.active.map(r => r.name), ...finding.found];
-              },
-            }
+        ...(search && plan.indexed.length
+          ? { stepReads: () => [...plan.active.map(r => r.name), ...search.activeReads()] }
           : {}),
         // Whenever the search is offered, a step spent on it is not one of the turn's tool steps.
         ...(searching ? { search: FIND_TOOL } : {}),
@@ -1743,13 +1721,13 @@ export function assistantUsecases(deps: AssistantDeps) {
           ...pointedAt.map(o => originOf(o).connector),
           ...[...namedWork(told), ...[...lookedUp.values()].flatMap(p => told.work(p))].map(t => t.connector),
           ...answered.flatMap(r => rowConnectors(registry.find(r.capability)?.capability.view, r.output)),
-          // The systems whose tool forms the model was given (`clew.prepare`).
-          ...formsRead,
+          // Tool descriptions and forms shown by `clew.find` and `clew.prepare`.
+          ...toolConnectors,
           // The workbench, when the model computed on the working material (D176 item 5).
           ...(holder && material?.asked() ? [holder.connector] : []),
           ...inherited.connectors,
         ],
-        [...inherited.capabilities, ...(standing.record ? [standing.record.capability] : [])],
+        [...inherited.capabilities, ...toolReads, ...(standing.record ? [standing.record.capability] : [])],
       );
       return {
         body: parsed.body,
@@ -2181,7 +2159,8 @@ export function assistantUsecases(deps: AssistantDeps) {
     let produced: Produced | undefined;
     if (resolved.primaryThread) produced = await chipPath(persona, input.text, resolved.primaryThread);
     // The person's model is resolved on the server for every turn (D24): their pick, else the default; none means the router (D8).
-    const model = produced ? undefined : await models.resolve(persona);
+    const selected = produced ? undefined : await models.resolve(persona);
+    const model = selected && models.health.available(selected.providerId) ? selected : undefined;
     // The conversation a person's question starts gets its title from the model (`title.ts`), asked now from the question
     // alone, beside the turn's own call, and waited for at its end. Never for a standing task's turn, whose question is
     // the person's earlier instruction, nor for a turn that continues a conversation, whose title stays as it is.
@@ -2196,14 +2175,14 @@ export function assistantUsecases(deps: AssistantDeps) {
         failed: e =>
           deps.log('assistant: a conversation’s title was not written:', e instanceof Error ? e.name : typeof e),
       });
-    const fallback = model ? 'unavailable' : 'router';
-    let fallbackReason: string | undefined;
+    const fallback = selected ? 'unavailable' : 'router';
+    let fallbackReason = selected && !model ? 'provider marked down' : undefined;
     // The model suggested another system's assistant after its propose had become a work item.
     let handedOn = false;
     if (!produced && model) {
       // The assistants the model may consult, or hand this question to on the person's yes (D125 item 11, D177 item 9):
-      // only a question with nothing attached and nothing standing open on the page, since nothing of the conversation
-      // may follow it. A conversation may have an exchange with more than one of them. A source that does not answer in
+      // only a person's own question with nothing attached, no working material and nothing open on the page.
+      // A conversation may have an exchange with more than one of them. A source that does not answer in
       // time offers none, and Clew answers. A question that names someone the person manages or one of their open
       // cards is held by the tool itself (D125 item 13): nothing is sent or offered, and the model answers.
       // Where the person cannot be asked (a caller that offers nothing, Hem's line and the pane beside a page, a person
@@ -2213,12 +2192,15 @@ export function assistantUsecases(deps: AssistantDeps) {
       const asksFirst = !!observer.offers && !input.own;
       const outside =
         model.tools &&
+        !turn.standing &&
+        !input.material &&
+        !space &&
         !chips.length &&
         !thing &&
         (asksFirst || registry.list().some(c => registry.consultsUnasked(c.id)))
           ? deps.handover
           : undefined;
-      const listed = outside ? await outside.list(persona).catch(() => []) : [];
+      const listed = outside ? await outside.list(persona, 'model').catch(() => []) : [];
       const routable = (asksFirst ? listed : listed.filter(unasked)).slice(0, ROUTABLE_MAX);
       // What D125 item 13 holds, by the check the hand-over makes: a name among the person's people, or an open card.
       const held: HeldFor | undefined = people.named.length ? 'person' : named.length ? 'card' : undefined;
@@ -2271,14 +2253,25 @@ export function assistantUsecases(deps: AssistantDeps) {
     // A stop that came after a propose had become a work item, or after the assistant carried something out alone,
     // stops nothing more: the item and the acts stay, and the turn is written with them as the answer, so what the turn
     // wrote is always whole (WD-L3).
-    const stopped = !!observer.signal?.aborted && (!!turn.started || turn.acts.list.length > 0);
+    const stoppedAfterWrite = () => {
+      if (!observer.signal?.aborted) return false;
+      if (!turn.started && !turn.acts.list.length) throw new TurnStopped();
+      return true;
+    };
+    const interrupted = stoppedAfterWrite();
     // The model failed, was stopped or suggested another assistant after its propose had become a work item: the item
     // is the answer, and nothing is routed or started a second time. A stopped or handed-on turn's answer is Clew's own
     // words, not those of a model that failed.
     if (!produced && turn.started)
-      produced = await startedAnswer(persona, turn.started, stopped || handedOn ? 'router' : fallback, history, turn);
+      produced = await startedAnswer(
+        persona,
+        turn.started,
+        interrupted || handedOn ? 'router' : fallback,
+        history,
+        turn,
+      );
     // The same after the assistant carried something out alone (D176 item 9): what it did is the answer.
-    if (!produced && turn.acts.list.length) produced = actsAnswer(turn, stopped || handedOn ? 'router' : fallback);
+    if (!produced && turn.acts.list.length) produced = actsAnswer(turn, interrupted || handedOn ? 'router' : fallback);
     // The model failed after another system's assistant had answered (D177 item 9): that answer stands with the person,
     // and Clew adds nothing of its own beneath it, the router's guess least of all.
     if (!produced && turn.consulted.some(c => !c.failed))
@@ -2292,7 +2285,7 @@ export function assistantUsecases(deps: AssistantDeps) {
       };
     if (!produced && named.length) produced = cardPath(named, fallback);
     if (!produced) produced = await routerPath(persona, input.text, fallback, turn, people);
-    if (observer.signal?.aborted && !turn.started && !turn.acts.list.length) throw new TurnStopped();
+    stoppedAfterWrite();
     // Drawn in the turn: the chipped or named cards, then the asker's work about the people the question names or the
     // model looked up (D115), each once, three at most. Under a model's answer, work about a named person is drawn
     // only when the answer speaks of it: the model is told of that work and points at it when the question is about
@@ -2377,7 +2370,6 @@ export function assistantUsecases(deps: AssistantDeps) {
     // The title the model wrote for the conversation, bounded by `TITLE_MS` and normally written long before the
     // answer. A turn written whole after the person pressed Stoppa keeps the question, clipped, as its title.
     const titled = turn.title ? await turn.title.done : undefined;
-    const title = stopped ? undefined : titled?.title;
     const evidence = turn.evidence(produced.view);
     const assistantMeta: MessageMeta = {
       shape: produced.shape,
@@ -2495,6 +2487,9 @@ export function assistantUsecases(deps: AssistantDeps) {
         ? { ...produced.draft, actionId: produced.draft.actionId }
         : undefined;
     await store.transaction(async tx => {
+      // A stop while the title was still being written (or while waiting for this transaction) counts too.
+      const stopped = stoppedAfterWrite();
+      const title = stopped ? undefined : titled?.title;
       if (!existing && !storedEarly)
         await tx.insertThread(startedConversation(conversationId, at, summary, produced!.source, handover, title));
       else

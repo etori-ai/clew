@@ -15,6 +15,7 @@ import {
   type Capability,
   type Clew,
   type Connector,
+  type ModelToolForm,
 } from '../../packages/connectors/src/index';
 import { memoryThreadStore } from '../../apps/server/src/threads/adapters/memory';
 import { assistantUsecases, heardBody, type AssistantDeps } from '../../apps/server/src/assistant';
@@ -28,7 +29,6 @@ import {
   PREPARE_TOOL,
   parseToolId,
   prepareTool,
-  type PreparableForm,
 } from '../../apps/server/src/assistant/tools';
 import { Registry } from '../registry';
 
@@ -89,8 +89,9 @@ const DECLARATION: ToolDeclaration = {
   answer: { kind: 'text' },
 };
 /** The form as the registry hands it to the assistant: no version, a slot by its name, label and whether required. */
-const FORM: PreparableForm = {
+const FORM: ModelToolForm = {
   connector: 'flows',
+  reads: ['flows.tools', 'flows.tool'],
   source: 'Flödena',
   ref: 'mailing',
   name: 'Utskick',
@@ -108,7 +109,7 @@ const UNANSWERED =
   'Verktygets system svarar inte just nu, så formuläret gick inte att hämta. Säg det, och att personen kan försöka igen senare.';
 
 /** The tool over a form the test hands it, with every read of a form and every start it heard. */
-function prepared(read: (tool: { connector: string; ref: string }) => Promise<PreparableForm> = async () => FORM) {
+function prepared(read: (tool: { connector: string; ref: string }) => Promise<ModelToolForm> = async () => FORM) {
   const reads: Array<{ connector: string; ref: string }> = [];
   const starts: ToolStart[] = [];
   const tool = prepareTool(
@@ -276,7 +277,7 @@ describe('clew.prepare (prepareTool)', () => {
   });
 
   test('what was filled in is worded as the person reads it, in the form’s order: an option by its label, several and a list joined, a number with a decimal comma, a text on one line and a long one cut and marked', async () => {
-    const form: PreparableForm = {
+    const form: ModelToolForm = {
       ...FORM,
       fields: [
         { kind: 'long-text', name: 'brodtext', label: 'Brödtext', required: false },
@@ -735,6 +736,31 @@ const KEPT: ToolStart = {
 };
 
 describe('a turn that prepares a tool’s start (D176 item 3)', () => {
+  test('a search result alone depends on the listing, even when the form was never requested', async () => {
+    const description = 'Ett brev till hushållen.';
+    const w = world({
+      next: (_body, step) => (step === 0 ? calls('clew__find', { query: 'utskick' }) : says(description)),
+    });
+    const first = await w.ask('Vad gör Utskick?');
+    expect(toolAnswers(w.bodies[1]!).join(' ')).toContain(description);
+    expect(first.thread.messages.at(-1)?.meta?.basis).toMatchObject({
+      connectors: ['flows'],
+      capabilities: ['flows.tools'],
+    });
+    const followUp = { conversationId: first.conversationId };
+    // Closing just the form has no effect on a listing. The answer that repeats it inherits its restrictions.
+    w.registry.govern('flows', { ...openGovernance(), capabilities: { 'flows.tool': { model: false } } });
+    await w.ask('Upprepa svaret.', followUp);
+    expect(heardAnswers(w.bodies.at(-1)!)).toEqual([description]);
+
+    w.registry.govern('flows', { ...openGovernance(), capabilities: { 'flows.tools': { model: false } } });
+    await w.ask('Tack.', followUp);
+    const heard = heardAnswers(w.bodies.at(-1)!);
+    expect(heard).toHaveLength(2);
+    for (const answer of heard)
+      expect(answer).toBe('(Ett tidigare svar som inte lämnas till dig. Läs med verktygen det du behöver.)');
+  });
+
   test('search, form, prepare: the message keeps the start with its checked values, the answer sent carries none of its own, the audit row says how many fields, and no audit row or log line holds a value', async () => {
     const w = world({
       next: (_body, step) =>
@@ -779,6 +805,7 @@ describe('a turn that prepares a tool’s start (D176 item 3)', () => {
     expect(message.meta!.toolStart).toEqual(KEPT);
     expect(message.body).not.toContain(SENTINEL);
     expect(message.meta!.basis?.connectors).toContain('flows');
+    expect(message.meta!.basis?.capabilities).toEqual(['flows.tools', 'flows.tool']);
     expect(message.meta!.toolCalls ?? []).toEqual([]);
     // As it is stored, and read again.
     const stored = await w.store.readThread('hillevi', turn.thread.id);
@@ -900,6 +927,36 @@ describe('a turn that prepares a tool’s start (D176 item 3)', () => {
     expect(JSON.stringify(w.bodies[4]!.messages)).not.toContain(SENTINEL);
     expect(JSON.stringify(w.logged)).not.toContain(SENTINEL);
   });
+
+  for (const [read, rule] of [
+    ['flows.tool', { model: false }],
+    ['flows.tools', { model: false }],
+    ['flows.tool', { enabled: false }],
+    ['flows.tools', { enabled: false }],
+  ] as const) {
+    test(`closing ${read} for ${'model' in rule ? 'the model' : 'everyone'} withholds both a prepared form and what a follow-up said about it`, async () => {
+      const w = world({
+        next: (_body, step) =>
+          step === 0
+            ? calls('clew__prepare', { tool: 'flows:mailing', values: { rubrik: SENTINEL, antal: 3, mall: 'b' } })
+            : step === 1
+              ? says('Formuläret är ifyllt.')
+              : says('Jag använde sommarmallen.'),
+      });
+      const first = await w.ask('Förbered ett utskick.');
+      expect(first.thread.messages.at(-1)?.meta?.toolStart).toEqual(KEPT);
+      const followUp = { conversationId: first.conversationId };
+      await w.ask('Vilken mall använde du?', followUp);
+      expect(heardAnswers(w.bodies.at(-1)!).join(' ')).toContain(SENTINEL);
+
+      w.registry.govern('flows', { ...openGovernance(), capabilities: { [read]: rule } });
+      await w.ask('Tack.', followUp);
+      const heard = heardAnswers(w.bodies.at(-1)!);
+      expect(heard).toHaveLength(2);
+      for (const answer of heard)
+        expect(answer).toBe('(Ett tidigare svar som inte lämnas till dig. Läs med verktygen det du behöver.)');
+    });
+  }
 
   test('a question sent again under its turn key is answered with the stored answer, its start and values included, and nothing is asked again', async () => {
     const w = world({

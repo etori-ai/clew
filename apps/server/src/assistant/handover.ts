@@ -139,6 +139,7 @@ export function handoverPath(
       input.text,
       mine,
       (delta, reset) => emit(reset ? { type: 'text', delta, reset: true } : { type: 'text', delta }),
+      { kind: 'handover' },
       observer.signal,
     );
     emit({ type: 'step', step: { ...step, status: failed ? 'error' : 'complete', ms: took() } });
@@ -301,7 +302,7 @@ export interface AskedAnswer {
  * the source's conversation. `heard` hears the text as it arrives, and once more with `reset` when a failure takes back
  * what was heard. A failure, an answer without a word and an assistant that declined without one are said in Clew's
  * own words by the kind of failure (`askRefusal`), never the source's. The person stopping the turn (`stop`) is
- * `TurnStopped`. A hand-over passes no `limitMs`: the source's own bounds hold (D125 item 2). A consult passes its own
+ * `TurnStopped`. A hand-over uses the source's own bounds (D125 item 2). A consult passes its own limit
  * (D177 item 9): the source is told to stop then, and an answer that has not ended by then is a failure, whether or not
  * the source heard. Used by the hand-over (`handoverPath`) and by a consult (`consult.ts`) alike.
  */
@@ -312,10 +313,10 @@ export async function askAssistant(
   question: string,
   kept: { session?: string; link?: string } | undefined,
   heard: (delta: string, reset?: boolean) => void,
+  route: { kind: 'handover' } | { kind: 'consult'; limitMs: number },
   stop?: AbortSignal,
-  limitMs?: number,
 ): Promise<AskedAnswer> {
-  const limit = limitMs === undefined ? undefined : AbortSignal.timeout(limitMs);
+  const limit = route.kind === 'consult' ? AbortSignal.timeout(route.limitMs) : undefined;
   const signal = limit ? AbortSignal.any([...(stop ? [stop] : []), limit]) : stop;
   const continued = kept?.session;
   let body = '';
@@ -332,6 +333,7 @@ export async function askAssistant(
       persona,
       assistant.id,
       { question, ...(continued ? { session: continued } : {}) },
+      route.kind,
       signal,
     );
     for await (const event of limit ? within(events, limit, assistant.source) : events) {

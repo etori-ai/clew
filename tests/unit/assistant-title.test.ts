@@ -289,6 +289,19 @@ describe('the model writes the title of a conversation a question starts', () =>
     expect(turn.thread.messages.at(-1)!.meta).not.toHaveProperty('titleCall');
   });
 
+  test('a provider marked unavailable receives neither the question nor a request for its title', async () => {
+    const a = asked();
+    const w = world({ generate: model(a), available: false });
+    const turn = await w.assistant.converse(hillevi, { text: QUESTION });
+    expect(a.turns).toBe(0);
+    expect(a.titles).toEqual([]);
+    expect(turn.assistant).toBe('unavailable');
+    expect(turn.thread.title).toBe(clippedTitle(QUESTION));
+    const row = rowsOf(w, 'conversation.asked')[0]!;
+    expect(row.details).toMatchObject({ fallbackReason: 'provider marked down' });
+    expect(row.details).not.toHaveProperty('titleCall');
+  });
+
   test('without a model the router answers, no title is asked for, and the question, clipped, stands', async () => {
     const w = world();
     const turn = await w.assistant.converse(hillevi, { text: QUESTION });
@@ -314,6 +327,26 @@ describe('the model writes the title of a conversation a question starts', () =>
     expect(turn.thread.title).toBe(TITLE);
     expect(turn.thread.trigger).toEqual({ reason: 'Du ställde en fråga', source: 'Assistenten', at: T0 });
     expect(rowsOf(w, 'conversation.asked')[0]!.details).toMatchObject({ titleCall: { providerId: 'llm' } });
+  });
+
+  test('stopping after the answer while its title is pending saves no conversation', async () => {
+    const stop = new AbortController();
+    const a = asked();
+    const answer = model(a, { then: () => setTimeout(() => stop.abort(), 0) });
+    const w = world({
+      generate: async request => {
+        if (request.system !== TITLE_PROMPT) return answer(request);
+        await new Promise<void>(resolve => request.signal!.addEventListener('abort', () => resolve(), { once: true }));
+        throw new Error('aborted');
+      },
+    });
+    await expect(w.assistant.converse(hillevi, { text: QUESTION }, { signal: stop.signal })).rejects.toBeInstanceOf(
+      TurnStopped,
+    );
+    expect(a.turns).toBe(1);
+    expect(w.store.dump().filter(t => t.thread.kind === 'question')).toEqual([]);
+    expect(rowsOf(w, 'conversation.asked')).toEqual([]);
+    expect(rowsOf(w, 'conversation.stopped')).toMatchObject([{ details: { titleCall: { providerId: 'llm' } } }]);
   });
 
   test('a turn stopped before it answered saves no conversation, and its row keeps what the title call cost', async () => {

@@ -9,7 +9,7 @@ import {
   type ToolField,
   type ToolValue,
 } from '@clew/contracts/tools';
-import { CapabilityError } from '@clew/connectors';
+import { CapabilityError, type ModelToolForm } from '@clew/connectors';
 import { parseActionId } from './actions';
 import { sourceLine } from './context';
 import type { ClewTool } from './model';
@@ -24,20 +24,6 @@ import type { ClewTool } from './model';
  * span or an address. Pure: no I/O but the port it is given, no clock.
  */
 export const PREPARE_TOOL = 'clew.prepare';
-
-/** One tool's form as the assistant reaches it (`Registry.toolFormForModel`, through `AssistantDeps.catalogue.form`). */
-export interface PreparableForm {
-  connector: string;
-  /** The system's label, as the person reads it. */
-  source: string;
-  ref: string;
-  name: string;
-  description?: string;
-  fields: ToolField[];
-  /** The file slots, which the person hands in themself; the model cannot. */
-  files: Array<{ name: string; label: string; required: boolean }>;
-  answer: 'text' | 'document' | 'value';
-}
 
 /** A tool's id as the model writes it (`toolId`), split at its first colon; undefined when it is not one. */
 export function parseToolId(id: unknown): { connector: string; ref: string } | undefined {
@@ -73,7 +59,7 @@ function kindWords(field: ToolField): string {
       return `en lista med rader, högst ${TOOL_LIST_ENTRIES_MAX} rader om högst ${TOOL_LIST_ENTRY_MAX} tecken`;
   }
 }
-const ANSWER_WORDS: Record<PreparableForm['answer'], string> = {
+const ANSWER_WORDS: Record<ModelToolForm['answer'], string> = {
   text: 'en text',
   document: 'ett dokument',
   value: 'uppgifter i en tabell eller lista',
@@ -236,11 +222,11 @@ const PREPARED_NOTE =
  * turn starts the work item with nothing sent. `read` absent: the person has no tools, and only actions are prepared.
  */
 export function prepareTool(
-  read: ((tool: { connector: string; ref: string }) => Promise<PreparableForm>) | undefined,
+  read: ((tool: { connector: string; ref: string }) => Promise<ModelToolForm>) | undefined,
   prepared: (start: ToolStart) => void,
   options: { action?: (capability: string, values: unknown) => Promise<Record<string, unknown>> } = {},
 ): ClewTool {
-  const forms = new Map<string, Promise<PreparableForm>>();
+  const forms = new Map<string, Promise<ModelToolForm>>();
   const formOf = (tool: { connector: string; ref: string }) => {
     const key = `${tool.connector}:${tool.ref}`;
     let form = forms.get(key);
@@ -293,7 +279,7 @@ export function prepareTool(
       if (action && options.action) return options.action(action, 'values' in input ? input.values : undefined);
       const id = parseToolId(input.tool);
       if (!id || action) return { prepared: false, note: MISSING };
-      let form: PreparableForm;
+      let form: ModelToolForm;
       try {
         form = await formOf(id);
       } catch (error) {

@@ -257,8 +257,8 @@ export function consultation(
                 ? { type: 'consult', assistant: who, delta, reset: true }
                 : { type: 'consult', assistant: who, delta },
             ),
+          { kind: 'consult', limitMs: deps.limitMs },
           turn.signal,
-          deps.limitMs,
         ),
       );
     } catch (e) {

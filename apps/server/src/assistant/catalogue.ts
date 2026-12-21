@@ -206,7 +206,7 @@ const PREPARE_NOTE =
   'Ett verktyg startar du aldrig. Säg vilket som passar; vill personen ha det gjort, fyll i dess formulär med clew__prepare och verktygets id, så startar personen det själv. Skriv aldrig id:t i svaret.';
 /**
  * `clew.find`: the model's way to the part of the catalogue it was not handed. It answers the reads that match, which
- * `found` then offers as tools in the step after (the search itself reads nothing), and the tools of the tools profile
+ * `activeReads` then offers as tools in the step after (the search itself reads nothing), and the tools of the tools profile
  * that match, as data: each by its id (`toolId`, its connector and the source's key for it), its name, its system and
  * what it is for. The model says which one fits and never starts it (D176 item 3); with `prepares`, the turn offers
  * `clew.prepare`, and the model is told it may fill in the tool's form by its id. The actions that stand by themselves
@@ -215,17 +215,20 @@ const PREPARE_NOTE =
  * answers is what other systems wrote, bounded and on one line each; the id is Clew's to take back, and the model is
  * told never to write it.
  */
-export function findTool(
-  catalogue: {
-    reads: readonly CatalogueRead[];
-    tools?: () => Promise<CatalogueListing>;
-    prepares?: boolean;
-    actions?: readonly StandaloneAction[];
-  },
-  found: (reads: CatalogueRead[]) => void,
-): ClewTool {
+export function findTool(catalogue: {
+  reads: readonly CatalogueRead[];
+  tools?: () => Promise<CatalogueListing>;
+  /** The listing behind each tool actually shown to the model, for the answer's basis. */
+  listed?: (connector: string) => void;
+  prepares?: boolean;
+  actions?: readonly StandaloneAction[];
+}): ClewTool & { activeReads: () => string[] } {
+  // Every search in one step shares these slots. A later step replaces the selection only on a match.
+  const active = new Set<string>();
+  let step: number | undefined;
   return {
     name: FIND_TOOL,
+    activeReads: () => [...active],
     description:
       'Sök bland det personen har tillgång till men som inte finns bland dina verktyg: uppgifter att läsa i fler ' +
       'system, verktyg som personen själv startar' +
@@ -240,7 +243,7 @@ export function findTool(
       required: ['query'],
       additionalProperties: false,
     },
-    execute: async input => {
+    execute: async (input, call) => {
       // The sources' tools are listed when a search asks for them, as the person, and never to start a turn.
       const { tools, complete } = catalogue.tools ? await catalogue.tools() : { tools: [], complete: true };
       const query = typeof input.query === 'string' ? input.query : '';
@@ -248,16 +251,27 @@ export function findTool(
         ...findInCatalogue(query, { reads: catalogue.reads, tools }),
         actions: findActions(query, catalogue.actions ?? []),
       };
-      found(hits.reads);
       if (!hits.reads.length && !hits.tools.length && !hits.actions.length) {
         if (!complete) return { hittade: 0, ofullständig: true, note: PARTIAL_NOTE };
         return { hittade: 0, note: 'Inget passade. Pröva andra ord en gång, eller säg att uppgiften inte finns här.' };
       }
+      if (hits.reads.length && (call?.step === undefined || call.step !== step)) {
+        active.clear();
+        step = call?.step;
+      }
+      // Only promise a read that actually fits. A repeated match costs no extra slot.
+      const offered = hits.reads.filter(read => {
+        if (active.has(read.name)) return true;
+        if (active.size >= FOUND_MAX) return false;
+        active.add(read.name);
+        return true;
+      });
+      for (const tool of hits.tools) catalogue.listed?.(tool.connector);
       return {
         ...(!complete ? { ofullständig: true } : {}),
-        ...(hits.reads.length
+        ...(offered.length
           ? {
-              läsningar: hits.reads.map(r => ({
+              läsningar: offered.map(r => ({
                 verktyg: toToolName(r.name),
                 namn: said(r.title),
                 system: said(r.source),
@@ -278,7 +292,10 @@ export function findTool(
         ...(hits.actions.length ? { åtgärder: hits.actions.map(foundAction) } : {}),
         note: [
           ...(!complete ? [PARTIAL_NOTE] : []),
-          ...(hits.reads.length ? ['Läsningarna är nu dina verktyg: anropa den som passar.'] : []),
+          ...(offered.length ? ['Läsningarna är nu dina verktyg: anropa den som passar.'] : []),
+          ...(offered.length < hits.reads.length
+            ? ['Alla träffar ryms inte i nästa steg. Sök igen i ett senare steg om du behöver fler läsningar.']
+            : []),
           ...(hits.tools.length ? [catalogue.prepares ? PREPARE_NOTE : TOOLS_NOTE] : []),
           ...(hits.actions.length ? [ACTIONS_NOTE] : []),
         ].join(' '),

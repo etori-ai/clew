@@ -18,7 +18,7 @@ import type {
   ModelState,
   ProviderHealth,
 } from '@clew/contracts';
-import type { Registry, WorkbenchHolder, WorkbenchPut } from '@clew/connectors';
+import type { ModelToolForm, Registry, WorkbenchHolder, WorkbenchPut } from '@clew/connectors';
 import type {
   WorkbenchChart,
   WorkbenchChartInput,
@@ -36,7 +36,6 @@ import type { ThreadStore } from '../threads/model';
 import type { CatalogueListing } from './catalogue';
 import type { PageKind, PageResolver } from './context';
 import type { ModelGenerate } from './model';
-import type { PreparableForm } from './tools';
 
 /**
  * The ports of the assistant (D25). `ThreadStore` holds the conversations (question threads) and the drafts on cards.
@@ -288,6 +287,7 @@ export interface AssistantDeps {
     | 'recordActions'
     | 'validate'
     | 'forModel'
+    | 'modelReadOpen'
     | 'toolsOpenToModel'
     | 'consultsUnasked'
     | 'stands'
@@ -308,7 +308,7 @@ export interface AssistantDeps {
       persona: AuthenticatedContext,
       tool: { connector: string; ref: string },
       signal?: AbortSignal,
-    ) => Promise<PreparableForm>;
+    ) => Promise<ModelToolForm>;
   };
   /**
    * Run a read through the registry as the person, on the assistant's behalf: every call the assistant makes says so
@@ -359,11 +359,12 @@ export interface AssistantDeps {
    * call. Absent, and no conversation can be handed over.
    */
   handover?: {
-    list: (persona: AuthenticatedContext) => Promise<HandoverAssistant[]>;
+    list: (persona: AuthenticatedContext, audience?: 'model') => Promise<HandoverAssistant[]>;
     ask: (
       persona: AuthenticatedContext,
       assistant: string,
       ask: Omit<AssistantAsk, 'assistant'>,
+      route: 'handover' | 'consult',
       signal?: AbortSignal,
     ) => AsyncIterable<AssistantAskEvent>;
   };

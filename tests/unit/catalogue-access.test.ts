@@ -92,7 +92,7 @@ describe('one tool through an entrance and through the assistant', () => {
       });
       expect(await entrance.tools(person)).toEqual({ complete, tools: [] });
       expect(await model.tools(person)).toEqual({ complete, tools: [] });
-      const find = findTool({ reads: [], tools: () => model.tools(person) }, () => undefined);
+      const find = findTool({ reads: [], tools: () => model.tools(person) });
       const answer = await find.execute({ query: 'utskick' });
       if (complete) expect(answer).toMatchObject({ hittade: 0, note: expect.stringContaining('Inget passade') });
       else
@@ -107,7 +107,7 @@ describe('one tool through an entrance and through the assistant', () => {
         throw new Error('unavailable');
       }),
     );
-    const find = findTool({ reads: [], tools: () => model.tools(person) }, () => undefined);
+    const find = findTool({ reads: [], tools: () => model.tools(person) });
     expect(await find.execute({ query: 'utskick' })).toMatchObject({
       verktyg: [{ id: 'flows:mailing', namn: 'Utskick' }],
       ofullständig: true,

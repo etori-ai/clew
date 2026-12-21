@@ -58,6 +58,7 @@ const inStep = (n: number) => ({ messages: Array.from({ length: n }, () => ({}))
 const kunskap = (
   answers: Partial<Record<'hr' | 'it', () => AsyncIterable<AssistantAskEvent>>>,
   asked: AssistantAsk[] = [],
+  onListing?: () => void,
 ): Connector => ({
   id: 'kunskap',
   kind: 'passthrough',
@@ -73,12 +74,15 @@ const kunskap = (
       output: { type: 'object' } as never,
       model: false,
       scope: {},
-      run: async () => ({
-        assistants: [
-          { ref: 'hr', name: 'HR-assistenten', description: 'Anställning och ledighet.' },
-          { ref: 'it', name: 'IT-assistenten', description: 'Datorer och behörigheter.' },
-        ],
-      }),
+      run: async () => {
+        onListing?.();
+        return {
+          assistants: [
+            { ref: 'hr', name: 'HR-assistenten', description: 'Anställning och ledighet.' },
+            { ref: 'it', name: 'IT-assistenten', description: 'Datorer och behörigheter.' },
+          ],
+        };
+      },
     },
   ],
   assistants: {
@@ -326,6 +330,89 @@ describe('an assistant consulted without asking first (D177 item 9)', () => {
 
 describe('what is not consulted (D177 item 9, D125 items 11 and 13)', () => {
   const managed = [{ key: 'anna', userName: 'anna', name: 'Anna Lindqvist', unit: 'Skönsmons skola' }];
+  test('revoking automatic consultation after listing prevents the send, but a person can still hand over', async () => {
+    const seen = { outputs: [] as unknown[] };
+    const w = world({
+      generate: req => {
+        w.registry.govern('hello', openGovernance());
+        return consulting([GUIDE], 'Klart.', seen)(req);
+      },
+    });
+    await w.assistant.converse(hillevi, { text: Q }, { offers: true });
+    expect(seen.outputs).toMatchObject([{ consulted: false }]);
+    expect(asks(w)).toEqual([]);
+    const handed = await w.assistant.converse(hillevi, { text: Q, assistant: GUIDE });
+    expect(handed.assistant).toBe('handover');
+    expect(asks(w)).toEqual([{ assistant: 'guide', question: Q }]);
+  });
+  test('a revocation during the final listing prevents the question from leaving', async () => {
+    let listings = 0;
+    const asked: AssistantAsk[] = [];
+    const w = world({
+      generate: consulting([HR], 'Jag svarar själv.'),
+      extra: [
+        kunskap({ hr: answering('Svar') }, asked, () => {
+          // The model saw the first listing. The source lists again just before the question is sent.
+          if (++listings === 2) w.registry.govern('kunskap', openGovernance());
+        }),
+      ],
+    });
+    await w.assistant.converse(hillevi, { text: Q });
+    expect(listings).toBe(2);
+    expect(asked).toEqual([]);
+  });
+  test('a model denied access while the source answers gets neither its text nor its session', async () => {
+    const seen = { outputs: [] as unknown[] };
+    const asked: AssistantAsk[] = [];
+    const w = world({
+      generate: consulting([HR], 'Jag svarar själv.', seen),
+      extra: [
+        kunskap(
+          {
+            hr: async function* () {
+              yield { type: 'text', delta: 'Privat svar' };
+              w.registry.govern('kunskap', {
+                ...openGovernance(),
+                capabilities: { 'kunskap.assistants': { consult: true, model: false } },
+              });
+              yield { type: 'done', session: 'privat-session' };
+            },
+          },
+          asked,
+        ),
+      ],
+    });
+    const turn = await w.assistant.converse(hillevi, { text: Q });
+    expect(asked).toEqual([{ assistant: 'hr', question: Q }]);
+    expect(seen.outputs).toMatchObject([{ consulted: false }]);
+    expect(turn.thread.messages.at(-1)?.meta?.consulted).toMatchObject([{ assistant: HR, failed: true }]);
+    expect(JSON.stringify([seen.outputs, turn.thread])).not.toMatch(/Privat svar|privat-session/);
+  });
+  test('standing instructions and questions with working material never list or consult another assistant', async () => {
+    const prompts: Array<{ system: string; tools: string[] }> = [];
+    const w = world({
+      generate: async request => {
+        prompts.push({ system: request.system, tools: Object.keys(request.tools) });
+        if (request.tools['clew__consult']) return consulting([GUIDE], 'Klart.')(request);
+        return { text: 'Klart.', toolCalls: [] };
+      },
+    });
+    await w.assistant.converse(hillevi, { text: Q, turn: 'task-run-1' }, {}, { standing: { task: 'task-1' } });
+    await w.assistant.converse(
+      hillevi,
+      { text: Q, material: 'bbc54586-ea31-4116-a217-57df57265a70' },
+      { offers: true },
+    );
+    expect(prompts).toHaveLength(2);
+    for (const prompt of prompts) {
+      expect(prompt.tools).not.toContain('clew__consult');
+      expect(prompt.system).not.toContain('Hello-guiden');
+    }
+    expect(w.sent).toEqual([]);
+    expect(consultedRows(w)).toEqual([]);
+    await w.assistant.converse(hillevi, { text: Q });
+    expect(asks(w)).toEqual([{ assistant: 'guide', question: Q }]);
+  });
   test('with the switch off the choice ends in the offer to the person, and nothing is sent', async () => {
     const seen = { outputs: [] as any[] } as { system?: string; outputs: any[] };
     const w = world({ generate: consulting([GUIDE], 'Skrivet ändå.', seen), unasked: false });

@@ -18,7 +18,6 @@ import {
   modelAnswer,
   TOOL_STEPS,
   toToolName,
-  type ClewTool,
 } from '../../apps/server/src/assistant/model';
 
 /**
@@ -105,7 +104,7 @@ describe('which reads a turn carries (planTools)', () => {
 describe('what a step’s definitions cost (toolSize)', () => {
   test('counts the definitions and the characters of their names, descriptions and input schemas, as the generator is handed them', () => {
     const reads = [read('hr.whoIsOn', { title: 'Vem är på plats', description: 'Närvaron i dag.', source: 'HR' })];
-    const find = findTool({ reads: [] }, () => undefined);
+    const find = findTool({ reads: [] });
     const size = toolSize(reads, [find]);
     expect(size.tools).toBe(2);
     // What `buildTools` hands the generator: each tool's name, its description and its input schema.
@@ -202,22 +201,18 @@ describe('clew.find (findTool)', () => {
   ];
   test('the tools are listed when the search runs, never when it is made; what is found is reported and answered, a tool by its id, name, system and what it does', async () => {
     let listed = 0;
-    const found: CatalogueRead[][] = [];
-    const find = findTool(
-      {
-        reads: indexed,
-        tools: async () => {
-          listed++;
-          return { tools, complete: true };
-        },
+    const find = findTool({
+      reads: indexed,
+      tools: async () => {
+        listed++;
+        return { tools, complete: true };
       },
-      hits => found.push(hits),
-    );
+    });
     expect(find.name).toBe(FIND_TOOL);
     expect(listed).toBe(0);
     const answer = await find.execute({ query: 'semesterdagar' });
     expect(listed).toBe(1);
-    expect(found).toEqual([indexed]);
+    expect(find.activeReads()).toEqual(names(indexed));
     expect(answer).toEqual({
       läsningar: [
         {
@@ -234,10 +229,7 @@ describe('clew.find (findTool)', () => {
     });
   });
   test('where the turn may prepare a tool’s start, the note says how, by the tool’s id, and that the id is never written (D176 item 3)', async () => {
-    const find = findTool(
-      { reads: [], tools: async () => ({ tools, complete: true }), prepares: true },
-      () => undefined,
-    );
+    const find = findTool({ reads: [], tools: async () => ({ tools, complete: true }), prepares: true });
     expect(await find.execute({ query: 'semesterutskick' })).toEqual({
       verktyg: [
         { id: 'flowsconn:tool-ref-7f3a', namn: 'Semesterutskick', system: 'Flödena', gör: 'Ett brev om semester.' },
@@ -245,20 +237,32 @@ describe('clew.find (findTool)', () => {
       note: 'Ett verktyg startar du aldrig. Säg vilket som passar; vill personen ha det gjort, fyll i dess formulär med clew__prepare och verktygets id, så startar personen det själv. Skriv aldrig id:t i svaret.',
     });
   });
-  test('nothing found says so, and reports a search that found nothing', async () => {
-    const found: CatalogueRead[][] = [];
-    const find = findTool({ reads: indexed, tools: async () => ({ tools, complete: true }) }, hits => found.push(hits));
+  test('repeat hits share slots, a full step promises no extra read, and a later step can find it', async () => {
+    const payroll = Array.from({ length: FOUND_MAX }, (_, i) => read(`pay.r${i}`, { title: 'Lönebesked' }));
+    const find = findTool({ reads: [...payroll, ...indexed] });
+    await find.execute({ query: 'lönebesked' }, { step: 1 });
+    const repeated = await find.execute({ query: 'lönebesked' }, { step: 1 });
+    expect(repeated).toMatchObject({ läsningar: expect.any(Array) });
+    const full = await find.execute({ query: 'semesterdagar' }, { step: 1 });
+    expect(full).not.toHaveProperty('läsningar');
+    expect(full).toMatchObject({ note: expect.stringContaining('Alla träffar ryms inte') });
+    expect(find.activeReads()).toEqual(names(payroll));
+    await find.execute({ query: 'semesterdagar' }, { step: 2 });
+    expect(find.activeReads()).toEqual(names(indexed));
+  });
+  test('an empty search says so and activates no reads', async () => {
+    const find = findTool({ reads: indexed, tools: async () => ({ tools, complete: true }) });
     expect(await find.execute({ query: 'lönespecifikation' })).toEqual({
       hittade: 0,
       note: 'Inget passade. Pröva andra ord en gång, eller säg att uppgiften inte finns här.',
     });
-    expect(found).toEqual([[]]);
+    expect(find.activeReads()).toEqual([]);
     // A query that is not text is a query of nothing.
     expect(await find.execute({ query: 7 })).toMatchObject({ hittade: 0 });
   });
   test('what a source wrote is answered bounded and on one line', async () => {
     const long = read('x.long', { title: 'Lång\nrad', description: 'a'.repeat(1000), source: 'Källa' });
-    const answer = (await findTool({ reads: [long] }, () => undefined).execute({ query: 'lång' })) as {
+    const answer = (await findTool({ reads: [long] }).execute({ query: 'lång' })) as {
       läsningar: Array<{ namn: string; svarar: string }>;
     };
     expect(answer.läsningar[0]!.namn).toBe('Lång rad');
@@ -319,12 +323,8 @@ function overBudget(generate: ReturnType<typeof endpoint>['generate']) {
   );
   const reads = [...mine, ...remote(60), ...payroll];
   const plan = planTools(reads, { own: 0 });
-  // The turn's part, played simply: the last search's reads are offered, and which steps were asked is kept.
-  let found: string[] = [];
   const asked: number[] = [];
-  const find: ClewTool = findTool({ reads: plan.indexed }, hits => {
-    found = hits.map(r => r.name);
-  });
+  const find = findTool({ reads: plan.indexed });
   const ran: string[] = [];
   const answer = () =>
     modelAnswer({
@@ -340,7 +340,7 @@ function overBudget(generate: ReturnType<typeof endpoint>['generate']) {
       own: [find],
       stepReads: step => {
         asked.push(step);
-        return [...names(plan.active), ...found];
+        return [...names(plan.active), ...find.activeReads()];
       },
       search: FIND_TOOL,
     });
@@ -451,7 +451,7 @@ describe('the generator carries a bounded list per step and offers what a search
       tools: reads,
       run: async () => ({ rows: [] }),
       generate: model.generate,
-      own: [findTool({ reads: [] }, () => undefined)],
+      own: [findTool({ reads: [] })],
     });
     expect(model.bodies).toHaveLength(TOOL_STEPS + 1);
   });

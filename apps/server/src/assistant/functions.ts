@@ -103,13 +103,15 @@ export function assistantFunctions<P extends { id: string; name: string }>(sourc
     // The assistants of other systems (the assistants profile): listed and asked through the registry as the person,
     // with their live authority and their own token for the source, so the registry's checks hold on every question.
     handover: {
-      list: persona =>
+      list: (persona, audience) =>
         registry.assistantsFor(audiencedActorOf(persona), {
+          ...(audience === 'model' ? { forModel: true } : {}),
           authorize: () => persona.authorize(),
           delegate: persona.delegate,
         }),
-      ask: (persona, assistant, ask, signal) =>
+      ask: (persona, assistant, ask, route, signal) =>
         registry.ask(audiencedActorOf(persona), assistant, ask, {
+          ...(route === 'consult' ? { forModel: true } : {}),
           authorize: () => persona.authorize(),
           delegate: persona.delegate,
           ...(signal ? { signal } : {}),

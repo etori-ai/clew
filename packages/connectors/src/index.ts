@@ -2335,8 +2335,9 @@ export class Registry implements HoldingsReader {
    * capability's run checks is checked here, since this is no capability: the connector is visible to the person and
    * its listing read switched on and in their scope; the person's live authority holds; and the assistant is one the
    * source lists for them now, read again for this question, so an assistant withdrawn in the source cannot be asked
-   * by its old key. Events out of the profile's shape are the source's failure. The governance and the authority are
-   * read again before the final event is released, so a turn whose permission ended while it was answered is refused
+   * by its old key. A consult (`forModel`) also needs permission to ask without confirmation, both when the question
+   * leaves and when the answer comes back. Events out of the profile's shape are the source's failure. The governance
+   * and authority are read again before the final event, so a turn whose permission ended while it was answered is refused
    * and its caller stores nothing. Yields `text` and `source` events and ends with exactly one `done` or `handback`
    * (the assistant returning the conversation, D125 item 12); an `error` event, or a stream that ends without one, is
    * thrown as a `CapabilityError` with the protocol's code.
@@ -2351,10 +2352,15 @@ export class Registry implements HoldingsReader {
     if (context.authorize) await context.authorize();
     const cut = assistant.indexOf(':');
     const ref = assistant.slice(cut + 1);
-    const holder = cut > 0 ? this.assistantsHolder(actor, assistant.slice(0, cut)) : undefined;
+    const connector = assistant.slice(0, cut);
+    const current = () =>
+      context.forModel && !this.consultsUnasked(connector) ? undefined : this.assistantsHolder(actor, connector);
+    const holder = cut > 0 ? current() : undefined;
     if (!holder) throw unknownCapability();
     const { resolution: _resolution, direct: _direct, caller: _caller, ...carried } = context;
     const listed = await this.listedAssistants(actor, holder, carried);
+    // The listing refreshes governance and checks the person's authority again before it returns.
+    if (current() !== holder) throw unknownCapability();
     if (!listed.some(a => a.ref === ref)) throw new CapabilityError('Assistenten finns inte längre.', 'not-found');
     const clew = this.clewFor(actor, carried, holder.id);
     let ended = false;
@@ -2367,7 +2373,7 @@ export class Registry implements HoldingsReader {
       if (event.type === 'done' || event.type === 'handback') {
         await this.refresh();
         if (context.authorize) await context.authorize();
-        if (this.assistantsHolder(actor, holder.id) !== holder) throw unknownCapability();
+        if (current() !== holder) throw unknownCapability();
         ended = true;
       }
       yield event;
@@ -2409,7 +2415,10 @@ export class Registry implements HoldingsReader {
    */
   toolsOpenToModel(connectorId: string): boolean {
     const tools = this.connectors.get(connectorId)?.tools;
-    return !!tools && this.forModel(connectorId, tools.list);
+    return !!tools && this.toolReadOpen(connectorId, tools.list);
+  }
+  private toolReadOpen(connectorId: string, name: string): boolean {
+    return this.governance(connectorId).capabilities[name]?.enabled !== false && this.forModel(connectorId, name);
   }
   /**
    * Whether Clew's assistant may consult a connector's assistants in the middle of its turn without the person being
@@ -2529,7 +2538,19 @@ export class Registry implements HoldingsReader {
    */
   private formsOpenToModel(connectorId: string): boolean {
     const tools = this.connectors.get(connectorId)?.tools;
-    return !!tools && this.toolsOpenToModel(connectorId) && this.forModel(connectorId, tools.describe);
+    return !!tools && this.toolsOpenToModel(connectorId) && this.toolReadOpen(connectorId, tools.describe);
+  }
+  /**
+   * Whether a model may still have an earlier answer drawn from this read. The tools profile's listing and form
+   * are read only through their own entry points, so they obey those switches here and stay out of `find`.
+   */
+  modelReadOpen(name: string): boolean {
+    const found = this.capabilities.get(name);
+    if (!found) return false;
+    const { id, tools } = found.connector;
+    if (tools?.describe === name) return this.formsOpenToModel(id);
+    if (tools?.list === name) return this.toolsOpenToModel(id);
+    return !profileRead(found) && this.forModel(id, name);
   }
   /**
    * One tool's form as a model is given it to prepare a start (D176 item 3, D179 as amended 2026-12-11): the tool by
@@ -2556,6 +2577,7 @@ export class Registry implements HoldingsReader {
     if (!this.formsOpenToModel(holder.id)) throw unknownCapability();
     return {
       connector: holder.id,
+      reads: [holder.tools.list, holder.tools.describe],
       source: holder.source,
       ref: declaration.ref,
       name: declaration.name,
@@ -3336,6 +3358,8 @@ export type ModelListedTool = Pick<ListedTool, 'connector' | 'source' | 'ref' | 
  * fields, the file slots the person hands in themself, and the kind of its answer. Never its version, a run or a result.
  */
 export interface ModelToolForm extends ModelListedTool {
+  /** The profile reads that govern reuse of this form in the conversation. Never part of the model's input. */
+  reads: readonly [list: string, describe: string];
   fields: ToolField[];
   files: Array<Pick<ToolFileSlot, 'name' | 'label' | 'required'>>;
   answer: ToolAnswer['kind'];

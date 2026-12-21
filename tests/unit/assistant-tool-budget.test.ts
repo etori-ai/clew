@@ -388,6 +388,13 @@ describe('a person over the tool budget (D176 item 4)', () => {
     const capped = found(w.bodies[2]!);
     expect(capped).toHaveLength(FOUND_MAX);
     expect(capped.every(name => /^(hr|fin)__/.test(name))).toBe(true);
+    const answers = toolAnswers(w.bodies[2]!).slice(-2);
+    const promised = answers.flatMap(answer => {
+      const result: { läsningar?: Array<{ verktyg: string }> } = JSON.parse(answer);
+      return result.läsningar?.map(read => read.verktyg) ?? [];
+    });
+    expect(promised.sort()).toEqual([...capped].sort());
+    expect(answers.join(' ')).toContain('Alla träffar ryms inte');
     // A later step's search replaces them; one that finds nothing leaves them.
     expect(found(w.bodies[3]!).sort()).toEqual(['payroll__earlier', 'payroll__slips']);
     expect(found(w.bodies[4]!).sort()).toEqual(['payroll__earlier', 'payroll__slips']);
@@ -528,7 +535,7 @@ describe('tools the administrator has closed to the assistant (D122 item 4, D176
     // The assistant's port names only the open system, and its search finds nothing of the closed ones.
     const catalogue = assistantFunctions({ registry }).catalogue!;
     expect(catalogue.sources(hillevi)).toEqual(['Flödena']);
-    const find = findTool({ reads: [], tools: () => catalogue.tools(hillevi) }, () => undefined);
+    const find = findTool({ reads: [], tools: () => catalogue.tools(hillevi) });
     for (const query of ['hemligt verktyg', 'dolt verktyg', 'stängda', 'listan'])
       expect(await find.execute({ query })).toMatchObject({ hittade: 0 });
     const answer = await find.execute({ query: 'utskick' });
