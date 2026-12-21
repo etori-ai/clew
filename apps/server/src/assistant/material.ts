@@ -638,8 +638,10 @@ function keptReading(reading: Record<string, unknown>, held: Held, cut: boolean,
 const cellTold = (cell: unknown) =>
   typeof cell === 'string' && cell.length > CELL_TOLD ? cell.slice(0, CELL_TOLD - 1) + '…' : cell;
 /**
- * A query's answer as the model is given it: at most `QUERY_ROWS_TOLD` rows in `QUERY_CHARS_TOLD` characters, how many
- * there were, and when they are cut, that they are and what to ask instead.
+ * A query's answer as the model is given it, in `QUERY_CHARS_TOLD` characters at most as JSON: its columns and at most
+ * `QUERY_ROWS_TOLD` rows, how many there were, and when they are cut, that they are and what to ask instead. When the
+ * column names do not fit even without a row, no name and no row is given: only how many columns and rows there were,
+ * and to ask for fewer columns.
  */
 export function resultTold(result: Extract<WorkbenchResult, { columns: unknown }>) {
   const total = result.rows.length;
@@ -660,7 +662,14 @@ export function resultTold(result: Extract<WorkbenchResult, { columns: unknown }
   const fits = (n: number) => JSON.stringify(make(n)).length <= QUERY_CHARS_TOLD;
   let lo = 0,
     hi = Math.min(total, QUERY_ROWS_TOLD);
+  // Whole first: rows shorter than the note a cut adds can fit where the answer without them does not.
   if (fits(hi)) return make(hi);
+  if (!fits(0))
+    return {
+      antal: total,
+      notering: `Svaret har för många eller för långa kolumnnamn för att lämnas till dig: ${count(result.columns.length, 'kolumn', 'kolumner')} och ${result.truncated ? 'fler än ' : ''}${count(total, 'rad', 'rader')}. Välj färre kolumner i frågan, eller ge dem kortare namn med as.`,
+    };
+  // Every answer without all its rows carries the note, so the length grows with the rows: the most that fit.
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2);
     if (fits(mid)) lo = mid;
@@ -680,7 +689,7 @@ export function inspectionTold(handle: string, inspection: WorkbenchInspection) 
     ...(inspection.rejected ? { olästaRader: inspection.rejected } : {}),
     kolumner: columns,
     exempel: sample.map(r => r.map(cellTold)),
-    ...(left ? { notering: `Tabellen har ${left} kolumner till som inte får plats här.` } : {}),
+    ...(left ? { notering: `Tabellen har ${count(left, 'kolumn', 'kolumner')} till som inte får plats här.` } : {}),
   });
   const fits = (value: unknown) => JSON.stringify(value).length <= INSPECTION_CHARS_TOLD;
   const whole = make(inspection.columns, inspection.sample);

@@ -7,7 +7,11 @@ import {
   type Capability,
   type Connector,
 } from '../../packages/connectors/src/index';
-import { WORKBENCH_FILE_ENDINGS, WORKBENCH_BYTES_MAX } from '../../packages/contracts/src/workbench';
+import {
+  WORKBENCH_FILE_ENDINGS,
+  WORKBENCH_BYTES_MAX,
+  type WorkbenchInspection,
+} from '../../packages/contracts/src/workbench';
 import { InputError } from '../../apps/server/src/context';
 import { memoryThreadStore } from '../../apps/server/src/threads/adapters/memory';
 import { threadAccess } from '../../apps/server/src/threads/access';
@@ -17,10 +21,14 @@ import { TOOL_BUDGET } from '../../apps/server/src/assistant/catalogue';
 import { TOOL_STEPS, type ModelGenerate, type ToolCallRecord } from '../../apps/server/src/assistant/model';
 import {
   handleOf,
+  INSPECTION_CHARS_TOLD,
+  inspectionTold,
   keptName,
   MATERIAL_STEPS,
   MATERIAL_TURN_MS,
+  QUERY_CHARS_TOLD,
   QUERY_ROWS_TOLD,
+  resultTold,
 } from '../../apps/server/src/assistant/material';
 import { NO_WORKBENCH, workingSet } from '../../apps/server/src/assistant/workingset';
 import { Registry } from '../registry';
@@ -872,6 +880,149 @@ describe('the names the model asks the material by (D176 item 5)', () => {
     expect(add('§§.csv', 'file')).toBe('tabell');
     for (const h of taken) expect(h).toMatch(/^[a-z][a-z0-9_]{0,30}$/);
     expect(keptName('Fakturor/leverantörer', 'Ekonomi')).toBe('Fakturor-leverantörer · Ekonomi');
+  });
+});
+
+describe('what the model is told of a query’s answer and of a table (D176 item 5)', () => {
+  type Cell = string | number | boolean | null;
+  /** What the model is handed is the answer as JSON: measured as that, never as text. */
+  const size = (value: unknown) => JSON.stringify(value).length;
+  const told = (columns: string[], rows: Cell[][], truncated = false) =>
+    resultTold({ columns, rows, ...(truncated ? { truncated: true as const } : {}) });
+  /** `n` different names of `length` characters each, filled out with `fill`. */
+  const names = (n: number, length: number, fill = 'x') =>
+    Array.from({ length: n }, (_, i) => `k${i}_`.padEnd(length, fill));
+  const ones = (columns: string[]) => columns.map(() => 1);
+  const tooWide = (columns: number, rows: string) =>
+    `Svaret har för många eller för långa kolumnnamn för att lämnas till dig: ${columns} kolumner och ${rows}. Välj färre kolumner i frågan, eller ge dem kortare namn med as.`;
+
+  test('a small answer comes back whole: every column, every row, and no note', () => {
+    const rows: Cell[][] = [
+      ['Skönsmons skola', 12.5],
+      ['Hemtjänst Centrum', null],
+    ];
+    expect(told(['enhet', 'summa'], rows)).toEqual({ kolumner: ['enhet', 'summa'], rader: rows, antal: 2 });
+  });
+
+  test('names that do not fit even without a row give no name and no row: how many columns and rows, and to ask for fewer', () => {
+    // The review's reproduction: 200 different names of 200 characters and one row of ones, 40 794 characters before.
+    const columns = names(200, 200);
+    const answer = told(columns, [ones(columns)]);
+    expect(answer).toEqual({ antal: 1, notering: tooWide(200, '1 rad') });
+    expect(size(answer)).toBeLessThanOrEqual(QUERY_CHARS_TOLD);
+    // An empty answer, and one the engine cut, are told the same way.
+    expect(told(columns, [])).toEqual({ antal: 0, notering: tooWide(200, '0 rader') });
+    expect(
+      told(
+        columns,
+        Array.from({ length: 500 }, () => ones(columns)),
+        true,
+      ),
+    ).toEqual({ antal: 500, notering: tooWide(200, 'fler än 500 rader') });
+  });
+
+  test('a name is measured as JSON writes it: quotes, backslashes and control characters take more room than as text', () => {
+    // 20 names of 200 characters are 4 000 characters as text, which would fit; written as JSON they are three times that.
+    const columns = names(20, 200, '"\\\u0001\n');
+    expect(columns.join('').length).toBeLessThan(QUERY_CHARS_TOLD);
+    expect(told(columns, [])).toEqual({ antal: 0, notering: tooWide(20, '0 rader') });
+    // Letters beyond ASCII are written as they are, and take no more room.
+    const swedish = names(20, 200, 'åäö');
+    expect(told(swedish, [ones(swedish)])).toEqual({ kolumner: swedish, rader: [ones(swedish)], antal: 1 });
+  });
+
+  test('names that just fit without a row are given, and one character more they are not', () => {
+    /** `n` names of 200 characters and a last one as long as makes the answer without a row the limit exactly. */
+    const fitted = (n: number, rows: Cell[][]) => {
+      const first = names(n, 200);
+      const last = 1 + QUERY_CHARS_TOLD - size(told([...first, 'y'], rows));
+      expect(last).toBeGreaterThan(0);
+      expect(last).toBeLessThanOrEqual(200);
+      return [...first, 'y'.repeat(last)];
+    };
+    const longer = (columns: string[]) => [...columns.slice(0, -1), columns.at(-1)! + 'y'];
+    // An empty answer.
+    const empty = fitted(29, []);
+    expect(size(told(empty, []))).toBe(QUERY_CHARS_TOLD);
+    expect(told(empty, [])).toEqual({ kolumner: empty, rader: [], antal: 0 });
+    expect(told(longer(empty), [])).toEqual({ antal: 0, notering: tooWide(30, '0 rader') });
+    // A row that never fits: the names are given without it, and the note says so.
+    const huge: Cell[][] = [Array.from({ length: 29 }, () => 'v'.repeat(500))];
+    const named = fitted(28, huge);
+    const answer = told(named, huge);
+    expect(size(answer)).toBe(QUERY_CHARS_TOLD);
+    expect(answer).toMatchObject({ kolumner: named, rader: [], antal: 1 });
+    expect(answer.notering).toContain('Bara de 0 första av 1 raderna lämnas till dig.');
+    expect(told(longer(named), huge)).toEqual({ antal: 1, notering: tooWide(29, '1 rad') });
+  });
+
+  test('rows shorter than the note a cut adds come back whole, though the answer without them would not fit', () => {
+    const first = names(29, 200);
+    const last = 1 + QUERY_CHARS_TOLD - size(told([...first, 'y'], [ones([...first, 'y'])]));
+    const columns = [...first, 'y'.repeat(last)];
+    const answer = told(columns, [ones(columns)]);
+    expect(size(answer)).toBe(QUERY_CHARS_TOLD);
+    expect(answer).toEqual({ kolumner: columns, rader: [ones(columns)], antal: 1 });
+  });
+
+  test('whatever the answer, what the model is told of it is never longer than the limit', () => {
+    // A generator of the test's own, seeded, so that a failure is the same in every run.
+    let state = 0x2545f491;
+    const random = () => {
+      state ^= state << 13;
+      state ^= state >>> 17;
+      state ^= state << 5;
+      return (state >>> 0) / 2 ** 32;
+    };
+    const upTo = (n: number) => Math.floor(random() * (n + 1));
+    const alphabet = ['a', 'Å', ' ', '.', '"', '\\', '\u0000', '\n', '\u001f', '😀'];
+    const text = (length: number) => Array.from({ length }, () => alphabet[upTo(alphabet.length - 1)]).join('');
+    const cell = (): Cell => {
+      const kind = upTo(3);
+      if (kind === 0) return null;
+      if (kind === 1) return upTo(1_000_000) / 100;
+      if (kind === 2) return random() < 0.5;
+      return text(random() < 0.1 ? 600 : upTo(20));
+    };
+    const shapes = new Set<string>();
+    for (let run = 0; run < 200; run++) {
+      const columns = Array.from({ length: upTo(200) }, (_, i) => `${i}` + text(upTo(199)));
+      const rows = Array.from({ length: upTo(60) }, () => columns.map(cell));
+      const answer = told(columns, rows, random() < 0.2);
+      expect(size(answer)).toBeLessThanOrEqual(QUERY_CHARS_TOLD);
+      if ('kolumner' in answer) {
+        expect(answer.kolumner).toEqual(columns);
+        expect(answer.rader.length).toBeLessThanOrEqual(QUERY_ROWS_TOLD);
+        shapes.add(answer.rader.length < rows.length ? 'cut' : 'whole');
+      } else shapes.add('too wide');
+    }
+    expect([...shapes].sort()).toEqual(['cut', 'too wide', 'whole']);
+  });
+
+  test('a table whose names do not fit, with no row to leave out, is told the columns that fit and how many more, within its limit', () => {
+    const inspection = (columns: WorkbenchInspection['columns']): WorkbenchInspection => ({
+      name: 'Rader',
+      rows: 3,
+      columns,
+      sample: [],
+    });
+    const columns = names(200, 200, '"\\\u0001\n').map(name => ({ name, type: 'VARCHAR' }));
+    const answer = inspectionTold('rader', inspection(columns));
+    expect(size(answer)).toBeLessThanOrEqual(INSPECTION_CHARS_TOLD);
+    const shown = answer.kolumner.length;
+    expect(shown).toBeGreaterThan(0);
+    expect(answer.kolumner).toEqual(columns.slice(0, shown));
+    expect(answer.notering).toBe(`Tabellen har ${200 - shown} kolumner till som inte får plats här.`);
+    // A column whose profile alone is longer than the limit: none is shown, and the note counts it.
+    const long = { name: 'kommentar', type: 'VARCHAR', min: '\u0000'.repeat(4000), max: '\u0001'.repeat(4000) };
+    const lone = inspectionTold('rader', inspection([long]));
+    expect(lone).toEqual({
+      tabell: 'rader',
+      rader: 3,
+      kolumner: [],
+      exempel: [],
+      notering: 'Tabellen har 1 kolumn till som inte får plats här.',
+    });
   });
 });
 
