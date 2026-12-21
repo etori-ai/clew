@@ -48,6 +48,10 @@ the run, so a fork publishes under its own address and links to its own files.
 
 Search is an index built into the site. There is no hosted search service and no analytics.
 
+The build renders each published Mermaid block in light and dark mode before it finishes. If a diagram fails,
+the error identifies the document and line. The static page shows the source until the browser draws it.
+Mermaid adjusts the layout to the available width when the window changes size.
+
 ## Upgrading
 
 Pin exact versions in [site/package.json](../../site/package.json), run `bun install` in `site/`, and record the

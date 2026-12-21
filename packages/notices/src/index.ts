@@ -11,9 +11,9 @@ import { dirname, join, resolve } from 'node:path';
 const REPOSITORY = 'https://github.com/etori-ai/clew';
 // The repository's root, where `LICENSE` and the kept texts in `licences/` are.
 const ROOT = resolve(import.meta.dirname, '../../..');
-// LICENSE, LICENCE, COPYING, NOTICE and OFL, also as a suffix (MIT-LICENSE) or with an extension; files only, and no
-// code: a script named `license-update.mjs` is no licence.
-const NOTICE_FILE = /^(licen[cs]e|copying|notice|ofl)|[-_](licen[cs]e|notice)(\.|$)/i;
+// LICENSE, LICENCE, COPYING, NOTICE and OFL, including MIT-LICENSE and THIRD_PARTY_NOTICES.
+// Exclude code such as license-update.mjs and directories such as LICENSES/.
+const NOTICE_FILE = /^(licen[cs]e|copying|notice|ofl)|[-_](licen[cs]e|notices?)(\.|$)/i;
 const CODE_FILE = /\.([cm]?[jt]sx?|json|map)$/i;
 // `@import 'x.css'`, `@import "x.css"` and `@import url(x.css)`, quoted or not.
 const CSS_IMPORT = /@import\s+(?:url\(\s*['"]?([^'")\s]+)['"]?\s*\)|['"]([^'"]+)['"])/g;

@@ -62,7 +62,7 @@
     "dependency-cruiser": "18.9.1",
     "drizzle-kit": "0.31.11",
     "drizzle-orm": "0.45.4",
-    "fast-check": "4.11.1",
+    "fast-check": "5.0.1",
     "jose": "6.3.1",
     "openid-client": "6.9.1",
     "prettier": "3.10.3",

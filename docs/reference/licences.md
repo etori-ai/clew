@@ -12,6 +12,10 @@ Clew is open source and is shared with other municipalities and governments, so 
 
 Newest first. Entries up to 2026-11-11 were moved here unchanged from section 3 of the handover file ([history](../history/README.md)); a version named in an old entry may since have been upgraded or removed by a later one.
 
+Documentation diagram renderer, 2026-12-21. Checked each exact version with `npm view <package>@<version> license`. `mermaid@13.0.0` (MIT). Mermaid 13 replaces the previous DOM-based renderer. The site drops the DOMPurify override with the dependency.
+
+Calendar property tests, 2026-12-21. Checked each exact version with `npm view <package>@<version> license`. `fast-check@5.0.1` (MIT).
+
 Hono 5 on the Node server, 2026-12-21. Checked each exact version with `npm view <package>@<version> license`. `hono@5.0.4` (MIT). The existing @hono/node-server and @hono/otel packages accept this major.
 
 Development, CI and browser runtimes, 2026-12-21. Checked each exact version with `npm view <package>@<version> license`. `@axe-core/playwright@4.14.1` (MPL-2.0). `@playwright/test@1.66.1` (Apache-2.0). `@types/bun@1.5.0`, `@types/node@26.6.12`, `bun@1.5.0` (MIT). The [Bun project](https://github.com/oven-sh/bun/blob/bun-v1.5.0/LICENSE.md) supplies the MIT-licensed runtime in `docker.io/oven/bun:1.5.0-slim`. The [Playwright project](https://github.com/microsoft/playwright/blob/v1.66.1/LICENSE) supplies `mcr.microsoft.com/playwright:v1.66.1-noble` under Apache-2.0. Both image index digests were checked against their registries for linux/amd64 and linux/arm64. Node stays at 26.15.1.
