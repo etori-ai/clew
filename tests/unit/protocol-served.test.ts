@@ -432,7 +432,8 @@ describe('the served protocol routes', () => {
       else if (!source.startsWith('../../src/')) unplaced.push(source);
     }
     expect(unplaced).toEqual([]);
-    expect(named.size).toBeGreaterThan(150);
+    // The 1.89.0 standalone script names 90 dependencies plus the viewer itself.
+    expect(named.size).toBe(91);
     expect([...named.keys()].filter(name => name.startsWith('@scalar/')).length).toBeGreaterThan(20);
     // Each once, at the version in the script, never at another the install holds.
     expect([...named].filter(([name, version]) => credited.get(name)?.join() !== version)).toEqual([]);
@@ -441,7 +442,13 @@ describe('the served protocol routes', () => {
     const banners = [...script.matchAll(/\/\*[!*]?[\s\S]{0,600}?\*\//g)]
       .map(([comment]) => comment)
       .filter(comment => /^\/\*!|@license/.test(comment));
-    const bannerNames = banners.map(banner => banner.match(/(@?[a-z][\w./-]*) v?(\d+\.\d+\.\d+)/)?.slice(1, 3));
+    // Scalar also preserves its modification notices for the bundled pbkit parser. They carry no version.
+    const modifications = banners.filter(banner => banner.startsWith('/*! Modified by Scalar to '));
+    expect(modifications).toHaveLength(4);
+    expect(credited.get('pbkit')).toEqual(['0.0.72']);
+    const bannerNames = banners
+      .filter(banner => !modifications.includes(banner))
+      .map(banner => banner.match(/(@?[a-z][\w./-]*) v?(\d+\.\d+\.\d+)/)?.slice(1, 3));
     expect(bannerNames.length).toBeGreaterThan(5);
     expect(bannerNames.filter(found => !found || !credited.get(found[0]!)?.includes(found[1]!))).toEqual([]);
     // Tailwind's base styles are in the script by its banner alone, credited from the copy installed as a peer.
@@ -454,7 +461,7 @@ describe('the served protocol routes', () => {
       ),
     ).toEqual([]);
     // Only what no install holds is kept in licences/: tailwindcss is installed, as a peer of @headlessui/tailwindcss.
-    expect(VIEWER_BUILT_IN.map(p => p.name)).toEqual(['unist-util-find-after']);
+    expect(VIEWER_BUILT_IN.map(p => p.name)).toEqual(['pbkit']);
   });
   test('a version the script holds that nobody checked is served with a word and logged once, and so is a failure to read', () => {
     const lines: unknown[][] = [];
@@ -499,15 +506,15 @@ describe('the served protocol routes', () => {
     expect(text).toStartWith('Third-party software in this build of Clew');
     expect(text).not.toContain('These notices are incomplete');
     for (const name of [
-      '@scalar/api-reference 1.81.0 (MIT)',
-      'vue ',
+      '@scalar/api-reference 1.89.0 (MIT)',
+      'vue 3.5.47 (MIT)',
       'tailwindcss 4.3.5 (MIT)',
-      'proto-parser 0.0.9',
-      'parse5 7.3.0 (MIT)',
+      'pbkit 0.0.72 (MIT)',
     ])
       expect(text).toContain(`\n${name}`);
-    expect(text).not.toContain('\nparse5 8.1.1');
-    expect(text).toContain('--- LICENSE (of 8.1.1, which Clew installs: 7.3.0 declares the same licence, MIT)');
+    expect(text).not.toContain('\nvue 3.5.48');
+    expect(text).toContain('--- LICENSE (of 3.5.48, which Clew installs: 3.5.47 declares the same licence, MIT)');
+    expect(text).toContain("kept in Clew's repository as licences/pbkit.txt");
     expect(text).toContain("kept in Clew's repository as licences/scalar.txt");
     expect(logged).toEqual([]);
     // Read once: the second answer is the same text.

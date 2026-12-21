@@ -29,7 +29,7 @@
     "@opentelemetry/sdk-metrics": "3.2.0",
     "@opentelemetry/sdk-node": "0.303.0",
     "@opentelemetry/semantic-conventions": "1.45.0",
-    "@scalar/api-reference": "1.81.0",
+    "@scalar/api-reference": "1.89.0",
     "ai": "7.1.16",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",

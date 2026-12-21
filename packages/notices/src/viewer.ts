@@ -11,72 +11,35 @@ import { collect, keptPackage, noticesText, packageRoot, unnoticed, type Kept, t
 
 /** A package the script holds that Clew's install does not hold at all, credited from its upstream text in licences/. */
 export const VIEWER_BUILT_IN: ReadonlyArray<{ name: string; version: string; license: string; text: string }> = [
-  // hast-util-to-text 4.0.2, which the script is built with, uses it; 4.0.3, which Clew installs, no longer does.
-  { name: 'unist-util-find-after', version: '5.0.0', license: 'MIT', text: 'licences/unist-util-find-after.txt' },
+  // Scalar includes a modified Protobuf parser. Its package offers MIT or Apache-2.0. We carry LICENSE-MIT.
+  { name: 'pbkit', version: '0.0.72', license: 'MIT', text: 'licences/pbkit.txt' },
 ];
 
 /**
  * The packages the script holds at another version than the one Clew installs, each with the licence that version
- * declares (`npm view <name>@<version> license`, checked on 2026-11-24). Where it is the licence the installed copy
+ * declares (`npm view <name>@<version> license`, checked on 2026-11-24 and 2026-12-21). Where it is the licence the installed copy
  * declares, the installed copy's licence file is credited for that version; where it is not, the version's own text is
  * kept in licences/ and the package is named in VIEWER_BUILT_IN instead. A Scalar upgrade changes the list: a version
  * in neither is logged by the server and fails the unit test until it is checked and written here.
  */
 export const VIEWER_VERSIONS: Readonly<Record<string, string>> = {
+  '@codemirror/lang-yaml@6.1.4': 'MIT',
+  '@floating-ui/core@1.7.3': 'MIT',
+  '@floating-ui/dom@1.7.4': 'MIT',
+  '@floating-ui/utils@0.2.10': 'MIT',
+  '@floating-ui/vue@1.1.9': 'MIT',
+  '@internationalized/number@3.5.3': 'Apache-2.0',
   '@lezer/lr@1.4.11': 'MIT',
+  '@lezer/yaml@1.1.0': 'MIT',
   '@marijn/find-cluster-break@1.0.2': 'MIT',
-  '@ungap/structured-clone@1.2.0': 'ISC',
+  '@vue/reactivity@3.5.47': 'MIT',
+  '@vue/runtime-core@3.5.47': 'MIT',
+  '@vue/runtime-dom@3.5.47': 'MIT',
+  '@vue/shared@3.5.47': 'MIT',
   'crelt@1.0.6': 'MIT',
-  'decode-named-character-reference@1.0.2': 'MIT',
-  'entities@6.0.1': 'BSD-2-Clause',
-  'hast-util-from-html@2.0.3': 'MIT',
-  'hast-util-from-parse5@8.0.1': 'MIT',
-  'hast-util-is-body-ok-link@3.0.0': 'MIT',
-  'hast-util-sanitize@5.0.1': 'MIT',
-  'hast-util-to-mdast@10.1.2': 'MIT',
-  'hast-util-to-text@4.0.2': 'MIT',
-  'hastscript@8.0.0': 'MIT',
-  'js-base64@3.9.6': 'BSD-3-Clause',
-  'markdown-table@3.0.3': 'MIT',
-  'mdast-util-find-and-replace@3.0.1': 'MIT',
-  'mdast-util-from-markdown@2.0.1': 'MIT',
-  'mdast-util-gfm-autolink-literal@2.0.0': 'MIT',
-  'mdast-util-gfm-footnote@2.0.0': 'MIT',
-  'mdast-util-gfm-strikethrough@2.0.0': 'MIT',
-  'mdast-util-gfm-table@2.0.0': 'MIT',
-  'mdast-util-gfm-task-list-item@2.0.0': 'MIT',
-  'mdast-util-gfm@3.0.0': 'MIT',
-  'mdast-util-to-markdown@2.1.0': 'MIT',
-  'micromark-core-commonmark@2.0.1': 'MIT',
-  'micromark-extension-gfm-autolink-literal@2.0.0': 'MIT',
-  'micromark-extension-gfm-footnote@2.0.0': 'MIT',
-  'micromark-extension-gfm-strikethrough@2.0.0': 'MIT',
-  'micromark-extension-gfm-table@2.0.0': 'MIT',
-  'micromark-extension-gfm-task-list-item@2.0.1': 'MIT',
-  'micromark-factory-destination@2.0.0': 'MIT',
-  'micromark-factory-label@2.0.0': 'MIT',
-  'micromark-factory-space@2.0.0': 'MIT',
-  'micromark-factory-title@2.0.0': 'MIT',
-  'micromark-factory-whitespace@2.0.0': 'MIT',
-  'micromark-util-character@2.1.0': 'MIT',
-  'micromark-util-chunked@2.0.0': 'MIT',
-  'micromark-util-classify-character@2.0.0': 'MIT',
-  'micromark-util-combine-extensions@2.0.0': 'MIT',
-  'micromark-util-decode-numeric-character-reference@2.0.1': 'MIT',
-  'micromark-util-decode-string@2.0.0': 'MIT',
-  'micromark-util-html-tag-name@2.0.0': 'MIT',
-  'micromark-util-normalize-identifier@2.0.0': 'MIT',
-  'micromark-util-resolve-all@2.0.0': 'MIT',
-  'micromark-util-subtokenize@2.0.1': 'MIT',
-  'micromark@4.0.0': 'MIT',
-  'parse5@7.3.0': 'MIT',
-  'rehype-minify-whitespace@6.0.0': 'MIT',
+  'js-base64@3.9.10': 'BSD-3-Clause',
   'style-mod@4.1.2': 'MIT',
-  'unist-util-is@6.0.0': 'MIT',
-  'unist-util-visit-parents@6.0.2': 'MIT',
-  'unist-util-visit@5.1.0': 'MIT',
-  'vfile-location@5.0.2': 'MIT',
-  'vfile-message@4.0.2': 'MIT',
+  'vue@3.5.47': 'MIT',
 };
 
 /**

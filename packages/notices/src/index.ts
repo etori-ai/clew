@@ -74,8 +74,6 @@ export const VENDORED: Readonly<Record<string, string>> = {
   '@headlessui/vue': 'licences/headlessui.txt',
   // github.com/vercel/ai, LICENSE
   '@ai-sdk/provider-utils': 'licences/vercel-ai.txt',
-  // Its repository holds no licence file; the file says what its package.json and README name.
-  'proto-parser': 'licences/proto-parser.txt',
 };
 /**
  * Typefaces a package ships inside its own files under a licence of their own, with the upstream text kept in
