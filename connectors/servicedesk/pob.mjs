@@ -12,12 +12,22 @@
 //   - one row more than the cap is asked for, so a list that was cut is known to be cut (POB's answer does not say);
 //   - a row this file cannot read (no id, no service, a price that is no number) is an outage, not a skipped row.
 
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+/** What the work in hand is to the queue of calls to POB: `background` for work nobody is waiting for. */
+const work = new AsyncLocalStorage();
+
 /** The desk did not answer, or answered something this file cannot stand behind. Its text stays in the connector. */
 /** How long a POB that did not answer is left alone, at the least: fifteen seconds. */
 const STALL_PAUSE = 15_000;
 export class SourceUnavailable extends Error {}
 /** POB answered 401 or 403: it was reached and does not take the credential. Unavailable to a person, as any outage is. */
 export class CredentialRefused extends SourceUnavailable {}
+/**
+ * A write was sent and POB did not say what became of it: it timed out, the connection broke, or the answer could not
+ * be read. The record may have been made all the same, so the caller reads it back before it calls anything failed.
+ */
+export class OutcomeUnknown extends SourceUnavailable {}
 /** More than one of the desk's records carries the person's account: who they are cannot be told. */
 export class Ambiguous extends Error {}
 
@@ -92,6 +102,8 @@ export const DEFAULT_FIELDS = {
 };
 /** The most places read from POB: more than that is a list that was cut. */
 const PLACES_MAX = 10_000;
+/** The most cases one decision's orders are read back as: one an agreement, and no person holds more than this. */
+const ORDER_CASES_MAX = 200;
 /** The fields an installation may leave empty: what they say is then not read. */
 const OPTIONAL_FIELDS = ['caseClosed', 'caseChanged', 'caseSuspendedTo', 'userGroups'];
 /**
@@ -188,6 +200,9 @@ export function instantIn(value, timeZone) {
  * status value of a case. fault: how a reported fault is written as a case (`fields`, the installation's own case
  * fields with their values, `referenceField`, the field for Clew's reference, and `placeField` and `computerField`, the
  * case's references to a place and to an item, each written only where it is named); without it no fault is filed.
+ * order: how an order to the desk is written as a case (`end` and `move`, the installation's own case fields for each
+ * kind, `referenceField`, and `itemField` and `placeField`, the case's references to the item an agreement is for and
+ * to the place it is fetched from, each written only where it is named); without it no order is sent.
  * typeLabels: what a person reads for a case type, where the installation has a word of its
  * own for POB's name of it; the type itself, which the rule in cases.mjs goes by, stays POB's. timeZone: the zone POB
  * writes a time without a zone in.
@@ -224,6 +239,26 @@ export function createPobServices({
     throw new Error('POB_ACCOUNT_DOMAIN is not a domain name.');
   if (order && !FIELD_NAME.test(order.referenceField ?? ''))
     throw new Error('POB_ORDER_REFERENCE_FIELD must be a field name.');
+  if (order?.itemField !== undefined && !FIELD_NAME.test(order.itemField))
+    throw new Error('POB_ORDER_ITEM_FIELD must be a field name.');
+  if (order?.placeField !== undefined && !FIELD_NAME.test(order.placeField))
+    throw new Error('POB_ORDER_PLACE_FIELD must be a field name.');
+  // What an order is about, where and under which reference are written by the adapter from what it is asked.
+  const ordered = [
+    order?.referenceField,
+    order?.descriptionField,
+    order?.contactField,
+    order?.itemField,
+    order?.placeField,
+  ].filter(Boolean);
+  if (new Set(ordered).size !== ordered.length)
+    throw new Error('An order is written with one field used for two things.');
+  for (const [kind, table] of [
+    ['END', order?.end],
+    ['MOVE', order?.move],
+  ])
+    for (const name of Object.keys(table ?? {}))
+      if (ordered.includes(name)) throw new Error(`POB_ORDER_${kind}: "${name}" is not a field the installation sets.`);
   if (fault?.referenceField !== undefined && !FIELD_NAME.test(fault.referenceField))
     throw new Error('POB_FAULT_REFERENCE_FIELD must be a field name.');
   if (fault?.placeField !== undefined && !FIELD_NAME.test(fault.placeField))
@@ -262,18 +297,22 @@ export function createPobServices({
     stalledUntil = 0;
   // One call at a time unless the installation says otherwise, so that one page of Clew does not become a burst
   // against POB, and no more than a few waiting: beyond that a call is an outage at once, never a longer queue.
+  // Background work (`background`: a manager's scan reading cost centres) waits in a line of its own, behind every
+  // call a person is waiting for, so that it neither fills their line nor stands before them in it.
   let running = 0;
   const waiting = [];
+  const waitingBehind = [];
   const slot = async () => {
     if (running >= inFlight) {
-      if (waiting.length >= maxWaiting) throw new SourceUnavailable('Too many calls are waiting for POB.');
-      await new Promise(resolve => waiting.push(resolve));
+      const line = work.getStore() === 'background' ? waitingBehind : waiting;
+      if (line.length >= maxWaiting) throw new SourceUnavailable('Too many calls are waiting for POB.');
+      await new Promise(resolve => line.push(resolve));
     }
     running++;
   };
   const release = () => {
     running--;
-    waiting.shift()?.();
+    (waiting.shift() ?? waitingBehind.shift())?.();
   };
 
   /**
@@ -336,7 +375,8 @@ export function createPobServices({
               : `POB could not be reached for ${shown}; it is not asked again for ${pause / 1000} s.`,
           );
         }
-        throw new SourceUnavailable('POB did not answer.');
+        // The request was on its way: what POB did with it is not known.
+        throw Object.assign(new SourceUnavailable('POB did not answer.'), { unanswered: true });
       }
       stalls = 0;
       if (response.status === 401 || response.status === 403) {
@@ -359,7 +399,8 @@ export function createPobServices({
         const body = await response.text();
         answer = empty && !body.trim() ? null : JSON.parse(body);
       } catch {
-        throw new SourceUnavailable('POB answered something that is not JSON.');
+        // POB took the call and answered what cannot be read: a write may have been made.
+        throw Object.assign(new SourceUnavailable('POB answered something that is not JSON.'), { unanswered: true });
       }
       // `trace` says what was asked and how long it took: the path, the count and the time, never a value.
       if (trace)
@@ -691,7 +732,8 @@ export function createPobServices({
             Boolean,
           )
         : [];
-      return [...new Set([...caseFields(), ...sent])].filter(name => !names.has(name));
+      const orderFields = order ? [...ordered, ...Object.keys(order.end ?? {}), ...Object.keys(order.move ?? {})] : [];
+      return [...new Set([...caseFields(), ...sent, ...orderFields])].filter(name => !names.has(name));
     },
   };
 
@@ -1012,9 +1054,15 @@ export function createPobServices({
       };
     },
 
-    /** Whether POB answers with this credential: one customer row, nothing kept. Throws `SourceUnavailable` otherwise. */
+    /**
+     * Runs `read` as background work: every call to POB it makes, however deep, waits behind the calls a person is
+     * waiting for. For what nobody is waiting on, as a manager's scan reading the cost centres of their units.
+     */
+    background: read => work.run('background', read),
     /** Whether an order to the desk can be sent: the installation has said how a case is written (`order`). */
     orders: !!order,
+    /** Whether an order's case is written with a reference to the item it is about and to the place it is fetched from. */
+    orderLinks: { item: !!order?.itemField, place: !!order?.placeField },
     /**
      * The case the desk filed under a reference of Clew's, or nothing. An order is created once (D45): `PUT` creates in
      * POB, so nothing is created before the reference has been looked for. Two cases under one reference are an outage.
@@ -1035,33 +1083,68 @@ export function createPobServices({
       return number ? { number } : undefined;
     },
     /**
-     * An order to the desk, as a case: the installation's own case fields for the kind of order (`order.end`,
-     * `order.move`), what it is about in words, the reference it is found by again, and who asked. The agreements are
-     * named in the text; nothing on an agreement is changed here. Answers the case's number.
-     * ASSUMED: `PUT /case` takes `{ Type: 'Case', Data, Memo }` and answers the case it made with its `Id`.
+     * The cases the desk filed under the references that begin as given: one decision in Clew is a case an agreement,
+     * each under the decision's reference followed by its own. Each with its number and its reference, in the order of
+     * their numbers. ASSUMED: the reference field is filtered on its beginning as an account is on its ending.
      */
-    async placeOrder({ kind, reference, summary, text: body, requester }) {
+    async findOrders(prefix) {
+      if (!order) throw new SourceUnavailable('Orders are not configured.');
+      const found = (
+        await rows('/case', {
+          field: order.referenceField,
+          value: prefix,
+          like: 'starts',
+          limit: ORDER_CASES_MAX + 1,
+          select: ['Id', order.referenceField],
+        })
+      )
+        .map(row => ({ number: scalar(row?.Data?.Id), reference: scalar(row?.Data?.[order.referenceField]) }))
+        .filter(row => row.number && row.reference?.startsWith(prefix));
+      if (found.length > ORDER_CASES_MAX) throw new SourceUnavailable('More orders under one decision than one holds.');
+      return found.sort((a, b) => a.number.localeCompare(b.number, 'sv', { numeric: true }));
+    },
+    /**
+     * An order to the desk, as a case about one agreement: the installation's own case fields for the kind of order
+     * (`order.end`, `order.move`), what it is about in words, the reference it is found by again, who asked, and,
+     * where the installation names the fields, the item the agreement is for and the place it is fetched from. The
+     * agreement is named in the text; nothing on an agreement is changed here. Answers the case's number.
+     * `PUT /case` takes `{ Type: 'Case', Data, Memo }` with each reference given as its id (seen 2026-12-03).
+     * ASSUMED: an item and a place are written by their id, as the customer is.
+     */
+    async placeOrder({ kind, reference, summary, text: body, requester, itemId, placeId }) {
       if (!order) throw new SourceUnavailable('Orders are not configured.');
       if (!FILTER_VALUE.test(reference)) throw new SourceUnavailable('A reference that cannot stand in a filter.');
       const before = await this.findOrder(reference);
       if (before) return before;
-      const answer = await call('PUT', '/case', undefined, {
-        Type: 'Case',
-        Data: {
-          ...order[kind],
-          [order.descriptionField]: order.memoType ? summary : `${summary}\n\n${body}`,
-          [order.referenceField]: reference,
-          ...(order.contactField && requester ? { [order.contactField]: requester } : {}),
-        },
-        Memo: order.memoType ? { [order.memoType]: { Memo: body, Extension: '.txt' } } : {},
-      });
-      // The answer names the case; one that does not is read back by the reference.
+      let answer;
+      try {
+        answer = await call('PUT', '/case', undefined, {
+          Type: 'Case',
+          Data: {
+            ...order[kind],
+            [order.descriptionField]: order.memoType ? summary : `${summary}\n\n${body}`,
+            [order.referenceField]: reference,
+            ...(order.contactField && requester ? { [order.contactField]: requester } : {}),
+            ...(order.itemField && text(itemId) ? { [order.itemField]: itemId } : {}),
+            ...(order.placeField && text(placeId) ? { [order.placeField]: placeId } : {}),
+          },
+          Memo: order.memoType ? { [order.memoType]: { Memo: body, Extension: '.txt' } } : {},
+        });
+      } catch (error) {
+        // Sent and not answered: POB may have made the case all the same. A POB that answered no made none.
+        if (error?.unanswered) throw new OutcomeUnknown('POB did not answer whether it made the case.');
+        throw error;
+      }
+      // The answer names the case; one that does not is read back by the reference, and a case that cannot be read
+      // back either may still be there.
       // POB answers a create with a list of the one record it made (seen 2026-12-03); a bare record is taken too.
       const number =
-        scalar((Array.isArray(answer) ? answer[0] : answer)?.Data?.Id) ?? (await this.findOrder(reference))?.number;
-      if (!number) throw new SourceUnavailable('POB did not say which case it made.');
+        scalar((Array.isArray(answer) ? answer[0] : answer)?.Data?.Id) ??
+        (await this.findOrder(reference).catch(() => undefined))?.number;
+      if (!number) throw new OutcomeUnknown('POB did not say which case it made.');
       return { number };
     },
+    /** Whether POB answers with this credential: one customer row, nothing kept. Throws `SourceUnavailable` otherwise. */
     async check() {
       await rows('/customer', { field: 'Id', value: 'x', like: true, limit: 1, select: ['Id'] });
     },
