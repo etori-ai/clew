@@ -1,4 +1,5 @@
 import { Hono, type Context } from 'hono';
+import { companyAppearanceUnitId } from '@clew/contracts';
 import { AuthError, authenticate, type Session } from '../auth';
 import { privateHeaders, sessionCookie } from '../context';
 import type { AppearanceUsecases } from '../modules/appearance/usecases';
@@ -59,6 +60,8 @@ export function appearanceRoutes(
     });
   };
   routes.get('/logo/:variant', c => logo(c, c.req.param('variant')));
-  routes.get('/companies/:unitId/logo/:variant', c => logo(c, c.req.param('variant'), c.req.param('unitId')));
+  routes.get('/companies/:unitId/logo/:variant', c =>
+    logo(c, c.req.param('variant'), companyAppearanceUnitId(c.req.param('unitId'))),
+  );
   return routes;
 }

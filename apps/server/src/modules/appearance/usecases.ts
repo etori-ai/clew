@@ -2,6 +2,7 @@ import {
   SITE_NAME_DEFAULT,
   THEME_TEMPLATE,
   checkSiteName,
+  companyAppearanceSegment,
   parseThemeFile,
   themeFileOf,
   type AppearanceAdminView,
@@ -61,7 +62,7 @@ interface Author {
 const OPERATOR: Author = { actor: 'bootstrap:appearance', name: 'Kommandoraden' };
 /** Where a logo is served from: the installation's, or one company's. */
 const INSTALLATION_LOGO = '/api/appearance/logo';
-const companyLogo = (unitId: string) => `/api/appearance/companies/${encodeURIComponent(unitId)}/logo`;
+const companyLogo = (unitId: string) => `/api/appearance/companies/${companyAppearanceSegment(unitId)}/logo`;
 const logoView = (look: AppearanceLook, base: string): InstallationAppearance['logo'] =>
   look.logo
     ? {

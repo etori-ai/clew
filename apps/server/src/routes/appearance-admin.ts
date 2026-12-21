@@ -2,6 +2,7 @@ import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import Ajv from 'ajv';
 import {
   AppearanceLogoInput,
+  companyAppearanceUnitId,
   type AppearanceLogoInputType,
   AppearanceNameInput,
   type AppearanceNameInputType,
@@ -95,12 +96,15 @@ export function appearanceAdminRoutes(
   routes.delete('/logo', async c => c.json(await appearance.clearLogo(c.get('session').context)));
   routes.get('/companies', async c => c.json(await appearance.companies(c.get('session').context)));
   routes.get('/companies/:unitId', async c =>
-    c.json(await appearance.company(c.get('session').context, c.req.param('unitId'))),
+    c.json(await appearance.company(c.get('session').context, companyAppearanceUnitId(c.req.param('unitId')))),
   );
   routes.get('/companies/:unitId/theme-file', async c =>
     c.body(
-      JSON.stringify(await appearance.companyThemeFile(c.get('session').context, c.req.param('unitId')), null, 2) +
-        '\n',
+      JSON.stringify(
+        await appearance.companyThemeFile(c.get('session').context, companyAppearanceUnitId(c.req.param('unitId'))),
+        null,
+        2,
+      ) + '\n',
       200,
       {
         'Content-Type': 'application/design-tokens+json; charset=utf-8',
@@ -109,16 +113,26 @@ export function appearanceAdminRoutes(
     ),
   );
   routes.put('/companies/:unitId/theme', c =>
-    setTheme(c, file => appearance.setCompanyTheme(c.get('session').context, c.req.param('unitId'), file)),
+    setTheme(c, file =>
+      appearance.setCompanyTheme(c.get('session').context, companyAppearanceUnitId(c.req.param('unitId')), file),
+    ),
   );
   routes.delete('/companies/:unitId/theme', async c =>
-    c.json(await appearance.clearCompanyTheme(c.get('session').context, c.req.param('unitId'))),
+    c.json(
+      await appearance.clearCompanyTheme(c.get('session').context, companyAppearanceUnitId(c.req.param('unitId'))),
+    ),
   );
   routes.put('/companies/:unitId/logo', async c =>
-    c.json(await appearance.setCompanyLogo(c.get('session').context, c.req.param('unitId'), await logoInput(c))),
+    c.json(
+      await appearance.setCompanyLogo(
+        c.get('session').context,
+        companyAppearanceUnitId(c.req.param('unitId')),
+        await logoInput(c),
+      ),
+    ),
   );
   routes.delete('/companies/:unitId/logo', async c =>
-    c.json(await appearance.clearCompanyLogo(c.get('session').context, c.req.param('unitId'))),
+    c.json(await appearance.clearCompanyLogo(c.get('session').context, companyAppearanceUnitId(c.req.param('unitId')))),
   );
   return routes;
 }

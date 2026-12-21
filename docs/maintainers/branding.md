@@ -163,6 +163,8 @@ its appearance before anyone has signed in, and how a developer tries the Sundsv
 `GET /api/admin/appearance/companies` lists the companies and what each has of its own. Under
 `/api/admin/appearance/companies/<unitId>` the same `theme` and `logo` are changed for one company, and `theme-file`
 downloads the theme its people have. The audit rows are the same actions with the subject `unit:<unitId>:appearance`.
+In both admin and logo paths, prefix a unit id of `.` or `..` or one starting with `~` with a single `~` before URL
+encoding it (`companyAppearanceSegment`). The page's `company` query parameter uses the original id.
 
 ## Where it lives
 

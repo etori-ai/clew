@@ -49,7 +49,7 @@ import {
 import { newsItemOutput, newsItemSpec, newsSpec } from './data';
 import { SITE } from './branding-fixtures';
 export { SITE } from './branding-fixtures';
-import { ENTITY_NAMES_MAX, providerAddressProblem, turnPageHash } from '@clew/contracts';
+import { companyAppearanceUnitId, ENTITY_NAMES_MAX, providerAddressProblem, turnPageHash } from '@clew/contracts';
 import {
   yearPlanBetween,
   yearPlanDaysBetween,
@@ -1132,7 +1132,9 @@ export class MockApi {
     }
     if (path === '/appearance/theme-file') return json(themeFileOf(this.appearance.theme ?? THEME_TEMPLATE));
     if (/^\/appearance\/(companies\/[^/]+\/)?logo\//.test(path)) {
-      const owner = path.startsWith('/appearance/companies/') ? decodeURIComponent(path.split('/')[3]!) : null;
+      const owner = path.startsWith('/appearance/companies/')
+        ? companyAppearanceUnitId(decodeURIComponent(path.split('/')[3]!))
+        : null;
       const image = owner ? this.companyLogos[owner] : this.logos[path.endsWith('/dark') ? 'dark' : 'light'];
       return image
         ? route.fulfill({ status: 200, contentType: image.mediaType, body: Buffer.from(image.data, 'base64') })
@@ -1254,7 +1256,9 @@ export class MockApi {
           );
         const [, unitId, part] = /^\/admin\/appearance\/companies\/([^/]+)(?:\/(theme|logo))?$/.exec(path) ?? [];
         if (unitId) {
-          const company = this.companyAppearances.find(c => c.unitId === decodeURIComponent(unitId));
+          const company = this.companyAppearances.find(
+            c => c.unitId === companyAppearanceUnitId(decodeURIComponent(unitId)),
+          );
           if (!company) return route.fulfill({ status: 400, json: { error: 'Företaget finns inte.' } });
           if (method === 'GET') return json(company);
           if (part === 'theme') {

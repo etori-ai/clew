@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import {
   SITE_NAME_MAX,
+  companyAppearanceSegment,
   themeFileOf,
   themeFromAccent,
   type AppearanceAdminView,
@@ -17,6 +18,7 @@ import {
 import { companyDirectory } from '../company-directory';
 import { appearanceUsecases } from '../../apps/server/src/modules/appearance/usecases';
 import { appearanceAdminRoutes } from '../../apps/server/src/routes/appearance-admin';
+import { appearanceRoutes } from '../../apps/server/src/routes/appearance';
 
 /**
  * The installation's name over HTTP (D98 item 11): `PUT` and `DELETE /api/admin/appearance/name` behind the
@@ -48,7 +50,7 @@ const CSRF = 'csrf-1';
 const DENIED = 'Du saknar behörighet för åtgärden.';
 const INVALID = 'Ogiltig förfrågan.';
 
-function stack() {
+function stack(directory = companyDirectory) {
   const store = memoryAppearanceStore(),
     companies = memoryCompanyAppearances();
   let stepUps = 0;
@@ -85,15 +87,13 @@ function stack() {
     if (!context) throw new AuthError(401, 'expired');
     return { context, csrfToken: CSRF, sessionKey: 'key', policyVersion: 'version', row: {} } as never;
   };
-  const routes = appearanceAdminRoutes(
-    appearanceUsecases({
-      store,
-      companies,
-      directory: companyDirectory,
-      clock: () => new Date('2026-11-24T08:00:00.000Z'),
-    }),
-    protectedRoute(read),
-  );
+  const appearance = appearanceUsecases({
+    store,
+    companies,
+    directory,
+    clock: () => new Date('2026-11-24T08:00:00.000Z'),
+  });
+  const routes = appearanceAdminRoutes(appearance, protectedRoute(read));
   /** Served at the part of the path after `/api/admin/appearance`, as the administration mounts it. */
   const send = (
     method: 'GET' | 'PUT' | 'DELETE',
@@ -115,7 +115,7 @@ function stack() {
       },
       ...(body === undefined ? {} : { body: typeof body === 'string' ? body : JSON.stringify(body) }),
     });
-  return { store, companies, send, stepUps: () => stepUps };
+  return { store, companies, send, publicRoutes: appearanceRoutes(appearance), stepUps: () => stepUps };
 }
 async function refused(response: Response, status: number, body: Record<string, unknown>) {
   expect(response.status).toBe(status);
@@ -241,6 +241,27 @@ describe('`DELETE /api/admin/appearance/name`', () => {
 describe('`/api/admin/appearance/companies` (D169)', () => {
   const file = themeFileOf(themeFromAccent('#5b1f78', '#d7dbf2', 'Energibolaget'));
   const path = '/companies/unit-energi';
+  test('company edits and the public logo keep opaque unit ids distinct through URL parsing', async () => {
+    const ids = ['.', '..', '~.', '~..', '~', 'a/b%20'];
+    const { send, publicRoutes, store } = stack({
+      companies: async () => ids.map(unitId => ({ unitId, unitLabel: unitId })),
+      companyOf: async (_, unitId) => unitId,
+    });
+    for (const [i, unitId] of ids.entries()) {
+      const path = '/companies/' + companyAppearanceSegment(unitId);
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${i + 1}"/>`;
+      const light = { mediaType: 'image/svg+xml', data: Buffer.from(svg).toString('base64') };
+      expect((await send('PUT', { alt: 'Logo', light }, { path: path + '/logo' })).status).toBe(200);
+      const company = (await (await send('GET', undefined, { path })).json()) as CompanyAppearanceView;
+      expect(company.unitId).toBe(unitId);
+      expect(company.revision).toBe(1);
+      const logo = new URL(company.logo!.src, ORIGIN);
+      expect(logo.pathname.startsWith('/api/appearance/companies/')).toBe(true);
+      const image = await publicRoutes.request(logo.pathname.slice('/api/appearance'.length) + logo.search);
+      expect(await image.text()).toBe(svg);
+    }
+    expect(store.audit).toEqual([]);
+  });
   test('lists the companies, saves and clears the theme and the logo of one, and gives its theme as a file', async () => {
     const { send, companies, store } = stack();
     const listed = (await (await send('GET', undefined, { path: '/companies' })).json()) as AppearanceCompany[];

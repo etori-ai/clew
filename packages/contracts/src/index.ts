@@ -6612,6 +6612,18 @@ export interface PersonalAppearance extends InstallationAppearance {
   personal?: boolean;
 }
 /**
+ * One company in an appearance URL. A URL parser removes "." and ".." even when percent-encoded.
+ * Prefix those ids and escape the prefix itself, leaving ordinary company addresses unchanged.
+ */
+export function companyAppearanceSegment(unitId: string): string {
+  const escape = unitId === '.' || unitId === '..' || unitId.startsWith('~');
+  return (escape ? '~' : '') + encodeURIComponent(unitId);
+}
+/** The router has already percent-decoded the segment. */
+export function companyAppearanceUnitId(segment: string): string {
+  return segment.startsWith('~') ? segment.slice(1) : segment;
+}
+/**
  * A company: a unit of the organisation's tree with none above it (D99), which may have a theme and a logo of its own.
  * `theme` and `logo` say which of the two it has; what it lacks is the installation's.
  */

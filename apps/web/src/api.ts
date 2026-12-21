@@ -1,4 +1,4 @@
-import { cardDecisionVersion, ENTITY_ROWS_KEYS_MAX } from '@clew/contracts';
+import { cardDecisionVersion, companyAppearanceSegment, ENTITY_ROWS_KEYS_MAX } from '@clew/contracts';
 import type {
   CommitmentAddBody,
   DialogueActivityAddBody,
@@ -310,7 +310,7 @@ const dialogueUnitPath = (unitId: string) => `/api/dialogue/units/${encodeURICom
 const dialogueActivityPath = (id: string) => `/api/dialogue/activities/${encodeURIComponent(id)}`;
 const dialogueNotePath = (id: string) => `/api/dialogue/notes/${encodeURIComponent(id)}`;
 export const companyAppearancePath = (unitId: string) =>
-  `/api/admin/appearance/companies/${encodeURIComponent(unitId)}`;
+  `/api/admin/appearance/companies/${companyAppearanceSegment(unitId)}`;
 export const api = {
   organisation: {
     overview: () => call<{ units: OrganisationUnitSummary[] }>('/api/organisation'),
