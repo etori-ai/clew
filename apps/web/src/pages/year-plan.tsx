@@ -276,7 +276,8 @@ export function YearPlanPage({ user, admin = false }: { user: SessionUser; admin
   const months = useMemo(() => (year ? yearPlanMonths(year.items, year.today) : []), [year]);
   const now = useMemo(() => (year ? year.items.filter(item => item.state === 'ongoing') : []), [year]);
   const count = year?.items.length ?? 0;
-  // What the pane beside the page is about (D141 rule 4): the year plan, which the assistant cannot read yet.
+  // What the pane beside the page is about (D141 rule 4): the year plan, which the assistant reads as `clew.yearplan`
+  // (D168 item 15) for a manager; for anyone else the read is out of scope and the pane says it cannot read it.
   const subject = pageSubject({
     key: 'year-plan',
     title: TITLE,

@@ -1,6 +1,8 @@
 export declare class SourceUnavailable extends Error {}
 /** POB was reached and does not take the credential (401 or 403). */
 export declare class CredentialRefused extends SourceUnavailable {}
+/** A write was sent and POB did not say what became of it: the record may have been made. */
+export declare class OutcomeUnknown extends SourceUnavailable {}
 export declare class Ambiguous extends Error {}
 export declare const DEFAULT_FIELDS: Record<string, string>;
 export declare const PERIODS: Record<number, string | undefined>;
@@ -32,9 +34,13 @@ export interface PobOrderFields {
   contactField?: string;
   /** The memo the full text goes in; without it the text follows the description. */
   memoType?: string;
-  /** The case fields that say an order ends services: type, category, group. */
+  /** The case's reference to the item the agreement is for, written by the item's id. */
+  itemField?: string;
+  /** The case's reference to the place the equipment is fetched from, written by the place's id. */
+  placeField?: string;
+  /** The case fields that say an order ends a service: type, category, group, priority. */
   end: Record<string, string>;
-  /** The same for an order that moves services to another cost centre. */
+  /** The same for an order that moves a service to another cost centre. */
   move: Record<string, string>;
 }
 export interface PobFaultFields {
@@ -93,15 +99,23 @@ export declare function createPobServices(options?: {
     itemIds: readonly string[],
   ): Promise<Map<string, { kind?: string; article?: string; serial?: string; designation?: string; shared?: boolean }>>;
   unitServices(account: string): Promise<{ agreements: PobAgreement[]; complete: boolean }>;
+  /** Runs `read` with every call to POB it makes waiting behind the calls a person is waiting for. */
+  background<T>(read: () => T): T;
   /** Whether an order can be sent: `order` was given. */
   orders: boolean;
+  /** Whether an order's case refers to the item it is about and to the place it is fetched from. */
+  orderLinks: { item: boolean; place: boolean };
   findOrder(reference: string): Promise<{ number: string } | undefined>;
+  /** The cases filed under the references that begin as given, in the order of their numbers. */
+  findOrders(prefix: string): Promise<Array<{ number: string; reference: string }>>;
   placeOrder(order: {
     kind: 'end' | 'move';
     reference: string;
     summary: string;
     text: string;
     requester?: string;
+    itemId?: string;
+    placeId?: string;
   }): Promise<{ number: string }>;
   places(): Promise<{
     places: Array<{

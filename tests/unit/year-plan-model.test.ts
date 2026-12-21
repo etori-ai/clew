@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { YearPlanItem } from '@clew/contracts';
 import {
   YEAR_PLAN_BAR_DAYS_MIN,
+  yearPlanDismissed,
   yearPlanKey,
   yearPlanMark,
   yearPlanMonths,
@@ -174,6 +175,104 @@ describe('what Hem lifts and what it lists', () => {
       listed: [toDo],
     });
     expect(yearPlanOnHem([toDo], { closed: none, newsDay: '2026-12-10' }).lifted).toBeUndefined();
+  });
+  // The work item the scan made of the entry (D168 item 14), as the server names its topic.
+  const work = (state: 'open' | 'handled' | 'dismissed', of = toDo) => ({
+    id: 'thread-' + of.id,
+    connector: 'clew',
+    topic: `yearplan:${of.id}:${of.from}:scope`,
+    state,
+  });
+  test('the lifted entry names its own work item, which Hem then leaves out from under "Behöver dig"', () => {
+    expect(yearPlanOnHem([plain, toDo], { closed: none, work: [work('open')] })).toEqual({
+      lifted: toDo,
+      listed: [plain],
+      liftedWork: 'thread-betyg',
+    });
+    // Another occurrence's item, or another connector's with the same topic, is not this entry's.
+    const other = [
+      { ...work('open'), topic: 'yearplan:betyg:2025-12-07:scope' },
+      { ...work('open'), connector: 'hr' },
+    ];
+    expect(yearPlanOnHem([toDo], { closed: none, work: other }).liftedWork).toBeUndefined();
+  });
+  const drawn = new Set(['thread-betyg']);
+  test('an entry that is not lifted is not in the list too while Hem draws its work item as a row', () => {
+    const closed = new Set([yearPlanKey(toDo)]);
+    expect(yearPlanOnHem([plain, toDo], { closed, work: [work('open')], drawn })).toEqual({
+      lifted: undefined,
+      listed: [plain],
+    });
+    expect(
+      yearPlanOnHem([plain, toDo], { closed: none, newsDay: '2026-12-10', work: [work('open')], drawn }).listed,
+    ).toEqual([plain]);
+    // One that has not begun has no work item yet, and is listed.
+    expect(yearPlanOnHem([coming], { closed: none, work: [work('open')], drawn }).listed).toEqual([coming]);
+  });
+  test('an entry whose open work item is further down than Hem draws is listed, so it never leaves Hem', () => {
+    const closed = new Set([yearPlanKey(toDo)]);
+    // Hem draws four rows, and the entry's item is none of them.
+    const rows = new Set(['a', 'b', 'c', 'd']);
+    expect(yearPlanOnHem([plain, toDo], { closed, work: [work('open')], drawn: rows }).listed).toEqual([plain, toDo]);
+    expect(yearPlanOnHem([plain, toDo], { closed, work: [work('open')] }).listed).toEqual([plain, toDo]);
+  });
+  test('an entry whose work item the person set aside or handed on is not lifted, and is listed', () => {
+    // "Inte nu" and a hand-over leave the item open: it is then not among what needs the person, and no row on Hem.
+    const away = { closed: none, work: [work('open')], needs: new Set<string>(), drawn: new Set<string>() };
+    expect(yearPlanOnHem([plain, toDo], away)).toEqual({ lifted: undefined, listed: [plain, toDo] });
+    // Back among what needs the person, it is lifted again.
+    expect(yearPlanOnHem([plain, toDo], { ...away, needs: drawn }).lifted).toBe(toDo);
+  });
+  test('an entry whose work item the person dismissed is not lifted, and is listed with the rest', () => {
+    expect(yearPlanOnHem([plain, toDo], { closed: none, work: [work('dismissed')] })).toEqual({
+      lifted: undefined,
+      listed: [plain, toDo],
+    });
+  });
+  test('a dismissed work item closes its occurrence here, once, so the entry stays down when the list forgets the item', () => {
+    // The list of work items holds a dismissed one for a week; the occurrence may last longer.
+    expect(yearPlanDismissed([plain, toDo, coming], { closed: none, work: [work('dismissed')] })).toEqual([
+      yearPlanKey(toDo),
+    ]);
+    const closed = new Set([yearPlanKey(toDo)]);
+    expect(yearPlanDismissed([toDo], { closed, work: [work('dismissed')] })).toEqual([]);
+    // Kept closed, the entry is not lifted when its item is no longer in the list, and is a row with the rest.
+    expect(yearPlanOnHem([plain, toDo], { closed, work: [] })).toEqual({ lifted: undefined, listed: [plain, toDo] });
+    // Only the person's own dismissal counts: not an open item, one the scan closed, or another occurrence's.
+    for (const state of ['open', 'handled'] as const)
+      expect(yearPlanDismissed([toDo], { closed: none, work: [work(state)] })).toEqual([]);
+    expect(
+      yearPlanDismissed([toDo], { closed: none, work: [work('dismissed'), { ...work('open'), id: 'new' }] }),
+    ).toEqual([]);
+    expect(
+      yearPlanDismissed([toDo], {
+        closed: none,
+        work: [{ ...work('dismissed'), topic: 'yearplan:betyg:2025-12-07:scope' }],
+      }),
+    ).toEqual([]);
+  });
+  test('a work item the scan closed says nothing of the person: the entry is lifted as if it had none', () => {
+    // Nothing on the item lets the person say it is done, so handled is the scan's: the entry stopped asking for a
+    // while, or the item was replaced.
+    expect(yearPlanOnHem([plain, toDo], { closed: none, work: [work('handled')] })).toEqual({
+      lifted: toDo,
+      listed: [plain],
+    });
+  });
+  test('of several work items for one occurrence the open one counts, then a dismissed one', () => {
+    // A change of the person's authority closes the item and makes a new one with another end to its topic.
+    const replaced = { ...work('handled'), id: 'old', topic: 'yearplan:betyg:2026-12-07:before' };
+    const current = { ...work('open'), id: 'new', topic: 'yearplan:betyg:2026-12-07:after' };
+    expect(yearPlanOnHem([toDo], { closed: none, work: [replaced, current], needs: new Set(['new']) })).toEqual({
+      lifted: toDo,
+      listed: [],
+      liftedWork: 'new',
+    });
+    const closed = new Set([yearPlanKey(toDo)]);
+    expect(yearPlanOnHem([toDo], { closed, work: [replaced, current], drawn: new Set(['new']) }).listed).toEqual([]);
+    const dismissed = { ...work('dismissed'), id: 'old' };
+    expect(yearPlanOnHem([toDo], { closed: none, work: [dismissed, current] }).liftedWork).toBe('new');
+    expect(yearPlanOnHem([toDo], { closed: none, work: [replaced, dismissed] }).lifted).toBeUndefined();
   });
   test('the list holds three rows, whatever is lifted', () => {
     const rows = ['a', 'b', 'c', 'd'].map(id => item(id, '2026-12-01', '2026-12-31'));

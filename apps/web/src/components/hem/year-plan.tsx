@@ -1,9 +1,22 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { yearPlanByText, yearPlanDaysText, yearPlanLinkOf, yearPlanSpanText, type YearPlanItem } from '@clew/contracts';
+import {
+  yearPlanByText,
+  yearPlanDaysText,
+  yearPlanLinkOf,
+  yearPlanSpanText,
+  type Thread,
+  type YearPlanItem,
+} from '@clew/contracts';
 import { Badge, BoardCard, Button, Card, Heading, HStack, Icon, Link, List, ListItem, Text, VStack } from '@clew/ui';
 import { DOT } from '../../dot';
-import { yearPlanKey, yearPlanMark, yearPlanOnHem } from '../../pages/year-plan-model';
+import {
+  yearPlanDismissed,
+  yearPlanKey,
+  yearPlanLifted,
+  yearPlanListed,
+  yearPlanMark,
+} from '../../pages/year-plan-model';
 import { yearPlanNowQuery } from '../../queries';
 import { closedYearPlanKeys, keepYearPlanClosed } from '../../year-plan-closed';
 
@@ -63,30 +76,60 @@ export function YearPlanRow({ item, itemKey }: { item: YearPlanItem; itemKey: st
 
 const NONE: YearPlanItem[] = [];
 /**
- * The year plan on Hem (D168): the entry Hem lifts and the ones it lists, and the way to close the lifted one.
+ * The year plan on Hem (D168): the entry Hem lifts, the ones it lists, and the way to close the lifted one.
  * `newsDay`: the day the focus news that asks for the same surface was published, when there is one; the newer of the
- * two has the surface and the other is a row (`yearPlanOnHem`). `ready`: what needs the person has been read, so it is
+ * two has the surface and the other is a row (`yearPlanLifted`). `ready`: what needs the person has been read, so it is
  * known whether there is such a news; nothing is drawn before, so that the lifted entry does not change place as the
- * page fills. `settled`: the year plan has answered or failed, so it is known whether an entry asks for the surface;
- * Hem draws its focus news only then, for the same reason. Someone who is no manager (`manager` false) is answered
- * with nothing, so their news waits for nothing. Someone the year plan is not for, a day with nothing on and a read
- * that fails give nothing.
+ * page fills. `work`: the person's work items, among them the ones the scan made of what the year plan asks (D168
+ * item 14), and `needs`: those of them that need the person now. An entry whose item the person dismissed, set aside
+ * or handed on is not lifted, and a dismissed one is kept closed in this browser for the rest of its occurrence
+ * (`yearPlanDismissed`). `liftedWork` is the lifted entry's own item, which Hem does not draw as a row while the
+ * entry has the surface. `list` answers the entries beside the board once Hem knows which work items it draws as rows
+ * (`yearPlanListed`): an entry whose item is one of them is not in the list too. `settled`: the year plan has answered
+ * or failed, so it is known whether an entry asks for the surface; Hem draws its focus news only then, for the same
+ * reason. Someone who is no manager (`manager` false) is answered with nothing, so their news waits for nothing.
+ * Someone the year plan is not for, a day with nothing on and a read that fails give nothing.
  */
 export function useYearPlanOnHem(
   userId: string,
-  { newsDay, ready, manager }: { newsDay?: string | undefined; ready: boolean; manager: boolean },
+  {
+    newsDay,
+    ready,
+    manager,
+    work,
+    needs,
+  }: {
+    newsDay?: string | undefined;
+    ready: boolean;
+    manager: boolean;
+    work: readonly Thread[];
+    needs: readonly Thread[];
+  },
 ) {
   const read = useQuery(yearPlanNowQuery);
   const [closed, setClosed] = useState(() => closedYearPlanKeys(userId));
   const items = (ready && read.data?.items) || NONE;
-  const { lifted, listed } = useMemo(
-    () => yearPlanOnHem(items, { closed: new Set(closed), newsDay }),
-    [items, closed, newsDay],
+  // An occurrence whose work item the person dismissed is kept closed here as Stäng keeps it: the list of work items
+  // holds a dismissed one for a week, and the occurrence may last longer.
+  const dismissed = useMemo(() => yearPlanDismissed(items, { closed: new Set(closed), work }), [items, closed, work]);
+  useEffect(() => {
+    if (!dismissed.length) return;
+    for (const key of dismissed) keepYearPlanClosed(userId, key);
+    // Beside what is already closed here, also in a browser that keeps nothing.
+    setClosed(kept => [...kept.filter(key => !dismissed.includes(key)), ...dismissed]);
+  }, [dismissed, userId]);
+  const { lifted, liftedWork } = useMemo(
+    () => yearPlanLifted(items, { closed: new Set(closed), newsDay, work, needs: new Set(needs.map(t => t.id)) }),
+    [items, closed, newsDay, work, needs],
+  );
+  const list = useCallback(
+    (rows: readonly Thread[]) => yearPlanListed(items, { lifted, work, drawn: new Set(rows.map(t => t.id)) }),
+    [items, lifted, work],
   );
   const close = useCallback(() => {
     if (lifted) setClosed(keepYearPlanClosed(userId, yearPlanKey(lifted)));
   }, [lifted, userId]);
-  return { lifted, listed, close, settled: !manager || !read.isPending };
+  return { lifted, liftedWork, list, close, settled: !manager || !read.isPending };
 }
 
 const FOCUS_ID = 'arshjul-fokus';
@@ -94,7 +137,8 @@ const FOCUS_ID = 'arshjul-fokus';
  * An entry that asks the manager to do something, lifted to Hem's focus surface while it is on, as the reference lifts
  * a period of its year (D130, D168): the card the focus news has, with what it is and the day it ends in small
  * capitals, the title large, what it asks, how long is left and whom it is for, and then the entry's link as the one
- * filled button, the way to the whole year, and Stäng. Closing keeps the occurrence in the list beside the board;
+ * filled button, the way to the whole year, and Stäng. Closing leaves the occurrence as a row: its work item where Hem
+ * draws that under "Behöver dig", else in the list beside the board;
  * `onClose` gives the focus somewhere to go, since the button leaves with the card.
  */
 export function YearPlanFocus({ item, onClose }: { item: YearPlanItem; onClose: () => void }) {

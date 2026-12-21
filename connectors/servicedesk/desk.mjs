@@ -666,6 +666,11 @@ export function pobDesk({
             'servicedesk.endServicesEffect',
             'servicedesk.moveServices',
             'servicedesk.moveServicesEffect',
+            'servicedesk.moveSelected',
+            'servicedesk.moveSelectedEffect',
+            'servicedesk.toActOn',
+            'servicedesk.prepareMove',
+            'servicedesk.prepareEnd',
             'servicedesk.lookup',
           ]),
       ...(errands ? ['servicedesk.errands', 'servicedesk.errand', 'servicedesk.requests', 'servicedesk.request'] : []),
@@ -674,14 +679,11 @@ export function pobDesk({
         ? ['servicedesk.comment', 'servicedesk.commentEffect', ...(orders === 'off' ? ['servicedesk.lookup'] : [])]
         : []),
       ...(errands?.reportFault
-        ? [
-            'servicedesk.reportFault',
-            'servicedesk.createCase',
-            'servicedesk.createEffect',
-            // The place of a fault report is searched among POB's places where the installation has said so.
-            ...(searchPlaces ? ['servicedesk.places'] : []),
-          ]
+        ? ['servicedesk.reportFault', 'servicedesk.createCase', 'servicedesk.createEffect']
         : []),
+      // The place of a fault report, and the place an ended service's equipment is fetched from, are searched among
+      // POB's places where the installation has said so.
+      ...(searchPlaces && (errands?.reportFault || orders !== 'off') ? ['servicedesk.places'] : []),
     ],
     ...(errands ?? {}),
     /** Every place POB has, read once for everyone who searches within PLACES_TTL (D163). */
@@ -696,6 +698,8 @@ export function pobDesk({
      * all at once, no unit is whole until the last cost centre of the last unit is read.
      */
     parallel: api.inFlight ?? 1,
+    /** Runs a read as the desk's background work: its calls wait behind those a person is waiting for. */
+    background: read => (api.background ? api.background(read) : read()),
     /** The responsibility numbers of a unit's cost centres, as the installation names them; none for a unit it does not. */
     accountsOf: unit => (Object.hasOwn(unitAccounts, unit) ? [...unitAccounts[unit]] : []),
     /** The customer record of the person who asks, for the order's contact; nothing when the desk has not exactly one. */
@@ -704,13 +708,15 @@ export function pobDesk({
       const found = (await records([fold(account)])).get(fold(account));
       return found?.status === 'one' ? found.id : undefined;
     },
-    /** The case the desk filed under a reference, where orders are sent; nothing is filed in a dry run. */
-    async findOrder(reference) {
-      return orders === 'send' ? api.findOrder(reference) : undefined;
+    /** The cases the desk filed under one decision's references, where orders are sent; none in a dry run. */
+    async findOrders(prefix) {
+      return orders === 'send' ? api.findOrders(prefix) : [];
     },
+    /** Whether an order's case refers to the item it is about and to the place it is fetched from. */
+    orderLinks: orders === 'send' ? api.orderLinks : { item: false, place: false },
     /**
-     * An order to the desk (D151 item 7): a case in POB, created once per reference. In a dry run nothing is sent and
-     * the answer says so; what the manager is shown and what Clew records are otherwise the same.
+     * An order to the desk (D151 item 7): a case in POB about one agreement, created once per reference. In a dry run
+     * nothing is sent and the answer says so; what the manager is shown and what Clew records are otherwise the same.
      */
     async placeOrder(order) {
       if (orders === 'send') return api.placeOrder(order);
