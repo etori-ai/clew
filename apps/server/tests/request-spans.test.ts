@@ -19,6 +19,7 @@ class DrizzleQueryError extends Error {
   }
 }
 interface RecordedSpan {
+  name: string;
   attributes: Record<string, unknown>;
   exceptions: Error[];
 }
@@ -29,6 +30,7 @@ function recordingTracer() {
     startActiveSpan(...args: unknown[]) {
       const options = args[1] as { attributes: Record<string, unknown> };
       const span = {
+        name: String(args[0]),
         attributes: { ...options.attributes },
         exceptions: [] as Error[],
         setAttribute(key: string, value: unknown) {
@@ -41,7 +43,8 @@ function recordingTracer() {
         setStatus() {
           return this;
         },
-        updateName() {
+        updateName(name: string) {
+          this.name = name;
           return this;
         },
         end() {},
@@ -68,6 +71,38 @@ test('a request span records the path alone, with an entity key as :key (D91)', 
   assert.equal(spanAddress('http://clew.test/api/auth/callback?code=secret&state=s'), '/api/auth/callback');
   assert.equal(spanAddress('http://clew.test/api/people/anna.berg/photo'), '/api/people/:key/photo');
   assert.equal(spanAddress('http://clew.test/api/staff'), '/api/staff');
+});
+
+test('span names and route attributes use the first matching endpoint even with overlapping guards and SCIM fallbacks', async () => {
+  const { spans, tracer } = recordingTracer();
+  const app = new Hono();
+  app.use(requestSpans({ tracer }));
+  app.get('/api/people/:key/photo', c => c.text('photo'));
+  app.use('/api/*', async c => c.text('not signed in', 401));
+  app.get('/api/admin/:id', c => c.text('admin'));
+  const users = new Hono();
+  users.post('/Users/.search', c => c.text('search'));
+  users.all('/Users/.search', c => c.text('method not allowed', 405));
+  users.get('/Users/:id', c => c.text('user'));
+  users.all('*', c => c.text('unknown', 404));
+  app.route('/scim/v2', users);
+
+  for (const [method, path, status, template] of [
+    ['GET', '/api/people/person-12/photo', 200, '/api/people/:key/photo'],
+    ['HEAD', '/api/people/person-12/photo', 200, '/api/people/:key/photo'],
+    ['GET', '/api/admin/42', 401, '/api/admin/:id'],
+    ['POST', '/scim/v2/Users/.search', 200, '/scim/v2/Users/.search'],
+    ['GET', '/scim/v2/Users/.search', 405, '/scim/v2/Users/.search'],
+    ['GET', '/scim/v2/Users/42', 200, '/scim/v2/Users/:id'],
+    ['GET', '/unknown/42', 404, '/*'],
+  ] as const) {
+    const response = await app.request(path, { method });
+    assert.equal(response.status, status);
+    const span = spans.at(-1)!;
+    assert.equal(span.attributes['http.route'], template);
+    assert.equal(span.name, method + ' ' + template);
+  }
+  assert.equal(spans.length, 7);
 });
 
 test('a statement that fails on a person’s page or in a search leaves no user name and no value it was given on the request’s span or in its log line (D91)', async t => {
@@ -126,6 +161,7 @@ test('a statement that fails on a person’s page or in a search leaves no user 
   );
   for (const span of spans) {
     assert.equal(span.exceptions.length, 1);
+    assert.equal(span.name, span.attributes['http.request.method'] + ' ' + span.attributes['http.route']);
     const [exception] = span.exceptions;
     assert.equal(exception!.name, 'DrizzleQueryError');
     assert.match(exception!.message, /^Failed query \(SQLSTATE 55P03\): select "id", "name" from "auth_person"/);

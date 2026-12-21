@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { asc, eq, inArray, like } from 'drizzle-orm';
-import type { AuthenticatedContext } from '@clew/contracts';
+import type { AuthenticatedContext, GroupSearchInputType } from '@clew/contracts';
 import { database, schema } from '../../packages/db/src/index';
 import { postgresProvisionStore } from '../../apps/server/src/modules/people/adapters/postgres';
 import {
@@ -82,7 +82,9 @@ describe('Administration › Användare and Organisation on PostgreSQL', () => {
     });
     app.get('/units/:id', async c => c.json(await organisation.unit(admin, c.req.param('id'))));
     app.post('/search', async c => c.json(await usersAdmin.people(admin, await c.req.json())));
-    app.post('/groups/search', async c => c.json(await usersAdmin.searchGroups(admin, (await c.req.json()).text)));
+    app.post('/groups/search', async c =>
+      c.json(await usersAdmin.searchGroups(admin, (await c.req.json<GroupSearchInputType>()).text)),
+    );
     app.post('/group-capabilities', async c => c.json(await usersAdmin.addGroupCapability(admin, await c.req.json())));
     app.post('/group-capabilities/remove', async c =>
       c.json(await usersAdmin.removeGroupCapability(admin, await c.req.json())),
