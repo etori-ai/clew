@@ -360,6 +360,40 @@ describe('a document answer is read in code (D26): the trailer, the steps, the c
   });
 });
 
+// The provider asks for a stream; the endpoint answers in OpenAI's chunk format, as an open-weight server does.
+const chunk = (delta: Record<string, unknown>, finish: string | null) =>
+  `data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 1, model: 'm', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+const stream = (...events: string[]) =>
+  new Response(events.join('') + 'data: [DONE]\n\n', {
+    status: 200,
+    headers: { 'content-type': 'text/event-stream' },
+  });
+
+/** Ask for six calls in one step and check the next request for every result. */
+function parallelTurn(last = 'hr__whoIsOn') {
+  const calls = Array.from({ length: 6 }, (_, index) => ({
+    index,
+    id: 'call_' + index,
+    type: 'function',
+    function: { name: index === 5 ? last : 'hr__whoIsOn', arguments: '{}' },
+  }));
+  const generate = createGenerator({ baseUrl: 'http://fake.test/v1' }, 'open-model', async (_input, init) => {
+    const body: { messages: { role: string; tool_call_id?: string }[] } = JSON.parse(String(init?.body));
+    const results = body.messages.filter(message => message.role === 'tool').map(message => message.tool_call_id);
+    if (!results.length)
+      return stream(chunk({ role: 'assistant', content: null, tool_calls: calls }, null), chunk({}, 'tool_calls'));
+    const complete = calls.every(call => results.includes(call.id));
+    return stream(
+      chunk({ role: 'assistant', content: complete ? 'Sex svar.' : 'Ofullständigt.' }, null),
+      chunk({}, 'stop'),
+    );
+  });
+  const tools = registry()
+    .tools(hillevi)
+    .filter(t => t.name === 'hr.whoIsOn');
+  return { system: 's', history: [], text: 'vem är här?', tools, generate };
+}
+
 describe('the model path only reads, and falls back when the provider fails', () => {
   test('tool names round-trip without dots and never include an execute capability', () => {
     expect(fromToolName(toToolName('hr.whoIsOn'))).toBe('hr.whoIsOn');
@@ -586,14 +620,6 @@ describe('the model path only reads, and falls back when the provider fails', ()
     const r = registry();
     const seen: string[] = [];
     let call = 0;
-    // The provider asks for a stream; the endpoint answers in OpenAI's chunk format, as an open-weight server does.
-    const chunk = (delta: Record<string, unknown>, finish: string | null) =>
-      `data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 1, model: 'm', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
-    const stream = (...events: string[]) =>
-      new Response(events.join('') + 'data: [DONE]\n\n', {
-        status: 200,
-        headers: { 'content-type': 'text/event-stream' },
-      });
     const fakeFetch = async (_input: RequestInfo | URL, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body));
       expect(body.stream).toBe(true);
@@ -641,6 +667,76 @@ describe('the model path only reads, and falls back when the provider fails', ()
     expect(seen).toContain('finance__invoices');
     expect(seen.some(n => n.includes('approve'))).toBe(false);
   });
+  test('a step of reads shares two slots and returns all results to the model', async () => {
+    let active = 0;
+    let peak = 0;
+    const answer = await modelAnswer({
+      ...parallelTurn(),
+      run: async () => {
+        peak = Math.max(peak, ++active);
+        // Keep each read open while the provider hands over the other requests in the same chunk.
+        await new Promise<void>(resolve => setImmediate(resolve));
+        active--;
+        return { rows: [] };
+      },
+    });
+    expect(peak).toBe(2);
+    expect(answer.reads).toHaveLength(6);
+    expect(answer.body).toBe('Sex svar.');
+  });
+
+  test.each(['propose', 'local'])('a %s tool in a mixed step is not queued behind slow reads', async kind => {
+    let completed = 0;
+    let completedAtDecision: number | undefined;
+    const prepare = {
+      name: 'clew.prepare',
+      title: 'Förbered',
+      source: 'Clew',
+      description: 'Förbered ett förslag.',
+      input: { type: 'object', properties: {} },
+      execute: () => {
+        completedAtDecision = completed;
+        return { prepared: true };
+      },
+    };
+    const turn = parallelTurn(toToolName(prepare.name));
+    await modelAnswer({
+      ...turn,
+      tools: kind === 'propose' ? [...turn.tools, { ...prepare, kind }] : turn.tools,
+      own: kind === 'local' ? [prepare] : [],
+      run: async name => {
+        if (name === prepare.name) return prepare.execute();
+        await new Promise<void>(resolve => setImmediate(resolve));
+        completed++;
+        return { rows: [] };
+      },
+    });
+    expect(completed).toBe(5);
+    expect(completedAtDecision).toBe(0);
+  });
+
+  test('stopping a read-only turn leaves the queued reads unstarted', async () => {
+    const stop = new AbortController();
+    let started = 0;
+    const held = Promise.withResolvers<void>();
+    const pending = modelAnswer({
+      ...parallelTurn(),
+      signal: stop.signal,
+      run: async () => {
+        if (++started === 1) setImmediate(() => stop.abort());
+        await held.promise;
+        return { rows: [] };
+      },
+    });
+    try {
+      await expect(pending).rejects.toBeInstanceOf(ModelUnavailable);
+    } finally {
+      held.resolve();
+    }
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(started).toBe(2);
+  });
+
   test('a turn says nothing about reasoning unless the model is set to none (D84)', async () => {
     const bodies: Record<string, unknown>[] = [];
     const fakeFetch = async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -948,8 +1044,6 @@ describe('one turn is bounded and fails as its own (D8)', () => {
   });
   test(`the model may call tools in ${TOOL_STEPS} steps; the last step is its answer, with the tools withheld`, async () => {
     const bodies: Record<string, unknown>[] = [];
-    const chunk = (delta: Record<string, unknown>, finish: string | null) =>
-      `data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 1, model: 'm', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
     // A model that calls a tool whenever it is offered one, as Ollama does whatever `tool_choice` says.
     const greedy = async (_input: RequestInfo | URL, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body));
@@ -975,10 +1069,7 @@ describe('one turn is bounded and fails as its own (D8)', () => {
               ),
               chunk({}, 'tool_calls'),
             ];
-      return new Response(events.join('') + 'data: [DONE]\n\n', {
-        status: 200,
-        headers: { 'content-type': 'text/event-stream' },
-      });
+      return stream(...events);
     };
     const r = registry();
     let reads = 0;

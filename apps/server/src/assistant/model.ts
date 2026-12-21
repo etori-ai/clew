@@ -324,6 +324,8 @@ export type ModelGenerate = (request: {
   system: string;
   messages: ModelMessage[];
   tools: ToolSet;
+  /** Only a turn with exclusively read capabilities can queue calls without delaying a decision or handover. */
+  toolCallConcurrency?: number;
   timeoutMs: number;
   onText?: (text: string) => void;
   signal?: AbortSignal;
@@ -352,7 +354,7 @@ export function createGenerator(
     ...(endpoint.apiKey ? { apiKey: endpoint.apiKey } : {}),
     ...(fetchImpl ? { fetch: fetchImpl as typeof fetch } : {}),
   });
-  return async ({ system, messages, tools, timeoutMs, onText, signal }) => {
+  return async ({ system, messages, tools, toolCallConcurrency, timeoutMs, onText, signal }) => {
     const abortSignal = signal
       ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
       : AbortSignal.timeout(timeoutMs);
@@ -363,6 +365,7 @@ export function createGenerator(
       system,
       messages,
       tools,
+      toolCallConcurrency,
       stopWhen: stepCountIs(TOOL_STEPS + 1),
       prepareStep: ({ stepNumber }) =>
         stepNumber >= TOOL_STEPS ? { toolChoice: 'none' as const, activeTools: [] } : undefined,
@@ -489,8 +492,12 @@ export async function modelAnswer(args: {
   };
   let result: { text: string; toolCalls: ToolCallRecord[]; usage?: ModelUsage };
   try {
+    // Bound a burst of independent reads at the SDK, where stop also cancels queued calls. A mixed turn
+    // can prepare an action or hand over the question. Preserve the order in which those tools see reads.
+    const readsOnly = !args.own?.length && args.tools.every(tool => tool.kind === 'read');
     result = await args.generate({
       system: args.system,
+      ...(readsOnly ? { toolCallConcurrency: 2 } : {}),
       messages,
       tools: buildTools(args.tools, run, args.own),
       timeoutMs: args.timeoutMs ?? TURN_MS,
