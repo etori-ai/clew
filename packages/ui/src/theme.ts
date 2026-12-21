@@ -64,6 +64,10 @@ const clewBaseTheme = defineTheme({
     },
   },
   tokens: {
+    // Keep the grounds against which saved themes passed D98. Neutral now makes accent-muted translucent
+    // and changes the track, so inheriting either could change contrast without a new theme upload.
+    '--color-accent-muted': [...THEME_BASE_COLORS['accent-muted']],
+    '--color-track': [...THEME_BASE_COLORS.track],
     // The prototype's type and form (D130 items 2 and 3), measured in the running prototype: a page title at 32 px, a
     // section's and a card's heading at 17 px with the level under it at 15, and a key figure at 30 px and 800. Body
     // text and supporting text are the scale's own 14 and 12 px, which the prototype's rows and lines also are. A
@@ -336,7 +340,7 @@ const clewBaseTheme = defineTheme({
     // Progress bars (D71 item 5, amended 2026-11-10). Neutral draws the track in `--color-border-emphasized` and the
     // `neutral` variant fills with `--color-text-disabled`: 2.1:1 in the light appearance and the same grey as the track
     // in the dark one, and an installation's theme may make its emphasized border any colour (D98). The track is
-    // Astryx's own track colour, which Slider and Spinner read, and the neutral fill is the text colour, as artboard 3
+    // the shared track colour, which Slider and Spinner read, and the neutral fill is the text colour, as artboard 3
     // draws the bar: 13.9:1 and 6.5:1, held for a theme file by the `text-primary` on `track` pair.
     'progress-bar': { base: { '--color-background-muted': 'var(--color-track)' } },
     'progress-bar-fill': { 'variant:neutral': { backgroundColor: 'var(--color-text-primary)' } },
