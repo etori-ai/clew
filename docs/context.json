@@ -1905,7 +1905,7 @@
       "number": 168,
       "path": "docs/decisions/D168-the-year-plan-is-an-owned-domain-entries-an-administrator-writes-shown-to-the-managers-they-are-for.md",
       "title": "D168 · The year plan is an owned domain: entries an administrator writes, shown to the managers they are for",
-      "status": "provisional (five statements by Oliver Borgström on 2026-12-11 and one on 2026-12-14, paraphrased below; everything else is this build's choice; built 2026-12-11 to 2026-12-15 on synthetic data, the server side and the three places a person meets it; nothing outside the repository has tested it and no screen reader pass has been made)",
+      "status": "provisional (five statements by Oliver Borgström on 2026-12-11 and one on 2026-12-14, paraphrased below; everything else is this build's choice; built 2026-12-11 to 2026-12-15 on synthetic data, the server side and the three places a person meets it; items 14 and 15, which he asked for on 2026-12-21, built that day as this build's choice and not yet seen by him; nothing outside the repository has tested it and no screen reader pass has been made)",
       "date": "2026-12-11",
       "area": "product, people"
     },

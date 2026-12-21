@@ -1,4 +1,4 @@
-FROM docker.io/library/node:26.13.0-bookworm-slim@sha256:add5c17c14752c54d2f3d519ec46a3815684d41c33f198bcb09fb998f7dcbf68
+FROM docker.io/library/node:26.15.1-bookworm-slim@sha256:7aca44a7e957ff8170d0ea1fcfdc4c5828cd31927abd829007d4e5b668ad207e
 WORKDIR /connector
 # The SQLite file is kept in /data: the image's node user owns it, and group 0 may write it. The user a platform
 # gives the container is in that group, and so is node, which runs in it (USER below). The setgid bit gives every

@@ -262,7 +262,9 @@ const ORDER_MODES = ['off', 'dry', 'send'];
  * Whether a manager may order the desk to end services or move them to another cost centre (D151 item 7), and how the
  * order is written as a case in POB. `POB_ORDERS` is `off` (the default: nothing is offered), `dry` (the whole way is
  * walked and nothing is sent to POB; the receipt says so) or `send`. To send, the installation states the case fields:
- * the one that holds Clew's reference and, for each kind of order, the fields that make it that kind of case.
+ * the one that holds Clew's reference and, for each kind of order, the fields that make it that kind of case. An order
+ * is one case an agreement; where the installation names them, the case refers to the item the agreement is for
+ * (`POB_ORDER_ITEM_FIELD`) and to the place the equipment is fetched from (`POB_ORDER_PLACE_FIELD`).
  */
 function readOrders(env) {
   const mode = env.POB_ORDERS || 'off';
@@ -289,6 +291,8 @@ function readOrders(env) {
   if (!referenceField) throw new Error('POB_ORDER_REFERENCE_FIELD is required with POB_ORDERS=send.');
   const contactField = field('POB_ORDER_CONTACT_FIELD');
   const memoType = field('POB_ORDER_MEMO_TYPE');
+  const itemField = field('POB_ORDER_ITEM_FIELD');
+  const placeField = field('POB_ORDER_PLACE_FIELD');
   return {
     orders: mode,
     order: {
@@ -296,6 +300,8 @@ function readOrders(env) {
       descriptionField: field('POB_ORDER_DESCRIPTION_FIELD', 'Description'),
       ...(contactField ? { contactField } : {}),
       ...(memoType ? { memoType } : {}),
+      ...(itemField ? { itemField } : {}),
+      ...(placeField ? { placeField } : {}),
       end: caseFields('POB_ORDER_END'),
       move: caseFields('POB_ORDER_MOVE'),
     },

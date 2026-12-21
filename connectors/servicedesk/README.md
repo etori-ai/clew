@@ -47,6 +47,87 @@ or a delivery is ready to collect), due on the day the desk expects it, with "Se
 one action. A card for an order placed for someone else names that person by key (`subject`), never by name. Every scan
 is a complete observation, so when the desk closes a request its card resolves.
 
+The area `it-costs` ("IT-kostnader") is a manager's, and is declared only by a desk that takes a manager's orders
+(`POB_ORDERS` `dry` or `send`): without them there would be nothing to do about a card. For each unit Clew signed the
+person as manager of, the scan gives:
+
+- **a card a person who has left** and still has services on the unit's cost centres, "Säg upp IT-tjänster för en
+  person som har slutat": how many services and what they cost a year, a row a service, "Säg upp tjänsterna" as its
+  button (the order `servicedesk.endServices`, which asks where the equipment is and whom to contact) and "Visa
+  tjänsterna" beside it;
+- **one card for those the desk has in another unit**, "IT-tjänster för personer som har bytt enhet": how many people
+  and services and what they cost, a row a person (where the desk has them, how many services, the price; the fifty
+  dearest), "Begär byte av kostnadsställe" as its button and "Visa tjänsterna" beside it, which opens the list
+  "Slutat eller bytt enhet" for the unit. They are one card because they can be many (most of a unit, where the desk's
+  organisations and Clew's units differ). A row is ticked by the manager and never beforehand: the desk may be
+  behind, and each person is the manager's to judge. The button is the order `servicedesk.moveSelected` for the
+  people ticked, sent their rows' words as `refs`: a case a service as for one person, each saying whose it is and
+  where the desk has them, and a receipt of a row a person under the row's own word, so the card knows whom the order
+  is done for. Only a person the desk has on another unit is taken; one ticked who is no longer that, or whose
+  services are all ordered, is said before the manager decides and nothing is ordered for them. An order is at most
+  twenty cases here too: a person is taken whole while they fit, the rest are rows that say "inte beställd än", and
+  the next press takes them.
+
+**The assistant can prepare both, and is never told who** (Oliver Borgström, 2026-12-21). Three capabilities are the
+model's where orders are on, each for a manager only and none taking anything:
+
+- `servicedesk.toActOn`, a read ("IT-tjänster att säga upp eller flytta"): a table a unit of how many people have
+  left, how many the desk has elsewhere, their services and a yearly sum, with the totals and `advice` beside the
+  rows: one string in words the assistant can pass on (which tool prepares what, or the way to a person's page when
+  the desk has nobody elsewhere). No name, account or word of a person is in it. It is a table so that a person who
+  is shown it without a model reads rows under Swedish labels (a row opens "Slutat eller bytt enhet" for the unit);
+  the advice is a fact beside the rows, which the model is given and a table does not draw.
+- `servicedesk.prepareMove`, a propose: the work item "Begär byte av kostnadsställe för IT-tjänster" (topic
+  `servicedesk:move`), which is the card above about **every** unit the person is manager of: a row a person, said
+  which unit where there are several, nobody ticked, and `servicedesk.moveSelected` as its button with no `unit`, so
+  the order finds each person's unit by the row's word.
+- `servicedesk.prepareEnd`, a propose: the work item of the **one** person who has left (topic
+  `servicedesk:end:<word>`), with `servicedesk.endServices` as its button, which asks for the place and the contact.
+  With several who have left it prepares nothing and says each has a card in Att göra: the assistant is told nothing
+  that could pick one of them.
+
+A propose answers a work item or is refused, and Clew tells the model of a refusal in its own words, never in the
+connector's. So each propose's description says what a refusal means (nobody to choose among) and to read the advice
+of `toActOn` then.
+
+The work item the assistant prepares stands beside the scan's cards, since a propose's item is the one the person
+asked for, and the scan does not keep it: its rows are as the desk had them when it was prepared. It is handled when
+an order placed from it goes through, and asked for again while it is open and undecided, Clew brings it up to date
+with what the desk has now. A row that is no longer current (ordered from the unit's own card since, or moved by the
+desk) is said in the dialog before the manager decides, and nothing is ordered for it.
+
+A unit is taken on its own by these three, as by the scan. One that is not read in time, or cannot be read, is
+answered with what the scan last kept of it; where the scan has every unit kept the wait is five seconds, not the
+twenty a page has. A unit that is still missing, or whose list may be cut, is left out and said (in `advice`, and on
+the prepared work item), never an error the model is told to correct; with nobody found it is an outage, since
+"nobody" cannot be said of a unit that was not read, and an ending is prepared only when every unit was read, since
+only then is the one who has left known to be the only one. An order from the work item about several units reads
+the units its ticked rows were last seen on, not every unit, and is held up by an unread unit only when a ticked row
+was not found among those that were read.
+
+The orders themselves are never the model's (D8), and the pages that name people stay closed to it.
+
+No card names a person in its text (D151 item 10): a row names the person by their account where POB's record carries
+one, which Clew shows to a reader who may open them, and the card says which unit it is about (`subjects`). A service
+that is already ordered is left out, and a person with nothing left to order raises no card, so the card the order was
+placed from stands as its receipt and the card about the others changes. The startsidan prototype gives a notice and a
+row in "Att agera på" for a person who has left; a card is both in Clew.
+
+The scan keeps what a unit pays for an hour, in memory, so a manager's visits do not each read every cost centre again
+(Clew asks for a scan at most once a minute while a person is there; the pages keep a cost centre five minutes). What
+this connector has ordered is read from its own store each time, so an order shows at once. Each unit is read and kept
+on its own, and the reads are background work to the adapter: every call to POB they make waits in a line of its own,
+behind the calls a person is waiting for, so a morning of managers' scans neither fills the line a fault report or an
+order waits in nor stands before them in it.
+
+A unit that is not read within the time a scan has makes the answer `partial`: its cards are neither made nor
+resolved, the read goes on and is kept when it comes, and the next scan has it. A unit that cannot be read, or whose
+list may be cut, takes nothing from the other units. It is answered with what was last read of it for up to a day, so
+its cards stand as they were; it is tried again after five minutes, not at every scan. One that was never read here
+keeps the answer `partial` for an hour from the first failure, and after that the scan answers without it (the
+operator's log says so once): a unit that is never read must not keep a person's other cards, a closed request's
+among them, from ever being resolved.
+
 Who may be asked about is Clew's (D117): the order, its effect, the summary and the equipment answer only a person the
 verified request's `about` vouches for as the caller themself or a manager's direct report. What a person made is
 theirs: the list, one request and the read-back answer the caller and nobody else. The desk knows a person by their
@@ -146,11 +227,61 @@ With orders turned on (`POB_ORDERS`), that page has two actions, both orders to 
 - **"Begär byte av kostnadsställe"** for a person POB still has, when the manager says they no longer belong to the
   unit. The desk moves the services to where the person belongs; the manager may add a message.
 
-An order is one case in POB (`PUT /case`) that names the agreements; nothing on an agreement is changed. The case is
-found again by a reference made from Clew's operation id before anything is created, so a decision sent twice makes one
-case, and a connector that lost its log reads the case back. What was ordered is remembered in the connector's store,
-so the page says "Beställt: Uppsägning …, ärende …" and the same service is not ordered twice; with the store in memory
-that is lost at a restart.
+An order is a case a service in POB (`PUT /case`), as the desk's own forms file one a device; nothing on an agreement
+is changed. Each case names its agreement and what the item is (its name, model and serial number) in its text, and
+refers to the item where the installation names the field (`POB_ORDER_ITEM_FIELD`). Its title is the form's own,
+"Uppsägning <tjänsten>" or "Byte av kostnadsställe <tjänsten>". A case is found again by a reference made from Clew's
+operation id and the agreement before anything is created, so a decision sent twice makes each case once, and a
+connector that lost its log reads the cases back by how their references begin. A reference is
+`clew-<the decision>-<e or m>-<the agreement>`, so a case read back says what was ordered for which agreement.
+
+- **One order is at most twenty cases.** Each is read by the desk's first line and answered with the desk's own mail.
+  A person with more services has the first twenty ordered; the dialog and the receipt say how many are left, and the
+  next order takes them. The number is this connector's own and has not been agreed with a desk.
+- **The cases are made in as many lanes as POB is sent calls in** (`POB_IN_FLIGHT`; one after another by default). A
+  POB that takes none of them is an outage and nothing is ordered. One that answers no part of the way is not asked
+  for the rest, which are answered as failed, and the manager orders those again.
+- **The answer is given within twenty seconds.** Clew waits twenty-five for this connector and a case takes several
+  (2026-12-18, POB's test environment: eight seconds for one case, eighteen for four). An order that is not done by
+  then is answered as an outage, which Clew records as an outcome it does not know and reads back; the cases go on
+  being made, the read-back says the desk does not answer until they are, and then it answers with the receipt.
+- **A case that was sent and not answered is never called failed.** POB may have made it all the same (a call that
+  timed out, a connection that broke, an answer that could not be read). The order is then answered as an outage and
+  the read-back says, a row a service, which cases the desk has: one that is there is ordered, and one that is not is
+  "inte bekräftad än" for two minutes after it was sent and only then "inte beställd, försök igen".
+- **A connector that lost what an order was about** (its store is in memory and it was started again) reads back the
+  cases the desk has and says how many there are, never that the order is whole, and remembers each agreement as
+  ordered again from its reference.
+
+What was ordered is remembered in the connector's store, so the page says "Beställt: Uppsägning …, ärenden …", each
+row says its own case, and the same service is not ordered twice; with the store in memory that is lost at a restart,
+except for what a read-back restores.
+
+Ending asks what the desk's own form for ending a service asks: where the equipment is ("Var finns utrustningen?",
+searched among POB's places where `POB_PLACES` is on, and then the case says the place's address and refers to the
+place where `POB_ORDER_PLACE_FIELD` names the field) and whom the desk contacts about fetching it. The contact is the
+manager who asks, with the phone number and the address Clew's directory has for them (D165); a manager who names
+someone else gives that person's number, and nothing of the manager's own is filled in for them. Without a number
+nothing is ordered. The text of a case is laid out under the form's headings ("UPPGIFTER INFÖR INHÄMTNING",
+"KONTAKTUPPGIFTER VID UPPHÄMTNING"), so the handlers read it as they read the rest. A move carries the manager as its
+contact and asks nothing more than the optional message.
+
+**What the desk's own cases look like** (read in POB's test environment 2026-12-18, a copy of production up to May
+2026): ending and changing a service come in from the e-service's forms, opened by the group `EU Group` with `Origin`
+3 and the form's answers as HTML in the memo `Problem`. Ending a computer, a screen, a dock, a tablet or a printer is
+a `Service Request` in the category "IT Ny- & avbeställning av standardiserad tjänst" with the group "IT Support",
+titled "Uppsägning Dator/docka/skärm/Chromebook" and the like; ending a phone is the category "Tel Mobil SR
+Uppsägning" (`SSR` or `Service Request`; "IT Support", "Tele Inne" or "Mobilsupport"). A change of user, description
+or cost centre is a `Service Request` in "IT Frågor & Information från användare & kunder" with "IT Support", titled
+"Förändring Dator/Docka/skärm" or "Förändring Mobiltelefon och Abonnemang"; there is no form for a cost centre alone.
+POB has no case type for ending a service, so the two categories with "IT Support" are where an installation's
+`POB_ORDER_END` and `POB_ORDER_MOVE` point, and the desk sorts the cases on from there. Such a case always carries
+`Contact.Customer`, `Contact.Organization`, `SLAInfo.Contract` (a contract, not the agreement), a priority (mostly
+`IT4`) and the e-service's own `Virtual.Shop_…` fields for the contact; one about a known device carries `CIInfo.Ci`,
+`CIInfo.Item` and `CIInfo.Type`, and some `Contact.Location`. A newer flow, seen only on test cases of November 2026,
+files an `SSR` in "Uppsägning av Hårdvara Advania" as a parent with one child case a device, the child naming the
+agreement in `Virtual.Shop_JoinSLA` and carrying the supplier's id in `Virtual.ExternalCaseId`; whether it runs in
+production was not seen.
 
 **Who belongs to another unit.** POB keeps no cost centre on a person, but it keeps an organisation. Where the
 installation says which of POB's organisations are which unit (`SERVICEDESK_UNIT_ORGANISATIONS`, the unit's id to
@@ -164,7 +295,10 @@ organisation POB has the person in.
 `POB_ORDERS=dry` walks the whole way without sending: the dialog and the receipt say "Provläge", every row is answered
 as skipped, Clew says that the decision did not go through, and nothing is remembered as ordered. **Nothing here has
 been sent to a real POB.** How a case is written (its fields, that `PUT /case` answers the case with its `Id`, that a
-list can be filtered on the reference field) is assumed from POB's API description and marked ASSUMED in `pob.mjs`.
+list can be filtered on the reference field and on how it begins, that an item and a place are written by their id)
+is assumed from POB's API description and marked ASSUMED in `pob.mjs`. Not asked of the desk yet: which `Origin` a case
+from Clew should carry, whether Clew's reference may stand in `Virtual.ExternalCaseId`, which the newer flow above
+uses for the supplier's id, and how many cases one order may make (twenty today).
 
 One case has been created in the test environment, by hand and not by the connector (2026-12-03), which showed how a
 create answers: `PUT /case` with `{ Type: 'Case', Data, Memo }` and each reference given as its id answers 201 with a
@@ -266,12 +400,14 @@ that authority's certificate. Certificate checking is never turned off.
 | `POB_UNIT_LIST_LIMIT` | The most agreements one cost centre holds. Default 700; more needs a longer `POB_TIMEOUT_MS` |
 | `SERVICEDESK_UNIT_ACCOUNTS`, or `SERVICEDESK_UNIT_ACCOUNTS_FILE` | A JSON object, or a file with one: a unit's id to the list of its cost centres' responsibility numbers, digits only (`{"unit-skola":["90010100"]}`). Without it "IT-kostnader" answers that the unit has no cost centre |
 | `POB_TIMEOUT_MS` | How long one call to POB may take. Default 15000, below the 20 seconds a page waits and the 25 Clew waits for this connector (`CONNECTOR_CALL_MS` in Clew's connector registry), so deploy the two together. A read the page gave up on goes on and is kept for the next time it is asked. A POB that has not answered by then is left alone for 15 seconds; one that cannot be reached at all for 15 seconds, twice as long each time up to two minutes. The connector's log says which |
-| `POB_IN_FLIGHT` | How many calls to POB may run at once. Default 1; the rest wait, and more than twelve waiting is an outage at once |
+| `POB_IN_FLIGHT` | How many calls to POB may run at once, and so how many cases of one order are made at once. Default 1; the rest wait, a manager's scan in a line of its own behind everyone else's calls, and more than sixty waiting in a line is an outage at once |
 | `POB_TRACE` | `true` logs every call to POB: its path, how many rows and how long. Never a value |
 | `SERVICEDESK_UNIT_ORGANISATIONS`, or `SERVICEDESK_UNIT_ORGANISATIONS_FILE` | A JSON object, or a file with one: a unit's id to the numbers of the organisations POB has its people in (`{"unit-skola":["840"]}`). Without it nobody is marked as belonging to another unit |
 | `POB_ORDERS` | Whether a manager may order the desk to end services or move them to another cost centre: `off` (default, nothing is offered), `dry` (walked without sending) or `send` |
 | `POB_ORDER_REFERENCE_FIELD` | With `send`: the case field that holds Clew's reference, which the case is found by again. Required |
-| `POB_ORDER_END`, `POB_ORDER_MOVE` | With `send`: a JSON object each of the case fields that make a case an order to end services, and to move them (its type, category, group), as the installation's POB names them. Required |
+| `POB_ORDER_END`, `POB_ORDER_MOVE` | With `send`: a JSON object each of the case fields that make a case an order to end a service, and to move one (its type, category, group and priority), as the installation's POB names them: where the desk's first line takes such cases in. Required |
+| `POB_ORDER_ITEM_FIELD` | The case's reference to the item the agreement is for (`CIInfo.Ci`), written by the item's id for an agreement that has one. Optional |
+| `POB_ORDER_PLACE_FIELD` | The case's reference to the place the equipment is fetched from (`Contact.Location`), written when the manager chose one of POB's places. Optional |
 | `POB_ORDER_DESCRIPTION_FIELD` | The case field for what the order is about. Default `Description` |
 | `POB_ORDER_CONTACT_FIELD` | The case field that links the manager who asked, by their own record in POB. Optional |
 | `POB_ORDER_MEMO_TYPE` | The memo the full text goes in. Without it the text follows the description |
