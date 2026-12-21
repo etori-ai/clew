@@ -2,6 +2,9 @@ import { defineConfig } from '@playwright/test';
 import { resolve } from 'node:path';
 import { a11yBrandProfile } from './branding-fixtures';
 
+const intranetSpec = '**/site-header.spec.ts';
+const app = 'http://localhost:4173';
+const intranet = 'http://localhost:4175';
 const profile = a11yBrandProfile(process.env.CLEW_A11Y_BRAND_PROFILE);
 
 /**
@@ -20,28 +23,37 @@ export default defineConfig({
     ['html', { open: 'never', outputFolder: resolve(import.meta.dirname, '../../playwright-report', profile) }],
   ],
   use: {
-    baseURL: 'http://localhost:4173',
     locale: 'sv-SE',
     timezoneId: 'Europe/Stockholm',
     trace: 'retain-on-failure',
   },
-  webServer: [
+  projects: [
     {
-      command:
-        'node_modules/.bin/vite build --config ../../tests/a11y/vite.config.ts --logLevel warn && node_modules/.bin/vite preview --config ../../tests/a11y/vite.config.ts --port 4173 --strictPort',
-      cwd: '../../apps/web',
-      url: 'http://localhost:4173',
-      reuseExistingServer: false,
-      timeout: 120_000,
+      name: 'app',
+      testIgnore: intranetSpec,
+      use: { baseURL: app },
+      webServer: {
+        command:
+          'node_modules/.bin/vite build --config ../../tests/a11y/vite.config.ts --logLevel warn && node_modules/.bin/vite preview --config ../../tests/a11y/vite.config.ts --port 4173 --strictPort',
+        cwd: '../../apps/web',
+        url: app,
+        reuseExistingServer: false,
+        timeout: 120_000,
+      },
     },
     {
-      // The shared header's embed on the intranet stand-in (D87, D88), served by the web app's dev server: `/intranat/…`.
-      // The stand-in names a logo of its own (Clew's example one) and asks Clew for the theme (D98); the spec answers that.
-      command: 'node_modules/.bin/vite --port 4175 --strictPort --logLevel warn',
-      cwd: '../../apps/web',
-      url: 'http://localhost:4175/intranat/',
-      reuseExistingServer: false,
-      timeout: 120_000,
+      name: 'intranet',
+      testMatch: intranetSpec,
+      use: { baseURL: intranet },
+      webServer: {
+        // The shared header's embed on the intranet stand-in (D87, D88), served by the web app's dev server: `/intranat/…`.
+        // The stand-in names a logo of its own (Clew's example one) and asks Clew for the theme (D98); the spec answers that.
+        command: 'node_modules/.bin/vite --port 4175 --strictPort --logLevel warn',
+        cwd: '../../apps/web',
+        url: intranet + '/intranat/',
+        reuseExistingServer: false,
+        timeout: 120_000,
+      },
     },
   ],
 });
