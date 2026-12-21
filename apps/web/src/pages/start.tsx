@@ -208,11 +208,13 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
   const news = useMemo(() => focusOf(needsYou), [needsYou]);
   // Årshjulet (D168): an entry that asks the manager to do something takes the focus surface while it is on. The
   // surface holds one thing, the newer of that entry and the focus news; the other is a row, the news under "Behöver
-  // dig" and the entry beside the board, as every other entry is.
+  // dig" and the entry as its work item there (item 14) where Hem draws it, else beside the board.
   const yearPlan = useYearPlanOnHem(user.id, {
     newsDay: focusDay(news),
     ready: !loadingThreads,
     manager: user.role === 'manager',
+    work: threads,
+    needs: needsYou,
   });
   // Until the year plan has answered it is not known which of the two has the surface, so neither is drawn: the news
   // would stand there for a moment and then give way.
@@ -220,10 +222,15 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
   // A focus news that gave the surface to the year plan stands first among what needs the person (D168 item 13), so a
   // notice that asks for a read receipt never leaves Hem.
   const gaveWay = yearPlan.lifted ? news : undefined;
+  // The lifted entry's own work item is not a row under the card that says the same (D168 item 14), as the focus news
+  // is not.
   const first = useMemo(() => {
-    const rest = needsYou.filter(t => t.id !== news?.id);
+    const rest = needsYou.filter(t => t.id !== news?.id && t.id !== yearPlan.liftedWork);
     return (gaveWay ? [gaveWay, ...rest] : rest).slice(0, ON_HEM);
-  }, [needsYou, news, gaveWay]);
+  }, [needsYou, news, gaveWay, yearPlan.liftedWork]);
+  // An entry is said once: one whose work item is among those rows is not in "Återkommande händelser" too. One whose
+  // item is further down than Hem draws, set aside or handed on is listed, so it never leaves Hem.
+  const yearPlanRows = useMemo(() => yearPlan.list(first), [yearPlan.list, first]);
 
   // The page's one alert: a read that failed before it had anything to show. A failed refetch keeps the old data and says nothing; the day and the model's status are extras.
   const failed = [threadsQ, areasQ].find(q => q.isError && q.data === undefined);
@@ -325,7 +332,7 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
             <Text as="p" color="secondary">
               {sourcesLine || silent.list.length
                 ? 'Inväntar källornas besked.'
-                : news
+                : news || yearPlan.liftedWork
                   ? 'Inget mer behöver dig just nu.'
                   : 'Inget behöver dig just nu.'}
             </Text>
@@ -434,7 +441,7 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
           {needsBlock}
           {mobile ? lage : null}
           {dayBlock}
-          <YearPlanBlock items={yearPlan.listed} />
+          <YearPlanBlock items={yearPlanRows} />
           <NewsBlock hrefFor={pageHref} />
           <MyCommitments />
         </VStack>
@@ -450,7 +457,7 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
           <VStack gap={CARD_GAP} width="clamp(360px, 28%, 400px)">
             {dayBlock}
             {/* Årshjulet (D168): what recurs over the year, under the day; what asks the manager to do something is lifted above. */}
-            <YearPlanBlock items={yearPlan.listed} />
+            <YearPlanBlock items={yearPlanRows} />
             <NewsBlock hrefFor={pageHref} />
           </VStack>
         </HStack>

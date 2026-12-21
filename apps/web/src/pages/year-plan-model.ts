@@ -1,4 +1,4 @@
-import { yearPlanAddDays, yearPlanDaysBetween, type YearPlanItem } from '@clew/contracts';
+import { yearPlanAddDays, yearPlanDaysBetween, type Thread, type YearPlanItem } from '@clew/contracts';
 
 /**
  * What the year's page draws, worked out from the year the server answered (D168): the months as a list's sections and
@@ -29,25 +29,102 @@ export function yearPlanMark(showing: Pick<YearPlanItem, 'state' | 'days'>): {
 
 /** How many entries Hem lists: the first of what the server answered; the rest are on the year's page. */
 export const YEAR_PLAN_ROWS_ON_HEM = 3;
+/** A work item as the year plan's place on Hem reads it. */
+export type YearPlanWork = Pick<Thread, 'id' | 'connector' | 'topic' | 'state'>;
 /**
- * What Hem draws of the year plan (D168): the entry it lifts to its focus surface and the ones it lists. Lifted is the
- * first entry that asks the manager to do something and is on, unless the person has closed that occurrence. The
- * surface holds one thing, the newest, as the reference's does: a focus news published on `newsDay` goes before an
- * occurrence that began that day or earlier, and after one that began later. A closed or waiting entry is listed with
- * the rest, so it is never lost.
+ * The work item the scan made of an occurrence (D168 item 14), among the person's own: the core connector's item whose
+ * topic begins with the entry and the occurrence's first day, as the server names it (`taskCard`). One occurrence may
+ * have had several, since a change of the person's authority closes the item and makes a new one: the open one is
+ * the item, else one the person dismissed. An item that is handled is none: nothing on it lets the person say it is
+ * done, so only the scan closed it, because the entry stopped asking for a while or the item was replaced, and that
+ * says nothing of the person.
  */
+export function yearPlanWorkItem(item: Pick<YearPlanItem, 'id' | 'from'>, work: readonly YearPlanWork[]) {
+  const made = work.filter(t => t.connector === 'clew' && t.topic.startsWith(`yearplan:${item.id}:${item.from}:`));
+  return made.find(t => t.state === 'open') ?? made.find(t => t.state === 'dismissed');
+}
+const asks = (i: YearPlanItem) => i.focus === true && i.state === 'ongoing';
+const NO_ROWS: ReadonlySet<string> = new Set();
+/**
+ * The entry Hem lifts to its focus surface (D168): the first that asks the manager to do something and is on, unless
+ * the person has closed that occurrence here, or has put its work item away in Att göra: dismissed it, set it aside
+ * ("Inte nu") or handed it on. `needs` holds the work items that need the person now, as Hem reads them; without it
+ * every open item counts. The surface holds one thing, the newest, as the reference's does: a focus news published
+ * on `newsDay` goes before an occurrence that began that day or earlier, and after one that began later.
+ * `liftedWork` is the lifted entry's own work item, which Hem leaves out from under "Behöver dig" for as long as the
+ * entry has the surface.
+ */
+export function yearPlanLifted(
+  items: readonly YearPlanItem[],
+  {
+    closed,
+    newsDay,
+    work = [],
+    needs,
+  }: {
+    closed: ReadonlySet<string>;
+    newsDay?: string | undefined;
+    work?: readonly YearPlanWork[];
+    needs?: ReadonlySet<string> | undefined;
+  },
+): { lifted: YearPlanItem | undefined; liftedWork?: string | undefined } {
+  const waitsForThePerson = (i: YearPlanItem) => {
+    const item = yearPlanWorkItem(i, work);
+    return !item || (item.state === 'open' && (!needs || needs.has(item.id)));
+  };
+  const lifted = items.find(
+    i => asks(i) && !closed.has(yearPlanKey(i)) && (newsDay === undefined || i.from > newsDay) && waitsForThePerson(i),
+  );
+  return { lifted, liftedWork: lifted && yearPlanWorkItem(lifted, work)?.id };
+}
+/**
+ * The occurrences whose work item the person has dismissed and that this browser does not yet keep closed (D168 item
+ * 14), by their keys. Hem keeps each closed as Stäng does, because the list of work items forgets a dismissed one a
+ * week after it was dismissed while the occurrence may last longer: from then on the kept key is what says that the
+ * person is done with it.
+ */
+export function yearPlanDismissed(
+  items: readonly YearPlanItem[],
+  { closed, work }: { closed: ReadonlySet<string>; work: readonly YearPlanWork[] },
+): string[] {
+  return items
+    .filter(i => asks(i) && !closed.has(yearPlanKey(i)) && yearPlanWorkItem(i, work)?.state === 'dismissed')
+    .map(yearPlanKey);
+}
+/**
+ * The entries Hem lists beside the board (D168): every one but the lifted, so a closed or waiting entry is never lost,
+ * except one whose work item is a row Hem draws under "Behöver dig" (`drawn`, those rows' ids), which is not said
+ * twice. An entry whose work item is further down than Hem draws, set aside, handed on or dismissed is listed.
+ */
+export function yearPlanListed(
+  items: readonly YearPlanItem[],
+  {
+    lifted,
+    work = [],
+    drawn = NO_ROWS,
+  }: { lifted?: YearPlanItem | undefined; work?: readonly YearPlanWork[]; drawn?: ReadonlySet<string> },
+): YearPlanItem[] {
+  const isARow = (i: YearPlanItem) => {
+    const item = asks(i) ? yearPlanWorkItem(i, work) : undefined;
+    return !!item && drawn.has(item.id);
+  };
+  return items.filter(i => i !== lifted && !isARow(i)).slice(0, YEAR_PLAN_ROWS_ON_HEM);
+}
+/** What Hem draws of the year plan: `yearPlanLifted` and, for the rows Hem then draws, `yearPlanListed`. */
 export function yearPlanOnHem(
   items: readonly YearPlanItem[],
-  { closed, newsDay }: { closed: ReadonlySet<string>; newsDay?: string | undefined },
-): { lifted: YearPlanItem | undefined; listed: YearPlanItem[] } {
-  const lifted = items.find(
-    i =>
-      i.focus === true &&
-      i.state === 'ongoing' &&
-      !closed.has(yearPlanKey(i)) &&
-      (newsDay === undefined || i.from > newsDay),
-  );
-  return { lifted, listed: items.filter(i => i !== lifted).slice(0, YEAR_PLAN_ROWS_ON_HEM) };
+  options: Parameters<typeof yearPlanLifted>[1] & { drawn?: ReadonlySet<string> },
+): { lifted: YearPlanItem | undefined; listed: YearPlanItem[]; liftedWork?: string | undefined } {
+  const { lifted, liftedWork } = yearPlanLifted(items, options);
+  return {
+    lifted,
+    listed: yearPlanListed(items, {
+      lifted,
+      ...(options.work ? { work: options.work } : {}),
+      ...(options.drawn ? { drawn: options.drawn } : {}),
+    }),
+    liftedWork,
+  };
 }
 
 const monthWord = new Intl.DateTimeFormat('sv-SE', { month: 'long', timeZone: 'UTC' });
