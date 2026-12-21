@@ -20,20 +20,20 @@
     "./styles.css": "./src/styles.css"
   },
   "dependencies": {
-    "@astryxdesign/core": "0.7.17",
-    "@astryxdesign/theme-neutral": "0.7.17",
+    "@astryxdesign/core": "0.7.31",
+    "@astryxdesign/theme-neutral": "0.7.31",
     "@clew/calendar": "workspace:*",
     "@clew/contracts": "workspace:*",
-    "@fontsource-variable/raleway": "5.3.0",
-    "@fullcalendar/react": "7.1.4",
+    "@fontsource-variable/raleway": "5.3.1",
+    "@fullcalendar/react": "7.2.0",
     "@heroicons/react": "2.2.0",
-    "@stylexjs/stylex": "0.19.1",
-    "@tabler/icons-react": "3.56.0",
+    "@stylexjs/stylex": "0.19.2",
+    "@tabler/icons-react": "3.60.0",
     "docx-preview": "0.4.1",
     "pdfjs-dist": "6.5.438",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "read-excel-file": "9.3.14",
-    "temporal-polyfill": "1.0.8"
+    "read-excel-file": "9.3.31",
+    "temporal-polyfill": "1.0.9"
   }
 }
