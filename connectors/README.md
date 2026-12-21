@@ -53,7 +53,7 @@ the first seven in process through `tests/fixture-connectors.ts`. `servicedesk` 
 
 | Folder | Id | Source | Stands in for | Capabilities | Port |
 |---|---|---|---|---|---|
-| [hr](hr/README.md) | `hr` | Personalsystemet | Absences, leave requests, delegations, shifts and the rehabilitation routine | 10 reads, 7 writes, 2 proposes, scan | 4040 |
+| [hr](hr/README.md) | `hr` | Personalsystemet | Absences, leave requests, delegations, shifts and the rehabilitation routine | 11 reads, 7 writes, 2 proposes, scan | 4040 |
 | [finance](finance/README.md) | `finance` | Ekonomisystemet | Invoices to review and budget figures | 11 reads, 3 writes, scan | 4041 |
 | [incidents](incidents/README.md) | `incidents` | Avvikelsesystemet | Deviations and incidents | 2 reads, 2 writes, scan | 4042 |
 | [communication](communication/README.md) | `communication` | Kommunikation | Notices with read receipts ("Viktigt nu"), the same notices as news (the news profile, D112), and two tools for the tools profile (D179): "Utskick", answered at once with a PDF and not kept, and "Sammanfatta en text", queued, answered in Markdown and kept | 8 reads, 1 write, scan, tools, documents | 4043 |

@@ -118,6 +118,10 @@ export function createConnector({
     records().absences.filter(
       a => a.from <= day && a.to >= day && records().employees.find(e => e.ref === a.employee)?.unitId === unitId,
     );
+  /** The ref of an absence in this system: the employee's number and the first day, a registered sick report's too. */
+  const absenceRef = (employee, from) => `hr:absence:${employee.split(':').pop()}:${from}`;
+  /** The unit a read about "the unit today" answers for: the one the person leads, or as an employee the one they are on. */
+  const todaysUnit = actor => ledUnit(actor) ?? own(actor)?.unitId;
   const absenceReceipt = row => ({
     headline: 'Sjukanmälan är registrerad i personalsystemet.',
     rows: [
@@ -216,21 +220,48 @@ export function createConnector({
   const reads = {
     'hr.whoIsOn': actor => {
       const date = today();
-      const me = own(actor);
       // The unit the person leads, or as an employee the unit the HR system has them on.
-      const unitId = ledUnit(actor) ?? me?.unitId;
-      if (!unitId) return { date, onDuty: [], absent: [] };
+      const unitId = todaysUnit(actor);
+      if (!unitId) return { date, onDuty: [], absent: [], rows: [] };
       const manager = managerOf(actor, unitId);
-      const shiftsToday = records().shifts.filter(s => s.date === date);
-      const onDuty = shiftsToday
+      const shifts = records()
+        .shifts.filter(s => s.date === date)
         .map(s => ({ s, e: records().employees.find(e => e.ref === s.employee) }))
-        .filter(({ e }) => e && e.unitId === unitId)
-        .map(({ s, e }) => `${e.name} ${s.start}–${s.end}`);
+        .filter(({ e }) => e && e.unitId === unitId);
+      const onDuty = shifts.map(({ s, e }) => `${e.name} ${s.start}–${s.end}`);
       const absent = absentOn(unitId, date).map(a => ({
         name: manager ? nameOf(a.employee) : 'En kollega',
         kind: a.kind === 'vab' ? 'vab' : a.kind === 'long' ? 'sjukskriven' : 'sjuk',
       }));
-      return { date, onDuty, absent };
+      // The view's rows, a shift each in the order of `onDuty`: the user name only for the unit's manager.
+      const rows = shifts.map(({ s, e }) => ({
+        ...(manager ? personOfRef(e.ref) : {}),
+        name: e.name,
+        start: s.start,
+        end: s.end,
+      }));
+      return { date, onDuty, absent, rows };
+    },
+    // The same absences of the same unit, a row each: for its manager by ref, user name, name and first day; for anyone
+    // else "En kollega" and the reason, nothing that tells who.
+    'hr.absentToday': actor => {
+      const date = today();
+      const unitId = todaysUnit(actor);
+      if (!unitId) return { date, rows: [] };
+      const manager = managerOf(actor, unitId);
+      const word = { short: 'Sjuk', long: 'Sjukskriven', vab: 'Vård av barn' };
+      const rows = absentOn(unitId, date).map(a => {
+        const kind = word[a.kind] ?? 'Frånvarande';
+        if (!manager) return { name: 'En kollega', kind };
+        return {
+          ref: absenceRef(a.employee, a.from),
+          ...personOfRef(a.employee),
+          name: nameOf(a.employee),
+          kind,
+          from: a.from,
+        };
+      });
+      return { date, rows };
     },
     'hr.absenceOverview': actor => {
       const rows = managedStaff(actor)
@@ -493,7 +524,7 @@ export function createConnector({
       const key = operationId ?? `${input.person}:${input.from}`;
       if (all[key]) return absenceReceipt(all[key]);
       const row = {
-        ref: `hr:absence:${input.person.split(':').pop()}:${input.from}`,
+        ref: absenceRef(input.person, input.from),
         person: input.person,
         from: input.from,
         to: input.to ?? input.from,

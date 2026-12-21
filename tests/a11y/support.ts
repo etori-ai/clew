@@ -282,6 +282,16 @@ const READS: Record<string, unknown> = {
     ],
     rule: 'Rutin 4.2: samtal inom två veckor efter tredje korta frånvaron på sex månader.',
   },
+  // The unit's schedule today: a row per shift, each employee by user name, as the unit's manager reads it.
+  'hr.whoIsOn': {
+    date: '2026-11-04',
+    onDuty: ['Anna Lindqvist 07:00–16:00', 'Omar Haddad 12:00–20:00'],
+    absent: [{ name: 'Sara Nyström', kind: 'sjuk' }],
+    rows: [
+      { person: 'anna', name: 'Anna Lindqvist', start: '07:00', end: '16:00' },
+      { person: 'omar', name: 'Omar Haddad', start: '12:00', end: '20:00' },
+    ],
+  },
   'finance.budget': {
     label: 'Kostnadsställe KS-4410',
     deviationPct: -1.9,
@@ -2494,11 +2504,11 @@ export class MockApi {
     if (refused) return route.fulfill({ status: 400, json: { error: refused } });
     const view = read && read in READS ? manifestView(read) : undefined;
     if (read && view) return json({ output: READS[read], source: view.source, view });
-    // A read the person may open that declares no view (D116, `views`), drawn as it is: `hr.whoIsOn`, whose answer is
-    // the suite's `output`, and a read a test adds to `views` itself to stand for one. Every other read of the fixture
-    // connectors answers its own shape, so it is in `READS` or fails the test as unmocked.
+    // A read the person may open that declares no view (D116, `views`), drawn as it is: a read a test adds to `views`
+    // itself to stand for one, whose answer is the suite's `output`. Every read of the fixture connectors answers its
+    // own shape, so it is in `READS` or fails the test as unmocked.
     const listed = path.startsWith('/cap/') ? this.views.find(v => v.capability === path.slice(5)) : undefined;
-    const standIn = !!listed && (listed.capability === 'hr.whoIsOn' || !CATALOGUED.has(listed.capability));
+    const standIn = !!listed && !CATALOGUED.has(listed.capability);
     if (listed && standIn && !listed.kind)
       return json({ output: this.output, source: SOURCES[listed.capability.split('.')[0]!] ?? 'Personalsystemet' });
     // A capability the registry does not know (D23) is the route's 404; the suite fails on one it reads.

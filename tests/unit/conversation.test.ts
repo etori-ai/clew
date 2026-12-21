@@ -821,7 +821,7 @@ describe('with a model', () => {
         at: T0,
         details: {
           chips: [],
-          reads: [{ capability: 'hr.whoIsOn' }],
+          reads: [{ capability: 'hr.whoIsOn', rows: 4 }],
           model: 'open-model',
           modelCall: {
             providerId: 'llm',
@@ -891,6 +891,112 @@ describe('with a model', () => {
       { capability: 'payroll.slips', failed: true },
       { capability: 'payroll.slips', failed: true },
     ]);
+  });
+  test('who is at work and who is absent today reach the model as that they are shown and how many, never a name, a shift or a reason, whoever asks; nor does what the turn keeps (D38)', async () => {
+    const READS = ['hr.whoIsOn', 'hr.absentToday'];
+    // What the model was handed of each read, one entry per turn, and the history each turn's model was sent.
+    const handed: Array<Record<string, unknown>> = [];
+    const sent: Array<{ system: string; messages: unknown }> = [];
+    const generate: ModelGenerate = async ({ system, messages, tools }) => {
+      sent.push({ system, messages });
+      const got: Record<string, unknown> = {};
+      for (const name of READS) {
+        const read = tools[toToolName(name)] as Callable | undefined;
+        if (read) got[name] = await read.execute({}, {});
+      }
+      handed.push(got);
+      // The most a model can do with what it was handed: write all of it into its answer, which the conversation keeps
+      // and the next turn's model is sent.
+      return {
+        text: JSON.stringify(got),
+        toolCalls: Object.entries(got).map(([capability, output]) => ({ capability, input: {}, output })),
+      };
+    };
+    const w = world({ generate });
+    // Everything the reads hold about the school's people, as their manager may read it in the view: every name and
+    // user name, today's shifts and today's absences.
+    type Schedule = {
+      onDuty: string[];
+      absent: Array<{ name: string; kind: string }>;
+      rows: Array<{ person?: string; name: string; start: string; end: string }>;
+    };
+    const schedule = await w.run<Schedule>(hillevi, 'hr.whoIsOn', {});
+    expect(schedule.onDuty).toContain('Hassan Ali 07:00–16:00');
+    expect(schedule.rows).toContainEqual({ person: 'hassan', name: 'Hassan Ali', start: '07:00', end: '16:00' });
+    expect(schedule.absent.map(a => a.name)).toEqual(['Lena Öhman', 'Jonas Kask', 'Erik Sandström']);
+    const school = (await w.run<{ rows: Array<{ name: string; person: string }> }>(hillevi, 'hr.absenceOverview', {}))
+      .rows;
+    expect(school.length).toBe(19);
+    const SHIFT = /\d{1,2}:\d{2}–\d{1,2}:\d{2}/g;
+    /**
+     * What of the reads' content a text holds: a name, a user name (`keys`), a time (`times`), an absence's word or a
+     * ref. The asker's own name and key are theirs: a prompt and a conversation may say who asks. A user name is also
+     * a word ("per"), so it is looked for only where no other text stands: what a read handed and what a turn was sent.
+     */
+    const leaks = (text: string, times: RegExp, { keys = true, asker }: { keys?: boolean; asker?: string } = {}) => [
+      ...school
+        .filter(p => p.person !== asker)
+        .map(p => p.name)
+        .filter(name => text.includes(name)),
+      ...(keys
+        ? school
+            .map(p => p.person)
+            .filter(key => key !== asker && new RegExp(`\\b${key.replace('.', '\\.')}\\b`, 'i').test(text))
+        : []),
+      ...(text.match(times) ?? []),
+      ...(text.match(/sjuk|vab|vård av barn/gi) ?? []),
+      ...(text.match(/hr:(emp|absence|leave):[\w:-]*/g) ?? []),
+    ];
+    const summary = (view: string, rows?: number) => ({
+      shown: true,
+      view,
+      ...(rows === undefined ? {} : { rows }),
+      note: expect.any(String),
+    });
+    // The manager, a colleague on the school and someone the HR system has on no unit: each is told that the schedule
+    // and the absent are shown and how many rows each holds, and nothing more.
+    const nils = { ...persona('nils', 'employee'), name: 'Nils Holm' };
+    for (const [asker, onDuty, absent] of [
+      [hillevi, 4, 3],
+      [hassan, 4, 3],
+      [nils, 0, 0],
+    ] as const) {
+      const turn = await w.assistant.converse(asker, { text: 'Hur ser bemanningen ut?' });
+      const got = handed.at(-1)!;
+      expect(leaks(JSON.stringify(got), /\d{1,2}:\d{2}/g)).toEqual([]);
+      expect(got).toEqual({
+        'hr.whoIsOn': summary('Vem är på plats i dag?', onDuty),
+        'hr.absentToday': summary('Frånvarande i dag', absent),
+      });
+      // What the turn keeps holds none of it either: the answer the model wrote, what it read and how many rows, and
+      // the calls, by name and input only.
+      expect(leaks(JSON.stringify(turn.thread.messages), SHIFT, { keys: false, asker: asker.id })).toEqual([]);
+      expect(turn.thread.messages.at(-1)!.meta?.reads).toEqual([
+        { capability: 'hr.whoIsOn', rows: onDuty },
+        { capability: 'hr.absentToday', rows: absent },
+      ]);
+      expect(turn.thread.messages.at(-1)!.meta?.toolCalls).toEqual([
+        { capability: 'hr.whoIsOn', input: {} },
+        { capability: 'hr.absentToday', input: {} },
+      ]);
+      // A question that follows is sent the earlier answer and what it read, and nothing of the rows.
+      await w.assistant.converse(asker, { text: 'Och i morgon?', conversationId: turn.conversationId });
+      const next = sent.at(-1)!;
+      expect(leaks(JSON.stringify(next.messages), /\d{1,2}:\d{2}/g, { asker: asker.id })).toEqual([]);
+      expect(leaks(next.system, SHIFT, { keys: false, asker: asker.id })).toEqual([]);
+    }
+    // Without a model the router answers from the same reads, each by its title ("i dag" would be the calendar's day):
+    // it says the read is shown, or counts it, and names nobody.
+    const router = world();
+    for (const [text, capability] of [
+      ['Vem är på plats?', 'hr.whoIsOn'],
+      ['Vem är frånvarande?', 'hr.absentToday'],
+    ] as const) {
+      const turn = await router.assistant.converse(hillevi, { text });
+      expect(turn.assistant).toBe('router');
+      expect(turn.thread.messages.at(-1)!.meta?.view).toMatchObject({ capability, declared: true });
+      expect(leaks(JSON.stringify(turn.thread.messages), SHIFT, { keys: false })).toEqual([]);
+    }
   });
 });
 

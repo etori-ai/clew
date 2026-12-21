@@ -19,7 +19,7 @@ connector, and imports nothing from the rest of the repository (D21). Start with
 ## What it answers
 
 A manager who leads the unit (`unit-skola` after `FIXTURE_UNIT_MAP`, among the actor's `leads`, [D149](../../docs/decisions/D149-a-manager-is-who-leads-a-unit-or-is-reported-to.md)) gets the area `employees`. Two more units, the finance and the HR department (`unit-ekonomi`, `unit-hr`), hold a few people and one leave request each. A manager is answered for every unit they lead, never for one they are only employed on (`unitId` says where a person is employed, not what they lead), and for no unit when they lead none: the scan's cards for each unit and the reads and writes about their people. Its manifest sets `assignments: true` ([D135](../../docs/decisions/D135-a-person-with-several-assignments-sees-the-work-of-all-of-them.md)), so it can tell someone with several units, whose cards then each name their unit in `subjects`. The figure is one unit's: the unit the person is employed on when they lead it, else the first they lead. The area `employees` holds: who is at
-work, absence per person with the rehab pattern (`hr.absenceOverview`, each row naming the employee by user name in
+work (`hr.whoIsOn`, below), absence per person with the rehab pattern (`hr.absenceOverview`, each row naming the employee by user name in
 `person`, the view's `subject`, so the name leads to the person in Clew and the pattern is the row's own link, "Mönster";
 its rows are `hr.person`'s asked for everyone, `byKey`, so where an administrator offers that lens on Personal whatever
 opens the overview leads to Personal's Frånvaro tab,
@@ -40,6 +40,25 @@ A row opens the person's absence pattern. An employee's `personId` is their user
 the development directory carry the names it gives them, so every person on the manager's Personal has an answer. An employee the HR system knows (by person id
 after `FIXTURE_PERSON_MAP`) gets `my-shift`: today's shift, the balance, a delegation about to expire, the own leave
 request waiting on the manager. A manager of another unit gets the same reads over an empty unit, never a denial.
+
+Two reads answer for the unit today, for anyone: the unit the person leads, else the one the HR system has them on.
+`hr.whoIsOn` ("Vem är på plats i dag?") is the schedule, `{ date, onDuty, absent, rows }`: who works and when ("Hassan Ali
+07:00–16:00"), and the absent with their reason, by name for the unit's manager and as "En kollega" for anyone else.
+Its view is a `table` over `rows`, one per shift in the order of `onDuty` (`name`, `start`, `end`, "Namn", "Börjar",
+"Slutar"); for the unit's manager each row has the employee's user name in `person`, the view's `subject`, and for anyone
+else no key, so the name is text. It has no `ref`, so a row is told from the others by a digest of what is drawn of it.
+`onDuty` and `absent` are answered as before for what reads them. The schedule is the roster: someone on it who is away
+is still on it, and who is away is `hr.absentToday`'s. It stands among the standing reads of both areas.
+`hr.absentToday` ("Frånvarande i dag") is who is away and why, a `table` over `{ date,
+rows }`: for the unit's manager each absence by its ref (`hr:absence:<employee number>:<first day>`, the ref a sick
+report registered through Clew has), the employee's user name in `person` (the view's `subject`), the name, the reason
+("Sjuk", "Sjukskriven", "Vård av barn") and the first day ("Sedan"); for anyone else "En kollega" and the reason, with no
+ref, no user name and no day. Both read the absences the HR system holds, not a sick report registered through Clew
+today, which `hr.person` counts. Both are offered to the model with `modelReads: 'summary'`
+([D38, declared views](../../docs/decisions/D38-views-are-declared-by-connectors-and-drawn-by-clew.md)): the schedule names everyone with their hours, and
+who is away and why is health data, so the model is handed only that the result is shown and how many rows there are;
+the names, hours and reasons reach the person through the view. Someone the system has on no unit
+gets an empty answer from both.
 
 Every `execute` is deduplicated by Clew's operation id (`X-Clew-Operation-Id`): the same id answers with the first
 result, a different input under the same id is refused with 409, and `hr.lookup` finds the result afterwards (D45). The

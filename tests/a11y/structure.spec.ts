@@ -289,8 +289,10 @@ test.describe('3.1.2 language of parts', () => {
 
   // On the landing the box has no header and already holds the focus (G); the conversation's scope line carries the shortcut.
 
-  test('a view’s page shows Swedish labels and readable values', async ({ page, api: _ }) => {
-    await open(page, '/?open=hr.whoIsOn&open-title=Bemanning');
+  test('a view’s page shows Swedish labels and readable values', async ({ page, api }) => {
+    // A read that declares no view (D116), drawn as it is: its answer is the suite's `output`, keys and values alike.
+    api.views.push({ capability: 'hr.staffing', title: 'Bemanning' });
+    await open(page, '/?open=hr.staffing&open-title=Bemanning');
     const panel = page.getByRole('main');
     await expect(panel).toBeVisible();
     await expect(panel.getByText('I tjänst', { exact: true })).toBeVisible();

@@ -135,15 +135,82 @@ const manager = { roles: ['manager'] };
 const employee = { roles: ['employee'] };
 const everyone = {};
 
+// The unit's schedule today: who works and when. The view (D38) is a table of `rows`, a row per shift in the order of
+// `onDuty`, and for the unit's manager alone each row names the employee by the user name Clew knows them by
+// (`subject`, D97 item 6). `onDuty` and `absent` are answered as they were for what reads them; who is away and why is
+// hr.absentToday's. The rows name everyone with their hours, so the model is handed how many and that they are shown.
 const whoIsOn = {
   name: 'hr.whoIsOn',
   kind: 'read',
   title: 'Vem är på plats i dag?',
-  description: 'Vilka i enheten som arbetar i dag enligt schemat, och vilka som är frånvarande.',
+  description:
+    'Enhetens schema i dag: vilka som arbetar och mellan vilka tider. Vilka som är frånvarande och varför finns i Frånvarande i dag.',
   model: true,
   scope: everyone,
   input: empty,
-  output: object({ date: string, onDuty: array(string), absent: array(object({ name: string, kind: string })) }),
+  output: object({
+    date: string,
+    onDuty: array(string),
+    absent: array(object({ name: string, kind: string })),
+    rows: array(object({ person: string, name: string, start: string, end: string }, ['name', 'start', 'end'])),
+  }),
+  view: {
+    kind: 'table',
+    title: 'name',
+    subject: { entity: 'person', key: 'person' },
+    modelReads: 'summary',
+    noun: { one: 'schemalagd', other: 'schemalagda' },
+    empty: 'Ingen är schemalagd i dag.',
+    fields: [
+      { key: 'name', label: 'Namn' },
+      { key: 'start', label: 'Börjar' },
+      { key: 'end', label: 'Slutar' },
+    ],
+  },
+};
+
+// Who in the unit is away today and why (D38): for the unit's manager each absence by its ref, the employee by the user
+// name Clew knows them by (`subject`, D97 item 6) and since when; for anyone else "En kollega" and the reason alone,
+// with nothing that tells who. Whose absence and why is health data: the model is handed the count and that the rows
+// are shown.
+const absentToday = {
+  name: 'hr.absentToday',
+  kind: 'read',
+  title: 'Frånvarande i dag',
+  description:
+    'Vilka i enheten som är frånvarande i dag och varför: sjuk, sjukskriven eller vård av barn. Namnen visas bara för enhetens chef.',
+  model: true,
+  scope: everyone,
+  input: empty,
+  output: object({
+    date: string,
+    rows: array(
+      object(
+        {
+          ref: { type: 'string', pattern: '^hr:absence:' },
+          person: string,
+          name: string,
+          kind: string,
+          from: { type: 'string', pattern: DATE },
+        },
+        ['name', 'kind'],
+      ),
+    ),
+  }),
+  view: {
+    kind: 'table',
+    title: 'name',
+    ref: 'ref',
+    subject: { entity: 'person', key: 'person' },
+    modelReads: 'summary',
+    noun: { one: 'frånvarande', other: 'frånvarande' },
+    empty: 'Ingen är frånvarande i dag.',
+    fields: [
+      { key: 'name', label: 'Namn' },
+      { key: 'kind', label: 'Frånvaro' },
+      { key: 'from', label: 'Sedan', format: 'date' },
+    ],
+  },
 };
 
 const absenceOverview = {
@@ -642,6 +709,7 @@ export const manifest = {
   ],
   capabilities: [
     whoIsOn,
+    absentToday,
     absenceOverview,
     absencePattern,
     bookTalk,
