@@ -37,6 +37,7 @@ const scoped = pkg('@acme+widgets@1.0.0', '@acme/widgets', '1.0.0', { 'index.js'
 const reuse = pkg('reuse@2.0.0', 'reuse', '2.0.0', {
   'LICENSES/MIT.txt': 'a folder, not a file',
   'MIT-LICENSE': 'reuse licence',
+  THIRD_PARTY_NOTICES: 'upstream credits',
   'index.js': '',
 });
 const font = pkg('@fontsource-variable+raleway@5.3.0', '@fontsource-variable/raleway', '5.3.0', {
@@ -106,7 +107,10 @@ describe("the third-party notices of Clew's browser builds (D146 item 3)", () =>
       },
     ]);
     // A REUSE folder is no file to read; the suffixed name is.
-    expect(found.bundled[2]!.notices).toEqual([{ file: 'MIT-LICENSE', text: 'reuse licence' }]);
+    expect(found.bundled[2]!.notices).toEqual([
+      { file: 'MIT-LICENSE', text: 'reuse licence' },
+      { file: 'THIRD_PARTY_NOTICES', text: 'upstream credits' },
+    ]);
     expect(unnoticed(found)).toEqual([]);
     expect(unnoticed(collect([scoped], { vendored: {}, base }))).toEqual(['@acme/widgets 1.0.0 (MIT)']);
     const text = noticesText(found);
