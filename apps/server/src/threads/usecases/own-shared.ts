@@ -7,6 +7,7 @@ import {
   type StandingTask,
 } from '@clew/contracts';
 import { InputError } from '../../context';
+import { ownEdits, type OwnBy, type OwnEdit } from '../own-edits';
 import type { AssistantTaskRow, ThreadStore } from '../model';
 
 /**
@@ -71,10 +72,7 @@ export interface TaskAnswer {
   meta?: MessageMeta;
 }
 /** Who wrote in the person's own data when it was not the person: the assistant, in a turn of this conversation (`OwnBy`). */
-export interface OwnWriter {
-  conversation: string;
-  model?: string;
-}
+export type OwnWriter = OwnBy & { edit?: OwnEdit };
 export const RECURRENCES: readonly Recurrence[] = ['day', 'weekday', 'week', 'month'];
 const DAY_MS = 86_400_000;
 /** Characters as the contract's `maxLength` counts them: code points, not UTF-16 units. */
@@ -103,9 +101,11 @@ export function futureTime(input: unknown, now: Date, words: { unread: string; p
  */
 export const ownWriter = (store: ThreadStore) =>
   async function writer(persona: AuthenticatedContext, by: OwnWriter | undefined) {
-    const thread = by ? await store.readThread(persona.id, by.conversation) : undefined;
-    const conversationId = thread?.kind === 'question' ? thread.id : null;
+    // A prepared edit and its conversation are inserted together. Other writers can name only a stored question.
+    const thread = by && !by.edit ? await store.readThread(persona.id, by.conversation) : undefined;
+    const conversationId = by?.edit ? by.conversation : thread?.kind === 'question' ? thread.id : null;
     return {
+      ...ownEdits(store, persona.id, by?.edit),
       actor: by ? ASSISTANT_ACTOR : persona.principal.id,
       conversationId,
       details: {

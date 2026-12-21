@@ -1168,7 +1168,7 @@ export function assistantUsecases(deps: AssistantDeps) {
     const now = clock();
     // The assistant's own tools over the person's own data (D176 item 9), on a turn the model answers with tools: what
     // the person has kept is read once, bounded, beside the working material, and told by handles; a write names the
-    // conversation, which is stored before the first one. A standing task's own turn is offered none of the tools that
+    // conversation saved with the answer. A standing task's own turn is offered none of the tools that
     // write (`clew.remind`, `clew.task`, `clew.note`, `clew.cancel`): nobody is watching it to see what it would write,
     // and a task must not set more tasks. It is told the person's notes alone.
     const conversation = turn.conversation;
@@ -1181,7 +1181,7 @@ export function assistantUsecases(deps: AssistantDeps) {
             now: clock,
             emit: turn.emit,
             step: turn.step,
-            conversation: conversation.stored,
+            conversation: conversation.id,
             model: model.id,
             ...(turn.signal ? { signal: turn.signal } : {}),
             ...(turn.standing ? { writes: false } : {}),
@@ -1568,7 +1568,9 @@ export function assistantUsecases(deps: AssistantDeps) {
         run: (name, input) => turn.run(name, input, { model: model.id }),
         generate: model.generate,
         timeoutMs: (computes ? MATERIAL_TURN_MS : TURN_MS) + (direct.length ? CONSULTS_MAX * consultMs : 0),
-        onText,
+        onText: text => {
+          if (!ownData?.writing) onText(text);
+        },
         ...(signal ? { signal } : {}),
         // What another system's assistant answered stands with the person: a model that adds nothing has answered.
         emptyStands: () => turn.consulted.some(c => !c.failed),
@@ -2000,24 +2002,15 @@ export function assistantUsecases(deps: AssistantDeps) {
         : ended instanceof HandoverOffered
           ? 'conversation.offered'
           : 'conversation.failed';
-    // A turn that wrote in the person's own data stored its new conversation first (`Turn.conversation`): that is the
-    // row's subject then, as the writes' own rows name it.
-    const own = turn.own?.audit();
-    const stored = !input.conversationId && own && turn.conversation ? turn.conversation.id() : undefined;
     await store.transaction(tx =>
       tx.writeAudit({
         actor: persona.principal.id,
         action,
-        subject: input.conversationId
-          ? 'thread:' + input.conversationId
-          : stored
-            ? 'thread:' + stored
-            : 'person:' + persona.id,
+        subject: input.conversationId ? 'thread:' + input.conversationId : 'person:' + persona.id,
         at: clock().toISOString(),
         details: {
           // The standing task the turn carried out (D176 item 9), by its id; never its text.
           ...(turn.standing ? { standing: { task: turn.standing.task } } : {}),
-          ...(own ? { own } : {}),
           ...(turn.alone ? { alone: turn.alone } : {}),
           chips: (input.chips ?? []).map(c => c.ref),
           ...(turn.reads.length ? { reads: turn.reads } : {}),
@@ -2108,9 +2101,8 @@ export function assistantUsecases(deps: AssistantDeps) {
       updatedAt: at,
     });
     // The conversation the turn is written in (D176 item 9): the one it continues, or a new one whose id is given once.
-    // A write in the person's own data names it, and a new one is stored before the first such write, so no write ever
-    // names a conversation that is not there; the turn's own write then completes it. A turn that writes nothing of
-    // the kind stores the conversation once, at its end, as always.
+    // Local edits share the answer's transaction. Only an external action decided under a rule needs a
+    // stored conversation before that transaction (Turn.conversation.stored).
     let fresh: string | undefined;
     let storing: Promise<string> | undefined;
     let storedEarly = false;
@@ -2255,6 +2247,8 @@ export function assistantUsecases(deps: AssistantDeps) {
         // 8): the turn is written with that as its answer below, so the conversation never leaves an item or an act
         // unsaid. Stopped before that, nothing is written.
         if (!(e instanceof TurnStopped && (turn.started || turn.acts.list.length))) throw e;
+      } finally {
+        turn.own?.seal();
       }
       // The model suggests an assistant of another system: the person is asked before anything leaves Clew, and the
       // turn ends here with no conversation saved, as a stopped one does; its audit row is `unanswered`'s. Once its
@@ -2495,6 +2489,7 @@ export function assistantUsecases(deps: AssistantDeps) {
       ...(broughtMaterial ? { material: broughtMaterial } : {}),
     };
     const ownAudit = turn.own?.audit();
+    if (ownAudit) await persona.authorize();
     const itemDraft =
       produced.draft?.kind === 'action' && produced.draft.actionId && produced.draft.threadId !== conversationId
         ? { ...produced.draft, actionId: produced.draft.actionId }
@@ -2507,8 +2502,7 @@ export function assistantUsecases(deps: AssistantDeps) {
           summary,
           updatedAt: at,
           ...(handover ? { handover } : {}),
-          // A conversation stored before the turn's first write in the person's own data is completed here, with the
-          // title the model wrote for it where it wrote one.
+          // Complete a conversation already named by an external decision.
           ...(existing ? {} : { trigger: startedBy(produced!.source, at), ...(title ? { title } : {}) }),
         });
       await tx.addMessage(conversationId, {
@@ -2517,6 +2511,8 @@ export function assistantUsecases(deps: AssistantDeps) {
         at,
         ...(Object.keys(askedMeta).length ? { meta: askedMeta } : {}),
       });
+      // The unique user turn has won. Save the edits, their audit rows and jobs with their receipts.
+      await turn.own?.apply(tx);
       await tx.addMessage(conversationId, { role: 'assistant', body: produced!.body, at, meta: assistantMeta });
       // An action the assistant filled in is the item's draft as well (product owner, 2026-12-12): the item is found
       // in Att göra without the conversation, and its form opens with the same answers. It is written as a selection's
@@ -2621,6 +2617,7 @@ export function assistantUsecases(deps: AssistantDeps) {
         },
       });
     });
+    turn.own?.committed();
     const conversation = await thread(persona, conversationId);
     const verbs: Verb[] | undefined = resolved.primaryThread
       ? verbsFor(produced.draft?.thread ?? resolved.primaryThread)

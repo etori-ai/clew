@@ -111,7 +111,7 @@ export function standingTaskUsecases(deps: OwnDeps) {
     const on = signalled ? input.on! : null;
     if (on !== null && (typeof on !== 'string' || !(await connections(persona)).some(s => s.connector === on)))
       throw new InputError('Ett uppdrag kan bara sättas i gång av ett system som du får ärenden från.');
-    const { actor, details, conversationId } = await writer(persona, by);
+    const { actor, details, conversationId, insert } = await writer(persona, by);
     const row: AssistantTaskRow = {
       id: deps.ids(),
       personId: persona.id,
@@ -135,26 +135,31 @@ export function standingTaskUsecases(deps: OwnDeps) {
       createdAt: at,
       updatedAt: at,
     };
-    await store.transaction(async tx => {
-      if ((await tx.lockOwn(persona.id)).tasks >= OWN_TASKS_MAX)
-        throw new InputError(`Du har redan ${OWN_TASKS_MAX} uppdrag. Ta bort något först.`);
-      await tx.insertTask(row);
-      if (dueAt) await tx.scheduleJob(assistantTaskJob({ id: row.id, generation: row.generation, dueAt }));
-      await tx.writeAudit({
-        actor,
-        action: 'assistant.task.set',
-        subject: taskSubject(row.id),
-        at,
-        details: {
-          ...(dueAt ? { dueAt } : {}),
-          ...(row.every ? { every: row.every } : {}),
-          ...(on ? { on } : {}),
-          generation: row.generation,
-          ...details,
-        },
-      });
-    });
-    return toStanding(row, name);
+    return insert(
+      'tasks',
+      toStanding(row, name),
+      held => {
+        if (held.tasks >= OWN_TASKS_MAX)
+          throw new InputError(`Du har redan ${OWN_TASKS_MAX} uppdrag. Ta bort något först.`);
+      },
+      async tx => {
+        await tx.insertTask(row);
+        if (dueAt) await tx.scheduleJob(assistantTaskJob({ id: row.id, generation: row.generation, dueAt }));
+        await tx.writeAudit({
+          actor,
+          action: 'assistant.task.set',
+          subject: taskSubject(row.id),
+          at,
+          details: {
+            ...(dueAt ? { dueAt } : {}),
+            ...(row.every ? { every: row.every } : {}),
+            ...(on ? { on } : {}),
+            generation: row.generation,
+            ...details,
+          },
+        });
+      },
+    );
   }
 
   /**
@@ -168,9 +173,8 @@ export function standingTaskUsecases(deps: OwnDeps) {
   ): Promise<StandingTask | undefined> {
     await persona.authorize();
     const at = deps.clock().toISOString();
-    const { actor, details } = await writer(persona, by);
-    return store.transaction(async tx => {
-      await tx.lockOwn(persona.id);
+    const { actor, details, remove } = await writer(persona, by);
+    return remove('tasks', id, async tx => {
       const task = await tx.lockTask(id);
       if (!task || task.personId !== persona.id || task.kind !== 'task' || task.state !== 'active') return undefined;
       await tx.updateTask(id, { state: 'cancelled', runUntil: null, updatedAt: at });

@@ -16,8 +16,10 @@ import { CLEW_SOURCE } from '@clew/connectors';
 import { dayLabel, displayDate, timeLabel, timeZone } from '@clew/calendar/dates';
 import { Temporal } from 'temporal-polyfill';
 import { InputError } from '../context';
+import type { ThreadTx } from '../threads/model';
+import { ownPreview, type OwnEdit } from '../threads/own-edits';
 import type { ClewTool, OwnPromptContext } from './model';
-import type { OwnBy, OwnPort } from './ports';
+import type { OwnTurnWriter, OwnPort } from './ports';
 import { bounded, MATERIAL_READ_MS } from './workingset';
 
 /**
@@ -181,11 +183,8 @@ export interface OwnTurn {
   now: () => Date;
   emit: (event: TurnEvent) => void;
   step: () => string;
-  /**
-   * The conversation the turn writes in, stored before the first write that names it (`OwnBy.conversation`): a write
-   * never names a conversation that is not there.
-   */
-  conversation: () => Promise<string>;
+  /** The conversation id to persist with the prepared changes. */
+  conversation: () => string;
   /** The model the turn was sent to, which the audit rows name. */
   model?: string;
   signal?: AbortSignal;
@@ -207,6 +206,12 @@ export interface OwnSession {
   prompt(): OwnPrompt;
   /** The counts for the turn's audit row; undefined when the turn did nothing of it. */
   audit(): OwnAudit | undefined;
+  /** Hold model text once a write starts. The saved answer replaces it. */
+  readonly writing: boolean;
+  /** Close the turn to late tool completions before reading its receipts. */
+  seal(): void;
+  apply(tx: ThreadTx): Promise<void>;
+  committed(): void;
 }
 
 type Held = { of: 'reminder' | 'task' | 'note'; id: string; text: string };
@@ -235,18 +240,20 @@ export function toldShares(needs: readonly number[], total: number): number[] {
   return given;
 }
 
-/** Lines under one heading, bounded in characters: the first that fit, and how many did not. */
-function bound(lines: string[], chars: number): { told: string[]; more: number } {
+type PromptItem = { line: string; handle?: string; held: Held };
+/** Register only the handles the model is told. A guessed handle past the prompt limit cannot remove anything. */
+function bound(lines: PromptItem[], chars: number, handles: Map<string, Held>): { told: string[]; more: number } {
   const told: string[] = [];
   let used = 0;
-  for (const line of lines) {
+  for (const { line, handle, held } of lines) {
     if (used + line.length > chars) break;
+    if (handle) handles.set(handle, held);
     told.push(line);
     used += line.length;
   }
   return { told, more: lines.length - told.length };
 }
-const length = (lines: readonly string[]) => lines.reduce((sum, line) => sum + line.length, 0);
+const length = (lines: PromptItem[]) => lines.reduce((sum, item) => sum + item.line.length, 0);
 
 const CANCEL_WORDS: Record<Held['of'], { running: string; done: string; failed: string }> = {
   reminder: {
@@ -279,49 +286,56 @@ export async function openOwn(turn: OwnTurn): Promise<OwnSession> {
     unavailable = true;
     turn.log('assistant: the person’s own data was not read:', error instanceof Error ? error.name : typeof error);
   }
-  // A port that does not say keeps the memory on: the use case refuses a note while it is off in any case.
-  const memoryOn = kept.memory?.on !== false;
+  const memoryOn = kept.memory.on;
   const handles = new Map<string, Held>();
   const removed = new Set<string>();
   const now = turn.now();
   // A standing task's turn is told only the notes, as what the assistant remembers of the person: the reminders and
   // tasks are there for the tools that write, which it does not have.
-  const reminderLines = writes
+  const reminderLines: PromptItem[] = writes
     ? kept.reminders
         .filter(r => r.state === 'active')
         .map((r, i) => {
           const handle = `p${i + 1}`;
-          handles.set(handle, { of: 'reminder', id: r.id, text: r.text });
-          return `${handle}: ${r.text} (${whenWords(r.dueAt, now)}${r.every ? `, ${EVERY_WORDS[r.every]}` : ''})`;
+          return {
+            handle,
+            held: { of: 'reminder', id: r.id, text: r.text },
+            line: `${handle}: ${r.text} (${whenWords(r.dueAt, now)}${r.every ? `, ${EVERY_WORDS[r.every]}` : ''})`,
+          };
         })
     : [];
-  const taskLines = writes
-    ? (kept.tasks ?? [])
+  const taskLines: PromptItem[] = writes
+    ? kept.tasks
         .filter(t => t.state === 'active')
         .map((t, i) => {
           const handle = `u${i + 1}`;
-          handles.set(handle, { of: 'task', id: t.id, text: t.text });
           const when = [taskWhenWords(t, now), ...(t.waiting ? ['väntar på dig'] : [])].filter(Boolean).join(', ');
-          return `${handle}: ${t.text}${when ? ` (${when})` : ''}`;
+          return {
+            handle,
+            held: { of: 'task', id: t.id, text: t.text },
+            line: `${handle}: ${t.text}${when ? ` (${when})` : ''}`,
+          };
         })
     : [];
-  const noteLines = kept.notes.map((n, i) => {
-    if (!writes) return n.text;
-    const handle = `m${i + 1}`;
-    handles.set(handle, { of: 'note', id: n.id, text: n.text });
-    return `${handle}: ${n.text}`;
+  const noteLines: PromptItem[] = kept.notes.map((n, i) => {
+    const handle = writes ? `m${i + 1}` : undefined;
+    return { handle, held: { of: 'note', id: n.id, text: n.text }, line: handle ? `${handle}: ${n.text}` : n.text };
   });
   const [reminderChars, taskChars, noteChars] = toldShares(
     [length(reminderLines), length(taskLines), length(noteLines)],
     OWN_TOLD_CHARS,
   );
-  const reminders = bound(reminderLines, reminderChars!);
-  const tasks = bound(taskLines, taskChars!);
-  const notes = bound(noteLines, noteChars!);
+  const reminders = bound(reminderLines, reminderChars!, handles);
+  const tasks = bound(taskLines, taskChars!, handles);
+  const notes = bound(noteLines, noteChars!, handles);
   // A handle given in this turn continues after those the prompt could carry, so none is ever two things.
   let nextReminder = reminderLines.length;
   let nextTask = taskLines.length;
   let nextNote = noteLines.length;
+  const preview = ownPreview(kept);
+  const accepted: Array<{ apply: (tx: ThreadTx) => Promise<void>; done: () => void }> = [];
+  let sealed = false;
+  let writing = false;
   const counts = { reminders: 0, tasks: 0, notes: 0, removed: 0 };
 
   /** One step the person sees, running and then done or failed. */
@@ -335,32 +349,40 @@ export async function openOwn(turn: OwnTurn): Promise<OwnSession> {
       failed: () => turn.emit({ type: 'step', step: { ...step, title: words.failed, status: 'error', ms: ms() } }),
     };
   };
-  /** Who wrote: the assistant, in this conversation, with this model. */
-  const by = async (): Promise<OwnBy> => ({
-    conversation: await turn.conversation(),
-    ...(turn.model ? { model: turn.model } : {}),
-  });
-  /**
-   * One write in the person's own data: a place held among the answer's acts first, then the write, which a limit may
-   * refuse in Swedish (`InputError`, told to the model as it is). Anything else is logged and told in Clew's words.
-   */
+  /** Until the turn is saved only the model sees the prepared result. Accept an edit and its receipt together. */
   async function write(
     words: { running: string; done: string; failed: string; unanswered: string },
     capability: string,
-    run: (by: OwnBy) => Promise<{ act?: AssistantAct; told: Record<string, unknown> | { error: string } }>,
+    run: (by: OwnTurnWriter) => Promise<{ act?: AssistantAct; told: Record<string, unknown> | { error: string } }>,
   ): Promise<unknown> {
-    if (turn.signal?.aborted) return { error: STOPPED };
+    if (sealed || turn.signal?.aborted) return { error: STOPPED };
     if (!turn.acts.reserve()) return { error: ACTS_FULL };
+    writing = true;
     const step = shown(capability, words);
+    const edit: OwnEdit = { preview };
     try {
-      const { act, told } = await run(await by());
+      const { act, told } = await run({
+        conversation: turn.conversation(),
+        ...(turn.model ? { model: turn.model } : {}),
+        edit,
+      });
+      if (sealed || turn.signal?.aborted) {
+        turn.acts.settle();
+        return { error: STOPPED };
+      }
+      if (act) {
+        if (!edit.apply) throw new Error('An own tool returned a receipt without a prepared write.');
+        accepted.push({ apply: edit.apply, done: step.done });
+        if (act.kind === 'reminder') counts.reminders++;
+        if (act.kind === 'task') counts.tasks++;
+        if (act.kind === 'note') counts.notes++;
+        if (act.kind === 'removed') counts.removed++;
+      } else step.failed();
       turn.acts.settle(act);
-      if (act) step.done();
-      else step.failed();
       return told;
     } catch (error) {
       turn.acts.settle();
-      step.failed();
+      if (!sealed) step.failed();
       if (error instanceof InputError) return { error: error.message };
       turn.log(
         'assistant: a write in the person’s own data failed:',
@@ -416,7 +438,6 @@ export async function openOwn(turn: OwnTurn): Promise<OwnSession> {
           const task = await port.remind(persona, { text: said, dueAt: due.dueAt, ...(every ? { every } : {}) }, by);
           const handle = `p${++nextReminder}`;
           handles.set(handle, { of: 'reminder', id: task.id, text: task.text });
-          counts.reminders++;
           return {
             act: {
               kind: 'reminder',
@@ -521,7 +542,6 @@ export async function openOwn(turn: OwnTurn): Promise<OwnSession> {
           );
           const handle = `u${++nextTask}`;
           handles.set(handle, { of: 'task', id: task.id, text: task.text });
-          counts.tasks++;
           // The system as the person knows it: the task's own word for it, else the name the model was matched to.
           const system = task.on?.system ?? ('on' in set ? set.on.system : undefined);
           return {
@@ -575,7 +595,6 @@ export async function openOwn(turn: OwnTurn): Promise<OwnSession> {
           const note = await port.note(persona, { text: said }, by);
           const handle = `m${++nextNote}`;
           handles.set(handle, { of: 'note', id: note.id, text: note.text });
-          counts.notes++;
           return { act: { kind: 'note', id: note.id, text: note.text }, told: { saved: true, ref: handle } };
         },
       );
@@ -612,7 +631,6 @@ export async function openOwn(turn: OwnTurn): Promise<OwnSession> {
                 : await port.removeNote(persona, held.id, by);
           if (!gone) return { told: { error: 'Den finns inte längre. Inget är borttaget.' } };
           removed.add(ref);
-          counts.removed++;
           return {
             act: { kind: 'removed', of: held.of, id: held.id, text: held.text.slice(0, OWN_REMINDER_TEXT_MAX) },
             told: { removed: true, ref },
@@ -627,6 +645,18 @@ export async function openOwn(turn: OwnTurn): Promise<OwnSession> {
   return {
     tools,
     unavailable,
+    get writing() {
+      return writing;
+    },
+    seal() {
+      sealed = true;
+    },
+    async apply(tx) {
+      for (const { apply } of accepted) await apply(tx);
+    },
+    committed() {
+      for (const { done } of accepted) done();
+    },
     noteIds: kept.notes.slice(0, notes.told.length).map(n => n.id),
     prompt: () => ({
       reminders: reminders.told,

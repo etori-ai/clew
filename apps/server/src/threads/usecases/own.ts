@@ -116,7 +116,7 @@ export function ownUsecases(deps: OwnDeps) {
     });
     if (input.every !== undefined && !RECURRENCES.includes(input.every))
       throw new InputError('Påminnelsen kan komma tillbaka varje dag, varje vardag, varje vecka eller varje månad.');
-    const { actor, details, conversationId } = await writer(persona, by);
+    const { actor, details, conversationId, insert } = await writer(persona, by);
     const task: AssistantTaskRow = {
       id: deps.ids(),
       personId: persona.id,
@@ -139,20 +139,25 @@ export function ownUsecases(deps: OwnDeps) {
       createdAt: at,
       updatedAt: at,
     };
-    await store.transaction(async tx => {
-      if ((await tx.lockOwn(persona.id)).reminders >= OWN_REMINDERS_MAX)
-        throw new InputError(`Du har redan ${OWN_REMINDERS_MAX} påminnelser. Ta bort någon först.`);
-      await tx.insertTask(task);
-      await tx.scheduleJob(assistantTaskJob({ id: task.id, generation: task.generation, dueAt }));
-      await tx.writeAudit({
-        actor,
-        action: 'assistant.reminder.set',
-        subject: taskSubject(task.id),
-        at,
-        details: { dueAt, ...(task.every ? { every: task.every } : {}), generation: task.generation, ...details },
-      });
-    });
-    return toTask(task);
+    return insert(
+      'reminders',
+      toTask(task),
+      held => {
+        if (held.reminders >= OWN_REMINDERS_MAX)
+          throw new InputError(`Du har redan ${OWN_REMINDERS_MAX} påminnelser. Ta bort någon först.`);
+      },
+      async tx => {
+        await tx.insertTask(task);
+        await tx.scheduleJob(assistantTaskJob({ id: task.id, generation: task.generation, dueAt }));
+        await tx.writeAudit({
+          actor,
+          action: 'assistant.reminder.set',
+          subject: taskSubject(task.id),
+          at,
+          details: { dueAt, ...(task.every ? { every: task.every } : {}), generation: task.generation, ...details },
+        });
+      },
+    );
   }
 
   /**
@@ -168,18 +173,22 @@ export function ownUsecases(deps: OwnDeps) {
       `En anteckning får vara högst ${OWN_NOTE_TEXT_MAX} tecken.`,
     );
     const at = deps.clock().toISOString();
-    const { actor, details, conversationId } = await writer(persona, by);
+    const { actor, details, conversationId, insert } = await writer(persona, by);
     const row: AssistantNoteRow = { id: deps.ids(), personId: persona.id, text, conversationId, createdAt: at };
-    await store.transaction(async tx => {
-      const held = await tx.lockOwn(persona.id);
-      if (!held.memory)
-        throw new InputError('Minnet är avstängt. Slå på det under Min AI › Minne för att spara nya anteckningar.');
-      if (held.notes >= OWN_NOTES_MAX)
-        throw new InputError(`Du har redan ${OWN_NOTES_MAX} anteckningar. Ta bort någon först.`);
-      await tx.insertNote(row);
-      await tx.writeAudit({ actor, action: 'assistant.note.added', subject: noteSubject(row.id), at, details });
-    });
-    return toNote(row);
+    return insert(
+      'notes',
+      toNote(row),
+      held => {
+        if (!held.memory)
+          throw new InputError('Minnet är avstängt. Slå på det under Min AI › Minne för att spara nya anteckningar.');
+        if (held.notes >= OWN_NOTES_MAX)
+          throw new InputError(`Du har redan ${OWN_NOTES_MAX} anteckningar. Ta bort någon först.`);
+      },
+      async tx => {
+        await tx.insertNote(row);
+        await tx.writeAudit({ actor, action: 'assistant.note.added', subject: noteSubject(row.id), at, details });
+      },
+    );
   }
 
   /**
@@ -216,9 +225,8 @@ export function ownUsecases(deps: OwnDeps) {
   ): Promise<AssistantTask | undefined> {
     await persona.authorize();
     const at = deps.clock().toISOString();
-    const { actor, details } = await writer(persona, by);
-    return store.transaction(async tx => {
-      await tx.lockOwn(persona.id);
+    const { actor, details, remove } = await writer(persona, by);
+    return remove('reminders', id, async tx => {
       const task = await tx.lockTask(id);
       if (!task || task.personId !== persona.id || task.kind !== 'reminder' || task.state !== 'active')
         return undefined;
@@ -236,9 +244,8 @@ export function ownUsecases(deps: OwnDeps) {
   ): Promise<AssistantNote | undefined> {
     await persona.authorize();
     const at = deps.clock().toISOString();
-    const { actor, details } = await writer(persona, by);
-    return store.transaction(async tx => {
-      await tx.lockOwn(persona.id);
+    const { actor, details, remove } = await writer(persona, by);
+    return remove('notes', id, async tx => {
       const removed = await tx.deleteNote(persona.id, id);
       if (!removed) return undefined;
       await tx.writeAudit({ actor, action: 'assistant.note.removed', subject: noteSubject(id), at, details });

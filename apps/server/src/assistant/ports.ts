@@ -31,6 +31,7 @@ import type {
   WorkbenchResult,
 } from '@clew/contracts/workbench';
 import type { CalendarUsecases } from '../modules/calendar/usecases/samtal';
+import type { OwnBy, OwnTurnWriter } from '../threads/own-edits';
 import type { ThreadStore } from '../threads/model';
 import type { CatalogueListing } from './catalogue';
 import type { PageKind, PageResolver } from './context';
@@ -412,9 +413,8 @@ export interface AssistantDeps {
   };
   /**
    * The assistant's own data in Clew, which is the person's (D176 item 9): the reminders, standing tasks and notes it
-   * keeps for them. Every write is the use case's (`threads/usecases/own.ts`): it checks the limits, commits the row,
-   * its audit row and a reminder's or a task's durable start together, and with `by` the audit row says that the
-   * assistant wrote it, in which conversation and with which model. Absent, and the assistant has no tools of its own
+   * keeps for them. The thread use cases prepare each edit with its limits, audit row and any durable job.
+   * The answer transaction saves them under the question's unique key. Absent, and the assistant has no tools of its own
    * and is told nothing kept.
    */
   own?: OwnPort;
@@ -432,11 +432,8 @@ export interface AssistantDeps {
    */
   titles?: true;
 }
-/** Who wrote in the person's own data when it was not the person: the assistant, in a turn of this conversation. */
-export interface OwnBy {
-  conversation: string;
-  model?: string;
-}
+export type { OwnBy, OwnTurnWriter };
+/** A successful model write supplies a prepared edit to be saved with the answer. */
 export interface OwnPort {
   /**
    * The person's active reminders, the soonest first, their active standing tasks, the ones that wait first, their
@@ -447,7 +444,7 @@ export interface OwnPort {
   remind(
     persona: AuthenticatedContext,
     input: { text: string; dueAt: string; every?: Recurrence },
-    by?: OwnBy,
+    by: OwnTurnWriter,
   ): Promise<AssistantTask>;
   /**
    * Set a standing task (D176 item 9): set off by a time (`dueAt`, an instant in the future, again with `every`) or by a
@@ -457,16 +454,16 @@ export interface OwnPort {
   task(
     persona: AuthenticatedContext,
     input: { text: string; dueAt?: string; every?: Recurrence; on?: string },
-    by?: OwnBy,
+    by: OwnTurnWriter,
   ): Promise<StandingTask>;
   /** Write a note. Throws an `InputError` in Swedish when a limit refuses it, or while the person's memory is off. */
-  note(persona: AuthenticatedContext, input: { text: string }, by?: OwnBy): Promise<AssistantNote>;
+  note(persona: AuthenticatedContext, input: { text: string }, by: OwnTurnWriter): Promise<AssistantNote>;
   /** Take an active reminder away; undefined when the person has none by that id. */
-  removeReminder(persona: AuthenticatedContext, id: string, by?: OwnBy): Promise<AssistantTask | undefined>;
+  removeReminder(persona: AuthenticatedContext, id: string, by: OwnTurnWriter): Promise<AssistantTask | undefined>;
   /** Take an active standing task away; undefined when the person has none by that id. */
-  removeTask(persona: AuthenticatedContext, id: string, by?: OwnBy): Promise<StandingTask | undefined>;
+  removeTask(persona: AuthenticatedContext, id: string, by: OwnTurnWriter): Promise<StandingTask | undefined>;
   /** Remove a note; undefined when the person has none by that id. */
-  removeNote(persona: AuthenticatedContext, id: string, by?: OwnBy): Promise<AssistantNote | undefined>;
+  removeNote(persona: AuthenticatedContext, id: string, by: OwnTurnWriter): Promise<AssistantNote | undefined>;
   /**
    * The connections a standing task may be set on for the person, each by its connector id and the system's name as
    * the person knows it. The model is told the names, never an id.

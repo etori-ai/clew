@@ -4,7 +4,7 @@ import { memoryThreadStore } from '../../apps/server/src/threads/adapters/memory
 import { assistantUsecases, TurnStopped, type AssistantDeps } from '../../apps/server/src/assistant';
 import { assistantFunctions } from '../../apps/server/src/assistant/functions';
 import type { ModelGenerate, ToolCallRecord } from '../../apps/server/src/assistant/model';
-import type { OwnPort } from '../../apps/server/src/assistant/ports';
+import { ownUsecases } from '../../apps/server/src/threads/usecases/own';
 import {
   cleanTitle,
   clippedTitle,
@@ -88,31 +88,7 @@ const model =
     return { text, toolCalls: records };
   };
 
-/** The person's own data, read empty; a reminder the assistant sets is kept, and nothing else is written here. */
-const ownPort = (): OwnPort => {
-  const refused = async () => {
-    throw new Error('not in this scenario');
-  };
-  return {
-    list: async () => ({ reminders: [], tasks: [], notes: [], memory: { on: true } }),
-    remind: async (_p, input) => ({
-      id: 'task-1',
-      kind: 'reminder',
-      text: input.text,
-      dueAt: input.dueAt,
-      state: 'active',
-      createdAt: T0,
-    }),
-    task: refused,
-    note: refused,
-    removeReminder: refused,
-    removeTask: refused,
-    removeNote: refused,
-    systems: async () => [],
-  };
-};
-
-function world(options: { generate?: ModelGenerate; titles?: boolean; own?: boolean } = {}) {
+function world(options: { generate?: ModelGenerate; titles?: boolean; own?: boolean; available?: boolean } = {}) {
   const registry = new Registry();
   const store = memoryThreadStore();
   const logs: unknown[][] = [];
@@ -127,13 +103,13 @@ function world(options: { generate?: ModelGenerate; titles?: boolean; own?: bool
         options.generate
           ? { id: 'open-model', title: 'Öppen modell', providerId: 'llm', tools: true, generate: options.generate }
           : undefined,
-      health: { available: () => true, mark: () => undefined },
+      health: { available: () => options.available ?? true, mark: () => undefined },
     },
     clock: () => new Date(T0),
     ids: () => `id-${++n}`,
     log: (...args: unknown[]) => void logs.push(args),
     ...(options.titles === false ? {} : { titles: true as const }),
-    ...(options.own ? { own: ownPort() } : {}),
+    ...(options.own ? { own: ownUsecases({ store, clock: () => new Date(T0), ids: () => `task-${++n}` }) } : {}),
   } satisfies AssistantDeps;
   return { store, logs, assistant: assistantUsecases(deps) };
 }
@@ -321,7 +297,7 @@ describe('the model writes the title of a conversation a question starts', () =>
     expect(rowsOf(w, 'conversation.asked')[0]!.details).not.toHaveProperty('titleCall');
   });
 
-  test('a conversation stored before the turn’s first write in the person’s own data ends with the model’s title', async () => {
+  test('a conversation and its first reminder are saved with the model’s title', async () => {
     const a = asked();
     const w = world({
       generate: model(a, {
@@ -333,7 +309,7 @@ describe('the model writes the title of a conversation a question starts', () =>
     const turn = await w.assistant.converse(hillevi, { text: QUESTION });
     expect(turn.thread.messages.at(-1)!.meta?.acts).toHaveLength(1);
     const rows = w.store.audit.filter(r => r.subject === 'thread:' + turn.conversationId).map(r => r.action);
-    expect(rows).toContain('conversation.begun');
+    expect(rows).not.toContain('conversation.begun');
     expect(rows.at(-1)).toBe('conversation.asked');
     expect(turn.thread.title).toBe(TITLE);
     expect(turn.thread.trigger).toEqual({ reason: 'Du ställde en fråga', source: 'Assistenten', at: T0 });

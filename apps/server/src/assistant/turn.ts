@@ -141,8 +141,7 @@ export interface Turn {
   alone?: { thread: string; capability: string; state: Extract<AloneOutcome, { acted: true }>['state'] };
   /**
    * The conversation the turn is written in, set when it is read: `id` is its id, the new one's given once, and
-   * `stored` stores a new one before a write that names it (`OwnBy.conversation`), so nothing names a conversation that
-   * is not there. The turn's own write then completes it.
+   * `stored` is for an external decision that must name an existing conversation. Local edits use `id` only.
    */
   conversation?: { id: () => string; stored: () => Promise<string> };
   /**

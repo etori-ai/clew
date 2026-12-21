@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   ACTS_MAX,
   ASSISTANT_ACTOR,
+  OWN_NOTES_MAX,
   type AssistantNote,
   type AssistantOwn,
   type AssistantTask,
@@ -14,7 +15,7 @@ import { ownUsecases } from '../../apps/server/src/threads/usecases/own';
 import { assistantUsecases, type AssistantDeps } from '../../apps/server/src/assistant';
 import { assistantFunctions } from '../../apps/server/src/assistant/functions';
 import { NOTES_OFF_LINE, type ModelGenerate, type ToolCallRecord } from '../../apps/server/src/assistant/model';
-import type { OwnBy, OwnPort } from '../../apps/server/src/assistant/ports';
+import type { OwnBy, OwnPort, OwnTurnWriter } from '../../apps/server/src/assistant/ports';
 import {
   ACTS_FULL,
   AT_FAR,
@@ -116,8 +117,16 @@ function ownDouble(
   const writes: Array<{ kind: string; input?: unknown; id?: string; by?: OwnBy; stored: boolean }> = [];
   const asked = { systems: 0 };
   let n = 0;
-  const stood = async (p: AuthenticatedContext, by?: OwnBy) =>
-    !!by && (await store.readThread(p.id, by.conversation))?.kind === 'question';
+  const record = async (
+    p: AuthenticatedContext,
+    { edit, ...by }: OwnTurnWriter,
+    write: Pick<(typeof writes)[number], 'kind' | 'input' | 'id'>,
+  ) => {
+    const stored = (await store.readThread(p.id, by.conversation))?.kind === 'question';
+    edit.apply = async () => {
+      writes.push({ ...write, by, stored });
+    };
+  };
   const port: OwnPort = {
     list: async () => {
       if (options.listFails) throw new Error('the store did not answer');
@@ -129,7 +138,7 @@ function ownDouble(
       };
     },
     task: async (p, input, by) => {
-      writes.push({ kind: 'task', input, ...(by ? { by } : {}), stored: await stood(p, by) });
+      await record(p, by, { kind: 'task', input });
       if (tasks.filter(t => t.state === 'active').length >= (options.tasksMax ?? 10))
         throw new InputError('Du har redan så många uppdrag som går att ha.');
       const on = input.on ? (options.systems ?? SYSTEMS).find(s => s.connector === input.on) : undefined;
@@ -147,7 +156,7 @@ function ownDouble(
       return task;
     },
     removeTask: async (p, id, by) => {
-      writes.push({ kind: 'removeTask', id, ...(by ? { by } : {}), stored: await stood(p, by) });
+      await record(p, by, { kind: 'removeTask', id });
       const task = tasks.find(t => t.id === id && t.state === 'active');
       if (task) task.state = 'cancelled';
       return task;
@@ -158,7 +167,7 @@ function ownDouble(
       return options.systems ?? SYSTEMS;
     },
     remind: async (p, input, by) => {
-      writes.push({ kind: 'remind', input, ...(by ? { by } : {}), stored: await stood(p, by) });
+      await record(p, by, { kind: 'remind', input });
       if (reminders.filter(r => r.state === 'active').length >= (options.remindersMax ?? 50))
         throw new InputError('Du har redan så många påminnelser som går att ha.');
       const task: AssistantTask = {
@@ -174,20 +183,20 @@ function ownDouble(
       return task;
     },
     note: async (p, input, by) => {
-      writes.push({ kind: 'note', input, ...(by ? { by } : {}), stored: await stood(p, by) });
+      await record(p, by, { kind: 'note', input });
       if (options.memoryOff) throw new InputError('Minnet är avstängt.');
       const note: AssistantNote = { id: `note-${++n}`, text: input.text, createdAt: T0 };
       notes.unshift(note);
       return note;
     },
     removeReminder: async (p, id, by) => {
-      writes.push({ kind: 'removeReminder', id, ...(by ? { by } : {}), stored: await stood(p, by) });
+      await record(p, by, { kind: 'removeReminder', id });
       const task = reminders.find(r => r.id === id && r.state === 'active');
       if (task) task.state = 'cancelled';
       return task;
     },
     removeNote: async (p, id, by) => {
-      writes.push({ kind: 'removeNote', id, ...(by ? { by } : {}), stored: await stood(p, by) });
+      await record(p, by, { kind: 'removeNote', id });
       const at = notes.findIndex(x => x.id === id);
       return at < 0 ? undefined : notes.splice(at, 1)[0];
     },
@@ -219,7 +228,7 @@ function world(
     log: (...args: unknown[]) => void logs.push(args),
     ...(options.own ? { own: options.own(store) } : {}),
   } satisfies AssistantDeps;
-  return { store, logs, assistant: assistantUsecases(deps) };
+  return { store, logs, assistant: assistantUsecases(deps), replica: () => assistantUsecases(deps) };
 }
 const lastAudit = (w: ReturnType<typeof world>) => w.store.audit.at(-1)!;
 const kept: AssistantOwn = {
@@ -347,8 +356,8 @@ describe('the assistant’s own tools (D176 item 9)', () => {
         kind: 'remind',
         input: { text: 'Ring Anna om schemat', dueAt: '2026-12-15T08:00:00.000Z', every: 'weekday' },
         by: { conversation: turn.conversationId, model: 'open-model' },
-        // The new conversation was stored before the write named it.
-        stored: true,
+        // No empty conversation was committed during the model call.
+        stored: false,
       },
     ]);
     expect(s.outputs).toEqual([
@@ -376,10 +385,8 @@ describe('the assistant’s own tools (D176 item 9)', () => {
       ['Sätter en påminnelse', 'running'],
       ['Satte en påminnelse', 'complete'],
     ]);
-    // The conversation was stored before the reminder that names it, with a row of its own, and has one asked row,
-    // which counts the reminder: never its text or its time.
+    // The turn counts the reminder without duplicating its text or time in the audit.
     expect(w.store.audit.filter(a => a.subject === 'thread:' + turn.conversationId).map(a => a.action)).toEqual([
-      'conversation.begun',
       'conversation.asked',
     ]);
     expect(lastAudit(w)).toMatchObject({
@@ -640,13 +647,13 @@ describe('a standing task the assistant gives itself, clew.task (D176 item 9)', 
         kind: 'task',
         input: { text: 'Sammanställ mina öppna ärenden', dueAt: '2026-12-14T07:00:00.000Z', every: 'week' },
         by: { conversation: turn.conversationId, model: 'open-model' },
-        stored: true,
+        stored: false,
       },
       {
         kind: 'task',
         input: { text: 'Se om fakturan från leverantören har kommit', dueAt: '2026-12-15T09:00:00.000Z' },
         by: { conversation: turn.conversationId, model: 'open-model' },
-        stored: true,
+        stored: false,
       },
     ]);
     // The model is told, in one line, that the task is carried out while the person is in Clew and waits otherwise.
@@ -675,8 +682,8 @@ describe('a standing task the assistant gives itself, clew.task (D176 item 9)', 
     expect(turn.thread.messages.at(-1)!.meta?.toolCalls).toBeUndefined();
     expect(events.flatMap(e => (e.type === 'step' ? [[e.step.capability, e.step.title, e.step.status]] : []))).toEqual([
       ['clew.task', 'Sätter ett uppdrag', 'running'],
-      ['clew.task', 'Satte ett uppdrag', 'complete'],
       ['clew.task', 'Sätter ett uppdrag', 'running'],
+      ['clew.task', 'Satte ett uppdrag', 'complete'],
       ['clew.task', 'Satte ett uppdrag', 'complete'],
     ]);
     expect(lastAudit(w)).toMatchObject({ action: 'conversation.asked', details: { tools: [], own: { tasks: 2 } } });
@@ -719,7 +726,7 @@ describe('a standing task the assistant gives itself, clew.task (D176 item 9)', 
         kind: 'task',
         input: { text: 'Säg till vad som är nytt', on: 'payroll' },
         by: { conversation: turn.conversationId, model: 'open-model' },
-        stored: true,
+        stored: false,
       },
     ]);
     for (const id of ['finance', 'payroll', 'servicedesk']) expect(JSON.stringify(s.outputs)).not.toContain(id);
@@ -855,7 +862,7 @@ describe('a standing task the assistant gives itself, clew.task (D176 item 9)', 
     ]);
     expect(
       events.flatMap(e => (e.type === 'step' && e.step.capability === 'clew.cancel' ? [e.step.title] : [])),
-    ).toEqual(['Tar bort ett uppdrag', 'Tog bort ett uppdrag', 'Tar bort ett uppdrag', 'Tog bort ett uppdrag']);
+    ).toEqual(['Tar bort ett uppdrag', 'Tar bort ett uppdrag', 'Tog bort ett uppdrag', 'Tog bort ett uppdrag']);
     expect(lastAudit(w).details).toMatchObject({ own: { tasks: 1, removed: 2 } });
     expect(JSON.stringify(lastAudit(w))).not.toContain('Sammanställ');
   });
@@ -917,7 +924,7 @@ describe('the person’s memory switched off (D176 item 9)', () => {
     await w.assistant.converse(moved, { text: 'Vad minns du?' });
     expect(context).toContain('Jag föredrar möten efter lunch');
     expect(context).not.toContain('Du föredrar möten efter lunch');
-    await double.port.removeNote(hillevi, 'note-a');
+    double.notes.length = 0;
     await w.assistant.converse(hillevi, { conversationId: first.conversationId, text: 'Vad minns du nu?' });
     expect(context).not.toContain('möten efter lunch');
     expect(context).toContain('inte lämnas');
@@ -956,4 +963,227 @@ describe('the person’s memory switched off (D176 item 9)', () => {
     expect(on.tools).toContain('clew__note');
     expect(on.system).not.toContain('Min AI › Minne');
   });
+});
+
+test('retry after final transaction failure must leave exactly one reminder and job', async () => {
+  let n = 0;
+  let own!: ReturnType<typeof ownUsecases>;
+  const w = world({
+    generate: model([['clew__remind', { text: 'Ring', at: '2026-12-15T09:00' }]], 'Klart.', seen()),
+    own: store => (own = ownUsecases({ store, clock: () => new Date(T0), ids: () => 'own-' + ++n })),
+  });
+  const original = w.store.transaction.bind(w.store);
+  let interrupted = false;
+  w.store.transaction = fn =>
+    original(tx =>
+      fn({
+        ...tx,
+        writeAudit: async row => {
+          if (!interrupted && row.action === 'conversation.asked') {
+            interrupted = true;
+            throw new Error('injected final transaction failure');
+          }
+          return tx.writeAudit(row);
+        },
+      }),
+    );
+  const input = { text: 'Påminn mig om att ringa på tisdag kl 9', turn: 'same-turn-retry-1' };
+  const events: TurnEvent[] = [];
+  await expect(w.assistant.converse(hillevi, input, { emit: e => events.push(e) })).rejects.toThrow(
+    'injected final transaction failure',
+  );
+  expect(events.some(e => e.type === 'step' && e.step.status === 'complete')).toBe(false);
+  expect(events.some(e => e.type === 'text' && e.delta.includes('Klart'))).toBe(false);
+  expect((await own.list(hillevi)).reminders).toHaveLength(0);
+  expect(w.store.jobs).toHaveLength(0);
+  expect(await w.store.turnWritten(input.turn)).toBeUndefined();
+  expect(w.store.audit.some(a => a.action === 'assistant.reminder.set' || a.action === 'conversation.begun')).toBe(
+    false,
+  );
+  const written = await w.assistant.converse(hillevi, input);
+  expect((await w.replica().converse(hillevi, input)).conversationId).toBe(written.conversationId);
+  const { reminders } = await own.list(hillevi);
+  expect({ reminders: reminders.length, jobs: w.store.jobs.length }).toEqual({ reminders: 1, jobs: 1 });
+});
+
+test('a reference absent from the model input cannot delete a note', async () => {
+  const notes = Array.from({ length: 14 }, (_, i) => ({
+    id: 'note-' + i,
+    text: ('nr' + i + ' ').padEnd(300, 'x'),
+    createdAt: T0,
+  }));
+  const s = seen();
+  let double!: ReturnType<typeof ownDouble>;
+  const w = world({
+    generate: model([['clew__cancel', { ref: 'm14' }]], 'Klart.', s),
+    own: store => (double = ownDouble(store, { kept: { notes } })).port,
+  });
+  await w.assistant.converse(hillevi, { text: 'Ta bort anteckningen' });
+  expect(s.system).toContain('m1:');
+  expect(s.system).not.toContain('m14:');
+
+  expect(double.notes).toHaveLength(14);
+});
+
+test('two servers answering the same question commit just the winning reminder and its job', async () => {
+  let n = 0;
+  let entered = 0;
+  let release!: () => void;
+  const both = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  let own!: ReturnType<typeof ownUsecases>;
+  const w = world({
+    generate: async request => {
+      const answer = ++entered;
+      const result = await model(
+        [['clew__remind', { text: 'Ring ' + answer, at: '2026-12-15T09:00' }]],
+        'Svar ' + answer,
+        seen(),
+      )(request);
+      if (entered === 2) release();
+      await both;
+      return result;
+    },
+    own: store => (own = ownUsecases({ store, clock: () => new Date(T0), ids: () => 'own-' + ++n })),
+  });
+  const input = { text: 'Påminn mig', turn: 'two-servers-retry' };
+  const events: TurnEvent[] = [];
+  const [a, b] = await Promise.all(
+    [w.assistant, w.replica()].map(server => server.converse(hillevi, input, { emit: e => events.push(e) })),
+  );
+  expect(entered).toBe(2);
+  expect(a!.conversationId).toBe(b!.conversationId);
+  expect(a!.answer).toEqual(b!.answer);
+  const { reminders } = await own.list(hillevi);
+  expect(reminders).toHaveLength(1);
+  expect(a!.thread.messages[1]?.meta?.acts).toMatchObject([{ id: reminders[0]!.id, text: reminders[0]!.text }]);
+  expect(w.store.jobs).toHaveLength(1);
+  expect(w.store.audit.filter(row => row.action === 'assistant.reminder.set')).toHaveLength(1);
+  expect(events.filter(e => e.type === 'step' && e.step.status === 'complete')).toHaveLength(1);
+});
+
+test('a concurrent direct note taking the last place wins without an extra assistant receipt', async () => {
+  let n = 0;
+  let own!: ReturnType<typeof ownUsecases>;
+  const prepare = model([['clew__note', { text: 'Över gränsen' }]], 'Klart.', seen());
+  const w = world({
+    generate: async request => {
+      const proposed = await prepare(request);
+      await own.note(hillevi, { text: 'Sista platsen' });
+      return proposed;
+    },
+    own: store => (own = ownUsecases({ store, clock: () => new Date(T0), ids: () => 'own-' + ++n })),
+  });
+  for (let i = 1; i < OWN_NOTES_MAX; i++) await own.note(hillevi, { text: 'Anteckning ' + i });
+  await expect(w.assistant.converse(hillevi, { text: 'Spara', turn: 'one-place-left' })).rejects.toThrow(
+    'anteckningar. Ta bort någon först.',
+  );
+  const { notes } = await own.list(hillevi);
+  expect(notes).toHaveLength(OWN_NOTES_MAX);
+  expect(notes.some(row => row.text === 'Sista platsen')).toBe(true);
+  expect(notes.some(row => row.text === 'Över gränsen')).toBe(false);
+  expect(await w.store.turnWritten('one-place-left')).toBeUndefined();
+});
+
+test('a note already removed elsewhere cannot earn a removal receipt', async () => {
+  let own!: ReturnType<typeof ownUsecases>;
+  const prepare = model([['clew__cancel', { ref: 'm1' }]], 'Borttagen.', seen());
+  const w = world({
+    generate: async request => {
+      const proposed = await prepare(request);
+      await own.removeNote(hillevi, 'original');
+      return proposed;
+    },
+    own: store => (own = ownUsecases({ store, clock: () => new Date(T0), ids: () => 'original' })),
+  });
+  await own.note(hillevi, { text: 'Ursprunglig anteckning' });
+  await expect(w.assistant.converse(hillevi, { text: 'Ta bort', turn: 'concurrent-remove' })).rejects.toThrow(
+    'Det du ville ta bort har ändrats.',
+  );
+  expect(w.store.audit.filter(a => a.action === 'assistant.note.removed')).toHaveLength(1);
+  expect(await w.store.turnWritten('concurrent-remove')).toBeUndefined();
+});
+
+test('a change in memory settings before commit rolls back other writes, removals and receipts too', async () => {
+  let n = 0;
+  let own!: ReturnType<typeof ownUsecases>;
+  const prepare = model(
+    [
+      ['clew__cancel', { ref: 'm1' }],
+      ['clew__task', { text: 'Sammanställ', at: '2026-12-15T09:00' }],
+      ['clew__note', { text: 'Ny anteckning' }],
+    ],
+    'Klart.',
+    seen(),
+  );
+  const w = world({
+    generate: async request => {
+      const answer = await prepare(request);
+      await own.setMemory(hillevi, false);
+      return answer;
+    },
+    own: store => (own = ownUsecases({ store, clock: () => new Date(T0), ids: () => 'own-' + ++n })),
+  });
+  const original = await own.note(hillevi, { text: 'Den gamla anteckningen' });
+  await expect(
+    w.assistant.converse(hillevi, { text: 'Byt ut och sammanställ', turn: 'memory-off-during-turn' }),
+  ).rejects.toThrow('Minnet är avstängt');
+  expect(await own.list(hillevi)).toMatchObject({ notes: [original], tasks: [], memory: { on: false } });
+  expect(w.store.jobs).toHaveLength(0);
+  expect(await w.store.turnWritten('memory-off-during-turn')).toBeUndefined();
+});
+
+test('a new note and a removal by its temporary handle commit in order in the same answer', async () => {
+  let n = 0;
+  let own!: ReturnType<typeof ownUsecases>;
+  const w = world({
+    generate: model(
+      [
+        ['clew__note', { text: 'Kortlivad' }],
+        ['clew__cancel', { ref: 'm1' }],
+      ],
+      'Klart.',
+      seen(),
+    ),
+    own: store => (own = ownUsecases({ store, clock: () => new Date(T0), ids: () => 'own-' + ++n })),
+  });
+  const result = await w.assistant.converse(hillevi, { text: 'Spara och ta bort igen' });
+  expect((await own.list(hillevi)).notes).toEqual([]);
+  expect(result.thread.messages[1]?.meta?.acts?.map(act => act.kind)).toEqual(['note', 'removed']);
+  expect(w.store.audit.map(row => row.action)).toEqual([
+    'assistant.note.added',
+    'assistant.note.removed',
+    'conversation.asked',
+  ]);
+});
+
+test('a tool still waiting for its check when the model finishes cannot add an unreceipted note', async () => {
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  let pending!: Promise<unknown>;
+  let own!: ReturnType<typeof ownUsecases>;
+  const w = world({
+    generate: async request => {
+      pending = (request.tools.clew__note as Tool).execute({ text: 'För sent' }, inStep(1));
+      return { text: 'Svar.', toolCalls: [] };
+    },
+    own: store => {
+      own = ownUsecases({ store, clock: () => new Date(T0), ids: () => 'late-note' });
+      return {
+        ...own,
+        note: async (p, input, by) => {
+          await wait;
+          return own.note(p, input, by);
+        },
+      };
+    },
+  });
+  const answer = await w.assistant.converse(hillevi, { text: 'Svara' });
+  release();
+  expect(await pending).toHaveProperty('error');
+  expect(answer.thread.messages[1]?.meta?.acts).toBeUndefined();
+  expect((await own.list(hillevi)).notes).toEqual([]);
 });
