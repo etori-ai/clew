@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitepress';
 import { asWritten } from './as-written';
-import { mermaidBlocks } from './mermaid';
+import { mermaidDiagrams } from './mermaid';
 import { outsideLinks } from './outside-links';
 import { navigation } from './sidebar';
 import { thirdPartyNotices } from '../../packages/notices/src/index';
@@ -21,6 +21,7 @@ const base = (process.env.DOCS_BASE ?? '').replace(/\/?$/, '/');
 const unpublished = ['reviews/', 'history/', 'presentations/', 'decisions/TEMPLATE.md'];
 const isPage = (path: string) => !unpublished.some(entry => path === entry || path.startsWith(entry));
 
+const diagrams = mermaidDiagrams();
 const { nav, sidebar } = navigation(docsDir, isPage);
 // A text link, not the theme's brand icon: the icon data it would be read from is not under an OSI-approved licence.
 nav.push({ text: 'GitHub', link: repositoryUrl });
@@ -39,9 +40,10 @@ export default defineConfig({
     config: md => {
       outsideLinks(md, { docsDir, repoDir, repositoryUrl, branch, isPage });
       asWritten(md);
-      mermaidBlocks(md);
+      diagrams.configure(md);
     },
   },
+  buildEnd: diagrams.check,
   themeConfig: {
     nav,
     sidebar,
@@ -56,7 +58,7 @@ export default defineConfig({
       {
         // VitePress builds with `docs/` as Vite's root, and no node_modules lies above it. The static render is
         // therefore told that a page's imports of Vue are the installed package, which Node then finds from here.
-        // Mermaid draws in the browser only, so the static render leaves it out as well.
+        // The static page holds source text. The build checks each diagram separately before publication.
         name: 'clew-static-render-externals',
         config: (_, { isSsrBuild }) =>
           isSsrBuild

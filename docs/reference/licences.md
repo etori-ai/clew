@@ -12,6 +12,8 @@ Clew is open source and is shared with other municipalities and governments, so 
 
 Newest first. Entries up to 2026-11-11 were moved here unchanged from section 3 of the handover file ([history](../history/README.md)); a version named in an old entry may since have been upgraded or removed by a later one.
 
+Documentation diagram renderer, 2026-12-21. Checked each exact version with `npm view <package>@<version> license`. `mermaid@13.0.0` (MIT). Mermaid 13 replaces the previous DOM-based renderer. The site drops the DOMPurify override with the dependency.
+
 Calendar property tests, 2026-12-21. Checked each exact version with `npm view <package>@<version> license`. `fast-check@5.0.1` (MIT).
 
 Hono 5 on the Node server, 2026-12-21. Checked each exact version with `npm view <package>@<version> license`. `hono@5.0.4` (MIT). The existing @hono/node-server and @hono/otel packages accept this major.
