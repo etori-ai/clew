@@ -34,6 +34,6 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "read-excel-file": "9.3.14",
-    "temporal-polyfill": "1.0.8"
+    "temporal-polyfill": "1.0.9"
   }
 }

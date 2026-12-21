@@ -18,6 +18,6 @@
     "@clew/contracts": "workspace:*",
     "ical.js": "2.2.1",
     "fast-xml-parser": "5.12.1",
-    "temporal-polyfill": "1.0.8"
+    "temporal-polyfill": "1.0.9"
   }
 }
