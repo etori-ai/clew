@@ -93,9 +93,14 @@ docker exec -w /workspace clew-app-1 bun run check      # tsc + dependency rules
 docker exec -w /workspace clew-app-1 bun run test:node  # current server runtime, without external services
 docker exec -w /workspace clew-app-1 bun run test:db    # PostgreSQL contracts
 docker exec -w /workspace clew-app-1 bun run test:durability # PostgreSQL/DBOS/Node synthetic reliability scenarios
-sh scripts/a11y.sh menu.spec.ts --timeout 15000         # on the host: the WCAG specs a change touches, failing fast (D51); the full suite runs by hand until the run-up to a release (D59)
+sh scripts/a11y.sh --project=app menu.spec.ts --timeout 15000 # check an app change without starting the intranet (D51)
+sh scripts/a11y.sh --project=intranet                        # the embedded header without building the web app
 sh scripts/a11y.sh                                      # the whole WCAG 2.2 AA suite, as the workflow runs it: about half an hour on a workstation, not a per-edit check
 ```
+
+Select a Playwright project to start only its server. A filename or shard alone still starts both servers.
+The intranet project serves the shared header on the development server. Its published embed test builds the
+header package itself. The full WCAG run stays manual until the run-up to a release (D59).
 
 Ports on loopback: 3020 web, 3021 Nextcloud (`calendar-admin`), 3022 Mailpit, 3023 Grafana (telemetry), 3024 Moodle (`moodle-admin`), 4040 to 4044 and 4046 the fixture connectors `hr`, `finance`, `incidents`, `communication`, `timesheet` and `payroll`, 4047 the local fake of Microsoft Graph (`/v1.0`), 4048 the Qlik connector, 4049 the intranet, 4051 the appraisal system, 4052 Nextcloud's Approval connector (profile `calendar`), 4053 the Moodle connector (profile `moodle`), 4054 the IT service desk, and 8090 Keycloak (`keycloak-admin`).
 

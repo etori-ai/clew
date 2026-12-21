@@ -34,10 +34,10 @@ jobs:
         run: sh scripts/a11y.sh --shard=${{ matrix.shard }}/3
       - name: Check the Sundsvall profile
         if: ${{ !cancelled() && matrix.shard == 1 && steps.dependencies.outcome == 'success' }}
-        run: CLEW_A11Y_BRAND_PROFILE=sundsvall sh scripts/a11y.sh branding.spec.ts
+        run: CLEW_A11Y_BRAND_PROFILE=sundsvall sh scripts/a11y.sh --project=app branding.spec.ts
       - name: Check the custom profile
         if: ${{ !cancelled() && matrix.shard == 1 && steps.dependencies.outcome == 'success' }}
-        run: CLEW_A11Y_BRAND_PROFILE=custom sh scripts/a11y.sh branding.spec.ts
+        run: CLEW_A11Y_BRAND_PROFILE=custom sh scripts/a11y.sh --project=app branding.spec.ts
       - name: Keep the report
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
