@@ -21,6 +21,7 @@ import type {
   ExecutionSummary,
   ItemEvent,
   MenuEntry,
+  MessageMeta,
   OrganisationReporting,
   PanelViewSpec,
   Thread,
@@ -409,6 +410,13 @@ export class MockApi {
   answerCards: string[] | undefined;
   /** What the next answer carried out alone (`MessageMeta.acts`, D176 item 8); none unless a test sets it. */
   answerActs: AssistantAct[] | undefined;
+  /** What the next answers read (`MessageMeta.reads`, D122 item 8), as the server keeps it; none unless a test sets it. */
+  answerReads: MessageMeta['reads'];
+  /**
+   * The reads the next answers rest on with their inputs (`MessageMeta.evidence`), as the server keeps them for
+   * "Underlag" (the product owner, 2026-12-21); none unless a test sets it, so an answer is drawn as one written before.
+   */
+  answerEvidence: MessageMeta['evidence'];
   /** The key each question went with (WD-L3), in the order asked; `asked` holds the rest of what was sent. */
   turnKeys: string[] = [];
   /** What was written under a question's key, as the server keeps it on the question (WD-L3). */
@@ -2731,6 +2739,17 @@ export class MockApi {
       if (!handed && this.answerCards) {
         const written = response.thread.messages.at(-1)!;
         written.meta = { ...written.meta, cards: this.answerCards };
+      }
+      // What the answer read (`MessageMeta.reads`, D122 item 8), when a test says what: the capabilities and the counts,
+      // never what they answered.
+      if (!handed && this.answerReads) {
+        const written = response.thread.messages.at(-1)!;
+        written.meta = { ...written.meta, reads: this.answerReads };
+      }
+      // What the answer rests on with the inputs it was read with (`MessageMeta.evidence`), when a test says what.
+      if (!handed && this.answerEvidence) {
+        const written = response.thread.messages.at(-1)!;
+        written.meta = { ...written.meta, evidence: this.answerEvidence };
       }
       // What the next answer carried out alone (`MessageMeta.acts`, D176 item 8), when a test says what.
       if (!handed && this.answerActs) {

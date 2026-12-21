@@ -1,7 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import type { ThreadMessage } from '@clew/contracts';
-import { DOT } from '../src/dot';
-import { answerEyebrow, namedItems, newestExchange, readWords } from '../src/start-answer';
+import {
+  answerEyebrow,
+  groundsOf,
+  namedItems,
+  newestExchange,
+  otherReads,
+  sameInput,
+  type Ground,
+  type ReadsKnown,
+} from '../src/start-answer';
 
 const AT = '2026-11-19T08:00:00.000Z';
 type Meta = ThreadMessage['meta'];
@@ -36,30 +44,404 @@ describe('the newest exchange under Hem’s line (D138 item 9)', () => {
   });
 });
 
-describe('what the answer read, over the question', () => {
-  test('the reads that answered, by the transcript’s titles, each once and joined as a sentence joins them', () => {
-    const meta = {
-      reads: [{ capability: 'clew.threads' }, { capability: 'calendar.today' }, { capability: 'clew.threads' }],
-    };
-    expect(readWords(meta, titleOf)).toBe('Att göra och Kalender');
-    expect(answerEyebrow(answered('a', 'Svar', meta), titleOf)).toBe(`Svar${DOT}Att göra och Kalender`);
-  });
-  test('a read that failed is said as one that could not be read', () => {
-    const meta = { reads: [{ capability: 'clew.threads' }, { capability: 'calendar.today', failed: true as const }] };
-    expect(readWords(meta, titleOf)).toBe(`Att göra${DOT}kunde inte läsa Kalender`);
-  });
-  test('a read with no title is not named, and a turn from before the reads were kept names its view', () => {
-    expect(readWords({ reads: [{ capability: 'hr.unknown' }] }, titleOf)).toBe('');
-    expect(answerEyebrow(answered('a', 'Svar', { reads: [{ capability: 'hr.unknown' }] }), titleOf)).toBe('Svar');
-    const view = { capability: 'phonebook.search', title: 'Telefonboken', input: {}, source: 'Telefonboken' };
-    expect(readWords({ view } as Meta, titleOf)).toBe('Telefonboken');
+describe('the line over the question', () => {
+  test('says that it is an answer, and lists nothing the answer read: that is under Underlag', () => {
+    const meta = { reads: [{ capability: 'clew.threads' }, { capability: 'calendar.today' }] };
+    expect(answerEyebrow(answered('a', 'Svar', meta))).toBe('Svar');
   });
   test('while the answer is on its way the line says only that it is an answer', () => {
-    expect(answerEyebrow(null, titleOf)).toBe('Svar');
+    expect(answerEyebrow(null)).toBe('Svar');
   });
   test('an answer another system’s assistant wrote names that assistant; one that failed is Clew’s', () => {
-    expect(answerEyebrow(answered('a', 'Svar', { handover: eneo }), titleOf)).toBe('Svar från HR-assistenten i Eneo');
-    expect(answerEyebrow(answered('a', 'Svar', { handover: { ...eneo, failed: true } }), titleOf)).toBe('Svar');
+    expect(answerEyebrow(answered('a', 'Svar', { handover: eneo }))).toBe('Svar från HR-assistenten i Eneo');
+    expect(answerEyebrow(answered('a', 'Svar', { handover: { ...eneo, failed: true } }))).toBe('Svar');
+  });
+});
+
+describe('the reads under Underlag besides the view drawn (the product owner, 2026-12-18)', () => {
+  const view = {
+    capability: 'phonebook.search',
+    title: 'Sök i telefonboken',
+    input: {},
+    source: 'Telefonboken',
+    declared: true,
+  };
+  test('one row per capability, in the order first read, by the transcript’s titles, with the count the turn kept', () => {
+    const meta = {
+      reads: [
+        { capability: 'calendar.today', rows: 3 },
+        { capability: 'clew.threads', rows: 12 },
+        { capability: 'calendar.today', rows: 4 },
+      ],
+    };
+    expect(otherReads(meta, titleOf)).toEqual([
+      { capability: 'calendar.today', title: 'Kalender', rows: 4, failed: false },
+      { capability: 'clew.threads', title: 'Att göra', rows: 12, failed: false },
+    ]);
+  });
+  test('the view the card draws is no row of its own', () => {
+    const meta = {
+      view,
+      reads: [
+        { capability: 'phonebook.search', rows: 2 },
+        { capability: 'clew.threads', rows: 1 },
+      ],
+    };
+    expect(otherReads(meta, titleOf, 'phonebook.search')).toEqual([
+      { capability: 'clew.threads', title: 'Att göra', rows: 1, failed: false },
+    ]);
+  });
+  test('a capability failed only when none of its reads answered, and a failed read has no count', () => {
+    const meta = {
+      reads: [
+        { capability: 'calendar.today', failed: true as const },
+        { capability: 'calendar.today', rows: 2 },
+        { capability: 'clew.threads', failed: true as const },
+        { capability: 'clew.threads', failed: true as const },
+      ],
+    };
+    expect(otherReads(meta, titleOf)).toEqual([
+      { capability: 'calendar.today', title: 'Kalender', rows: 2, failed: false },
+      { capability: 'clew.threads', title: 'Att göra', failed: true },
+    ]);
+  });
+  test('the count is the last answered read’s, none where that read kept none', () => {
+    const meta = { reads: [{ capability: 'clew.threads', rows: 5 }, { capability: 'clew.threads' }] };
+    expect(otherReads(meta, titleOf)).toEqual([{ capability: 'clew.threads', title: 'Att göra', failed: false }]);
+  });
+  test('a read with no title is left out; the view’s own title names its capability when the catalogue does not', () => {
+    const meta = { view, reads: [{ capability: 'hr.unknown' }, { capability: 'phonebook.search', rows: 2 }] };
+    expect(otherReads(meta, titleOf)).toEqual([
+      { capability: 'phonebook.search', title: 'Sök i telefonboken', rows: 2, failed: false },
+    ]);
+  });
+  test('a turn from before the reads were kept has its view, unless it kept material steps', () => {
+    expect(otherReads({ view } as Meta, titleOf)).toEqual([
+      { capability: 'phonebook.search', title: 'Sök i telefonboken', failed: false },
+    ]);
+    expect(otherReads({ view } as Meta, titleOf, 'phonebook.search')).toEqual([]);
+    const charted = { view, materialSteps: [{ kind: 'chart' as const, items: ['tabell-0'] }] } as Meta;
+    expect(otherReads(charted, titleOf)).toEqual([]);
+  });
+  test('an answer that read nothing has no rows', () => {
+    expect(otherReads(undefined, titleOf)).toEqual([]);
+    expect(otherReads({ reads: [] }, titleOf)).toEqual([]);
+  });
+});
+
+describe('Underlag: every read an answer rests on, opened again where it can be (the product owner, 2026-12-21)', () => {
+  /** The reads the person may open (`/api/areas`, `views`): a kind where the read declares its view (D38). */
+  const CATALOGUE: Record<string, { title: string; kind?: string }> = {
+    'hr.whoIsOn': { title: 'Vem är på plats i dag?', kind: 'table' },
+    'hr.absentToday': { title: 'Frånvarande i dag', kind: 'table' },
+    'phonebook.directory': { title: 'Sök i telefonboken', kind: 'list' },
+    'calendar.today': { title: 'Dagens möten' },
+  };
+  const SYSTEMS: Record<string, string> = { hr: 'Personalsystemet', phonebook: 'Telefonboken', calendar: 'Kalendern' };
+  const known: ReadsKnown = {
+    titleOf: capability => CATALOGUE[capability]?.title,
+    declares: capability => !!CATALOGUE[capability]?.kind,
+    systemOf: capability => SYSTEMS[capability.slice(0, capability.indexOf('.'))],
+  };
+  const phonebook = {
+    capability: 'phonebook.directory',
+    title: 'Sök i telefonboken',
+    input: { query: 'lärare', limit: 5 },
+    source: 'Telefonboken',
+    declared: true,
+  };
+  const whoIsOn = { capability: 'hr.whoIsOn', input: {}, rows: 10 };
+  const folds = (grounds: Ground[]) => grounds.filter(g => g.kind === 'fold');
+  const lines = (grounds: Ground[]) =>
+    grounds.map(g =>
+      g.kind === 'fold'
+        ? `fold ${g.view.title}${g.days ? ` (${g.days})` : ''}${g.open ? ' open' : ''}`
+        : `row ${g.read.title}${g.days ? ` (${g.days})` : ''}${g.read.failed ? ' failed' : ''}${g.button ? ' button' : ''}`,
+    );
+
+  test('a read that answered, was kept with its input and declares its view is a fold, folded, with the system and the count the turn recorded, in the order read', () => {
+    const meta = {
+      evidence: [
+        { capability: 'hr.absentToday', input: {}, rows: 2 },
+        { capability: 'hr.whoIsOn', input: {}, rows: 10 },
+      ],
+    };
+    expect(groundsOf(meta, true, known)).toEqual([
+      {
+        kind: 'fold',
+        key: 'read:0:hr.absentToday',
+        view: {
+          capability: 'hr.absentToday',
+          input: {},
+          title: 'Frånvarande i dag',
+          source: 'Personalsystemet',
+          declared: true,
+        },
+        rows: { count: 2, show: 'all' },
+        open: false,
+        recorded: false,
+      },
+      {
+        kind: 'fold',
+        key: 'read:1:hr.whoIsOn',
+        view: {
+          capability: 'hr.whoIsOn',
+          input: {},
+          title: 'Vem är på plats i dag?',
+          source: 'Personalsystemet',
+          declared: true,
+        },
+        rows: { count: 10, show: 'all' },
+        open: false,
+        recorded: false,
+      },
+    ]);
+  });
+
+  test('the read equal to the view the turn recorded, whatever the order of its keys, is that view’s fold and leads the others: open for the newest answer with the rows the turn chose, folded for an older one', () => {
+    const viewRows = { count: 4, show: 'named' as const, marks: ['r:1', 'r:2'] };
+    const meta = {
+      view: phonebook,
+      viewRows,
+      evidence: [whoIsOn, { capability: 'phonebook.directory', input: { limit: 5, query: 'lärare' }, rows: 4 }],
+    };
+    const latest = groundsOf(meta, true, known);
+    // The turn read the roster first; the view it recorded stands first all the same.
+    expect(lines(latest)).toEqual(['fold Sök i telefonboken open', 'fold Vem är på plats i dag?']);
+    expect(latest[0]).toEqual({
+      kind: 'fold',
+      key: 'read:1:phonebook.directory',
+      view: phonebook,
+      rows: viewRows,
+      open: true,
+      recorded: true,
+    });
+    expect(groundsOf(meta, false, known)[0]).toMatchObject({
+      kind: 'fold',
+      open: false,
+      recorded: true,
+      rows: viewRows,
+    });
+  });
+
+  test('an input that differs in a value is another read, not the view', () => {
+    const meta = {
+      view: phonebook,
+      evidence: [{ capability: 'phonebook.directory', input: { query: 'rektor', limit: 5 }, rows: 1 }],
+    };
+    // The view is drawn first as before, the other search after it; neither prints what was searched for.
+    expect(lines(groundsOf(meta, true, known))).toEqual(['fold Sök i telefonboken open', 'fold Sök i telefonboken']);
+    expect(groundsOf(meta, true, known).map(g => g.key)).toEqual([
+      'view:phonebook.directory',
+      'read:0:phonebook.directory',
+    ]);
+  });
+
+  test('where the answer is about rows the view would not name, its read is a folded fold of the whole read, and no row carries the way to it', () => {
+    const meta = {
+      view: phonebook,
+      viewRows: { count: 4, show: 'none' as const },
+      evidence: [{ capability: 'phonebook.directory', input: phonebook.input, rows: 4 }, whoIsOn],
+    };
+    const grounds = groundsOf(meta, true, known);
+    expect(grounds[0]).toEqual({
+      kind: 'fold',
+      key: 'read:0:phonebook.directory',
+      view: phonebook,
+      rows: { count: 4, show: 'all' },
+      open: false,
+      recorded: true,
+    });
+    expect(grounds.some(g => g.kind === 'row' && g.button)).toBe(false);
+  });
+
+  test('a view that is not declared stays a row with the way to the whole read at its end', () => {
+    const undeclared = { ...phonebook, capability: 'calendar.today', title: 'Dagens möten', declared: false };
+    // As the server keeps it: no input for a read that does not declare its view.
+    const meta = {
+      view: undeclared,
+      evidence: [whoIsOn, { capability: 'calendar.today', rows: 3 }, { capability: 'calendar.today', rows: 1 }],
+    };
+    expect(lines(groundsOf(meta, true, known))).toEqual([
+      'fold Vem är på plats i dag?',
+      'row Dagens möten button',
+      'row Dagens möten',
+    ]);
+    // Kept with an input equal to the view's all the same: that read's own row carries it.
+    const kept = {
+      view: undeclared,
+      evidence: [
+        { capability: 'calendar.today', rows: 3 },
+        { capability: 'calendar.today', input: undeclared.input },
+      ],
+    };
+    expect(lines(groundsOf(kept, true, known))).toEqual(['row Dagens möten', 'row Dagens möten button']);
+  });
+
+  test('a read that failed stays a row that says so, with no count, even with its input and a declared view', () => {
+    const meta = {
+      evidence: [{ capability: 'hr.absentToday', input: {}, failed: true as const }, whoIsOn],
+    };
+    const grounds = groundsOf(meta, true, known);
+    expect(grounds[0]).toEqual({
+      kind: 'row',
+      key: 'read:0:hr.absentToday',
+      read: { capability: 'hr.absentToday', title: 'Frånvarande i dag', failed: true },
+      system: 'Personalsystemet',
+      button: false,
+    });
+    expect(lines(grounds)).toEqual(['row Frånvarande i dag failed', 'fold Vem är på plats i dag?']);
+  });
+
+  test('a read kept without its input, and a read whose view is not declared, are rows with their counts', () => {
+    const meta = {
+      evidence: [
+        { capability: 'hr.whoIsOn', rows: 10 },
+        { capability: 'calendar.today', input: { day: '2026-11-04' }, rows: 3 },
+      ],
+    };
+    expect(groundsOf(meta, true, known)).toEqual([
+      {
+        kind: 'row',
+        key: 'read:0:hr.whoIsOn',
+        read: { capability: 'hr.whoIsOn', title: 'Vem är på plats i dag?', rows: 10, failed: false },
+        system: 'Personalsystemet',
+        button: false,
+      },
+      {
+        kind: 'row',
+        key: 'read:1:calendar.today',
+        read: { capability: 'calendar.today', title: 'Dagens möten', rows: 3, failed: false },
+        system: 'Kalendern',
+        button: false,
+      },
+    ]);
+  });
+
+  test('a read the catalogue does not name is left out; the view’s own title names its capability when the catalogue does not', () => {
+    const own = { ...phonebook, capability: 'hr.unlisted', title: 'Egen vy', source: 'Personalsystemet' };
+    const meta = {
+      view: own,
+      evidence: [
+        { capability: 'hr.unknown', input: {}, rows: 1 },
+        { capability: 'hr.unlisted', input: { limit: 5, query: 'lärare' }, rows: 2 },
+      ],
+    };
+    expect(lines(groundsOf(meta, true, known))).toEqual(['fold Egen vy open']);
+  });
+
+  test('a view that equals no read is drawn first, as before; a read of its capability kept without its input is taken as the view’s, once', () => {
+    const chart = {
+      capability: 'workbench.chart',
+      title: 'Diagram',
+      input: { table: 'tabell-0' },
+      source: '',
+      declared: true,
+    };
+    expect(lines(groundsOf({ view: chart, evidence: [whoIsOn] }, true, known))).toEqual([
+      'fold Diagram open',
+      'fold Vem är på plats i dag?',
+    ]);
+    const long = {
+      view: phonebook,
+      evidence: [
+        { capability: 'phonebook.directory', rows: 2 },
+        { capability: 'phonebook.directory', rows: 7 },
+      ],
+    };
+    expect(lines(groundsOf(long, true, known))).toEqual(['fold Sök i telefonboken open', 'row Sök i telefonboken']);
+  });
+
+  test('two reads of one capability are two folds, each line saying the days its input names; an id or a search is never printed', () => {
+    const meta = {
+      evidence: [
+        { capability: 'hr.absentToday', input: { unit: 'enhet-12', date: '2026-11-03' }, rows: 1 },
+        { capability: 'hr.absentToday', input: { date: '2026-11-04', unit: 'enhet-12' }, rows: 2 },
+        { capability: 'phonebook.directory', input: { query: 'lärare' }, rows: 3 },
+      ],
+    };
+    const grounds = groundsOf(meta, true, known);
+    expect(lines(grounds)).toEqual([
+      'fold Frånvarande i dag (3 nov. 2026)',
+      'fold Frånvarande i dag (4 nov. 2026)',
+      'fold Sök i telefonboken',
+    ]);
+    expect(new Set(grounds.map(g => g.key)).size).toBe(3);
+    // Only where another read of the capability stands beside it: one read alone says no day.
+    expect(lines(groundsOf({ evidence: [meta.evidence[0]!] }, true, known))).toEqual(['fold Frånvarande i dag']);
+  });
+
+  test('every day of an input is said in the order of its keys, and what only looks like a day is not', () => {
+    const meta = {
+      evidence: [
+        { capability: 'hr.absentToday', input: { to: '2026-11-06', from: '2026-11-02' }, rows: 4 },
+        { capability: 'hr.absentToday', input: { date: '2026-13-45', note: 'sjuk' }, rows: 0 },
+        { capability: 'hr.absentToday', input: { date: '2026-11-04' }, failed: true as const },
+      ],
+    };
+    expect(lines(groundsOf(meta, true, known))).toEqual([
+      'fold Frånvarande i dag (2 nov. 2026, 6 nov. 2026)',
+      'fold Frånvarande i dag',
+      'row Frånvarande i dag (4 nov. 2026) failed',
+    ]);
+  });
+
+  test('the keys are the same each time an answer is drawn, and the catalogue arriving later keeps the view’s', () => {
+    const meta = {
+      view: phonebook,
+      evidence: [whoIsOn, { capability: 'phonebook.directory', input: phonebook.input }],
+    };
+    const nothingKnown: ReadsKnown = { titleOf: () => undefined, declares: () => false, systemOf: () => undefined };
+    expect(groundsOf(meta, true, nothingKnown).map(g => g.key)).toEqual(['read:1:phonebook.directory']);
+    expect(groundsOf(meta, true, known).map(g => g.key)).toEqual(['read:1:phonebook.directory', 'read:0:hr.whoIsOn']);
+  });
+
+  test('an answer without its reads’ inputs draws as before: the view the turn recorded a fold, every other read a row', () => {
+    const meta = {
+      view: phonebook,
+      reads: [
+        { capability: 'phonebook.directory', rows: 2 },
+        { capability: 'hr.whoIsOn', rows: 10 },
+        { capability: 'calendar.today', failed: true as const },
+      ],
+    };
+    expect(groundsOf(meta, true, known)).toEqual([
+      { kind: 'fold', key: 'view:phonebook.directory', view: phonebook, open: true, recorded: true },
+      {
+        kind: 'row',
+        key: 'read:hr.whoIsOn',
+        read: { capability: 'hr.whoIsOn', title: 'Vem är på plats i dag?', rows: 10, failed: false },
+        system: 'Personalsystemet',
+        button: false,
+      },
+      {
+        kind: 'row',
+        key: 'read:calendar.today',
+        read: { capability: 'calendar.today', title: 'Dagens möten', failed: true },
+        system: 'Kalendern',
+        button: false,
+      },
+    ]);
+    // A view that is not declared is no fold; the way to its whole read ends its row.
+    const undeclared = { view: { ...phonebook, declared: false }, reads: meta.reads };
+    expect(lines(groundsOf(undeclared, true, known))).toEqual([
+      'row Sök i telefonboken button',
+      'row Vem är på plats i dag?',
+      'row Dagens möten failed',
+    ]);
+    expect(groundsOf(undefined, true, known)).toEqual([]);
+  });
+});
+
+describe('two reads’ inputs', () => {
+  test('are the same whatever the order of their keys, at any depth', () => {
+    expect(sameInput({ a: 1, b: { c: 2, d: [1, 2] } }, { b: { d: [1, 2], c: 2 }, a: 1 })).toBe(true);
+    expect(sameInput({}, {})).toBe(true);
+  });
+  test('differ in a value, a key, or the order of a list', () => {
+    expect(sameInput({ a: 1 }, { a: 2 })).toBe(false);
+    expect(sameInput({ a: 1 }, { a: 1, b: 1 })).toBe(false);
+    expect(sameInput({ a: [1, 2] }, { a: [2, 1] })).toBe(false);
   });
 });
 

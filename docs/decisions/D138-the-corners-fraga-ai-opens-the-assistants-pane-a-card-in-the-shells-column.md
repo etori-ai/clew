@@ -61,6 +61,39 @@ assistants. The aim is that they meet the new parts through what they already kn
 9. **On Start the answer is a card under the line and the board stays below it.** The card names what was read, shows
    the question as its heading and the answer, draws the work items it names as the rows "Behöver dig" has, and holds
    "Öppna som samtal" and "Stäng". It shows the newest exchange; the earlier ones are in the conversation.
+   **Amended 2026-12-18 (the product owner): while the answer stands, its card takes the line's place and the line is
+   at the card's foot.** Shown the flow as it was built, the owner found it hard to read, and a second test session
+   found that nothing said the line over the answer continued the conversation. The owner approved the direction
+   drawn on the canvas "Clew · svaret på Start och vägen till Min AI" ("Ja, rätt riktning") and asked for its first
+   step ("Bygg steg 1"): the card stands under the greeting where the line stood, and at its foot the same field
+   asks "Ställ en följdfråga" with the button "Skicka", which continues the card's conversation and never opens
+   another page; under it "Ny fråga" takes the card away with the field emptied. The page has one field at any time
+   and the focus follows it. What the card holds over its foot is unchanged by this step. Review:
+   `docs/reviews/2026-12-18-the-answer-on-start-and-the-way-to-min-ai.md`.
+   **Amended 2026-12-18 (the product owner, "Bygg steg 2"): what the answer rests on is drawn in the card, under the
+   word "Underlag".** The card no longer names what was read in the line over the question, which says "Svar" (or
+   whose answer it is), and it no longer draws the answer with the pane's parts: the line of calls and the row "Visa
+   i samtalet" are the pane's alone (D141 rules 7 and 10). Under the answer's words and the work items it names
+   stands "Underlag": the view the turn recorded as a card that is open when the answer is written, with its rows
+   read as the person and "Öppna hela listan" to the list's own page; every other read as a row with its name, its
+   system, the number of rows it answered and "Kunde inte läsas" where it failed; what the turn did with its working
+   material; and the sources the answer cites. Nothing folds or unfolds a read but the person. A proposal's week is
+   drawn in the card as on the conversation's page. The step draws only what a turn records today: one view can be
+   read again, so the other reads are rows and cannot be unfolded, and their count is in rows, not in the list's own
+   noun. A turn on its way shows its steps as before.
+   **Amended 2026-12-21 (the product owner, "Bygg steg 3"): every read the answer rests on can be opened under it.**
+   An answer keeps what it rests on read by read (`MessageMeta.evidence`): the capability, how many rows it answered
+   or that it failed, and, for a read that declares its view and whose input is short, the input it was asked with.
+   Never what it answered: unfolding a read makes it again as the person who unfolds it, and the kept input gives no
+   access. The same request made twice is one entry, a failure never stands in for a request that also answered, and
+   two requests of one capability with different inputs are two entries, told apart in their lines by the days their
+   inputs name. Under "Underlag" the view the turn recorded stands first, open when the answer is written; every
+   other read that can be made again is a folded card that is read only when the person unfolds it, once; a read
+   that failed, declares no view or was kept without its input stays a row. The list is the saved answer's alone:
+   the audit row, a log line and the next turn's prompt still carry which reads were made and how many rows, never
+   an input. An answer written before this draws as the step before had it. Still as before: a folded read's line
+   counts in rows until the read is the one drawn open, the pane and the conversation's page draw one view, and
+   nothing says that a read has changed since the answer was written.
 10. **A conversation is found under Samtal in the row of pages.** The shell lists no latest conversations. The pane
     continues the person's latest conversation about its subject by itself.
 11. **A phone has no pane**: the corner's button leads to the conversation's page with the subject beside it.

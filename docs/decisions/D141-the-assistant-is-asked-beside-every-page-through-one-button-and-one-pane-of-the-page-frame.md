@@ -61,6 +61,11 @@ test.
     (Alla samtal). The row under an answer that needs room says "Visa i samtalet". Where an answer needs room the pane does not have, it says
     what the answer is and offers the conversation (rule 7), so the difference is met where it matters. The pane's box is the plain
     one: the model, `@`, dictation and other systems' assistants belong to the conversation's page (rule 9).
+    **Amended 2026-12-18 (the product owner): the row is the pane's alone.** The answer's card on Start drew the
+    answer with the pane's parts, so the row "Visa i samtalet" stood in a card as wide as the page, beside a button
+    to the same place named "Öppna i Min AI"; the owner found it unclear. On Start the table is drawn in the card
+    (D138 item 9, amended the same day). The pane keeps the row, since a table has no room there. Its words still
+    say "samtalet" where the button says "Min AI"; that is not changed here.
 11. **The pane stands beside the page from one window width on every page; below it, it is a drawer over the page; on
     a phone the button leads to the conversation's page.** While the pane is open the page draws the narrow layout it
     already has: a table scrolls or becomes its list, a thing's facts stand above its read.

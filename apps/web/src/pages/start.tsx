@@ -62,7 +62,7 @@ import { Lage } from '../components/hem/lage';
 import { NewsBlock } from '../components/hem/news';
 import { YearPlanBlock, YearPlanFocus, useYearPlanOnHem } from '../components/hem/year-plan';
 import { FocusNews, focusDay, focusOf } from '../components/hem/focus-news';
-import { HemAnswer } from '../components/hem/answer';
+import { HemAnswer, useAnswerStands } from '../components/hem/answer';
 import { MyTools } from '../components/hem/my-tools';
 import { usePageTitle } from '../page-title';
 import { useMarks } from '../marks';
@@ -96,12 +96,15 @@ const dayLine = (date: string, unit: string) => {
 
 /**
  * The start page (D34, D50, D112, D126). At `/` the column is Hem (D126, board Hem): the greeting and the day, one line
- * under them to ask Clew (`HemQuestion`, board HemFraga), whose answer stands under it as a card (`HemAnswer`, D138
- * item 9), and then the blocks, each a heading over its card that leads to its place: first "Mina verktyg", what the
- * person has starred in the entrances (the product owner, 2026-12-04; `MyTools`); "Behöver dig", the most urgent
- * work items, beside "I dag", the day as the calendar family draws it (D32); for a manager "Läget på <enhet>", the
- * unit's figures as tiles; then "Nyheter". The item that asks for the person's read receipt stands above the blocks as
- * one callout (Fokusnyhet). Under them the person's own action points (D96 item 7), drawn as a block, until they are
+ * under them to ask Clew (`HemQuestion`, board HemFraga), and then the blocks. A question asked on the line is answered
+ * in a card that takes the line's place under the greeting while it stands, with the line at its foot for the
+ * follow-up (`HemAnswer`, D138 item 9; the direction the product owner approved on 2026-12-18, review
+ * `docs/reviews/2026-12-18-the-answer-on-start-and-the-way-to-min-ai.md`, board Svar variant a): the page has one
+ * field at any time, and as it moves the focus goes with it. The blocks are each a heading over its card that leads to
+ * its place: first "Mina verktyg", what the person has starred in the entrances (the product owner, 2026-12-04;
+ * `MyTools`); "Behöver dig", the most urgent work items, beside "I dag", the day as the calendar family draws it
+ * (D32); for a manager "Läget på <enhet>", the unit's figures as tiles; then "Nyheter". The item that asks for the
+ * person's read receipt stands above the blocks as one callout (Fokusnyhet). Under them the person's own action points (D96 item 7), drawn as a block, until they are
  * rows in Att göra. No digest sentences, no suggestion chips and no tool tiles but the person's own stars (D126 rule 8): the tools are in the rail
  * and on Alla verktyg, and Mina ärenden (D90) and what the person ordered or reported (D123) are two of them. Every row
  * and tile leads to the page of what it names (D126 rule 1), with Hem as the way back; nothing opens over Hem, and an
@@ -155,8 +158,9 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
   const toast = useToast();
   const announce = useAnnounce();
   // Hem's line (`HemQuestion`), and the box on the page: the conversation's own while its transcript has the column,
-  // else the line.
+  // else the line, under the greeting or, while the answer's card stands, at the card's foot.
   const line = hemLine;
+  const stands = useAnswerStands();
   const focusBox = () => (talk.open ? talk.focus() : line.current?.focus());
   // A card's own button changed it (in the pane beside a conversation, in an answer, in the callout): when that took
   // the focused button away, the focus goes to the item's title where the item is beside the transcript, else back to
@@ -401,13 +405,11 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
     />
   ) : null;
   /**
-   * Hem's blocks, in the reference's order (D130): the answer to what was asked on the line (D133 item 9), the callout,
-   * Läget, and the board's two columns.
+   * Hem's blocks, in the reference's order (D130): Mina verktyg, the callout, Läget, and the board's two columns. The
+   * answer to what was asked on the line is not among them: it takes the line's place in the header (`below`).
    */
   const blocks = (
     <VStack gap={CARD_GAP}>
-      {/* The answer stands directly under the line, where the box is, and the board stays below it. */}
-      <HemAnswer field={line} threads={threads} row={needRow} />
       {/* Mina verktyg (boards 11 and 12): what the person has starred in the entrances, over everything Start had. */}
       <MyTools />
       {error && (
@@ -472,6 +474,21 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
     const frame = requestAnimationFrame(() => talk.focus());
     return () => cancelAnimationFrame(frame);
   }, [fresh]);
+  // The line is a new one as the answer's card takes its place and as the card goes (2.4.3): a question sent from under
+  // the greeting leaves the focus in the line at the card's foot, and "Stäng" or "Ny fråga" leave it in the line under
+  // the greeting. This page is the one owner of that focus; the card's buttons only change the conversation. Only a
+  // focus that left with what was taken away follows the line: one the person has put elsewhere meanwhile (a row, while
+  // the answer was on its way and then failed) stays where it is.
+  const stood = useRef(stands);
+  useEffect(() => {
+    if (stood.current === stands) return;
+    stood.current = stands;
+    const frame = requestAnimationFrame(() => {
+      const at = document.activeElement;
+      if (!at || at === document.body) line.current?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [stands]);
   /**
    * What the column holds: Ny fråga's own page (D126 item 14), the conversation's page when a conversation is open (D31,
    * D126 rule 5), else Hem.
@@ -480,8 +497,9 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
     if (fresh) return <NewQuestionPage greeting={greetingOf(user.name, new Date())} entry={entry} />;
     if (talk.open) return <ConversationPage entry={entry} onChange={replace} />;
     // Hem (D130): the greeting, the day line and the line to ask in the frame's header, and the board under them.
-    // Nothing is pinned: the whole page scrolls under the shell's header, as the reference's start page does, and the
-    // floating "Fråga AI" leads back to the line from anywhere on it.
+    // While the answer's card stands it takes the line's place in the header, with the line at its foot (the product
+    // owner, 2026-12-18). Nothing is pinned: the whole page scrolls under the shell's header, as the reference's start
+    // page does, and the floating "Fråga AI" leads back to the line from anywhere on it.
     return (
       <PageFrame
         ask={{ none: 'assistant' }}
@@ -490,7 +508,13 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
         title={greetingOf(user.name, new Date())}
         titleId="hem"
         meta={dayLine(todayDate, unitsLine(user))}
-        below={<HemQuestion field={line} stacked={mobile} />}
+        below={
+          stands ? (
+            <HemAnswer threads={threads} row={needRow} foot={<HemQuestion field={line} stacked={mobile} followUp />} />
+          ) : (
+            <HemQuestion field={line} stacked={mobile} />
+          )
+        }
         label="Hem"
       >
         {blocks}
@@ -533,22 +557,36 @@ export function StartPage({ user, admin = false }: { user: SessionUser; admin?: 
 }
 
 /**
- * What Hem's line hands the conversation: nothing to ask about, and the answer under the line (D138 item 9): the
- * column stays Hem's and nothing navigates.
+ * What Hem's line hands the conversation: nothing to ask about, and the answer in place (D138 item 9): the card takes
+ * the line's place under the greeting with the line at its foot (the product owner, 2026-12-18), the column stays
+ * Hem's and nothing navigates.
  */
 const FROM_HEM: AskFrom = { chips: [], search: '', inPlace: true };
 /**
- * Hem's question (D126 items 4 and 9, D130 item 14, D138 items 2 and 9): one line under the greeting, the field and
- * "Fråga AI" in one pill. The line is the box: Enter or the button sends what is written (`submit`), and the answer
- * stands under the line as a card (`HemAnswer`) while the board stays below; the person stays on Hem. While the answer
- * stands, the next question continues its conversation; after "Stäng" a question starts a new one, as every first
- * question does. With nothing written the button opens Ny fråga and Enter does nothing. While an answer is on its way
- * the button shows it, keeping the focus, and a second Enter is refused by the turn's own guard. The field holds the
- * conversation's draft, so a question half written is still there after a visit elsewhere. Whom to ask, the model, `@`
- * and dictation are the conversation page's box's. On a phone (`stacked`) the button is its arrow alone, so its words
- * are never cut (1.4.10).
+ * Hem's question (D126 items 4 and 9, D130 item 14, D138 items 2 and 9): one line, the field and its button in one
+ * pill. The line is the box: Enter or the button sends what is written (`submit`), and the answer stands as a card
+ * (`HemAnswer`) in the line's place under the greeting, with the line at the card's foot (`followUp`; the direction the
+ * product owner approved on 2026-12-18, review `docs/reviews/2026-12-18-the-answer-on-start-and-the-way-to-min-ai.md`,
+ * board Svar variant a); the board stays below and the person stays on Hem. Under the greeting the button is "Fråga
+ * AI" and the field asks "Vad vill du göra?"; with nothing written the button opens Ny fråga. At the card's foot the
+ * button is "Skicka", the field asks for a follow-up, and with nothing written the button puts the focus in the field.
+ * The next question asked there continues the card's conversation; after "Stäng" or "Ny fråga" a question starts a new
+ * one, as every first question does. Enter with nothing written does nothing. The field is named "Fråga assistenten"
+ * wherever it stands. While an answer is on its way the button shows it, and a second Enter is refused by the turn's
+ * own guard. The field holds the conversation's draft, so a question half written is still there after a visit
+ * elsewhere. Whom to ask, the model, `@` and dictation are the conversation page's box's. On a phone (`stacked`) the
+ * button is its arrow alone, so its words are never cut (1.4.10).
  */
-function HemQuestion({ field, stacked }: { field: RefObject<HTMLInputElement | null>; stacked: boolean }) {
+function HemQuestion({
+  field,
+  stacked,
+  followUp = false,
+}: {
+  field: RefObject<HTMLInputElement | null>;
+  stacked: boolean;
+  /** At the answer card's foot, where it asks the follow-up. */
+  followUp?: boolean;
+}) {
   const talk = useConversation();
   const navigate = useNavigate();
   const { mode } = useAppearance();
@@ -591,7 +629,7 @@ function HemQuestion({ field, stacked }: { field: RefObject<HTMLInputElement | n
               label="Fråga assistenten"
               isLabelHidden
               size="lg"
-              placeholder="Vad vill du göra?"
+              placeholder={followUp ? 'Ställ en följdfråga' : 'Vad vill du göra?'}
               value={talk.value}
               onChange={talk.setValue}
               onEnter={ask}
@@ -599,15 +637,17 @@ function HemQuestion({ field, stacked }: { field: RefObject<HTMLInputElement | n
               status={talk.error ? { type: 'error', message: talk.error } : undefined}
             />
           </StackItem>
-          {/* On a phone the button is its arrow alone, named "Fråga AI": its words would be cut in the pill (1.4.10). */}
+          {/* On a phone the button is its arrow alone, still named: its words would be cut in the pill (1.4.10). */}
           <Button
-            label="Fråga AI"
+            label={followUp ? 'Skicka' : 'Fråga AI'}
             variant="ai"
             size="lg"
             {...(stacked ? { isIconOnly: true, icon: <Icon icon={ArrowRightIcon} color="inherit" /> } : {})}
             isLoading={talk.busy}
             onClick={() => {
               if (written) return ask();
+              // A follow-up has nothing to open: the button leads to the field, where it is written.
+              if (followUp) return field.current?.focus();
               talk.newConversation({ from: HEM, stay: true });
               navigate('/conversations/new');
             }}

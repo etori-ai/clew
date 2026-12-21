@@ -1,6 +1,7 @@
-import type { MessageMeta, ThreadMessage } from '@clew/contracts';
+import type { EvidenceRead, MessageMeta, ThreadMessage, ViewRef } from '@clew/contracts';
+import { answerCard, type ViewRows } from './answer-card';
+import { shortDay } from './components/views/panel-labels';
 import { isSide } from './conversation-about';
-import { DOT } from './dot';
 import { actedItems } from './receipt-state';
 
 /**
@@ -30,47 +31,280 @@ export function newestExchange(messages: readonly ThreadMessage[]): Exchange | n
   return null;
 }
 
-const conjunction = new Intl.ListFormat('sv-SE', { type: 'conjunction' });
-
 /**
- * What an answer read (D122 item 8, `MessageMeta.reads`), by the titles the transcript names its reads by: those that
- * answered, once each ("Att göra och Kalender"), then those that failed ("kunde inte läsa Kalender"). A read with no
- * title the person would know is not named, as the transcript names it "Läste" alone. A turn from before the reads were
- * kept names its view. Empty when nothing can be named.
+ * The line over the question in the card: that it is an answer ("Svar"). An answer another system's assistant wrote
+ * names that assistant instead, as the transcript does over it. What the answer read is not listed here: it is drawn in
+ * the answer under "Underlag" (`otherReads`; the product owner, 2026-12-18, review
+ * `docs/reviews/2026-12-18-the-answer-on-start-and-the-way-to-min-ai.md`), where a title phrased as a question no longer
+ * reads as part of a sentence.
  */
-export function readWords(meta: MessageMeta | undefined, titleOf: (capability: string) => string | undefined): string {
-  const reads = meta?.reads ?? (meta?.view ? [{ capability: meta.view.capability }] : []);
-  const titled = (failed: boolean) => [
-    ...new Set(
-      reads
-        .filter(r => ('failed' in r && !!r.failed) === failed)
-        .map(r => titleOf(r.capability) ?? (meta?.view?.capability === r.capability ? meta.view.title : undefined))
-        .filter((t): t is string => !!t),
-    ),
-  ];
-  const answered = titled(false);
-  const failed = titled(true);
-  return [
-    answered.length ? conjunction.format(answered) : null,
-    failed.length ? `kunde inte läsa ${conjunction.format(failed)}` : null,
-  ]
-    .filter(Boolean)
-    .join(DOT);
+export function answerEyebrow(answer: ThreadMessage | null): string {
+  const other = answer?.meta?.handover && !answer.meta.handover.failed ? answer.meta.handover : null;
+  return other ? `Svar från ${other.name} i ${other.source}` : 'Svar';
 }
 
 /**
- * The line over the question in the card ("Svar · Att göra och Kalender", board Start variant b): that it is an answer
- * and what it read. An answer another system's assistant wrote names that assistant instead, as the transcript does over
- * it. While the answer is on its way the line says only "Svar": the steps say what is read.
+ * A read an answer made that is drawn as a row under "Underlag": named, never unfolded (`otherReads`, and `groundsOf`
+ * for a read that cannot be opened again).
  */
-export function answerEyebrow(
-  answer: ThreadMessage | null,
+export interface OtherRead {
+  capability: string;
+  /** The title the transcript names the read by. */
+  title: string;
+  /** How many rows it answered, as the turn counted them; absent where the turn kept no count, or the read failed. */
+  rows?: number;
+  /** None of the turn's reads of this capability answered. */
+  failed: boolean;
+}
+
+/**
+ * The reads an answer rests on besides the view the card draws open or folded (`drawn`, the capability of
+ * `MessageMeta.view`), each a row under "Underlag" in the answer on Start (the product owner, 2026-12-18): one per
+ * capability, in the order the turn first read it (D122 item 8, `MessageMeta.reads`). A turn from before the reads were
+ * kept has its view, unless it kept material steps, whose chart is a step of the material and never a read, as the
+ * transcript's calls have it. A read with no title the person would know (`titleOf`, else the turn's view's own title)
+ * is left out, as the transcript names it "Läste" alone. A capability failed only when none of its reads answered; its
+ * count is the last answered read's. These are the rows of an answer written before its reads were kept with their
+ * inputs (`MessageMeta.evidence`, `groundsOf`): `reads` keeps the capability and the counts, never an input, so none of
+ * them can be read again, and they are named, never unfolded.
+ */
+export function otherReads(
+  meta: MessageMeta | undefined,
   titleOf: (capability: string) => string | undefined,
-): string {
-  if (!answer) return 'Svar';
-  const other = answer.meta?.handover && !answer.meta.handover.failed ? answer.meta.handover : null;
-  if (other) return `Svar från ${other.name} i ${other.source}`;
-  return ['Svar', readWords(answer.meta, titleOf)].filter(Boolean).join(DOT);
+  drawn?: string,
+): OtherRead[] {
+  const reads = meta?.reads ?? (meta?.view && !meta.materialSteps ? [{ capability: meta.view.capability }] : []);
+  const rows: OtherRead[] = [];
+  for (const read of reads) {
+    if (read.capability === drawn) continue;
+    const title =
+      titleOf(read.capability) ?? (meta?.view?.capability === read.capability ? meta.view.title : undefined);
+    if (!title) continue;
+    let row = rows.find(r => r.capability === read.capability);
+    if (!row) {
+      row = { capability: read.capability, title, failed: true };
+      rows.push(row);
+    }
+    if ('failed' in read && read.failed) continue;
+    row.failed = false;
+    if ('rows' in read && read.rows !== undefined) row.rows = read.rows;
+    else delete row.rows;
+  }
+  return rows;
+}
+
+/**
+ * What the page knows of a read, from the reads the person may open (`/api/areas`, `views`) and the systems' marks: the
+ * title the transcript names it by, whether it declares how it is drawn (D38, the catalogue gives its view's kind), and
+ * the word of the system it goes to.
+ */
+export interface ReadsKnown {
+  titleOf: (capability: string) => string | undefined;
+  declares: (capability: string) => boolean;
+  systemOf: (capability: string) => string | undefined;
+}
+
+/** One entry under "Underlag" (`groundsOf`), in the order it is drawn. */
+export type Ground =
+  | {
+      kind: 'fold';
+      /** Stable for the answer: a fold the person opened keeps its state while the catalogue arrives. */
+      key: string;
+      /** The read as a view: its capability, the input it was asked with, its title and its system. */
+      view: ViewRef;
+      /** What its line counts before it is read, and which rows it draws (`MessageMeta.viewRows`, `answerCard`). */
+      rows?: ViewRows;
+      /** Open from the start, and read at once; any other fold is read only once the person unfolds it. */
+      open: boolean;
+      /** The view the turn recorded (`MessageMeta.view`). */
+      recorded: boolean;
+      /** The days its input names, where another entry is a read of the same capability. */
+      days?: string;
+    }
+  | {
+      kind: 'row';
+      key: string;
+      read: OtherRead;
+      system?: string;
+      days?: string;
+      /** The way to the whole read of the view the turn recorded stands at its end (`answerCard` `button`). */
+      button: boolean;
+    };
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** An input with its keys in one order, so two inputs that differ only in the order of their keys are the same. */
+const canonical = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(canonical)
+    : value && typeof value === 'object'
+      ? Object.fromEntries(
+          Object.keys(value)
+            .sort()
+            .map(k => [k, canonical((value as Record<string, unknown>)[k])]),
+        )
+      : value;
+/** Whether two reads' inputs ask for the same thing, whatever the order of their keys. */
+export const sameInput = (a: Record<string, unknown>, b: Record<string, unknown>): boolean =>
+  JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+/**
+ * The days an input names, as a row's line writes a day ("3 nov. 2026", `shortDay`), in the order of their keys; none
+ * where it names none. Only a calendar day is said: an id or a search a person typed is never printed from an input.
+ */
+function daysOf(input: Record<string, unknown> | undefined): string | undefined {
+  const days = Object.keys(input ?? {})
+    .sort()
+    .map(k => input![k])
+    .filter((v): v is string => typeof v === 'string' && ISO_DAY.test(v) && !Number.isNaN(Date.parse(`${v}T12:00:00Z`)))
+    .map(shortDay);
+  return days.length ? days.join(', ') : undefined;
+}
+
+/**
+ * What "Underlag" in the answer on Start draws of the reads an answer rests on (the product owner, 2026-12-18 and
+ * 2026-12-21: every read an answer rests on can be opened under the answer), decided without reading anything.
+ *
+ * An answer that kept its reads with their inputs (`MessageMeta.evidence`) has one entry per read, the view the turn
+ * recorded first and the others in the order the turn made them, each read the catalogue names (`known.titleOf`; the view the turn recorded is named by its own title where
+ * the catalogue does not). A read that answered, was kept with its input and declares its view is a fold, read as the
+ * person only once they unfold it, its line saying what the turn counted; any other is a row that names it, or says it
+ * could not be read. The read equal to the view the turn recorded (`MessageMeta.view`, the same capability and input
+ * whatever the order of its keys) is that view's fold, as `answerCard` has it: open and read at once for the newest
+ * answer, folded for an older one, folded with the whole read where the answer is about rows it does not name (`show:
+ * 'none'`), and a row with the way to the whole read at its end where the view is not declared. A view the turn recorded
+ * that equals no read (a chart of the working material, a read whose input was too long to keep) is drawn first, as
+ * before, and a read of its capability kept without its input is taken as that view's. Where two entries are reads of
+ * one capability, each line says the days its input names, so the two can be told apart.
+ *
+ * An answer written before the inputs were kept draws what it always has: the view the turn recorded as a fold, every
+ * other read a row (`otherReads`).
+ */
+export function groundsOf(meta: MessageMeta | undefined, latest: boolean, known: ReadsKnown): Ground[] {
+  const card = answerCard(meta, latest);
+  const view = meta?.view;
+  const titleOf = (capability: string) =>
+    known.titleOf(capability) ?? (view?.capability === capability ? view.title : undefined);
+  if (!meta?.evidence) {
+    const folded = card && card.kind !== 'button' ? card : undefined;
+    return [
+      ...(folded
+        ? [
+            {
+              kind: 'fold' as const,
+              key: `view:${folded.view.capability}`,
+              view: folded.view,
+              ...(folded.rows ? { rows: folded.rows } : {}),
+              open: folded.kind === 'open',
+              recorded: true,
+            },
+          ]
+        : []),
+      ...otherReads(meta, known.titleOf, folded?.view.capability).map(read => {
+        const system = known.systemOf(read.capability);
+        return {
+          kind: 'row' as const,
+          key: `read:${read.capability}`,
+          read,
+          ...(system ? { system } : {}),
+          button: card?.kind === 'button' && card.view.capability === read.capability,
+        };
+      }),
+    ];
+  }
+  const evidence = meta.evidence.map((read, at) => ({ read, at })).filter(({ read }) => !!titleOf(read.capability));
+  const isView = (read: EvidenceRead) =>
+    !!view && !read.failed && !!read.input && read.capability === view.capability && sameInput(read.input, view.input);
+  const primary = evidence.find(({ read }) => isView(read))?.read;
+  // The view's card where no read is the view, drawn first as before.
+  const first = !primary && card && card.kind !== 'button' ? card : undefined;
+  // A read of the card's capability kept without its input is taken as the card's own, once.
+  let taken = !first;
+  // The way to the whole read of a view the answer does not draw (`button`): at the end of the view's own row, else of
+  // the first row of its capability; none where the view's read is a fold.
+  const buttoned = card?.kind === 'button' ? card : undefined;
+  let button = !!buttoned && !(primary && buttoned.view.declared);
+  const drawn: { ground: Ground; input?: Record<string, unknown> | undefined }[] = first
+    ? [
+        {
+          ground: {
+            kind: 'fold',
+            key: `view:${first.view.capability}`,
+            view: first.view,
+            ...(first.rows ? { rows: first.rows } : {}),
+            open: first.kind === 'open',
+            recorded: true,
+          },
+          input: first.view.input,
+        },
+      ]
+    : [];
+  for (const { read, at } of evidence) {
+    if (!taken && read.capability === first!.view.capability && !read.input && !read.failed) {
+      taken = true;
+      continue;
+    }
+    const key = `read:${at}:${read.capability}`;
+    const title = titleOf(read.capability)!;
+    const system = known.systemOf(read.capability);
+    if (read === primary && card && (card.kind !== 'button' || card.view.declared)) {
+      // The answer is about rows the card would not name (`show: 'none'`): folded, with the whole read once unfolded.
+      const rows =
+        card.kind === 'button' ? meta.viewRows && { count: meta.viewRows.count, show: 'all' as const } : card.rows;
+      drawn.push({
+        ground: {
+          kind: 'fold',
+          key,
+          view: card.view,
+          ...(rows ? { rows } : {}),
+          open: card.kind === 'open',
+          recorded: true,
+        },
+        input: card.view.input,
+      });
+      continue;
+    }
+    if (read !== primary && read.input && !read.failed && known.declares(read.capability)) {
+      drawn.push({
+        ground: {
+          kind: 'fold',
+          key,
+          view: { capability: read.capability, input: read.input, title, source: system ?? '', declared: true },
+          ...(read.rows !== undefined ? { rows: { count: read.rows, show: 'all' as const } } : {}),
+          open: false,
+          recorded: false,
+        },
+        input: read.input,
+      });
+      continue;
+    }
+    const ends = button && read.capability === buttoned!.view.capability && (!primary || read === primary);
+    if (ends) button = false;
+    drawn.push({
+      ground: {
+        kind: 'row',
+        key,
+        read: {
+          capability: read.capability,
+          title,
+          ...(!read.failed && read.rows !== undefined ? { rows: read.rows } : {}),
+          failed: !!read.failed,
+        },
+        ...(system ? { system } : {}),
+        button: ends,
+      },
+      input: read.input,
+    });
+  }
+  // The view the turn recorded leads, as it did when it was the only fold: the rows the answer is about stand right
+  // under its words, and the other reads follow in the order the turn made them.
+  const lead = drawn.findIndex(({ ground }) => ground.kind === 'fold' && ground.recorded);
+  if (lead > 0) drawn.unshift(...drawn.splice(lead, 1));
+  // Two reads of one capability are told apart by the days their inputs name.
+  const capabilityOf = (g: Ground) => (g.kind === 'fold' ? g.view.capability : g.read.capability);
+  return drawn.map(({ ground, input }) => {
+    if (drawn.filter(d => capabilityOf(d.ground) === capabilityOf(ground)).length < 2) return ground;
+    const days = daysOf(input);
+    return days ? { ...ground, days } : ground;
+  });
 }
 
 /**

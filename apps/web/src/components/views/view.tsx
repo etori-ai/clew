@@ -150,6 +150,12 @@ export interface DeclaredViewProps {
    */
   heading?: string | undefined;
   /**
+   * In the fold of a read under "Underlag" on Start (the product owner, 2026-12-18): the fold's line has said the read's
+   * name, its system and its count, so the view draws no header of its own. Unlike `framed`, its rows are not carded:
+   * the fold is the card.
+   */
+  headless?: boolean;
+  /**
    * One thing on its own page (D126 rule 1, the `work-item-detail` template): the page draws the way back and the title,
    * and the view only a part of the read. `facts` is a record's or a detail's facts (the end panel); `body` is what is
    * read in the column (a record's document, its rows, its series; a text; a document); `figures` is a record's key
@@ -248,7 +254,8 @@ function ViewHeader({ view, count, end }: { view: PanelViewSpec; count: number |
 }
 /**
  * The head of a read's card under an answer (board SamtalVerktyg): the read's name in semibold, the system and the count
- * in supporting text under it, and the way to the whole read at the end of the line.
+ * in supporting text under it, and the way to the whole read at the end of the line. `count` is the whole read's count
+ * in the view's own word (`viewCount`), as the fold of the read under "Underlag" on Start says it too.
  */
 function EmbedHeader({
   view,
@@ -258,12 +265,11 @@ function EmbedHeader({
 }: {
   view: PanelViewSpec;
   heading: string;
-  count: number | null;
+  count: string | null;
   end?: ReactNode;
 }) {
   const mark = useMarks().ofCapability(view.capability, view.connector, view.source);
-  const noun = view.kind === 'table' || view.kind === 'list' ? view.noun : undefined;
-  const line = [mark.source || view.source, count === null ? '' : counted(count, noun)].filter(Boolean).join(DOT);
+  const line = [mark.source || view.source, count ?? ''].filter(Boolean).join(DOT);
   return (
     <HStack justify="between" vAlign="center" gap={3} wrap="wrap">
       <VStack gap={0}>
@@ -348,7 +354,9 @@ const omittedIn = (output: unknown): number => {
 };
 /**
  * How many rows a list or a table holds, those a read of Clew's own left out included, said in the view's own word
- * ("10 beställningar och felanmälningar"); null for any other kind of view.
+ * ("10 beställningar och felanmälningar"); null for any other kind of view. The one count of a whole read: a tool's
+ * page, the head of a read's card under an answer (`EmbedHeader`) and the fold of a read under "Underlag" on Start say
+ * this.
  */
 export function viewCount(view: PanelViewSpec, output: unknown): string | null {
   if (view.kind !== 'table' && view.kind !== 'list') return null;
@@ -982,6 +990,7 @@ export function DeclaredView({
   part,
   figuresApart = false,
   heading,
+  headless = false,
 }: DeclaredViewProps) {
   const sectionId = useId();
   // Where a key figure that names a read leads (D157): that read's page, opened from here. Only a read of the same
@@ -1025,23 +1034,24 @@ export function DeclaredView({
   ) : onShowAll ? (
     <Button size="sm" variant="secondary" label="Visa allt" onClick={onShowAll} />
   ) : undefined;
-  // On a tool's page the frame has drawn the title, the badge, the count and the controls (`framed`). Any other
-  // placement keeps the one view header (D71).
-  const header = framed ? null : section ? (
-    // The section over the view has named the source: the view's own name, small, and nothing about whose it is.
-    <Heading level={4} accessibilityLevel={headingLevel} id={sectionId}>
-      {section.title}
-    </Heading>
-  ) : heading && !controls ? (
-    <EmbedHeader
-      view={view}
-      heading={heading}
-      count={count}
-      end={showAllHref ? <Link href={showAllHref}>Visa allt</Link> : end}
-    />
-  ) : (
-    <ViewHeader view={view} count={count} end={end} />
-  );
+  // On a tool's page the frame has drawn the title, the badge, the count and the controls (`framed`), and in a read's
+  // fold on Start the fold's line has said them (`headless`). Any other placement keeps the one view header (D71).
+  const header =
+    framed || headless ? null : section ? (
+      // The section over the view has named the source: the view's own name, small, and nothing about whose it is.
+      <Heading level={4} accessibilityLevel={headingLevel} id={sectionId}>
+        {section.title}
+      </Heading>
+    ) : heading && !controls ? (
+      <EmbedHeader
+        view={view}
+        heading={heading}
+        count={viewCount(view, output)}
+        end={showAllHref ? <Link href={showAllHref}>Visa allt</Link> : end}
+      />
+    ) : (
+      <ViewHeader view={view} count={count} end={end} />
+    );
   if (view.kind === 'text') {
     const body = (output as Row | null)?.[view.body];
     return (

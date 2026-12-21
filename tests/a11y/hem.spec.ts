@@ -388,14 +388,15 @@ test.describe('Hem', () => {
 
 /**
  * Hem's line (D126 items 4 and 9, board HemFraga variant a): one field, labelled "Fråga assistenten", filling the row under the
- * greeting, and the button "Fråga AI" (D130). Enter or the button asks the question, and the answer stands in a card
- * under the line while Hem stays (D138 items 2 and 9); with nothing written the button opens Ny fråga and Enter does
- * nothing. Whom to ask, the model and `@` are the conversation page's box's.
+ * greeting, and the button "Fråga AI" (D130). Enter or the button asks the question, and the answer's card takes the
+ * line's place under the greeting while Hem stays, with the line at the card's foot for the follow-up, its focus with
+ * it (D138 items 2 and 9; the product owner, 2026-12-18, board Svar variant a); with nothing written the button opens
+ * Ny fråga and Enter does nothing. Whom to ask, the model and `@` are the conversation page's box's.
  */
 test.describe('Hem’s line', () => {
   test.use({ viewport: desktop });
 
-  test('a labelled field and Fråga AI side by side; Enter asks once, and the answer stands in a card under the line while Hem stays', async ({
+  test('a labelled field and Fråga AI side by side; Enter asks once, and the answer’s card takes the line’s place with the line at its foot while Hem stays', async ({
     page,
     api,
   }) => {
@@ -425,24 +426,41 @@ test.describe('Hem’s line', () => {
     await line.evaluate(el => {
       for (let i = 0; i < 2; i++) el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     });
-    // The answer's card stands under the line with the question as its heading (D138 item 9): Hem stays, with its
-    // greeting over the line and its board under the card, and the focus stays in the line.
+    // The answer's card takes the line's place under the greeting, with the question as its heading (D138 item 9; the
+    // product owner, 2026-12-18): Hem stays, with its greeting over the card and its board under it. The line is at the
+    // card's foot, under the answer, where it asks the follow-up; it is the page's one field and has the focus.
     const card = answerCard(page, 'Vem är på plats?');
     await expect(card.getByRole('heading', { level: 2, name: 'Vem är på plats?', exact: true })).toBeVisible();
     await expect(page).toHaveURL('/');
     await expect(heading(page, 1, GREETING)).toBeVisible();
+    await expect(line).toHaveCount(1);
+    await expect(card.getByRole('textbox', { name: 'Fråga assistenten', exact: true })).toBeVisible();
+    await expect(line).toHaveAttribute('placeholder', 'Ställ en följdfråga');
     await expect(line).toBeFocused();
-    const [l, c, n] = [await box(line), await box(card), await box(needs(page))];
-    expect(c.y).toBeGreaterThanOrEqual(l.y + l.height);
-    expect(n.y).toBeGreaterThanOrEqual(c.y + c.height);
-    // On its way the log is busy, and the conversation has no page to open yet.
+    await expect(askButton(page)).toHaveCount(0);
+    await expect(card.getByRole('button', { name: 'Skicka', exact: true })).toBeVisible();
     const log = card.getByRole('log');
+    const [g, c, a, l, n] = [
+      await box(heading(page, 1, GREETING)),
+      await box(card),
+      await box(log),
+      await box(line),
+      await box(needs(page)),
+    ];
+    expect(c.y).toBeGreaterThanOrEqual(g.y + g.height);
+    expect(l.y).toBeGreaterThanOrEqual(a.y + a.height);
+    expect(l.y + l.height).toBeLessThanOrEqual(c.y + c.height);
+    expect(n.y).toBeGreaterThanOrEqual(c.y + c.height);
+    // On its way the log is busy, the conversation has no page to open yet, and there is no new question to start.
     await expect(log).toHaveAttribute('aria-busy', 'true');
     await expect(card.getByRole('link', { name: 'Öppna i Min AI' })).toHaveCount(0);
+    await expect(card.getByRole('button', { name: 'Ny fråga' })).toHaveCount(0);
     await expect(card.getByRole('button', { name: 'Stäng' })).toBeVisible();
     release();
     await expect(log).toContainText('Tio personer är på plats i dag.');
     await expect(log).not.toHaveAttribute('aria-busy', 'true');
+    await expect(card.getByRole('button', { name: 'Ny fråga', exact: true })).toBeVisible();
+    await expect(line).toBeFocused();
     await expect(page).toHaveURL('/');
     await expect(card.getByRole('link', { name: 'Öppna i Min AI' })).toHaveAttribute(
       'href',
@@ -455,7 +473,7 @@ test.describe('Hem’s line', () => {
     await expectNoAxeViolations(page);
   });
 
-  test('with nothing written the button opens Ny fråga, where the pages mark Min AI; a question half written stays through a visit elsewhere, and the button asks it under the line', async ({
+  test('with nothing written the button opens Ny fråga, where the pages mark Min AI; a question half written stays through a visit elsewhere, and the button asks it with the focus following the line to the card’s foot', async ({
     page,
     api,
   }) => {
@@ -487,16 +505,20 @@ test.describe('Hem’s line', () => {
     await askButton(page).click();
     const card = answerCard(page, 'Vem är på plats?');
     await expect(card.getByRole('log')).toContainText('Tio personer är på plats i dag.');
-    // Nothing navigates: the answer is under the line and the line is empty for the next question.
+    // Nothing navigates: the card stands in the line's place, and the line at its foot is empty for the follow-up and
+    // has the focus the pressed button had (2.4.3).
     await expect(page).toHaveURL('/');
     await expect(heading(page, 1, GREETING)).toBeVisible();
+    await expect(card.getByRole('textbox', { name: 'Fråga assistenten', exact: true })).toBeFocused();
     await expect(hemLine(page)).toHaveValue('');
     expect(api.asked).toHaveLength(1);
-    // Stäng takes the card away and the line has the focus.
+    // Stäng takes the card away and the line, back under the greeting, has the focus.
     await card.getByRole('button', { name: 'Stäng' }).click();
     await expect(card).toHaveCount(0);
     await expect(hemLine(page)).toBeFocused();
     await expect(hemLine(page)).toHaveValue('');
+    await expect(hemLine(page)).toHaveAttribute('placeholder', 'Vad vill du göra?');
+    await expect(askButton(page)).toBeVisible();
   });
 
   test('at 320 px the field and the button fit without sideways scrolling, the button beside the field or under it', async ({
@@ -522,10 +544,11 @@ test.describe('Hem’s line', () => {
 });
 
 /**
- * The answer under Hem's line (D138 items 2 and 9): one card directly under the line with the board below it. It shows
- * the conversation's newest exchange, with the question as its heading, the work items the answer names as the rows
- * "Behöver dig" has, "Öppna i Min AI" and "Stäng". The line is the box: the next question goes on in the same
- * conversation while the card stands, and the corner's "Fråga AI" still leads to the line.
+ * The answer to Hem's line (D138 items 2 and 9; the product owner, 2026-12-18, board Svar variant a): one card in the
+ * line's place under the greeting, with the board below it. It shows the conversation's newest exchange, with the
+ * question as its heading, the work items the answer names as the rows "Behöver dig" has, "Öppna i Min AI" and "Stäng",
+ * and at its foot the line, where the follow-up is asked ("Ställ en följdfråga", "Skicka"), and "Ny fråga". The next
+ * question goes on in the same conversation while the card stands, and the corner's "Fråga AI" still leads to the line.
  */
 test.describe('the answer under Hem’s line', () => {
   test.use({ viewport: desktop });
@@ -533,6 +556,68 @@ test.describe('the answer under Hem’s line', () => {
     await hemLine(page).fill(question);
     await hemLine(page).press('Enter');
   };
+  /** The button beside the line at the card's foot. */
+  const sendButton = (page: Page) => page.getByRole('main').getByRole('button', { name: 'Skicka', exact: true });
+
+  test('a follow-up sent with Skicka at the card’s foot goes on in the same conversation and nothing navigates; with nothing written Skicka puts the focus in the field', async ({
+    page,
+    api,
+  }) => {
+    await open(page, '/');
+    await askOnLine(page, 'Vem är på plats?');
+    const first = answerCard(page, 'Vem är på plats?');
+    await expect(first.getByRole('log')).toContainText('Tio personer är på plats i dag.');
+    const whole = await first.getByRole('link', { name: 'Öppna i Min AI' }).getAttribute('href');
+    const id = whole!.split('/').at(-1);
+    // With nothing written Skicka has nothing to send and nothing to open: it leads to the field.
+    const send = sendButton(page);
+    await expect(send).toBeEnabled();
+    await send.focus();
+    await page.keyboard.press('Enter');
+    await expect(hemLine(page)).toBeFocused();
+    await expect(page).toHaveURL('/');
+    expect(api.asked).toHaveLength(1);
+    await hemLine(page).fill('Hur många semesterdagar har jag?');
+    await sendButton(page).click();
+    const card = answerCard(page, 'Hur många semesterdagar har jag?');
+    await expect(card.getByRole('log')).toContainText('Du har 18 semesterdagar kvar i år.');
+    await expect(page).toHaveURL('/');
+    expect(api.asked).toHaveLength(2);
+    expect(api.asked[1]).toMatchObject({ text: 'Hur många semesterdagar har jag?', conversationId: id, own: true });
+    // The line stays at the card's foot, empty for the next follow-up.
+    await expect(card.getByRole('textbox', { name: 'Fråga assistenten', exact: true })).toHaveValue('');
+    await expect(hemLine(page)).toHaveCount(1);
+    await expectNoAxeViolations(page);
+  });
+
+  test('Ny fråga takes the card away and what was written at its foot; the line is back under the greeting, empty and with the focus, and the next question starts a new conversation', async ({
+    page,
+    api,
+  }) => {
+    await open(page, '/');
+    await askOnLine(page, 'Vem är på plats?');
+    const card = answerCard(page, 'Vem är på plats?');
+    await expect(card.getByRole('log')).toContainText('Tio personer är på plats i dag.');
+    await hemLine(page).fill('Och i morgon?');
+    await card.getByRole('button', { name: 'Ny fråga', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await expect(card).toHaveCount(0);
+    const line = hemLine(page);
+    await expect(line).toBeFocused();
+    await expect(line).toHaveValue('');
+    await expect(line).toHaveAttribute('placeholder', 'Vad vill du göra?');
+    await expect(askButton(page)).toBeVisible();
+    const [g, l, n] = [await box(heading(page, 1, GREETING)), await box(line), await box(needs(page))];
+    expect(l.y).toBeGreaterThanOrEqual(g.y + g.height);
+    expect(n.y).toBeGreaterThanOrEqual(l.y + l.height);
+    await expect(page).toHaveURL('/');
+    await askOnLine(page, 'Hur många semesterdagar har jag?');
+    await expect(answerCard(page, 'Hur många semesterdagar har jag?').getByRole('log')).toContainText(
+      'Du har 18 semesterdagar kvar i år.',
+    );
+    expect(api.asked).toHaveLength(2);
+    expect(api.asked[1]!.conversationId).toBeUndefined();
+  });
 
   test('a second question goes on in the same conversation, and the card shows only the newest exchange', async ({
     page,
@@ -663,7 +748,7 @@ test.describe('the answer under Hem’s line', () => {
     await expect(card).toBeVisible();
   });
 
-  test('at 320 px the card with a named item reflows with nothing cut, its buttons under its heading', async ({
+  test('at 320 px the card with a named item and the line at its foot reflows with nothing cut, its buttons under its heading', async ({
     page,
     api: _,
   }) => {
@@ -675,8 +760,392 @@ test.describe('the answer under Hem’s line', () => {
     await expect(card.getByRole('list', { name: 'Ärenden i svaret' }).getByRole('listitem')).toHaveCount(1);
     await expect(card.getByRole('link', { name: 'Öppna i Min AI' })).toBeVisible();
     await expect(card.getByRole('button', { name: 'Stäng' })).toBeVisible();
+    // The line at the card's foot: its button is its arrow alone, still named "Skicka" and a target of its own size,
+    // and the field, the button and "Ny fråga" stand inside the card.
+    const field = card.getByRole('textbox', { name: 'Fråga assistenten', exact: true }),
+      send = card.getByRole('button', { name: 'Skicka', exact: true }),
+      anew = card.getByRole('button', { name: 'Ny fråga', exact: true });
+    await expect(field).toBeFocused();
+    await expect(send).toHaveAccessibleName('Skicka');
+    await expect(send).toHaveText('');
+    await expect(anew).toBeVisible();
+    const c = await box(card);
+    for (const part of [await box(field), await box(send), await box(anew)]) {
+      expect(part.x).toBeGreaterThanOrEqual(c.x);
+      expect(part.x + part.width).toBeLessThanOrEqual(c.x + c.width);
+    }
+    expect(Math.min((await box(send)).width, (await box(send)).height)).toBeGreaterThanOrEqual(24);
     expect(await reflowProblems(page)).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await expectNoAxeViolations(page);
+  });
+});
+
+/**
+ * What an answer on Start rests on (the product owner, 2026-12-18, board Svar variant a, review
+ * `docs/reviews/2026-12-18-the-answer-on-start-and-the-way-to-min-ai.md`): the region "Underlag" in the answer, in place
+ * of the calls over it and the pane's row "Visa i samtalet". The view the turn recorded is a fold open where it stands,
+ * read as the person, with the way to its own page under its rows. Every other read the answer kept with its input
+ * (`MessageMeta.evidence`; the product owner, 2026-12-21) is a fold too, folded and read only once the person unfolds
+ * it; a read that failed, or of an answer written before the inputs were kept (the first tests here, `reads` alone), is
+ * a row that names it, its system and its count, or that it could not be read. A proposal answer's week is drawn whole
+ * in the card.
+ */
+test.describe('Underlag in the answer on Start', () => {
+  test.use({ viewport: desktop });
+  /** The fixture answers it with the phone book's declared view, read again as the person (D38). */
+  const QUESTION = 'Sök lärare i telefonboken';
+  const VIEW_READ = { capability: 'phonebook.directory', rows: 2 };
+  const OTHER_READ = { capability: 'hr.whoIsOn', rows: 10 };
+  const FAILED_READ = { capability: 'calendar.today', failed: true as const };
+  const askOnLine = async (page: Page, question: string) => {
+    await hemLine(page).fill(question);
+    await hemLine(page).press('Enter');
+  };
+  const underlag = (card: Locator) => card.getByRole('region', { name: 'Underlag', exact: true });
+  /** The fold of the view the answer recorded: its trigger says the read's name, its system and its count. */
+  const fold = (card: Locator) => underlag(card).getByRole('button', { name: /^Sök i telefonboken · Telefonboken/ });
+  /** A read under Underlag that is a row, by its name. */
+  const readRow = (card: Locator, title: string) => underlag(card).getByRole('listitem').filter({ hasText: title });
+
+  test('the view the answer recorded is open in a fold with its rows read, the other read is a row with its system and count, and nothing says calls or Visa i samtalet', async ({
+    page,
+    api,
+  }) => {
+    api.answerReads = [VIEW_READ, OTHER_READ];
+    await open(page, '/');
+    await askOnLine(page, QUESTION);
+    const card = answerCard(page, QUESTION);
+    await expect(card.getByRole('log')).toContainText('Sök i telefonboken: 2 rader.');
+    await expect(card.getByRole('log')).not.toHaveAttribute('aria-busy', 'true');
+    const grounds = underlag(card);
+    await expect(grounds).toBeVisible();
+    // The line over the question says that it is an answer, and no longer lists what it read.
+    await expect(card.getByText('Svar', { exact: true })).toBeVisible();
+    // The fold is open from the start: its line says the whole read's count in the list's own word, once it is read,
+    // and its rows, with the names the answer's text does not hold, stand in it.
+    const trigger = fold(card);
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await expect(trigger).toHaveAccessibleName('Sök i telefonboken · Telefonboken · 2 kontakter');
+    await expect(grounds.getByText('Anna Lindqvist').first()).toBeVisible();
+    // Under the rows, the way to the list's own page with Start as the way back, named by the list it opens.
+    const whole = grounds.getByRole('link', { name: 'Öppna hela listan: Sök i telefonboken', exact: true });
+    await expect(whole).toHaveText('Öppna hela listan');
+    await expect(whole).toHaveAttribute(
+      'href',
+      `/tools/phonebook.directory?${new URLSearchParams({
+        input: JSON.stringify({ query: 'lärare' }),
+        title: 'Sök i telefonboken',
+        from: '/',
+      })}`,
+    );
+    // The other read is a row that names it, its system and its count: an answer that kept its reads without their
+    // inputs (`reads` alone, as before 2026-12-21) cannot read it again, so it does not unfold.
+    const other = readRow(card, 'Vem är på plats i dag?');
+    await expect(other).toHaveCount(1);
+    await expect(other).toContainText('Personalsystemet');
+    await expect(other).toContainText('10 rader');
+    await expect(other.getByRole('button')).toHaveCount(0);
+    await expect(other.getByRole('link')).toHaveCount(0);
+    // No calls over the written answer, and no row that sends the person to the conversation for the view.
+    await expect(card.getByText(/verktygsanrop/)).toHaveCount(0);
+    await expect(card.getByText(/^Läste /)).toHaveCount(0);
+    await expect(card.getByRole('link', { name: 'Visa i samtalet' })).toHaveCount(0);
+    await expect(card.getByRole('button', { name: 'Visa i samtalet' })).toHaveCount(0);
+    await expectNoAxeViolations(page);
+  });
+
+  test('the fold closes and opens again by keyboard where it stands, the read is made once, and nothing else moves the focus', async ({
+    page,
+    api,
+  }) => {
+    api.answerReads = [VIEW_READ, OTHER_READ];
+    const reads: string[] = [];
+    page.on('request', r => {
+      if (new URL(r.url()).pathname === '/api/cap/phonebook.directory') reads.push(r.url());
+    });
+    await open(page, '/');
+    await askOnLine(page, QUESTION);
+    const card = answerCard(page, QUESTION);
+    const trigger = fold(card);
+    const row = underlag(card).getByText('Anna Lindqvist').first();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await expect(row).toBeVisible();
+    // The fold that stands open when the answer is written takes nothing from the line, where the follow-up is asked.
+    await expect(hemLine(page)).toBeFocused();
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(row).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await expect(row).toBeVisible();
+    await expect(trigger).toBeFocused();
+    // Folding and unfolding again reads nothing more: the fold's read is the embed's own, by the same key.
+    expect(reads).toHaveLength(1);
+    await expect(page).toHaveURL('/');
+  });
+
+  test('a read that did not answer is a row that says so, with its system and no count', async ({ page, api }) => {
+    api.answerReads = [VIEW_READ, FAILED_READ];
+    await open(page, '/');
+    await askOnLine(page, QUESTION);
+    const card = answerCard(page, QUESTION);
+    await expect(card.getByRole('log')).toContainText('Sök i telefonboken: 2 rader.');
+    const failed = readRow(card, 'Dagens möten');
+    await expect(failed).toHaveCount(1);
+    await expect(failed).toContainText('Kalendern');
+    await expect(failed.getByText('Kunde inte läsas', { exact: true })).toBeVisible();
+    await expect(failed).not.toContainText(/\d/);
+    await expectNoAxeViolations(page);
+  });
+
+  test('at 320 px the fold with its rows, a read’s row and a failed read reflow with nothing cut and no sideways scroll', async ({
+    page,
+    api,
+  }) => {
+    await page.setViewportSize(narrow);
+    api.answerReads = [VIEW_READ, OTHER_READ, FAILED_READ];
+    await open(page, '/');
+    await askOnLine(page, QUESTION);
+    const card = answerCard(page, QUESTION);
+    await expect(underlag(card).getByText('Anna Lindqvist').first()).toBeVisible();
+    await expect(readRow(card, 'Vem är på plats i dag?')).toContainText('10 rader');
+    await expect(readRow(card, 'Dagens möten').getByText('Kunde inte läsas', { exact: true })).toBeVisible();
+    await expect(
+      underlag(card).getByRole('link', { name: 'Öppna hela listan: Sök i telefonboken', exact: true }),
+    ).toBeVisible();
+    expect(await reflowProblems(page)).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await expectNoAxeViolations(page);
+  });
+
+  /** The reads as the server keeps them with their inputs (`MessageMeta.evidence`): the phone book's is the view. */
+  const VIEW_EVIDENCE = { capability: 'phonebook.directory', input: { query: 'lärare' }, rows: 2 };
+  const WHO_EVIDENCE = { capability: 'hr.whoIsOn', input: {}, rows: 2 };
+  /** A read that is folded: its trigger says its name, its system and the count the turn recorded. */
+  const WHO = 'Vem är på plats i dag? · Personalsystemet · 2 rader';
+  const readFold = (card: Locator, name: string | RegExp) =>
+    underlag(card).getByRole('button', { name, exact: typeof name === 'string' });
+  /** Every request for a read's view, by the read's name. */
+  const readsOf = (page: Page, capability: string) => {
+    const made: string[] = [];
+    page.on('request', r => {
+      if (new URL(r.url()).pathname === `/api/cap/${capability}`) made.push(r.postData() ?? '');
+    });
+    return made;
+  };
+  /**
+   * A read of one day's absences, as a source that takes the day would answer it (a stand-in: none of the fixture
+   * connectors' declared reads takes a day): its rows for the day the input names.
+   */
+  const DAYS = 'hr.absenceDay';
+  const dayView = {
+    kind: 'table' as const,
+    capability: DAYS,
+    connector: 'hr',
+    source: 'Personalsystemet',
+    chip: false,
+    title: 'name',
+    noun: { one: 'frånvarande', other: 'frånvarande' },
+    fields: [
+      { key: 'name', label: 'Namn' },
+      { key: 'kind', label: 'Frånvaro' },
+    ],
+  };
+  const ABSENT: Record<string, { name: string; kind: string }[]> = {
+    '2026-11-03': [{ name: 'Sara Nyström', kind: 'Sjuk' }],
+    '2026-11-04': [
+      { name: 'Omar Haddad', kind: 'Vård av barn' },
+      { name: 'Karin Lindqvist', kind: 'Sjuk' },
+    ],
+  };
+  const serveDays = async (page: Page, api: MockApi) => {
+    api.views = [...api.views, { capability: DAYS, title: 'Frånvaro en dag', kind: 'table' }];
+    await page.route(`**/api/cap/${DAYS}`, route => {
+      const day = (route.request().postDataJSON() as { date?: string }).date ?? '';
+      return route.fulfill({
+        json: { output: { rows: ABSENT[day] ?? [] }, source: 'Personalsystemet', view: dayView },
+      });
+    });
+  };
+  const DAY_EVIDENCE = [
+    { capability: DAYS, input: { date: '2026-11-03' }, rows: 1 },
+    { capability: DAYS, input: { date: '2026-11-04' }, rows: 2 },
+  ];
+
+  test('every read the answer kept with its input can be opened: the view open with its rows, another read folded and read only once unfolded, once', async ({
+    page,
+    api,
+  }) => {
+    api.answerReads = [VIEW_READ, { capability: 'hr.whoIsOn', rows: 2 }];
+    api.answerEvidence = [VIEW_EVIDENCE, WHO_EVIDENCE];
+    const made = readsOf(page, 'hr.whoIsOn');
+    await open(page, '/');
+    await askOnLine(page, QUESTION);
+    const card = answerCard(page, QUESTION);
+    await expect(card.getByRole('log')).toContainText('Sök i telefonboken: 2 rader.');
+    await expect(card.getByRole('log')).not.toHaveAttribute('aria-busy', 'true');
+    const grounds = underlag(card);
+    // The view the answer recorded is open as before, its rows read and the way to its page under them.
+    await expect(fold(card)).toHaveAttribute('aria-expanded', 'true');
+    await expect(fold(card)).toHaveAccessibleName('Sök i telefonboken · Telefonboken · 2 kontakter');
+    await expect(grounds.getByText('Anna Lindqvist').first()).toBeVisible();
+    // The other read is a fold of its own, folded, saying what the turn counted, and not read.
+    const who = readFold(card, WHO);
+    await expect(who).toHaveAttribute('aria-expanded', 'false');
+    await expect(grounds.getByText('Omar Haddad')).toHaveCount(0);
+    await expect(grounds.getByText('Kunde inte läsas')).toHaveCount(0);
+    expect(made).toHaveLength(0);
+    // Unfolded, it is read once as the person with its own input, its rows stand in it with the way to its own page.
+    await who.click();
+    await expect(who).toHaveAttribute('aria-expanded', 'true');
+    await expect(grounds.getByText('Omar Haddad')).toBeVisible();
+    expect(made).toEqual(['{}']);
+    const whole = grounds.getByRole('link', { name: 'Öppna hela listan: Vem är på plats i dag?', exact: true });
+    await expect(whole).toHaveAttribute(
+      'href',
+      `/tools/hr.whoIsOn?${new URLSearchParams({ title: 'Vem är på plats i dag?', from: '/' })}`,
+    );
+    // Its name stays what it was while it is read: nothing is said of it again.
+    await expect(who).toHaveAccessibleName(WHO);
+    // Folding and unfolding again reads nothing more.
+    await who.click();
+    await expect(who).toHaveAttribute('aria-expanded', 'false');
+    await expect(grounds.getByText('Omar Haddad')).toBeHidden();
+    await who.click();
+    await expect(grounds.getByText('Omar Haddad')).toBeVisible();
+    expect(made).toHaveLength(1);
+    await expect(page).toHaveURL('/');
+    await expectNoAxeViolations(page);
+  });
+
+  test('two reads of one capability for two days are two folds told apart by their days, each reading its own day', async ({
+    page,
+    api,
+  }) => {
+    await serveDays(page, api);
+    api.answerEvidence = [VIEW_EVIDENCE, ...DAY_EVIDENCE];
+    const made = readsOf(page, DAYS);
+    await open(page, '/');
+    await askOnLine(page, QUESTION);
+    const card = answerCard(page, QUESTION);
+    await expect(card.getByRole('log')).not.toHaveAttribute('aria-busy', 'true');
+    const third = readFold(card, 'Frånvaro en dag · Personalsystemet · 3 nov. 2026 · 1 rad');
+    const fourth = readFold(card, 'Frånvaro en dag · Personalsystemet · 4 nov. 2026 · 2 rader');
+    await expect(third).toHaveAttribute('aria-expanded', 'false');
+    await expect(fourth).toHaveAttribute('aria-expanded', 'false');
+    // The phone book's view is one read of its capability, so its line says no day.
+    await expect(fold(card)).toHaveAccessibleName('Sök i telefonboken · Telefonboken · 2 kontakter');
+    expect(made).toHaveLength(0);
+    // The fourth's fold reads the fourth, and its way to the whole read leads to that day's read.
+    await fourth.click();
+    await expect(underlag(card).getByText('Omar Haddad')).toBeVisible();
+    await expect(underlag(card).getByText('Sara Nyström')).toHaveCount(0);
+    expect(made.map(body => JSON.parse(body))).toEqual([{ date: '2026-11-04' }]);
+    await expect(
+      underlag(card).getByRole('link', { name: 'Öppna hela listan: Frånvaro en dag', exact: true }),
+    ).toHaveAttribute(
+      'href',
+      `/tools/${DAYS}?${new URLSearchParams({
+        input: JSON.stringify({ date: '2026-11-04' }),
+        title: 'Frånvaro en dag',
+        from: '/',
+      })}`,
+    );
+    await third.click();
+    await expect(underlag(card).getByText('Sara Nyström')).toBeVisible();
+    expect(made.map(body => JSON.parse(body))).toEqual([{ date: '2026-11-04' }, { date: '2026-11-03' }]);
+    await expectNoAxeViolations(page);
+  });
+
+  test('a read that failed stays a row that says so beside the folds, with no count and nothing to open', async ({
+    page,
+    api,
+  }) => {
+    api.answerEvidence = [VIEW_EVIDENCE, { capability: 'hr.whoIsOn', input: {}, failed: true }];
+    await open(page, '/');
+    await askOnLine(page, QUESTION);
+    const card = answerCard(page, QUESTION);
+    await expect(card.getByRole('log')).not.toHaveAttribute('aria-busy', 'true');
+    await expect(fold(card)).toHaveAttribute('aria-expanded', 'true');
+    const failed = readRow(card, 'Vem är på plats i dag?');
+    await expect(failed).toHaveCount(1);
+    await expect(failed).toContainText('Personalsystemet');
+    await expect(failed.getByText('Kunde inte läsas', { exact: true })).toBeVisible();
+    await expect(failed).not.toContainText(/\d/);
+    await expect(failed.getByRole('button')).toHaveCount(0);
+    await expect(failed.getByRole('link')).toHaveCount(0);
+    await expectNoAxeViolations(page);
+  });
+
+  test('a folded read opens and closes by keyboard where it stands, the focus stays on its trigger, and nothing else moves it', async ({
+    page,
+    api,
+  }) => {
+    api.answerEvidence = [VIEW_EVIDENCE, WHO_EVIDENCE];
+    await open(page, '/');
+    await askOnLine(page, QUESTION);
+    const card = answerCard(page, QUESTION);
+    const who = readFold(card, WHO);
+    await expect(who).toHaveAttribute('aria-expanded', 'false');
+    // A folded read that stands under the answer takes nothing from the line, where the follow-up is asked.
+    await expect(hemLine(page)).toBeFocused();
+    await who.focus();
+    await page.keyboard.press('Enter');
+    await expect(who).toHaveAttribute('aria-expanded', 'true');
+    await expect(underlag(card).getByText('Omar Haddad')).toBeVisible();
+    await expect(who).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(who).toHaveAttribute('aria-expanded', 'false');
+    await expect(underlag(card).getByText('Omar Haddad')).toBeHidden();
+    await expect(who).toBeFocused();
+    // Tab leaves the trigger for what follows it, and Shift+Tab returns to it.
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await expect(who).toBeFocused();
+    await expect(page).toHaveURL('/');
+  });
+
+  test('at 320 px the folds, one of them unfolded, two days of one read and a failed read reflow with nothing cut and no sideways scroll', async ({
+    page,
+    api,
+  }) => {
+    await page.setViewportSize(narrow);
+    await serveDays(page, api);
+    api.answerEvidence = [VIEW_EVIDENCE, WHO_EVIDENCE, ...DAY_EVIDENCE, { capability: 'calendar.today', failed: true }];
+    await open(page, '/');
+    await askOnLine(page, QUESTION);
+    const card = answerCard(page, QUESTION);
+    await expect(underlag(card).getByText('Anna Lindqvist').first()).toBeVisible();
+    const who = readFold(card, WHO);
+    await who.click();
+    await expect(underlag(card).getByText('Omar Haddad')).toBeVisible();
+    await expect(readFold(card, /4 nov\. 2026/)).toBeVisible();
+    await expect(readRow(card, 'Dagens möten').getByText('Kunde inte läsas', { exact: true })).toBeVisible();
+    expect(await reflowProblems(page)).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await expectNoAxeViolations(page);
+  });
+
+  test('a proposal answer’s week is drawn whole in the card, its days under the card’s heading, with no row that leads to the conversation for it', async ({
+    page,
+    api: _,
+  }) => {
+    await open(page, '/');
+    await askOnLine(page, 'Vilka samtal har du ritat in?');
+    const card = answerCard(page, 'Vilka samtal har du ritat in?');
+    const week = card.getByRole('group', { name: 'Vecka 46 med förslagen' });
+    await expect(week).toBeVisible();
+    await expect(week.getByText('Utvecklingssamtal').first()).toBeVisible();
+    await expect(card.getByRole('link', { name: 'Visa i samtalet' })).toHaveCount(0);
+    // The card's question is its h2, so a day of the week under the answer is an h3.
+    const levels = await week
+      .locator('h1, h2, h3, h4, h5, h6, [role="heading"]')
+      .evaluateAll(list => list.map(el => Number(el.getAttribute('aria-level') ?? el.tagName.slice(1))));
+    expect(levels.length).toBeGreaterThan(0);
+    expect(new Set(levels)).toEqual(new Set([3]));
     await expectNoAxeViolations(page);
   });
 });

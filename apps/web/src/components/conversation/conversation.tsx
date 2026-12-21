@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { sameSubject, stockholmDate, type AskValues } from '@clew/contracts';
+import { answersWithRows, sameSubject, stockholmDate, type AskValues } from '@clew/contracts';
 import type {
   HandoverAssistant,
   CalendarEvent,
@@ -59,10 +59,11 @@ import {
 import { mobileQuery } from '../../media';
 import { dayLabel, displayDate, timeRange, weekNumber } from '@clew/calendar/dates';
 import { areasQuery, calendarWeekQuery, entityDetailQuery, threadQuery, viewQuery } from '../../queries';
-import { DeclaredView } from '../views/view';
+import { DeclaredView, viewCount } from '../views/view';
 import { useConversation, type ChipRef, type PendingTurn } from './conversation-context';
 import { consulting, type ConsultOnWay } from './turns';
-import { reviewLabel, staleLabel } from '../views/panel-labels';
+import { counted, reviewLabel, staleLabel } from '../views/panel-labels';
+import { groundsOf, type OtherRead } from '../../start-answer';
 import { useMarks, useObjectMark } from '../../marks';
 import { FigureLines } from './figure-line';
 import { ActionDialog } from '../work/action-dialog';
@@ -789,9 +790,12 @@ export function PreparedRow({
   );
 }
 /**
- * Where an answer beside a page needs more room than the pane has (D141 rules 7 and 10; canvas board AskArende-more):
- * a view, a proposals' week and the sources an answer cites are drawn on the conversation's page, and the pane draws one
- * row that says what it is and leads there. It is also where a person meets what the conversation's page is for.
+ * Where an answer in the pane beside a page needs more room than the pane has (D141 rules 7 and 10; canvas board
+ * AskArende-more): a view, a proposals' week and the sources an answer cites are drawn on the conversation's page, and
+ * the pane draws one row that says what it is and leads there. It is also where a person meets what the conversation's
+ * page is for. The pane's only: the answer's card on Start is as wide as the page and draws them itself, under
+ * "Underlag" (room `card`; the product owner, 2026-12-18, review
+ * `docs/reviews/2026-12-18-the-answer-on-start-and-the-way-to-min-ai.md`).
  */
 function NeedsRoom({ words, href }: { words: string[]; href: string }) {
   return (
@@ -821,23 +825,46 @@ const viewWords = (card: Extract<AnswerCard, { kind: 'open' | 'folded' }>) =>
 /** What an answer cites, in words for that row: the first source, and how many more. */
 const sourceWords = (sources: SourceCitation[]) =>
   sources.length === 1 ? `Källa: ${sources[0]!.label}` : `Källor: ${sources[0]!.label} och ${sources.length - 1} till`;
-/** The proposals' week in the transcript (D32): the week's meetings with the drawn times among them, as a list in a ghost bubble, after the `ai-chat` template's card-in-a-bubble. */
-function ProposalWeek({ thread }: { thread: Thread }) {
+/**
+ * The proposals' week in the transcript (D32): the week's meetings with the drawn times among them, as a list in a ghost
+ * bubble, after the `ai-chat` template's card-in-a-bubble. `bare` draws it without the bubble, where the card it stands
+ * in is its frame (the answer's card on Start), as `AfterTheTurns` draws its other parts there.
+ */
+function ProposalWeek({
+  thread,
+  bare = false,
+  dayHeadingLevel = 2,
+}: {
+  thread: Thread;
+  bare?: boolean;
+  /**
+   * Part of the answer, whose own headings start at 2 under the conversation's h1, and at 3 under the h2 of the answer's
+   * card on Start: a day is never two levels down.
+   */
+  dayHeadingLevel?: 2 | 3;
+}) {
   const week = useQuery({ ...calendarWeekQuery(thread.week ?? ''), enabled: !!thread.week });
   const events = week.data?.events ?? EMPTY_EVENTS;
   if (!thread.week) return null;
+  const list = (
+    <EventList
+      from={thread.week}
+      items={agendaItems(events, thread.proposals)}
+      dayHeadingLevel={dayHeadingLevel}
+      label={`Vecka ${weekNumber(thread.week)} med förslagen`}
+      accessiblePath="Förslagen bekräftas i ärendet."
+    />
+  );
   return (
     <ChatMessage sender="assistant" name={<VisuallyHidden>Assistenten</VisuallyHidden>}>
-      <ChatMessageBubble variant="ghost" width="100%">
-        <EventList
-          from={thread.week}
-          items={agendaItems(events, thread.proposals)}
-          // Part of the answer, whose own headings start at 2 under the conversation's h1: a day is never two levels down.
-          dayHeadingLevel={2}
-          label={`Vecka ${weekNumber(thread.week)} med förslagen`}
-          accessiblePath="Förslagen bekräftas i ärendet."
-        />
-      </ChatMessageBubble>
+      {bare ? (
+        // The message's own content is as wide as what it holds; the week takes the card's width, as the answer does.
+        <VStack width="100%">{list}</VStack>
+      ) : (
+        <ChatMessageBubble variant="ghost" width="100%">
+          {list}
+        </ChatMessageBubble>
+      )}
     </ChatMessage>
   );
 }
@@ -918,6 +945,7 @@ function ViewEmbed({
   rows,
   at,
   framed = true,
+  headless = false,
   hrefFor,
   onShowAll,
 }: {
@@ -927,11 +955,19 @@ function ViewEmbed({
   at: string;
   /** In a card of its own; a folded card is the card itself. */
   framed?: boolean;
+  /**
+   * In a read's fold under "Underlag" on Start (`ReadFold`; the product owner, 2026-12-18): the fold's line has said the
+   * read's name, its system and its count, so the view draws no header, and the way to the view's own page stands under
+   * the rows, named by the read it leads to.
+   */
+  headless?: boolean;
   /** Where the view and its rows lead (D116): a list to its own page, one thing beside the page. */
   hrefFor?: ((view: ViewRef) => string) | undefined;
   onShowAll: () => void;
 }) {
   const read = useQuery(embedRead(view));
+  // The view's kind, for the words of the way to its page: from the read, else, where it failed, from the catalogue.
+  const catalogue = useQuery(areasQuery).data?.views;
   const figure = figureBelongs(view, rows);
   // A cut list unfolds in the card on the person's own press (the product owner, 2026-11-16): the answer no longer
   // repeats the rows, so the card is where all of them are read.
@@ -945,10 +981,25 @@ function ViewEmbed({
         {CHART_GONE}
       </Text>
     );
+  // Under "Underlag" the way to the view's own page says what it opens: a list's whole, or the view (D116). Two of them
+  // stand in one answer, so each is named by its read as well.
+  const kind = read.data?.view?.kind ?? catalogue?.find(v => v.capability === view.capability)?.kind;
+  const openLabel = answersWithRows(kind) ? 'Öppna hela listan' : 'Öppna vyn';
+  const openPage = (
+    <Button
+      size="sm"
+      variant="secondary"
+      label={openLabel}
+      aria-label={`${openLabel}: ${view.title}`}
+      {...(hrefFor ? { href: hrefFor(view) } : { onClick: onShowAll })}
+    />
+  );
   if (!read.data?.view)
     return (
       <HStack>
-        {hrefFor ? (
+        {headless ? (
+          openPage
+        ) : hrefFor ? (
           <Button size="sm" label="Visa allt" href={hrefFor(view)} />
         ) : (
           <Button size="sm" label="Visa allt" onClick={onShowAll} />
@@ -962,18 +1013,28 @@ function ViewEmbed({
       output={read.data.output}
       {...(marks ? { only: marks } : whole ? {} : { limit: EMBED_ROWS })}
       heading={view.title}
+      headless={headless}
       onShowAll={onShowAll}
       showAllHref={hrefFor?.(view)}
       {...(hrefFor ? { hrefFor } : {})}
     />
   );
   const more = !marks && !whole && (rows?.count ?? 0) > EMBED_ROWS;
-  const body = more ? (
+  const showAll = more && (
+    <Button size="sm" variant="secondary" label={`Visa alla ${rows!.count}`} onClick={() => setWhole(true)} />
+  );
+  const body = headless ? (
     <VStack gap={2}>
       {drawn}
-      <HStack>
-        <Button size="sm" variant="secondary" label={`Visa alla ${rows!.count}`} onClick={() => setWhole(true)} />
+      <HStack gap={2} wrap="wrap">
+        {showAll}
+        {openPage}
       </HStack>
+    </VStack>
+  ) : more ? (
+    <VStack gap={2}>
+      {drawn}
+      <HStack>{showAll}</HStack>
     </VStack>
   ) : (
     drawn
@@ -1053,6 +1114,128 @@ function AnswerView({
   return null;
 }
 /**
+ * A read an answer on Start rests on, under "Underlag" (the product owner, 2026-12-18, board Svar variant a, review
+ * `docs/reviews/2026-12-18-the-answer-on-start-and-the-way-to-min-ai.md`; every read that can be opened again, the
+ * product owner, 2026-12-21, `groundsOf`): a card that unfolds where it stands, composed as `FoldedCard` is, reading
+ * the read with its own input as the person. The view the newest answer recorded is open from the start and read at
+ * once, with the rows its text may not hold; every other read is folded and read only once the person unfolds it, once:
+ * folding and unfolding again reads nothing more. Nothing opens or closes it but the person. Its line says the read's
+ * name, its system, the days its input names where another read of the same capability stands beside it (`days`), and
+ * its count: a fold open from the start says the whole read's in the view's own word once the read has answered
+ * (`viewCount`, as the head of a read's card under an answer says it), before that what the turn counted; a fold read on
+ * the person's unfolding keeps what the turn counted, so its name does not change under the focus. The read is the
+ * embed's own, asked for by the same key (`embedRead`), so it is made once.
+ */
+function ReadFold({
+  view,
+  rows,
+  open: initially,
+  days,
+  at,
+  animatedLayout,
+  hrefFor,
+  onShowAll,
+}: {
+  view: ViewRef;
+  rows?: ViewRows | undefined;
+  /** Open and read from the start. */
+  open: boolean;
+  days?: string | undefined;
+  at: string;
+  animatedLayout?: AnimatedLayout | undefined;
+  hrefFor?: ((view: ViewRef) => string) | undefined;
+  onShowAll: () => void;
+}) {
+  const [open, setOpen] = useState(initially);
+  const [asked, setAsked] = useState(initially);
+  const read = useQuery({ ...embedRead(view), enabled: initially });
+  const count =
+    (initially && read.data?.view ? viewCount(read.data.view, read.data.output) : null) ?? rowsSummary(rows);
+  const line = [view.source, days, count].filter(Boolean).join(DOT);
+  return (
+    <Card padding={3}>
+      <Collapsible
+        isOpen={open}
+        onOpenChange={next => {
+          setOpen(next);
+          if (next) setAsked(true);
+        }}
+        chevronPosition="start"
+        animatedLayout={animatedLayout}
+        trigger={
+          <>
+            <Text weight="semibold">{view.title}</Text>
+            {line && <Text type="supporting">{` · ${line}`}</Text>}
+          </>
+        }
+      >
+        {asked && (
+          <ViewEmbed view={view} rows={rows} at={at} framed={false} headless hrefFor={hrefFor} onShowAll={onShowAll} />
+        )}
+      </Collapsible>
+    </Card>
+  );
+}
+/**
+ * A read an answer on Start rests on that cannot be opened here (`OtherRead`, `groundsOf`): one that did not answer, one
+ * whose view is not declared (D38), one kept without its input (too long to keep), and every read but the view of an
+ * answer written before the reads were kept with their inputs, which keeps only which capability it read and how many
+ * rows it answered. It is named and never unfolds. Its system, the days its input names where another read of the same
+ * capability stands beside it (`days`), and its count follow its name; one that did not answer says so. `end` is the way
+ * to the whole read, where the turn has one (a view that is not declared, or whose rows the answer is not about).
+ */
+function ReadRow({
+  read,
+  system,
+  days,
+  end,
+}: {
+  read: OtherRead;
+  system: string | undefined;
+  days?: string | undefined;
+  end?: ReactNode;
+}) {
+  const line = [system, days, !read.failed && read.rows !== undefined ? counted(read.rows) : null]
+    .filter(Boolean)
+    .join(DOT);
+  return (
+    <Card padding={3}>
+      <HStack gap={2} vAlign="center" wrap="wrap">
+        <Text weight="semibold">{read.title}</Text>
+        {line && <Text type="supporting">{`· ${line}`}</Text>}
+        {read.failed && <Badge variant="warning" label="Kunde inte läsas" />}
+        {end}
+      </HStack>
+    </Card>
+  );
+}
+/**
+ * What an answer on Start rests on (the product owner, 2026-12-18, board Svar variant a): under the one word "Underlag",
+ * in place of the line of calls and the row "Visa i samtalet" the pane draws, a list of what the answer read, each in a
+ * card of its own (`entries`: a read that can be opened again a fold, any other a row, `groundsOf`; the product owner,
+ * 2026-12-21), and under it the sources the answer cites, in the line the conversation's page draws.
+ */
+function Underlag({ entries, sources }: { entries: { key: string; entry: ReactNode }[]; sources: SourceCitation[] }) {
+  const id = useId();
+  return (
+    <VStack gap={2} as="section" aria-labelledby={id}>
+      <Text type="eyebrow" id={id}>
+        Underlag
+      </Text>
+      {entries.length > 0 && (
+        <VStack gap={2} role="list">
+          {entries.map(e => (
+            <VStack key={e.key} role="listitem">
+              {e.entry}
+            </VStack>
+          ))}
+        </VStack>
+      )}
+      {sources.length > 0 && <Sources sources={sources} />}
+    </VStack>
+  );
+}
+/**
  * What a written turn read (D122 item 8, `MessageMeta.reads`), as the calls its pending turn showed (D126 item 5): the
  * read's title, the system it went to and whether it answered. What the read held is never kept, so nothing more is
  * said. The read the answer's card is (`said`, `systemSaidBy`) names no system here: the card under it does. A turn from before the reads were kept names its view, when it had one. After the reads, what the turn did with
@@ -1122,6 +1305,16 @@ function HeldAnswer() {
  * the work items are rows, and a view and the sources need room: one row says what they are and leads to the
  * conversation's page (`wholeHref`). A place that draws the work items its own way gives them as `items` (Hem's rows).
  *
+ * In the answer's card on Start (`card`, as wide as the page's column; the product owner, 2026-12-18, board Svar
+ * variant a, review `docs/reviews/2026-12-18-the-answer-on-start-and-the-way-to-min-ai.md`) the parts are the pane's,
+ * except what the answer rests on: no calls over a written answer and no row "Visa i samtalet", but under the work
+ * items the section "Underlag", where every read the answer rests on that can be opened again is a fold that unfolds
+ * where it stands (`ReadFold`; the product owner, 2026-12-21): the view the turn recorded open for the newest answer,
+ * every other read folded and read only once the person unfolds it. A read that cannot be opened again is a row that
+ * names it (`ReadRow`): one that failed, or whose view is not declared, and every read but the view of an answer written
+ * before the reads were kept with their inputs (`groundsOf`). Then what the turn did with its working material a row
+ * each, and under them the sources the answer cites. A turn on its way draws its calls as everywhere.
+ *
  * The parts stand in the same places on the way and once written, so the calls and the answer's place become the
  * written ones in place: the log speaks the answer once (D36, 4.1.3) and the calls stay as the person left them. `bare`
  * draws the answer without its bubble, with its time line under it, where the card it stands in is its frame (Hem’s answer).
@@ -1148,7 +1341,11 @@ export function AssistantTurn({
   pending?: PendingTurn | null | undefined;
   /** Clew's own written answer. */
   message?: ThreadMessage | null | undefined;
-  room?: 'page' | 'pane' | 'aside';
+  /**
+   * Where the answer stands: the conversation's page, the pane beside a page, the panel of another system's assistant,
+   * or the answer's card on Start, as wide as the page's column.
+   */
+  room?: 'page' | 'pane' | 'aside' | 'card';
   /** The level of the answer's first heading, under the heading of the place it stands in. */
   headingStart: 2 | 3;
   bare?: boolean;
@@ -1222,13 +1419,75 @@ export function AssistantTurn({
   // D150: an answer the server no longer sends is a line in its place, wherever an answer is drawn.
   if (m.meta?.withheld === 'about') return <ChatSystemMessage>{WITHHELD_ANSWER}</ChatSystemMessage>;
   const pane = room !== 'page';
+  // The answer's card on Start, as wide as the page's column (the product owner, 2026-12-18): what the answer rests on
+  // is drawn under "Underlag" in the answer, in place of the calls over it and the pane's row "Visa i samtalet".
+  const wide = room === 'card';
   // The items a step of the working material names, by the names the conversation gave them (D176 item 5).
   const nameOf = materialNames([...(talk.conversation?.messages ?? []), m], talk.material.listed);
   // An answer that adds nothing draws no card, and beside a page the card is not drawn: there the calls keep their systems.
   const unread = opened.isError || (opened.isSuccess && !opened.data?.view);
   const calls = readCalls(m, titleOf, systemOf, nameOf, drawsCard ? systemSaidBy(card, unread) : undefined);
+  const sources = m.meta?.sources ?? [];
+  // The way to the whole read of a view the answer does not draw (`answerCard` `button`): on Start at the end of its
+  // read's row under "Underlag", elsewhere with the answer's other buttons. One label for both.
+  const showLabel =
+    card?.kind !== 'button' ? undefined : card.view.declared ? 'Visa allt' : `Visa ${card.view.title.toLowerCase()}`;
+  const showButton = card?.kind === 'button' && showLabel && (
+    <Button
+      size="sm"
+      label={showLabel}
+      {...(viewHref ? { href: viewHref(card.view) } : { onClick: () => onOpenView?.(card.view) })}
+    />
+  );
+  // Under "Underlag" on Start: every read the answer rests on, a fold where it can be opened again and a row where it
+  // cannot (`groundsOf`), then what the turn did with its working material, whose words say a failure themselves.
+  const grounds = wide
+    ? groundsOf(m.meta, latest, {
+        titleOf,
+        declares: capability => !!views?.find(v => v.capability === capability)?.kind,
+        systemOf,
+      })
+    : [];
+  // The way to the whole read of a view the answer does not draw is under "Underlag": at the end of its read's row, or
+  // inside the read's fold where the answer is about rows the view would not name.
+  const shownInRow = card?.kind === 'button' && grounds.some(g => (g.kind === 'row' ? g.button : g.recorded));
+  const entries = wide
+    ? [
+        ...grounds.map(g => ({
+          key: g.key,
+          entry:
+            g.kind === 'fold' ? (
+              <ReadFold
+                view={g.view}
+                rows={g.rows}
+                open={g.open}
+                days={g.days}
+                at={m.createdAt}
+                animatedLayout={animatedLayout}
+                hrefFor={viewHref}
+                onShowAll={() => onOpenView?.(g.view)}
+              />
+            ) : (
+              <ReadRow read={g.read} system={g.system} days={g.days} end={g.button ? showButton : undefined} />
+            ),
+        })),
+        ...(m.meta?.materialSteps ?? []).map((s, i) => ({
+          key: `material:${i}`,
+          entry: (
+            <Card padding={3}>
+              <Text>{materialStepWords(s, nameOf)}</Text>
+            </Card>
+          ),
+        })),
+      ]
+    : [];
+  // Keyed by the answer, so a fold the person closed is not carried over to the next answer's read.
+  const underlag =
+    wide && (entries.length > 0 || sources.length > 0) ? (
+      <Underlag key={m.id} entries={entries} sources={sources} />
+    ) : null;
   // Clew's assistant may add nothing under the answers it consulted (D177 item 9): what it read, and no empty bubble.
-  if (addsNothing(m)) return <>{calls.length > 0 && <ChatToolCalls calls={calls} />}</>;
+  if (addsNothing(m)) return <>{wide ? underlag : calls.length > 0 && <ChatToolCalls calls={calls} />}</>;
   // The item a turn's draft belongs to is not drawn whole above the draft (the product owner, 2026-11-16): the draft
   // names it and opens the action's dialog itself.
   const drafted = isActionDraft(m.meta?.draft) ? m.meta!.draft!.threadId : null;
@@ -1237,7 +1496,6 @@ export function AssistantTurn({
   // Nor is an item the assistant carried an action out on: the receipt's row is that item (`actedItems`).
   const acted = actedItems(m.meta?.acts);
   const cards = (m.meta?.cards ?? []).filter(id => id !== drafted && id !== here && !acted.has(id));
-  const sources = m.meta?.sources ?? [];
   const time = (
     <ChatMessageMetadata
       timestamp={<Timestamp value={m.createdAt} format="time" hasTooltip={false} />}
@@ -1300,7 +1558,9 @@ export function AssistantTurn({
       ) : (
         cards.map(id => <TurnCard key={id} id={id} render={renderCard ?? (() => null)} />)
       )}
-      {pane ? (
+      {wide ? (
+        underlag
+      ) : pane ? (
         roomy.length > 0 && wholeHref && <NeedsRoom words={roomy} href={wholeHref} />
       ) : (
         <AnswerView
@@ -1311,15 +1571,9 @@ export function AssistantTurn({
           onShowAll={() => onOpenView?.(m.meta!.view!)}
         />
       )}
-      {(card?.kind === 'button' || (!pane && m.meta?.sources?.length)) && (
+      {((card?.kind === 'button' && !shownInRow) || (!pane && m.meta?.sources?.length)) && (
         <HStack gap={2} wrap="wrap">
-          {card?.kind === 'button' && (
-            <Button
-              size="sm"
-              label={m.meta!.view!.declared ? 'Visa allt' : `Visa ${m.meta!.view!.title.toLowerCase()}`}
-              {...(viewHref ? { href: viewHref(m.meta!.view!) } : { onClick: () => onOpenView?.(m.meta!.view!) })}
-            />
-          )}
+          {!shownInRow && showButton}
           {!pane && m.meta?.sources && m.meta.sources.length > 0 && (
             <Button
               size="sm"
@@ -1334,7 +1588,7 @@ export function AssistantTurn({
   );
   return (
     <>
-      {calls.length > 0 && <ChatToolCalls calls={calls} />}
+      {calls.length > 0 && !wide && <ChatToolCalls calls={calls} />}
       {bare ? (
         // Without its bubble the answer still says when it came and which model wrote it, as the transcript does
         // (the product owner, 2026-11-20).
@@ -1361,17 +1615,21 @@ export function AssistantTurn({
 
 /**
  * What stands after the turns (D32, D141 rule 7): the week a proposal answer drew its times in, Clew's own actions to
- * confirm, and what was done, with Ångra while it can be undone. On the conversation's page the week is drawn whole;
- * beside a page it needs room, and one row leads to the conversation's page (`wholeHref`). Nothing of it while a turn is
- * on its way. `bare` draws them without their bubbles, as `AssistantTurn` does.
+ * confirm, and what was done, with Ångra while it can be undone. On the conversation's page and in the answer's card on
+ * Start (`card`, as wide as the page's column; the product owner, 2026-12-18) the week is drawn whole; beside a page it
+ * needs room, and one row leads to the conversation's page (`wholeHref`). Nothing of it while a turn is on its way.
+ * `bare` draws them without their bubbles, as `AssistantTurn` does.
  */
 export function AfterTheTurns({
   room = 'page',
   bare = false,
+  headingStart = 2,
   wholeHref,
 }: {
-  room?: 'page' | 'pane' | 'aside';
+  room?: 'page' | 'pane' | 'aside' | 'card';
   bare?: boolean;
+  /** The level of the week's day headings, the answer's first under the heading of the place it stands in. */
+  headingStart?: 2 | 3;
   wholeHref?: string | undefined;
 }) {
   const talk = useConversation();
@@ -1384,6 +1642,7 @@ export function AfterTheTurns({
   const forslag = useQuery({ ...threadQuery(forslagId ?? ''), enabled: !!forslagId });
   const weekThread = latest?.draft?.thread ?? (forslagId ? (forslag.data ?? null) : null);
   const pane = room !== 'page';
+  const wide = room === 'card';
   const bubble = (content: ReactNode) =>
     bare ? (
       content
@@ -1397,8 +1656,8 @@ export function AfterTheTurns({
       {!pending &&
         weekThread &&
         weekThread.proposals.some(p => p.status === 'proposed') &&
-        (!pane ? (
-          <ProposalWeek thread={weekThread} />
+        (!pane || wide ? (
+          <ProposalWeek thread={weekThread} bare={bare} dayHeadingLevel={headingStart} />
         ) : (
           weekThread.week &&
           wholeHref && (
