@@ -100,6 +100,8 @@ describe("Astryx's words in Swedish (WA-L11)", () => {
   test('the words the review found in English are Swedish', () => {
     const say = (key: string, values?: Record<string, unknown>) =>
       new IntlMessageFormat(catalogue['@astryx.' + key]!.defaultMessage, 'sv-SE').format(values) as string;
+    expect(say('chart.bottomAxisTitle', { title: 'Månad' })).toBe('Vågrät axel: Månad');
+    expect(say('chart.leftAxisTitle', { title: 'Antal' })).toBe('Lodrät axel: Antal');
     expect(say('scrollRegion.label')).toBe('Innehåll');
     expect(say('dateInput.nonexistentDate', { named: 'no' })).toBe('Skriv ett datum som finns');
     expect(say('dateInput.outOfRangeDate', { bounds: 'min', min: '1 december 2026' })).toBe(
