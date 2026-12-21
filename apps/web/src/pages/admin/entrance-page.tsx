@@ -256,7 +256,7 @@ function Workspace({
   const title = useRef<HTMLHeadingElement>(null);
   const groups = useQuery(adminQueries.groups);
   // What a card added from the offers is named by until it is saved and has its check.
-  const offers = useQuery(adminQueries.entranceOffers(slug)).data?.offers;
+  const offers = useQuery(adminQueries.entranceOffers(slug, view)).data?.offers;
   const positions = useMemo(() => positionsOf(groups.data?.groups), [groups.data]);
   const positionNames = useMemo(() => Object.fromEntries(positions.map(p => [p.code, p.label])), [positions]);
   const stopped = !!draft.conflict;

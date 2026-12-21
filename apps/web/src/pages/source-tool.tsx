@@ -357,6 +357,8 @@ function ToolRun({
   };
   // Each press and each read of a result is numbered: an answer to one that is no longer the latest is not drawn.
   const turn = useRef(0);
+  // A retry is another request for the same operation. The first successful start owns the run.
+  const starting = useRef<string | null>(null);
   // The version of the form each run was started from, which a read of its result sends (D179 item 7).
   const startedFrom = useRef(new Map<string, string>());
   // A form the assistant filled in is said once as it arrives (4.1.3): the notice under the title is no live region.
@@ -522,11 +524,6 @@ function ToolRun({
     setNotice({ kind: 'changed' });
     announce('Verktyget har ändrats sedan formuläret visades. Kontrollera uppgifterna och kör igen.', 'assertive');
   };
-  /** A run's start answered to a press that is no longer the page's: let go of, unless it is the page's run. */
-  const letGo = (answer: { kind: string; started?: ToolRunStarted }) => {
-    const ref = answer.kind === 'started' ? answer.started?.run : undefined;
-    if (ref && open.current?.run !== ref) release(ref);
-  };
   /**
    * A start of one press. "Försök igen" after a start that got no answer sends the same press, so the source runs it
    * once (D179 item 7). An answer that comes after the page is gone, or after a newer press, is not drawn: its run is
@@ -535,15 +532,24 @@ function ToolRun({
   const send = async (press: Press) => {
     const mine = ++turn.current;
     const stale = () => !alive.current || turn.current !== mine;
+    starting.current = press.operationId;
+    const accept = (answer: ToolRunStarted) => {
+      if (!alive.current || starting.current !== press.operationId) {
+        if (open.current?.run !== answer.run) release(answer.run);
+        return;
+      }
+      starting.current = null;
+      ++turn.current;
+      startedFrom.current.set(answer.run, press.version);
+      started(answer);
+    };
     setRun({ phase: 'starting' });
     const request = api.tools.start(connector, tool, press);
     try {
       const answer = await within(request, REQUEST_MS);
-      if (stale()) return letGo(answer);
-      if (answer.kind === 'started') {
-        startedFrom.current.set(answer.started.run, press.version);
-        return started(answer.started);
-      }
+      if (answer.kind === 'started') return accept(answer.started);
+      if (stale()) return;
+      starting.current = null;
       setRun({ phase: 'idle' });
       if (answer.kind === 'changed') return formChanged(answer.changed.declaration);
       // Drawn at the fields of the form it names; all else it names, and a refusal that names none, in its notice.
@@ -556,16 +562,25 @@ function ToolRun({
       }
       if (first) requestAnimationFrame(() => focusToolField(form.current, first));
     } catch (error) {
-      if (error instanceof Unanswered) void request.then(letGo, () => undefined);
+      // The timeout stops waiting, not the request. Its run is still ours while the same press can be retried.
+      if (error instanceof Unanswered)
+        void request.then(
+          answer => {
+            if (answer.kind === 'started') accept(answer.started);
+          },
+          () => undefined,
+        );
       if (stale()) return;
       const gone = error instanceof ApiError && error.status === 404;
+      const retryable = !gone && sentAgain(error);
+      if (!retryable) starting.current = null;
       const message = gone
         ? 'Verktyget finns inte längre, eller så har du inte längre tillgång till det.'
         : errorMessage(error, 'Verktyget kunde inte startas.');
       setRun({
         phase: 'error',
         message,
-        retry: !gone && sentAgain(error) ? { kind: 'start', again: () => void send(press) } : null,
+        retry: retryable ? { kind: 'start', again: () => void send(press) } : null,
       });
       announce(message, 'assertive');
     }
@@ -590,6 +605,7 @@ function ToolRun({
   /** "Börja om": the form empty and the result gone, a document let go of. */
   const restart = () => {
     if (open.current) release(open.current.run);
+    starting.current = null;
     turn.current++;
     setDrafts(emptyDrafts(declaration));
     setEntryErrors(new Map());
@@ -600,10 +616,12 @@ function ToolRun({
     announce('Formuläret är tömt.');
   };
   /** A start that got no answer is sent again only as it was: once the form is changed, a press is a new run. */
-  const forgetPress = () =>
+  const forgetPress = () => {
+    if (run.phase === 'error' && run.retry?.kind === 'start') starting.current = null;
     setRun(current =>
       current.phase === 'error' && current.retry?.kind === 'start' ? { ...current, retry: null } : current,
     );
+  };
   const change = (name: string, draft: ToolDraft) => {
     setDrafts(current => ({ ...current, [name]: draft }));
     if (refusedAt.has(name)) setRefusedAt(current => new Map([...current].filter(([field]) => field !== name)));

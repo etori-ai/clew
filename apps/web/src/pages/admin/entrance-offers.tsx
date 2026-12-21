@@ -95,7 +95,7 @@ export function AdminEntranceOffersPage({ user }: { user: SessionUser }) {
   const mobile = useMediaQuery(mobileQuery);
   const draft = useEntranceDraft(slug);
   const { view, document: doc, query } = draft;
-  const offers = useQuery(adminQueries.entranceOffers(slug));
+  const offers = useQuery(adminQueries.entranceOffers(slug, view));
   const focusLater = useFocusLater();
   const announce = useAnnounce();
   const title = useRef<HTMLHeadingElement>(null);
@@ -226,7 +226,7 @@ export function AdminEntranceOffersPage({ user }: { user: SessionUser }) {
       titleRef={title}
       // The skeleton names the page only until the entrance is read: the title does from then on.
       {...(doc ? {} : { name: 'Lägg till från anslutna system' })}
-      pending={query.isPending || offers.isPending}
+      pending={query.isPending || (!!view && offers.isPending)}
       thing={{
         // The way back is named by where it leads: the page's editor, or the entrance.
         back: { label: cards ? cards.page.title : (doc?.name ?? 'Ingången'), href: back },

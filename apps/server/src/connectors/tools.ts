@@ -1,5 +1,5 @@
 import type { AuthenticatedContext } from '@clew/contracts';
-import { audiencedActorOf, CapabilityError, type Registry, type RunContext } from '@clew/connectors';
+import { audiencedActorOf, CapabilityError, type Connector, type Registry, type RunContext } from '@clew/connectors';
 import type { CatalogueTool, EntranceCatalogue } from '../modules/entrances/ports';
 import type { ToolSources } from '../modules/tools/ports';
 
@@ -62,10 +62,14 @@ const splitTool = (id: string) => {
  * is thrown. Each call carries the person's live authority and their own token (D175 item 3).
  */
 export function registryEntranceTools(
-  registry: Pick<Registry, 'toolsListed' | 'toolDeclaration' | 'toolSources' | 'connector'>,
+  registry: Pick<Registry, 'toolsListed' | 'toolDeclaration' | 'toolDeclarationSource' | 'refreshGovernance'>,
   budgetMs = TOOL_DESCRIBE_MS,
-): Required<Pick<EntranceCatalogue, 'tools' | 'placedTools'>> {
+): Required<Pick<EntranceCatalogue, 'tools' | 'placedTools' | 'toolSource'>> {
   return {
+    toolSource(persona, id) {
+      const ref = splitTool(id);
+      return ref && registry.toolDeclarationSource(audiencedActorOf(persona), ref.connector);
+    },
     async tools(persona) {
       const listed = await registry.toolsListed(audiencedActorOf(persona), asPerson(persona));
       return {
@@ -100,23 +104,29 @@ export function registryEntranceTools(
       let complete = true;
       const unanswered: string[] = [];
       const answers = await Promise.all(
-        ids.map(async (id): Promise<CatalogueTool | undefined> => {
+        ids.map(async (id): Promise<{ holder: Connector; tool: CatalogueTool } | undefined> => {
           const ref = splitTool(id);
           if (!ref) return undefined;
           try {
             // The registry refuses a connector that gives the person no tools as one nobody registered (`not-found`).
             const declaration = await registry.toolDeclaration(actor, ref.connector, ref.tool, context);
-            const source = registry.connector(ref.connector)?.source;
-            if (!source) return undefined;
+            const holder = registry.toolDeclarationSource(actor, ref.connector);
+            if (!holder) {
+              complete = false;
+              return undefined;
+            }
             return {
-              id,
-              connector: ref.connector,
-              tool: ref.tool,
-              name: declaration.name,
-              ...(declaration.description ? { description: declaration.description } : {}),
-              model: declaration.model,
-              kept: declaration.kept,
-              source,
+              holder,
+              tool: {
+                id,
+                connector: ref.connector,
+                tool: ref.tool,
+                name: declaration.name,
+                ...(declaration.description ? { description: declaration.description } : {}),
+                model: declaration.model,
+                kept: declaration.kept,
+                source: holder.source,
+              },
             };
           } catch (error) {
             const code = error instanceof CapabilityError ? error.code : undefined;
@@ -129,14 +139,22 @@ export function registryEntranceTools(
         }),
       );
       if (authorityFailed) throw authorityFailed.error;
+      // An earlier source can be revoked or replaced while another is still answering.
+      await registry.refreshGovernance();
+      await persona.authorize();
+      const tools: CatalogueTool[] = [];
+      for (const answer of answers) {
+        if (!answer) continue;
+        if (registry.toolDeclarationSource(actor, answer.tool.connector) === answer.holder) tools.push(answer.tool);
+        else complete = false;
+      }
       // A tool whose source did not answer is named by its system only where the person may have tools from it now,
       // by the governance as it stands (D23): of any other system nothing is said.
-      const sources = new Map(registry.toolSources(actor).map(s => [s.connector, s.source]));
       const silent = unanswered.flatMap(id => {
-        const source = sources.get(splitTool(id)!.connector);
+        const source = registry.toolDeclarationSource(actor, splitTool(id)!.connector)?.source;
         return source ? [{ id, source }] : [];
       });
-      return { tools: answers.filter((t): t is CatalogueTool => !!t), complete, ...(silent.length ? { silent } : {}) };
+      return { tools, complete, ...(silent.length ? { silent } : {}) };
     },
   };
 }

@@ -26,7 +26,7 @@ import {
   proportional,
   useMediaQuery,
 } from '@clew/ui';
-import { api } from '../../api';
+import { api, ApiError } from '../../api';
 import { adminQueries } from '../../queries';
 import { keys } from '../../query-keys';
 import { errorMessage } from '../../query-policy';
@@ -108,13 +108,23 @@ export function AdminEntrancesPage({ user }: { user: SessionUser }) {
     removal.run(async () => {
       const target = removing;
       if (!target) return;
-      await api.admin.removeEntrance(target.slug);
-      focusAfter.current = () => title.current?.focus();
-      setRemoving(null);
-      // Nothing of it is kept in the session: its draft, and its saving, which would otherwise be drawn over an
-      // entrance made at the same address later.
-      client.removeQueries({ queryKey: keys.admin.entrance(target.slug) });
-      forgetSaving(client, target.slug);
+      const removed = () => {
+        focusAfter.current = () => title.current?.focus();
+        setRemoving(null);
+        // The old draft and its held changes must not be drawn over a replacement at this address.
+        client.removeQueries({ queryKey: keys.admin.entrance(target.slug) });
+        forgetSaving(client, target.slug);
+      };
+      try {
+        await api.admin.removeEntrance(target.slug, target.id);
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 409 || error.status === 404)) {
+          removed();
+          await client.invalidateQueries({ queryKey: keys.admin.entrances });
+        }
+        throw error;
+      }
+      removed();
       return `${target.name} är borttagen.`;
     });
   const create = (

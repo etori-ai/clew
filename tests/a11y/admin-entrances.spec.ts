@@ -125,6 +125,26 @@ test.describe('Administration › Ingångar', () => {
     await expect(page).toHaveURL(LIST);
   });
 
+  test('confirming removal after the address has been reused keeps the replacement and refreshes the list', async ({
+    page,
+    api,
+  }) => {
+    const mock = administrator(api);
+    await open(page, LIST);
+    await page.getByRole('button', { name: 'Hantera Kommunikation' }).click();
+    await page.getByRole('menuitem', { name: 'Ta bort' }).click();
+    const confirm = page.getByRole('alertdialog', { name: 'Ta bort Kommunikation' });
+    await expect(confirm).toBeVisible();
+    const replacement = mock.records.find(row => row.slug === COMMUNICATION)!;
+    replacement.id = 'replacement';
+    replacement.draft.name = 'Ny ingång på samma adress';
+    await confirm.getByRole('button', { name: 'Ta bort' }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(page.getByRole('link', { name: replacement.draft.name })).toBeVisible();
+    await expect(page.getByRole('alert').filter({ hasText: 'Ingen ingång togs bort.' })).toBeVisible();
+    expect(mock.records).toContain(replacement);
+  });
+
   test('an entrance removed from its Hantera behind a confirmation: Avbryt gives the focus back, Ta bort takes the row and gives it to the heading', async ({
     page,
     api,
@@ -912,6 +932,23 @@ test.describe('The workspace an entrance is edited in', () => {
       'Ta hjälp av HR',
       'Ny som chef',
     ]);
+  });
+
+  test('Erbjuds follows a saved change of audience without leaving the workspace', async ({ page, api }) => {
+    const mock = administrator(api);
+    await open(page, CONTENT);
+    const unit = section(page, 'Din enhet');
+    await expect(unit.getByText('Erbjuds 187 av 212 läsare')).toBeVisible();
+    await wsTab(page, 'Egenskaper').click();
+    await workspacePanel(page)
+      .getByRole('radio', { name: /^Endast valda/ })
+      .focus();
+    await page.keyboard.press('ArrowUp');
+    mock.offers.find(offer => offer.ref === 'view:finance.budget')!.offered = { count: 259, of: 320 };
+    await saveAll(page);
+    expect(mock.draft(MANAGERS).audience).toEqual({ mode: 'all' });
+    await expect(unit.getByText('Erbjuds 259 av 320 läsare')).toBeVisible();
+    await expect(unit.getByText('Erbjuds 187 av 212 läsare')).toHaveCount(0);
   });
 
   test('Egenskaper of the entrance: its name, line, readers and views held, its editors shown; saved as one draft', async ({

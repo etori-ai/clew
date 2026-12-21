@@ -416,6 +416,8 @@ export class EntrancesAdminMock {
     if (!part && method === 'GET') return json(this.view(r, holds));
     if (!part && method === 'DELETE') {
       if (!holds) return refuse(403, DENIED);
+      if (new URL(request.url()).searchParams.get('id') !== r.id)
+        return refuse(409, 'En annan ingång finns nu på adressen. Ingen ingång togs bort.');
       this.records = this.records.filter(x => x !== r);
       return route.fulfill({ status: 204, body: '' });
     }

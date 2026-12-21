@@ -13,7 +13,7 @@ const actor = audiencedActorOf(person);
 const key = { connector: 'flows', ref: 'mailing' };
 const tool = { ref: key.ref, name: 'Utskick', kept: false, model: false };
 
-function source(id: string, list: Capability['run'], describe?: () => void): Connector {
+function source(id: string, list: Capability['run'], describe?: () => void | Promise<void>): Connector {
   const never = async (): Promise<never> => {
     throw new Error('unexpected tool run');
   };
@@ -39,7 +39,7 @@ function source(id: string, list: Capability['run'], describe?: () => void): Con
     capabilities: [
       read(names.list, object, list),
       read(names.describe, ToolDescribeInputSchema, async () => {
-        describe?.();
+        await describe?.();
         return { ...tool, version: '1', fields: [], files: [], answer: { kind: 'text' } };
       }),
       read(names.result, ToolResultInputSchema, never),
@@ -154,6 +154,32 @@ describe('one tool through an entrance and through the assistant', () => {
       const result = reader === 'assistant' ? await registry.toolsForModel(actor) : await entrance.tools(person);
       expect(result.tools.map(t => t.connector)).toEqual(['other']);
       expect(result.complete).toBe(false);
+    });
+  }
+
+  for (const change of ['disable', 'deny declaration', 'replace'] as const) {
+    test(`a placed tool disappears when its source changes during another declaration (${change})`, async () => {
+      const { registry, entrance } = catalogue();
+      const empty = async () => ({ tools: [] });
+      registry.register(
+        source('other', empty, async () => {
+          await setImmediate();
+          if (change === 'replace') {
+            registry.unregister('flows');
+            registry.register(source('flows', empty));
+          } else {
+            registry.govern('flows', {
+              ...openGovernance(),
+              ...(change === 'disable'
+                ? { state: 'disabled' as const }
+                : { capabilities: { 'flows.tool': { enabled: false } } }),
+            });
+          }
+        }),
+      );
+      const answer = await entrance.placedTools(person, ['flows:mailing', 'other:mailing']);
+      expect(answer.tools.map(t => t.connector)).toEqual(['other']);
+      expect(answer.complete).toBe(false);
     });
   }
 });

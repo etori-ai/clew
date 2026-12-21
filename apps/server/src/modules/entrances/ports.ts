@@ -330,6 +330,8 @@ export interface EntranceCatalogue {
    * source failed or did not answer in time makes the answer not `complete`. Without it no placed tool resolves.
    */
   placedTools?(persona: AuthenticatedContext, ids: readonly string[]): Promise<CatalogueTools>;
+  /** After refresh, the current source of this placed tool by identity, or undefined if the person cannot ask it. */
+  toolSource?(persona: AuthenticatedContext, id: string): { readonly source: string } | undefined;
   /**
    * The name and the system of a view, an action or a figure that the person may not use, when they may know its
    * connector exists (D23: the connector switched on and the person in its audience) and its manifest still has the

@@ -2394,6 +2394,11 @@ export class Registry implements HoldingsReader {
       ? (connector as Connector & { tools: ToolsProfile })
       : undefined;
   }
+  /** The current holder of a declaration the person may read, for rechecking grouped and cached declarations. */
+  toolDeclarationSource(actor: AudiencedActor, connectorId: string): Connector | undefined {
+    const holder = this.toolsHolder(actor, connectorId);
+    return holder && this.callable(actor, holder.tools.describe, true) ? holder : undefined;
+  }
   /**
    * The systems that give this person tools now (D179 item 1), by the governance as it stands, without asking them:
    * an installation where none does has no tools and says so where one would stand (D175 item 10). `forModel`: only

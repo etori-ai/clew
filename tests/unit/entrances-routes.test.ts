@@ -435,10 +435,14 @@ describe('`/api/admin/entrances`', () => {
     const create = async (name: string) =>
       (await (await send('POST', '/', { slug: 'chef', name })).json()) as EntranceAdminView;
     const old = await create('Första');
-    expect((await send('DELETE', '/chef')).status).toBe(204);
+    expect((await send('DELETE', '/chef')).status).toBe(400);
+    expect((await send('DELETE', '/chef?id=')).status).toBe(400);
+    expect((await send('DELETE', '/chef?id=' + old.id + '&id=other')).status).toBe(400);
+    expect((await send('DELETE', '/chef?id=' + old.id)).status).toBe(204);
     const replacement = await create('Nästa');
     expect(replacement.revision).toBe(old.revision);
     const audited = store.audit.length;
+    expect((await send('DELETE', '/chef?id=' + old.id)).status).toBe(409);
     expect(
       (await send('PUT', '/chef/draft', { id: old.id, revision: old.revision, document: document() })).status,
     ).toBe(409);
@@ -498,7 +502,7 @@ describe('`/api/admin/entrances`', () => {
       entrances: [{ slug: 'chef', published: true, audience: { mode: 'selected', units: ['unit-skola'] } }],
     });
     expect((await send('GET', '/chef/offers')).status).toBe(200);
-    const removed = await send('DELETE', '/chef');
+    const removed = await send('DELETE', '/chef?id=' + view.id);
     expect(removed.status).toBe(204);
     expect(store.audit.map(a => a.action)).toEqual([
       'entrance.create',
@@ -536,7 +540,7 @@ describe('`/api/admin/entrances`', () => {
           publishKept: false,
         },
       ],
-      ['DELETE', '/chef', undefined],
+      ['DELETE', '/chef?id=e1', undefined],
     ] as const)
       await refused(await send(method, path, body, { as: 'reader' }), 404, UNKNOWN);
     expect(store.audit).toHaveLength(audited);
@@ -569,7 +573,10 @@ describe('`/api/admin/entrances`', () => {
       403,
       { error: DENIED, code: 'denied' },
     );
-    await refused(await send('DELETE', '/chef', undefined, { as: 'editor' }), 403, { error: DENIED, code: 'denied' });
+    await refused(await send('DELETE', '/chef?id=e1', undefined, { as: 'editor' }), 403, {
+      error: DENIED,
+      code: 'denied',
+    });
     expect(await (await send('GET', '/', undefined, { as: 'editor' })).json()).toMatchObject({
       mayCreate: false,
       entrances: [{ slug: 'chef' }],

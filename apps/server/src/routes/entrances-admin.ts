@@ -121,7 +121,9 @@ export function entranceAdminRoutes(
     ),
   );
   routes.delete('/:slug', async c => {
-    await entrances.remove(c.get('session').context, c.req.param('slug'));
+    const ids = c.req.queries('id');
+    if (ids?.length !== 1 || !ids[0]) throw new InputError('Ogiltig förfrågan.');
+    await entrances.remove(c.get('session').context, c.req.param('slug'), ids[0]);
     return c.body(null, 204);
   });
   return routes;

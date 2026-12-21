@@ -184,7 +184,7 @@ export function EntranceWorkspace({
   const mobile = useMediaQuery(mobileQuery);
   const announce = useAnnounce();
   const after = useAfterDraw();
-  const offersQ = useQuery(adminQueries.entranceOffers(slug));
+  const offersQ = useQuery(adminQueries.entranceOffers(slug, view));
   const areas = useQuery(areasQuery).data?.areas;
   const units = useQuery(adminQueries.units);
   const groups = useQuery(adminQueries.groups);

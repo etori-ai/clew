@@ -71,13 +71,12 @@ export function startEntries(
 /** One of Start's entries by its entrance and reference: what a visit keeps it by. */
 export const entryKey = (entry: StartEntry) => {
   const thing = 'card' in entry ? entry.card : entry.loading;
-  return `${thing.entrance}:${thing.ref}`;
+  return starKey(thing.entrance, thing.ref);
 };
 /**
  * What Start has drawn during one visit, in the order first drawn (the product owner, 2026-12-05: a card whose star is
  * taken away "får stå kvar tills man lämnar"). Kept by the page for as long as it is open, never in the query cache, so
- * no read of the stars while the person stays (a change notice, the read after a star, the sources' answer) takes a card
- * away or moves one; the next visit starts afresh.
+ * a star taken away here can be put back until the person leaves. The next visit starts afresh.
  */
 export interface StartVisit {
   order: readonly string[];
@@ -86,11 +85,14 @@ export interface StartVisit {
 export const NO_VISIT: StartVisit = { order: [], drawn: new Map() };
 /**
  * The visit with what the stars read now: a thing seen for the first time is drawn last; a card keeps its place, with
- * what the newest read says of it; a card that the read no longer lists (its star taken away) stays where it is; and a
- * loading tile becomes its card, or, when the sources did not answer for it or could not be read, leaves its place, the
- * one move there is.
+ * what the newest read says of it. A missing card stays only if the person took its star away here. Otherwise a
+ * missing card, like a loading tile the sources did not answer for, leaves its place (D170).
  */
-export function visitWith(visit: StartVisit, entries: readonly StartEntry[]): StartVisit {
+export function visitWith(
+  visit: StartVisit,
+  entries: readonly StartEntry[],
+  unstarred?: ReadonlySet<string>,
+): StartVisit {
   const live = new Map(entries.map(entry => [entryKey(entry), entry]));
   const drawn = new Map(visit.drawn);
   const order: string[] = [];
@@ -98,7 +100,7 @@ export function visitWith(visit: StartVisit, entries: readonly StartEntry[]): St
     const was = drawn.get(key)!;
     const now = live.get(key);
     if (now && ('card' in now || 'loading' in was)) drawn.set(key, now);
-    if (!now && 'loading' in was) {
+    if (!now && ('loading' in was || !unstarred?.has(key))) {
       drawn.delete(key);
       continue;
     }
@@ -190,10 +192,13 @@ const STAR = ['entrances', 'star'] as const;
 export function useStars(): {
   set: (target: StarTarget, on: boolean) => Promise<void>;
   refusals: Readonly<Record<string, string>>;
+  unstarred: ReadonlySet<string>;
 } {
   const client = useQueryClient();
   const announce = useAnnounce();
   const [refusals, setRefusals] = useState<Readonly<Record<string, string>>>({});
+  // Only cards unstarred on this visit to Start can outlive their absence from the server's list.
+  const unstarred = useRef(new Set<string>());
   // A mutation, so the change stream's notice for the write waits for its answer (`changeNotices`), as for every write.
   const { mutateAsync } = useMutation<string[], unknown, { entrance: string; ref: string; on: boolean }>({
     mutationKey: STAR,
@@ -218,6 +223,7 @@ export function useStars(): {
         const reading = keys.entrances.one(target.entrance);
         if (outcome.ok) {
           if (!outcome.settled) return;
+          if (outcome.on) unstarred.current.delete(key);
           // The server's stars in the entrance, with every other star still on its way drawn as it is wanted.
           let starred = outcome.starred;
           for (const [other, wanted] of sender.current!.wanted()) {
@@ -228,6 +234,8 @@ export function useStars(): {
           return;
         }
         // This star alone is put back as the server still has it: a change of another star meanwhile stays.
+        if (!outcome.on || (outcome.error instanceof ApiError && outcome.error.status === 404))
+          unstarred.current.delete(key);
         client.setQueryData<EntranceReading>(
           reading,
           r => r && { ...r, starred: withStar(r.starred, target.ref, !outcome.on) },
@@ -253,6 +261,7 @@ export function useStars(): {
       ]);
       client.setQueryData<EntranceReading>(reading, r => r && { ...r, starred: withStar(r.starred, ref, on) });
       let removed: { card: FavouriteItem; at: number } | null = null;
+      if (card && !on) unstarred.current.add(key);
       client.setQueryData<FavouritesAnswer>(favourites, list => {
         if (!list) return list;
         if (on) return card ? { ...list, items: withFavourite(list.items, card) } : list;
@@ -270,5 +279,5 @@ export function useStars(): {
     },
     [client, announce, refuse],
   );
-  return { set, refusals };
+  return { set, refusals, unstarred: unstarred.current };
 }

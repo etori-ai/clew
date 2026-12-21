@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import type { ToolStart, ToolStartRef } from '@clew/contracts';
-import { TOOL_RUN_LIMIT_MS } from '@clew/contracts/tools';
+import { TOOL_CALL_MS, TOOL_RUN_LIMIT_MS } from '@clew/contracts/tools';
 import {
   SITE,
   announcements,
@@ -664,6 +664,45 @@ test.describe("a tool's page: how far a run has come", () => {
 
 test.describe("a tool's page: a start that went wrong", () => {
   test.use({ viewport: desktop });
+
+  for (const timing of ['before retry', 'during retry', 'after editing'] as const) {
+    test(`a successful start after the timeout belongs to the original press (${timing})`, async ({ page, api }) => {
+      const tools = given(api);
+      await page.clock.install({ time: new Date(NOW) });
+      await open(page, MAILING_PATH);
+      await fillMailing(page);
+      const finish = tools.holdStart();
+      await run(page).click();
+      await expect.poll(() => tools.starts.length).toBe(1);
+      await page.clock.fastForward(2 * TOOL_CALL_MS + 1);
+      const again = panel(page).getByRole('button', { name: 'Försök igen' });
+      await expect(again).toBeVisible();
+      if (timing === 'after editing') {
+        await main(page)
+          .getByRole('textbox', { name: /^Rubrik/ })
+          .fill('Ny rubrik');
+        await expect(again).toHaveCount(0);
+        finish();
+        await expect.poll(() => tools.released).toEqual(['run-1']);
+        await expect(panel(page).locator('canvas')).toHaveCount(0);
+        await expect(main(page).getByRole('textbox', { name: /^Rubrik/ })).toHaveValue('Ny rubrik');
+        return;
+      }
+      const finishRetry = timing === 'during retry' ? tools.holdStart() : undefined;
+      if (finishRetry) {
+        await again.click();
+        await expect.poll(() => tools.starts.length).toBe(2);
+        expect(tools.starts[1]!.operationId).toBe(tools.starts[0]!.operationId);
+      }
+      finish();
+      await expect(result(page)).toBeFocused();
+      finishRetry?.();
+      await expect(panel(page).locator('canvas').first()).toBeVisible();
+      expect(tools.released).toEqual([]);
+      await page.getByRole('button', { name: 'Börja om' }).click();
+      await expect.poll(() => tools.released).toEqual(['run-1']);
+    });
+  }
 
   test('a start that got no answer is sent again as the same press, until the form is changed', async ({
     page,

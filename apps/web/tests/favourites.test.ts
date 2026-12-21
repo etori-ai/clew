@@ -184,14 +184,18 @@ describe('a card whose star is taken away stays until the person leaves Start (t
       const entry = visit.drawn.get(key)!;
       return 'card' in entry ? `card:${entry.card.ref}` : `loading:${entry.loading.ref}`;
     });
-  test('a card the stars no longer list keeps its place; a new one comes last; the next visit starts afresh', () => {
+  test('a card unstarred here keeps its place; a new one comes last; the next visit starts afresh', () => {
     let visit = visitWith(NO_VISIT, [
       { card: card('chef', 'a') },
       { card: card('chef', 'b') },
       { card: card('chef', 'c') },
     ]);
     // `b`'s star taken away: the read no longer lists it, and it stays where it was.
-    visit = visitWith(visit, [{ card: card('chef', 'a') }, { card: card('chef', 'c') }]);
+    visit = visitWith(
+      visit,
+      [{ card: card('chef', 'a') }, { card: card('chef', 'c') }],
+      new Set([starKey('chef', 'b')]),
+    );
     expect(drawn(visit)).toEqual(['card:a', 'card:b', 'card:c']);
     // Starred again, it is last in the read, and still in its place here; a thing starred elsewhere comes last.
     visit = visitWith(visit, [
@@ -202,6 +206,12 @@ describe('a card whose star is taken away stays until the person leaves Start (t
     ]);
     expect(drawn(visit)).toEqual(['card:a', 'card:b', 'card:c', 'card:d']);
     expect(drawn(visitWith(NO_VISIT, [{ card: card('chef', 'a') }]))).toEqual(['card:a']);
+  });
+  test('a missing link disappears even if the same reference was unstarred here in another entrance', () => {
+    const visit = visitWith(NO_VISIT, [{ card: card('chef', 'link') }, { card: card('hr', 'link') }]);
+    const next = visitWith(visit, [], new Set([starKey('hr', 'link')]));
+    expect(next.order).toEqual([starKey('hr', 'link')]);
+    expect(next.drawn.has(starKey('chef', 'link'))).toBe(false);
   });
   test('a loading tile becomes its card in place, or leaves when the sources had none for it; a card never goes back to loading', () => {
     let visit = visitWith(NO_VISIT, [{ card: card('chef', 'a') }, tile('hr'), tile('guide')]);

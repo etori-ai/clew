@@ -1777,6 +1777,18 @@ test.describe('Mina verktyg on Start (boards 11 and 12)', () => {
     await expect(section.getByRole('button', { name: ORDER.title, exact: true })).toHaveCount(0);
   });
 
+  test('a card withdrawn by its entrance disappears on Start at the next change notice', async ({ page, api }) => {
+    const entrances = (api.entrances = new EntranceMock());
+    entrances.star('chef', 'view:phonebook.directory');
+    await open(page, '/');
+    const link = mine(page).getByRole('link', { name: 'Telefonbok', exact: true });
+    await expect(link).toBeVisible();
+    delete entrances.readings.chef;
+    await api.entrancesChanged();
+    await expect(link).toHaveCount(0);
+    await expect(mine(page).getByText('Stjärnmärk ett verktyg i en ingång, så står det här.')).toBeVisible();
+  });
+
   test('a star of an entrance the person may no longer read is taken away all the same; every card taken away stays, and the line comes on the next visit', async ({
     page,
     api,

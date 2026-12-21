@@ -220,7 +220,8 @@ export const keys = {
     entrances: ['admin', 'entrances'] as const,
     entranceList: ['admin', 'entrances', 'list'] as const,
     entrance: (slug: string) => ['admin', 'entrances', 'one', slug] as const,
-    entranceOffers: (slug: string) => ['admin', 'entrances', 'offers', slug] as const,
+    entranceOffers: (slug: string, id: string | undefined, audience: object | undefined) =>
+      ['admin', 'entrances', 'offers', slug, id, audience] as const,
     preview: (id: string, role: string) => ['admin', 'preview', id, role] as const,
     models: ['admin', 'models'] as const,
     model: (id: string) => ['admin', 'model', id] as const,

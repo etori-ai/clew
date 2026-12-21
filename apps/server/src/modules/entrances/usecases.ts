@@ -391,11 +391,24 @@ export function entranceUsecases(deps: EntranceDeps) {
   // Whether a reader may run each placed tool, kept for a short time by the same key as their assistants: each tool is
   // asked of its source once (D179 item 2), not on every page. Only an answer in which every source answered is kept,
   // and the tools a person may not run are kept too, as `null`, so a page of tools they may not run asks nothing again.
-  const keptTools = new Map<string, { until: number; tools: Map<string, CatalogueTool | null> }>();
-  /** Whether the person may run each tool asked lately, as kept (`null`: they may not), or undefined when none is kept. */
-  function keptToolsOf(persona: AuthenticatedContext): ReadonlyMap<string, CatalogueTool | null> | undefined {
+  type KeptTool = { tool: CatalogueTool | null; holder: { readonly source: string } | undefined };
+  const keptTools = new Map<string, { until: number; tools: Map<string, KeptTool> }>();
+  /** A change of source or access invalidates both a declaration and a previous refusal, even within the TTL. */
+  function discardChanged(persona: AuthenticatedContext, tools: Map<string, KeptTool>) {
+    if (!catalogue.toolSource) return;
+    for (const [id, entry] of tools) {
+      if (catalogue.toolSource(persona, id) !== entry.holder) tools.delete(id);
+    }
+  }
+  async function keptToolsOf(persona: AuthenticatedContext) {
     const hit = keptTools.get(keptKey(persona));
-    return hit && hit.until > deps.clock().getTime() ? hit.tools : undefined;
+    if (!hit || hit.until <= deps.clock().getTime()) return undefined;
+    if (catalogue.toolSource) {
+      await catalogue.refresh?.();
+      await persona.authorize();
+      discardChanged(persona, hit.tools);
+    }
+    return hit;
   }
   /** Of `ids`, the tools the person may run, kept or asked now, and those whose source did not answer this time. */
   async function toolsAsked(
@@ -406,8 +419,8 @@ export function entranceUsecases(deps: EntranceDeps) {
     if (!ids.length) return { tools: [], silent: [] };
     const key = keptKey(persona);
     const now = deps.clock().getTime();
-    const hit = keptTools.get(key);
-    const known = hit && hit.until > now && !fresh ? hit.tools : new Map<string, CatalogueTool | null>();
+    const hit = fresh ? undefined : await keptToolsOf(persona);
+    const known = hit?.tools ?? new Map<string, KeptTool>();
     const asked = ids.filter(id => !known.has(id));
     let answered: CatalogueTool[] = [];
     let silent: CatalogueSilentTool[] = [];
@@ -417,21 +430,24 @@ export function entranceUsecases(deps: EntranceDeps) {
         complete,
         silent: unanswered,
       } = catalogue.placedTools ? await catalogue.placedTools(persona, asked) : { tools: [], complete: true };
+      // The final governance refresh for the new declarations applies to the kept ones too.
+      discardChanged(persona, known);
       answered = tools;
       if (!complete) silent = unanswered ?? [];
       if (complete) {
         const byId = new Map(tools.map(t => [t.id, t]));
         const next = new Map(known);
-        for (const id of asked) next.set(id, byId.get(id) ?? null);
+        for (const id of asked)
+          next.set(id, { tool: byId.get(id) ?? null, holder: catalogue.toolSource?.(persona, id) });
         keptTools.delete(key);
-        keptTools.set(key, { until: known === hit?.tools ? hit.until : now + TOOLS_KEPT_MS, tools: next });
+        keptTools.set(key, { until: hit?.until ?? now + TOOLS_KEPT_MS, tools: next });
         while (keptTools.size > ASSISTANTS_KEPT_MAX) keptTools.delete(keptTools.keys().next().value!);
       }
     }
     const fromAnswer = new Map(answered.map(t => [t.id, t]));
     return {
       tools: ids.flatMap(id => {
-        const tool = known.get(id) ?? fromAnswer.get(id);
+        const tool = known.get(id)?.tool ?? fromAnswer.get(id);
         return tool ? [tool] : [];
       }),
       silent,
@@ -910,11 +926,11 @@ export function entranceUsecases(deps: EntranceDeps) {
         starred.map(p => p.placed.item),
       );
       const assistants = keptAssistantsOf(persona);
-      const tools = keptToolsOf(persona);
+      const tools = starred.some(p => p.placed.item.kind === 'tool') ? (await keptToolsOf(persona))?.tools : undefined;
       const known: CatalogueAnswer = {
         ...answer,
         ...(assistants ? { assistants } : {}),
-        tools: [...(tools?.values() ?? [])].flatMap(tool => (tool ? [tool] : [])),
+        tools: [...(tools?.values() ?? [])].flatMap(({ tool }) => (tool ? [tool] : [])),
       };
       return {
         items: starred.flatMap(({ star, position, outline, placed }): FavouritesAnswer['items'] => {
@@ -1277,12 +1293,15 @@ export function entranceUsecases(deps: EntranceDeps) {
       return adminView(persona, saved, true);
     },
     /** The entrance gone, draft and published, by `admin.entrances`. Its page is an address nobody made from then on. */
-    async remove(persona: AuthenticatedContext, slug: string): Promise<void> {
+    async remove(persona: AuthenticatedContext, slug: string, id: string): Promise<void> {
       await manageable(persona, slug);
       await persona.authorize();
       await store.transaction(async tx => {
         const current = await tx.read(slug);
         if (!current) throw new UnknownEntranceError();
+        // A new entrance may have been created at this address since the administrator opened the dialog.
+        if (current.id !== id)
+          throw new EntranceConflictError('En annan ingång finns nu på adressen. Ingen ingång togs bort.');
         await tx.remove(current.id);
         await tx.audit({
           actor: actorOf(persona),

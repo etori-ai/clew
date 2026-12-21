@@ -50,7 +50,9 @@ Mounted at `/api/admin/entrances` behind the administration's session guard, whi
 | `PUT /api/admin/entrances/<name>/draft` | `EntranceChangeInput`: the entrance’s `id`, `revision`, the draft revision the change was made against, and the whole `document`; at most 3 000 000 characters. The browser sends it once for all the changes held on the entrance's pages (its workspace, its guidance pages' editors, the page that chooses cards for a page) when "Spara ändringar" is pressed on any of them | `EntranceAdminView` | Keepers |
 | `POST /api/admin/entrances/<name>/publish` | `EntrancePublishInput`: the entrance’s `id` and its saved draft’s `revision` | `EntranceAdminView` | `admin.entrances`, and the editors unless publishing is kept |
 | `PUT /api/admin/entrances/<name>/editors` | `EntranceEditorsInput`: `expected` holds the `id`, `editors` and `publishKept` read when the dialog opened. The top-level `editors` and `publishKept` are the new values. At most 3 000 000 characters | `EntranceAdminView` | `admin.entrances` |
-| `DELETE /api/admin/entrances/<name>` | | 204 | `admin.entrances` |
+| `DELETE /api/admin/entrances/<name>?id=<id>` | | 204 | `admin.entrances` |
+
+Removal requires the immutable `id` of the entrance shown in the confirmation dialog. The server checks it under the same lock as the deletion, so a replacement at that address survives an earlier confirmation.
 
 Two routes of the administration serve keepers as well: `GET /api/admin/units` and `GET /api/admin/groups` list the directory's units and provisioned groups for choosing audiences and editors, for `admin.connectors`, `admin.entrances` and an editor of at least one entrance. `GET /api/auth/session` says `keepsEntrance: true` of whoever holds `admin.entrances` or keeps at least one entrance; it decides only what the browser draws, and every route checks again.
 
@@ -65,9 +67,10 @@ An error's body is `{ "error": "<Swedish message>" }`, a 403 also with `"code": 
 | 404 | Okänd adress. | Reader: unknown, unpublished, not the person's to read (outside the audience and not keeping it), or a key or page the entrance does not have. Administration: an entrance the person does not keep, or nobody made. A star: a thing the published entrance's views do not place or that does not resolve for the person, or an entrance they may not read |
 | 409 | Ingången har ändrats sedan du öppnade den. Läs in den igen och gör om ändringen. | The draft revision changed or a new entrance now occupies the address |
 | 409 | Inställningarna har ändrats. Stäng dialogen och öppna den igen för att läsa de aktuella inställningarna. | The entrance or its editor settings changed after the administrator opened the dialog |
+| 409 | En annan ingång finns nu på adressen. Ingen ingång togs bort. | Removal after the address was reused |
 | 403 | Du saknar behörighet för åtgärden. | Making, removing or setting the editors of an entrance without `admin.entrances` |
 | 403 | Den här ingången publiceras av en administratör. | An editor publishing an entrance whose publishing is kept |
-| 400 | Ogiltig förfrågan. | A body that is not JSON, not the route's envelope, or a document that does not fit `EntranceDocumentSchema` |
+| 400 | Ogiltig förfrågan. | A body that is not JSON, not the route's envelope, a document that does not fit `EntranceDocumentSchema`, or a removal without exactly one nonempty `id` |
 | 400 | För stor förfrågan. | A body over the route's bound |
 | 400 | Du kan bara lägga till sådant som du själv får använda. | A change that places something the person may not use themselves |
 | 400 | Välj vilka som får ändra ingången bland roller, enheter och grupper. | Editors set to everyone |

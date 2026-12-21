@@ -15,7 +15,7 @@ import {
   type EntranceReadTool,
 } from '@clew/contracts/entrances';
 import { checkContract } from '@clew/contracts';
-import { audiencedActorOf, inAudience } from '../../packages/connectors/src/index';
+import { audiencedActorOf, inAudience, openGovernance } from '../../packages/connectors/src/index';
 import { parseManifest, remoteConnector, type FetchLike } from '../../packages/connectors/src/remote';
 import type { ConnectorManifest } from '../../packages/connectors/src/protocol';
 import { InputError } from '../../apps/server/src/context';
@@ -66,7 +66,7 @@ const runs: Record<string, readonly string[]> = {
   'communication:summary': ['mikael'],
 };
 
-function stack() {
+function stack(sources?: ReturnType<typeof registered>) {
   const store = memoryEntranceStore();
   let now = new Date(T);
   let n = 0;
@@ -95,6 +95,8 @@ function stack() {
         ? { tools: known, complete }
         : { tools: [], complete, silent: ids.map(id => ({ id, source: 'Kommunikation' })) };
     },
+    ...sources?.tools,
+    refresh: async () => sources?.registry.refreshGovernance(),
     inAudience: (audience, p) => inAudience(audience, audiencedActorOf(p)),
   };
   const usecases = entranceUsecases({
@@ -331,6 +333,37 @@ describe('a reader and a tool', () => {
     expect(await t.usecases.tools(t.people.hillevi, 'kommunikation')).toEqual({ tools: [] });
     await t.usecases.tools(t.people.hillevi, 'kommunikation');
     expect(t.calls.placed).toHaveLength(2);
+  });
+
+  test('a change in access takes effect on a cached tool and a star, including when access is restored', async () => {
+    const sources = registered();
+    const s = stack(sources);
+    await published(s, [utskick]);
+    const person = s.people.hillevi;
+    await s.usecases.setFavourite(person, {
+      entrance: 'kommunikation',
+      ref: 'tool:communication:mailing',
+      starred: true,
+    });
+    const read = async () => (await s.usecases.tools(person, 'kommunikation'))!.tools;
+    expect(await read()).toHaveLength(1);
+    expect((await s.usecases.favourites(person)).items[0]).toMatchObject({ name: 'Utskick' });
+
+    let enabled = false;
+    sources.registry.setRefresh(async () => {
+      sources.registry.govern('communication', {
+        ...openGovernance(),
+        capabilities: enabled ? {} : { 'communication.tool': { enabled: false } },
+      });
+    });
+    expect((await s.usecases.favourites(person)).items[0]).toMatchObject({ pending: true });
+    expect(await s.usecases.favouriteSources(person)).toEqual({ items: [] });
+    expect(await read()).toEqual([]);
+    expect((await s.usecases.favourites(person)).items).toEqual([]);
+
+    enabled = true;
+    expect(await read()).toHaveLength(1);
+    expect((await s.usecases.favourites(person)).items[0]).toMatchObject({ name: 'Utskick' });
   });
 
   test("an editor's check says that a tool's system did not answer, and not that the tool is not for them", async () => {

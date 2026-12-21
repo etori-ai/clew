@@ -50,7 +50,7 @@ export const READING_TOOLS = 'Hämtar dina verktyg från deras system …';
 /** Said once when they could not be: the cards drawn stay. */
 export const SOURCES_NOT_READ = 'Några av dina verktyg kunde inte läsas. Försök igen.';
 
-const keyOf = (card: Pick<FavouriteCard, 'entrance' | 'ref'>) => `${card.entrance}:${card.ref}`;
+const keyOf = (card: Pick<FavouriteCard, 'entrance' | 'ref'>) => starKey(card.entrance, card.ref);
 /**
  * The cards' names, each told apart from another of the same name by the entrance it is from (the review of
  * 2026-12-04: one thing starred in two entrances stands twice): "Telefonbok (Chef)". Null for a name that is alone.
@@ -82,7 +82,7 @@ const failureOf = (q: { isError: boolean; error: unknown }): 'missing' | 'failed
  * A star taken away here is told to the server at once, and the card stays where it is with its star unpressed for as
  * long as the person stays on Start (the product owner, 2026-12-05: "Ja det får stå kvar tills man lämnar"), so a press
  * by mistake is undone by pressing again; nothing moves and the focus stays on the star. What this visit has drawn is
- * the page's own (`visitWith`), never the query cache's, so no read of the stars meanwhile takes a card away; the next
+ * the page's own (`visitWith`), never the query cache's. A card withdrawn by the server disappears on the next read. The next
  * visit, after another page or a reload, draws the stars as they are. One thing starred in two entrances stands twice,
  * each named with the entrance it is from ("Telefonbok (Chef)"), its star too, counted over what is drawn. A starred
  * figure with nothing to show is drawn with its star.
@@ -101,12 +101,12 @@ export function MyTools() {
         : ('reading' as const);
   // What this visit has drawn, in its places: a card whose star is taken away stays until the person leaves Start.
   const visit = useRef<StartVisit>(NO_VISIT);
-  if (items) visit.current = visitWith(visit.current, startEntries(items, sourcesState));
+  const stars = useStars();
+  if (items) visit.current = visitWith(visit.current, startEntries(items, sourcesState), stars.unstarred);
   const entries = items ? visit.current.order.map(key => visit.current.drawn.get(key)!) : null;
   const cards = (entries ?? []).flatMap(entry => ('card' in entry ? [entry.card] : []));
   // Starred now, as the stars' read says (a star changed here is in it at once): every other card drawn is unstarred.
   const starredNow = new Set((items ?? []).map(item => keyOf(item)));
-  const stars = useStars();
   const actions = useStandaloneAction();
   const askAbout = useAskAbout();
   const catalogue = useQuery(areasQuery).data;

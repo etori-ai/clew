@@ -26,6 +26,7 @@ const previous: Record<string, string | undefined> = {};
 const run = randomUUID().slice(0, 8);
 const unit = `sessions-unit-${run}`;
 const slug = `sessions-${run}`;
+let entranceId: string | undefined;
 const people: string[] = [];
 const digests: string[] = [];
 const cookies: Record<'holder' | 'editor' | 'nobody', string> = { holder: '', editor: '', nobody: '' };
@@ -86,6 +87,7 @@ beforeAll(async () => {
   cookies.editor = await signedIn('editor', unit, []);
   cookies.nobody = await signedIn('nobody', `sessions-elsewhere-${run}`, []);
   const created = await entrances.create(operator, { slug, name: 'Chef' });
+  entranceId = created.id;
   await entrances.setEditors(operator, slug, {
     expected: entranceEditorSettings(created),
     editors: { mode: 'selected', units: [unit] },
@@ -93,7 +95,7 @@ beforeAll(async () => {
   });
 });
 afterAll(async () => {
-  await entrances.remove(operator, slug).catch(() => undefined);
+  if (entranceId) await entrances.remove(operator, slug, entranceId).catch(() => undefined);
   if (digests.length) await database().delete(schema.sessions).where(inArray(schema.sessions.digest, digests));
   if (people.length) {
     await database()

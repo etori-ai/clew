@@ -490,7 +490,7 @@ export async function seedEntrances(options: { replace?: boolean } = {}): Promis
   const admin = operator();
   let existing = (await entrances.list(admin)).entrances.find(row => row.slug === SLUG);
   if (existing && options.replace) {
-    await entrances.remove(admin, SLUG);
+    await entrances.remove(admin, SLUG, existing.id);
     existing = undefined;
   }
   if (existing?.published) return { state: 'kept' };

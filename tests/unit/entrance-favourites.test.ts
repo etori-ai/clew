@@ -680,7 +680,7 @@ describe('Mina verktyg', () => {
 
   test('a star that no longer resolves is left out and kept: the thing not usable, not placed, or the entrance not readable', async () => {
     const s = stack();
-    await published(s);
+    const entrance = await published(s);
     for (const ref of [REF.phonebook, REF.sickView, REF.report]) await star(s, s.people.hillevi, ref);
     const refs = async () => (await s.usecases.favourites(s.people.hillevi)).items.map(card => card.ref);
     expect(await refs()).toEqual([REF.phonebook, REF.sickView, REF.report]);
@@ -701,7 +701,7 @@ describe('Mina verktyg', () => {
     expect(await refs()).toEqual([]);
     expect(await s.memory.stars('hillevi', FAVOURITES_MAX)).toHaveLength(3);
     // The entrance is removed: its stars go with it.
-    await s.usecases.remove(s.people.mikael, 'chef');
+    await s.usecases.remove(s.people.mikael, 'chef', entrance.id);
     expect(await s.memory.stars('hillevi', FAVOURITES_MAX)).toEqual([]);
   });
 

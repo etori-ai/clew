@@ -1082,7 +1082,8 @@ export const api = {
         method: 'PUT',
         body: JSON.stringify(input),
       }),
-    removeEntrance: (slug: string) => del<Record<string, never>>(`/api/admin/entrances/${encodeURIComponent(slug)}`),
+    removeEntrance: (slug: string, id: string) =>
+      del<Record<string, never>>(`/api/admin/entrances/${encodeURIComponent(slug)}?id=${encodeURIComponent(id)}`),
     connector: (id: string) => call<ConnectorDetail>(`/api/admin/connectors/${id}`),
     add: (input: AddConnectorInput) =>
       post<{ connector: ConnectorDetail; report: CheckReport }>('/api/admin/connectors', input),

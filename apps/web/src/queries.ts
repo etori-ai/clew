@@ -19,6 +19,7 @@ import type {
   UsersAdminQueryType,
   YearPlanPreviewInput,
 } from '@clew/contracts';
+import type { EntranceAdminView } from '@clew/contracts/entrances';
 import { api, type ToolDocumentRequest } from './api';
 import { LOGGED_READ, isLoggedView } from './logged-reads';
 import { keys } from './query-keys';
@@ -684,8 +685,13 @@ export const adminQueries = {
   entrances: queryOptions({ queryKey: keys.admin.entranceList, queryFn: () => api.admin.entrances() }),
   entrance: (slug: string) =>
     queryOptions({ queryKey: keys.admin.entrance(slug), queryFn: () => api.admin.entrance(slug) }),
-  entranceOffers: (slug: string) =>
-    queryOptions({ queryKey: keys.admin.entranceOffers(slug), queryFn: () => api.admin.entranceOffers(slug) }),
+  // Reach is counted for the saved audience. An older response belongs only to that entrance and audience.
+  entranceOffers: (slug: string, saved: EntranceAdminView | undefined) =>
+    queryOptions({
+      queryKey: keys.admin.entranceOffers(slug, saved?.id, saved?.draft.audience),
+      queryFn: () => api.admin.entranceOffers(slug),
+      enabled: !!saved,
+    }),
   connector: (id: string) =>
     queryOptions({ queryKey: keys.admin.connector(id), queryFn: () => api.admin.connector(id) }),
   preview: (id: string, role: Role) =>

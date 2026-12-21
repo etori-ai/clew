@@ -694,9 +694,9 @@ describe('entrance.editors', () => {
 describe('entrance.remove', () => {
   test('admin.entrances removes an entrance, draft and published, with its audit row; its address is unknown after', async () => {
     const s = stack();
-    await published(s, document());
-    await expect(s.usecases.remove(s.people.karin, 'kommunikation')).rejects.toThrow(ForbiddenError);
-    await s.usecases.remove(s.people.mikael, 'kommunikation');
+    const entrance = await published(s, document());
+    await expect(s.usecases.remove(s.people.karin, 'kommunikation', entrance.id)).rejects.toThrow(ForbiddenError);
+    await s.usecases.remove(s.people.mikael, 'kommunikation', entrance.id);
     expect(s.store.audit.at(-1)).toEqual({
       actor: 'person:mikael',
       action: 'entrance.remove',
@@ -705,7 +705,27 @@ describe('entrance.remove', () => {
     });
     expect(await s.usecases.read(s.people.hillevi, 'kommunikation')).toBeUndefined();
     expect((await s.usecases.list(s.people.mikael)).entrances).toEqual([]);
-    await expect(s.usecases.remove(s.people.mikael, 'kommunikation')).rejects.toThrow(UnknownEntranceError);
+    await expect(s.usecases.remove(s.people.mikael, 'kommunikation', entrance.id)).rejects.toThrow(
+      UnknownEntranceError,
+    );
+  });
+  test('an entrance replaced during authorisation survives the earlier removal, with no removal audited for it', async () => {
+    const s = stack();
+    const admin = s.people.mikael;
+    const original = await published(s, document());
+    const replacing = {
+      ...admin,
+      authorize: async () => {
+        await s.usecases.remove(admin, original.slug, original.id);
+        await published(s, document(), original.slug);
+        return admin.authorize();
+      },
+    };
+    await expect(s.usecases.remove(replacing, original.slug, original.id)).rejects.toThrow(EntranceConflictError);
+    const current = await s.usecases.draft(admin, original.slug);
+    expect(current.id).not.toBe(original.id);
+    expect(current.published).toBe(true);
+    expect(s.store.audit.filter(row => row.action === 'entrance.remove')).toHaveLength(1);
   });
 });
 
